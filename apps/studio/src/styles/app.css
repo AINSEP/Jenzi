@@ -54,21 +54,83 @@ input, textarea, select { font: inherit; color: inherit; }
    existing selected-state idiom rather than inventing a new visual language for it. */
 .icon-btn.active { color: var(--accent); background: var(--accent-soft); }
 
+/* Three tracks: chat | drag divider | workbench.
+   `--chat-w` is set inline by `App.tsx` from `App.hooks.ts`, which is the one place the min/max
+   live. The fallback here is the proportional default this shell shipped with, and it stays the
+   source of the STARTING width rather than being duplicated in TypeScript: the hook measures
+   whatever this resolves to on first layout and adopts it (see `useAppShell`'s doc).
+   No `gap` — the divider is 16px wide and IS the gutter, so the spacing between the panels is a
+   pointer target instead of dead space. */
 .body {
   display: grid;
-  grid-template-columns: minmax(380px, 5fr) 7fr;
-  gap: 16px;
+  grid-template-columns: var(--chat-w, minmax(380px, 5fr)) auto minmax(0, 7fr);
   padding: 16px;
   min-height: 0;
 }
+/* `minmax(0, ...)` on the workbench track, not a bare `7fr`: an `fr` track's implicit minimum is
+   `auto`, which is fine while the neighbour is also `fr` but not once `--chat-w` pins the chat to a
+   fixed pixel width — the workbench would then refuse to shrink below its own content's min-content
+   size and push the grid wider than the window. */
+
 /* `TopBar`'s chat-panel toggle collapses this track to nothing rather than conditionally rendering
-   `BaseChat` — see `App.hooks.ts`'s doc for why (the mock conversation must survive a collapse).
-   `.chat[hidden]` (below) removes the panel from layout; this collapses ITS track and the gap that
-   would otherwise sit empty next to it. */
-.body--chat-collapsed { grid-template-columns: 1fr; gap: 0; }
+   `BaseChat` — see `App.hooks.ts`'s doc for why (the conversation must survive a collapse).
+   `.chat[hidden]`/`.chat-resizer[hidden]` (below) remove the panel and its handle from layout; this
+   collapses the tracks that would otherwise sit empty next to the workbench.
+   Doubled class (0,2,0), not a bare `.body--chat-collapsed` (0,1,0): the responsive `.body` rules
+   at the bottom of this file are equal-specificity AND later in source order, so a single-class
+   rule here loses to them inside every media query — collapsing the chat below 1800px would leave
+   the workbench sized to the chat's old track. */
+.body.body--chat-collapsed { grid-template-columns: minmax(0, 1fr); }
 /* `.chat` (0,2,0) beats the plain `.panel` rule above (0,1,0) regardless of stylesheet order, so a
    hidden chat panel reliably drops out of layout instead of leaving an empty flex column. */
 .chat[hidden] { display: none; }
+
+/* ---------- chat/workbench drag divider ---------- */
+/* 16px wide because a 1px line is not something a pointer can reliably hit; the visible mark stays
+   2px (`.chat-resizer__line`). `touch-action: none` is required, not decorative — without it the
+   browser claims the gesture for panning and the pointer stream stops mid-drag on a trackpad or
+   touchscreen. */
+.chat-resizer {
+  display: flex;
+  justify-content: center;
+  width: 16px;
+  cursor: col-resize;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+/* Same reason as `.chat[hidden]` above: `display: flex` on the line above would otherwise beat the
+   `hidden` attribute's UA `display: none`, leaving a draggable handle beside a collapsed panel. */
+.chat-resizer[hidden] { display: none; }
+.chat-resizer__line {
+  width: 2px;
+  border-radius: 999px;
+  background: var(--line);
+  transition: background 120ms ease, width 120ms ease;
+}
+.chat-resizer:hover .chat-resizer__line,
+.chat-resizer:focus-visible .chat-resizer__line,
+.body--resizing .chat-resizer__line {
+  width: 4px;
+  background: var(--accent);
+}
+.chat-resizer:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+  border-radius: 8px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-resizer__line { transition: none; }
+}
+
+/* Applied for the duration of a pointer drag (`App.tsx`'s `chatResizing`). `user-select` inherits,
+   so this covers both panels' contents, not just the divider — a drag that starts on a hairline and
+   travels across a transcript must not select the transcript on the way. The cursor is restated
+   here so it does not flicker back to a text caret whenever the pointer is over text, and iframes
+   (the workbench's live preview) go inert because a cross-document frame is the one thing that can
+   still swallow a pointer the parent has captured. */
+.body--resizing { cursor: col-resize; user-select: none; -webkit-user-select: none; }
+.body--resizing iframe { pointer-events: none; }
 
 .panel {
   background: var(--panel);
@@ -363,16 +425,20 @@ input, textarea, select { font: inherit; color: inherit; }
    The collapse toggles this task added (`TopBar`/`Workbench`'s `PanelLeft` buttons, `ChatFab`) are
    the other half of "holds up below 1800px" — an operator can reclaim either panel's width entirely
    rather than wait on a breakpoint. */
+/* Each of these overrides only the fallback half of `--chat-w`: once the operator has dragged the
+   divider the pixel width wins at every breakpoint, and `App.hooks.ts` re-clamps it against the new
+   container instead (its `WORKBENCH_MIN_WIDTH_PX` floor is what these percentages were approximating
+   by hand). */
 @media (max-width: 1800px) {
-  .body { grid-template-columns: minmax(340px, 38%) 1fr; gap: 12px; padding: 12px; }
+  .body { grid-template-columns: var(--chat-w, minmax(340px, 38%)) auto minmax(0, 1fr); padding: 12px; }
 }
 @media (max-width: 1280px) {
-  .body { grid-template-columns: minmax(300px, 34%) 1fr; }
+  .body { grid-template-columns: var(--chat-w, minmax(300px, 34%)) auto minmax(0, 1fr); }
   .wb-main { grid-template-columns: 200px 1fr; }
   .model-row { grid-template-columns: 1fr; }
 }
 @media (max-width: 1024px) {
-  .body { grid-template-columns: minmax(280px, 32%) 1fr; gap: 8px; padding: 8px; }
+  .body { grid-template-columns: var(--chat-w, minmax(280px, 32%)) auto minmax(0, 1fr); padding: 8px; }
   .wb-head { flex-wrap: wrap; row-gap: 6px; }
   .topbar { padding: 10px 14px; }
 }
