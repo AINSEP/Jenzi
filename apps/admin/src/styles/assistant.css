@@ -1,0 +1,1173 @@
+/**
+ * `chat-react` ships no CSS despite emitting BEM-style `jini-*` class names (verified against
+ * `@jini-ai/chat-react@0.2.0`'s compiled `dist/react/**`). Styles Tovu's admin design tokens
+ * (`styles.css`'s `--bg`/`--surface`/`--fg`/`--border`/etc.) onto the class names that package
+ * actually renders. Without this file the pane renders as unstyled block elements.
+ *
+ * CORRECTION (discovered live): that's no longer fully true. `ChatPane` also self-injects its own
+ * complete default theme as a THIRD `<style>` tag at mount — a warm cream/terracotta palette
+ * (`.jini-chat-pane { --jini-chat-bg: #faf9f7; ...; --jini-chat-accent: #c96442; }`) scoped under
+ * `.jini-chat-pane` with compound selectors like `.jini-chat-pane .jini-composer-input`. Those beat
+ * this file's flat single-class selectors on specificity regardless of source order, so most of
+ * this file's rules for the composer/message list were silently dead — the visible "ugly grey
+ * yellow" panel was that unrelated warm-cream default clashing with Tovu's own cool blue-grey
+ * palette, not anything this file set. Rather than rewrite every rule to out-specificity the
+ * injected theme, `.admin-chat-dock .jini-chat-pane` below overrides the `--jini-chat-*` custom
+ * properties everything else derives from — the intended host-theming seam, confirmed by the
+ * injected stylesheet defining them as overridable custom properties in the first place.
+ *
+ * SECOND CORRECTION (also found live): specificity is not the only way this file loses. The
+ * injected tag is appended at mount, so it is LAST in the cascade — which means an *equal*
+ * specificity collision goes to the package too, not to this file. Concretely dead right now for
+ * that reason alone: this file's `.jini-chat-pane__header { padding: 12px 16px }` (the package's
+ * `18px 22px 14px` + `min-height: 74px` is what renders). The `--jini-chat-*` seam above handles
+ * colour, but any *layout* or *typography* rule here that names a single `jini-*` class the package
+ * also styles is inert. Check the computed style in the browser before believing a rule in this
+ * file has any effect; where it must win, use a descendant selector (see the header-title block).
+ * The source of truth for what the package sets is
+ * `Jini/packages/ui/src/react/chat/features/chat-pane/react/styles.ts`.
+ */
+/* `@jini-ai/chat`'s injected default theme (see the header comment above) redefines its
+   `--jini-chat-*` custom properties on TWO separate mount points on this page: the docked
+   `.jini-chat-pane` and `.jini-runtime-popover` (doubled class, not `.admin-chat-dock
+   .jini-runtime-popover`: this popover likely portals out of `.admin-chat-dock` — which sets
+   `overflow: hidden` — to escape that clipping, so an ancestor-scoped selector could silently never
+   match; the doubled class raises specificity to beat the injected theme's plain
+   `.jini-runtime-popover` without depending on DOM nesting). Eight of `.jini-chat-pane`'s twelve
+   overrides are identical at both mount points, so they are declared once via this grouped selector
+   instead of being copied twice; only the four `.jini-chat-pane`-only properties below (background,
+   the "strong" border step, and the accent pair) need their own block. */
+.admin-chat-dock .jini-chat-pane,
+.jini-runtime-popover.jini-runtime-popover {
+  --jini-chat-panel: var(--surface);
+  /* REVERTED to `var(--surface-2)` (owner report, 2026-09-01: "the chat input should be gray,
+     the chat pane should be white — it's hard to see where the input is"). The earlier flattening
+     to `--surface` came from an owner report that the *pane* read grey, but the pane background is
+     `--jini-chat-bg`/`--jini-chat-panel`, not this token — `--jini-chat-subtle` only paints the
+     UNFOCUSED composer box, the suggestion pills and the message-status strip. Flattening it made
+     the composer invisible against the pane without fixing what was actually reported. The pane
+     stays pure white either way. */
+  --jini-chat-subtle: var(--surface-2);
+  --jini-chat-text: var(--fg);
+  --jini-chat-text-strong: var(--fg);
+  --jini-chat-muted: var(--muted);
+  --jini-chat-faint: var(--faint);
+  /* Sourced from `--chat-border-seam`/`--chat-border-strong-seam` (:root tokens, `styles.css`) —
+     NOT from `var(--border)`/`var(--border-strong)` directly, and that indirection is load-bearing,
+     not stylistic. Those two token names are exactly what the package's own injected default theme
+     (`CHAT_PANE_STYLES`, `chat/src/react/features/chat-pane/styles.ts`) redefines on `.jini-chat-pane`
+     itself (`--border: var(--jini-chat-border)`) — pointing this block at `--border` directly would
+     close a cycle between the two stylesheets: `--jini-chat-border` would depend on `--border`, which
+     the package's own rule makes depend on `--jini-chat-border` right back. Per the CSS
+     custom-properties spec, a cyclic reference makes every property in the cycle invalid at
+     computed-value time, which is why every `--border*`/`--jini-chat-border*` token on `.jini-chat-pane`
+     and its descendants used to compute to nothing (confirmed live: the composer's border rendered
+     `0px none`) before this seam existed. `--chat-border-seam`/`--chat-border-strong-seam` break the
+     cycle by re-deriving `--border`/`--border-strong` at :root, an ancestor the package's rule never
+     reaches, so this block's own declarations no longer feed back into themselves — and because the
+     alias lives at :root rather than scoped to `.admin-chat-dock`, `.jini-runtime-popover` (which
+     portals outside that subtree) resolves the exact same alias instead of needing its own direct
+     `var(--border)` reference. */
+  --jini-chat-border: var(--chat-border-seam);
+  --jini-chat-border-soft: var(--chat-border-seam);
+}
+
+.admin-chat-dock .jini-chat-pane {
+  --jini-chat-bg: var(--surface);
+  --jini-chat-border-strong: var(--chat-border-strong-seam);
+  --jini-chat-accent: var(--accent-text);
+  --jini-chat-accent-soft: var(--surface-2);
+  /* Jini 2cf1b246 stopped hardcoding `--danger`/`--radius`/`--radius-lg` on `.jini-chat-pane` and
+     introduced these three namespaced seams (package defaults: `#e5484d`, `8px`, `12px`) instead —
+     consumed as `--danger: var(--jini-chat-danger)` etc. on that same element. Pane-only, not in
+     the shared block above: verified against the package's source
+     (`packages/chat/src/react/features/chat-pane/styles.ts`) that every consumer of all three
+     (`.jini-message-error`, `.jini-working-dir-trigger.invalid`, `.op-status-error`, `.op-card`) is
+     scoped under `.jini-chat-pane`, and `.jini-runtime-popover`'s own local var block never
+     declares any of the three — the portal genuinely does not need this treatment, unlike the
+     border pair above.
+
+     `--jini-chat-danger` goes through `--chat-danger-seam` (styles.css :root), not `var(--danger)`
+     directly, for the exact reason the border pair does: the package's own rule on this same
+     element sets `--danger: var(--jini-chat-danger)`, so a direct reference here would close a
+     cycle identical to the one that used to make every `--border*` token compute to nothing (see
+     this file's header comment and the seam's own comment in styles.css). */
+  --jini-chat-danger: var(--chat-danger-seam);
+  /* `--r-sm`/`--r-md` are genuine Tovu radius steps (styles.css `:root`, a real sm/md/lg/pill
+     scale), not invented for this seam — closest-magnitude match to the package's 8px/12px pair
+     (7px and 11px) while preserving its base-vs-lg ordering. No cycle risk here: unlike `--danger`,
+     Tovu's radius tokens are never redefined by the package's own rule, so there is nothing for
+     these to cycle against. `--radius-lg` has no live consumer inside `.jini-chat-pane` today (only
+     `.op-card` reads `--radius`) but is wired anyway so the seam is complete rather than
+     half-honored. */
+  --jini-chat-radius: var(--r-sm);
+  --jini-chat-radius-lg: var(--r-md);
+}
+
+/* --- Global assistant dock + FAB (ADR-049) --- */
+
+.admin-chat-dock {
+  flex: 0 0 380px;
+  width: 380px;
+  min-width: 0;
+  display: flex;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.admin-chat-dock[hidden] {
+  display: none;
+}
+
+.admin-chat-dock .jini-chat-pane__body,
+.admin-chat-dock > * {
+  flex: 1;
+  min-width: 0;
+}
+
+/* `right`/`left`/`bottom` are deliberately NOT set here — `ChatFab.tsx`'s `useFabPosition` sets
+   them as an inline `style` (drag position, resolved fresh against the current viewport on every
+   render), which always wins over a stylesheet rule for the same property regardless of
+   specificity. A CSS rule for them here would be silently dead weight at best and a confusing
+   second source of truth at worst.
+
+   Was `background: #ffffff; color: #d4af37` — an off-token gold that read as invisible-ish
+   against the dark theme's own dark surfaces and was about to clash with the new burnt-orange
+   `--primary` (MSG-06). Repainted onto `--primary`/`--primary-ink` rather than inventing a new
+   token: the FAB is functionally a circular primary action button, `--primary` already has
+   measured AA contrast in both themes (see `styles.css`'s token comment), and reusing it means
+   the FAB and every other primary CTA in the app read as the same "this is the one thing to
+   press" signal instead of two unrelated ones. If gold was a deliberate assistant-specific brand
+   mark rather than an incidental hard-coded value, that is a one-line follow-up (a dedicated
+   `--assistant-accent` token) rather than a revert — flagged in the handoff report either way. */
+.chat-fab {
+  position: fixed;
+  width: 56px;
+  height: 56px;
+  border-radius: var(--r-pill);
+  border: 1px solid transparent;
+  background: var(--primary);
+  color: var(--primary-ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+  z-index: 30;
+  /* MSG-09: required for Pointer Events dragging to work on touch — without this, a touchstart
+     on the FAB starts the browser's own page-scroll gesture instead of (or racing) the drag. */
+  touch-action: none;
+  /* No `left` here — `useFabPosition` always positions via `right`/`bottom` (an offset from the
+     right/bottom edges), never `left`, regardless of where on screen the FAB was dropped. */
+  transition: opacity 0.14s, right 0.2s ease, bottom 0.2s ease;
+}
+
+/* Measured 2026-08-03: without this the closed-state icon rendered 23.625 x 50 — the flex row
+   shrank its WIDTH to fit the 56px button while its height stayed at the authored value, so the
+   sparkle letterboxed inside a squashed slab with ~13px of dead space above and below, and the
+   icon visibly changed shape on every open/close toggle (the close "X" is authored 20x20 and was
+   unaffected). Icon sizes are now equal in both states; this rule stops the container from
+   silently reshaping any future icon rather than relying on every author picking a size that
+   happens to fit. History worth knowing: 6b8cc47 grew this button 48px -> 64px specifically to fit
+   a 50px icon, and 70f68ee's design-token pass reset it to 56px without shrinking the icon back. */
+.chat-fab > svg {
+  flex: none;
+}
+
+.chat-fab:hover {
+  opacity: 0.9;
+}
+
+/* No position transition while a drag is live — the live position already updates once per
+   `pointermove` (`useFabPosition`'s `renderTick`), and animating toward a target that itself
+   moves every frame reads as laggy, floaty tracking instead of a finger-tracks-1:1 drag. */
+.chat-fab-dragging {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-fab { transition: none; }
+}
+
+/* --- ChatPane shell --- */
+
+.jini-chat-pane__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.jini-chat-pane__eyebrow {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--faint);
+}
+
+.jini-chat-pane__title,
+.jini-chat-pane__heading {
+  font-family: var(--font-display);
+  font-size: 15px;
+  margin: 0;
+}
+
+/* --- Header title: wrap instead of shoving the switcher out of the dock ---
+ *
+ * IMPORTANT — the doubled `.jini-chat-pane` prefix in the next three selectors is deliberate and
+ * load-bearing. `@jini-ai/ui` DOES ship CSS, contrary to what this file's own header note and the
+ * project's earlier notes claim: `ChatPane` injects `CHAT_PANE_STYLES`
+ * (`packages/ui/src/react/chat/features/chat-pane/react/styles.ts`) as a runtime `<style>` tag, and
+ * that tag lands *after* this stylesheet. So a single-class rule here loses every collision to the
+ * package's own single-class rule on cascade order alone — verified in the live DOM, where this
+ * file's `.jini-chat-pane__header { padding: 12px 16px }` is already dead for exactly this reason.
+ * Anything here that must beat the package default needs a descendant selector, not just a later
+ * line in this file. Do not "simplify" these back to one class.
+ *
+ * What the package sets, and why it does not suit this host: `white-space: nowrap` +
+ * `text-overflow: ellipsis`, which is a fair default for a full-width pane. In a 380px dock with
+ * `overflow: hidden`, a long derived title ("Newsletter Signup Widget Footer Wire It") instead grew
+ * the flex header past the dock edge and carried the conversation switcher out of the visible area
+ * entirely. The reported symptom was "the switcher icon vanished" — not a text-overflow complaint,
+ * which is what made it hard to place.
+ */
+
+/* Wrap rather than ellipsize: a chat's name is how it is recognised, so two lines of it beat one
+   truncated line. Clamped at 2 so a pathological title cannot walk the composer off the bottom.
+   `anywhere` so a single long unspaced token still breaks instead of overflowing. `-webkit-box` is
+   required for `-webkit-line-clamp` to take effect, and it also overrides the package's `nowrap`
+   layout mode; `white-space: normal` is stated explicitly rather than relied on. */
+.jini-chat-pane .jini-chat-pane__title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+
+/* The package already sets `min-width: 0` here; restated because the wrap above only helps if this
+   flex item is actually allowed to shrink, and that dependency is invisible from the rule above. */
+.jini-chat-pane .jini-chat-pane__heading {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+/* Never let the switcher be the thing that gives way when the title is long. */
+.jini-chat-pane .jini-conv {
+  flex: 0 0 auto;
+}
+
+/* Wraps BOTH the suggestions row and the composer+drop-target below it (verified against the
+   rendered DOM, not just the class name's apparent scope) — `flex-direction: column` so they
+   stack; the earlier `row` (this rule's own default before this fix) placed them side by side,
+   squeezing the composer into a sliver and its placeholder into one-character-per-line wrapping. */
+.jini-chat-pane__controls {
+  display: flex;
+  flex-direction: column;
+}
+
+.jini-chat-pane__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.jini-chat-pane__status {
+  padding: 6px 16px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.jini-chat-pane__error {
+  padding: 8px 16px;
+  font-size: 13px;
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.jini-chat-pane__suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 16px 10px;
+}
+
+.jini-chat-pane__suggestion {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--fg-2);
+  border-radius: var(--r-pill);
+  padding: 5px 12px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.jini-chat-pane__suggestion:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-3);
+}
+
+.jini-chat-pane__new-thread {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--fg-2);
+  border-radius: var(--r-sm);
+  padding: 5px 10px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.jini-chat-pane__workdir {
+  font-size: 12px;
+  color: var(--faint);
+  font-family: var(--font-mono);
+}
+
+/* --- Message list ---
+ *
+ * BUG (owner-reported, live, 2026-08-30): the chat pane scrolled horizontally "far" -- not a
+ * page-level overflow (`document.body.scrollWidth === window.innerWidth` already held at the
+ * dashboard route) but this list's OWN box. Root cause, confirmed live against the real running
+ * dock via Playwright DOM measurement (`scrollWidth`/`clientWidth` at every ancestor):
+ *
+ * `overflow-y: auto` was the only overflow longhand set here. Per the CSS Overflow spec, a
+ * `visible` value paired with a non-`visible` value on the other axis computes to `auto` too --
+ * the browser silently turned `overflow-x` into `auto` as well, so THIS element (not
+ * `.jini-chat-pane`, not `.admin-chat-dock` -- both measured correctly bounded at 379px in every
+ * probe) became a horizontal scroll container for the WHOLE transcript. Any one message with wide
+ * unwrappable content then dragged every OTHER message sideways with it when scrolled, which is
+ * exactly "the chat pane scrolls horizontally" rather than "one bad message renders wide."
+ *
+ * The concrete wide content, reproduced live by injecting each candidate into the real DOM:
+ * - A fenced code block (`Markdown.tsx`'s `renderBlock` case `'code'` emits a bare `<pre><code>`,
+ *   no class, styled nowhere -- not this file, not the package's injected `CHAT_PANE_STYLES`) with
+ *   one long unbroken line: confirmed overflowing (list scrollWidth 1662 vs clientWidth 379).
+ *   `<pre>`'s UA default `white-space: pre` never wraps regardless of an ancestor's
+ *   `overflow-wrap`. This is what an owner-authored ASCII/box-drawing table -- the "hand-written
+ *   markdown table" symptom -- looks like once it lands inside a code fence: `Markdown.tsx` has NO
+ *   GFM pipe-table parser at all (its own module doc says so), so a genuine `| a | b |` table
+ *   outside a fence becomes one literal paragraph that wraps fine at its own spaces/hyphens
+ *   (verified: even a 141-char unbroken dash separator did not overflow this box) -- it is the
+ *   CODE-FENCED case that has no wrap defense.
+ * - A long unbroken token in plain paragraph text (a URL, hash, or path with no space/hyphen break
+ *   opportunity) inside `.jini-message-content` itself: confirmed overflowing the same way
+ *   (scrollWidth 1319 vs clientWidth 379) even without any `<pre>` involved.
+ *
+ * MCP-UI is not a third case needing its own fix: `McpUiHost.tsx` always renders its iframe
+ * wrapper at `style={{ width: '100%', height }}` (verified in source -- the resource's optional
+ * preferred WIDTH hint is parsed but never applied, only the height half of the pair is used), so
+ * it cannot itself intrinsically exceed its container. It shares this exact vulnerability only
+ * through the same unguarded ancestor, which the `overflow-x: hidden` below removes for every
+ * child alike.
+ */
+.jini-message-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.jini-message-content {
+  border-radius: var(--r-md);
+  padding: 10px 13px;
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 80%;
+}
+
+/* Fenced code blocks (`Markdown.tsx`'s bare `<pre><code>`) get their OWN scrollbar instead of
+   relying on `.jini-message-list`'s now-`hidden` overflow-x to (mis)handle them -- "wide content
+   must scroll inside its own container, never widen the pane." `overflow-wrap` on the ancestor
+   above does not help here: `<pre>`'s `white-space: pre` blocks normal wrap opportunities
+   regardless of it. `max-width: 100%` keeps this box from ever exceeding the bubble that contains
+   it even before the scrollbar kicks in. */
+.jini-message-content pre {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* Defensive width cap for MCP-UI's card and the generic ext-event wrapper around it -- both ship
+   with zero CSS from either this file or the package's injected theme today. `McpUiHost` already
+   sizes its own iframe at `width: 100%` (see this section's own note above), so this is a second
+   line of defense, not the load-bearing fix -- it keeps a future surface or a wrapper Tovu adds
+   around it (see `OverflowAwareMcpUiSurfaceCard.tsx`) from ever exceeding the message row's width
+   even if that guarantee changes upstream. */
+.jini-message-ext-events,
+.mcpui-surface-card {
+  max-width: 100%;
+  min-width: 0;
+}
+
+/* Flattened from `--surface-2` to `--surface` (2026-08-31) now that the pane background is also
+   `--surface` (see the header's "ChatPane background grey" note) -- `--surface-2` was the last grey
+   left over from before that fix. With no colour difference from the pane left to lean on, the
+   border+shadow pairing already used for `.card`/`.notice` elsewhere in this file's parent
+   (`styles.css`) carries the separation instead: a hairline `--border` plus `--shadow-sm` reads as a
+   distinct surface without reintroducing grey fill. `--border`/`--shadow-sm` are both theme-aware
+   tokens (redefined under `:root[data-theme="dark"]` in `styles.css`), so no separate dark rule is
+   needed here -- the user bubble keeps its own `--accent` fill for the other half of the contrast. */
+.jini-message-agent .jini-message-content {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  color: var(--fg);
+}
+
+/* `.jini-chat-pane` prefix is load-bearing, not decoration: the package's own equivalent rule
+   (`.jini-chat-pane .jini-message-user .jini-message-content`, see styles.ts) is 3 classes, and per
+   this file's header ("SECOND CORRECTION"), an equal-specificity collision goes to the package's
+   injected `<style>` tag because it lands after this stylesheet in the cascade. Matching the
+   package's selector shape one-for-one would just re-create that tie and stay dead like the
+   pre-fix `[data-role="user"]` version did (a class that MessageRow.tsx has never rendered). The
+   extra `.jini-chat-pane` ancestor class here makes this 4 classes, which wins outright. */
+.jini-chat-pane .jini-message-list > .jini-message-user .jini-message-content {
+  background: var(--accent);
+  color: var(--accent-ink);
+  margin-left: auto;
+}
+
+.jini-message-pending {
+  color: var(--faint);
+  font-style: italic;
+}
+
+.jini-message-error {
+  color: var(--danger);
+  background: var(--danger-bg);
+  border-radius: var(--r-sm);
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
+.jini-message-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+.jini-message-usage {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--faint);
+  font-size: 11.5px;
+}
+
+.jini-message-usage-dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.jini-message-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.jini-ext-event-error {
+  color: var(--danger);
+  font-size: 12px;
+}
+
+/* --- Queued prompt strip: NO host CSS, deliberately ---
+ *
+ * Tovu used to re-implement `.jini-chat-pane__queued*` here because the package shipped those
+ * rules only in `reference.css`, which nothing imports. They now live in `@jini-ai/chat`'s
+ * `CHAT_PANE_STYLES`, which `ChatPane` injects as a `<style>` tag into every host automatically —
+ * so this block was deleted (2026-09-01) rather than updated.
+ *
+ * It had gone actively harmful, not merely redundant: the package's redesign moved the pending
+ * prompt out of a banner above the composer and into the transcript as a right-aligned bubble that
+ * WRAPS, and this file's leftover `white-space: nowrap; text-overflow: ellipsis` kept overriding it
+ * back to a single truncated line. It also still styled `.jini-chat-pane__queued-label`, a class
+ * the package no longer renders at all.
+ *
+ * Do not re-add rules for these classes. If the strip looks wrong, fix it in the package so every
+ * host gets the fix; a host-side override here silently wins on source order and strands the
+ * upstream design. Rebuild `packages/chat` (`npm run build`) after changing it — Tovu resolves
+ * `@jini-ai/chat` through the package's `exports` to its built `dist/`, not `src/`.
+ */
+
+/* --- Composer --- */
+
+/* Undocumented wrapper `ChatPane` renders around the composer for file-drag-drop
+   (`data-testid="chat-pane-file-drop-target"`). It's a flex child of `.jini-chat-pane__controls`
+   with no explicit width of its own, so without this it shrink-wraps to its content's intrinsic
+   width instead of filling the row — the composer then has almost no room and its placeholder
+   text wraps one character per line. */
+.jini-chat-pane__drop-target {
+  flex: 1;
+  min-width: 0;
+}
+
+.jini-composer {
+  /* `Composer.tsx` renders the textarea and `.jini-composer-footer` (attach/plus-menu/send) as
+     DIRECT siblings inside this container — a row `display: flex` here put them side by side
+     instead of stacked, which is what put the input to the left of the send button instead of
+     above it. Per `@jini-ai/chat-react`'s own reference stylesheet
+     (`packages/chat-react/src/styles/reference.css`), this container isn't meant to be a flex row
+     at all; `flex-direction: column` is the minimal fix that keeps the existing `gap`. */
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 16px 14px;
+  border-top: 1px solid var(--border);
+  min-width: 0;
+}
+
+/*
+ * The composer box, stated explicitly rather than through the `--jini-chat-*` seam.
+ *
+ * FIXED (2026-09-01): the package's own `.jini-chat-pane .jini-composer { border: 1px solid
+ * var(--jini-chat-border) }` was computing to `0px none` because `--jini-chat-border` and `--border`
+ * formed a redefinition cycle between this file and the package's injected stylesheet on the same
+ * `.jini-chat-pane` element — see the seam block at the top of this file
+ * (`.admin-chat-dock .jini-chat-pane`) for the root cause and the fix. `var(--border-strong)` below
+ * is back to a real token now that the cycle is broken and it resolves again; this rule previously
+ * carried a literal copy of that token's value as a workaround.
+ *
+ * Three classes so this outranks the package's two-class rule on specificity; source order alone
+ * is not enough, since `ChatPane` injects its stylesheet at mount and is therefore always LAST.
+ */
+.admin-chat-dock .jini-chat-pane .jini-composer {
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+}
+
+/*
+ * Focused: ONE line, and keep the fill grey.
+ *
+ * The first attempt used `border-color: var(--accent)` and flipped the background to white. Both
+ * were wrong, seen live: `--accent` in the admin theme is `oklch(22% 0.006 260)` -- effectively
+ * black, not the burnt-orange the name suggests -- so focusing painted a heavy black rule; and the
+ * package's own `:focus-within` adds a terracotta ring (`0 0 0 1px rgba(201,100,66,.06)`), so the
+ * two landed as different-coloured lines at different radii (this box is 12px, the textarea inside
+ * it 11px, the drop-target wrapper around it 16px -- three concentric roundings, which is what made
+ * it read as "messed up lines").
+ *
+ * So: suppress the package ring, step the border one stop darker than idle rather than to an accent,
+ * and leave the background grey -- flipping to white on focus undid the whole point of the grey
+ * fill the moment you clicked into it.
+ */
+.admin-chat-dock .jini-chat-pane .jini-composer:focus-within {
+  background: var(--surface-2);
+  border-color: oklch(70% 0.012 255);
+  box-shadow: none;
+}
+
+/*
+ * A SECOND, unrelated ring (2026-09-01 fix), found live after the rule above was reported not to
+ * have fixed the visible pink/red outline: `styles.css`'s own `input:focus, select:focus,
+ * textarea:focus { box-shadow: 0 0 0 3px var(--primary-ring) }` is a global accessibility rule (see
+ * its own comment there -- WCAG 2.1 SC 1.4.11, deliberate, applies to every plain form field in this
+ * admin) with NO class scoping at all, so it matches `.jini-composer-input` too: it is, after all,
+ * a bare `<textarea>`. That box-shadow is painted on the INPUT itself, not on `.jini-composer` --
+ * and box-shadow never cascades from a parent to a child, so the wrapper rule above suppressing
+ * `.jini-composer`'s own box-shadow does nothing to this one. Confirmed live via computed styles in
+ * BOTH surfaces this composer renders in (the docked panel and the mobile bottom sheet) -- the ring
+ * was never sheet-specific, the wrapper-level fix just never reached the element actually painting
+ * it, in either place.
+ *
+ * Safe to drop entirely rather than replace: `.jini-composer:focus-within` above already gives this
+ * control its own real, visible, non-colour-only focus indicator (the border step from idle's
+ * oklch(86%) to oklch(70%)), which is exactly the kind of state change the global rule exists to
+ * guarantee when a field has nothing else. This one does.
+ */
+.admin-chat-dock .jini-chat-pane .jini-composer-input:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.jini-composer-leading,
+.jini-composer-attach,
+.jini-composer-send {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--fg-2);
+  border-radius: var(--r-sm);
+  height: 34px;
+  min-width: 34px;
+  cursor: pointer;
+}
+
+.jini-composer-send {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: transparent;
+  padding: 0 14px;
+}
+
+.jini-composer-send:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.jini-composer-input {
+  flex: 1;
+  /* Flex items default to `min-width: auto`, which for a text input means "never shrink below
+     its intrinsic content width" — in the 380px dock (`admin-chat-dock`) that forced the
+     surrounding flex row to overflow instead of wrapping normally, which read as the placeholder
+     text wrapping one character per line. */
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 8px 12px;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  background: var(--bg);
+  color: var(--fg);
+  resize: none;
+  min-height: 34px;
+  max-height: 160px;
+}
+
+.jini-composer-input:focus {
+  outline: none;
+  border-color: var(--border-strong);
+}
+
+.jini-composer-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.jini-composer-plus-menu {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+}
+
+.jini-composer-plus-item {
+  padding: 8px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.jini-composer-plus-item:hover {
+  background: var(--surface-2);
+}
+
+.jini-composer-file-input {
+  display: none;
+}
+
+/* --- Attachment tray --- */
+
+.jini-attachment-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 16px 8px;
+}
+
+.jini-attachment-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  border-radius: var(--r-pill);
+  padding: 4px 8px 4px 10px;
+  font-size: 12px;
+}
+
+.jini-attachment-chip-name {
+  font-weight: 500;
+}
+
+.jini-attachment-chip-size {
+  color: var(--faint);
+}
+
+.jini-attachment-remove {
+  border: none;
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+  line-height: 1;
+}
+
+/* --- Pinned Agent Plugin tray (SelectedAgentPluginTray.tsx) ---------------------------------
+ *
+ * `SelectedAgentPluginTray` deliberately reuses Jini's own `.jini-attachment-tray`/`-chip`/
+ * `-remove` classes rather than inventing new ones (see that component's own doc) — but it is the
+ * ONLY thing that ever renders those classes inside `.jini-composer-leading`; the file-attachment
+ * tray (`Composer.tsx`'s own `<AttachmentTray>`, for uploaded files) renders the SAME class names
+ * as a direct sibling of `.jini-composer-leading`, not inside it. Scoping every rule below under
+ * `.jini-composer-leading` is what keeps this from also restyling that unrelated sibling tray.
+ *
+ * Owner feedback on the pinned-plugin chip (screenshot, 2026-08-21): it read as a floating,
+ * detached box with no visual relationship to the input beneath it, and more than one or two
+ * chips would wrap onto a growing second line instead of staying a single row.
+ *
+ * `.admin-chat-dock .jini-chat-pane .jini-composer-leading .jini-attachment-tray` (4 classes) is
+ * the minimum specificity that reliably wins here — this file's own header already documents why:
+ * Jini's injected `<style>` tag defines `.jini-chat-pane .jini-attachment-tray` (2 classes) and
+ * mounts AFTER this stylesheet, so a same-specificity rule here would lose the cascade-order tie
+ * exactly like `.jini-chat-pane__header` and `.jini-message-list > .jini-message-user
+ * .jini-message-content` already had to work around with the identical trick.
+ */
+
+/* The divider the owner asked for ("a thin barrier between the text input and the plugin row"),
+ * mirroring the SAME hairline Jini's own footer already uses one zone down
+ * (`.jini-chat-pane .jini-composer-footer { border-top: 1px solid var(--jini-chat-border-soft) }`)
+ * — reusing that exact token/pattern reads as "one more zone of the same control" instead of a
+ * new visual language. Only ever visible when there is something pinned: `SelectedAgentPluginTray`
+ * renders NO DOM at all (not just a hidden node) when `chips.length === 0`, so there is nothing for
+ * this border to attach to on an empty tray — no stray line shows up for a conversation with
+ * nothing pinned.
+ *
+ * `flex-wrap: nowrap` + `overflow-x: auto` replace Jini's own wrap-and-grow behavior with a single
+ * scrollable row, so 3+ pinned chips scroll instead of pushing the composer taller. The mask-image
+ * pair is a static edge-fade affordance ("is there more?") — matches the tray's own real
+ * background (inherited from `.jini-composer`'s `--jini-chat-subtle`, which this file already
+ * remaps to `--surface-2` above) so it reads as the row fading into its own surface, not a new
+ * color.
+ */
+.admin-chat-dock .jini-chat-pane .jini-composer-leading .jini-attachment-tray {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-height: none;
+  padding-bottom: 10px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--jini-chat-border-soft);
+  scrollbar-width: thin;
+  -webkit-mask-image: linear-gradient(to right, transparent, black 18px, black calc(100% - 18px), transparent);
+  mask-image: linear-gradient(to right, transparent, black 18px, black calc(100% - 18px), transparent);
+}
+
+/* Without this, a chip nearest the edge can shrink (flex's default `flex-shrink: 1`) rather than
+   overflow into the new scrollable row, which would clip its label text before the row ever
+   scrolls. `flex: none` keeps every chip at its natural width regardless of how many are pinned. */
+.admin-chat-dock .jini-chat-pane .jini-composer-leading .jini-attachment-chip {
+  flex: none;
+}
+
+/* --- Runtime/agent picker --- */
+
+.jini-runtime-trigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  border-radius: var(--r-pill);
+  padding: 5px 10px 5px 6px;
+  font-size: 12.5px;
+  cursor: pointer;
+  color: var(--fg-2);
+}
+
+.jini-runtime-trigger__chevron {
+  color: var(--faint);
+  font-size: 10px;
+}
+
+.jini-runtime-popover {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  min-width: 220px;
+}
+
+.jini-runtime-popover__head {
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--faint);
+  border-bottom: 1px solid var(--border);
+}
+
+.jini-runtime-section-label {
+  padding: 6px 12px 2px;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--faint);
+}
+
+.jini-runtime-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.jini-runtime-select:hover {
+  background: var(--surface-2);
+}
+
+.jini-runtime-agent__copy {
+  display: flex;
+  flex-direction: column;
+}
+
+.jini-runtime-agent__status {
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.jini-runtime-empty {
+  padding: 10px 12px;
+  font-size: 12.5px;
+  color: var(--faint);
+}
+
+.jini-runtime-rescan {
+  width: 100%;
+  border: none;
+  border-top: 1px solid var(--border);
+  background: transparent;
+  color: var(--link);
+  padding: 8px 12px;
+  font-size: 12.5px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.jini-runtime-check {
+  color: var(--ok);
+}
+
+/* --- Conversation switcher (`ConversationList` from `@jini-ai/chat/react`) ---------------------
+ *
+ * The package ships semantic markup with `jini-conv-*` class names and no CSS at all, exactly
+ * like every other component it exports — see this file's header. Without these rules the
+ * switcher renders as unstyled block elements: the dropdown has no surface of its own, so it
+ * bleeds through onto the composer beneath it, and its heading, count and "New" button stack
+ * on top of the placeholder text instead of forming a panel.
+ *
+ * Deliberately anchored to `.admin-chat-dock` so these do not leak onto any other pane, and
+ * built from the same `--jini-chat-*` custom properties the shell above defines, so the
+ * switcher inherits light/dark and accent changes rather than pinning its own colours.
+ */
+
+.jini-conv {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.jini-conv-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.jini-conv-trigger:hover {
+  background: var(--surface-2);
+  color: var(--fg);
+}
+
+.jini-conv-trigger-open {
+  border-color: var(--accent-text);
+  color: var(--accent-text);
+}
+
+/* Absolute rather than in flow: the panel must float ABOVE the transcript, not push it down.
+ *
+ * Anchored RIGHT, not left. The trigger sits at the right edge of the pane header, so a
+ * left-anchored panel grows rightward off the dock — and `.admin-chat-dock` sets
+ * `overflow: hidden`, so it does not merely spill, it gets sliced: the heading and the search
+ * field were cut mid-glyph. Anchoring to the same edge the trigger is pinned to makes the panel
+ * open inward, where there is room.
+ *
+ * `width` is expressed against the dock rather than the viewport for the same reason — the
+ * constraint that matters is the 380px dock, and `100vw` would happily allow a panel three times
+ * too wide on a large screen. */
+.jini-conv-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  left: auto;
+  z-index: 40;
+  width: max-content;
+  min-width: 260px;
+  max-width: min(340px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 12%);
+  overflow: hidden;
+}
+
+.jini-conv-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.jini-conv-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+/* Its own element and its own gap — as a bare sibling text node the count rendered flush
+   against the heading, reading as "Conversations0". */
+.jini-conv-count {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+
+.jini-conv-new {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fg);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.jini-conv-new:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+.jini-conv-new:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.jini-conv-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 12px;
+  padding: 0 10px;
+  /* Same fill as the composer textarea (`--jini-chat-subtle`, which resolves to this same
+     `--surface-2` on `.admin-chat-dock .jini-chat-pane` above) — the owner wants the two to read
+     as one system rather than a white search box sitting inside a white panel next to a grey
+     composer. */
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--faint);
+  transition: border-color 120ms ease;
+}
+
+/*
+ * Focus ring, not just a border-color swap on the wrapper above — same two-part shape the
+ * composer's own fix (`.admin-chat-dock .jini-chat-pane .jini-composer:focus-within` /
+ * `.jini-composer-input:focus` a few hundred lines up) already uses, for the same reason: this is
+ * a bare `<input>` too, so `styles.css`'s global WCAG 2.1 SC 1.4.11 rule
+ * (`input:focus, select:focus, textarea:focus { box-shadow: 0 0 0 3px var(--primary-ring) }`,
+ * unscoped, `styles.css` line ~289) matches it and painted the accent-coloured ring the owner saw
+ * as "light red/pink" — `--primary-ring` is `--primary` (the burnt-orange accent) at low alpha,
+ * which desaturates to a dusty pink on the search box's own light fill. `box-shadow` never
+ * cascades from a parent, so suppressing it anywhere other than on the `<input>` itself (as the
+ * composer fix's own comment found the hard way) would not reach it.
+ *
+ * Suppressing the ring outright would leave focus with no visible state change at all — an
+ * accessibility regression the composer fix deliberately avoided by stepping the WRAPPER's own
+ * border a stop darker instead, and this reuses that exact idiom (`.jini-conv-new:hover` a few
+ * rules up already steps `--border` to `--border-strong` the same way) rather than inventing a
+ * second focus language for this one control.
+ */
+.jini-conv-search:focus-within {
+  border-color: var(--border-strong);
+}
+
+.jini-conv-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  color: var(--fg);
+}
+
+.jini-conv-search input:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+/* Native affordance removed: it sits inside our bordered wrapper and renders as a second,
+   differently-styled control. */
+.jini-conv-search input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+/* Scrolls rather than growing without limit — a year of chats must not produce a panel taller
+   than the viewport with its "New" button pushed off-screen. */
+.jini-conv-list {
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 4px 8px 8px;
+}
+
+.jini-conv-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 2px 8px;
+  border-radius: 8px;
+}
+
+.jini-conv-item:hover {
+  background: var(--surface-2);
+}
+
+.jini-conv-item-active {
+  background: var(--accent-soft, var(--surface-2));
+}
+
+.jini-conv-item-select {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  color: var(--fg);
+  cursor: pointer;
+}
+
+/* The title yields to the meta rather than wrapping to a second line: a list of chats is
+   scanned by first words, and ragged two-line rows destroy that. */
+.jini-conv-item-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.jini-conv-item-meta {
+  flex: none;
+  font-size: 11px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hidden until the row is hovered or the button itself is focused. Keeping the focus-visible
+   case is what stops this being keyboard-inaccessible — a delete you can tab to but never see
+   is worse than no delete at all. */
+.jini-conv-item-delete {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.jini-conv-item:hover .jini-conv-item-delete,
+.jini-conv-item-delete:focus-visible {
+  opacity: 1;
+}
+
+.jini-conv-item-delete:hover {
+  background: var(--surface);
+  color: var(--danger);
+}
+
+.jini-conv-rename {
+  flex: 1;
+  min-width: 0;
+  margin: 4px 0;
+  padding: 6px 8px;
+  border: 1px solid var(--accent-text);
+  border-radius: 6px;
+  background: var(--surface);
+  font: inherit;
+  font-size: 13px;
+  color: var(--fg);
+  outline: none;
+}
+
+.jini-conv-empty {
+  padding: 18px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--faint);
+}
+
+/*
+ * `@jini-ai/chat`'s `A2uiSurfaceCard` ships these class names unstyled on purpose (same posture as
+ * every other A2UI primitive — see `playground.css`'s own note on `.a2ui-column`). Left unstyled,
+ * a catalog-validation refusal reads as plain body text, indistinguishable from a normal reply —
+ * exactly what makes a broken render easy to miss. Matches `styles.css`'s existing `.notice.error`
+ * shape/colors so a refusal reads as the same kind of thing everywhere else in this app says
+ * "something went wrong.".
+ *
+ * The extra 3px `border-left` this used to layer on top of the uniform 1px danger border below —
+ * thickening only the left edge into the same left-accent-rail idiom `styles.css`'s `.notice`/
+ * `.card-danger` used to carry — is gone (2026-08-31, owner's explicit call, retired app-wide). The
+ * remaining `border: 1px solid var(--danger)` already outlines all four sides in the danger color;
+ * dropping the extra left rule loses no signal, it just stops making one edge inconsistent with the
+ * other three.
+ */
+.a2ui-surface-refused,
+.a2ui-surface-notice-refused,
+.a2ui-surface-notice-delivery-failed {
+  display: block;
+  border: 1px solid var(--danger);
+  background: var(--danger-bg);
+  color: var(--danger);
+  padding: 0.85rem 1rem;
+  border-radius: var(--r-md);
+  font-size: var(--text-sm);
+}

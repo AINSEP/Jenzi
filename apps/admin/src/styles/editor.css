@@ -1,0 +1,116 @@
+/**
+ * `/admin/posts/:id` (`PostEditor.tsx`, shared with Pages via the same route — see that file's
+ * header) — layout-pass companion, same scoped-partial pattern `styles/forms.css` established
+ * (another agent currently owns `styles.css`, so new rules live here instead and get imported
+ * separately from `main.tsx`).
+ *
+ * Everything this screen needed already exists in `styles.css` (`.page`/`.page-header`/
+ * `.editor-*`/`.tb-btn`/the button-hierarchy classes, plus the now-global `.widget-add-control`
+ * spacing rule — see `PostEditor.tsx`'s `Toolbar` comment for that history).
+ */
+
+/**
+ * Accessibility pass (audit: `PostEditor.tsx`/`CollectionEntryEditor.tsx`/
+ * `WidgetInstanceEditor.tsx`/`MenuEditor.tsx` title/slug/menu-item-row fields were
+ * placeholder-only — no `<label>`, so a screen reader gets nothing or falls back to the raw
+ * `type="text"` announcement; `MenuEditor.tsx`'s `ItemRow` target-kind `<select>` had no
+ * accessible name at all). Every fix wraps the already-styled control in a real `<label>`
+ * (association via nesting, same mechanism `Seo.tsx` uses) with a `.visually-hidden`
+ * (`styles.css`) text child — none of these rows had room for a new *visible* caption without
+ * a layout redesign that isn't this pass's job, so the label is real but not painted.
+ *
+ * `display: contents` drops the wrapping `<label>`'s own box from the layout tree, so the
+ * wrapped `<input>`/`<select>` keeps exactly the flex/grid sizing its containing row already
+ * prescribes in `styles.css` (`.editor-slug`'s `input` width, `.menu-item-fields`'s per-field
+ * `flex-basis` rules keyed on tag/placeholder, `.page`'s column stretch for the bare title
+ * inputs) — only the DOM nesting changes, nothing repaints or resizes. `display: contents` does
+ * not affect the label-for-control association itself (that's DOM nesting, not paint), so this
+ * is purely a layout no-op wrapped around a real accessibility fix.
+ */
+.a11y-label-wrap {
+  display: contents;
+}
+
+/* `.editor-title:focus` (styles.css) replaces the global `input:focus`/`select:focus` box-shadow
+ * ring with a plain `border-bottom-color` swap — a color-only focus state, which fails WCAG 2.1
+ * SC 1.4.11 (non-text contrast: a focus indicator cannot rely on color alone) and the
+ * frontend-accessibility skill's own checklist ("visible focus indicator... never `outline: none`
+ * without a replacement"). Confirmed live by tabbing to a title field in the rendered app: the
+ * only visible change was a 1px line thinner than the box-shadow ring every other input gets.
+ * Restores the same `--primary-ring` box-shadow every other input/select/textarea already has,
+ * layered on top of (not replacing) the border-bottom color swap, which stays this control's own
+ * visual signature. This selector has the same specificity as `styles.css`'s — it wins purely on
+ * source order, since `main.tsx` imports this file after `styles.css`. */
+.editor-title:focus {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--primary-ring);
+  border-bottom-color: var(--accent-text);
+}
+
+/* `.link-button` (Users.tsx's username toggle, Members.tsx's email toggle) is defined in
+ * styles.css, not here — it had no CSS at all for part of this session, then briefly had two
+ * independent same-name definitions (one here, one there) racing a shared specificity collision
+ * with `.list-table td button:not([class*="btn-"])`. styles.css's owner fixed the collision at
+ * its root (`:not([class*="btn-"]):not(.link-button)`) rather than out-specificing it from a
+ * second file, which is the better fix — this file's copy was removed rather than left as
+ * redundant, competing CSS for the same class. */
+
+/*
+ * Edit/Preview toolbar + preview pane (2026-08-11) — the Post editor's own half of the
+ * `.page-editor-toolbar`/`.segmented` chrome it now reuses directly from `styles/pages.css` (see
+ * `PostEditor.tsx`'s own comment on that toolbar for why reuse, not a parallel copy). What's new
+ * here is Post-specific: the toolbar-to-pane gap fix and the preview iframe's own sizing, neither
+ * of which Pages has an equivalent of (Pages scales its preview to simulated device widths; Posts
+ * doesn't, so it needs none of that machinery).
+ */
+
+/* `.page` is `display: flex; flex-direction: column; gap: var(--space-6)` (styles.css) — that gap
+ * lands between `.page-editor-toolbar` and whichever pane follows it (the Tiptap shell or
+ * `PostPreview`'s frame) same as it does everywhere else on this screen, but the owner wants
+ * noticeably less space specifically at this one step (2026-08-11 feedback, matching the identical
+ * ask already fixed on the Pages side — `styles/pages.css`'s own `.page > .page-preview-frame` rule
+ * and its "Measured: 36px -> 12px" note). Cancelling exactly `--space-6` here leaves only
+ * `.page-editor-toolbar`'s own `0.75rem` bottom margin as the visible gap, reusing a token already
+ * on the page rather than a new magic number.
+ *
+ * A dedicated class, not a `.page > .editor-shell` child-combinator like Pages used: `.editor-shell`
+ * has OTHER direct-child-of-`.page` consumers with no toolbar above them at all
+ * (`CollectionEntryEditor.tsx`) — a child combinator would have pulled THEIR pane up too, with
+ * nothing to close the gap against. Applied to both of `PostEditor.tsx`'s panes (the Tiptap shell
+ * and `PostPreview`'s frame) so the toolbar-to-pane gap is identical whichever tab is active. */
+.post-editor-pane { margin-top: calc(-1 * var(--space-6)); }
+
+/* The Preview tab's iframe — either the live public site (`siteUrl`) or `SrcDocSandbox`'s sandboxed
+ * `srcDoc` render of the editor buffer; see `PostPreview`'s own doc comment in `PostEditor.tsx` for
+ * which and when. No device-width scaling transform here (unlike Pages' `.page-preview-scaler`) —
+ * nothing asked for a Desktop/Tablet/Mobile toggle on this screen, so the frame just fills its
+ * `.editor-shell` at natural width. `32rem` matches Pages' own HTML/Interactive tab height
+ * (`.page-html-source`/`.interactive-html-editor`, `styles/pages.css`) for the same reason those two
+ * chose one shared number: visual parity between the two editors' panes. */
+.editor-preview-iframe { width: 100%; height: 32rem; border: 0; display: block; background: var(--surface); }
+
+/* Shown under the frame only when `PostPreview` cannot iframe the real published URL (draft, or
+   unsaved changes) — mirrors `styles/pages.css`'s `.page-preview-notice` verbatim; not reused
+   directly since it lives in the Pages-only stylesheet (see that file's own header on why Pages and
+   Posts stay separate). */
+.editor-preview-notice { margin: 0.5rem 0 0; font-size: 0.85rem; color: var(--muted); }
+
+/* `MenuEditor.tsx`'s per-item `<details class="menu-item-advanced">` (cssClass/description/icon/rel/
+ * openInNewTab) — lives here rather than `styles.css` (that file's own `.menu-item-fields` etc. are
+ * currently owned by another agent's concurrent edit; see this file's header for the same reasoning
+ * `.editor-preview-iframe` above already follows). Indented to sit under the row it belongs to, same
+ * `.menu-item-row[style*="margin-left"]` left-border convention `styles.css` uses for nested rows. */
+.menu-item-advanced { margin: 0.35rem 0 0; font-size: 0.85rem; }
+.menu-item-advanced > summary { cursor: pointer; color: var(--muted); width: fit-content; }
+.menu-item-advanced-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.35rem;
+  padding-left: 0.9rem;
+  border-left: 2px solid var(--border);
+}
+.menu-item-advanced-fields input[type="text"],
+.menu-item-advanced-fields input:not([type]) { flex: 1 1 9rem; min-width: 7rem; font-size: 0.85rem; padding: 0.35rem 0.55rem; }
+/* Same shape as `styles.css`'s `.collections-term-checkbox` — inline-flex row, small gap, no box. */
+.menu-item-advanced-checkbox { display: inline-flex; align-items: center; gap: 0.35rem; }

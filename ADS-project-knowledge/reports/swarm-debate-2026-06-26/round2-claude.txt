@@ -1,0 +1,98 @@
+# Round 2 — Peer A (claude-opus-4-8)
+
+## 1. Where I disagree with the other two peers
+
+**Peer B (Gemini), "SQLite→Postgres is already solved by Prisma/Drizzle" — wrong, and it's the exact trap.** Drizzle/Kysely are *query builders that emit dialect-specific SQL*. They do not abstract row-level security, full-text search (FTS5 vs `tsvector`/`pg_trgm`), JSON/JSONB semantics, arrays/enums, `ALTER TABLE` mechanics, advisory locks, `LISTEN/NOTIFY`, or `pgvector`. Calling portability "solved" is the leaky-abstraction error wearing a library as a disguise. The builder saves you on CRUD and saves you *nowhere* on the high-value features — which are precisely tenancy isolation, search, and AI vector retrieval. I'll hold this line hard.
+
+**Peer B's "Web Components or write 4 UI versions" dichotomy — real, but not a launch blocker, and the author already dodged it.** It's the sharpest single observation from Round 1, but it only bites if you chase multi-framework. The author explicitly defers Vue/Svelte/Angular and ships React-only. So Peer B is describing a *2027 problem*, not an MVP problem. I side with the author against treating it as live.
+
+**Peer C (gpt-5.5), 0.86-it-fails and the ERP anchor — both overstated.** C's prior art leaned on Frappe/Odoo/ERPNext, which the author correctly rejects: web-product primitives (users, listings, bookings, subs, content gating) are a *far* smaller and more constrained surface than ERP's accounting/inventory/manufacturing/double-entry. C imported ERP's complexity into the estimate and got a doom number. That said — **C changed my mind on one thing:** "adapters promise behavioral *contracts*, not feature parity" is a better framing than my Round 1 "Postgres first." I'm adopting it below. And C's "declarative extensions vs trusted server-code plugins" split is right — the author adopted essentially exactly that.
+
+**Where I walk back my own Round 1:** I said *Postgres first*. I'm retracting it. The author's DX objection plus the database-per-tenant model (below) defeats my multi-tenancy argument. New position: **libSQL everywhere, Postgres as an enterprise escape hatch** — not the default.
+
+## 2. DB verdict
+
+**Is "SQLite/PocketBase default + adapter-swap to Postgres" viable for OSS?** Partly — but not the way the author framed it. The adapter does *not* save you. It saves CRUD and breaks at exactly four seams: (1) **tenancy** — Postgres has native RLS, SQLite has none, so if isolation lives in RLS you cannot swap; if it lives in app-layer `tenant_id` middleware it's portable but you've surrendered defense-in-depth; (2) **search** — FTS5 ≠ `tsvector`; (3) **AI** — no `pgvector` in SQLite, so embeddings/RAG break on swap; (4) **migrations** — SQLite's table-rebuild dance vs Postgres `ALTER` are different mechanics, and your `generateMigration` tool has to emit both. A "swap" between these is a rewrite at the seams that matter.
+
+**So don't swap. Eliminate the swap.** The author's instinct ("keep it minimal, one binary") is right; the conclusion ("swap later") is the mistake. The clean move: **libSQL/Turso as the same engine local AND hosted.** That kills Peer C's local↔hosted behavioral-drift concern *by construction* (same engine, no second dialect) and kills my Round 1 multi-tenancy objection, because **Turso's database-per-tenant is first-class** — physical isolation per org, no shared-DB RLS needed, scales to millions of DBs. The thing I said SQLite "fights" (shared multi-tenant DB), libSQL routes around entirely.
+
+**Turso vs PocketBase — pick Turso (libSQL).** PocketBase is the wrong substrate for *this* architecture: it's a **Go** binary that wants to *be* your backend — it ships its own auth, access rules, realtime, and admin UI. Your kernel is **TypeScript** with Better Auth and your own admin. You'd either swallow PocketBase's whole worldview or use only its embedded SQLite — at which point you should just use libSQL directly. PocketBase is excellent for a no-backend weekend MVP; it fights a TS-kernel product OS.
+
+libSQL wins because: same engine local↔hosted (no drift, no swap), embedded replicas (local-first reads — directly enables the B1 desktop-sync story), database-per-tenant (multi-tenancy solved physically), and it's an embeddable *library* that fits the headless kernel, not a competing server.
+
+**Two caveats I won't hand-wave:** (a) Turso-the-company has pivoted/deprecated before — so depend on **libSQL the open-source engine** (self-hostable), treat Turso-the-host as optional. (b) Keep Drizzle/Kysely anyway — *not* to swap by default, but so the genuine `pgvector`/analytics customer has a documented Postgres escape hatch. Default path: libSQL, no swap, ever.
+
+## 3. B1 — local binary vs desktop vs both
+
+**There is exactly one runtime; the rest are shells.** Write a headless TS kernel + server (Hono on Bun/Node) that is *spawnable, supervisable, and exposes a stable local API* (HTTP/IPC). Then:
+- **CLI binary** = runtime + a thin CLI front (`tovu dev`).
+- **Desktop app** = a **Tauri** shell that supervises one runtime process *per project* and gives a project-manager UI. Tauri over Electron: smaller, and it spawns the Bun/Node sidecar cleanly, plus its keyring covers BYOK storage (§4).
+- **Hosted** = the same runtime + a control plane (multi-tenant routing, billing, orchestration).
+
+You never write the runtime three times. You write it once and wrap it in three supervisors. If you find business logic in the CLI or the desktop shell, that's the bug.
+
+**Sequencing: binary first, desktop second, do not build both day one.** But *architect* for it on day one — the single architectural requirement is that the runtime be a headless, spawnable process with a stable local API and no assumption it owns the screen. That's cheap to honor early and impossible to retrofit late. Desktop then becomes "Tauri shell that runs N runtimes and lists projects" — weeks, not a rewrite.
+
+**Identity/sync boundary:** identity lives in the **control plane (cloud)**. Local runtime is anonymous/offline by default; "login" attaches a cloud identity that lets desktop **pull manifests + data down**. Critically — **sync the app manifest + migrations (declarative, diffable, mergeable), not a binary DB blob.** The manifest is the author's own single source of truth; treat it like code (git-backed). Data syncs separately via libSQL embedded replicas / export. **Conflict model:** hosted is source-of-truth post-deploy; a desktop edit creates a new manifest *version/branch* pushed up like a PR. Don't attempt bidirectional live DB merge — that's a swamp. Manifest-as-code + replica-for-data is the clean line.
+
+## 4. B2 — BYOK vs managed credits
+
+**Same call sites, swapped provider — the boundary is a gateway, not a branch in your app code.**
+
+Lessons from the OSS field:
+- **Cline / Continue / Aider / OpenHands** all converge on one `LLMProvider` port with pluggable backends (Anthropic, OpenAI, OpenRouter, Bedrock, Ollama). **OpenRouter** is the universal "one key, many models" escape hatch — support it and you inherit breadth for free.
+- **Key storage:** OS keychain (Tauri keyring / VS Code SecretStorage — what Cline uses), env-var/`.env` fallback for headless/CI (Aider's model). Never plaintext in the repo.
+- **Don't hand-roll the provider abstraction** — build on the **Vercel AI SDK** (provider-agnostic `generateText`/`streamText` across Anthropic/OpenAI/etc.). That's your "same codebase, many providers" layer, done.
+
+Architecture for the BYOK↔managed boundary:
+```
+ai.generate(...)  // identical call site everywhere
+model config: { provider, apiKey?, baseURL? }
+  BYOK (local):   baseURL = api.anthropic.com,  apiKey = user's (keychain)  → direct, no metering, no markup
+  Managed (cloud):baseURL = YOUR gateway,        apiKey = product session token
+```
+The hosted **gateway** is a proxy that speaks the same API: auth → rate-limit → meter tokens → call upstream with *your* vendor key → record usage → bill. The client never sees your key; the only difference between BYOK and managed is the `baseURL` and which token you present. **Enforce all limits server-side** — never trust the client for spend caps.
+
+Two concrete details that matter here:
+- **Use Anthropic prompt caching in the gateway.** Your system context (the app-graph + tool definitions) is large and stable across turns — cache it (5-min TTL) and you cut managed token cost substantially. This is the single biggest lever on hosted COGS.
+- **Keep the direct path truly direct.** BYOK users must hit the vendor, *not* your gateway — otherwise you pay for their tokens. Emit a unified `usage` event on both paths so the same UI shows spend whether local or hosted.
+
+## 5. Critique of the author's attached design
+
+**Genuinely good:**
+- **The reframe** ("product OS," durable upgradeable runtime not disposable generated code) is correct and matches where Peer C and I landed.
+- **App manifest as single source of truth** — this is the keystone. It's the diffable artifact that makes local↔desktop↔hosted sync tractable (it's what §3's whole model hangs on). Keep it.
+- **Constrained AI tools over a typed app graph** (`createResource`/`addField`/`addPermissionRule`/…) — the strongest idea in the doc and the real moat candidate. "AI mutates a structured product model" beats "AI edits random files."
+- **Permissions named as the biggest primitive** — correct, and most teams discover this two years late.
+- **Declarative extensions vs trusted server-code plugins, permission manifests, signing** — adopts the right model.
+- **The "do NOT" list** (no cloud-first, no Vue/Svelte early, React-only, one vertical) — correctly refuses the Round 1 traps.
+
+**Wrong / risky:**
+- **It underestimates the manifest↔code gap.** The triad cleanly handles the ~70% that's declarative — `addField` → kernel regenerates CRUD/admin/API (Directus/Payload already prove this works). But `addPage` and `addWorkflow` are *not* the same kind of tool as `addField`. A page/workflow tool expressive enough to build a real product is basically a programming language; constrain it and it can't build differentiated products; don't constrain it and it's just free-form codegen with extra steps. The moment a user wants a custom checkout, a matching algorithm, or a non-CRUD interaction, the AI drops to actual code — and the triad gives it **no special advantage there.** The 30% that's custom is exactly where products differentiate and where users push hardest. This tension is unresolved and the design treats it as solved.
+- **`database: 'sqlite'|'supabase'|'postgres'|'mysql'|'turso'` as an interchangeable enum** — the leaky-abstraction trap walking back in through the manifest. Listing five DBs implies parity that doesn't exist (§2). MySQL is an odd fifth wheel; Supabase *is* Postgres. Collapse to **libSQL default + Postgres escape hatch.**
+- **Too many "OR" forks for an MVP:** "Better Auth OR Auth.js," "Stripe→Paddle/Lemon," "Inngest/Trigger," "TanStack/Remix/Next." Every "OR" is a compat matrix you swore to kill in Round 1. Pick one of each for v1 (Better Auth, Stripe, one job runner, TanStack Start); make the rest post-1.0 adapters. The adapter philosophy is being used to *avoid deciding*.
+- **Plugin API scheduled too early.** The design lists `plugins-sdk` as a day-one package and "plugin API v0" in phase 1. My Round 1 #1 risk stands: **freeze the public plugin contract last, not first.** Ship the verticals as *first-party modules*, let them reveal the real extension points, then extract the public API in phase 3. Mark it explicitly private/unstable until then. "Permission manifests + signing + version compat" is the right *governance vocabulary* but it is not a substitute for *not freezing the contract before you understand it.*
+
+**Missing:**
+- **Migration *lifecycle*, not just `generateMigration`.** A tool that emits a migration ≠ a system that safely migrates live tenant data across N installed plugins with rollback. This was my Round 1 #2 (WordPress's *actual* moat) and the design lists the tool but not the lifecycle.
+- **The cold-start / marketplace flywheel — still unanswered.** `templates/` are first-party and good, but templates are not a marketplace. The third-party plugin/theme *economy* — which I argued is the only durable moat — has no go-to-market and no answer to "who's the first third-party author and why do they show up before users?"
+- **The 30%-custom-code story** (above).
+- Desktop sync/identity (the §3 design) isn't in the doc.
+
+**Does it resolve the Round 1 #1 risks?** Mixed: plugin-API permanence — *named, not resolved* (still scheduled too early). Portability contract — *made worse* by the 5-DB enum unless they adopt libSQL-everywhere; adopt §2 and it's resolved. Plugin-UI-across-frameworks — *resolved by deferral* (React-only). One of three solved, one solvable, one still open.
+
+**On the wedge:** marketplaces/booking/directory/membership is five verticals, i.e. a "category of categories" — still slightly broad. And **the author picked the hardest of the five as flagship.** Marketplaces are two-sided: escrow/split payments (Stripe Connect), trust/moderation, search ranking — maximum *custom-code* surface and regulatory complexity, which is exactly where the manifest↔code gap (above) will fail most visibly. Reorder: lead with **paid membership communities + the booking subset** — smallest, most-shared primitive set (users, subs, content gating, payments, roles), your strongest subsystems, least custom logic, and it's where the "non-dev talks to AI to build a thing" ICP actually lives. Directory second. **Marketplace last.**
+
+## 6. Updated confidence + the one thing to validate next
+
+The author materially improved the odds: narrowed the wedge, moved toward a libSQL-friendly DB story, deferred multi-framework, adopted the declarative/server-plugin split. That moves me off my Round 1 0.35.
+
+- **P(narrowed v1 ships and gets real OSS dev adoption): ~0.45–0.50.**
+- **P(becomes a durable business with a third-party marketplace moat): ~0.25** (the flywheel is still unanswered).
+
+**The single most important thing to validate next — one PoC that tests three risks at once:** Take the **membership** template, and have the AI use the *constrained tools* to make one **non-trivial** change that requires BOTH a declarative manifest mutation AND custom server/UI code (e.g. "add tiered membership with a custom upgrade-proration flow"). Then prove three things from that single change:
+1. it emits a **safe, reversible migration** against live tenant data (tests the migration *lifecycle*, not the tool);
+2. the resulting app **survives a core-version upgrade** without breaking (tests plugin/contract permanence);
+3. the **same app moves local→hosted with zero behavioral drift** (tests the libSQL bet and the portability contract).
+
+If that demo holds, the manifest↔code gap is bridgeable and the moat is real. If the AI can only do the declarative half cleanly and the custom half degrades into ordinary file-editing, you've learned the moat is 70% of a product — and you'll want to know that before phase 2, not after.

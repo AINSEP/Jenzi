@@ -1,0 +1,213 @@
+/*
+ * The Pages editor — the preview/HTML surface that replaces Tiptap for `kind: "page"` entries.
+ *
+ * Its own file rather than an addition to `editor.css`, because Pages and Posts are separate
+ * features and `editor.css` is the Post editor's. The header chrome classes this screen reuses
+ * (`.editor-title`, `.editor-slug`) still live there and are deliberately NOT copied here — one
+ * definition, shared, rather than two that drift.
+ */
+
+/*
+ * Title + slug share one row (owner feedback, 2026-08-11: "Cap the title input at half the page
+ * ... Right justify [the slug] as the other half of that line of the title"). `justify-content:
+ * space-between` does the right-justify: `.editor-slug` has no explicit width, so it hugs the
+ * row's right edge on its own.
+ *
+ * The width cap targets `.editor-title` directly, NOT a wrapping class on its `<label>` — the
+ * label carries `.a11y-label-wrap` (`styles/editor.css`), which is `display: contents` precisely so
+ * the label drops out of the layout tree and its child input becomes the row's real flex item; a
+ * `max-width` on the label itself would sit on a box that is never generated and do nothing. `flex:
+ * 1 1 50%` + `max-width: 50%` (rather than a bare `width: 50%`) lets the title GROW to fill the
+ * half if the slug group is narrower than its own half, while never exceeding it.
+ *
+ * The `border-image` fade on the title (below) matches the Post editor's `.editor-title-row
+ * .editor-title` treatment (`styles.css`, 2026-08-11) — same problem, same fix: a hard-edged
+ * `border-bottom` that stops at the input's half-width edge reads as an accidentally truncated
+ * divider, because it sits directly beside the slug group with no comparable line under it. Tapering
+ * it to transparent over the last third of the input's width reads as a deliberate typographic
+ * accent instead. `:focus` gets its own override for the same reason the Post editor's does: once
+ * `border-image` is set it owns painting that edge, so the base `border-bottom-color` this input
+ * would otherwise pick up on focus (`.editor-title:focus`, `styles.css`) has nothing left to paint —
+ * the override below carries that same `--accent-text` focus signal through the gradient instead.
+ * Keep the two editors in sync if this changes again — same DOM shape, same rule, same fix.
+ */
+.page-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4, 1rem);
+  flex-wrap: wrap;
+}
+
+.page-title-row .editor-title {
+  flex: 1 1 50%;
+  max-width: 50%;
+  min-width: 0;
+  border-image: linear-gradient(to right, var(--border) 65%, transparent) 1;
+}
+
+.page-title-row .editor-title:focus {
+  border-image: linear-gradient(to right, var(--accent-text) 65%, transparent) 1;
+}
+
+/* Below this width the halves read as cramped rather than "comfortably usable" (title and slug are
+   both free-typed inputs) — stack them full-width instead, same breakpoint `.editor-slug-row` (the
+   Post editor's equivalent row, `styles.css`) already stacks at. */
+@media (max-width: 640px) {
+  .page-title-row { flex-direction: column; align-items: stretch; }
+  .page-title-row .editor-title { max-width: 100%; }
+  .page-title-row .editor-slug { justify-content: center; text-align: center; }
+}
+
+.page-editor-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin: 1rem 0 0.75rem;
+}
+
+.segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.2rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.segmented button {
+  border: 0;
+  background: transparent;
+  padding: 0.35rem 0.75rem;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.segmented button.is-active {
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
+}
+
+.page-editor-width {
+  padding: 0 0.5rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * Groups the device-width control and the template picker on the toolbar's right side (owner
+ * feedback, 2026-08-11: both move onto the one row the view tabs already occupy). A plain
+ * wrapper, not a new flex-item shape — `.page-editor-toolbar`'s own `justify-content: space-between`
+ * still just places two things: the tabs on the left, this group on the right.
+ *
+ * `flex-wrap: wrap` here (independent of `.page-editor-toolbar`'s own wrap) is the narrow-viewport
+ * degrade: three variable-width control clusters (tabs, device-width, template) collide sooner than
+ * the two-cluster toolbar did before this change, so this group can drop its own two children to a
+ * second line without the tabs above it needing to move. The template `<select>` shrinking below its
+ * shared 14rem width (`.editor-template-picker select`, `styles.css`) is the OTHER half of that
+ * degrade — scoped to this wrapper only, so `PostEditor.tsx`'s own picker keeps its normal width.
+ */
+.page-editor-toolbar-end {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 720px) {
+  .page-editor-toolbar-end .editor-template-picker select {
+    width: auto;
+    min-width: 0;
+    max-width: 11rem;
+  }
+}
+
+/*
+ * `.page`'s own flex `gap: var(--space-6)` (24px) spaces every row evenly — title, slug, template
+ * picker, toolbar, content pane — and that even rhythm is right everywhere except the last step:
+ * the owner wants "very minimal space" between the toolbar and the content pane specifically,
+ * without disturbing the rows above it (2026-08-11 feedback). Cancelling exactly `--space-6` here
+ * removes that one flex gap so the ONLY space left between toolbar and pane is the toolbar's own
+ * existing `0.75rem` bottom margin (see `.page-editor-toolbar` above) — reusing a token already on
+ * the page rather than introducing a new magic number. Measured: 36px -> 12px.
+ *
+ * Scoped with the `.page >` child combinator, not the bare class: `PageEditor.tsx` renders these
+ * as direct children of `.page`, while `ThemeExplore.tsx` (the other consumer of these same class
+ * names) nests its copy inside `.theme-explore-main`, one level deeper — so this rule can never
+ * reach that screen's own spacing.
+ */
+.page > .page-preview-frame,
+.page > .page-html-source,
+.page > .interactive-html-editor {
+  margin-top: calc(-1 * var(--space-6));
+}
+
+/*
+ * The preview renders at a FIXED viewport width and is scaled down to fit — see
+ * `use-page-editor.hooks.ts`'s `PAGE_PREVIEW_WIDTHS`. `overflow: hidden` on the frame is what keeps
+ * the scaled box from spilling past the pane, and `transform-origin` at the top-left is what makes
+ * the scale shrink toward the corner instead of the centre (which would crop both sides).
+ */
+.page-preview-frame {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.page-preview-scaler {
+  transform-origin: top left;
+}
+
+.page-preview-iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+
+/* Shown above the frame only when `PagePreview` cannot iframe the real published URL (draft, or
+   unsaved changes) — see that component's own doc for why the raw-body fallback needs this
+   explanation instead of silently looking unstyled, and for why it renders BEFORE the (up to 900px
+   tall) frame rather than after it. */
+.page-preview-notice {
+  margin: 0 0 0.5rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.page-html-source {
+  width: 100%;
+  min-height: 32rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.82rem;
+  line-height: 1.6;
+  tab-size: 2;
+  resize: vertical;
+}
+
+/*
+ * The GrapesJS-backed "Interactive" tab (`@jini-ai/admin/react`'s `InteractiveHtmlEditor`). A
+ * fixed height, not `min-height` like `.page-html-source` above: GrapesJS is told `height: '100%'`
+ * at construction (`InteractiveHtmlEditor.hooks.tsx`), which only resolves against a parent with a
+ * concrete height — a `min-height`-only ancestor leaves that percentage undefined.
+ */
+.interactive-html-editor {
+  height: 32rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}

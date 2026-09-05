@@ -1,0 +1,127 @@
+Grounding confirmed. One immediate correction to the brief: Open WebUI **Pipelines are now legacy** (superseded by in-process Functions: Pipes/Filters/Actions), and "open design" is plausibly a *literal repo name* (nexu-io/open-design, an "open-source Claude Design alternative"), not just a description of Onlook. Both matter below.
+
+---
+
+# Round 3 — claude-opus-4-8, red team
+
+## 1. Adversarial findings (ranked)
+
+### F1 — The flexibility paradox is real, and it's the #1 threat. **Verdict: the author's instinct is wrong as stated.**
+"Ports & adapters at every layer = just good engineering" is the rationalization that kills this product. WordPress, Rails, Django, Supabase, PocketBase — *every* batteries-included system that won did so by being **rigid at the core and flexible only at the top layer**. WordPress is PHP+MySQL, period; the flexibility lives in themes/plugins, which sit *on top of* a frozen core. The magic ("it just works, pre-wired") is *literally produced by* the rigidity. You cannot pre-wire against an interface you intend to swap — pre-wiring means committing to concretes.
+
+So separate the seams honestly. Not all "ports" are equal:
+
+| Seam | Verdict | Why |
+|---|---|---|
+| **LLM provider** | ✅ Clean port | Genuinely request/response, OpenAI-compatible shape is a real standard. Adapter works. |
+| **Payments** | ✅ Clean port | Narrow, transactional, webhook-shaped. Stripe/LemonSqueezy/Paddle behind one interface is normal. |
+| **Object storage** | ✅ Clean port | S3 API is a de-facto standard; this is the *easiest* swap in software. |
+| **Auth/identity** | 🟡 Leaky port | Sessions/JWT/OAuth callback shapes differ; RLS coupling to DB. Portable as an interface, *not* as behavior. |
+| **Database** | 🔴 Capability profile, NOT a port | Round 2 already conceded this (RLS/FTS/JSON/locks/pgvector don't round-trip). Stop calling it swappable. It's "two supported engines with different feature sets." |
+| **UI platform** | 🔴 NOT a port — a research project | React↔Vue↔Svelte↔SwiftUI behind one adapter = Mitosis-class compiler research. Reactivity models, lifecycle, hydration, and component semantics do not share an interface. Anyone who ships this ships a lowest-common-denominator UI that is worse than just picking React. |
+
+**The rigid core must be:** (1) **one UI platform** (React/Next, pick it, marry it — this is your PHP+MySQL decision), (2) **one default data engine** (libSQL), (3) **the semantic IR / app-graph schema** (the manifest format is the contract everything hangs off — freeze its *shape* early even while its contents evolve), (4) **the constrained-tool vocabulary** (createResource/addField/...). Those four are the WordPress core. Everything else (themes, plugins, payment provider, LLM provider, storage) is the flexible top layer.
+
+"Flexible at every layer" produces a core pre-wired to *nothing* — a DI container with no opinions, which is the precise opposite of "WordPress for apps." **Adapter-everywhere is how you build a framework for framework-builders, not a product for app-builders.**
+
+### F2 — "One runtime, four shapes" leaks hardest at the data-isolation boundary, and that leak is load-bearing.
+Single-site, desktop-multi-project, and hosted-multi-tenant don't differ in *business logic* — they differ in the **trust and isolation model**, which is exactly the part that can't be a config flag:
+
+- **Single-site:** one DB, app-identity = the world, no tenant concept.
+- **Desktop-multi-project:** N isolated DBs, *no shared tenancy*, trust boundary = the OS user. Cross-project = file boundaries.
+- **Hosted-multi-tenant:** either db-per-tenant (orchestration burden) or shared-DB-with-RLS (a *fundamentally different query path* — every query is tenant-scoped, RLS enforced, noisy-neighbor managed).
+
+The genuinely shared part is the **domain/business logic and the manifest→behavior compiler** (~the top 60%). The runtime *kernel* — connection management, tenant resolution, identity context, migration application — is **not** shared; it's three implementations of one interface. That's fine and good, but stop selling it as "same code everywhere." The honest claim is: **"same application code, three different host adapters."** If the team believes the kernel is shared, they'll write a single-tenant kernel, bolt multi-tenancy on in year 2, and discover RLS/tenant-scoping has to thread through everything. Decide the tenant-context-propagation pattern **on day one** even if you only ship single-site — that's the one thing that's brutal to retrofit.
+
+### F3 — SQLite single-writer is a correctness problem the moment you add the AI agent. **(Underpriced.)**
+Round 2 treated libSQL as a clean adoption win. But your own design adds three concurrent writers to one file: **web requests + background jobs + an AI agent writing migrations/schema changes**. SQLite is single-writer; under contention you get `SQLITE_BUSY`/`SQLITE_LOCKED`. WAL mode helps reads-during-write but does **not** give you concurrent writers. And the AI agent isn't doing a fast UPDATE — it's running **DDL/migrations**, which take a write lock on the whole DB while users are live. That's a stall, possibly a failed request storm, at the worst time (right after the user asked the AI to change something).
+
+Mitigations exist but they're *architecture*, not footnotes: a **single serialized writer queue** (all writes through one actor), `busy_timeout`, migrations applied in a maintenance/shadow path with a swap, and explicitly **no "AI applies DDL to the live production DB" story** — AI proposes a migration, it's applied transactionally/offline, then promoted. Plus: **libSQL is effectively single-vendor (Turso)**; the embedded-replica and db-per-tenant magic is *their cloud*. Self-hosters rebuild that orchestration themselves. Price that as a real liability, not a checkbox.
+
+### F4 — The security surface is genuinely alarming and is being treated as an afterthought.
+Stack it up: **local binary + arbitrary third-party plugins + AI-generated code that executes + stored OAuth tokens + payment API keys + plugin-provided MCP tools that the AI will call.** This is a credential-exfiltration honeypot. The specific new risk the group hasn't named: **prompt-injection → tool-call → exfiltration.** A malicious plugin (or a poisoned data record the AI reads) can instruct the agent to call a plugin MCP tool that ships the keychain's OAuth tokens / Stripe key to an attacker. WordPress's plugin ecosystem is *already* the single largest source of web vulnerabilities on earth — and WordPress plugins can't be steered by an attacker through injected text. Yours can.
+
+This forces real architecture, not policy: plugins **sandboxed** (WASM/isolated process, capability-scoped — no ambient filesystem/network), the **CredentialBroker must never hand raw secrets to plugin code or to the model context** (broker performs the privileged call, returns results), AI-generated code runs in a **review/sandbox tier before it can touch secrets**, and MCP tools exposed to the agent are **allow-listed per app, not auto-discovered.** If this isn't designed in from F1's "rigid core," it cannot be added later — security is not a plugin.
+
+### F5 — The OSS monetization story contradicts the product's own excellence.
+This is the strategic flaw. If the OSS core is as good as the pitch — single binary, embedded libSQL, self-hosts trivially — **you have engineered away the reason to pay for hosting.** PocketBase and Supabase both self-host; their hosting revenue is correspondingly soft. "Vercel-like hosting" works for Vercel because Next.js builds/edge/serverless are genuinely painful to self-host *at scale*; a single Bun binary with a local DB is *not* painful to self-host. So the hosting moat is weak.
+
+The money is almost certainly: **(1) AI credits / managed gateway** (the BYOK→hosted-gateway path from Round 2 is the real meter — most users won't want to manage keys, and you take a margin), **(2) marketplace cut** (deferred, but it's the WordPress economic engine — the flywheel *is* the business), **(3) team/collaboration + governance** (RBAC, audit, SSO — the classic "open core, sell to teams"), and **(4) managed db-per-tenant / fleet ops** (the Turso-magic that's hard to self-host — sell the operational hard part, not the binary). Hosting is a *delivery vehicle for the gateway meter*, not a standalone business. The team should stop saying "Vercel for X."
+
+### F6 — Wiring MCP/A2A/AG-UI as *core primitives* bets the architecture on protocols that will churn.
+MCP is ~18 months old and still moving; A2A and AG-UI are younger. Putting them in the **rigid core** (F1) violates F1's own rule — these are exactly the things that should be **adapters behind a stable internal interface.** The core abstraction should be your own: a `ToolPort` (something callable with a schema + a capability scope) and a `ToolTransport` (how it's reached). MCP becomes *one transport adapter*; A2A another; a local in-process tool another. When MCP v3 breaks everything, you swap an adapter, not your kernel. This is the one place the author's "adapter everywhere" instinct is *correct* — and ironically it's the place the brief proposes making it core.
+
+### F7 (bonus) — The manifest↔code gap is being deferred, but it's the actual product risk.
+The group flagged the 70/30 split as "unsolved" and moved on. But the 30% (bespoke checkout, matching, custom layout) is *why someone picks your wedge (membership/directory) over a no-code tool.* If the AI advantage collapses to "good at CRUD admin," you're competing with Retool/Bubble/Directus, where you lose. The "custom-code node + eject rule" must be designed **now**, because the IR's escape-hatch semantics (how custom code reads/writes the app-graph, what contract it honors so AI can still reason *around* it) determine the whole IR shape. Defer the *marketplace*; don't defer the *eject seam*.
+
+---
+
+## 2. Domain map (bounded contexts)
+
+**CORE (rigid — the "WordPress kernel," freeze early):**
+- **App Definition / Semantic IR** — the canonical versioned app-graph, resource/field/relation/permission schema. The contract everything compiles against. *Owns the truth of "what the app is."*
+- **AI Authoring** — constrained tool vocabulary (createResource/addField/addPermissionRule…), the agent loop that mutates the IR, the eject/custom-code-node semantics. *Owns "how AI changes the app."*
+- **Runtime/Execution Kernel** — compiles IR→running behavior (CRUD, API, admin, validation, auth enforcement). The shared ~60%. *Owns "running the app."*
+- **Identity & Authorization** — two contexts kept separate: **Platform Identity** (the developer/operator) vs **Application Identity** (end-users), plus tenant-context propagation. *Owns "who is allowed."*
+
+**EXTENSION (flexible top layer — the "theme/plugin" zone):**
+- **Plugin/Capability System** — sandboxed, capability-scoped extensions; plugin lifecycle; the (last-to-freeze) plugin API.
+- **Data Engine** — capability-profile adapter (libSQL default / Postgres profile), migrations, the serialized-writer discipline. *Capability profile, not a transparent port.*
+- **Integrations (ports)** — Payments, Object Storage, Email, OAuth providers — the clean narrow ports.
+- **AI Gateway / Provider Abstraction** — provider routing, BYOK resolution, CredentialBroker, metering. (See §4.)
+- **Tool/Protocol Transport** — MCP/A2A/AG-UI as *adapters* behind a `ToolPort` (F6).
+- **Themes / UI Kit** — within the one chosen UI platform (React). Variation lives here, not at the platform level.
+
+**DELIVERY (the host adapters — three impls of the kernel's host interface):**
+- **Single-site host**, **Desktop supervisor** (Tauri over N runtimes), **Hosted control plane** (multi-tenant, fleet, db orchestration, gateway meter, billing). *These differ; that's expected and correct.*
+
+**CROSS-CUTTING (must be designed in, can't be bolted on):**
+- **Security/Sandbox/Secrets** (F4), **Sync** (cloud→desktop pull of versioned manifest + data snapshots; *not* bidirectional DB sync), **Observability/Audit**.
+
+---
+
+## 3. "Open design" / Onlook
+
+**What it is:** The author's "open design" reference resolves two ways. Onlook (`onlook-dev/onlook`) is the canonical, well-known one — **"Cursor for designers,"** an open-source, local-first **visual editor for React/Next + Tailwind apps**, BYOK via OpenRouter. But note: there are now literal repos *named* "open-design" (`nexu-io/open-design`) and "open-codesign" — "open-source Claude Design alternatives," BYOK, local-first, desktop. If the author meant a specific repo, it may be one of those clones; the *architecture lessons* are the same and come from Onlook's approach. Confidence the relevant prior-art is the Onlook lineage: **high (~0.9).**
+
+**The one architectural idea worth stealing — the code↔canvas round-trip:** Onlook spins the project in a **web container (CodeSandbox SDK + Bun)**, instruments the served bundle with **`data-oid` attributes at build time**, and maps each DOM element back to its **exact JSX source location** via that oid. Visual edit → locate JSX by oid → patch → HMR reload. Edits are applied by an LLM (Claude interprets intent; a fast apply-model like Morph writes the JSX/Tailwind).
+
+**Concrete lessons:**
+1. **The oid/source-map pattern is your manifest↔code bridge (F7).** Onlook solves "edit the live thing, mutate the right source" with a stable identity stitched between rendered output and source. Your IR nodes need the *same* — every rendered element/resource carries an IR-node id so AI edits target the graph, not a guessed file. This is the most directly transferable idea in the whole brief.
+2. **Build-time instrumentation > runtime guessing.** They inject identity at build, not parse-and-hope. Your compiler should emit IR-node provenance the same way.
+3. **BYOK is a thin shim, not a platform.** Onlook just routes through OpenRouter and lets users paste a key. Validates Round 2's local-BYOK=keychain+direct-to-vendor design — *don't over-engineer the local path.*
+4. **They committed to ONE UI platform (React/Next + Tailwind).** The most successful visual-editing tool in this space did *not* try to be UI-platform-agnostic. **This is direct empirical support for F1.**
+5. **Apply-model split:** a reasoning model for intent + a cheap fast model for the edit. Your AI Authoring loop should separate "decide IR mutation" (smart) from "apply" (cheap/deterministic — ideally your tool calls *are* the apply step, removing the fuzzy apply-model entirely).
+
+---
+
+## 4. Routing / provider prior-art
+
+- **AnythingLLM** — provider abstraction + BYOK + **workspaces** as the isolation unit (each workspace = own model/embeddings/docs/keys). *Lesson:* the unit of routing/config should be the **app/tenant** (your "workspace"), not global. Maps cleanly onto your per-app provider + BYOK resolution.
+- **Open WebUI** — broad multi-model UI; per-connection provider config; OpenAI-compatible as the lingua franca. *Lesson:* normalize everything to one wire format internally; treat each provider as a connection. Confirms the OpenAI-compatible shape as your internal contract.
+- **Open WebUI Pipelines** — valves (declarative, auto-GUI config params), **filters** (inlet/outlet pre/post-processing), **pipes** (custom models/routers/agents). *Critical caveat from my search:* **Pipelines are now legacy** — superseded by in-process **Functions (Pipes/Filters/Actions)** because the separate worker container was operational overhead. **Lesson: steal the inlet/outlet filter-chain *concept*, reject the out-of-process worker *implementation*.** The filter chain is exactly the right model for a *constrained-tool gateway*: inlet filters = injection-scanning, tool-allow-listing, rate-limit, credential-redaction (F4); outlet filters = output validation, metering, audit. Run it **in-process**, not as a sidecar.
+- **LiteLLM / OpenRouter** — the unified-API + routing/fallback/cost-tracking layer. *Lesson:* this is your **provider-normalization + meter** substrate. Don't build it; LiteLLM-style routing is the hosted-gateway meter (F5's revenue engine).
+- **Vercel AI SDK** — clean TS provider abstraction + tool-calling + streaming, native to your runtime. *Lesson:* this is your **in-app provider layer** (the SDK surface your app code calls).
+
+**Recommended architecture — three layers, don't conflate them:**
+1. **Provider layer = Vercel AI SDK** inside the runtime. TS-native, streaming, tool-calls. This is what application code touches.
+2. **Gateway/meter = LiteLLM/OpenRouter-style** unified router for the hosted path: normalization, fallback, cost-tracking, server-side metering. The BYOK→hosted split from Round 2 *is* this layer's two configs (local: AI SDK direct-to-vendor with keychain key; hosted: AI SDK → your gateway → vendor, key never leaves cloud). **Same SDK call, different baseURL.**
+3. **Middleware = an in-process Open-WebUI-Functions-style filter chain** wrapping the gateway: inlet (injection scan, tool allow-list, credential redaction, rate limit) → model → outlet (validation, meter, audit). This is where the **constrained-tool gateway** lives and where F4's defenses get enforced.
+
+Net: **AI SDK (provider) → filter chain (policy/security) → LiteLLM-style gateway (routing/meter).** Adopt the Pipelines *filter model*, not the Pipelines *runtime*.
+
+---
+
+## 5. Did the group converge too easily?
+
+**Yes** — the biggest unvalidated thing is that the group accepted "ports & adapters at every layer" as settled good engineering when it directly contradicts the one mechanism (rigid core) that makes "batteries-included" *work*; the system has not yet decided **where it refuses to be flexible**, and until it picks one UI platform, one default engine, and a frozen IR shape, the "pre-wired product" is pre-wired to nothing.
+
+---
+
+## 6. Confidence & next validation
+
+**Confidence: 0.62** in this red-team's findings (high on F1/F4/F5/F6 and the routing stack; lower on the precise libSQL self-host orchestration cost and on which exact "open design" repo the author meant).
+
+**Validate next (one thing):** Build the **vertical slice of the eject seam (F7)** for the membership/directory wedge — take the ~30% custom piece (a bespoke "approve/feature a directory listing" flow), define how a custom-code node reads/writes the IR and what contract lets the AI still reason around it, and *prove the AI keeps its advantage with custom code present.* If that slice works, the product is real; if it doesn't, you're a CRUD admin generator and the whole architecture is over-built for the job.
+
+**Sources:** [Onlook (GitHub)](https://github.com/onlook-dev/onlook), [Onlook visual editor](https://onlook.com/features/visual-editor), [nexu-io/open-design](https://github.com/nexu-io/open-design), [open-codesign](https://github.com/opencoworkai/open-codesign), [Open WebUI Pipelines (GitHub)](https://github.com/open-webui/pipelines), [Pipelines docs](https://docs.openwebui.com/features/extensibility/pipelines/), [Filters docs](https://docs.openwebui.com/features/extensibility/pipelines/filters/), [Valves docs](https://docs.openwebui.com/features/extensibility/pipelines/valves/).

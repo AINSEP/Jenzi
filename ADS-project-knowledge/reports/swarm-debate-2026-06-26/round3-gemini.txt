@@ -1,0 +1,92 @@
+Here is the Round 3 Red-Team assessment. The group converged on a comforting "clean architecture" fantasy. If you build the system as designed in Round 2, it will fail. Here is why.
+
+### 1. Adversarial Findings (The Red Team Attack)
+
+**1. The Flexibility Paradox (Verdict: Adapter-Everywhere is an Anti-Pattern)**
+The group fundamentally misunderstood WordPress. WordPress didn’t win because it had a swappable database or a UI-agnostic rendering layer; it won because it was **violently rigid at its core** (MySQL + PHP + specific loop semantics) and flexible *only* at the edges (themes/plugins). 
+If you try to build ports/adapters for the UI platform, you aren't building an app chassis; you're building Mitosis (a cross-framework compiler research project). If you abstract the DB too much, you hit the lowest-common-denominator (LCD) problem: you can't use pgvector, JSONB indexing, or advanced RLS, leaving the AI with primitive tools. 
+**Where it MUST be rigid:** You must hardcode the UI layer (e.g., Next.js/React + Tailwind) and the DB API (e.g., Drizzle over SQLite). Adapters should only exist for external integrations (payments, LLMs), not the core app engine.
+
+**2. The "Same Code for 4 Shapes" Delusion**
+The idea that the exact same runtime spans a local desktop app and a hosted multi-tenant cloud app is wishful thinking. 
+- **Multi-tenant hosted** requires hard data isolation (e.g., `tenant_id` on every query, or schema-per-tenant orchestration), rate limiting, and distributed caching. 
+- **Desktop local** assumes unrestricted filesystem access and a single user context. 
+If you try to abstract these differences away into a single runtime, you will inevitably leak tenant data in the cloud or cripple the desktop app with unnecessary cloud-native overhead.
+
+**3. SQLite/libSQL Sharp Edges**
+The group glossed over `SQLITE_BUSY`. SQLite has a single concurrent writer. In an AI-native app, you have the user clicking the UI, background jobs processing data, and an AI agent asynchronously writing migrations or bulk-updating rows. They will collide, lock the DB, and throw errors. Furthermore, self-hosting a db-per-tenant libSQL architecture requires orchestrating a fleet of database files—a DevOps nightmare that Turso obscures behind their proprietary cloud. 
+
+**4. The Security Compounding Nightmare**
+You are combining: a local binary + arbitrary marketplace plugins + AI-generated code + stored OAuth tokens + AI agents equipped with MCP (Model Context Protocol) filesystem/DB tools. 
+This is a catastrophic attack surface. A simple prompt injection from a malicious user input (e.g., a toxic profile bio) could hijack the agent, use its MCP filesystem tool to read the OS keychain or `.env` file, and exfiltrate the developer's BYOK credentials or Stripe keys. The group severely underweighted agentic sandboxing.
+
+**5. The OSS Monetization Contradiction**
+The Vercel-like hosting model relies on the fact that self-hosting Next.js with serverless edge functions and Postgres is annoying. But if your chassis is a single Go/Rust binary with embedded SQLite/libSQL, you have made self-hosting *too easy*. A user can deploy it to a $5 DigitalOcean droplet in one click. Hosting will not be a viable revenue driver. Your wedge must rely on a marketplace take-rate, premium multi-player collaboration features, or marking up managed AI credits.
+
+**6. The Future-AI-Tech Bet**
+Baking MCP and specific AI UI protocols into the core engine is a mistake. These protocols are infant, churning technologies. They belong in the *adapter* layer behind a stable internal `ToolRegistry` interface.
+
+---
+
+### 2. Bounded Contexts / Domain Map
+
+To survive, the system needs aggressive boundary enforcement. 
+
+**CORE ENGINE (Rigid, heavily opinionated, no adapters)**
+- **Schema & Entity Graph:** The single source of truth for the app's data model.
+- **Tenant & Identity AuthZ:** Enforces RLS and data isolation based on platform vs. user identity.
+- **State & Sync:** Manages the SQLite file, libSQL replication, and WAL (Write-Ahead Log) synchronization.
+
+**DECLARATIVE APP LAYER (The Manifest)**
+- **Manifest Parser/Compiler:** Reads the TS/JSON manifest and translates it to internal routing and UI components.
+- **Built-in UI primitives:** The non-ejectable admin panels, CRUD tables, and standard layouts.
+
+**AI & ROUTING GATEWAY (The Intelligence Layer)**
+- **Credential Broker:** Manages BYOK local keychains and hosted vault secrets.
+- **Tool Registry:** The sandbox where the AI interacts with the core engine (strict permissions apply here).
+- **Provider Router:** Normalizes LLM inputs/outputs (the "LiteLLM" domain).
+
+**DELIVERY (The deployment shapes)**
+- **Desktop Supervisor (Tauri):** Manages local processes and OS integrations.
+- **Cloud Control Plane:** Manages tenant routing, billing, and fleet orchestration.
+
+**EXTENSION (The Flexible Edges)**
+- **Plugin API & Marketplace:** Where external devs hook into event lifecycles.
+- **"Eject" Nodes:** The isolated directories where custom React code lives, bypassing the declarative manifest.
+
+---
+
+### 3. Open Design / Onlook
+
+**What it is:** Onlook is an open-source, local-first visual editor for React/Next.js (often called the "Cursor for Designers"). It allows users to visually edit a live web app, with AI assistance, while writing changes directly back to the actual React/Tailwind codebase.
+
+**What it teaches this project:**
+1. **Code is the Source of Truth (AST over Custom IR):** Onlook doesn't compile to a proprietary JSON manifest; it manipulates the React AST (Abstract Syntax Tree) directly. The group's obsession with a "canonical versioned semantic IR" might be a trap. If the chassis generates real React code via AST, you solve the "30% custom code" gap instantly.
+2. **Local-First BYOK works:** Onlook successfully delegates API keys to the user's local environment, proving the viability of the BYOK credential broker pattern for developer tools.
+
+---
+
+### 4. Routing / Provider Prior-Art
+
+* **AnythingLLM:** Proves the viability of workspace-level BYOK. Identity and API keys must be tied to a specific *tenant/workspace*, not global environment variables.
+* **Open WebUI (Pipelines / Functions):** Uses a highly effective middleware architecture ("Filters" to intercept/modify messages, and "Pipes" for custom routing). 
+* **LiteLLM / Vercel AI SDK:** LiteLLM is the industry standard for normalizing 100+ provider APIs into an OpenAI-compatible format. 
+
+**Recommended Routing Architecture:** 
+Adopt a **Filter-Chain + LiteLLM Core**. 
+Do not write your own provider normalization; embed LiteLLM (or an equivalent standardized adapter). Wrap it in an Open WebUI-style "Filter" pipeline. When the AI is invoked, the request passes through Filters:
+1. *Auth Filter* (injects the correct BYOK credential via CredentialBroker).
+2. *Context Filter* (injects the App Manifest and Schema RAG).
+3. *Tool Filter* (binds the constrained MCP tools).
+4. *Output Filter* (catches hallucinations or malicious manifest edits before they hit the DB).
+
+---
+
+### 5. Did the group converge too easily?
+
+The group assumed a declarative manifest can easily handle 70% of apps, completely ignoring that the "last 30%" of bespoke custom code is exactly where an AI chassis adds the most value, and where strict manifest round-tripping completely breaks down.
+
+### 6. Confidence & Next Validation
+
+**Confidence:** 0.85 
+**Next Validation:** The AST Code ↔ Manifest round-trip. You must validate whether an AI agent can reliably parse, mutate, and write back to custom "eject" React component nodes without corrupting the declarative app graph boundaries.
