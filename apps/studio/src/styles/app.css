@@ -273,7 +273,7 @@ input, textarea, select { font: inherit; color: inherit; }
 .send-btn:hover { filter: brightness(1.08); }
 
 /* ---------- workbench ---------- */
-.wb { display: grid; grid-template-rows: auto auto 1fr auto; min-height: 0; }
+.wb { display: grid; grid-template-rows: auto auto 1fr; min-height: 0; }
 
 .wb-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line-soft); }
 .tabs { display: flex; align-items: center; gap: 4px; }
@@ -361,27 +361,6 @@ input, textarea, select { font: inherit; color: inherit; }
 .t-pun { color: var(--text); }
 .t-txt { color: var(--text); }
 
-.terminal { border-top: 1px solid var(--line-soft); background: var(--panel); }
-.term-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; }
-.term-tab {
-  display: inline-flex; align-items: center; gap: 8px;
-  padding: 6px 12px; border-radius: 8px;
-  background: var(--chip); color: var(--text); font-size: 13px;
-}
-.term-head .spacer { flex: 1; }
-.term-body {
-  background: var(--term-bg);
-  padding: 12px 16px;
-  height: 156px;
-  overflow-y: auto;
-  font-family: var(--mono);
-  font-size: 12.5px;
-  line-height: 20px;
-  color: var(--term-fg);
-}
-.term-body .prompt { color: var(--term-dim); }
-.term-body .ok { color: var(--term-ok); }
-
 /* ---------- chat FAB ---------- */
 /* `@jini-ai/chat/react`'s `ChatFab` ships unstyled semantic markup by design (see that component's
    own doc) — a host supplies CSS for its `chat-fab`/`chat-fab-open` classes. `App.tsx` renders it
@@ -418,7 +397,7 @@ input, textarea, select { font: inherit; color: inherit; }
 /* ---------- responsive ---------- */
 /* The shell's two-panel (chat + workbench) and file-tree/editor split both use `minmax(...)`/`1fr`
    tracks with `min-width: 0`/`overflow: auto` on their scrollable children already (`.code-pane`,
-   `.tree`, `.term-body`), so nothing here forces horizontal page overflow even before these queries
+   and `.tree`), so nothing here forces horizontal page overflow even before these queries
    — they exist to keep proportions usable, not to prevent breakage. Below ~1800px the chat panel's
    5fr:7fr split starts giving the workbench less room than it needs for the code/preview surfaces
    that matter more at that width; below ~1280px the file-tree column does the same to the editor.

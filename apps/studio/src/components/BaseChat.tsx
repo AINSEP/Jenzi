@@ -108,7 +108,13 @@ export function BaseChat({ vibecoding, hidden }: BaseChatProps) {
           }
           title="Zana"
           placeholder="How can Zana help you today?"
-          suggestions={['Add a dark-mode toggle', 'Make the hero section full-bleed']}
+          // `suggestions` is deliberately NOT passed, and this absence is the feature — not an
+          // oversight to be "restored". `ChatPane` renders the starter-prompt chips above the
+          // composer only when it is given some (`suggestions?: readonly string[]`, optional in
+          // `@jini-ai/chat/react`'s own `ChatPane` types), so omitting the prop hides the row while
+          // leaving the capability fully intact: passing an array here brings it straight back,
+          // with no change needed in the chat package. That is the shape this was asked for —
+          // default to hidden, keep the ability to show.
           // The "vibecoding tools" catalog — grouped "+"/"/" menu entries a builder can pick
           // instead of hand-typing an instruction. Picking one both inserts its instruction text
           // (so the transcript still reads naturally) AND, for a real vibecoding tool or macro,

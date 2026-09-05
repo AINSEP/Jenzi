@@ -1,23 +1,34 @@
 import { VibecodingWorkbench } from '@jini-ai/vibecoding/react';
 import {
-  PanelLeft, FileIcon, ChevronDown, TerminalIcon, Refresh,
+  PanelLeft, FileIcon, ChevronDown, Refresh,
 } from './icons';
 import type { UseVibecodingWorkbenchResult } from '../data/vibecodingSession';
 import { checkPreviewUrl } from '../data/previewUrl';
 import { flattenVisibleNodes, type SandboxTreeNode } from '../data/sandboxTree';
 import { tokenize } from '../highlight';
 import {
-  useFileTree, useSandboxFileContent, useSandboxFiles, useSandboxSession, useSandboxTerminal,
-  useTerminalInput, useWorkbench, PANEL_TABS, VIEWS,
-  type SandboxLoadStatus, type TerminalLine, type UseSandboxFilesResult,
-  type UseSandboxSessionResult, type UseSandboxTerminalResult,
+  useFileTree, useSandboxFileContent, useSandboxFiles, useSandboxSession,
+  useWorkbench, PANEL_TABS, VIEWS,
+  type SandboxLoadStatus, type UseSandboxFilesResult, type UseSandboxSessionResult,
 } from './Workbench.hooks';
 import '../styles/vibecoding.css';
 import '../styles/workbench.css';
 
 /**
- * @file The Workbench — file tree, code view, diff, preview, and terminal, over the daemon's
+ * @file The Workbench — file tree, code view, diff, and preview, over the daemon's
  * `/api/sandbox/*` routes.
+ *
+ * There is deliberately NO terminal here any more. The panel that used to sit along the bottom was
+ * genuinely wired — it ran real commands through `POST /api/sandbox/exec` — but what that route
+ * offers is one-shot argv execution: no shell, no PTY, no streaming, no interactivity. Presented as
+ * a terminal, that affordance promises a great deal more than it can do (a pipe, a quote, a `;`, a
+ * long-running dev server, a Ctrl-C all silently fail to mean anything), and a control that looks
+ * like a shell and is not one is worse than no control. It is removed from the web app rather than
+ * disabled in place, for the same reason the old "New terminal"/"Restart" buttons were removed
+ * rather than left inert. The desktop shell (`apps/desktop`) is where a real terminal belongs,
+ * because that is where a PTY can exist; `execInSandbox` and the server route are untouched and
+ * waiting for it. Rebuilding the UI, not re-enabling it, is the path back — see this file's git
+ * history for the panel that was here.
  *
  * Every panel here used to render a constant from `../data/mock.ts`. They now render what the
  * sandbox actually contains, which means they also have to render the states a mock never had: the
@@ -279,57 +290,6 @@ function PreviewView({ session }: { session: UseSandboxSessionResult }) {
   );
 }
 
-/** Mirrors bolt.diy's `workbench/terminal/TerminalTabs.tsx` — one session, since
- *  `POST /api/sandbox/exec` returns a finished result rather than an attachable stream. The head's
- *  old "New terminal" and "Restart" buttons are gone rather than left inert: neither has a route
- *  behind it, and a button that looks like it restarts a dev server and does nothing is worse than
- *  no button. */
-function TerminalPanel({ terminal, onCollapse }: {
-  terminal: UseSandboxTerminalResult;
-  onCollapse: () => void;
-}) {
-  const input = useTerminalInput(terminal.run);
-
-  return (
-    <div className="terminal">
-      <div className="term-head">
-        <span className="term-tab"><TerminalIcon /> Zana Terminal</span>
-        <form
-          className="term-prompt"
-          onSubmit={(event) => { event.preventDefault(); input.submit(); }}
-        >
-          <span className="term-prompt-sigil">$</span>
-          <input
-            className="term-input"
-            value={input.value}
-            onChange={(event) => input.setValue(event.target.value)}
-            placeholder={terminal.running ? 'Running…' : 'npm run build'}
-            disabled={terminal.running}
-            aria-label="Command to run in the sandbox"
-            spellCheck={false}
-          />
-          <button className="btn ghost" type="submit" disabled={terminal.running}>Run</button>
-        </form>
-        <span className="spacer" />
-        <button className="btn ghost" onClick={terminal.clear} disabled={terminal.lines.length === 0}>
-          Clear
-        </button>
-        <button className="tool-btn" title="Collapse terminal" onClick={onCollapse}>
-          <ChevronDown />
-        </button>
-      </div>
-      <div className="term-body">
-        {terminal.lines.length === 0 ? (
-          <div className="dim">No output yet — run a command above. Arguments are passed straight to the process, so shell syntax (pipes, quotes, `;`) is not interpreted.</div>
-        ) : null}
-        {terminal.lines.map((line: TerminalLine, i) => (
-          <div key={i} className={line.tone}>{line.text || ' '}</div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 /** The file panel's non-`Files` sub-tabs. Search and Locks have no implementation behind them; the
  *  tree used to render regardless of which was selected, which made them look implemented. */
 function PanelPlaceholder({ tab, hidden }: { tab: (typeof PANEL_TABS)[number]; hidden: boolean }) {
@@ -347,13 +307,12 @@ export interface WorkbenchProps {
 export function Workbench({ vibecoding }: WorkbenchProps) {
   const {
     view, setView, tab, setTab, selectedPath, selectPath,
-    filesCollapsed, toggleFilesCollapsed, terminalOpen, toggleTerminal,
+    filesCollapsed, toggleFilesCollapsed,
   } = useWorkbench();
   const fileTree = useFileTree();
   const session = useSandboxSession();
   const files: UseSandboxFilesResult = useSandboxFiles(session.booted);
   const content = useSandboxFileContent(selectedPath);
-  const terminal = useSandboxTerminal();
 
   const showsEditor = view === 'Code' || view === 'Diff';
 
@@ -383,9 +342,6 @@ export function Workbench({ vibecoding }: WorkbenchProps) {
           disabled={!session.booted || files.status === 'loading'}
         >
           <Refresh /> Reload files
-        </button>
-        <button className="btn" aria-pressed={terminalOpen} onClick={toggleTerminal}>
-          <TerminalIcon /> {terminalOpen ? 'Hide' : 'Show'} Terminal
         </button>
       </div>
 
@@ -450,8 +406,6 @@ export function Workbench({ vibecoding }: WorkbenchProps) {
           </div>
         </>
       ) : null}
-
-      {terminalOpen ? <TerminalPanel terminal={terminal} onCollapse={toggleTerminal} /> : null}
     </section>
   );
 }

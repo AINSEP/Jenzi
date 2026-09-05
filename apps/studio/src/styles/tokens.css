@@ -61,7 +61,12 @@
 
   /* ---- code + terminal ---- */
   --code-bg: #f2f2f2;
-  /* The terminal is a deliberately independent surface — most IDEs (light or dark) keep it dark
+  /* The `--term-*` five currently have NO consumer: Studio's terminal panel was removed from the
+     web app (see `../components/Workbench.tsx`'s header). They are kept rather than deleted for the
+     same reason `data/sandboxClient.ts` keeps `execInSandbox` — the desktop shell will need a real
+     terminal, and this contract plus its two theme implementations is the part worth not
+     re-deriving. Every theme file still defines them; nothing reads them yet.
+     The terminal is a deliberately independent surface — most IDEs (light or dark) keep it dark
      regardless of the rest of the chrome, so it gets its own bg/fg/dim/ok tokens rather than
      reusing --bg/--text/etc. A theme may alias these to its own main tokens (see
      `themes/tovu-admin-dark.css`) or hardcode a fixed dark island (see `themes/tovu-admin.css`) —

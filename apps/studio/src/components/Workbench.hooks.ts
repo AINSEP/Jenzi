@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  bootSandbox, describeSandboxError, execInSandbox, fetchSandboxFile, fetchSandboxFiles,
+  bootSandbox, describeSandboxError, fetchSandboxFile, fetchSandboxFiles,
   fetchSandboxState,
   type SandboxEntry,
 } from '../data/sandboxClient';
@@ -87,13 +87,10 @@ export interface UseWorkbenchResult {
   /** Whether the file-tree panel (the "file viewer" — `Workbench.tsx`'s `FileTree`) is collapsed. */
   readonly filesCollapsed: boolean;
   readonly toggleFilesCollapsed: () => void;
-  /** Whether the terminal panel is showing — what the head's "Toggle Terminal" button controls. */
-  readonly terminalOpen: boolean;
-  readonly toggleTerminal: () => void;
 }
 
 /**
- * Owns `Workbench`'s active view/sub-tab, the selected file path, and the two panel collapses.
+ * Owns `Workbench`'s active view/sub-tab, the selected file path, and the file-panel collapse.
  *
  * @returns {@link UseWorkbenchResult}.
  * @complexity O(1).
@@ -104,16 +101,13 @@ export function useWorkbench(): UseWorkbenchResult {
   const [tab, setTab] = useState<(typeof PANEL_TABS)[number]>('Files');
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [filesCollapsed, setFilesCollapsed] = useState(false);
-  const [terminalOpen, setTerminalOpen] = useState(true);
 
   const toggleFilesCollapsed = useCallback(() => setFilesCollapsed((collapsed) => !collapsed), []);
-  const toggleTerminal = useCallback(() => setTerminalOpen((open) => !open), []);
 
   return {
     view, setView, tab, setTab,
     selectedPath, selectPath: setSelectedPath,
     filesCollapsed, toggleFilesCollapsed,
-    terminalOpen, toggleTerminal,
   };
 }
 
@@ -354,118 +348,3 @@ export function useSandboxFileContent(path: string | null): UseSandboxFileConten
   return { content, status, error };
 }
 
-/** One rendered terminal row. The tones map to `../styles/workbench.css` classes and mean: the
- *  echoed command, ordinary stdout, stderr or a transport failure, and this client's own notes
- *  (exit codes, the cleared marker) — kept distinguishable so a reader can tell what the sandbox
- *  said from what Studio said. */
-export interface TerminalLine {
-  readonly text: string;
-  readonly tone: 'prompt' | 'out' | 'err' | 'meta';
-}
-
-/** Bound on retained scrollback. Output is kept in React state, so an unbounded `npm install` log
- *  would grow the tree without limit; the oldest rows are dropped, which is what a terminal does. */
-const MAX_TERMINAL_LINES = 1_000;
-
-/** Splits command output into rows, dropping the single trailing newline nearly every program
- *  emits so it does not render as a blank final row. Interior blank lines are kept — they are part
- *  of the output. */
-function toLines(text: string, tone: TerminalLine['tone']): TerminalLine[] {
-  if (text === '') return [];
-  const body = text.endsWith('\n') ? text.slice(0, -1) : text;
-  return body.split('\n').map((line) => ({ text: line, tone }));
-}
-
-export interface UseSandboxTerminalResult {
-  readonly lines: readonly TerminalLine[];
-  readonly running: boolean;
-  /** Starts the command, and reports whether it was accepted — `false` for an empty line or while
-   *  another command is still running, so the prompt knows not to clear what was typed. */
-  readonly run: (input: string) => boolean;
-  readonly clear: () => void;
-}
-
-/**
- * The terminal's scrollback and the one command currently running.
- *
- * `run` splits the typed line on whitespace and sends `{command, args}` — argv, not a shell string.
- * That is a deliberate limitation with a payoff: there is no quoting support (`echo "a b"` is three
- * arguments), and in exchange nothing typed here is ever interpreted as a shell operator, so a `;`
- * or a backtick cannot chain a second command. A quoted-argument parser can be added later; a shell
- * cannot be un-added.
- *
- * One command at a time — `running` gates the input — because the route returns a whole finished
- * result rather than a stream, so a second concurrent call would have nowhere coherent to interleave
- * its output.
- *
- * @returns {@link UseSandboxTerminalResult}.
- * @complexity O(output lines) per command, with scrollback bounded by {@link MAX_TERMINAL_LINES}.
- * @overallScore 100/100
- */
-export function useSandboxTerminal(): UseSandboxTerminalResult {
-  const mounted = useIsMounted();
-  const [lines, setLines] = useState<readonly TerminalLine[]>([]);
-  const [running, setRunning] = useState(false);
-
-  const append = useCallback((added: readonly TerminalLine[]) => {
-    if (added.length === 0) return;
-    setLines((current) => [...current, ...added].slice(-MAX_TERMINAL_LINES));
-  }, []);
-
-  const run = useCallback((input: string): boolean => {
-    const parts = input.trim().split(/\s+/).filter((part) => part.length > 0);
-    const [command, ...args] = parts;
-    if (command === undefined || running) return false;
-
-    setRunning(true);
-    append([{ text: `$ ${parts.join(' ')}`, tone: 'prompt' }]);
-
-    execInSandbox(command, args).then(
-      (result) => {
-        if (!mounted.current) return;
-        append([
-          ...toLines(result.stdout, 'out'),
-          ...toLines(result.stderr, 'err'),
-          ...(result.exitCode === 0 ? [] : [{ text: `exited with code ${result.exitCode}`, tone: 'meta' as const }]),
-        ]);
-        setRunning(false);
-      },
-      (cause: unknown) => {
-        if (!mounted.current) return;
-        append([{ text: describeSandboxError(cause), tone: 'err' }]);
-        setRunning(false);
-      },
-    );
-    return true;
-  }, [append, mounted, running]);
-
-  const clear = useCallback(() => setLines([]), []);
-
-  return { lines, running, run, clear };
-}
-
-export interface UseTerminalInputResult {
-  readonly value: string;
-  readonly setValue: (value: string) => void;
-  readonly submit: () => void;
-}
-
-/**
- * The terminal prompt's own text field — here rather than in the component for the same reason
- * everything else in this file is.
- *
- * @param run - {@link UseSandboxTerminalResult}'s `run`.
- * @returns {@link UseTerminalInputResult}; `submit` clears the field only when `run` accepted the
- *  line, so an ignored submit (empty line, command already running) leaves what was typed.
- * @complexity O(1).
- * @overallScore 100/100
- */
-export function useTerminalInput(run: (input: string) => boolean): UseTerminalInputResult {
-  const [value, setValue] = useState('');
-
-  const submit = useCallback(() => {
-    if (run(value)) setValue('');
-  }, [run, value]);
-
-  return { value, setValue, submit };
-}

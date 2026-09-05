@@ -1,27 +1,27 @@
 /**
- * @file Styles for the sandbox-backed Workbench surfaces — the honest empty states, the preview
- * frame, and the terminal's command prompt. Kept out of `app.css` for the same reason
+ * @file Styles for the sandbox-backed Workbench surfaces — the honest empty states and the preview
+ * frame. Kept out of `app.css` for the same reason
  * `vibecoding.css` is: that file is the shell's shared theme surface, and these rules belong to one
  * component. Reads tokens only, never literal colors, per `tokens.css`'s contract.
  */
 
 /*
- * `.wb`'s grid is `grid-template-rows: auto auto 1fr auto` — head / sub-tabs / main / terminal —
- * but only the Code and Diff tabs render all four children. Preview and Document render two or
- * three, and CSS Grid's auto-placement would then hand the terminal the second ("auto") row and
- * leave the panel itself in a track with no height. Naming each child's row explicitly makes the
- * layout independent of how many of them a given tab happens to render, and of the order they
- * appear in.
+ * `.wb`'s grid is `grid-template-rows: auto auto 1fr` — head / sub-tabs / main — but only the Code
+ * and Diff tabs render all three children. Preview and Document render two, and CSS Grid's
+ * auto-placement would then drop the main surface into the second ("auto") track and leave it with
+ * no height at all. Naming each child's row explicitly makes the layout independent of how many of
+ * them a given tab happens to render, and of the order they appear in. (This is why removing the
+ * terminal did not make these rules redundant: the row count shrank, the auto-placement hazard for
+ * the tabs that render fewer children did not.)
  *
  * Two-class selectors deliberately: `main.tsx` imports `App` before `app.css`, so ES module
  * evaluation order loads THIS file first and a single-class rule here would lose the cascade tie to
- * `app.css`'s own `.wb-head`/`.wb-main`/`.terminal` rules.
+ * `app.css`'s own `.wb-head`/`.wb-main` rules.
  */
 .wb .wb-head { grid-row: 1 / 2; }
 .wb .wb-sub { grid-row: 2 / 3; }
 .wb .wb-main { grid-row: 3 / 4; }
 .wb .wb-preview { grid-row: 3 / 4; }
-.wb .terminal { grid-row: 4 / 5; }
 
 /* ---------- empty states ---------- */
 
@@ -82,41 +82,3 @@
   border: 0;
   background: var(--panel);
 }
-
-/* ---------- terminal prompt ---------- */
-
-.term-prompt {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-  min-width: 0;
-  padding: 0 4px 0 10px;
-  border-radius: 8px;
-  background: var(--chip);
-}
-.term-prompt-sigil {
-  flex: none;
-  font-family: var(--mono);
-  font-size: 12.5px;
-  color: var(--text-faint);
-}
-.term-input {
-  flex: 1;
-  min-width: 0;
-  padding: 7px 0;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  font-family: var(--mono);
-  font-size: 12.5px;
-  outline: none;
-}
-.term-input::placeholder { color: var(--text-faint); }
-
-/* `.term-body .prompt`/`.ok` already exist in `app.css`; these are the tones this panel added when
-   the canned `TERMINAL_LINES` were replaced by real command output. `.out` needs no rule — plain
-   stdout is `.term-body`'s own `--term-fg`. */
-.term-body .err { color: var(--term-err); }
-.term-body .meta { color: var(--term-dim); font-style: italic; }
-.term-body .dim { color: var(--term-dim); }
