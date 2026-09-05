@@ -5,11 +5,10 @@
  */
 
 /*
- * `.wb`'s grid (`app.css`) is `grid-template-rows: auto auto 1fr auto` — head / sub-tabs / main /
- * terminal. The "Preview" tab renders only 3 children (no sub-tabs row), so CSS Grid's
- * auto-placement would otherwise drop this element into the SECOND ("auto") track and let the
- * terminal claim the third ("1fr") one instead — collapsing the live preview to its intrinsic
- * (near-zero) height. Placing it explicitly in the third row sidesteps that regardless of sibling
+ * `.wb`'s grid (`app.css`) is `grid-template-rows: auto auto 1fr` — head / sub-tabs / main. This
+ * tab renders no sub-tabs row, so CSS Grid's auto-placement would otherwise drop this element into
+ * the SECOND ("auto") track — collapsing it to its intrinsic (near-zero) height while the "1fr"
+ * track sat empty. Placing it explicitly in the third row sidesteps that regardless of sibling
  * count.
  */
 .wb-main--vibecoding {

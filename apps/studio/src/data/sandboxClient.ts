@@ -263,9 +263,16 @@ export async function fetchSandboxFile(path: string): Promise<SandboxFileContent
 /**
  * Runs one command inside the sandbox.
  *
- * `args` is an array rather than a single string on the wire, which is the whole reason the
- * terminal below can accept typed input at all: the server spawns argv directly, so a `;`, a `|`,
- * or a backtick in what the operator types is an argument, not a shell operator.
+ * **Retained deliberately with no caller in this app.** The Workbench's terminal panel was its only
+ * consumer and has been removed from Studio-in-a-browser (see `../components/Workbench.tsx`'s
+ * header for why): what this route offers is one-shot argv execution, which is a poor thing to
+ * dress up as a shell. It is kept — wired, typed and tested against the live daemon — because the
+ * desktop shell is where a real terminal belongs and this is the transport it will use. Do not
+ * delete it as dead code.
+ *
+ * `args` is an array rather than a single string on the wire: the server spawns argv directly, so a
+ * `;`, a `|`, or a backtick in a caller's input is an argument, not a shell operator. That is a
+ * safety property, and also exactly why this is not a terminal.
  *
  * @param command - The executable name.
  * @param args - Its arguments, already split.

@@ -77,13 +77,18 @@
  */
 .panel.chat .jini-chat-pane { grid-template-columns: minmax(0, 1fr); }
 
-/* The suggestion chips above the composer are the one row `CHAT_PANE_STYLES` reflows by scrolling
-   rather than by re-wrapping (`overflow-x: auto` on a `flex: 0 0 auto` row), so narrowing the panel
-   left the second chip sliced at the panel edge instead of moving. Two short prompts have somewhere
-   to go — a second line — and `max-width: 100%` stops one long prompt from doing the same thing on
-   its own row; the chips already carry `text-overflow: ellipsis`, they were just never allowed to
-   reach a width where it applied. At the default panel width both still sit on one line, so this
-   changes nothing until the drag actually needs it. */
+/* NOTHING MATCHES THESE TWO RULES TODAY, deliberately: `BaseChat.tsx` no longer passes
+   `suggestions`, so `ChatPane` renders no starter-prompt chips at all (see the comment at that
+   removal site — the capability is kept, only the default changed). They are retained rather than
+   deleted so the row comes back correct rather than broken the moment suggestions are passed again.
+
+   What they fix: the chip row is the one part of the pane `CHAT_PANE_STYLES` reflows by scrolling
+   instead of re-wrapping (`overflow-x: auto` over `flex: 0 0 auto` chips), so narrowing the panel
+   left the second chip sliced at the panel edge instead of moving. Wrapping gives two short prompts
+   somewhere to go — a second line — and `max-width: 100%` stops a single long prompt doing the same
+   thing on its own row; the chips already carry `text-overflow: ellipsis`, they were just never
+   allowed to reach a width where it could apply. Measured broken, then fixed, at the 320px minimum
+   before the prop was removed. */
 .panel.chat .jini-chat-pane .jini-chat-pane__suggestions { flex-wrap: wrap; }
 .panel.chat .jini-chat-pane .jini-chat-pane__suggestion { max-width: 100%; }
 
