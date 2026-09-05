@@ -19,6 +19,9 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 
 import { createLocalNodeDaemon } from '@jini-ai/server';
+import {
+  applyOriginAllowList, hardenedDaemonSurface, installStrictApiAuth, provisionApiToken,
+} from './security.ts';
 import type { ResolveRunInputContext, ResolvedRunInput } from '@jini-ai/daemon';
 
 /** `CreateLocalNodeDaemonConfig.dataDir` requires the directory to already exist. */
@@ -38,45 +41,13 @@ await mkdir(workspaceDir, { recursive: true });
 // 5273 = studio, 5373 = admin, 5473 = server. `0` asks the OS for any free port.
 const port = Number(process.env.PORT ?? 5473);
 
-/**
- * Browser origins allowed to reach `/api`.
- *
- * Load-bearing, and it is the reason Studio's chat could not start a run before this line existed.
- * Studio is served by Vite on :5273 and proxies `/api` here, but a proxy does not rewrite the
- * browser's `Origin` header — so every request arrives at the daemon stamped
- * `Origin: http://localhost:5273` against a `Host` of `127.0.0.1:5473`. http-kit compares that
- * origin's PORT against the daemon's own (`origin-validation.ts:212-214`) and 403s the mismatch.
- *
- * It fails asymmetrically, which is what makes it confusing: browsers omit `Origin` on same-origin
- * GETs, so the agent-picker's `GET /api/agents` works and only the POSTs — run start, cancel,
- * rescan — get rejected. Confirmed by curling `POST /api/runs` with and without the header.
- *
- * **`JINI_ALLOWED_ORIGINS`, deliberately not `JINI_WEB_PORT`. Do not "simplify" this to the latter.**
- * `JINI_WEB_PORT=5273` looks like the purpose-built knob and is wider than it appears: it feeds
- * `allowedBrowserPorts`, and `isAllowedBrowserOrigin` then builds its `explicitOrigins` set across
- * BOTH schemes, so `https://localhost:5273` is admitted too. Measured, not assumed — a throwaway
- * daemon booted with `JINI_WEB_PORT=5273` and an empty allow-list answered `201` to a POST from
- * `https://localhost:5273`, where the explicit list below answers `403`.
- *
- * One caveat, because the shorter version of this warning overstates it: `JINI_WEB_PORT` does NOT
- * additionally open the port to any private-LAN origin. `isAllowedBrowserOrigin` also requires the
- * origin's hostname to equal the request's own `Host` hostname (`origin-validation.ts:214`), so
- * `http://192.168.1.50:5273` was rejected `403` in that same probe against a loopback-bound daemon.
- * That path only opens if this daemon is ever bound off-loopback — which is a second reason not to.
- *
- * The list below is two exact origins instead: same scheme, same port, both loopback spellings.
- * Widening it is a security decision, not a convenience one.
- *
- * Both loopback spellings of Studio's own port, because a developer reaches Vite at either and the
- * `Origin` header echoes whichever they typed. Admin (:5373) is deliberately absent: it does not
- * talk to the daemon until Stage 4, and an origin that nothing uses yet should not be trusted yet.
- *
- * A default rather than something to discover: chat has to work on a fresh clone. Set before
- * `createLocalNodeDaemon`, not after — the guard middleware reads the list once at composition time
- * (`compose-jini-kernel.ts` passes `configuredAllowedOrigins(env)` into it), so a later write is
- * never seen. An operator-supplied value wins outright; this default never widens one.
- */
-process.env.JINI_ALLOWED_ORIGINS ??= 'http://localhost:5273,http://127.0.0.1:5273';
+// Browser origins allowed to reach `/api`, and the API gate's token. Both must be set BEFORE
+// `createLocalNodeDaemon`: the origin guard reads its list once at composition time, so a later
+// write is never seen. The full rationale — including why the allow-list is two exact origins and
+// not the wider `JINI_WEB_PORT` — lives in `security.ts` beside the code, deliberately in one
+// place rather than duplicated here where the two would drift.
+const allowedOrigins = applyOriginAllowList({ env: process.env });
+const apiToken = provisionApiToken({ tokenFile: path.join(dataDir, 'api-token') });
 
 /**
  * Whether the agent CLI may act without per-action confirmation.
@@ -151,12 +122,30 @@ function resolveRunInput(context: ResolveRunInputContext): ResolvedRunInput {
   };
 }
 
-const daemon = await createLocalNodeDaemon({ dataDir, packs: [], port, resolveRunInput });
+const daemon = await createLocalNodeDaemon({
+  dataDir, packs: [], port, resolveRunInput,
+  capabilities: hardenedDaemonSurface.capabilities,
+  features: hardenedDaemonSurface.features,
+});
+
+/**
+ * The daemon's own bearer gate does not bite a loopback caller: the preset hardcodes
+ * `security: { mode: 'jini-local' }`, which trusts every unproxied loopback peer *before* reading
+ * the header — verified live, a request with a deliberately WRONG token still got 200. Since Zana
+ * runs model-written code as a co-resident process, that is the caller this has to stop.
+ *
+ * Delete this call the moment `CreateLocalNodeDaemonConfig` forwards `security`, and pass
+ * `{ mode: 'sidecar-strict', tokenEnvVar: 'JINI_API_TOKEN' }` instead — that mode already exists
+ * in Jini with no loopback exemption and is already tested, just unreachable from this preset.
+ */
+installStrictApiAuth({ server: daemon.server, token: apiToken.token });
 
 console.log(`[zana-server] listening on ${daemon.url}`);
 console.log(`[zana-server] dataDir ${dataDir}`);
 console.log(`[zana-server] workspace ${workspaceDir} (permissionMode ${resolvePermissionMode()})`);
 console.log(`[zana-server] active features (${daemon.activeFeatures.length}): ${daemon.activeFeatures.join(', ')}`);
+console.log(`[zana-server] api gate ON (token from ${apiToken.source}${apiToken.tokenFile === null ? '' : `, ${apiToken.tokenFile}`})`);
+console.log(`[zana-server] allowed origins ${allowedOrigins}`);
 
 let stopping = false;
 const stop = async (signal: string): Promise<void> => {

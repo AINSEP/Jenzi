@@ -1,6 +1,25 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+
+/**
+ * The daemon's API token, or `null` when there is no daemon to talk to yet.
+ *
+ * `JINI_API_TOKEN` wins so an operator-run daemon works without a file. Otherwise this reads the
+ * token `provisionApiToken` mints at `<dataDir>/api-token` (mode 0600). A miss is not an error:
+ * Studio starting before the server is ordinary, and the resulting 401s are the honest signal.
+ */
+function readDaemonToken(): string | null {
+  const fromEnv = (process.env.JINI_API_TOKEN ?? '').trim();
+  if (fromEnv.length > 0) return fromEnv;
+  try {
+    const token = fs.readFileSync(path.resolve(__dirname, '../server/.zana-data/api-token'), 'utf8').trim();
+    return token.length > 0 ? token : null;
+  } catch {
+    return null;
+  }
+}
 
 export default defineConfig({
   plugins: [react()],
@@ -17,6 +36,25 @@ export default defineConfig({
     // Studio talks to `apps/server`'s daemon (Stage 2 of `12-server-reuse-plan.md` §6).
     // Proxied rather than fetched cross-origin so the browser sends same-origin requests and
     // the daemon's origin guard stays on; `ZANA_SERVER_URL` retargets it without a code edit.
-    proxy: { '/api': { target: process.env.ZANA_SERVER_URL ?? 'http://127.0.0.1:5473', changeOrigin: true } },
+    proxy: {
+      '/api': {
+        target: process.env.ZANA_SERVER_URL ?? 'http://127.0.0.1:5473',
+        changeOrigin: true,
+        // The daemon is gated by a bearer token (`apps/server/src/security.ts`), so the proxy has
+        // to present one. It is attached HERE, in the dev server, rather than shipped to the
+        // browser: Vite is a trusted local process that can read the token file, whereas anything
+        // handed to the page is readable by any script running in that origin — which, once
+        // previews exist, includes code a model wrote. The browser never sees the token.
+        //
+        // Read per-request, not once at config load: the daemon mints its token at boot, so a
+        // value captured here would be stale for any daemon started after Vite.
+        configure: (proxy) => {
+          proxy.on('proxyReq', (proxyReq) => {
+            const token = readDaemonToken();
+            if (token !== null) proxyReq.setHeader('authorization', `Bearer ${token}`);
+          });
+        },
+      },
+    },
   },
 });
