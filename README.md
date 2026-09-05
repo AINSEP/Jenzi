@@ -12,9 +12,11 @@ admin, content model — and adds a **Studio** where people vibe-code apps, wire
 - `apps/server` — Zana's server host, built on Jini's `@jini-ai/server` daemon
   preset (`@zana/server`).
 
-All three depend on Jini's published `@jini-ai/*` packages (agent runtime,
-protocol, UI, chat) as ordinary package dependencies rather than reimplementing
-that layer.
+All three depend on Jini's `@jini-ai/*` packages (agent runtime, protocol, UI,
+chat, server, vibecoding) rather than reimplementing that layer. Note that not
+all of them are on the public registry — `@jini-ai/server` and
+`@jini-ai/vibecoding` are unpublished at the time of writing — which is why the
+sibling checkout below is a hard requirement and not a convenience.
 
 This is early, active work — the three apps above are still being wired
 together end to end.
