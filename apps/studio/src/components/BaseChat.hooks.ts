@@ -1,11 +1,12 @@
-import { useCallback, useMemo, useState } from 'react';
-import type { ChatPaneAgentSelection, ComposerDiscoverySelection, ConversationListItem } from '@jini-ai/chat/react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type {
+  ChatPaneAgent, ChatPaneAgentSelection, ComposerDiscoverySelection, ConversationListItem,
+} from '@jini-ai/chat/react';
 import type { ChatMessage } from '@jini-ai/chat/core';
 import { VIBECODING_TOOL_IDS, type VibecodingToolRunner } from '@jini-ai/vibecoding/react';
 import {
   CONVERSATION_MESSAGES, DEFAULT_CONVERSATION_ID, INITIAL_CONVERSATIONS, buildVibecodeDiscoveryGroups,
 } from '../data/mock';
-import { DEFAULT_AGENT_ID } from '../data/agents';
 import { PROPOSE_EDITS_MACROS } from '../data/vibecodingDocument';
 import { createMockChatTransport } from '../data/chatTransport';
 
@@ -14,6 +15,41 @@ import { createMockChatTransport } from '../data/chatTransport';
  * feature-slicing convention (mirrors Tovu's `Component.tsx` + `Component.hooks.tsx` pairing, e.g.
  * `AssistantDock.tsx` + `AssistantDock.hooks.tsx`), the component file renders only.
  */
+
+/** The agent the composer starts on before a pick is made — the same default Tovu's
+ *  `AssistantDock` hardcodes in `useLocalCliSelection` before its ledger hydrates. Selecting it is
+ *  not a claim that it is installed; `available` on the fetched row is the truth for that. */
+const DEFAULT_AGENT_ID = 'claude';
+
+/**
+ * The composer's agent list, read from the daemon's `GET /api/agents`.
+ *
+ * Replaces the deleted `../data/agents.ts`, which mirrored `@jini-ai/agent-runtime`'s def ids by
+ * hand and marked every entry `available: true` because a browser bundle could not probe PATH. The daemon can, so `available` is now measured rather than asserted: an agent whose CLI is
+ * absent renders unavailable and carries the daemon's own `diagnostic` string. `ChatPaneAgent` is a
+ * structural superset of the wire row, so rows pass through unmapped.
+ *
+ * Returns `[]` until the first response, and on failure — an empty picker is honest about knowing
+ * nothing, where a stale hardcoded list would claim 24 agents from a daemon that is not running.
+ * @returns The fetched agents, empty while loading or after a failed fetch.
+ */
+function useDaemonAgents(): readonly ChatPaneAgent[] {
+  const [agents, setAgents] = useState<readonly ChatPaneAgent[]>([]);
+
+  useEffect(() => {
+    const abort = new AbortController();
+    fetch('/api/agents', { signal: abort.signal })
+      .then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
+      .then((body: { agents?: readonly ChatPaneAgent[] }) => setAgents(body.agents ?? []))
+      .catch(() => {
+        // Offline daemon is a normal Studio state (it is a separate process the user may not have
+        // started); the empty picker already communicates it, so there is nothing to report here.
+      });
+    return () => abort.abort();
+  }, []);
+
+  return agents;
+}
 
 /** The mock chat-history store's shape — `../data/mock.ts`'s data plus the local mutations
  *  `<ConversationList>` needs, standing in for a real backend the way `createMockChatTransport`
@@ -98,6 +134,8 @@ function useMockChats(): MockChats {
 export interface UseBaseChatResult {
   readonly transport: ReturnType<typeof createMockChatTransport>;
   readonly chats: MockChats;
+  /** Live agent rows from the daemon — see `useDaemonAgents`. */
+  readonly agents: readonly ChatPaneAgent[];
   /** The composer's controlled agent-runtime pick — see this file's `useAgentSelection` doc. */
   readonly selection: ChatPaneAgentSelection;
   readonly onSelectionChange: (selection: ChatPaneAgentSelection) => void;
@@ -114,9 +152,10 @@ export interface UseBaseChatResult {
  * `localCliSelection`/`handleLocalCliSelectionChange` pair (`useLocalCliSelection`) — fully
  * controlled rather than `initialSelection`, matching `<ChatPane>`'s own supported shape — minus
  * that hook's `saveExecutionConfig` persistence: Studio has no settings ledger to write a pick back
- * to, and every agent in `../data/agents.ts`'s catalog resolves to the identical mocked transport
- * reply regardless of which is selected (`../data/chatTransport.ts` scripts by MESSAGE content, not
- * by agent), so remembering the pick for the component's lifetime is enough.
+ * to, and every agent `useDaemonAgents` returns resolves to the identical mocked transport reply
+ * regardless of which is selected (`../data/chatTransport.ts` scripts by MESSAGE content, not by
+ * agent), so remembering the pick for the component's lifetime is enough. The picker's rows are
+ * real as of Stage 2; the transport behind them is still the mock, until Stage 3.
  *
  * @param runner - the live `VibecodingToolRunner` `App.tsx`'s `useVibecodingWorkbench()` built,
  *  shared with `Workbench` via the same session — see that hook's own doc.
@@ -128,6 +167,7 @@ export interface UseBaseChatResult {
 export function useBaseChat(runner: VibecodingToolRunner): UseBaseChatResult {
   const transport = useMemo(() => createMockChatTransport(), []);
   const chats = useMockChats();
+  const agents = useDaemonAgents();
 
   const [selection, setSelection] = useState<ChatPaneAgentSelection>({ agentId: DEFAULT_AGENT_ID });
 
@@ -172,6 +212,7 @@ export function useBaseChat(runner: VibecodingToolRunner): UseBaseChatResult {
   return {
     transport,
     chats,
+    agents,
     selection,
     onSelectionChange: setSelection,
     discoveryGroups,

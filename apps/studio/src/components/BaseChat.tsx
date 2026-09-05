@@ -1,5 +1,4 @@
 import { ChatPane, ConversationList, JiniChatProvider } from '@jini-ai/chat/react';
-import { ZANA_CHAT_AGENTS } from '../data/agents';
 import type { UseVibecodingWorkbenchResult } from '../data/vibecodingSession';
 import { useBaseChat } from './BaseChat.hooks';
 import '../styles/chat.css';
@@ -19,12 +18,12 @@ import '../styles/chat.css';
  *   `CONVERSATION_MESSAGES` instead of a real chat-history store.
  * - `agents`/`selection`/`onSelectionChange` mirrors `AssistantDock`'s own Local CLI picker
  *   (`useLocalCliSelection`) — fully controlled, not `initialSelection` (same reason: a value that
- *   might hydrate later needs to flow through on every render, not just at mount). `agents` is now
- *   `../data/agents.ts`'s real `@jini-ai/agent-runtime` catalog (23 real coding-agent identities),
- *   replacing the earlier single fabricated `ZANA_CHAT_AGENT`. What's genuinely narrower than what
- *   this mirrors: `AssistantDock`'s picker also carries per-agent models/reasoning options and a
- *   live install-detection scan (`runtimeAccess`) — real backend facts this app cannot produce, so
- *   they're left off rather than invented; see `../data/agents.ts`'s own doc for the full reasoning.
+ *   might hydrate later needs to flow through on every render, not just at mount). `agents` comes
+ *   from the daemon's `GET /api/agents` via `useDaemonAgents` — real install detection, per-agent
+ *   models and reasoning options included. This no longer mirrors a narrower surface than
+ *   `AssistantDock`: it reads the same endpoint `AssistantDock`'s `runtimeAccess` does. Two earlier
+ *   passes here shipped a single fabricated agent and then a hand-copied 24-entry catalog with
+ *   every row asserted `available: true`; both are gone.
  * - `composerSlots={{ discoveryGroups }}` is the "vibecoding tools" surface — the composer's
  *   grouped "+" menu / "/" autocomplete. `discoveryGroups` is built by `../data/mock.ts`'s
  *   `buildVibecodeDiscoveryGroups(vibecoding.runner)` from the REAL `@jini-ai/vibecoding/react` tool
@@ -65,7 +64,7 @@ export interface BaseChatProps {
 
 export function BaseChat({ vibecoding, hidden }: BaseChatProps) {
   const {
-    transport, chats, selection, onSelectionChange, discoveryGroups, handleDiscoverySelect,
+    transport, chats, agents, selection, onSelectionChange, discoveryGroups, handleDiscoverySelect,
   } = useBaseChat(vibecoding.runner);
 
   return (
@@ -78,7 +77,7 @@ export function BaseChat({ vibecoding, hidden }: BaseChatProps) {
           // `AssistantDock.tsx`'s `key={chats.paneKey}`).
           key={chats.paneKey}
           transport={transport}
-          agents={ZANA_CHAT_AGENTS}
+          agents={agents}
           selection={selection}
           onSelectionChange={onSelectionChange}
           initialMessages={chats.initialMessages}

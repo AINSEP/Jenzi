@@ -19,3 +19,6 @@ codebase-analyzer-candidates/
 
 # Server runtime state (sqlite event log, journal, discovery record)
 .zana-data/
+
+# Playwright MCP scratch (snapshots/console logs) — session-only
+.playwright-mcp/

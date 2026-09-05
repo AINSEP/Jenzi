@@ -87,9 +87,9 @@
   background: color-mix(in oklch, var(--red) 12%, transparent);
   border-color: color-mix(in oklch, var(--red) 40%, transparent);
 }
-/* `AgentRuntimePicker`'s trigger badge for an agent with no icon asset — none of `../data/agents.ts`'s
-   `ZANA_CHAT_AGENTS` set one (Studio has no icon artwork for the real agent-runtime catalog they
-   mirror), so this is always the badge actually rendered here regardless of which is selected. */
+/* `AgentRuntimePicker`'s trigger badge for an agent with no icon asset. The daemon's
+   `GET /api/agents` rows carry no icon field at all, so this is always the badge actually rendered
+   here regardless of which agent is selected. */
 .panel.chat .jini-chat-pane .jini-runtime-agent-icon.agent-icon-fallback {
   color: var(--text-dim);
   background: var(--chip);
