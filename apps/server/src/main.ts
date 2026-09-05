@@ -31,15 +31,33 @@ import type { ResolveRunInputContext, ResolvedRunInput } from '@jini-ai/daemon';
 const dataDir = process.env.ZANA_DATA_DIR ?? path.join(process.cwd(), '.zana-data');
 await mkdir(dataDir, { recursive: true });
 
+/** Where sandboxed app projects live, one directory per app. */
+const sandboxRootDir = path.join(dataDir, 'sandboxes');
+
+/** The single app this daemon serves, until the Stage 5b registry makes it N. */
+const SANDBOX_PROJECT_NAME = 'app';
+
 /**
- * Where agent runs execute. A dedicated directory, never `process.cwd()`: the agent CLI is given
- * write access to this path, and `process.cwd()` is whatever shell happened to launch the daemon —
- * for `npm run dev` that is `apps/server`, i.e. this repo's own source. Stage 5 replaces this with
- * a per-app sandbox behind `SandboxProviderPort`; until then one shared workspace is the honest
- * placeholder, and it is at least a directory the operator can inspect and delete.
+ * Where agent runs execute — **the sandbox project the Workbench is showing**, not a separate
+ * scratch directory.
+ *
+ * This is the product's whole loop, and until now it was not connected. `resolveRunInput` pointed
+ * the agent CLI at `<dataDir>/workspace` while `/api/sandbox/*` served
+ * `<dataDir>/sandboxes/app`, so a chat turn wrote files into a directory nothing rendered and the
+ * Preview showed an app the agent could not reach. Both halves worked; they were aimed at
+ * different targets. Verified before the change: `workspace/` held one leftover `stage3.txt` while
+ * `sandboxes/app/` held the actual Vite project being previewed.
+ *
+ * Still never `process.cwd()` — that is whatever shell launched the daemon, i.e. this repo's own
+ * source for `npm run dev`. `ZANA_WORKSPACE_DIR` survives as an override for anyone who wants the
+ * agent pointed somewhere else, but its default is now the app.
+ *
+ * Created eagerly because a run's `cwd` must exist before the first `boot()` scaffolds it —
+ * otherwise the first chat turn of a fresh install fails on a missing directory rather than
+ * writing into the app.
  */
-const workspaceDir = process.env.ZANA_WORKSPACE_DIR ?? path.join(dataDir, 'workspace');
-await mkdir(workspaceDir, { recursive: true });
+const appDir = process.env.ZANA_WORKSPACE_DIR ?? path.join(sandboxRootDir, SANDBOX_PROJECT_NAME);
+await mkdir(appDir, { recursive: true });
 
 // 5273 = studio, 5373 = admin, 5473 = server. `0` asks the OS for any free port.
 const port = Number(process.env.PORT ?? 5473);
@@ -66,7 +84,7 @@ const apiToken = provisionApiToken({ tokenFile: resolveTokenFile({ dataDir }) })
  * (`--dangerously-skip-permissions`, `--yolo`) then uses it by default, so silence is the most
  * permissive setting rather than the safest one. Choosing `'bypass'` explicitly in dev is the same
  * posture, said out loud: a coding agent that must stop and ask before every edit cannot vibe-code,
- * and it is confined to {@link workspaceDir}. Production defaults to `'restricted'`.
+ * and it is confined to {@link appDir}. Production defaults to `'restricted'`.
  * @returns The mode forwarded verbatim to `AgentExecutor.run()`.
  * @complexity O(1).
  * @overallScore 100/100
@@ -123,7 +141,7 @@ function resolveRunInput(context: ResolveRunInputContext): ResolvedRunInput {
   return {
     agentId: context.agentId,
     prompt,
-    cwd: workspaceDir,
+    cwd: appDir,
     permissionMode: resolvePermissionMode(),
     ...(model === undefined ? {} : { model }),
     ...(reasoning === undefined ? {} : { reasoning }),
@@ -140,11 +158,11 @@ function resolveRunInput(context: ResolveRunInputContext): ResolvedRunInput {
  * `projectName` is fixed rather than per-boot so the same app is re-opened after a daemon restart
  * instead of being scaffolded fresh into a new `app-<uuid>` directory, orphaning the last one.
  * Stage 5b replaces the constant with a real registry; until then one named project is the honest
- * placeholder, matching how {@link workspaceDir} above handles the same problem.
+ * placeholder, matching how {@link appDir} above handles the same problem.
  */
 const sandboxes = createLocalSandboxProvider({
-  rootDir: path.join(dataDir, 'sandboxes'),
-  projectName: 'app',
+  rootDir: sandboxRootDir,
+  projectName: SANDBOX_PROJECT_NAME,
 });
 const sandboxRoutes = createSandboxRoutes({ provider: sandboxes });
 
@@ -175,11 +193,11 @@ installStrictApiAuth({ server: daemon.server, token: apiToken.token });
 
 console.log(`[zana-server] listening on ${daemon.url}`);
 console.log(`[zana-server] dataDir ${dataDir}`);
-console.log(`[zana-server] workspace ${workspaceDir} (permissionMode ${resolvePermissionMode()})`);
+console.log(`[zana-server] agent cwd ${appDir} (permissionMode ${resolvePermissionMode()}) — same directory /api/sandbox serves`);
 console.log(`[zana-server] active features (${daemon.activeFeatures.length}): ${daemon.activeFeatures.join(', ')}`);
 console.log(`[zana-server] api gate ON (token from ${apiToken.source}${apiToken.tokenFile === null ? '' : `, ${apiToken.tokenFile}`})`);
 console.log(`[zana-server] allowed origins ${allowedOrigins}`);
-console.log(`[zana-server] sandbox rootDir ${path.join(dataDir, 'sandboxes')} (routes under /api/sandbox)`);
+console.log(`[zana-server] sandbox rootDir ${sandboxRootDir} (routes under /api/sandbox)`);
 
 let stopping = false;
 const stop = async (signal: string): Promise<void> => {
