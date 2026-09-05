@@ -60,6 +60,33 @@
   font-family: var(--sans);
 }
 
+/*
+ * Narrow-width reflow.
+ *
+ * `app.css`'s drag divider lets an operator pull this panel down to 320px, and at that width
+ * `CHAT_PANE_STYLES`'s own shell rule stops holding. It declares `grid-template-ROWS` only, so the
+ * pane's single implicit COLUMN is an `auto` track — and an `auto` track's minimum is its content's
+ * min-content size, not zero, no matter that the pane itself carries `min-width: 0`. Measured live
+ * at a 320px panel: that floor was 344px, so the header, the message list and the composer all laid
+ * out 26px wider than the pane and were sliced off by the pane's own `overflow: hidden`. That is
+ * exactly the "the container resizes but its contents do not" failure — the panel looked resizable
+ * while its insides were still rendering at a width nobody could see.
+ *
+ * An explicit `minmax(0, 1fr)` column drops the floor to zero and gives the track the pane's real
+ * width, so every descendant re-wraps and ellipsizes against the dragged width instead.
+ */
+.panel.chat .jini-chat-pane { grid-template-columns: minmax(0, 1fr); }
+
+/* The suggestion chips above the composer are the one row `CHAT_PANE_STYLES` reflows by scrolling
+   rather than by re-wrapping (`overflow-x: auto` on a `flex: 0 0 auto` row), so narrowing the panel
+   left the second chip sliced at the panel edge instead of moving. Two short prompts have somewhere
+   to go — a second line — and `max-width: 100%` stops one long prompt from doing the same thing on
+   its own row; the chips already carry `text-overflow: ellipsis`, they were just never allowed to
+   reach a width where it applied. At the default panel width both still sit on one line, so this
+   changes nothing until the drag actually needs it. */
+.panel.chat .jini-chat-pane .jini-chat-pane__suggestions { flex-wrap: wrap; }
+.panel.chat .jini-chat-pane .jini-chat-pane__suggestion { max-width: 100%; }
+
 /* The send button is keyed off `--jini-chat-text-strong` in `CHAT_PANE_STYLES` by default, which
    would tie its ink to the pane's own body-text color regardless of what it's filled with. Given
    its own explicit fill/ink pair instead, echoing the green "Zap" send button in the mock this
@@ -123,8 +150,8 @@
  * inherits whatever that palette currently is rather than pinning its own colors — mirrors Tovu
  * admin's `assistant.css`, which hits and documents this exact gap first.
  */
+/* NOT `position: relative` — the menu below anchors to the header instead; see its own comment. */
 .panel.chat .jini-conv {
-  position: relative;
   display: flex;
   align-items: center;
 }
@@ -156,16 +183,27 @@
 
 /* Absolute and right-anchored, not left: the trigger sits at the header's right edge, and the pane
    itself clips overflow, so a left-anchored panel would grow off the edge and get sliced instead
-   of opening inward where there is room. */
+   of opening inward where there is room.
+
+   Anchored to the HEADER (`position: relative` below), not to the 30px `.jini-conv` wrapper it
+   lives in, because of the drag divider `app.css` adds: this menu is `width: max-content` between a
+   240px floor and a 320px cap, and the chat panel can now be dragged to 320px — at which point a
+   311px menu hung 15px past the panel's left edge and was sliced by `.panel`'s `overflow: hidden`
+   (measured live). Capping it needs a percentage of the PANEL, and a 30px containing block cannot
+   supply one; `100vw` could, but the viewport has nothing to do with how wide this panel was
+   dragged. Against the header, `100%` is exactly the panel's width. The `22px`/`44px` here are
+   `CHAT_PANE_STYLES`'s own header side padding, which is what keeps the menu lined up with the
+   trigger rather than with the panel's inner edge. */
+.panel.chat .jini-chat-pane__header { position: relative; }
 .panel.chat .jini-conv-menu {
   position: absolute;
   top: calc(100% + 8px);
-  right: 0;
+  right: 22px;
   left: auto;
   z-index: 40;
   width: max-content;
   min-width: 240px;
-  max-width: min(320px, calc(100vw - 32px));
+  max-width: min(320px, calc(100% - 44px));
   display: flex;
   flex-direction: column;
   background: var(--jini-chat-panel);
