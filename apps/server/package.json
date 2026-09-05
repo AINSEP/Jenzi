@@ -1,0 +1,26 @@
+{
+  "name": "@zana/server",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "setup": "./setup-links.sh",
+    "dev": "node src/main.ts",
+    "start": "node src/main.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@jini-ai/agent-runtime": "^0.3.1",
+    "@jini-ai/core": "^0.3.1",
+    "@jini-ai/daemon": "^0.3.1",
+    "@jini-ai/http-kit": "^0.3.2",
+    "@jini-ai/protocol": "^0.3.0",
+    "@jini-ai/server": "^0.3.0",
+    "@jini-ai/sidecar": "^0.3.0",
+    "@jini-ai/sqlite": "^0.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  }
+}
