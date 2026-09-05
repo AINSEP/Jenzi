@@ -24,10 +24,12 @@ Ported / derived code in this repository:
                   its source, adapted to Zana's own data layer where the
                   in-source comments note a port.
   apps/admin/, apps/studio/, apps/server/
-               -- depend on published `@jini-ai/*` packages (agent runtime,
-                  protocol, UI, chat, admin, agentic, vibecoding, http-kit,
-                  server, sidecar, sqlite, etc.) as ordinary package-registry
-                  dependencies, not vendored source.
+               -- depend on `@jini-ai/*` packages (agent runtime, protocol, UI,
+                  chat, admin, agentic, vibecoding, http-kit, server, sidecar,
+                  sqlite, etc.) as declared dependencies, not vendored source.
+                  Some are published to the public registry; others, including
+                  `@jini-ai/server` and `@jini-ai/vibecoding`, are resolved from
+                  a local Jini checkout.
 
 Modified files carry prominent notices per Apache License, Version 2.0,
 Section 4(b), where changed.
