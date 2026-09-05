@@ -22,3 +22,6 @@ codebase-analyzer-candidates/
 
 # Playwright MCP scratch (snapshots/console logs) — session-only
 .playwright-mcp/
+
+# TS incremental build info
+*.tsbuildinfo
