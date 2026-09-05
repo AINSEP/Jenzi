@@ -268,7 +268,8 @@ function readTokenFile(input: { readonly file: string }): string | null {
  * 1. A non-empty `JINI_API_TOKEN` in the environment **wins outright** and is never copied to
  *    disk. An operator-supplied secret is the operator's to manage; writing it into `dataDir`
  *    would silently widen where it lives.
- * 2. Otherwise a token file under `dataDir` is reused. Persisting rather than minting per boot is
+ * 2. Otherwise the token file at {@link resolveTokenFile}'s path — outside `dataDir`, never under
+ *    it — is reused. Persisting rather than minting per boot is
  *    a deliberate trade: the protection is bounded by the *file's* reachability, not the token's
  *    lifetime, so rotating on every restart buys nothing and would break every local client
  *    (Studio's Vite proxy reads the file once, at Vite start) on each daemon restart.

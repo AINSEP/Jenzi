@@ -21,6 +21,7 @@ import path from 'node:path';
 import { createLocalNodeDaemon } from '@jini-ai/server';
 import {
   applyOriginAllowList, hardenedDaemonSurface, installStrictApiAuth, provisionApiToken,
+  resolveTokenFile,
 } from './security.ts';
 import type { ResolveRunInputContext, ResolvedRunInput } from '@jini-ai/daemon';
 
@@ -47,7 +48,12 @@ const port = Number(process.env.PORT ?? 5473);
 // not the wider `JINI_WEB_PORT` — lives in `security.ts` beside the code, deliberately in one
 // place rather than duplicated here where the two would drift.
 const allowedOrigins = applyOriginAllowList({ env: process.env });
-const apiToken = provisionApiToken({ tokenFile: path.join(dataDir, 'api-token') });
+// `resolveTokenFile` rather than a path built here: the token must NOT live under `dataDir`.
+// Agent runs execute at `<dataDir>/workspace` with `permissionMode: 'bypass'`, which puts
+// `<dataDir>/api-token` exactly one `../` from model-authored code. That guard is the reason
+// `resolveTokenFile` exists, and building the path inline — as this line used to — walked
+// straight past it.
+const apiToken = provisionApiToken({ tokenFile: resolveTokenFile({ dataDir }) });
 
 /**
  * Whether the agent CLI may act without per-action confirmation.

@@ -34,12 +34,23 @@
  * disagreeing about it.
  */
 import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import path from 'node:path';
 
 import { readLiveDaemonRegistryRecord, resolveDaemonRegistryPath } from '@jini-ai/sidecar';
 import type { LocalDaemonRegistryRecord } from '@jini-ai/sidecar';
 
-/** Filename, under `dataDir`, of the bearer token `apps/server/src/security.ts` provisions. */
+/**
+ * Where the daemon's bearer token lives, mirroring `apps/server/src/security.ts`'s
+ * `resolveTokenFile` — `ZANA_API_TOKEN_FILE`, else `~/.zana/api-token`.
+ *
+ * Deliberately NOT under `dataDir`. Agent runs execute at `<dataDir>/workspace` with permissions
+ * bypassed, so a token beside it is one `../` from model-authored code; the server refuses to boot
+ * with the token there. This shell has to resolve it the same way or it reads a file that is no
+ * longer written.
+ */
+const TOKEN_FILE_ENV_VAR = 'ZANA_API_TOKEN_FILE';
+const DEFAULT_TOKEN_DIR = '.zana';
 const TOKEN_FILE_NAME = 'api-token';
 
 /** Unauthenticated liveness route. See this module's doc for why it needs no token. */
@@ -88,20 +99,29 @@ export function resolveDataDir(input: {
 /**
  * Reads the daemon's bearer token, when one exists.
  *
- * Absent today and that is not a bug: `apps/server/src/security.ts` provisions `<dataDir>/api-token`
- * but `apps/server/src/main.ts` does not import that module yet, so no token file is written and
- * http-kit's gate is unarmed. Reading it opportunistically means this shell keeps working on the
- * boot where that wiring lands, rather than turning into a wall of 401s.
+ * The daemon does gate `/api` now (`main.ts` calls `provisionApiToken`), so this is load-bearing
+ * rather than opportunistic: without it every non-probe request from this shell is a 401.
+ *
+ * Takes no `dataDir` on purpose. The token deliberately does not live there — see
+ * {@link TOKEN_FILE_ENV_VAR} — and accepting a directory the file is guaranteed not to be in would
+ * be an invitation to `path.join` it back.
  *
  * Never throws. A missing, unreadable, or empty file all mean "no token", which is the accurate
- * answer for a daemon that is not gating anything.
+ * answer for a daemon that has not written one yet.
  *
- * @param input - `dataDir`, the daemon's data directory.
+ * @param options - `env` defaults to `process.env`; `home` defaults to `os.homedir()`.
  * @returns The trimmed token, or `null`.
  */
-export function readApiToken(input: { readonly dataDir: string }): string | null {
+export function readApiToken(
+  options: { readonly env?: NodeJS.ProcessEnv; readonly home?: string } = {},
+): string | null {
+  const env = options.env ?? process.env;
+  const override = (env[TOKEN_FILE_ENV_VAR] ?? '').trim();
+  const file = path.resolve(
+    override.length > 0 ? override : path.join(options.home ?? homedir(), DEFAULT_TOKEN_DIR, TOKEN_FILE_NAME),
+  );
   try {
-    const token = readFileSync(path.join(input.dataDir, TOKEN_FILE_NAME), 'utf8').trim();
+    const token = readFileSync(file, 'utf8').trim();
     return token.length > 0 ? token : null;
   } catch {
     return null;
@@ -154,7 +174,7 @@ export async function discoverLiveDaemon(
 ): Promise<LiveDaemon | null> {
   const record = await readLiveDaemonRegistryRecord(resolveDaemonRegistryPath(input.dataDir));
   if (record === null) return null;
-  const token = input.token === undefined ? readApiToken({ dataDir: input.dataDir }) : input.token;
+  const token = input.token === undefined ? readApiToken() : input.token;
   if (!(await probeDaemonHealth({ url: record.url, token }, options))) return null;
   return { url: record.url, record };
 }
