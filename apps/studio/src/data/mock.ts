@@ -22,89 +22,10 @@ export const ACTIONS = [
 
 export const RUN_COMMAND = 'npm install && npm run dev';
 
-export type TreeNode = {
-  name: string;
-  kind: 'folder' | 'file';
-  depth: number;
-  add?: number;
-  del?: number;
-  dirty?: boolean;
-  children?: TreeNode[];
-};
-
-export const TREE: TreeNode[] = [
-  {
-    name: 'src',
-    kind: 'folder',
-    depth: 0,
-    children: [
-      {
-        name: 'components',
-        kind: 'folder',
-        depth: 1,
-        children: [
-          { name: 'CTA.tsx', kind: 'file', depth: 2 },
-          { name: 'DemoModal.tsx', kind: 'file', depth: 2 },
-          { name: 'FAQ.tsx', kind: 'file', depth: 2 },
-          { name: 'Features.tsx', kind: 'file', depth: 2 },
-          { name: 'Footer.tsx', kind: 'file', depth: 2, add: 33, del: 3 },
-          { name: 'GlassPlayground.tsx', kind: 'file', depth: 2 },
-          { name: 'Hero.tsx', kind: 'file', depth: 2 },
-          { name: 'InteractiveDashboard.tsx', kind: 'file', depth: 2, add: 80, del: 3, dirty: true },
-          { name: 'Navbar.tsx', kind: 'file', depth: 2 },
-          { name: 'Pricing.tsx', kind: 'file', depth: 2, add: 76, del: 3, dirty: true },
-          { name: 'Testimonials.tsx', kind: 'file', depth: 2 },
-        ],
-      },
-      { name: 'App.tsx', kind: 'file', depth: 1, add: 47, del: 11 },
-      { name: 'index.css', kind: 'file', depth: 1, add: 102 },
-      { name: 'main.tsx', kind: 'file', depth: 1 },
-      { name: 'vite-env.d.ts', kind: 'file', depth: 1 },
-    ],
-  },
-];
-
-export const CODE = `import React, { useState } from 'react';
-import { Navbar } from './components/Navbar';
-import { Hero } from './components/Hero';
-import { InteractiveDashboard } from './components/InteractiveDashboard';
-import { GlassPlayground } from './components/GlassPlayground';
-import { Features } from './components/Features';
-import { Pricing } from './components/Pricing';
-import { Testimonials } from './components/Testimonials';
-import { FAQ } from './components/FAQ';
-import { CTA } from './components/CTA';
-import { Footer } from './components/Footer';
-import { DemoModal } from './components/DemoModal';
-
-export function App() {
-  const [isDemoModalOpen, setIsDemoModalOpen] = useState(false);
-
-  return (
-    <div className="min-h-screen bg-[#171717] text-white font-sans antialiased">
-
-      {/* Top Navbar */}
-      <Navbar onOpenDemoModal={() => setIsDemoModalOpen(true)} />
-
-      {/* Main Sections */}
-      <main>
-        <Hero onOpenDemoModal={() => setIsDemoModalOpen(true)} />
-        <InteractiveDashboard />
-        <GlassPlayground />
-        <Features />
-        <Pricing />
-        <Testimonials />
-        <FAQ />
-        <CTA onOpenDemoModal={() => setIsDemoModalOpen(true)} />
-      </main>
-
-      <Footer />
-
-      <DemoModal open={isDemoModalOpen} onClose={() => setIsDemoModalOpen(false)} />
-    </div>
-  );
-}`;
-
+/** Canned dev-server output, still real data for exactly one consumer: the seeded transcript
+ *  below uses it as a completed `Bash` tool result, so the chat pane has something to render on
+ *  first paint. It is no longer what the Workbench's terminal shows — that runs
+ *  `POST /api/sandbox/exec` now (`../components/Workbench.hooks.ts`). */
 export const TERMINAL_LINES = [
   { text: 'added 284 packages, and audited 285 packages in 9s', tone: 'dim' },
   { text: '', tone: 'dim' },

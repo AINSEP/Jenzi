@@ -56,6 +56,7 @@
   --term-fg: var(--text);
   --term-dim: var(--text-faint);
   --term-ok: var(--green);
+  --term-err: var(--red);
 
   /* ---- syntax highlighting ---- */
   /* Same two literals as `tovu-admin.css` — Tovu's own `hljs-string`/`hljs-number` rules are never

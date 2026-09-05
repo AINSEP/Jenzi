@@ -65,11 +65,14 @@
      regardless of the rest of the chrome, so it gets its own bg/fg/dim/ok tokens rather than
      reusing --bg/--text/etc. A theme may alias these to its own main tokens (see
      `themes/tovu-admin-dark.css`) or hardcode a fixed dark island (see `themes/tovu-admin.css`) —
-     both are legitimate; the contract only requires the four names to resolve to something. */
+     both are legitimate; the contract only requires the five names to resolve to something. */
   --term-bg: #1a1a1a;
   --term-fg: #eaeaea;
   --term-dim: #888888;
   --term-ok: #4caf50;
+  /* stderr and failed commands. Its own name rather than --red because the terminal's ground is
+     dark in BOTH shipped themes, and the app's --red is tuned for contrast on a light panel. */
+  --term-err: #ef5350;
 
   /* ---- syntax highlighting ---- */
   /* `--syntax-string`/`--syntax-number` exist because even Tovu's own real source hand-picks these

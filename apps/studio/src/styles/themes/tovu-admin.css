@@ -63,6 +63,7 @@
   --term-fg: oklch(96% 0.004 250);   /* Tovu --fg (dark) */
   --term-dim: oklch(56% 0.012 250);  /* Tovu --faint (dark) */
   --term-ok: oklch(74% 0.14 150);    /* Tovu --ok (dark) */
+  --term-err: oklch(74% 0.16 25);    /* Tovu --danger (dark) */
 
   /* ---- syntax highlighting ---- */
   /* Sourced from Tovu's own light-mode syntax highlighting — its Post/Page HTML editor
