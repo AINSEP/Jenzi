@@ -13,7 +13,8 @@
   },
   "dependencies": {
     "@jini-ai/desktop-host": "^0.3.0",
-    "@jini-ai/sidecar": "^0.3.0"
+    "@jini-ai/sidecar": "^0.3.0",
+    "npm": "11.19.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

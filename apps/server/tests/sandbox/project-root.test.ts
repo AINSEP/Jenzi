@@ -7,7 +7,7 @@ import path from 'node:path';
 import { SandboxOperationError } from '@jini-ai/sandbox/core';
 import { describe, expect, it } from 'vitest';
 
-import { isExcludedPath, resolveInsideRoot, toRelativePosixPath } from '../project-root.ts';
+import { isExcludedPath, resolveInsideRoot, toRelativePosixPath } from '../../src/sandbox/project-root.ts';
 
 const ROOT = path.resolve('/tmp/zana-sandbox-root');
 

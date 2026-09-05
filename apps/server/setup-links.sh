@@ -16,7 +16,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [ -d "$JINI/packages" ] || { echo "No Jini checkout at $JINI — set JINI_ROOT." >&2; exit 1; }
 
 mkdir -p "$HERE/node_modules/@jini-ai" "$HERE/node_modules/@types"
-for pkg in server core daemon agent-runtime http-kit sqlite sidecar protocol; do
+for pkg in server core daemon agent-runtime http-kit sqlite sidecar protocol sandbox; do
   [ -d "$JINI/packages/$pkg/dist" ] || echo "warning: @jini-ai/$pkg has no dist/ — run its build in Jini" >&2
   ln -sfn "$JINI/packages/$pkg" "$HERE/node_modules/@jini-ai/$pkg"
 done
@@ -25,4 +25,4 @@ done
 types_node="$(ls -d "$JINI"/node_modules/.pnpm/@types+node@*/node_modules/@types/node 2>/dev/null | tail -1)"
 [ -n "$types_node" ] && ln -sfn "$types_node" "$HERE/node_modules/@types/node"
 
-echo "Linked @jini-ai/{server,core,daemon,agent-runtime,http-kit,sqlite,sidecar,protocol} -> $JINI/packages"
+echo "Linked @jini-ai/{server,core,daemon,agent-runtime,http-kit,sqlite,sidecar,protocol,sandbox} -> $JINI/packages"

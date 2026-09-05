@@ -10,10 +10,12 @@
  * Jini's own `examples/reference-desktop` (`src/main.ts:1-7`) and Tovu-Runner
  * (`src/main/main.ts:16`) — the shape below follows both rather than inventing a third.
  *
- * The three files beside this one hold the decisions: `daemon-discovery.ts` (is a daemon there, and
- * do we believe it), `daemon-supervisor.ts` (attach or spawn, and who may stop it), and
- * `studio-target.ts` (which origin serves Studio, and what that costs). They are Electron-free on
- * purpose, so the parts worth testing do not need a display.
+ * The four files beside this one hold the decisions: `daemon-discovery.ts` (is a daemon there, and
+ * do we believe it), `daemon-supervisor.ts` (attach or spawn, and who may stop it),
+ * `studio-target.ts` (which origin serves Studio, and what that costs), and `sandbox-runtime.ts`
+ * (which Node generated apps run on). They are Electron-free on purpose, so the parts worth testing
+ * do not need a display — `sandbox-runtime.ts` takes the Electron binary as a parameter for exactly
+ * that reason, even though this is the only process that could supply it.
  *
  * No preload and no `ipcMain` handlers: this skeleton exposes no privileged surface to the
  * renderer, so a bridge would be a hole with nothing behind it. `19-desktop-app-design.md` §6 lists
@@ -28,6 +30,7 @@ import { createElectronDesktopHost, type ElectronDesktopHostSurfaces } from '@ji
 
 import { resolveDataDir } from './daemon-discovery.js';
 import { attachOrStartDaemon, type DaemonAttachment } from './daemon-supervisor.js';
+import { prepareSandboxRuntime } from './sandbox-runtime.js';
 import {
   probeStudio,
   renderStudioUnreachablePage,
@@ -43,6 +46,9 @@ import {
  * path-shaped in this app derives from here.
  */
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+
+/** This app's own root — `apps/desktop`, one up from `dist/`. Where the vendored npm lives. */
+const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const dataDir = resolveDataDir({ repoRoot });
 const studio = resolveStudioTarget();
@@ -109,11 +115,27 @@ async function boot(): Promise<void> {
   await mkdir(path.dirname(daemonLogPath), { recursive: true });
   const { createNodeSidecarLauncher } = await import('@jini-ai/desktop-host');
 
+  // Which Node generated apps run on, decided here because this is the process that knows it ships
+  // one. `process.execPath` is the Electron binary; `sandbox-runtime.ts` turns it into something a
+  // sandbox can spawn as `node`, and the daemon receives it as two environment variables and never
+  // learns where they came from.
+  //
+  // This only reaches a daemon *this* shell starts. Attaching to a daemon someone else launched
+  // leaves that daemon on whatever runtime it resolved for itself, which is correct — its sandboxes
+  // are not this shell's to re-point.
+  const sandboxRuntime = await prepareSandboxRuntime({
+    dataDir,
+    appRoot,
+    electronBin: process.execPath,
+  });
+  console.log(`[zana-desktop] ${sandboxRuntime.summary}`);
+
   attachment = await attachOrStartDaemon({
     dataDir,
     repoRoot,
     launcher: createNodeSidecarLauncher(),
     allowedOrigins: spawnedDaemonOriginEnv({ origin: studio.origin }),
+    env: { ...process.env, ...sandboxRuntime.env },
     logPath: daemonLogPath,
     onUnexpectedExit: ({ code, signal }) => {
       console.error(`[zana-desktop] daemon exited unexpectedly (code=${code}, signal=${signal ?? 'none'}) — see ${daemonLogPath}`);

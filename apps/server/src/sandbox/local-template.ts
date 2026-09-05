@@ -25,8 +25,17 @@
  * Architectural role:
  * A convenience export, exactly as Jini's is. `SandboxProviderPort`/`SandboxSession` know nothing
  * about Vite or React, and this driver does not mount this template on `boot()` — scaffolding is
- * the host's job (`sandbox/README.md:139-144`). A host calls `mountFiles(LOCAL_VITE_REACT_TEMPLATE)`
- * then `startProcess('npm', ['run', 'dev'])`.
+ * the host's job (`sandbox/README.md:139-144`). A host calls `mountFiles(LOCAL_VITE_REACT_TEMPLATE)`,
+ * then `installDependencies()`, then `startProcess('npm', ['run', 'dev'])`.
+ *
+ * Which npm, and which Node:
+ * Neither is `PATH`'s. `'npm'` and `'node'` are names the session resolves against the runtime it
+ * was built with (`runtime.ts`), and that runtime's `bin` directory leads `PATH` for every process
+ * spawned here. That is what makes the two scripts below well-defined rather than dependent on the
+ * user's machine: `dev` is `vite`, reached through `node_modules/.bin/vite`, whose shebang is
+ * `#!/usr/bin/env node` — so without the `PATH` prefix the dev server would run on a different Node
+ * than the `npm install` that produced it. Verified end to end with the system Node removed from
+ * `PATH`: install, dev server, and an HTTP 200 from the preview port, all on the pinned runtime.
  */
 import type { SandboxFile } from '@jini-ai/sandbox/core';
 

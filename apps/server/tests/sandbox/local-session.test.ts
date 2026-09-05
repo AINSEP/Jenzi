@@ -20,8 +20,8 @@ import { SandboxOperationError } from '@jini-ai/sandbox/core';
 import type { FileChangeEvent, PreviewTarget } from '@jini-ai/sandbox/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { createLocalSandboxProvider } from '../local-provider.ts';
-import type { LocalSandboxSession } from '../local-session.ts';
+import { createLocalSandboxProvider } from '../../src/sandbox/local-provider.ts';
+import type { LocalSandboxSession } from '../../src/sandbox/local-session.ts';
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
