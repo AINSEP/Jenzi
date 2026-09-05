@@ -24,8 +24,8 @@ Ports: studio `:5273` · admin `:5373` · server `:5473`.
 
 ## In flight
 
-- [ ] **`daemon-hardening`** — real auth. Pivoted to verifying whether `security.mode: 'sidecar-strict'` (`compose-jini-kernel.ts:93-110`) removes the loopback short-circuit, and whether `createLocalNodeDaemon` even forwards it
 - [ ] **`desktop-app`** — `apps/desktop`, Electron vs Tauri recommendation, daemon discovery + lifecycle ownership
+- [ ] **`workbench-wiring`** — Studio's Workbench (file tree, Code, Diff, Preview, terminal) against `@jini-ai/vibecoding`. Chat is real; everything beside it is still a mockup
 
 ---
 
@@ -36,7 +36,8 @@ Ports: studio `:5273` · admin `:5373` · server `:5473`.
 - [ ] **Mount the sandbox provider.** Built and committed but not wired. Needs an HTTP surface at the `onAfterApiRoutes` seam; the driver must not know about transport
 - [ ] **Sandbox loose ends** — add `@jini-ai/sandbox` to `apps/server/package.json` and to `setup-links.sh`; move `src/sandbox/__tests__/` → `apps/server/tests/sandbox/` or the root `apps/**/tests/**` glob runs none of the 61 tests
 - [ ] **App registry — preview persistence.** The port is `boot()` and nothing else: no id, no lookup. Every preview URL dies on restart, unrecoverable. Files survive, the running app doesn't. This is the real Stage 5b work
-- [ ] **`trustLoopbackPeers: false`** — precondition for previews shipping safely. May need a Jini change; `sidecar-strict` may make it a config field instead. Gated on `daemon-hardening`
+- [ ] **Jini change: forward `security` from `createLocalNodeDaemon`.** One field plus one ternary in `create-local-node-daemon.ts:309-316`, which currently hardcodes `mode: 'jini-local'`. `sidecar-strict` already exists, has no loopback exemption, and carries 8 tests — it is simply unreachable from the preset. Landing it lets Zana delete `installStrictApiAuth` entirely
+- [ ] **Chat pane is too wide and not resizable.** Leona's words: "it's just too wide… save this for later, but it is a problem." Needs a draggable split between chat and workbench in `apps/studio/src/styles/`
 
 ---
 
@@ -46,7 +47,7 @@ Ports: studio `:5273` · admin `:5373` · server `:5473`.
 - [ ] **Stage 5b** — N apps, keyed, surviving a restart
 - [ ] **Stage 6** — deploy
 - [ ] **Vue and Angular templates.** Neutrality verified: one `SandboxFile[]` constant plus a dev command each. Template's `dev` script must bind `$PORT`. Both drivers hardcode `npm`, blocking pnpm/yarn-only templates
-- [ ] **Make the Zana Terminal real.** `Workbench.tsx:79` `TerminalTabs` is a static mockup of bolt.diy's — `TERMINAL_LINES` is a constant, the buttons do nothing. The daemon has a `terminal` feature and the sandbox can run commands
+- [ ] **Make the Zana Terminal real.** *(folded into `workbench-wiring`)* `Workbench.tsx:79` `TerminalTabs` is a static mockup of bolt.diy's — `TERMINAL_LINES` is a constant, the buttons do nothing. The daemon has a `terminal` feature and the sandbox can run commands
 
 ---
 
