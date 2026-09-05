@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -6,15 +7,27 @@ import react from '@vitejs/plugin-react';
 /**
  * The daemon's API token, or `null` when there is no daemon to talk to yet.
  *
- * `JINI_API_TOKEN` wins so an operator-run daemon works without a file. Otherwise this reads the
- * token `provisionApiToken` mints at `<dataDir>/api-token` (mode 0600). A miss is not an error:
- * Studio starting before the server is ordinary, and the resulting 401s are the honest signal.
+ * `JINI_API_TOKEN` wins so an operator-run daemon works without a file. Otherwise this resolves the
+ * token file the same way `apps/server/src/security.ts`'s `resolveTokenFile` does —
+ * `ZANA_API_TOKEN_FILE`, else `~/.zana/api-token` (mode 0600).
+ *
+ * It is NOT `<dataDir>/api-token`, which is where this used to look. Agent runs execute at
+ * `<dataDir>/workspace` with permissions bypassed, so a token beside it is one `../` from
+ * model-authored code; the server now refuses to boot with the token there, which means the old
+ * path resolves to a file nothing writes.
+ *
+ * A miss is not an error: Studio starting before the server is ordinary, and the resulting 401s are
+ * the honest signal.
  */
 function readDaemonToken(): string | null {
   const fromEnv = (process.env.JINI_API_TOKEN ?? '').trim();
   if (fromEnv.length > 0) return fromEnv;
+  const override = (process.env.ZANA_API_TOKEN_FILE ?? '').trim();
+  const file = path.resolve(
+    override.length > 0 ? override : path.join(os.homedir(), '.zana', 'api-token'),
+  );
   try {
-    const token = fs.readFileSync(path.resolve(__dirname, '../server/.zana-data/api-token'), 'utf8').trim();
+    const token = fs.readFileSync(file, 'utf8').trim();
     return token.length > 0 ? token : null;
   } catch {
     return null;

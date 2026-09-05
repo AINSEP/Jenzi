@@ -118,7 +118,7 @@ export async function attachOrStartDaemon(deps: AttachOrStartDeps): Promise<Daem
 
   const explicit = (env.ZANA_DAEMON_URL ?? '').trim();
   if (explicit.length > 0) {
-    const token = readApiToken({ dataDir: deps.dataDir });
+    const token = readApiToken();
     if (!(await probeDaemonHealth({ url: explicit, token }))) {
       throw new Error(`ZANA_DAEMON_URL is set to ${explicit} but nothing there answered GET /api/health`);
     }
