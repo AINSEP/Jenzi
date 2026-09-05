@@ -12,11 +12,14 @@ admin, content model — and adds a **Studio** where people vibe-code apps, wire
 - `apps/server` — Zana's server host, built on Jini's `@jini-ai/server` daemon
   preset (`@zana/server`).
 
-All three depend on Jini's `@jini-ai/*` packages (agent runtime, protocol, UI,
-chat, server, vibecoding) rather than reimplementing that layer. Note that not
-all of them are on the public registry — `@jini-ai/server` and
-`@jini-ai/vibecoding` are unpublished at the time of writing — which is why the
-sibling checkout below is a hard requirement and not a convenience.
+There is a fourth, `apps/desktop` — an Electron shell that finds or starts the
+daemon (`@zana/desktop`).
+
+All of them depend on Jini's `@jini-ai/*` packages (agent runtime, protocol, UI,
+chat, server, vibecoding) rather than reimplementing that layer. Four of those
+are **not on the public registry** — `@jini-ai/server`, `@jini-ai/vibecoding`,
+`@jini-ai/sandbox` and `@jini-ai/tokens` all 404 — which is why the sibling
+checkout below is a hard requirement and not a convenience.
 
 This is early, active work — the three apps above are still being wired
 together end to end.
@@ -35,7 +38,27 @@ Each app links itself with its own script, because the links live in gitignored
 ./apps/server/setup-links.sh        # re-runnable; warns if a Jini package is unbuilt
 ```
 
-`apps/admin` and `apps/studio` are already linked in a working checkout.
+**A fresh clone does not currently reach a running app.** This is known and
+tracked; do not read the Run block below as a working recipe yet. What breaks,
+in order:
+
+1. There is no `pnpm install` step anywhere in this README, and without one
+   every command below is `vite: command not found`.
+2. `apps/desktop` pins `@jini-ai/desktop-host@^0.3.0`, whose latest published
+   release is `0.1.2`. That fails the install for the **whole workspace**, not
+   just that app — excluding the project with `--filter` does not help, pnpm
+   still resolves it.
+3. The four unpublished packages above cannot be fetched from the registry, so
+   they need the `link:` protocol rather than a version range.
+4. Only `apps/server` and `apps/desktop` have a `setup-links.sh`. There is no
+   scripted path to a linked `apps/studio` or `apps/admin`.
+5. `apps/admin/src/styles.css` imports `@jini-ai/tokens` three times and no
+   `package.json` in this repo declares it. It resolves in an existing checkout
+   only because of a hand-made symlink that no script creates.
+
+The fix for 2–5 is one change — the pending pnpm consolidation, which moves the
+unpublished packages onto `link:` so a single `pnpm install` links all four
+apps.
 
 ## Run
 
