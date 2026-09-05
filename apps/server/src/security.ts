@@ -14,12 +14,20 @@
  * `resolvePermissionMode`), so "any local process can drive it" is not an acceptable resting
  * state.
  *
+ * The origin guard is **not** part of the answer for that threat and cannot be made into one: a
+ * request that omits `Origin` passes it unconditionally (`api-security-middleware.ts:315-319`,
+ * `origin-validation.ts:243-244`), and omitting `Origin` is the default for every non-browser
+ * client — including server-side code inside a generated app, which is Zana's normal caller rather
+ * than an exotic one. Origin policy stops hostile *browser* pages and nothing else. The bearer gate
+ * is what covers the rest.
+ *
  * **This is loopback dev hardening. It is not a hosted-deployment auth model.** The exact limits
  * are stated on {@link installStrictApiAuth} rather than hand-waved here, because the difference
- * between what a per-boot token does and does not stop is the whole point of reading it.
+ * between what a token does and does not stop is the whole point of reading it.
  */
 import { randomBytes } from 'node:crypto';
-import { chmodSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import type { IncomingMessage, RequestListener, Server, ServerResponse } from 'node:http';
 
@@ -29,7 +37,25 @@ import type { CapabilityId } from '@jini-ai/server';
 /** The env var `@jini-ai/server`'s `jini-local` security mode reads (`create-local-node-daemon.ts:63`). */
 const TOKEN_ENV_VAR = 'JINI_API_TOKEN';
 
-/** Filename, under `dataDir`, of the generated dev token. `dataDir` is gitignored (`.zana-data`). */
+/** Operator override for the token file's location. */
+const TOKEN_FILE_ENV_VAR = 'ZANA_API_TOKEN_FILE';
+
+/**
+ * Default token-file location — **deliberately outside `dataDir`**, and this is load-bearing.
+ *
+ * `main.ts` runs every agent at `<dataDir>/workspace` (`resolveRunInput` returns
+ * `cwd: workspaceDir`, and `workspaceDir` defaults to `path.join(dataDir, 'workspace')`) with
+ * `permissionMode: 'bypass'` in dev — i.e. `--dangerously-skip-permissions`. A token at
+ * `<dataDir>/api-token` is therefore `../api-token` from the working directory of the exact code
+ * this gate exists to keep out. Nothing about that is a deliberate attack; a generated app that
+ * walks its parent directory finds it by accident.
+ *
+ * Moving it here does **not** make it unreachable — a same-uid process can read any path this user
+ * can, and `HOME` is forwarded to sandboxed processes (`sandbox/local-provider.ts:62`). It removes
+ * the relative-traversal adjacency, which is the difference between "found by accident" and
+ * "found on purpose". {@link resolveTokenFile} enforces the invariant rather than trusting it.
+ */
+const DEFAULT_TOKEN_DIR = '.zana';
 const TOKEN_FILE_NAME = 'api-token';
 
 /** 32 bytes of CSPRNG output — 256 bits, base64url-encoded to 43 URL/header-safe characters. */
@@ -37,12 +63,22 @@ const TOKEN_BYTES = 32;
 
 /**
  * Paths that stay reachable with no bearer token, matching `@jini-ai/http-kit`'s own
- * `OPEN_PROBE_PATHS` (`api-security-middleware.ts:34-41`): a liveness probe must never need a
- * secret to answer "is the process up". These three are also the only routes the `health` feature
- * mounts, and it mounts them in the `probe` phase — *ahead* of every security middleware
- * (`compose-jini-kernel.ts:280`, `feature.ts:119-126`) — so they are open regardless.
+ * `OPEN_PROBE_PATHS`: a liveness probe must never need a secret to answer "is the process up".
+ * The `health` feature mounts them in the `probe` phase — *ahead* of every security middleware
+ * (`compose-jini-kernel.ts:280`, `feature.ts:119-126`) — so they are open to the daemon's own
+ * stack regardless; this gate sits in front of all of that and has to exempt them itself.
+ *
+ * **All SIX, not the three `/api/`-prefixed ones.** `health.ts:129-134` exports each probe twice,
+ * unprefixed and prefixed: `/health` + `/api/health`, `/ready` + `/api/ready`, `/version` +
+ * `/api/version`. An earlier version of this list carried only the prefixed three, with a comment
+ * asserting they were "the only routes the health feature mounts" — that was false, and the cost
+ * was concrete: `GET /health` answered **401**, which breaks any container liveness probe and
+ * Studio's own daemon-health polling. Verified against a running daemon, not read off the doc.
  */
-const OPEN_PROBE_PATHS: readonly string[] = Object.freeze(['/api/health', '/api/ready', '/api/version']);
+const OPEN_PROBE_PATHS: readonly string[] = Object.freeze([
+  '/health', '/ready', '/version',
+  '/api/health', '/api/ready', '/api/version',
+]);
 
 /**
  * Browser origins allowed to reach `/api`.
@@ -144,6 +180,56 @@ export interface ProvisionedApiToken {
 }
 
 /**
+ * Whether `child` is `parent` or sits underneath it, compared on resolved paths.
+ *
+ * @param input - Two paths; neither needs to exist.
+ * @returns `true` when `child` is inside (or equal to) `parent`.
+ * @complexity O(n) in the path lengths.
+ * @overallScore 100/100
+ */
+function isInside(input: { readonly parent: string; readonly child: string }): boolean {
+  const relative = path.relative(path.resolve(input.parent), path.resolve(input.child));
+  // `''` means the same directory; a `..` first segment means the child escaped upward. `isAbsolute`
+  // catches a different drive/root, where no relative path exists at all.
+  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+}
+
+/**
+ * Decides where the token file lives, and refuses a location generated code can reach by walking
+ * up from its own working directory.
+ *
+ * The guard is the point. A reader who moves this file back under `dataDir` for convenience — or
+ * who points `ZANA_API_TOKEN_FILE` at the workspace to make a script simpler — reintroduces the
+ * `../api-token` adjacency described on {@link DEFAULT_TOKEN_DIR}, and nothing else in the system
+ * would notice. Here it is a boot error naming both paths.
+ *
+ * @param input - `dataDir`, the directory the token must **not** live inside.
+ * @param options - `env` defaults to `process.env`; `home` defaults to `os.homedir()`.
+ * @returns The absolute token-file path.
+ * @throws If the resolved path is inside `dataDir`.
+ * @complexity O(n) in the path lengths.
+ * @overallScore 100/100
+ */
+export function resolveTokenFile(
+  input: { readonly dataDir: string },
+  options: { readonly env?: NodeJS.ProcessEnv; readonly home?: string } = {},
+): string {
+  const env = options.env ?? process.env;
+  const override = (env[TOKEN_FILE_ENV_VAR] ?? '').trim();
+  const file = path.resolve(
+    override.length > 0 ? override : path.join(options.home ?? homedir(), DEFAULT_TOKEN_DIR, TOKEN_FILE_NAME),
+  );
+  if (isInside({ parent: input.dataDir, child: file })) {
+    throw new Error(
+      `zana-security: the API token file (${file}) must not live inside dataDir (${input.dataDir}) — ` +
+        `agent runs execute at <dataDir>/workspace with permissions bypassed, so a token there is ` +
+        `reachable as '../${TOKEN_FILE_NAME}'. Set ${TOKEN_FILE_ENV_VAR} to a path outside dataDir.`,
+    );
+  }
+  return file;
+}
+
+/**
  * Reads the token file, tightening its permissions if an earlier boot or a stray `umask` left it
  * group- or world-readable.
  *
@@ -196,19 +282,19 @@ function readTokenFile(input: { readonly file: string }): string | null {
  * exists; setting the var costs nothing and means the surface is not left wholly ungated if this
  * module's gate is ever removed.
  *
- * @param input - `dataDir`, the daemon's durable-state directory (must already exist — `main.ts`
- *  creates it before calling).
+ * @param input - `tokenFile`, an absolute path from {@link resolveTokenFile}.
  * @param options - `env` defaults to `process.env`.
  * @returns The token, where it came from, and the file path when one is in play.
- * @throws If a token must be written and `dataDir` is not writable. Deliberate: booting a daemon
- *  whose token nothing can read means no local client can ever authenticate, which is a
- *  misconfiguration to surface at boot rather than as a wall of 401s.
- * @sideEffects Writes/chmods `<dataDir>/api-token`; mutates `env[JINI_API_TOKEN]`.
+ * @throws If a token must be written and its directory cannot be created or written. Deliberate:
+ *  booting a daemon whose token nothing can read means no local client can ever authenticate,
+ *  which is a misconfiguration to surface at boot rather than as a wall of 401s.
+ * @sideEffects Creates the token file's directory `0700`; writes/chmods the token file `0600`;
+ *  mutates `env[JINI_API_TOKEN]`.
  * @complexity O(1) plus one small file read and at most one write.
  * @overallScore 100/100
  */
 export function provisionApiToken(
-  input: { readonly dataDir: string },
+  input: { readonly tokenFile: string },
   options: { readonly env?: NodeJS.ProcessEnv } = {},
 ): ProvisionedApiToken {
   const env = options.env ?? process.env;
@@ -218,7 +304,8 @@ export function provisionApiToken(
     return { token: supplied, source: 'env', tokenFile: null };
   }
 
-  const file = path.join(input.dataDir, TOKEN_FILE_NAME);
+  const file = input.tokenFile;
+  mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const existing = readTokenFile({ file });
   if (existing !== null) {
     env[TOKEN_ENV_VAR] = existing;
@@ -326,44 +413,59 @@ export function authorizeApiRequest(
  *
  * ### What this protects against, and what it does not
  *
- * Protects against: any process that can open a TCP connection to the daemon's port but cannot
- * read `<dataDir>/api-token` — a different OS user, a container or sandbox sharing the network
- * namespace but not the filesystem, and a port scan or drive-by that knows the port and nothing
- * else. It also makes the daemon fail *closed* if its bind host is ever widened past loopback.
+ * Protects against: any caller that can reach the port but cannot read the token file. That is the
+ * whole non-browser class the origin guard never covered — a request that simply omits `Origin`
+ * passes both origin checks (`api-security-middleware.ts:315-319` calls `next()` on a missing
+ * `Origin`; `origin-validation.ts:243-244` returns `true` for one whose `Host` names the bound
+ * address), which is the default shape of every non-browser client and of server-side code inside
+ * a generated app. It also makes the daemon fail *closed* if its bind host is ever widened past
+ * loopback.
  *
  * Does **not** protect against: a process running as this same user with ordinary filesystem
- * access. It can read the token file and authenticate exactly as Studio does. On a single-user
- * laptop that is most of the original threat, so this raises the bar from "anything that can open
- * a socket" to "anything that can also read one file" — real, bounded, and **not isolation**.
- * Actual isolation needs the token to live somewhere the untrusted caller cannot reach (Keychain,
- * a separate uid, or a sandboxed sandbox), which is a different piece of work.
+ * access. It can read the token file and present it exactly as Studio's proxy does. A previewed
+ * app runs on the same loopback interface, the same network namespace and the same uid, so this
+ * gate stops its *network* path and not its *filesystem* path. The bar moves from "anything that
+ * can open a socket" to "anything that can also find and read one file" — real, bounded, and
+ * **not isolation**. Actual isolation needs the token somewhere the untrusted caller cannot reach
+ * (Keychain, a separate uid, a real sandbox), which is a different piece of work.
  *
- * Does not protect against anything at all in a hosted deployment: `provisionApiToken`'s file is a
- * dev affordance, and a hosted daemon must be given `JINI_API_TOKEN` as a real managed secret.
+ * Does not protect against anything at all in a hosted deployment: {@link provisionApiToken}'s file
+ * is a dev affordance, and a hosted daemon must be given `JINI_API_TOKEN` as a managed secret.
+ *
+ * **The token must never be handed to sandboxed processes.** `sandbox/local-provider.ts:62`
+ * forwards a fixed allowlist (`PATH`, `HOME`, `SHELL`, `USER`, `LOGNAME`, `LANG`, `LC_ALL`,
+ * `TMPDIR`) rather than `process.env`, so `JINI_API_TOKEN` is out today — but `buildEnvironment`
+ * merges a caller's `config.env` *over* that allowlist, so it can still be reintroduced from the
+ * call site. Neither `JINI_API_TOKEN` nor `ZANA_API_TOKEN_FILE` belongs in either place.
  *
  * ### Why this wraps the server instead of configuring the daemon
  *
- * `createLocalNodeDaemon` hardcodes `security: { mode: 'jini-local' }`
- * (`create-local-node-daemon.ts:309-316`) and exposes no passthrough for it. That mode calls
- * `registerApiBearerAuthMiddleware` without `trustLoopbackPeers` (`compose-jini-kernel.ts:309-316`),
- * so it defaults to `true` (`api-security-middleware.ts:146`) and **every unproxied loopback peer
- * skips the token check** (`:164-167`) — verified live: with `JINI_API_TOKEN` set, an
- * unauthenticated `curl` still gets 200. So setting the env var alone changes nothing for the
- * threat this module exists for. The other seams do not help either: `httpExtensions` and caller
- * packs mount at `onAfterApiRoutes` (`create-local-node-daemon.ts:356-361`), which
- * `composeJiniKernel` runs *after* `mountPhase('api', …)` (`compose-jini-kernel.ts:325-327`), and
- * Express dispatches its stack in registration order — a middleware registered there cannot gate
- * routes already registered above it.
+ * `@jini-ai/server` already ships the gate this wants: `security: { mode: 'sidecar-strict' }`
+ * (`compose-jini-kernel.ts:88-109`), which mounts `requireStrictBearerToken`
+ * (`api-security-middleware.ts:241-274`) — no loopback exemption, no disable flag, 503 when the
+ * token env var is unset, unprefixed and ahead of the body parser. That is the correct mechanism
+ * and this function is a deliberate stand-in for it, not an alternative design.
+ *
+ * It is unreachable from here. `CreateLocalNodeDaemonConfig` declares 19 fields and `security` is
+ * not among them; the preset hardcodes `security: { mode: 'jini-local', host, apiToken }` at
+ * `create-local-node-daemon.ts:309-316`. `jini-local` calls `registerApiBearerAuthMiddleware`
+ * without `trustLoopbackPeers` (`compose-jini-kernel.ts:309-316`), so it defaults to `true`
+ * (`api-security-middleware.ts:146`) and every unproxied loopback peer skips the check
+ * (`:164-167`) — verified live: with `JINI_API_TOKEN` set, an unauthenticated request still got
+ * 200, and so did one bearing a *wrong* token.
+ *
+ * The other seams do not help either: `httpExtensions` and caller packs mount at
+ * `onAfterApiRoutes` (`create-local-node-daemon.ts:356-361`), which `composeJiniKernel` runs
+ * *after* `mountPhase('api', …)` (`compose-jini-kernel.ts:325-327`), and Express dispatches its
+ * stack in registration order — a middleware registered there cannot gate routes already above it.
  *
  * `app.listen()` leaves exactly one `'request'` listener on the returned server (Express's app),
  * so replacing it with a gate that delegates is the one composition point a host actually has.
- * The gate runs before Express, and therefore before the JSON body parser: a caller this rejects
- * never has its body parsed.
  *
- * **Delete this in favour of the real thing** when either lands: Jini exposing `trustLoopbackPeers`
- * (or `security`) through `CreateLocalNodeDaemonConfig`, or Zana moving to `composeJiniKernel`
- * with `security: { mode: 'sidecar-strict', tokenEnvVar: 'JINI_API_TOKEN', host }`, whose gate has
- * no loopback exemption and no disable flag (`api-security-middleware.ts:246-274`).
+ * **Delete this** the moment `CreateLocalNodeDaemonConfig` forwards `security`, and pass
+ * `{ mode: 'sidecar-strict', tokenEnvVar: 'JINI_API_TOKEN' }` instead. The behaviours match on
+ * every point that matters here; the two differences both favour the built-in: it re-reads the env
+ * var per request, and its `exemptPaths` are a documented part of the contract.
  *
  * @param input - `server`, the `http.Server` returned by `createLocalNodeDaemon`, and the `token`
  *  from {@link provisionApiToken}.
@@ -465,20 +567,32 @@ export interface DaemonHardening {
  * reasons given on {@link applyOriginAllowList} and {@link provisionApiToken}. The post-listen
  * half is {@link installStrictApiAuth}, which needs the `server` this function cannot have yet.
  *
- * @param input - `dataDir`, the daemon's durable-state directory (already created).
+ * @param input - `dataDir`, the daemon's durable-state directory. Used **only** as the exclusion
+ *  zone {@link resolveTokenFile} checks the token path against — the token itself never lives
+ *  there, because agent runs execute at `<dataDir>/workspace`.
  * @param options - `env` defaults to `process.env`; `origins` defaults to {@link STUDIO_DEV_ORIGINS}.
  * @returns The config fragment, the provisioned token, and the effective origin allow-list.
- * @throws Whatever {@link provisionApiToken} throws.
- * @sideEffects Mutates `env`; may write `<dataDir>/api-token`.
+ * @throws Whatever {@link resolveTokenFile} or {@link provisionApiToken} throws.
+ * @sideEffects Mutates `env`; may create the token directory and write the token file.
  * @complexity O(1) plus one small file read and at most one write.
  * @overallScore 100/100
  */
 export function hardenDaemonBoot(
   input: { readonly dataDir: string },
-  options: { readonly env?: NodeJS.ProcessEnv; readonly origins?: readonly string[] } = {},
+  options: {
+    readonly env?: NodeJS.ProcessEnv;
+    readonly origins?: readonly string[];
+    /** Overrides `os.homedir()` when resolving the default token path. A test seam — without it
+     *  every test of this function would write into the developer's real home directory. */
+    readonly home?: string;
+  } = {},
 ): DaemonHardening {
   const env = options.env ?? process.env;
   const allowedOrigins = applyOriginAllowList({ env }, { origins: options.origins ?? STUDIO_DEV_ORIGINS });
-  const token = provisionApiToken({ dataDir: input.dataDir }, { env });
+  const tokenFile = resolveTokenFile(
+    { dataDir: input.dataDir },
+    { env, ...(options.home === undefined ? {} : { home: options.home }) },
+  );
+  const token = provisionApiToken({ tokenFile }, { env });
   return { config: hardenedDaemonSurface, token, allowedOrigins };
 }
