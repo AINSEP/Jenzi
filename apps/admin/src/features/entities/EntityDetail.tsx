@@ -1,7 +1,13 @@
 import { agentHandle } from "@jini-ai/agentic";
 import { buildAgentListHandles } from "@/lib/agent-list-handles";
 import type { AdminEntityField, AdminEntityFieldKind } from "@jini-ai/admin/core";
-import { entitiesIndexHref, entityHref, type RelationIndex } from "./rules";
+import {
+  entitiesIndexHref,
+  entityHref,
+  fromDatetimeLocalValue,
+  toDatetimeLocalValue,
+  type RelationIndex,
+} from "./rules";
 import { useWiredEntityDetail } from "./hooks/use-entity-detail.hooks";
 
 /**
@@ -35,20 +41,6 @@ interface EntityFieldControlProps {
   parseError: string | null;
   relations: RelationIndex;
   agentHandleProps: ReturnType<typeof agentHandle>;
-}
-
-/**
- * ISO-8601 -> the `YYYY-MM-DDTHH:mm` a `datetime-local` input requires, read as UTC.
- *
- * Read and written as UTC on purpose, and labelled as such next to the control. Converting to the
- * viewer's local zone would round-trip a stored instant through two conversions and shift it by the
- * offset whenever the two disagree about DST — a bug that is invisible for anyone in UTC and
- * corrupts timestamps for everyone else.
- */
-function toDatetimeLocalValue(value: unknown): string {
-  if (typeof value !== "string" || value === "") return "";
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString().slice(0, 16);
 }
 
 function TextFieldControl({ inputId, value, onChange, agentHandleProps }: EntityFieldControlProps) {
@@ -104,10 +96,14 @@ function DatetimeFieldControl({ inputId, value, onChange, agentHandleProps }: En
     <input
       id={inputId}
       type="datetime-local"
+      // `step="1"` shows seconds. Without it the control is minute-precision, and the round trip
+      // through it rewrites a stored `10:30:45Z` as `10:30:00Z` on the next Save of a row nobody
+      // meant to change the time of — invisible in the dummy app, whose every timestamp is
+      // midnight. The conversion helpers live in `rules.ts` so both halves can be asserted
+      // directly; both read and write UTC, which is what the `(UTC)` on the label is promising.
+      step="1"
       value={toDatetimeLocalValue(value)}
-      onChange={(e) =>
-        onChange(e.target.value === "" ? undefined : new Date(`${e.target.value}Z`).toISOString())
-      }
+      onChange={(e) => onChange(fromDatetimeLocalValue(e.target.value))}
       {...agentHandleProps}
     />
   );
@@ -261,6 +257,17 @@ export function EntityDetail({
 
       {detail.missingRequired.length > 0 ? (
         <p className="muted-cell">Required and still empty: {detail.missingRequired.join(", ")}.</p>
+      ) : null}
+
+      {/* A value the declared kind rejects — `1.5` in an `integer`, `1e400` in a `real`, both of
+          which a `<input type="number">` produces without complaint because `step` constrains the
+          spinner and not the parsed value. Said out loud and Save blocked, rather than written and
+          then reported as an adapter violation by the port's own conformance walk. */}
+      {detail.invalidFields.length > 0 ? (
+        <p className="notice error">
+          Cannot save:{" "}
+          {detail.invalidFields.map((problem) => `${problem.field} ${problem.detail}`).join("; ")}.
+        </p>
       ) : null}
 
       <div className="editor-actions">

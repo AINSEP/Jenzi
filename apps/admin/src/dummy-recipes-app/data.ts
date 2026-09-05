@@ -28,6 +28,23 @@ export interface Recipe {
    *  ports (see `authors-port.adapter.ts`) has a slot for this: there is no `AdminRecipesPort`,
    *  and no existing port's shape can carry a recipe's ingredient list or its author reference. */
   authorId: string;
+  /**
+   * The three fields below exist to be RENDERED, not because a recipe app needs them.
+   *
+   * `AdminEntityPort` declares seven field kinds and this app used to declare four, so the
+   * `integer`, `real` and `boolean` paths through the descriptor — the column cell, the control,
+   * the required check, the adapter's comparator — were exercised by nothing that runs in a
+   * browser. A green acceptance run said nothing about them either way, because there was no row on
+   * screen that could have been wrong. Deleting these puts that blind spot back.
+   *
+   * `isPublished` is `required` deliberately: `false` is a checkbox's resting state, and a required
+   * boolean is the one place where "unfilled" and "answered no" are the same pixels.
+   */
+  isPublished: boolean;
+  /** Optional on purpose — `servings` absent on one row renders the `—` empty cell. */
+  servings?: number;
+  /** Non-integer by nature, so `integer` and `real` are not two names for the same path. */
+  rating?: number;
   createdAt: string;
 }
 
@@ -61,6 +78,9 @@ export const recipes: Recipe[] = [
     title: "15-Minute Coconut Dal",
     ingredients: ["red lentils", "coconut milk", "turmeric", "mustard seeds"],
     authorId: "author-1",
+    isPublished: true,
+    servings: 4,
+    rating: 4.5,
     createdAt: "2026-01-15T00:00:00.000Z",
   },
   {
@@ -68,6 +88,9 @@ export const recipes: Recipe[] = [
     title: "Weeknight Chicken Curry",
     ingredients: ["chicken thighs", "onion", "garam masala", "tomato"],
     authorId: "author-1",
+    isPublished: true,
+    servings: 6,
+    rating: 4.2,
     createdAt: "2026-01-20T00:00:00.000Z",
   },
   {
@@ -75,6 +98,9 @@ export const recipes: Recipe[] = [
     title: "Cacio e Pepe",
     ingredients: ["spaghetti", "pecorino romano", "black pepper"],
     authorId: "author-2",
+    isPublished: true,
+    servings: 2,
+    rating: 5,
     createdAt: "2026-02-10T00:00:00.000Z",
   },
   {
@@ -82,6 +108,8 @@ export const recipes: Recipe[] = [
     title: "Quick-Pickled Cucumbers",
     ingredients: ["cucumber", "rice vinegar", "sugar", "salt"],
     authorId: "author-3",
+    isPublished: false,
+    servings: 8,
     createdAt: "2026-03-25T00:00:00.000Z",
   },
 ];

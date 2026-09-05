@@ -5,10 +5,12 @@ import { useFetchMutation, useFetchQuery } from "@/lib/fetch-query";
 import { navigate } from "@/lib/router";
 import {
   KEYS,
-  emptyDraft,
+  draftForRow,
   entityRoutePath,
+  invalidDraftFields,
   loadRelationIndex,
   missingRequiredFields,
+  type DraftFieldProblem,
   type RelationIndex,
 } from "../rules";
 import { defaultEntitiesRegistryPort } from "./entities-dependencies.hooks";
@@ -55,6 +57,10 @@ export interface EntityDetailController {
   /** Declared-required fields with no value yet. Named so the form can mark them rather than
    *  disabling Save with no explanation. */
   readonly missingRequired: readonly string[];
+  /** Fields holding a value their declared kind rejects — see `invalidDraftFields`. Same
+   *  treatment as `missingRequired`: Save is blocked and the reason is on screen, never a silent
+   *  write of a value the port will report as an adapter violation. */
+  readonly invalidFields: readonly DraftFieldProblem[];
   readonly canSave: boolean;
   readonly canDelete: boolean;
   readonly setField: (name: string, value: unknown) => void;
@@ -73,8 +79,11 @@ function initialForm(
   descriptor: AdminEntityDescriptor,
   row: AdminEntityRowData | null,
 ): FormState {
-  const draft = row === null ? emptyDraft(descriptor) : { ...row };
-  delete draft.id;
+  // `draftForRow` rather than `{ ...row }`: a row that predates a newly declared `required` field
+  // does not carry it, and a draft built from the row alone inherits that gap — which for a
+  // required boolean means an unticked box that already says "no" while Save stays blocked on
+  // "required and still empty". See that function's own note.
+  const draft = draftForRow(descriptor, row);
   const jsonText: Record<string, string> = {};
   for (const field of descriptor.fields) {
     if (field.kind !== "json") continue;
@@ -155,6 +164,7 @@ export function useEntityDetail(
   const jsonErrors = current?.jsonErrors ?? {};
   const hasJsonError = Object.values(jsonErrors).some((message) => message !== null);
   const missingRequired = descriptor === null ? [] : missingRequiredFields(descriptor, draft);
+  const invalidFields = descriptor === null ? [] : invalidDraftFields(descriptor, draft);
   const failure = row.error ?? saveMutation.error ?? deleteMutation.error;
 
   return {
@@ -170,10 +180,12 @@ export function useEntityDetail(
     saving: saveMutation.status === "pending",
     deleting: deleteMutation.status === "pending",
     missingRequired,
+    invalidFields,
     canSave:
       current !== null &&
       !hasJsonError &&
       missingRequired.length === 0 &&
+      invalidFields.length === 0 &&
       saveMutation.status !== "pending",
     canDelete: !isNew && entity?.remove !== undefined,
     setField: (name, value) => {
