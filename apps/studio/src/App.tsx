@@ -11,18 +11,47 @@ import { useAppShell } from './App.hooks';
  * and the file viewer/live preview in the workbench are two views over one artifact, not two
  * independent mocks that happen to look similar.
  *
- * `useAppShell()` owns the chat panel's collapse state, shared by `TopBar`'s `PanelLeft` button and
- * `ChatFab` below — see `./App.hooks.ts`.
+ * `useAppShell()` owns the chat panel's collapse state — shared by `TopBar`'s `PanelLeft` button and
+ * `ChatFab` below — and its dragged width. See `./App.hooks.ts`.
  */
 export default function App() {
   const vibecoding = useVibecodingWorkbench();
-  const { chatCollapsed, toggleChat } = useAppShell();
+  const {
+    chatCollapsed, toggleChat, bodyRef, chatWidthStyle, chatResizing, chatResizerProps,
+  } = useAppShell();
 
   return (
     <div className="app">
       <TopBar chatCollapsed={chatCollapsed} onToggleChat={toggleChat} />
-      <div className={`body${chatCollapsed ? ' body--chat-collapsed' : ''}`}>
+      <div
+        ref={bodyRef}
+        className={`body${chatCollapsed ? ' body--chat-collapsed' : ''}${chatResizing ? ' body--resizing' : ''}`}
+        style={chatWidthStyle}
+      >
         <BaseChat vibecoding={vibecoding} hidden={chatCollapsed} />
+        {/*
+         * The chat/workbench split handle. `role="separator"` with `aria-valuenow`/`min`/`max` and a
+         * tab stop is ARIA's window-splitter pattern: arrow keys nudge it, Shift+arrow jumps,
+         * Home/End go to the limits — `App.hooks.ts` owns all of that, this file only names the
+         * element. `hidden` while the chat is collapsed both drops it from the grid (`app.css`'s
+         * `.chat-resizer[hidden]`, mirroring `.chat[hidden]` above it) and takes it out of the tab
+         * order, so there is nothing to drag when there is no panel to size.
+         *
+         * The visible line is a separate 2px child rather than a border on this element: the
+         * grabbable target has to be finger/cursor-sized (16px) while the mark stays hairline, and
+         * a 16px-wide border is not a thing.
+         */}
+        <div
+          className="chat-resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize the chat panel"
+          tabIndex={0}
+          hidden={chatCollapsed}
+          {...chatResizerProps}
+        >
+          <span className="chat-resizer__line" aria-hidden="true" />
+        </div>
         <Workbench vibecoding={vibecoding} />
       </div>
       {/*
