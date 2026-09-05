@@ -16,3 +16,6 @@ coverage/
 # gitlink pointing at a remote we do not configure, which clones as an empty dir.
 AI-Dev-Shop/
 codebase-analyzer-candidates/
+
+# Server runtime state (sqlite event log, journal, discovery record)
+.zana-data/
