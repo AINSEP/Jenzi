@@ -18,10 +18,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   applyOriginAllowList,
   authorizeApiRequest,
+  hardenDaemonBoot,
   hardenedDaemonSurface,
   installStrictApiAuth,
   pathFromRequestUrl,
   provisionApiToken,
+  resolveTokenFile,
   STUDIO_DEV_ORIGINS,
 } from '../src/security.ts';
 
@@ -29,6 +31,11 @@ const TOKEN = 'test-token-0123456789';
 
 function freshDataDir(): string {
   return mkdtempSync(path.join(tmpdir(), 'zana-security-'));
+}
+
+/** A token path in its own temp dir, never inside the dataDir under test. */
+function freshTokenFile(): string {
+  return path.join(mkdtempSync(path.join(tmpdir(), 'zana-token-')), 'api-token');
 }
 
 const openServers: Server[] = [];
@@ -137,42 +144,97 @@ describe('authorizeApiRequest', () => {
   });
 });
 
+describe('resolveTokenFile', () => {
+  it('defaults to ~/.zana/api-token — outside dataDir by construction', () => {
+    const file = resolveTokenFile({ dataDir: '/tmp/zana-data' }, { env: {}, home: '/home/dev' });
+    expect(file).toBe(path.join('/home/dev', '.zana', 'api-token'));
+  });
+
+  it('honours ZANA_API_TOKEN_FILE', () => {
+    const file = resolveTokenFile(
+      { dataDir: '/tmp/zana-data' },
+      { env: { ZANA_API_TOKEN_FILE: '/etc/zana/tok' }, home: '/home/dev' },
+    );
+    expect(file).toBe('/etc/zana/tok');
+  });
+
+  it('refuses any path inside dataDir — agent runs execute at <dataDir>/workspace', () => {
+    // The whole point of the guard: `<dataDir>/api-token` is `../api-token` from the cwd of an
+    // agent CLI running with permissions bypassed.
+    for (const candidate of [
+      '/tmp/zana-data/api-token',
+      '/tmp/zana-data/workspace/api-token',
+      '/tmp/zana-data',
+      '/tmp/zana-data/nested/deep/tok',
+    ]) {
+      expect(() =>
+        resolveTokenFile({ dataDir: '/tmp/zana-data' }, { env: { ZANA_API_TOKEN_FILE: candidate } }),
+      ).toThrow(/must not live inside dataDir/);
+    }
+  });
+
+  it('is not fooled by a traversal that lands back inside dataDir', () => {
+    expect(() =>
+      resolveTokenFile(
+        { dataDir: '/tmp/zana-data' },
+        { env: { ZANA_API_TOKEN_FILE: '/tmp/zana-data/workspace/../api-token' } },
+      ),
+    ).toThrow(/must not live inside dataDir/);
+  });
+
+  it('allows a sibling directory whose name merely shares a prefix', () => {
+    expect(
+      resolveTokenFile(
+        { dataDir: '/tmp/zana-data' },
+        { env: { ZANA_API_TOKEN_FILE: '/tmp/zana-data-secrets/api-token' } },
+      ),
+    ).toBe('/tmp/zana-data-secrets/api-token');
+  });
+});
+
 describe('provisionApiToken', () => {
   it('honours an operator-supplied JINI_API_TOKEN and never writes it to disk', () => {
-    const dataDir = freshDataDir();
+    const tokenFile = freshTokenFile();
     const env: NodeJS.ProcessEnv = { JINI_API_TOKEN: '  operator-secret  ' };
-    const result = provisionApiToken({ dataDir }, { env });
+    const result = provisionApiToken({ tokenFile }, { env });
 
     expect(result).toEqual({ token: 'operator-secret', source: 'env', tokenFile: null });
     expect(env.JINI_API_TOKEN).toBe('operator-secret');
-    expect(() => statSync(path.join(dataDir, 'api-token'))).toThrow();
+    expect(() => statSync(tokenFile)).toThrow();
   });
 
   it('treats a whitespace-only env token as unset', () => {
-    const dataDir = freshDataDir();
     const env: NodeJS.ProcessEnv = { JINI_API_TOKEN: '   ' };
-    expect(provisionApiToken({ dataDir }, { env }).source).toBe('minted');
+    expect(provisionApiToken({ tokenFile: freshTokenFile() }, { env }).source).toBe('minted');
   });
 
-  it('mints a 256-bit token, writes it 0600, and exports it', () => {
-    const dataDir = freshDataDir();
+  it('mints a 256-bit token, writes it 0600 in a 0700 directory, and exports it', () => {
+    const tokenFile = freshTokenFile();
     const env: NodeJS.ProcessEnv = {};
-    const result = provisionApiToken({ dataDir }, { env });
+    const result = provisionApiToken({ tokenFile }, { env });
 
     expect(result.source).toBe('minted');
-    expect(result.tokenFile).toBe(path.join(dataDir, 'api-token'));
+    expect(result.tokenFile).toBe(tokenFile);
     // 32 CSPRNG bytes, base64url — 43 characters, no padding.
     expect(result.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(env.JINI_API_TOKEN).toBe(result.token);
-    expect(statSync(result.tokenFile!).mode & 0o777).toBe(0o600);
-    expect(readFileSync(result.tokenFile!, 'utf8').trim()).toBe(result.token);
+    expect(statSync(tokenFile).mode & 0o777).toBe(0o600);
+    expect(readFileSync(tokenFile, 'utf8').trim()).toBe(result.token);
+  });
+
+  it('creates a missing token directory rather than failing the first boot', () => {
+    const tokenFile = path.join(mkdtempSync(path.join(tmpdir(), 'zana-home-')), '.zana', 'api-token');
+    const result = provisionApiToken({ tokenFile }, { env: {} });
+
+    expect(result.source).toBe('minted');
+    expect(statSync(path.dirname(tokenFile)).mode & 0o777).toBe(0o700);
   });
 
   it('reuses the same token on a later boot rather than rotating it', () => {
-    const dataDir = freshDataDir();
-    const first = provisionApiToken({ dataDir }, { env: {} });
+    const tokenFile = freshTokenFile();
+    const first = provisionApiToken({ tokenFile }, { env: {} });
     const env: NodeJS.ProcessEnv = {};
-    const second = provisionApiToken({ dataDir }, { env });
+    const second = provisionApiToken({ tokenFile }, { env });
 
     expect(second.token).toBe(first.token);
     expect(second.source).toBe('file');
@@ -180,36 +242,57 @@ describe('provisionApiToken', () => {
   });
 
   it('tightens a token file left group- or world-readable', () => {
-    const dataDir = freshDataDir();
-    const file = path.join(dataDir, 'api-token');
-    writeFileSync(file, 'pre-existing-token\n', 'utf8');
-    chmodSync(file, 0o644);
+    const tokenFile = freshTokenFile();
+    writeFileSync(tokenFile, 'pre-existing-token\n', 'utf8');
+    chmodSync(tokenFile, 0o644);
 
-    const result = provisionApiToken({ dataDir }, { env: {} });
+    const result = provisionApiToken({ tokenFile }, { env: {} });
 
-    expect(result).toEqual({ token: 'pre-existing-token', source: 'file', tokenFile: file });
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(result).toEqual({ token: 'pre-existing-token', source: 'file', tokenFile });
+    expect(statSync(tokenFile).mode & 0o777).toBe(0o600);
   });
 
   it('recovers from an empty token file rather than failing every later boot', () => {
     // An interrupted first boot can leave the file created but unwritten. `wx` then fails EEXIST
     // forever unless that case is distinguished from losing a race to a real token.
-    const dataDir = freshDataDir();
-    const file = path.join(dataDir, 'api-token');
-    writeFileSync(file, '\n  \n', { encoding: 'utf8', mode: 0o644 });
+    const tokenFile = freshTokenFile();
+    writeFileSync(tokenFile, '\n  \n', { encoding: 'utf8', mode: 0o644 });
 
-    const result = provisionApiToken({ dataDir }, { env: {} });
+    const result = provisionApiToken({ tokenFile }, { env: {} });
 
     expect(result.source).toBe('minted');
     expect(result.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(readFileSync(file, 'utf8').trim()).toBe(result.token);
+    expect(readFileSync(tokenFile, 'utf8').trim()).toBe(result.token);
     // The overwrite path must tighten permissions too: `writeFileSync`'s `mode` applies only on
     // creation, so a pre-existing 0644 file would otherwise stay 0644.
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(statSync(tokenFile).mode & 0o777).toBe(0o600);
+  });
+});
+
+describe('hardenDaemonBoot', () => {
+  it('never provisions a token inside dataDir', () => {
+    const dataDir = freshDataDir();
+    const home = mkdtempSync(path.join(tmpdir(), 'zana-home-'));
+    const env: NodeJS.ProcessEnv = {};
+
+    const result = hardenDaemonBoot({ dataDir }, { env, home });
+
+    expect(result.token.tokenFile).not.toBeNull();
+    expect(result.token.tokenFile!.startsWith(dataDir)).toBe(false);
+    expect(result.config).toBe(hardenedDaemonSurface);
+    expect(env.JINI_API_TOKEN).toBe(result.token.token);
+    expect(env.JINI_ALLOWED_ORIGINS).toBe(STUDIO_DEV_ORIGINS.join(','));
+    expect(result.token.tokenFile).toBe(path.join(home, '.zana', 'api-token'));
   });
 
-  it('propagates a filesystem failure that is not "a file is already there"', () => {
-    expect(() => provisionApiToken({ dataDir: '/nonexistent-zana-datadir' }, { env: {} })).toThrow();
+  it('refuses to boot when an operator points the token file into dataDir', () => {
+    const dataDir = freshDataDir();
+    expect(() =>
+      hardenDaemonBoot(
+        { dataDir },
+        { env: { ZANA_API_TOKEN_FILE: path.join(dataDir, 'workspace', 'api-token') } },
+      ),
+    ).toThrow(/must not live inside dataDir/);
   });
 });
 
