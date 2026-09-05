@@ -1,0 +1,48 @@
+Zana
+Copyright 2026 Leona Burime
+
+This product is licensed under the Apache License, Version 2.0. The full licence
+text is in the LICENSE file at the root of this repository.
+
+--------------------------------------------------------------------------------
+UPSTREAM PROVENANCE
+--------------------------------------------------------------------------------
+
+Zana takes its product shape from Tovu (a CMS/website product: public site,
+per-site admin, content model) and wires it to Jini (a reusable engine for
+running coding agents) through Jini's published adapter packages. Both upstream
+projects are licensed Apache License, Version 2.0:
+
+  Tovu  -- Copyright 2026 Tovu
+           Licensed under the Apache License, Version 2.0.
+  Jini  -- Copyright 2026 Leona Burime
+           Licensed under the Apache License, Version 2.0.
+
+Ported / derived code in this repository:
+
+  apps/admin/  -- ported from Tovu's admin. Retains Tovu's structure and much of
+                  its source, adapted to Zana's own data layer where the
+                  in-source comments note a port.
+  apps/admin/, apps/studio/, apps/server/
+               -- depend on published `@jini-ai/*` packages (agent runtime,
+                  protocol, UI, chat, admin, agentic, vibecoding, http-kit,
+                  server, sidecar, sqlite, etc.) as ordinary package-registry
+                  dependencies, not vendored source.
+
+Modified files carry prominent notices per Apache License, Version 2.0,
+Section 4(b), where changed.
+
+--------------------------------------------------------------------------------
+THIRD-PARTY COMPONENTS
+--------------------------------------------------------------------------------
+
+Third-party dependencies installed from a package registry -- including the
+`@jini-ai/*` packages above and anything they in turn bundle (for example,
+Remix Icon assets shipped inside `@jini-ai/ui` and imported by `apps/admin`) --
+are not listed here; their licences ship inside their own packages. This
+follows the same convention Tovu's own NOTICE file uses.
+
+This NOTICE does not restate Tovu's or Jini's own third-party attributions
+(vendored theme assets, fonts, and the like). For the full provenance of what
+each project vendors or ports from elsewhere, see Tovu's `NOTICE` file and
+Jini's `NOTICE` file in their respective repositories.

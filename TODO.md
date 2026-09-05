@@ -5,7 +5,7 @@
 Pipeline per repo (see memory `reference-repo-analysis-workflow` / `other_repos/README.md`):
 1. `index_repository` via codebase-memory MCP (moderate mode).
 2. Graph-query the key surfaces (admin/extensibility/access/AI), validate against source.
-3. Write `ADS-project-knowledge/reference/<repo>-learnings.md` ("what to steal for app-chassis").
+3. Write `ADS-project-knowledge/reference/<repo>-learnings.md` ("what to steal for Zana").
 4. Update `other_repos/README.md` → "Last analyzed".
 
 ### Pending — AI-app references (new)
@@ -54,7 +54,7 @@ like open-design's skills) that the AI sees and uses to **help the user author**
 - [ ] Per-kind checks, e.g. theme = design-token binding intact; plugin = manifest valid + `tools.ts`
       policy-gated (default-deny) + sandbox-safe; resource = schema/migration valid.
 - [ ] Write `create-theme` and `create-plugin` first, plus a `create-*` template for new kinds.
-- [ ] Decide where they ship (likely `app-chassis/skills/`) once the runtime/contract exists.
+- [ ] Decide where they ship (likely `skills/` at the repo root) once the runtime/contract exists.
 
 ## Open design decisions (recommended, not yet confirmed by user)
 - [ ] SQLite stack: **Drizzle + libSQL** (better-sqlite3 desktop fast-path).
