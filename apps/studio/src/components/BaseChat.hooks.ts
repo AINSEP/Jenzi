@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { FETCH_TIMEOUT_MS, fetchWithTimeout } from '@jini-ai/platform/fetch-with-timeout';
+import { FETCH_TIMEOUT_MS } from '@jini-ai/platform/fetch-with-timeout';
 import type {
   ChatPaneAgent, ChatPaneAgentSelection, ChatPaneRunContext, ChatPaneRunContextInput,
   ChatPaneRuntimeAccess, ComposerDiscoverySelection, ConversationListItem,
@@ -11,6 +11,7 @@ import {
 } from '../data/mock';
 import { PROPOSE_EDITS_MACROS } from '../data/vibecodingDocument';
 import { createDaemonChatTransport } from '../data/chatTransport';
+import { daemonFetch } from '../data/daemonFetch';
 
 /**
  * @file All of `BaseChat.tsx`'s own React state and derived data — per this codebase's
@@ -28,9 +29,9 @@ const AGENTS_URL = '/api/agents';
 /** One `GET`/`POST` against the daemon's agent surface, decoded to its `agents` array. Both routes
  *  answer with the identical `{agents}` body, so one helper serves the list and the rescan. */
 async function fetchAgents(init: RequestInit = {}): Promise<readonly ChatPaneAgent[]> {
-  const response = await fetchWithTimeout(
+  const response = await daemonFetch(
     AGENTS_URL + (init.method === 'POST' ? '/rescan' : ''),
-    { credentials: 'same-origin', ...init },
+    init,
     { timeoutMs: FETCH_TIMEOUT_MS.QUICK },
   );
   if (!response.ok) throw new Error(`GET ${AGENTS_URL} failed (${response.status})`);
@@ -80,9 +81,9 @@ function useRuntimeAccess(): ChatPaneRuntimeAccess {
       },
       daemonOnline: async () => {
         try {
-          const response = await fetchWithTimeout(
+          const response = await daemonFetch(
             '/api/daemon/status',
-            { credentials: 'same-origin' },
+            {},
             { timeoutMs: FETCH_TIMEOUT_MS.QUICK },
           );
           return response.ok;

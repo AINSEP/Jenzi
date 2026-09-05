@@ -1,6 +1,7 @@
-import { FETCH_TIMEOUT_MS, fetchWithTimeout } from '@jini-ai/platform/fetch-with-timeout';
+import { FETCH_TIMEOUT_MS } from '@jini-ai/platform/fetch-with-timeout';
 import { buildTranscript, type AgentEvent, type ChatMessage, type ChatRunStatus } from '@jini-ai/chat/core';
 import type { ChatTransport, RunHandlers, StartRunInput } from '@jini-ai/chat/core';
+import { daemonFetch, daemonStream } from './daemonFetch';
 
 /**
  * @file Studio's real `ChatTransport` — Stage 3 of `12-server-reuse-plan.md` §6.
@@ -31,6 +32,10 @@ import type { ChatTransport, RunHandlers, StartRunInput } from '@jini-ai/chat/co
  * daemon has to allow-list Studio's dev origin explicitly — see `apps/server/src/main.ts`'s
  * `JINI_ALLOWED_ORIGINS` block for why that is a server-side concern and not something this file
  * can paper over with headers.
+ *
+ * Every call below goes through `./daemonFetch.ts` rather than calling `fetch` directly, so that
+ * when the daemon starts requiring a bearer token there is exactly one function to change instead
+ * of four call sites here and three more in `../components/BaseChat.hooks.ts`.
  */
 
 /** Fields `ChatPane`'s `runContext` prop supplies per turn — the composer's live model and
@@ -226,6 +231,16 @@ function toAgentEvent(event: RunProtocolEventWire, handlers: RunHandlers): Agent
   }
   // Every unrecognized `type` reaches the pane through the `ext` escape hatch rather than being
   // dropped, so a future renderer can opt in without a transport change.
+  //
+  // SECURITY, and the reason this is spelled out at the fallback rather than left implicit: the
+  // `data` here is model-controlled, and `ext` events are dispatched by `name` through
+  // `@jini-ai/chat/react`'s `ext-event-renderer-registry`. Studio registers NO renderer today, and
+  // an unregistered name renders nothing at all (that registry has no fallback card, unlike the
+  // tool one) — so nothing below executes. But two of the renderers a host CAN register there,
+  // `McpUiSurfaceCard` and `A2uiSurfaceCard`, host content in an iframe. Registering either one in
+  // Studio would put model-controlled markup inside Studio's own origin — which is precisely the
+  // origin `apps/server/src/main.ts` allow-lists for full, unauthenticated access to the daemon.
+  // If a surface renderer is ever wanted here, it belongs on a separate origin, not this one.
   return { kind: 'ext', name: typeof payload.type === 'string' ? payload.type : 'agent', data: payload };
 }
 
@@ -244,13 +259,8 @@ function parseSseFrame(frame: string): RunProtocolEventWire | null {
 /**
  * Reads `GET /api/runs/:runId/events` to completion, pushing each translated event at `handlers`.
  *
- * SSE over `fetch` rather than `EventSource` (which Tovu uses) for one concrete reason: only the
- * `fetch` form takes an `AbortSignal`, and `ChatTransport`'s contract requires an implementation
- * that opens a long-lived stream to honor one — without it the read loop outlives the component
- * that opened it for as long as the run keeps running.
- *
- * Deliberately plain `fetch`, not `fetchWithTimeout`: an agent turn can legitimately hold this
- * stream open for minutes, and a whole-call timeout would sever it mid-answer.
+ * Opened through `daemonStream` rather than `daemonFetch` — see that function's doc for why this
+ * one request must not carry a timeout, and why it is `fetch` rather than `EventSource`.
  * @param runId - The server-minted run id.
  * @param handlers - Where events, errors, and completion are reported.
  * @param signal - Caller's detach signal (unmount or explicit cancel).
@@ -260,10 +270,7 @@ function parseSseFrame(frame: string): RunProtocolEventWire | null {
  * @overallScore 100/100
  */
 async function streamRun(runId: string, handlers: RunHandlers, signal?: AbortSignal): Promise<void> {
-  const response = await fetch(
-    `/api/runs/${encodeURIComponent(runId)}/events`,
-    signal === undefined ? {} : { signal },
-  );
+  const response = await daemonStream(`/api/runs/${encodeURIComponent(runId)}/events`, signal);
   if (!response.ok) throw await readApiError(response);
   if (!response.body) throw new Error('The daemon returned an empty event stream');
 
@@ -331,12 +338,11 @@ export function createDaemonChatTransport(): ChatTransport {
       const prompt = composeRunPrompt(input.history, agentId);
       if (!prompt) throw new Error('There is nothing to send yet');
 
-      const response = await fetchWithTimeout(
+      const response = await daemonFetch(
         '/api/runs',
         {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          credentials: 'same-origin',
           body: JSON.stringify({
             contextRef: encodeRunContext(prompt, (input.context ?? {}) as ZanaRunContext),
             agentId,
@@ -360,9 +366,9 @@ export function createDaemonChatTransport(): ChatTransport {
     },
 
     async fetchRunStatus(runId) {
-      const response = await fetchWithTimeout(
+      const response = await daemonFetch(
         `/api/runs/${encodeURIComponent(runId)}`,
-        { credentials: 'same-origin' },
+        {},
         { timeoutMs: FETCH_TIMEOUT_MS.QUICK },
       );
       if (response.status === 404) return null;
@@ -371,12 +377,11 @@ export function createDaemonChatTransport(): ChatTransport {
     },
 
     async stopRun(runId) {
-      const response = await fetchWithTimeout(
+      const response = await daemonFetch(
         `/api/runs/${encodeURIComponent(runId)}/cancel`,
         {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          credentials: 'same-origin',
           body: JSON.stringify({ reason: 'Canceled from Zana Studio' }),
         },
         { timeoutMs: FETCH_TIMEOUT_MS.QUICK },

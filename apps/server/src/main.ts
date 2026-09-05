@@ -52,11 +52,19 @@ const port = Number(process.env.PORT ?? 5473);
  * rescan — get rejected. Confirmed by curling `POST /api/runs` with and without the header.
  *
  * **`JINI_ALLOWED_ORIGINS`, deliberately not `JINI_WEB_PORT`. Do not "simplify" this to the latter.**
- * `JINI_WEB_PORT=5273` looks like the purpose-built knob and is far too wide: it admits that port
- * over http AND https AND from any private-LAN host, because it feeds `allowedBrowserPorts` and
- * every downstream check is then port-only (`isAllowedBrowserOrigin`'s `explicitOrigins` is built
- * across both schemes, and `isLoopbackOrPrivateLanHost` accepts 10./172.16-31./192.168./169.254.
- * addresses). This list is two exact origins instead — same scheme, same port, both loopback.
+ * `JINI_WEB_PORT=5273` looks like the purpose-built knob and is wider than it appears: it feeds
+ * `allowedBrowserPorts`, and `isAllowedBrowserOrigin` then builds its `explicitOrigins` set across
+ * BOTH schemes, so `https://localhost:5273` is admitted too. Measured, not assumed — a throwaway
+ * daemon booted with `JINI_WEB_PORT=5273` and an empty allow-list answered `201` to a POST from
+ * `https://localhost:5273`, where the explicit list below answers `403`.
+ *
+ * One caveat, because the shorter version of this warning overstates it: `JINI_WEB_PORT` does NOT
+ * additionally open the port to any private-LAN origin. `isAllowedBrowserOrigin` also requires the
+ * origin's hostname to equal the request's own `Host` hostname (`origin-validation.ts:214`), so
+ * `http://192.168.1.50:5273` was rejected `403` in that same probe against a loopback-bound daemon.
+ * That path only opens if this daemon is ever bound off-loopback — which is a second reason not to.
+ *
+ * The list below is two exact origins instead: same scheme, same port, both loopback spellings.
  * Widening it is a security decision, not a convenience one.
  *
  * Both loopback spellings of Studio's own port, because a developer reaches Vite at either and the
