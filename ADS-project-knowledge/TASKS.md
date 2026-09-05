@@ -7,28 +7,6 @@ Ports: studio `:5273` · admin `:5373` · server `:5473`.
 
 ---
 
-## Leona's asks — this session (2026-09-05)
-
-Kept because Leona asked for a running list of everything she has requested, so nothing is lost to
-forgetting. Newest at the bottom. Status is the truth, not the intent.
-
-| # | Ask | Status |
-|---|---|---|
-| A1 | Take over the unfinished work from the `zana-87` session | DONE — parallel handoff, not a takeover; that session stayed active |
-| A2 | Spin up the page and give me the address to test myself | DONE — `http://localhost:5273`, daemon on `:5473`, sandbox booted |
-| A3 | **Does it work out of the box?** | DONE — **no**. Six blockers, five fatal. `9b9106b` documents them; five share one fix (the pnpm consolidation) |
-| A4 | **Does the desktop app work?** | DONE — **yes**. Launches, attaches to a running daemon, renders real Studio. Caveats: packaged build not viable (Vite injects the token), and the Node pin only engages on the spawn path |
-| A5 | A draggable bar between chat and workbench; **contents must resize with it, not just the container**; min and max width | IN PROGRESS |
-| A6 | Multi-site: sauna.com + cars.org on one Zana, `sites/` like Tovu. Does each get its own admin? | DONE — `reports/21-multi-site-architecture.md`. One admin shell. Decided: one process per site, one site = one app |
-| A7 | **Remove the terminal from the web app**; keep it for the desktop app later | PENDING — blocked on A5 landing, same files |
-| A8 | Kill the idle subagents | DONE — seven stopped; only the A5 agent left running |
-| A9 | **Have you actually run this end to end?** | DONE — **no, and it cannot work today.** The chat agent writes to `<dataDir>/workspace`; Preview serves `<dataDir>/sandboxes/app`. Two unconnected directories |
-| A10 | **How do we attach the web app to the admin so it can be controlled from there?** | PENDING |
-| A11 | Why does Playwright show less of the page than my own Chrome tab? | DONE — viewport size, not hidden content. Automated window was 993×723; nothing is being withheld |
-| A12 | Keep a running task list of everything I ask | DONE — this table |
-
----
-
 ## Needs Leona
 
 | # | Item | Note |
