@@ -19,6 +19,8 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 
 import { createLocalNodeDaemon } from '@jini-ai/server';
+import { createSandboxRoutes } from './sandbox-routes.ts';
+import { createLocalSandboxProvider } from './sandbox/index.ts';
 import {
   applyOriginAllowList, hardenedDaemonSurface, installStrictApiAuth, provisionApiToken,
   resolveTokenFile,
@@ -128,10 +130,35 @@ function resolveRunInput(context: ResolveRunInputContext): ResolvedRunInput {
   };
 }
 
+/**
+ * The Stage 5a sandbox driver, mounted. One construction site, by design: everything downstream —
+ * `sandbox-routes.ts`, and the Stage 5b app registry after it — depends on the port, so swapping
+ * to Firecracker microVMs is this call becoming `createE2bSandboxProvider({ apiKey })` from
+ * `@jini-ai/sandbox/e2b` with no caller touched. `src/sandbox/index.ts` is where that argument
+ * lives; this line is the thing it is an argument about.
+ *
+ * `projectName` is fixed rather than per-boot so the same app is re-opened after a daemon restart
+ * instead of being scaffolded fresh into a new `app-<uuid>` directory, orphaning the last one.
+ * Stage 5b replaces the constant with a real registry; until then one named project is the honest
+ * placeholder, matching how {@link workspaceDir} above handles the same problem.
+ */
+const sandboxes = createLocalSandboxProvider({
+  rootDir: path.join(dataDir, 'sandboxes'),
+  projectName: 'app',
+});
+const sandboxRoutes = createSandboxRoutes({ provider: sandboxes });
+
 const daemon = await createLocalNodeDaemon({
   dataDir, packs: [], port, resolveRunInput,
   capabilities: hardenedDaemonSurface.capabilities,
   features: hardenedDaemonSurface.features,
+  // The preset's documented seam for product routes — "Incubating capabilities register their
+  // routes here instead of becoming downward dependencies of this locked host preset"
+  // (`create-local-node-daemon.ts:112-114`). This file does not grow an Express app of its own.
+  httpExtensions: [sandboxRoutes.extension],
+  // Runs after the HTTP listener has closed. Without it, `daemon.stop()` returns while the
+  // sandbox's `npm run dev` child process keeps running and holding its preview port.
+  onShutdown: () => sandboxRoutes.stop(),
 });
 
 /**
@@ -152,6 +179,7 @@ console.log(`[zana-server] workspace ${workspaceDir} (permissionMode ${resolvePe
 console.log(`[zana-server] active features (${daemon.activeFeatures.length}): ${daemon.activeFeatures.join(', ')}`);
 console.log(`[zana-server] api gate ON (token from ${apiToken.source}${apiToken.tokenFile === null ? '' : `, ${apiToken.tokenFile}`})`);
 console.log(`[zana-server] allowed origins ${allowedOrigins}`);
+console.log(`[zana-server] sandbox rootDir ${path.join(dataDir, 'sandboxes')} (routes under /api/sandbox)`);
 
 let stopping = false;
 const stop = async (signal: string): Promise<void> => {

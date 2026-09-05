@@ -14,7 +14,7 @@ import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { LOCAL_VITE_REACT_TEMPLATE } from '../local-template.ts';
+import { LOCAL_VITE_REACT_TEMPLATE } from '../../src/sandbox/local-template.ts';
 
 /** Walks up from a resolved entry point to the directory holding the package's own manifest. */
 function packageRootOf(specifier: string): string {

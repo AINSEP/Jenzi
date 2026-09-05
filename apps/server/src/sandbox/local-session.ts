@@ -20,6 +20,11 @@
  *    through `mountFiles`" (`core/ports.ts:92-97`). E2B gets that partly for free; `fs.watch`
  *    reports every write including ours, so the suppression below is what makes the contract
  *    true. It is a time-window heuristic and is documented as one.
+ *  - **`node` and `npm` name the session's runtime, not whatever is on `PATH`.** The E2B
+ *    adapter runs inside an image that already fixes both. There is no image here, so the two
+ *    command names are resolved through `runtime.ts` before anything is spawned, and the runtime's
+ *    `bin` directory goes in front of `PATH` so nested `#!/usr/bin/env node` shebangs agree. See
+ *    that file's header for why pinning only the direct child would pin almost nothing.
  *  - **`rename` is disambiguated rather than guessed.** E2B maps `rename` to `'modified'` because
  *    its event carries one path and no old/new pair (`wrap-e2b-sandbox.ts:106-113`). `fs.watch`'s
  *    `'rename'` covers create and delete, and one `existsSync` tells them apart, so this adapter
@@ -48,6 +53,8 @@ import type { SpawnedProcess } from './child-process.ts';
 import { toSandboxError } from './errors.ts';
 import type { EnoentMeaning } from './errors.ts';
 import { isExcludedPath, resolveInsideRoot, toRelativePosixPath } from './project-root.ts';
+import { runtimeCommand, runtimeEnv } from './runtime.ts';
+import type { SandboxRuntime } from './runtime.ts';
 
 /** Mirrors the E2B adapter's `MAX_LIST_DEPTH` (`wrap-e2b-sandbox.ts:54`) so both adapters return
  *  the same list for the same tree. A bound rather than an unbounded walk for the reason stated
@@ -77,8 +84,13 @@ export interface LocalSessionConfig {
   /** How long `getPreview` waits for one response before deciding nothing is listening. */
   readonly previewCheckTimeoutMs: number;
   /** Environment for every spawned process. See `local-provider.ts` on why this is not
-   *  `process.env`. */
+   *  `process.env`. The runtime's `bin` directory is prepended to its `PATH` below, so callers
+   *  pass the environment they mean and do not have to know how the pin is applied. */
   readonly env: NodeJS.ProcessEnv;
+  /** The Node and npm this session's processes run on. Resolved by the provider, never here —
+   *  a session that picked its own interpreter would be a second source of truth for the one
+   *  decision this driver exists to stop making implicitly. */
+  readonly runtime: SandboxRuntime;
   /** SIGTERM-to-SIGKILL grace window. */
   readonly stopGraceMs?: number;
 }
@@ -127,8 +139,11 @@ async function collectFiles(
 export async function createLocalSession(
   config: LocalSessionConfig,
 ): Promise<LocalSandboxSession> {
-  const { projectRoot, previewPort, previewCheckTimeoutMs, env } = config;
+  const { projectRoot, previewPort, previewCheckTimeoutMs, runtime } = config;
   const stopGraceMs = config.stopGraceMs ?? DEFAULT_STOP_GRACE_MS;
+  // Applied here rather than at the provider so that every path into this session — including a
+  // caller constructing it directly — gets an environment consistent with the runtime it passed.
+  const env = runtimeEnv(runtime, config.env);
 
   try {
     await mkdir(projectRoot, { recursive: true });
@@ -180,9 +195,10 @@ export async function createLocalSession(
     );
   }
 
-  /** Spawns, tracks for teardown, and untracks on exit. */
+  /** Resolves the command against the runtime, spawns, tracks for teardown, untracks on exit. */
   const track = (command: string, args: readonly string[], collectOutput: boolean): SpawnedProcess => {
-    const spawned = spawnInProject(command, args, { cwd: projectRoot, env, collectOutput });
+    const resolved = runtimeCommand(runtime, command, args);
+    const spawned = spawnInProject(resolved.command, resolved.args, { cwd: projectRoot, env, collectOutput });
     running.add(spawned);
     void spawned.exited.then(
       () => running.delete(spawned),
@@ -259,6 +275,10 @@ export async function createLocalSession(
     },
 
     async installDependencies(packages, options) {
+      // `'npm'` is a name the runtime resolves, not a PATH lookup — `runtime.ts`'s
+      // `RUNTIME_COMMANDS`. On a machine with no npm this rejects with `'unavailable'` naming the
+      // environment variables that fix it, instead of an ENOENT for a binary the caller never
+      // asked for by path.
       const args = packages && packages.length > 0 ? ['install', ...packages] : ['install'];
       return await runToCompletion('npm', args, options, 'npm install failed');
     },

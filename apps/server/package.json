@@ -15,6 +15,7 @@
     "@jini-ai/daemon": "^0.3.1",
     "@jini-ai/http-kit": "^0.3.2",
     "@jini-ai/protocol": "^0.3.0",
+    "@jini-ai/sandbox": "^0.3.0",
     "@jini-ai/server": "^0.3.0",
     "@jini-ai/sidecar": "^0.3.0",
     "@jini-ai/sqlite": "^0.3.0"

@@ -46,6 +46,8 @@ import type { BootOptions, SandboxProviderPort } from '@jini-ai/sandbox/core';
 import { createLocalSession } from './local-session.ts';
 import type { LocalSandboxSession } from './local-session.ts';
 import { resolveInsideRoot } from './project-root.ts';
+import { resolveSandboxRuntime } from './runtime.ts';
+import type { SandboxRuntime } from './runtime.ts';
 
 /** Matches the E2B adapter's `DEFAULT_PREVIEW_CHECK_TIMEOUT_MS` (`e2b/provider.ts:24`). */
 const DEFAULT_PREVIEW_CHECK_TIMEOUT_MS = 3_000;
@@ -56,8 +58,13 @@ const DEFAULT_PREVIEW_CHECK_TIMEOUT_MS = 3_000;
  * An allowlist, not `process.env`. The server's own environment holds the credentials Zana runs
  * on — model API keys above all — and handing them to model-authored code is a real exposure that
  * costs one constant to avoid. This is not isolation (see the file header); it is declining to
- * make the unisolated case worse than it has to be. `PATH` and `HOME` are what `npm` and `node`
- * actually need; the rest keep tooling from misbehaving on locale or temp-directory assumptions.
+ * make the unisolated case worse than it has to be. `HOME` is what npm needs for its cache; the
+ * rest keep tooling from misbehaving on locale or temp-directory assumptions.
+ *
+ * `PATH` is forwarded but is no longer where the sandbox's Node comes from — the session puts the
+ * resolved runtime's `bin` directory in front of it (`runtime.ts`). It stays on the list because a
+ * generated app's build still shells out to ordinary system tools, and because a server started
+ * with no pinned runtime falls back to finding `node` on it.
  */
 const FORWARDED_ENV_KEYS = ['PATH', 'HOME', 'SHELL', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'TMPDIR'];
 
@@ -74,6 +81,15 @@ export interface LocalSandboxProviderConfig {
   readonly previewCheckTimeoutMs?: number;
   /** Extra environment for sandboxed processes, merged over the forwarded allowlist. */
   readonly env?: NodeJS.ProcessEnv;
+  /**
+   * The Node and npm generated apps run on. Omit and it is resolved from the environment —
+   * a pin if one was set, `PATH` otherwise (`runtime.ts`).
+   *
+   * This is the injection seam the desktop shell uses, and the reason nothing under this directory
+   * mentions Electron: the shell knows it ships a Node and this driver knows it needs one, and the
+   * two meet at a path. Anything that can name a Node binary and an `npm-cli.js` can supply this.
+   */
+  readonly runtime?: SandboxRuntime;
   /** SIGTERM-to-SIGKILL grace window when stopping a process. @default 5000 */
   readonly stopGraceMs?: number;
 }
@@ -105,7 +121,12 @@ function buildEnvironment(extra: NodeJS.ProcessEnv | undefined): NodeJS.ProcessE
  * for E2B it names a VM image, and a local child process has no images. Inventing a meaning for
  * it here would make the two adapters diverge on the one field a caller might reasonably set on
  * both. Scaffolding a starter project is the host's job either way (`sandbox/README.md:139-144`):
- * `mountFiles(LOCAL_VITE_REACT_TEMPLATE)`, then `startProcess('npm', ['run', 'dev'])`.
+ * `mountFiles(LOCAL_VITE_REACT_TEMPLATE)`, then `startProcess('npm', ['run', 'dev'])` — where
+ * `'npm'` names {@link LocalSandboxProviderConfig.runtime}'s npm, not one found on `PATH`.
+ *
+ * The runtime is resolved once here rather than per `boot()`: it is a property of the machine and
+ * the process, not of an app, and resolving it at construction means a bad explicit pin fails at
+ * the one call site that mounts this driver instead of on whichever app happens to boot first.
  */
 export function createLocalSandboxProvider(
   config: LocalSandboxProviderConfig,
@@ -121,6 +142,7 @@ export function createLocalSandboxProvider(
    */
   const reservedPorts = new Set<number>();
   const environment = buildEnvironment(config.env);
+  const runtime = config.runtime ?? resolveSandboxRuntime();
 
   return {
     async boot(_options?: BootOptions): Promise<LocalSandboxSession> {
@@ -155,6 +177,7 @@ export function createLocalSandboxProvider(
         previewPort,
         previewCheckTimeoutMs: config.previewCheckTimeoutMs ?? DEFAULT_PREVIEW_CHECK_TIMEOUT_MS,
         env: { ...environment, PORT: String(previewPort) },
+        runtime,
         ...(config.stopGraceMs === undefined ? {} : { stopGraceMs: config.stopGraceMs }),
       });
     },

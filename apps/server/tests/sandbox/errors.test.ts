@@ -5,7 +5,7 @@
 import { SandboxOperationError } from '@jini-ai/sandbox/core';
 import { describe, expect, it } from 'vitest';
 
-import { categorizeNodeError, toSandboxError } from '../errors.ts';
+import { categorizeNodeError, toSandboxError } from '../../src/sandbox/errors.ts';
 
 function errnoError(code: string): NodeJS.ErrnoException {
   const error: NodeJS.ErrnoException = new Error(code);
