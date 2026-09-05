@@ -117,8 +117,24 @@ fallback. Full list in the session scratchpad as `barelist.txt`.
 
 ## 6. The queue
 
-1. **Generic entity port + registration API** — designed (`09-generic-entity-port-design.md`,
-   §13 corrects §2–§8); build was **in flight and unfinished** when this session ended.
+1. **Generic entity port + registration API — BUILT AND PASSING.** Verified in a browser at
+   `:5373/admin/entities`: both dummy entities render from descriptors, the `Recipe → Author`
+   relation resolves to names, pagination/create/update/delete round-trip, **one** `panels.tsx`
+   edit (the platform entry, as designed). 287/287 package tests, `@jini-ai/admin` tsc clean,
+   Zana at exactly its 3 baseline errors. Jini changes are **purely additive** (26 and 17 lines
+   added, 0 deleted). No screens shipped in the package, per Leona.
+
+   **BEFORE EXTENDING IT, READ `15-entity-port-passing-but-wrong.md`** — 12 traps that pass the
+   acceptance test, 6 of them LANDMINEs, found during the build. The headline is not any single
+   trap but this: **the acceptance test has blind spots by construction.** It exercises only the
+   field kinds the dummy Recipes app happens to use, so anything touching another kind is
+   unverified *and will look verified*. Item G (a required boolean cannot be saved as `false`)
+   was found by reasoning, not observation, because Recipes has no boolean field.
+
+   Landmine L is **already cleared by this session**: `dummy-recipes-app/proto/` was a fourth
+   fork of the entity types, verified unreferenced and deleted; typecheck still at 3 baseline
+   errors. The other 5 landmines are documented, fixed in the shipped code, and carry
+   "for the next builder" notes explaining what re-opens them.
 2. **Server: Stage 1** — `createLocalNodeDaemon` boots, `/health` returns 200. One call.
    Then Stage 2 deletes `apps/studio/src/data/agents.ts` (a fetch replacing a literal; no type
    change needed).
