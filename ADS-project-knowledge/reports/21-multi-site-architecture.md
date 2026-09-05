@@ -625,6 +625,17 @@ waiting for the whole product API.
 > problem — which is precisely why `reports/20-tovu-runner-app-registry-prior-art.md` was mined.
 > The four-outcome `reconcile()` and the argv identity proof are now load-bearing, not reference.
 >
+> **Q3 — DECIDED: sites are CUSTOMER code.** Leona: *"the different sites would be the different
+> customer code, vibe-coded apps they're building."* This confirms §5's reversal — Zana gitignores
+> `sites/*` and each `sites/<id>/app/` carries its own git repo. Tovu's tracked model does not
+> apply, because Tovu's sites are Leona's own; Zana's are not hers to commit.
+>
+> Consequences that follow and are not optional: a customer's source must never be committed into
+> Zana's history even by accident; `local-provider.ts`'s "NOT a security boundary" header stops
+> being a dev-time disclaimer and becomes the gating item for hosting anyone else's code; and the
+> current location of the generated app INSIDE the product package (`apps/server/.zana-data/
+> sandboxes/app/`) is now a correctness problem, not just an aesthetic one.
+>
 > **This makes §8's identity invariant a blocker rather than a note.** Zana cannot make the argv
 > proof today: the port travels via `env.PORT` and the app id is the child's cwd, and neither
 > appears in `ps -o command=`. A per-site supervisor that cannot prove which process is whose is
