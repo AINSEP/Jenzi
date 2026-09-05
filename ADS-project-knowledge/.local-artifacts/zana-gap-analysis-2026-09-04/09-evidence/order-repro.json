@@ -1,0 +1,114 @@
+{
+  "A. Zana TODAY   (tabbed-dialog, then tokens.css)": {
+    "tokens": {
+      "--jini-bg-panel": "#ffffff",
+      "--jini-bg-elevated": "oklch(94% 0.008 250)",
+      "--jini-bg-subtle": "oklch(96.6% 0.006 250)",
+      "--jini-text": "oklch(24% 0.022 262)",
+      "--jini-text-strong": "oklch(16% 0.022 262)",
+      "--jini-text-muted": "oklch(53% 0.016 258)",
+      "--jini-text-disabled": "oklch(74% 0.01 258)",
+      "--jini-border": "oklch(91.5% 0.007 255)",
+      "--jini-border-strong": "oklch(86% 0.01 255)",
+      "--jini-accent": "#c96442",
+      "--jini-accent-hover": "#b45a3b",
+      "--jini-success": "oklch(48% 0.12 150)",
+      "--jini-danger": "oklch(52% 0.19 25)",
+      "--jini-warning": "oklch(50% 0.15 80)",
+      "--jini-backdrop": "rgba(28, 27, 26, 0.42)",
+      "--jini-shadow-xs": "0 1px 0 rgba(28, 27, 26, 0.04)",
+      "--jini-shadow-md": "0 4px 14px rgba(20, 28, 45, 0.07), 0 2px 5px rgba(20, 28, 45, 0.05)",
+      "--jini-shadow-lg": "0 24px 60px rgba(28, 27, 26, 0.16), 0 8px 16px rgba(28, 27, 26, 0.07)"
+    },
+    "rendered": {
+      "dialog background-color": "oklch(0.94 0.008 250)",
+      "dialog color": "oklch(0.24 0.022 262)",
+      "dialog border-color": "oklch(0.915 0.007 255)",
+      "dialog border-radius": "12px"
+    }
+  },
+  "B. Zana FLIPPED (tokens.css, then tabbed-dialog)": {
+    "tokens": {
+      "--jini-bg-panel": "#222120",
+      "--jini-bg-elevated": "#2a2825",
+      "--jini-bg-subtle": "#252321",
+      "--jini-text": "#e8e4dc",
+      "--jini-text-strong": "#f2ede4",
+      "--jini-text-muted": "#9a9690",
+      "--jini-text-disabled": "#4e4b46",
+      "--jini-border": "#333128",
+      "--jini-border-strong": "#46433c",
+      "--jini-accent": "#d97a56",
+      "--jini-accent-hover": "#e8896a",
+      "--jini-success": "#4caf72",
+      "--jini-danger": "#e06b65",
+      "--jini-warning": "#e09a40",
+      "--jini-backdrop": "rgba(0, 0, 0, 0.55)",
+      "--jini-shadow-xs": "0 1px 0 rgba(0, 0, 0, 0.2)",
+      "--jini-shadow-md": "0 6px 24px rgba(0, 0, 0, 0.4), 0 2px 6px rgba(0, 0, 0, 0.25)",
+      "--jini-shadow-lg": "0 24px 60px rgba(0, 0, 0, 0.6), 0 8px 16px rgba(0, 0, 0, 0.3)"
+    },
+    "rendered": {
+      "dialog background-color": "rgb(42, 40, 37)",
+      "dialog color": "rgb(232, 228, 220)",
+      "dialog border-color": "rgb(51, 49, 40)",
+      "dialog border-radius": "12px"
+    }
+  },
+  "C. Tovu TODAY   (tabbed-dialog only, no pin)": {
+    "tokens": {
+      "--jini-bg-panel": "#222120",
+      "--jini-bg-elevated": "#2a2825",
+      "--jini-bg-subtle": "#252321",
+      "--jini-text": "#e8e4dc",
+      "--jini-text-strong": "#f2ede4",
+      "--jini-text-muted": "#9a9690",
+      "--jini-text-disabled": "#4e4b46",
+      "--jini-border": "#333128",
+      "--jini-border-strong": "#46433c",
+      "--jini-accent": "#d97a56",
+      "--jini-accent-hover": "#e8896a",
+      "--jini-success": "#4caf72",
+      "--jini-danger": "#e06b65",
+      "--jini-warning": "#e09a40",
+      "--jini-backdrop": "rgba(0, 0, 0, 0.55)",
+      "--jini-shadow-xs": "0 1px 0 rgba(0, 0, 0, 0.2)",
+      "--jini-shadow-md": "0 6px 24px rgba(0, 0, 0, 0.4), 0 2px 6px rgba(0, 0, 0, 0.25)",
+      "--jini-shadow-lg": "0 24px 60px rgba(0, 0, 0, 0.6), 0 8px 16px rgba(0, 0, 0, 0.3)"
+    },
+    "rendered": {
+      "dialog background-color": "rgb(42, 40, 37)",
+      "dialog color": "rgb(232, 228, 220)",
+      "dialog border-color": "rgb(51, 49, 40)",
+      "dialog border-radius": "12px"
+    }
+  },
+  "D. Tovu PINNED  (tabbed-dialog only, data-theme=light)": {
+    "tokens": {
+      "--jini-bg-panel": "#fdfcfa",
+      "--jini-bg-elevated": "#fffefc",
+      "--jini-bg-subtle": "#f4f5f7",
+      "--jini-text": "#1a1916",
+      "--jini-text-strong": "#0d0c0a",
+      "--jini-text-muted": "#74716b",
+      "--jini-text-disabled": "#b3b0a8",
+      "--jini-border": "#e1e5eb",
+      "--jini-border-strong": "#c9d0da",
+      "--jini-accent": "#c96442",
+      "--jini-accent-hover": "#b45a3b",
+      "--jini-success": "#1f7a3a",
+      "--jini-danger": "#9c2a25",
+      "--jini-warning": "#b26200",
+      "--jini-backdrop": "rgba(28, 27, 26, 0.42)",
+      "--jini-shadow-xs": "0 1px 0 rgba(28, 27, 26, 0.04)",
+      "--jini-shadow-md": "0 6px 24px rgba(28, 27, 26, 0.07), 0 2px 6px rgba(28, 27, 26, 0.04)",
+      "--jini-shadow-lg": "0 24px 60px rgba(28, 27, 26, 0.16), 0 8px 16px rgba(28, 27, 26, 0.07)"
+    },
+    "rendered": {
+      "dialog background-color": "rgb(255, 254, 252)",
+      "dialog color": "rgb(26, 25, 22)",
+      "dialog border-color": "rgb(225, 229, 235)",
+      "dialog border-radius": "12px"
+    }
+  }
+}

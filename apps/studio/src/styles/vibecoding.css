@@ -1,0 +1,24 @@
+/**
+ * Styles for the real `@jini-ai/vibecoding/react` surface wired into `Workbench.tsx`'s "Preview"
+ * tab. Kept in its own file rather than `app.css`/`chat.css` — those two are being re-themed
+ * concurrently by another pass on this branch and are off-limits for this change.
+ */
+
+/*
+ * `.wb`'s grid (`app.css`) is `grid-template-rows: auto auto 1fr auto` — head / sub-tabs / main /
+ * terminal. The "Preview" tab renders only 3 children (no sub-tabs row), so CSS Grid's
+ * auto-placement would otherwise drop this element into the SECOND ("auto") track and let the
+ * terminal claim the third ("1fr") one instead — collapsing the live preview to its intrinsic
+ * (near-zero) height. Placing it explicitly in the third row sidesteps that regardless of sibling
+ * count.
+ */
+.wb-main--vibecoding {
+  grid-row: 3 / 4;
+  /* Not `.wb-main` (app.css's `grid-template-columns: 232px 1fr`, meant for the file-tree/editor
+     split) — this element is its own single-column flex container instead, so its one child
+     (`VibecodingWorkbench`) gets the full row's width rather than being squeezed into the
+     232px-wide first track with the remaining `1fr` left empty. */
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+}

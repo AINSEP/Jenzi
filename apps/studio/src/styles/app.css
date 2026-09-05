@@ -1,0 +1,378 @@
+/**
+ * @file Zana Studio's shell/workbench component styles — reads tokens, never sets them.
+ *
+ * Every color/radius/font/shadow value used below is a `var(--...)` reference into the token
+ * contract declared in `../tokens.css`; the active theme's real values come from whichever
+ * `../themes/*.css` file `main.tsx` imports (currently `tovu-admin.css`, Tovu admin's real light
+ * default). This file contains zero literal color/radius/font/shadow values on purpose — that is
+ * what makes swapping the whole app's look a one-line import change in `main.tsx` rather than an
+ * edit here. See `../tokens.css`'s header for the full contract rule.
+ */
+
+* { box-sizing: border-box; }
+
+html, body, #root { height: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+input, textarea, select { font: inherit; color: inherit; }
+
+/* ---------- shell ---------- */
+.app { display: grid; grid-template-rows: auto 1fr; height: 100%; overflow: hidden; }
+
+.topbar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 14px 20px;
+  /* Flat surface, not a radial glow — Tovu has no horizontal topbar (it's a sidebar-based admin),
+     but its actual chrome (`.cms-nav`, `styles.css`) is exactly this: the same flat surface color
+     as the page, separated only by a hairline border, no glow or gradient anywhere in its token
+     system. The previous purple bloom was a bolt.diy-matching touch, superseded. */
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.topbar-left { display: flex; align-items: center; gap: 14px; }
+.wordmark { font-family: var(--font-display); font-size: 22px; font-weight: 700; letter-spacing: -0.02em; color: var(--text); }
+.wordmark .dim { color: var(--accent); font-weight: 500; }
+.project-title { display: flex; align-items: center; gap: 10px; font-family: var(--font-display); font-size: 17px; font-weight: 500; color: var(--text); }
+.icon-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; border-radius: 8px; color: var(--text-dim);
+}
+.icon-btn:hover { background: var(--hover-wash); color: var(--text); }
+/* Toggled state for a `PanelLeft` collapse button (`TopBar`'s chat toggle, `Workbench`'s file-tree
+   toggle) — "active" here means "the panel it controls is currently shown", mirroring `.tab.active`'s
+   existing selected-state idiom rather than inventing a new visual language for it. */
+.icon-btn.active { color: var(--accent); background: var(--accent-soft); }
+
+.body {
+  display: grid;
+  grid-template-columns: minmax(380px, 5fr) 7fr;
+  gap: 16px;
+  padding: 16px;
+  min-height: 0;
+}
+/* `TopBar`'s chat-panel toggle collapses this track to nothing rather than conditionally rendering
+   `BaseChat` — see `App.hooks.ts`'s doc for why (the mock conversation must survive a collapse).
+   `.chat[hidden]` (below) removes the panel from layout; this collapses ITS track and the gap that
+   would otherwise sit empty next to it. */
+.body--chat-collapsed { grid-template-columns: 1fr; gap: 0; }
+/* `.chat` (0,2,0) beats the plain `.panel` rule above (0,1,0) regardless of stylesheet order, so a
+   hidden chat panel reliably drops out of layout instead of leaving an empty flex column. */
+.chat[hidden] { display: none; }
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ---------- chat ---------- */
+.chat { display: grid; grid-template-rows: 1fr auto auto; min-height: 0; gap: 0; }
+
+.stream { overflow-y: auto; padding: 20px 20px 8px; position: relative; }
+.action-row { display: flex; align-items: center; gap: 10px; padding: 5px 0; }
+.check { color: var(--green); flex: none; }
+.action-verb { color: var(--text); font-weight: 600; flex: none; }
+.file-chip {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  background: var(--chip);
+  border: 1px solid var(--line);
+  color: var(--text-dim);
+  padding: 3px 9px;
+  border-radius: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cmd-block {
+  margin: 10px 0 0;
+  padding: 12px 14px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--text-faint);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.jump-pill {
+  position: sticky;
+  bottom: 6px;
+  margin: 8px auto 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  padding: 9px 16px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--text);
+  box-shadow: var(--shadow-md);
+}
+.jump-pill:hover { border-color: var(--accent); }
+
+.response-bar {
+  display: flex; align-items: center; gap: 10px;
+  margin: 10px 16px;
+  padding: 12px 14px;
+  background: var(--accent-soft);
+  /* `color-mix`, not a second hardcoded alpha value — same idiom Tovu's own token file uses for
+     derived tints (`styles.css`'s `button:disabled`), so this border always tracks whatever
+     `--accent` currently is instead of drifting from it. */
+  border: 1px solid color-mix(in oklch, var(--accent) 40%, transparent);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-weight: 500;
+}
+.response-bar .spacer { flex: 1; }
+.response-bar .check { color: var(--accent); }
+
+.composer {
+  margin: 0 16px 16px;
+  border: 1px solid color-mix(in oklch, var(--accent) 45%, transparent);
+  border-radius: 14px;
+  background: var(--panel-2);
+  overflow: hidden;
+}
+.model-row { display: grid; grid-template-columns: 1fr 2fr; gap: 12px; padding: 14px 14px 0; }
+.select {
+  position: relative;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 11px 13px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: 15px;
+}
+.select:hover { border-color: var(--text-faint); }
+.select svg { color: var(--text-dim); flex: none; }
+
+.key-row {
+  display: flex; align-items: center; gap: 9px;
+  padding: 14px 14px 12px;
+  font-size: 13.5px;
+  color: var(--text-dim);
+  flex-wrap: wrap;
+}
+.key-row b { color: var(--text); font-weight: 600; }
+.key-ok { color: var(--green); display: inline-flex; }
+.key-link { color: var(--accent); display: inline-flex; align-items: center; gap: 6px; }
+.key-link:hover { text-decoration: underline; }
+.key-row .spacer { flex: 1; }
+
+.composer-input {
+  width: 100%;
+  min-height: 104px;
+  resize: none;
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--line-soft);
+  padding: 16px 14px;
+  color: var(--text);
+  font-size: 15px;
+  outline: none;
+}
+.composer-input::placeholder { color: var(--text-faint); }
+
+.composer-tools { display: flex; align-items: center; gap: 4px; padding: 6px 10px 10px; }
+.composer-tools .spacer { flex: 1; }
+.tool-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; border-radius: 8px; color: var(--text-dim);
+}
+.tool-btn:hover { background: var(--chip); color: var(--text); }
+.send-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 40px; height: 34px; border-radius: 9px;
+  /* `--green-solid`/`--green-solid-ink`, not `--green` — this is a filled background, and a
+     theme's plain `--green` may be a bright display color unsafe to pair with light ink once it
+     becomes a fill (see `themes/tovu-admin-dark.css`'s header). */
+  background: var(--green-solid); color: var(--green-solid-ink);
+}
+.send-btn:hover { filter: brightness(1.08); }
+
+/* ---------- workbench ---------- */
+.wb { display: grid; grid-template-rows: auto auto 1fr auto; min-height: 0; }
+
+.wb-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line-soft); }
+.tabs { display: flex; align-items: center; gap: 4px; }
+.tab { padding: 7px 16px; border-radius: 999px; color: var(--text-dim); font-size: 14.5px; border: 1px solid transparent; }
+.tab:hover { color: var(--text); }
+.tab.active { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.wb-head .spacer { flex: 1; }
+
+.btn {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 8px 14px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.btn:hover { background: var(--accent-lift); }
+.btn.ghost { background: var(--chip); color: var(--text); }
+.btn.ghost:hover { background: color-mix(in oklch, var(--chip) 88%, black 12%); }
+
+.wb-sub { display: flex; align-items: center; gap: 18px; padding: 10px 14px; border-bottom: 1px solid var(--line-soft); }
+.subtabs { display: flex; gap: 16px; }
+.subtab { color: var(--text-dim); font-size: 14px; padding-bottom: 2px; border-bottom: 2px solid transparent; }
+.subtab.active { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
+.crumbs { display: flex; align-items: center; gap: 8px; color: var(--text-dim); font-size: 13.5px; font-family: var(--mono); }
+.crumbs .sep { color: var(--text-faint); }
+.crumbs .cur { color: var(--text); display: inline-flex; align-items: center; gap: 6px; }
+
+.wb-main { display: grid; grid-template-columns: 232px 1fr; min-height: 0; }
+/* `Workbench`'s own `PanelLeft` button collapses the file-tree track — same collapse-the-track-plus-
+   hide-the-child pattern `.body--chat-collapsed`/`.chat[hidden]` use above, for the same reason
+   (preserve `FileTree`'s open/closed folder state across a collapse instead of unmounting it). */
+/* One column, not `0 1fr`: `.tree[hidden]` removes `FileTree` from the grid entirely (a
+   `display:none` item takes no auto-placement slot), so `EditorView`/`.code-pane` — the only
+   remaining child — needs a single track to land in, the same collapse-to-one-column shape
+   `.body--chat-collapsed` uses above for the identical reason. A leftover `0 1fr` here left
+   `.code-pane` auto-placed into the now-empty first (zero-width) track instead of the second. */
+.wb-main--files-collapsed { grid-template-columns: 1fr; }
+/* `.tree[hidden]` (0,2,0) beats the plain `.tree` rule below (0,1,0) regardless of source order. */
+.tree[hidden] { display: none; }
+
+.tree { border-right: 1px solid var(--line-soft); overflow-y: auto; padding: 8px 6px; }
+.tree-row {
+  display: flex; align-items: center; gap: 7px;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 7px;
+  color: var(--text-dim);
+  font-size: 13.5px;
+  text-align: left;
+}
+.tree-row:hover { background: var(--panel-2); color: var(--text); }
+.tree-row.active { background: var(--accent-soft); color: var(--text); }
+.tree-row .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-row .caret { transition: transform 0.15s; flex: none; }
+.tree-row .caret.closed { transform: rotate(-90deg); }
+.badge-add { color: var(--green); font-size: 11.5px; font-family: var(--mono); flex: none; }
+.badge-del { color: var(--red); font-size: 11.5px; font-family: var(--mono); flex: none; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--orange); flex: none; }
+
+.code-pane { background: var(--code-bg); overflow: auto; min-width: 0; }
+.code { font-family: var(--mono); font-size: 13px; line-height: 21px; padding: 12px 0; min-width: max-content; }
+.code-line { display: flex; gap: 16px; padding: 0 16px 0 0; }
+.code-line:hover { background: color-mix(in oklch, var(--hover-wash) 60%, transparent); }
+.ln { width: 46px; text-align: right; color: var(--text-faint); user-select: none; flex: none; }
+.lc { white-space: pre; }
+
+/*
+ * Syntax colors, sourced from Tovu admin's own light-mode syntax highlighting — its Post/Page
+ * HTML editor (`src/styles.css`, `.editor-body .tiptap .hljs-*` rules, ~line 2001) is the one place
+ * in that app that colors code, since it has no separate code-view surface to draw a theme from
+ * otherwise. Reused role-for-role below (`hljs-keyword`→key, `hljs-string`→str, `hljs-comment`→com,
+ * `hljs-title`→cmp, `hljs-variable`→fn); `t-num`/`t-pun` have no direct `hljs-*` counterpart in that
+ * file, so `t-num` keeps Tovu's other hand-picked literal (`hljs-number`) and `t-pun` follows
+ * Tovu's own stated rule for anything it doesn't color ("inherits the same plain --fg").
+ */
+.t-key { color: var(--accent-text); }
+.t-str { color: var(--syntax-string); }
+.t-com { color: var(--text-dim); font-style: italic; }
+.t-fn  { color: var(--text-2); }
+.t-cmp { color: var(--text-2); font-weight: 600; }
+.t-num { color: var(--syntax-number); }
+.t-pun { color: var(--text); }
+.t-txt { color: var(--text); }
+
+.terminal { border-top: 1px solid var(--line-soft); background: var(--panel); }
+.term-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; }
+.term-tab {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 6px 12px; border-radius: 8px;
+  background: var(--chip); color: var(--text); font-size: 13px;
+}
+.term-head .spacer { flex: 1; }
+.term-body {
+  background: var(--term-bg);
+  padding: 12px 16px;
+  height: 156px;
+  overflow-y: auto;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 20px;
+  color: var(--term-fg);
+}
+.term-body .prompt { color: var(--term-dim); }
+.term-body .ok { color: var(--term-ok); }
+
+/* ---------- chat FAB ---------- */
+/* `@jini-ai/chat/react`'s `ChatFab` ships unstyled semantic markup by design (see that component's
+   own doc) — a host supplies CSS for its `chat-fab`/`chat-fab-open` classes. `App.tsx` renders it
+   as a second toggle for the same chat-panel visibility `TopBar`'s `PanelLeft` button controls; see
+   that file's own comment for why there is no overlap/clearance concern to style around here,
+   unlike Tovu's overlay dock. */
+.chat-fab {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 40;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: var(--shadow-md);
+  cursor: grab;
+  touch-action: none;
+}
+.chat-fab:hover { background: var(--accent-lift); }
+.chat-fab:active { cursor: grabbing; }
+.chat-fab-open { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); }
+/* `.chat-fab-open:hover` (0,2,0) restates the open-state colors at the same specificity as
+   `.chat-fab:hover` above so hovering an already-open FAB doesn't revert to the closed-state accent
+   fill — without this, `:hover`'s equal-but-later-declared specificity would win over the single-class
+   `.chat-fab-open` rule regardless of which state is actually active. */
+.chat-fab-open:hover { background: var(--panel-2); border-color: var(--text-faint); }
+
+/* ---------- responsive ---------- */
+/* The shell's two-panel (chat + workbench) and file-tree/editor split both use `minmax(...)`/`1fr`
+   tracks with `min-width: 0`/`overflow: auto` on their scrollable children already (`.code-pane`,
+   `.tree`, `.term-body`), so nothing here forces horizontal page overflow even before these queries
+   — they exist to keep proportions usable, not to prevent breakage. Below ~1800px the chat panel's
+   5fr:7fr split starts giving the workbench less room than it needs for the code/preview surfaces
+   that matter more at that width; below ~1280px the file-tree column does the same to the editor.
+   The collapse toggles this task added (`TopBar`/`Workbench`'s `PanelLeft` buttons, `ChatFab`) are
+   the other half of "holds up below 1800px" — an operator can reclaim either panel's width entirely
+   rather than wait on a breakpoint. */
+@media (max-width: 1800px) {
+  .body { grid-template-columns: minmax(340px, 38%) 1fr; gap: 12px; padding: 12px; }
+}
+@media (max-width: 1280px) {
+  .body { grid-template-columns: minmax(300px, 34%) 1fr; }
+  .wb-main { grid-template-columns: 200px 1fr; }
+  .model-row { grid-template-columns: 1fr; }
+}
+@media (max-width: 1024px) {
+  .body { grid-template-columns: minmax(280px, 32%) 1fr; gap: 8px; padding: 8px; }
+  .wb-head { flex-wrap: wrap; row-gap: 6px; }
+  .topbar { padding: 10px 14px; }
+}
