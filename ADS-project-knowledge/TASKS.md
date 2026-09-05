@@ -16,6 +16,7 @@ Ports: studio `:5273` · admin `:5373` · server `:5473`.
 | L3 | **Tovu: `AppearanceTheme` widening** | Real dark-mode fix spans two repos. Steps 1–2 must land together or Tovu's Settings control regresses |
 | L4 | **RemixIcon default-flip** | Recommendation: **don't**. `11-remixicon-default-flip-proposal.md` |
 | L5 | **Copyright holder** | LICENSE/NOTICE say "Leona Burime", matching Jini's NOTICE. Change to an entity? |
+| L7 | **Tovu-Runner is about to be deleted, and it is the app-registry prior art** | 7,926 LOC; `src/main/project-provisioner.ts` alone is 884 LOC of keyed pool, port allocation, and boot-time `reconcile()` against `lsof`/`ps`. `12-server-reuse-plan.md` §7.2 called the app registry "no prior art in Tovu or Jini" — that was wrong, and the counter-example is the thing being retired. **Mine it before it goes.** It also independently concluded its own registry record could not be trusted, matching what the desktop agent found |
 | L6 | **No git remote** | All work is on one Mac. Local commits only; nothing pushed anywhere |
 
 **Declined by Leona — not open work:** credential exposure (11 tokens in `~/.bash_profile`, mode 0644, readable by any same-uid process). Recorded in `17-daemon-security-review.md`. Not in git — all 835 objects scanned, zero hits.
@@ -24,7 +25,6 @@ Ports: studio `:5273` · admin `:5373` · server `:5473`.
 
 ## In flight
 
-- [ ] **`desktop-app`** — `apps/desktop`, Electron vs Tauri recommendation, daemon discovery + lifecycle ownership
 - [ ] **`workbench-wiring`** — Studio's Workbench (file tree, Code, Diff, Preview, terminal) against `@jini-ai/vibecoding`. Chat is real; everything beside it is still a mockup
 
 ---
@@ -76,4 +76,4 @@ Ports: studio `:5273` · admin `:5373` · server `:5473`.
 
 ## Done today
 
-git init (3 commits' worth of previously untracked work) · Stage 1 server boots · Stage 2 agent picker reads the daemon · Stage 3 real runs and streaming · entity-port traps closed and the test blind spot removed · sandbox port adopted with a working local driver · chassis packages and `apps/daemon` retired · named Zana, Apache-2.0 licensed, Tovu/Jini attributed · security review · server-reuse design · origin allow-list narrowed · `before.json`/`after.json` deleted
+apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wired · git init (3 commits' worth of previously untracked work) · Stage 1 server boots · Stage 2 agent picker reads the daemon · Stage 3 real runs and streaming · entity-port traps closed and the test blind spot removed · sandbox port adopted with a working local driver · chassis packages and `apps/daemon` retired · named Zana, Apache-2.0 licensed, Tovu/Jini attributed · security review · server-reuse design · origin allow-list narrowed · `before.json`/`after.json` deleted
