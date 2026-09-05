@@ -1,53 +1,52 @@
-# app-chassis (working name)
+# Zana
 
-Open-source, batteries-included **app chassis** — a pre-wired product where AI edits
-structured intent instead of an empty repo. One TypeScript runtime, reused across a
-single site, a desktop app managing many projects, and hosted. React UI, SQLite/libSQL
-default, plugins, themes, MCP/AI built in.
+Zana takes [Tovu](../Tovu)'s shape — a CMS/website product: public site, per-site
+admin, content model — and adds a **Studio** where people vibe-code apps, wired to
+[Jini](../Jini)'s adapters, managed through a port of Tovu's admin.
 
-> Working name only — rename freely. Decisions behind this layout live in
-> `ADS-project-knowledge/reports/swarm-debate-2026-06-26/`.
+## Apps
 
-## Core principles (from the design debate)
-- **Rigid core, flexible edges.** Clean ports = LLM / payments / storage / auth-provider.
-  NOT swappable: the UI platform (React) and the DB *behavior* (capability profiles, not a transparent swap).
-- **Capability ports + providers.** A provider declares which capabilities it implements
-  (`sqlite` → `db`; Supabase → `db`+`auth`+`storage`+`realtime`). See `packages/core/src/ports.ts`.
-- **`actions.ts` in every package.** Each domain registers its AI-callable tools, so a user
-  can drive everything from chat ("add a field to members", "switch the theme").
-- **Don't overload the LLM with tools.** The model gets only `search_tools` + `call_tool`
-  and discovers the rest via the `ToolRegistry`. See `packages/core/src/tools.ts`.
-- **MCP / AG-UI / A2A are transports (adapters), never core.**
+- `apps/admin` — Zana's admin, ported from Tovu's admin (`@zana/admin`).
+- `apps/studio` — the vibe-coding Studio, built on Jini's agentic/chat/vibecoding
+  packages (`@zana/studio`). Talks to `apps/server` over `/api`.
+- `apps/server` — Zana's server host, built on Jini's `@jini-ai/server` daemon
+  preset (`@zana/server`).
 
-## What's built (prototype slice)
-- `packages/core` — capability ports, provider registry, app manifest (`defineApp`), `ToolRegistry`.
-- `packages/db` — SQLite provider implementing `DbPort` + `actions.ts` (ensureTable, addField, list, insert).
-- `packages/ai` — the `search_tools` / `call_tool` meta-tools + a BYOK gateway stub.
-- `apps/daemon` — boots the cell, materializes a **member directory** app, serves HTTP.
+All three depend on Jini's published `@jini-ai/*` packages (agent runtime,
+protocol, UI, chat) as ordinary package dependencies rather than reimplementing
+that layer.
 
-Stubbed/empty (next): `apps/web` (Next.js, SSR/SEO product), `apps/studio` (Vite builder UI),
-`apps/desktop` (Electron), `packages/{auth,storage,payments,ui,admin,themes,plugins,cli}`,
-`providers/supabase`.
+This is early, active work — the three apps above are still being wired
+together end to end.
+
+## Prerequisites
+
+Zana consumes Jini from a **sibling checkout**, not from the registry — clone
+`Jini` next to `Zana` so the two share a parent directory, and build its
+packages. The `@jini-ai/*` versions in each app's `package.json` describe what
+Zana is written against; the local links are what dev actually resolves.
+
+Each app links itself with its own script, because the links live in gitignored
+`node_modules` and so do not survive a clone:
+
+```bash
+./apps/server/setup-links.sh        # re-runnable; warns if a Jini package is unbuilt
+```
+
+`apps/admin` and `apps/studio` are already linked in a working checkout.
 
 ## Run
+
+Each app runs independently in dev:
+
 ```bash
-pnpm install
-pnpm dev          # starts the daemon on http://localhost:4000
-```
-Then:
-```bash
-curl localhost:4000/capabilities                 # [{ capability: "db", provider: "sqlite" }]
-curl 'localhost:4000/tools/search?q=add%20a%20field'   # tool discovery (what the LLM does)
-curl -X POST localhost:4000/call -d '{"name":"db.insert","input":{"resource":"member","values":{"name":"Ada","email":"ada@x.com"}}}'
-curl localhost:4000/member                        # list rows
+pnpm --filter @zana/server dev   # http://localhost:5473
+pnpm --filter @zana/admin dev    # http://localhost:5373
+pnpm --filter @zana/studio dev   # http://localhost:5273 (proxies /api to :5473)
 ```
 
-## Layout
-```
-apps/      web (Next.js) · studio (Vite) · daemon · desktop (Electron)
-packages/  core · db · auth · storage · payments · ai · ui · admin · themes · plugins · cli · templates
-providers/ supabase (multi-capability adapter)
-plugins/   <name>/ plugin.json · server.ts · ui.tsx · permissions.json
-themes/    <name>/ theme.json · tokens.ts · layouts/
-skills/    <name>/ SKILL.md · examples/ · tests/
-```
+## License
+
+Apache License, Version 2.0 — see [`LICENSE`](LICENSE). Zana ports and depends on
+code from Tovu and Jini, both also Apache-2.0; see [`NOTICE`](NOTICE) for
+attribution.
