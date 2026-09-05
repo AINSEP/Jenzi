@@ -44,20 +44,31 @@ const port = Number(process.env.PORT ?? 5473);
  * Load-bearing, and it is the reason Studio's chat could not start a run before this line existed.
  * Studio is served by Vite on :5273 and proxies `/api` here, but a proxy does not rewrite the
  * browser's `Origin` header — so every request arrives at the daemon stamped
- * `Origin: http://localhost:5273` against a `Host` of `127.0.0.1:5473`. http-kit's origin guard
- * (`origin-validation.ts`'s `isLocalSameOrigin`, plus the `/api` middleware ahead of it) rejects
- * that as cross-origin with a 403 unless the origin is explicitly allow-listed — confirmed by
- * curling `POST /api/runs` with and without the header before this was set.
+ * `Origin: http://localhost:5273` against a `Host` of `127.0.0.1:5473`. http-kit compares that
+ * origin's PORT against the daemon's own (`origin-validation.ts:212-214`) and 403s the mismatch.
  *
- * `JINI_ALLOWED_ORIGINS` rather than `JINI_WEB_PORT` because that knob admits exactly one extra
- * port and Zana has two dev origins (Studio now, admin at Stage 4). Set before
- * `createLocalNodeDaemon`, not after: the guard middleware reads the list once at composition time
+ * It fails asymmetrically, which is what makes it confusing: browsers omit `Origin` on same-origin
+ * GETs, so the agent-picker's `GET /api/agents` works and only the POSTs — run start, cancel,
+ * rescan — get rejected. Confirmed by curling `POST /api/runs` with and without the header.
+ *
+ * **`JINI_ALLOWED_ORIGINS`, deliberately not `JINI_WEB_PORT`. Do not "simplify" this to the latter.**
+ * `JINI_WEB_PORT=5273` looks like the purpose-built knob and is far too wide: it admits that port
+ * over http AND https AND from any private-LAN host, because it feeds `allowedBrowserPorts` and
+ * every downstream check is then port-only (`isAllowedBrowserOrigin`'s `explicitOrigins` is built
+ * across both schemes, and `isLoopbackOrPrivateLanHost` accepts 10./172.16-31./192.168./169.254.
+ * addresses). This list is two exact origins instead — same scheme, same port, both loopback.
+ * Widening it is a security decision, not a convenience one.
+ *
+ * Both loopback spellings of Studio's own port, because a developer reaches Vite at either and the
+ * `Origin` header echoes whichever they typed. Admin (:5373) is deliberately absent: it does not
+ * talk to the daemon until Stage 4, and an origin that nothing uses yet should not be trusted yet.
+ *
+ * A default rather than something to discover: chat has to work on a fresh clone. Set before
+ * `createLocalNodeDaemon`, not after — the guard middleware reads the list once at composition time
  * (`compose-jini-kernel.ts` passes `configuredAllowedOrigins(env)` into it), so a later write is
- * simply not seen. An operator-supplied value wins outright — this default never widens it.
+ * never seen. An operator-supplied value wins outright; this default never widens one.
  */
-process.env.JINI_ALLOWED_ORIGINS ??= [5273, 5373]
-  .flatMap((devPort) => [`http://localhost:${devPort}`, `http://127.0.0.1:${devPort}`])
-  .join(',');
+process.env.JINI_ALLOWED_ORIGINS ??= 'http://localhost:5273,http://127.0.0.1:5273';
 
 /**
  * Whether the agent CLI may act without per-action confirmation.
