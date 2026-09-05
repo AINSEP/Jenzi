@@ -41,7 +41,27 @@ export const authorEntity = {
   ],
 } as const satisfies AdminEntityDescriptor;
 
-/** `Recipe`, including the relation this whole exercise exists to test. */
+/**
+ * `Recipe`, including the relation this whole exercise exists to test.
+ *
+ * ## `servings`, `rating` and `isPublished` are here to close a blind spot, not because a recipe
+ * needs them
+ *
+ * `AdminEntityFieldKind` is a closed union of seven, and each member is a promise that a rendering
+ * layer knows how to display and edit it. This app declared four of them. The other three — and
+ * every line of `features/entities/` and `lib/in-memory-entity-port.ts` that handles them — were
+ * therefore exercised by nothing that runs in a browser, which is worse than being untested: the
+ * acceptance run was GREEN over them, because there was no row on screen that could have been
+ * wrong. Removing these three fields restores that, silently.
+ *
+ * Chosen for the values that break naive code rather than for realism:
+ * - `isPublished` is `required`, and `recipe-4` holds `false` — the value a truthiness-based
+ *   "is it filled in?" check reads as empty, which would block Save on an unticked box that has
+ *   already said "no".
+ * - `rating` is a `real` and deliberately NOT `queryable`, so the one adapter every vibecoded app
+ *   copies has a live example of the field it must refuse to sort or filter on.
+ * - `recipe-4` has no `rating` at all, so the `—` empty cell is rendered by something.
+ */
 export const recipeEntity = {
   name: "recipe",
   labelSingular: "Recipe",
@@ -50,6 +70,9 @@ export const recipeEntity = {
   fields: [
     { name: "title", kind: "text", required: true, queryable: true },
     { name: "authorId", kind: "relation", target: "author", required: true, queryable: true, label: "Author" },
+    { name: "servings", kind: "integer", queryable: true, label: "Serves" },
+    { name: "rating", kind: "real", label: "Rating" },
+    { name: "isPublished", kind: "boolean", required: true, queryable: true, label: "Published" },
     { name: "ingredients", kind: "json" },
     { name: "createdAt", kind: "datetime", required: true, queryable: true, label: "Created" },
   ],

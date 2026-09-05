@@ -1,5 +1,7 @@
+import { describeAdminEntityFieldMismatch } from "@jini-ai/admin/core";
 import type {
   AdminEntityDescriptor,
+  AdminEntityField,
   AdminEntityRelationField,
   AdminEntityRowData,
   AdminErasedEntityPort,
@@ -192,6 +194,63 @@ export function emptyDraft(descriptor: AdminEntityDescriptor): Record<string, un
   return draft;
 }
 
+/**
+ * The draft an editor opens with: {@link emptyDraft}'s floor, with `row`'s declared values on top.
+ *
+ * Layered rather than `{ ...row }`, and that is the whole point. A row is not guaranteed to carry
+ * every declared field — an app that adds a `required` field to its descriptor has existing rows
+ * that predate it — and a draft built from the row alone inherits that gap. For a required BOOLEAN
+ * the consequence is {@link emptyDraft}'s trap arriving by the other door: the checkbox renders
+ * unticked, which already says "no", while Save stays blocked on "required and still empty" until
+ * the operator ticks and unticks it. The create path was fixed for this and the edit path was not,
+ * because they built their drafts in two different places.
+ *
+ * Only DECLARED fields are copied. A key the descriptor does not mention is invisible to every
+ * control on the screen, so carrying it into the draft would send a value back on save that nobody
+ * could see or edit — and `eraseEntityPort` reports it as an `undeclared-field` violation on the
+ * way in, so it is already known to be adapter drift rather than data.
+ *
+ * `id` is never copied: it is implicit on every row and `createAdminEntityRegistry` rejects any
+ * descriptor that declares it as a field.
+ *
+ * @param descriptor The entity being edited.
+ * @param row An existing row, or `null` when creating.
+ * @returns A draft with one entry per declared field.
+ * @complexity Time O(fields).
+ * @overallScore 100
+ */
+export function draftForRow(
+  descriptor: AdminEntityDescriptor,
+  row: AdminEntityRowData | null,
+): Record<string, unknown> {
+  const draft = emptyDraft(descriptor);
+  if (row === null) return draft;
+  for (const field of descriptor.fields) {
+    // Skips `undefined` rather than spreading: an adapter that patches a row with an absent value
+    // leaves an OWN key holding `undefined`, and spreading that would overwrite the `false` floor a
+    // required boolean depends on.
+    const value = row[field.name];
+    if (value !== undefined) draft[field.name] = value;
+  }
+  return draft;
+}
+
+/**
+ * Whether `value` reads as "the operator has not filled this in".
+ *
+ * `false` and `0` are deliberately NOT blank — they are answers, and a truthiness test that calls
+ * them empty is the single most reliable way to make a boolean or a numeric field unsaveable at its
+ * most ordinary value. `""` is blank for every kind whose control is a text box, but NOT for
+ * `json`, where the JSON string `""` is a legitimate stored value that is visibly on screen.
+ *
+ * @complexity Time O(1).
+ * @overallScore 100
+ */
+function isBlankDraftValue(field: AdminEntityField, value: unknown): boolean {
+  if (value === undefined) return true;
+  return field.kind !== "json" && value === "";
+}
+
 /** Field names whose declared `required: true` is not satisfied by `draft`. */
 export function missingRequiredFields(
   descriptor: AdminEntityDescriptor,
@@ -199,6 +258,94 @@ export function missingRequiredFields(
 ): readonly string[] {
   return descriptor.fields
     .filter((field) => field.required === true)
-    .filter((field) => draft[field.name] === undefined || draft[field.name] === "")
+    .filter((field) => isBlankDraftValue(field, draft[field.name]))
     .map((field) => field.name);
+}
+
+/** One draft entry that holds a value its declared kind does not accept. */
+export interface DraftFieldProblem {
+  readonly field: string;
+  /** Reads as "servings: is not an integer" — the port's own wording, not a second opinion. */
+  readonly detail: string;
+}
+
+/**
+ * Every draft entry whose value its declared kind would reject.
+ *
+ * Delegates to `describeAdminEntityFieldMismatch` — the SAME function `eraseEntityPort` uses to
+ * report adapter violations — rather than re-deciding here what an `integer` accepts. Two
+ * validators for one rule drift, and the drift is silent in the worst direction: the form saves a
+ * value the port then reports as a violation, so the write succeeds and the console blames the
+ * adapter for something the editor produced.
+ *
+ * The values this actually catches all come from `<input type="number">`, whose `step` constrains
+ * the spinner and not the parsed value: `1.5` typed into an `integer`, and `1e400` typed into a
+ * `real`, which becomes `Infinity` and then `null` the moment it meets `JSON.stringify`. Neither
+ * field kind appears in any descriptor the browser acceptance run renders, so neither has ever been
+ * seen to fail.
+ *
+ * Blank entries are skipped: an absent value is {@link missingRequiredFields}' business when the
+ * field is required, and legitimate when it is not.
+ *
+ * @complexity Time O(fields), plus the bounded JSON walk for each `json` field.
+ * @overallScore 100
+ */
+export function invalidDraftFields(
+  descriptor: AdminEntityDescriptor,
+  draft: Record<string, unknown>,
+): readonly DraftFieldProblem[] {
+  const problems: DraftFieldProblem[] = [];
+  for (const field of descriptor.fields) {
+    const value = draft[field.name];
+    if (isBlankDraftValue(field, value)) continue;
+    const detail = describeAdminEntityFieldMismatch(field, value);
+    if (detail !== null) problems.push({ field: field.name, detail });
+  }
+  return problems;
+}
+
+/**
+ * ISO-8601 -> the `YYYY-MM-DDTHH:mm:ss` an `<input type="datetime-local" step="1">` requires, read
+ * as UTC.
+ *
+ * Read and written as UTC on purpose, and labelled as such next to the control. Converting to the
+ * viewer's local zone would round-trip a stored instant through two conversions and shift it by the
+ * offset whenever the two disagree about DST — a bug that is invisible for anyone in UTC and
+ * corrupts timestamps for everyone else.
+ *
+ * Seconds are carried, not trimmed. The obvious `slice(0, 16)` matches the `datetime-local`
+ * default, and quietly rewrites `10:30:45Z` to `10:30:00Z` on the next Save of a row nobody meant
+ * to change the time of. Every timestamp in the dummy app is `00:00:00.000Z`, so the truncation is
+ * a no-op in the only data the acceptance run sees.
+ *
+ * @param value A stored field value, of any type.
+ * @returns The control's value, or `""` for anything not a parseable timestamp — which is what an
+ *   empty `datetime-local` shows anyway.
+ * @complexity Time O(1).
+ * @overallScore 100
+ */
+export function toDatetimeLocalValue(value: unknown): string {
+  if (typeof value !== "string" || value === "") return "";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return parsed.toISOString().slice(0, 19);
+}
+
+/**
+ * The inverse: a `datetime-local` control's value -> a stored ISO-8601 instant, read as UTC.
+ *
+ * The `Z` is what makes it UTC — without it the string is parsed in the browser's local zone, which
+ * is the half of the round trip that silently shifts an instant for everyone not in UTC.
+ *
+ * @param raw The control's `value`, `YYYY-MM-DDTHH:mm` or `YYYY-MM-DDTHH:mm:ss`.
+ * @returns `undefined` for an empty control; the ISO instant otherwise; and `raw` UNCHANGED when it
+ *   will not parse — so `invalidDraftFields` reports it and Save is blocked, rather than this
+ *   throwing a `RangeError` through a render or silently discarding what the operator typed.
+ * @complexity Time O(1).
+ * @overallScore 100
+ */
+export function fromDatetimeLocalValue(raw: string): string | undefined {
+  if (raw === "") return undefined;
+  const parsed = new Date(`${raw}Z`);
+  return Number.isNaN(parsed.getTime()) ? raw : parsed.toISOString();
 }
