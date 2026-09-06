@@ -59,8 +59,33 @@ generated it. `apps/server` may not mount admin or studio at all yet.
 **The New Website tab was built wrong.** It opens the existing modal; Leona wants the tab body itself
 to be the create form, and the user to land in the new project afterwards. `create-flow` is on it.
 
-In flight when this was written: `tailwind-lie` (gap 1), `studio-honesty` (gaps 2 and 4),
-`workbench-truth` (gaps 3 and 5, reported), `create-flow` (the create flow).
+### Gap status after this session
+
+| Gap | State | Commit |
+|---|---|---|
+| 1 — Tailwind colours invisible, agent reports success anyway | **in flight** (`tailwind-lie`) | — |
+| 2 — fake completed build seeded into Studio and fed to the agent | **done** | `9ed1310` |
+| 3 — Document tab (misdiagnosed; labelled, not deleted) | **done** | `6f6833c` |
+| 4 — chat history dies on reload | **done** | `9ed1310` |
+| 5 — file tree never auto-refreshes (poll, not events) | **done, partially** | `6f6833c` |
+| 6 — one hardcoded project | **done** | `41142bf` |
+
+Gap 5 is only half closed: the tree polls every 4s because no `/api/sandbox/*` route streams the
+daemon's `onFileChange` watcher. A real change-event route is still open work.
+
+Desktop create flow: `cfb3381` (the New Website tab is the form; a 401 no longer renders as raw JSON
+under Chromium's "Pretty-print" checkbox) and `c9f5c6d` (the form stops wearing the modal's card).
+
+**New, from Leona this session:** project cards need a three-dot kebab menu with **Edit** and
+**Delete**; Delete opens a modal that requires typing the site's exact name and states plainly that
+it is unrecoverable. Tovu-Runner already has this — `ProjectGrid.tsx` (`CardConfirmOverlay`),
+`App.hooks.ts` (`useDeleteConfirmation`), `App.tsx:305`/`:356` (the dropdown pattern). `remove` is
+already wired end to end in Zana (`project-contracts.ts:68`, `preload.ts:29`); **there is no rename
+verb**, so Edit is either built full-stack or left out — never shipped as a dead control.
+`delete-flow` is on it.
+
+**Standing instruction, repeatedly needed:** the prior art is in Tovu-Runner. Go read it before
+building. Leona has had to say this twice.
 
 Still untouched: the `__tests__/` rename (fix the root glob, move them back) — deferred only
 because it collides with agents running tests.
