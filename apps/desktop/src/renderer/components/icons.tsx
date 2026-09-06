@@ -40,12 +40,40 @@ export const Grid = ({ size = 16 }: P) => (
     <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5" />
   </svg>
 );
+/** Rotation for each of `Gear`'s six teeth, spaced evenly around the body — ported from
+ *  Tovu-Runner's identical `GEAR_TOOTH_ANGLES` (`Tovu-Runner/src/renderer/icons.tsx`). */
+const GEAR_TEETH = [0, 60, 120, 180, 240, 300] as const;
+
 /** The pill toolbar's settings link — inert today (`PillToolbar.tsx`), same as every other icon
- *  in this file, no surface exists behind it yet. */
+ *  in this file, no surface exists behind it yet.
+ *
+ *  Six solid teeth around a ring, not radiating spokes: thin stroked spokes off a small circle —
+ *  this icon's previous shape — read as a sun or asterisk at a ~16px render, the exact failure
+ *  Tovu-Runner's own `GearIcon` names and was drawn to avoid. Teeth paint first (filled, so a
+ *  stroke-only rect wouldn't read as a solid tooth), then the body circle paints over their inner
+ *  ends in the button's own surface color, leaving only each tooth's outer tip visible past the
+ *  ring — the seam a filled tooth butting a stroked arc would otherwise show. Ported from Runner's
+ *  identical technique, scaled 1.2x from its 20-unit viewBox onto this file's 24-unit one; the
+ *  knockout fill swaps Runner's `--bg` for `--panel`, since that is what the pill toolbar this
+ *  button sits on actually paints, not `--bg`. */
 export const Gear = ({ size = 16 }: P) => (
   <svg {...base(size)}>
-    <circle cx="12" cy="12" r="3.2" />
-    <path d="M12 3.5v2.6M12 17.9v2.6M20.5 12h-2.6M6.1 12H3.5M17.7 6.3l-1.8 1.8M8.1 15.9l-1.8 1.8M17.7 17.7l-1.8-1.8M8.1 8.1 6.3 6.3" />
+    {GEAR_TEETH.map((angle) => (
+      <rect
+        key={angle}
+        x="10.68"
+        y="2.52"
+        width="2.64"
+        height="4.32"
+        rx="0.84"
+        fill="currentColor"
+        stroke="currentColor"
+        strokeWidth="0.96"
+        transform={`rotate(${angle} 12 12)`}
+      />
+    ))}
+    <circle cx="12" cy="12" r="5.76" fill="var(--panel, #fff)" />
+    <circle cx="12" cy="12" r="2.28" />
   </svg>
 );
 /** `ProjectCard.tsx`'s kebab menu trigger — three filled dots rather than this file's usual stroked
