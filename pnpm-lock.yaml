@@ -99,6 +99,9 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@jini-ai/chat':
+        specifier: link:../../../Jini/packages/chat
+        version: link:../../../Jini/packages/chat
       '@jini-ai/desktop-host':
         specifier: link:../../../Jini/packages/desktop-host
         version: link:../../../Jini/packages/desktop-host
@@ -108,16 +111,34 @@ importers:
       npm:
         specifier: 11.19.0
         version: 11.19.0
+      react:
+        specifier: ^19.0.0
+        version: 19.2.8
+      react-dom:
+        specifier: ^19.0.0
+        version: 19.2.8(react@19.2.8)
     devDependencies:
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.1
+      '@types/react':
+        specifier: ^19.0.0
+        version: 19.2.18
+      '@types/react-dom':
+        specifier: ^19.0.0
+        version: 19.2.7(@types/react@19.2.18)
+      '@vitejs/plugin-react':
+        specifier: ^4.3.4
+        version: 4.7.0(vite@6.4.3(@types/node@22.20.1))
       electron:
         specifier: ^43.6.0
         version: 43.6.0
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+      vite:
+        specifier: ^6.0.7
+        version: 6.4.3(@types/node@22.20.1)
 
   apps/server:
     dependencies:

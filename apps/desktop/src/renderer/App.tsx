@@ -1,0 +1,93 @@
+import type { CSSProperties } from 'react';
+import { ChatFab } from '@jini-ai/chat/react';
+import { PillToolbar } from './components/PillToolbar';
+import { TabStrip } from './components/TabStrip';
+import { ProjectsGrid } from './components/ProjectsGrid';
+import { ProjectView } from './components/ProjectView';
+import { CreateProjectDialog } from './components/CreateProjectDialog';
+import { AssistantDock } from './components/AssistantDock';
+import { useProjectSupervisor } from './App.hooks';
+
+/**
+ * Zana's desktop project-supervisor shell — see `./App.hooks.ts` for everything behind it.
+ *
+ * If `window.zana` never answers `list()` at all (the bridge is missing, or the main-process half
+ * of this build has not landed yet), this renders a dedicated error screen instead of an empty or
+ * broken grid — the honest-degrade rule this whole build was built under.
+ */
+export function App() {
+  const s = useProjectSupervisor();
+
+  if (s.bridgeError !== null && s.projects === null) {
+    return (
+      <div className="bridge-error">
+        <p>{s.bridgeError}</p>
+        <button type="button" className="btn btn--primary" onClick={s.refresh}>Retry</button>
+      </div>
+    );
+  }
+
+  // Read by `styles/app.css`'s `.zana-shell--assistant-open .chat-fab` rule so the FAB's default
+  // (undragged) resting spot clears the open dock — see `App.hooks.ts`'s doc on why this is a
+  // measured pixel value, not a guess, and `AssistantDock.tsx`'s doc on why a CSS custom property
+  // rather than a `ChatFab` prop is the mechanism: Jini's `ChatFab` (unlike Tovu's own fork) takes
+  // no `avoidRightPx`.
+  const shellStyle = { '--assistant-dock-w': `${s.assistantDockWidthPx}px` } as CSSProperties;
+
+  return (
+    <div
+      className={`zana-shell${s.expanded ? ' zana-shell--expanded' : ''}${s.assistantOpen ? ' zana-shell--assistant-open' : ''}`}
+      style={shellStyle}
+    >
+      {!s.expanded && (
+        <div className="zana-shell__chrome">
+          <PillToolbar onRefresh={s.refresh} refreshing={s.refreshing} />
+          <TabStrip
+            projects={s.projects ?? []}
+            openTabs={s.openTabs}
+            activeTabId={s.activeTabId}
+            onSelect={s.selectTab}
+            onClose={s.closeTab}
+          />
+        </div>
+      )}
+      {s.actionError && (
+        <div className="action-error" role="alert">
+          <span>{s.actionError}</span>
+          <button type="button" onClick={s.dismissActionError} aria-label="Dismiss">×</button>
+        </div>
+      )}
+      <div className="zana-shell__content" hidden={s.activeTabId !== 'all' || s.expanded}>
+        <ProjectsGrid
+          projects={s.projects}
+          startingIds={s.startingIds}
+          busyIds={s.busyIds}
+          onActivate={s.openOrStartProject}
+          onToggleRunning={s.toggleRunning}
+          onCreate={s.openCreateDialog}
+        />
+      </div>
+      {s.projects?.filter((project) => s.openTabs.includes(project.id)).map((project) => (
+        <ProjectView
+          key={project.id}
+          project={project}
+          hidden={s.activeTabId !== project.id}
+          expanded={s.expanded && s.activeTabId === project.id}
+          busy={s.busyIds.has(project.id)}
+          onToggleRunning={() => s.toggleRunning(project)}
+          onToggleExpand={s.toggleExpand}
+          onOpenExternal={s.openExternal}
+        />
+      ))}
+      {s.creating && <CreateProjectDialog onCreate={s.createAndOpenProject} onClose={s.closeCreateDialog} />}
+      {/* Hidden in expand mode along with the rest of the chrome — a floating assistant button over
+          a project's own full-window view would defeat the point of expanding it. */}
+      {!s.expanded && (
+        <>
+          <AssistantDock open={s.assistantOpen} dockRef={s.assistantDockRef} onClose={s.toggleAssistant} />
+          <ChatFab open={s.assistantOpen} onToggle={s.toggleAssistant} label="assistant" />
+        </>
+      )}
+    </div>
+  );
+}

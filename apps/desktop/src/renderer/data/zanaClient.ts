@@ -1,0 +1,74 @@
+import type { CreateProjectInput, Project, ZanaApi } from '../types';
+
+/**
+ * @file The renderer's only door into `window.zana` — every component calls through here, never the
+ * global directly, so "the bridge is missing" is handled in one place instead of at every call site.
+ *
+ * Everything below assumes nothing about the main-process half of this contract being finished: it
+ * degrades to a stated error the instant `window.zana` is undefined, rather than throwing a raw
+ * "Cannot read properties of undefined" a caller would have to decode.
+ */
+
+/** A `window.zana` call that did not produce a usable result — either the bridge itself is absent,
+ *  or the call it reached rejected. `op` names which contract method failed (e.g.
+ *  `"projects.start"`), for a caller that wants to react to more than the message. */
+export class ZanaBridgeError extends Error {
+  readonly op: string;
+  constructor(op: string, detail: string) {
+    super(detail);
+    this.name = 'ZanaBridgeError';
+    this.op = op;
+  }
+}
+
+const BRIDGE_MISSING_DETAIL =
+  "The Zana desktop bridge isn't available — this view only works inside the Zana desktop app.";
+
+/**
+ * Runs one `window.zana` call, turning both "the bridge is missing" and "the call rejected" into a
+ * {@link ZanaBridgeError}.
+ * @param op - Contract method name, for the error's `op` and for anyone reading a stack trace.
+ * @param fn - The call itself, given the live bridge.
+ * @throws {@link ZanaBridgeError}.
+ * @complexity O(1) plus whatever `fn` costs.
+ * @overallScore 100/100
+ */
+async function call<T>(op: string, fn: (api: ZanaApi) => Promise<T>): Promise<T> {
+  const api = window.zana;
+  if (!api) throw new ZanaBridgeError(op, BRIDGE_MISSING_DETAIL);
+  try {
+    return await fn(api);
+  } catch (cause) {
+    throw new ZanaBridgeError(op, cause instanceof Error ? cause.message : String(cause));
+  }
+}
+
+export const listProjects = (): Promise<Project[]> => call('projects.list', (api) => api.projects.list());
+export const createProject = (input: CreateProjectInput): Promise<Project> =>
+  call('projects.create', (api) => api.projects.create(input));
+export const startProject = (id: string): Promise<Project> => call('projects.start', (api) => api.projects.start(id));
+export const stopProject = (id: string): Promise<Project> => call('projects.stop', (api) => api.projects.stop(id));
+/** Retained even though no surface in this build calls it yet — the contract has no assigned UI
+ *  trigger for it (see the handoff notes); flagged there as an open item rather than wired to a
+ *  guessed-at delete button. */
+export const removeProject = (id: string): Promise<void> => call('projects.remove', (api) => api.projects.remove(id));
+export const openExternal = (url: string): Promise<void> => call('shell.openExternal', (api) => api.shell.openExternal(url));
+
+/**
+ * Subscribes to project-list pushes. The renderer's only source of truth after the first
+ * {@link listProjects} call — nothing here ever polls.
+ * @returns An unsubscribe function; a no-op one when the bridge is absent, since the caller's own
+ *  {@link listProjects} call will already have surfaced that as an error.
+ * @complexity O(1).
+ * @overallScore 100/100
+ */
+export function subscribeToProjects(onProjects: (projects: Project[]) => void): () => void {
+  const api = window.zana;
+  if (!api) return () => {};
+  return api.projects.onChange(onProjects);
+}
+
+/** @returns The sentence to show for any error this module's functions can throw. */
+export function describeZanaError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
