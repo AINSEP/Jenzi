@@ -1,0 +1,32 @@
+type P = { size?: number };
+const base = (size: number) => ({
+  width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
+  stroke: 'currentColor', strokeWidth: 1.8,
+  strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const,
+});
+
+/**
+ * @file The renderer's own small icon set — stroke-based, matching `apps/studio/src/components/
+ * icons.tsx`'s visual language (same `base()` shape, same 24-unit viewBox) so the desktop shell and
+ * Studio read as one product, without importing across the package boundary: `apps/studio/src` is a
+ * separate Vite build this package cannot reach into.
+ */
+
+export const Plus = ({ size = 17 }: P) => (
+  <svg {...base(size)}><path d="M12 5v14M5 12h14" /></svg>
+);
+export const Close = ({ size = 14 }: P) => (
+  <svg {...base(size)} strokeWidth={2}><path d="m5 5 14 14M19 5 5 19" /></svg>
+);
+export const Refresh = ({ size = 16 }: P) => (
+  <svg {...base(size)}><path d="M21 12a9 9 0 1 1-3-6.7L21 8" /><path d="M21 3v5h-5" /></svg>
+);
+export const ExternalLink = ({ size = 16 }: P) => (
+  <svg {...base(size)}><path d="M14 4h6v6" /><path d="M10 14 20 4" /><path d="M18 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h6" /></svg>
+);
+export const Expand = ({ size = 16 }: P) => (
+  <svg {...base(size)}><path d="M8 3H5a2 2 0 0 0-2 2v3" /><path d="M16 3h3a2 2 0 0 1 2 2v3" /><path d="M8 21H5a2 2 0 0 1-2-2v-3" /><path d="M16 21h3a2 2 0 0 0 2-2v-3" /></svg>
+);
+export const Shrink = ({ size = 16 }: P) => (
+  <svg {...base(size)}><path d="M9 3v4a2 2 0 0 1-2 2H3" /><path d="M15 3v4a2 2 0 0 0 2 2h4" /><path d="M9 21v-4a2 2 0 0 0-2-2H3" /><path d="M15 21v-4a2 2 0 0 1 2-2h4" /></svg>
+);

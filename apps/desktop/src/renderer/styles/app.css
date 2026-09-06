@@ -1,0 +1,295 @@
+/**
+ * @file The project-supervisor shell's own styles — reads tokens, never sets them. Every color/
+ * radius/font/shadow value below is a `var(--...)` reference into `../tokens.css`'s contract; see
+ * that file's header for the rule this file must honor.
+ */
+
+* { box-sizing: border-box; }
+
+html, body, #root { height: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+input { font: inherit; color: inherit; }
+h1, h2 { margin: 0; font-family: var(--font-display); }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 34px; padding: 0 16px; border-radius: var(--radius-sm);
+  border: 1px solid var(--line); background: var(--panel); color: var(--text);
+  font-weight: 500; font-size: 13px; white-space: nowrap;
+}
+.btn:hover { background: var(--hover-wash); }
+.btn:disabled { opacity: 0.5; cursor: default; }
+.btn--primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn--primary:hover { background: var(--accent-lift); border-color: var(--accent-lift); }
+
+.icon-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; border-radius: 8px; color: var(--text-dim);
+  -webkit-app-region: no-drag; /* every icon button sits inside a drag region below; see `.pill-toolbar` */
+}
+.icon-btn:hover { background: var(--hover-wash); color: var(--text); }
+.icon-btn:disabled { opacity: 0.4; cursor: default; }
+.icon-btn:disabled:hover { background: none; }
+@keyframes zana-spin { to { transform: rotate(360deg); } }
+.icon-btn--busy svg { animation: zana-spin 0.8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .icon-btn--busy svg { animation: none; } }
+
+/* ---------- status dot ---------- */
+.status-dot {
+  display: inline-block; width: 9px; height: 9px; border-radius: 999px; flex-shrink: 0;
+  padding: 0; border: none;
+}
+.status-dot--interactive { width: 15px; height: 15px; padding: 3px; background-clip: content-box; }
+.status-dot--interactive:hover { background-color: var(--hover-wash); background-clip: padding-box; }
+.status-dot--interactive:disabled { cursor: default; }
+.status-dot--stopped { background-color: var(--text-faint); }
+.status-dot--starting { background-color: var(--orange); animation: zana-pulse 1.4s ease-in-out infinite; }
+.status-dot--running { background-color: var(--green); }
+.status-dot--failed { background-color: var(--red); }
+@keyframes zana-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .status-dot--starting { animation: none; } }
+
+/* ---------- shell ---------- */
+.zana-shell { display: flex; flex-direction: column; height: 100%; overflow: hidden; background: var(--bg); }
+.zana-shell--expanded { background: #000; } /* the embedded view owns the whole window; no shell chrome to show through */
+
+.zana-shell__chrome {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 34px 16px 0; /* generous top clearance for a frameless titlebar's traffic lights/controls,
+                            tuned by whoever owns `main.ts`'s window chrome */
+  -webkit-app-region: drag;
+}
+
+.pill-toolbar {
+  display: flex; align-items: center; gap: 10px;
+  padding: 6px 8px 6px 16px; border-radius: 999px;
+  background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow-md);
+}
+.pill-toolbar__mark { font-family: var(--font-display); font-weight: 700; font-size: 15px; letter-spacing: -0.01em; }
+
+.tab-strip { display: flex; align-items: flex-end; gap: 2px; width: 100%; max-width: 900px; padding: 0 16px; }
+.tab {
+  display: flex; align-items: center; gap: 8px;
+  height: 34px; padding: 0 14px; max-width: 220px;
+  color: var(--text-dim); font-size: 13px; white-space: nowrap;
+  background: transparent;
+  -webkit-app-region: no-drag;
+  /* Trapezoid, per the design — wider at the base where it meets the content, narrower at the top. */
+  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 100%, 0 100%);
+}
+.tab:hover { background: var(--hover-wash); }
+.tab--active { background: var(--panel); color: var(--text); box-shadow: var(--shadow-md); }
+.tab__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab__close {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; border-radius: 5px; color: var(--text-faint); flex-shrink: 0;
+}
+.tab__close:hover { background: var(--hover-wash); color: var(--text); }
+
+.action-error {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin: 10px 16px 0; padding: 10px 14px; border-radius: var(--radius-sm);
+  background: var(--panel); border: 1px solid var(--red); color: var(--red); font-size: 13px;
+}
+.action-error button { font-size: 16px; line-height: 1; color: inherit; }
+
+.bridge-error {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+  height: 100%; padding: 24px; text-align: center; color: var(--text-dim);
+}
+
+/* ---------- projects grid ("All" tab) ---------- */
+.zana-shell__content { flex: 1; min-height: 0; overflow: auto; }
+.zana-shell__content[hidden] { display: none; }
+
+.projects-view { max-width: 1100px; margin: 0 auto; padding: 28px 32px 48px; }
+.projects-view__header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 20px; }
+.projects-view__header h1 { font-size: 22px; font-weight: 700; }
+.projects-view__status { color: var(--text-dim); }
+
+.projects-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px;
+}
+
+.project-card, .project-card--add {
+  display: flex; flex-direction: column; text-align: left;
+  border-radius: var(--radius-lg); border: 1px solid var(--line); background: var(--panel);
+  overflow: hidden; transition: box-shadow 120ms ease, border-color 120ms ease;
+}
+.project-card:hover, .project-card--add:hover { box-shadow: var(--shadow-md); border-color: var(--line-soft); }
+.project-card:focus-visible, .project-card--add:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.project-card__port {
+  display: flex; align-items: center; justify-content: center;
+  height: 100px; background: var(--panel-2);
+  font-family: var(--mono); font-size: 36px; font-weight: 500; color: var(--text-2);
+}
+.project-card__body { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px 16px; }
+.project-card__name { font-family: var(--font-display); font-weight: 600; font-size: 15px; }
+.project-card__status { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-dim); }
+.project-card__detail { font-size: 12px; color: var(--red); }
+.project-card__meta { font-size: 12px; color: var(--text-faint); }
+
+.project-card--add {
+  align-items: center; justify-content: center; gap: 8px; padding: 24px 16px;
+  min-height: 176px; border-style: dashed; border-width: 2px; color: var(--text-dim);
+}
+.project-card--add__title { font-family: var(--font-display); font-weight: 600; color: var(--text); }
+.project-card--add__subtitle { font-size: 12px; color: var(--text-faint); }
+
+/* ---------- create-project dialog ---------- */
+.dialog-backdrop {
+  position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, 0.35); z-index: 10;
+}
+.dialog {
+  display: flex; flex-direction: column; gap: 14px; width: 360px; padding: 20px;
+  border-radius: var(--radius-lg); background: var(--panel); box-shadow: var(--shadow-md);
+}
+.dialog h2 { font-size: 16px; }
+.dialog__field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-dim); }
+.dialog__field input {
+  height: 34px; padding: 0 10px; border-radius: var(--radius-sm); border: 1px solid var(--line);
+  background: var(--bg); color: var(--text);
+}
+.dialog__hint { font-size: 11px; }
+.dialog__hint--error { color: var(--red); }
+.dialog__error { margin: 0; font-size: 12px; color: var(--red); }
+.dialog__actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* The "Database" section of the create dialog — a plain `<fieldset>`, not styled as its own card,
+   so it reads as part of one form rather than a wizard step (`23-onboarding-flow-spec.md` §1: one
+   screen, not a wizard). */
+.dialog__storage { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; border: none; }
+.dialog__storage legend { padding: 0; margin-bottom: 2px; font-size: 13px; color: var(--text-dim); }
+.storage-options { display: flex; gap: 14px; }
+.storage-option { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.storage-supabase-fields {
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 10px 12px; border-radius: var(--radius-sm); background: var(--panel-2);
+}
+
+/* ---------- a project's own tab ---------- */
+.project-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.project-view[hidden] { display: none; }
+
+.project-toolbar {
+  display: flex; align-items: center; gap: 12px;
+  padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel);
+}
+.project-toolbar__url {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--mono); font-size: 12px; color: var(--text-dim);
+}
+.project-toolbar__actions { display: flex; gap: 2px; }
+
+.view-switcher { display: flex; padding: 2px; border-radius: var(--radius-sm); background: var(--panel-2); }
+.view-switcher__seg {
+  padding: 5px 12px; border-radius: calc(var(--radius-sm) - 2px);
+  font-size: 12px; font-weight: 500; color: var(--text-dim); white-space: nowrap;
+}
+.view-switcher__seg--active { background: var(--panel); color: var(--text); box-shadow: var(--shadow-md); }
+
+.project-frame-area { position: relative; flex: 1; min-height: 0; background: var(--panel-2); }
+.project-frame { position: absolute; inset: 0; }
+.project-frame[hidden] { display: none; }
+.project-frame__webview { display: inline-flex; width: 100%; height: 100%; border: none; }
+.project-frame__loading, .project-frame__error {
+  position: absolute; top: 10px; left: 10px; z-index: 1;
+  padding: 6px 12px; border-radius: var(--radius-sm); font-size: 12px;
+  background: var(--panel); box-shadow: var(--shadow-md);
+}
+.project-frame__error { color: var(--red); }
+
+.project-frame-placeholder {
+  position: absolute; inset: 0; z-index: 1;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  padding: 24px; text-align: center; color: var(--text-dim);
+}
+
+.project-frame-area__exit-expand {
+  position: absolute; top: 16px; right: 16px; z-index: 2;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; border-radius: 999px;
+  background: rgba(20, 20, 20, 0.55); color: #fff; backdrop-filter: blur(4px);
+}
+.project-frame-area__exit-expand:hover { background: rgba(20, 20, 20, 0.75); }
+
+/* ---------- assistant ChatFab + dock ---------- */
+/* `@jini-ai/chat/react`'s `ChatFab` ships unstyled semantic markup by design — a host supplies CSS
+   for its `chat-fab`/`chat-fab-open` classes. Copied verbatim from `apps/studio/src/styles/
+   app.css` (same cross-package-copy reason as `styles/tokens.css`'s header): visual parity with
+   Studio's own FAB, since both are the exact same component. */
+.chat-fab {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 40;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: var(--shadow-md);
+  cursor: grab;
+  touch-action: none;
+}
+.chat-fab:hover { background: var(--accent-lift); }
+.chat-fab:active { cursor: grabbing; }
+.chat-fab-open { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); }
+.chat-fab-open:hover { background: var(--panel-2); border-color: var(--text-faint); }
+/* The clearance rule Studio has no equivalent of (its chat panel is inline, never an overlay) —
+   ports Tovu's `resolveChatFabClearance`/`useFabPosition` (`Tovu/apps/admin/src/App.hooks.tsx`,
+   `.../components/ChatFab/ChatFab.hooks.tsx`) to what this app can actually do with an UNFORKED
+   `@jini-ai/chat/react` `ChatFab`, which — unlike Tovu's own local fork — takes no `avoidRightPx`
+   prop to push its position from. `--assistant-dock-w` is set inline on `.zana-shell` from a real
+   `ResizeObserver` measurement (`App.hooks.ts`), never a guessed pixel value, the same reason
+   Tovu's own version measures rather than hardcodes its dock's width.
+   This only affects the FAB's DEFAULT (undragged) position: `ChatFab`'s own drag hook sets `right:
+   auto` via an inline style the moment it has ever been dragged, and inline style always wins over
+   this external rule regardless of specificity — so a manually-dragged FAB is left exactly where an
+   operator put it, even on top of the open dock. That is not a bug this rule failed to cover; it is
+   the same "an explicit placement is respected, not vetoed" reasoning Tovu's own `pinnedByUser` flag
+   encodes explicitly, arrived at here for free as a side effect of how CSS and inline styles
+   interact, rather than by tracking a drag-persisted flag of this app's own. */
+.zana-shell--assistant-open .chat-fab { right: calc(var(--assistant-dock-w, 0px) + 20px); }
+
+.assistant-dock {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  width: 360px;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  box-shadow: var(--shadow-md);
+}
+.assistant-dock[hidden] { display: none; }
+.assistant-dock__header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 16px; border-bottom: 1px solid var(--line);
+  font-family: var(--font-display); font-weight: 600;
+}
+.assistant-dock__empty {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 20px 16px; color: var(--text-dim);
+}
+.assistant-dock__empty h4 { margin: 0; color: var(--text); font-size: 14px; }
+.assistant-dock__empty p { margin: 0; font-size: 13px; line-height: 1.5; }

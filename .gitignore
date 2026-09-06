@@ -20,8 +20,21 @@ codebase-analyzer-candidates/
 # Server runtime state (sqlite event log, journal, discovery record)
 .zana-data/
 
+# The desktop project supervisor's own bookkeeping (registry file, sandbox-runtime shim) —
+# apps/desktop/src/main.ts resolves this via ZANA_DESKTOP_DATA_DIR.
+.zana-desktop-data/
+
+# Every project the desktop supervisor manages — CUSTOMER code
+# (ADS-project-knowledge/reports/21-multi-site-architecture.md §10 Q3, decided). A project
+# directory must never be committed here; each one is meant to carry its own separate git repo.
+# apps/desktop/src/main.ts resolves this root via ZANA_SITES_DIR.
+sites/
+
 # Playwright MCP scratch (snapshots/console logs) — session-only
 .playwright-mcp/
 
 # TS incremental build info
 *.tsbuildinfo
+
+# Desktop renderer build output (vite.config.ts outDir)
+apps/desktop/dist-renderer/
