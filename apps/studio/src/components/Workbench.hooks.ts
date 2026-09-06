@@ -235,7 +235,7 @@ const MAX_TREE_ENTRIES = 4_000;
 /**
  * How often the tree re-lists the sandbox in the background while booted.
  *
- * The daemon has a real `onFileChange` watcher (`apps/server/tests/sandbox/local-session.test.ts`'s
+ * The daemon has a real `onFileChange` watcher (`apps/server/__tests__/sandbox/local-session.test.ts`'s
  * "file change events" suite), but nothing under `/api/sandbox/*` streams it out — the route set is
  * `state`/`boot`/`files`/`file`/`exec`, full stop (grepped `sandbox-routes.ts`; no SSE/WS route
  * exists). Adding one is a server change, out of this pass's scope. Polling is the fallback that
