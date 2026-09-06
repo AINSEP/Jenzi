@@ -7,6 +7,95 @@ Ports: studio `:5273` · admin `:5373` · server `:5473`.
 
 ---
 
+## Session handoff — 2026-09-05 evening
+
+Written for the session that picks this up. Status is what is TRUE, not what was intended.
+
+### Decided this session (do not re-litigate)
+
+- **One process per site.** Each site is a project on its own port, Tovu-Runner's shape.
+- **One site = one app.** No `apps/<appId>/` nesting.
+- **Sites are CUSTOMER code** — vibe-coded apps customers build. Zana gitignores `sites/*`; each
+  site app carries its own git repo. Nothing of theirs enters Zana's history.
+- **One admin shell**, not one per site. The admin is product code and holds no per-site state.
+- **Per-site SQLite via `better-sqlite3`**, behind a storage PORT so Supabase can land later.
+- **Customers extend the admin with descriptors, not code.** A description cannot execute, so an
+  untrusted one is safe. Code-based admin extensions are unsafe even after isolation, because such
+  an extension exists to reach operator data and the channel back carries the authority.
+- **The desktop app becomes a project supervisor**, replacing the single-window shell: projects
+  grid, tabs, and a per-project `View admin · View site · View studio` switcher. Tovu-Runner is
+  the model and is already mined (`reports/20-...`).
+
+### Landed today
+
+`2941a9f` token guard actually called · `dfef8e0` sandbox mounted + routes + pinned Node ·
+`f071973` Workbench stops being a mockup · `d543fb8` **chat agent joined to the previewed app** ·
+`c2ae036` terminal and suggestion chips removed · `6a6ba18` **a fresh clone runs** ·
+`39e5c1d` desktop window drag bar · design reports `20`, `21`, `22`.
+
+Root `vitest` now runs for the first time: **7 files, 158 tests, all passing.**
+
+### In flight when this session ended
+
+Two agents, on a frozen `window.zana.projects.*` contract:
+- **supervisor-core** — main-process project registry, port-per-site, start/stop, boot reconcile
+  with an argv identity proof. Must solve §8 of `reports/21`: the port travels via `env.PORT` and
+  the app id is the child's cwd, so **neither appears in `ps -o command=`** and the proof is
+  impossible until identifying material is put on the argv.
+- **supervisor-ui** — renderer: projects grid, tab strip, the three-way view switcher, plus a
+  ChatFab + assistant dock (overlay, so Tovu's FAB-clearance logic applies, unlike Studio's).
+
+Neither was committed. Check the working tree before rebuilding anything.
+
+### The end-to-end run: it works, and here is what is still wrong
+
+A real coffee shop ("Half Six") was built through the UI and rendered in Preview. `d543fb8` is
+verified three ways, including `lsof` on the live agent process mid-run. Six gaps, worst first:
+
+1. **BROKEN — custom Tailwind colours are silently invisible.** The agent defines a palette in
+   `tailwind.config.js`, uses it ~30 times, and *zero* of those classes reach the compiled CSS.
+   Independently confirmed by curling the live dev server's CSS. **The agent then reports success
+   after its own visual check** — it checks a throwaway server, not the long-lived one Preview
+   embeds, which never recompiles after a Tailwind config change. This is the worst class of bug
+   here: the product lies to the user. **Fix this first.**
+2. **MISLEADING — the default landing state is a fake completed build** (`data/mock.ts:6-19`), and
+   per `BaseChat.hooks.ts:135-139` typing into it feeds that fiction to the real agent as context.
+3. **MISLEADING — the Document tab shows a permanently fake, unrelated project**
+   (`data/vibecodingDocument.ts`). Delete it or make it honest. **Diff is the pattern to copy** —
+   it says outright that it stays empty until a diff route exists.
+4. **BROKEN — chat history dies on reload.** A real $2.69 conversation vanished; the files
+   survived. Known: `BaseChat.hooks.ts:101-103` calls it Stage 4's job.
+5. **MISSING — the file tree never auto-refreshes**, even after a run completes.
+6. **MISSING — one hardcoded project** (`main.ts:38`). This is what the supervisor work replaces.
+
+Also: the spawned coding agent reached the shared Playwright browser and left `.playwright-mcp/`
+and stray PNGs inside the customer's project directory. Decide whether it should have browser
+tools at all.
+
+### Still open, needing Leona
+
+- Rotating composer placeholders (`placeholders={[...]}`) is a **Jini** change — `ChatPane` takes
+  `placeholder?: string` today. Jini's repo is not ours to commit into.
+- Jini's admin sidebar injects a nav entry's icon via `dangerouslySetInnerHTML`
+  (`Jini/packages/admin/src/react/components/Sidebar.tsx:132`). Fix before any descriptor work.
+- The admin talks to NOTHING — every `api.*` method routes into a mock and there is no proxy. The
+  smallest real step is one read-only `GET /api/sites` slice, which forces the browser-token
+  question into the open.
+
+### Operational notes
+
+- Ports: studio `:5273` · admin `:5373` · server `:5473` · Tovu-Runner `:5174`.
+- The API token moved to `~/.zana/api-token`; `<dataDir>/api-token` is refused at boot.
+- A desktop shell that STARTED the daemon stops it on quit; one that merely attached does not.
+- Root `vitest` works now. `apps/server` still has no local `tsc` — use `../studio/node_modules/.bin/tsc`.
+- `apps/admin` carries an accepted baseline of exactly 3 typecheck errors. Do not fix, do not let it rise.
+- macOS has no `timeout`. **Never** `npm install` inside `apps/admin` or `apps/studio`.
+- `git add -A` bit twice this session, sweeping other agents' in-flight work into unrelated
+  commits. Stage explicit paths and check `git diff --cached` before committing.
+- Zana is now indexed in codebase-memory-mcp (`Zana`), alongside `Tovu`, `Tovu-Runner`, `Jini`.
+
+---
+
 ## Needs Leona
 
 | # | Item | Note |
