@@ -238,6 +238,14 @@ tools at all.
 - [ ] **E2B driver has never been executed.** No credentials existed when written; no unit test of its own; `listFiles` path assumption flagged inferred-not-confirmed. "Isolation costs one adapter" is really one adapter **plus an integration pass**
 - [ ] **Jini's Vite/React template** can't be imported (barrel pulls `@e2b/code-interpreter`) and sets `hmr: false`, failing Stage 5a's own acceptance if copied
 - [ ] **Restore admin's dropped test suites** — ~30 features, multi-day
+- [ ] **Dead chat CSS in `apps/studio/src/styles/app.css`.** A whole cluster survives from the mocked
+  chat UI that `<ChatPane>` replaced: `.cmd-block`, `.jump-pill`, `.response-bar`, `.composer`,
+  `.model-row`, `.select`, `.key-row`, `.key-ok`, `.key-link`, `.composer-input`, `.composer-tools`,
+  `.tool-btn`, `.send-btn` and neighbours. Confirmed dead two ways — zero `className` references in
+  `apps/studio/src`, and Jini's real `<ChatPane>` emits `jini-`-prefixed classes (`jini-composer`,
+  `jini-composer-attach`, …) which these bare selectors cannot match. **Bigger than the "three dead
+  rules" it was first reported as**, and there is no styling test coverage in this app, so it wants a
+  careful pass that checks each selector against the live DOM rather than a bulk delete.
 
 ---
 
