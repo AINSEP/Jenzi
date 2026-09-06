@@ -148,6 +148,9 @@ function registerProjectIpc(): void {
   ipcMain.handle(PROJECT_IPC_CHANNELS.start, (_event, id: string) => requireSupervisor().start(id));
   ipcMain.handle(PROJECT_IPC_CHANNELS.stop, (_event, id: string) => requireSupervisor().stop(id));
   ipcMain.handle(PROJECT_IPC_CHANNELS.remove, (_event, id: string) => requireSupervisor().remove(id));
+  ipcMain.handle(PROJECT_IPC_CHANNELS.rename, (_event, id: string, name: string) =>
+    requireSupervisor().rename(id, name),
+  );
   ipcMain.handle(SHELL_IPC_CHANNELS.openExternal, async (_event, url: string) => {
     if (!isOpenableExternalUrl(url)) {
       throw new Error(`refusing to open a non-loopback/non-http(s) URL: ${url}`);

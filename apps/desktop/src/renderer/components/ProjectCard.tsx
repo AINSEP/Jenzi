@@ -1,5 +1,6 @@
 import { StatusDot } from './StatusDot';
-import { usePendingElapsed } from './ProjectCard.hooks';
+import { Kebab } from './icons';
+import { usePendingElapsed, useCardMenu } from './ProjectCard.hooks';
 import { describeStatus, describeStatusDetail } from '../data/statusCopy';
 import { formatRelativeTime } from '../data/relativeTime';
 import type { Project } from '../types';
@@ -28,12 +29,15 @@ export interface ProjectCardProps {
   readonly busy: boolean;
   readonly onActivate: () => void;
   readonly onToggleRunning: () => void;
+  readonly onEdit: () => void;
+  readonly onDelete: () => void;
 }
 
-export function ProjectCard({ project, starting, busy, onActivate, onToggleRunning }: ProjectCardProps) {
+export function ProjectCard({ project, starting, busy, onActivate, onToggleRunning, onEdit, onDelete }: ProjectCardProps) {
   const isStarting = starting || project.status === 'starting';
   const elapsed = usePendingElapsed(isStarting);
   const detail = describeStatusDetail(project.statusDetail);
+  const menu = useCardMenu();
 
   return (
     <div
@@ -45,7 +49,52 @@ export function ProjectCard({ project, starting, busy, onActivate, onToggleRunni
         if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onActivate(); }
       }}
     >
-      <div className="project-card__port">{project.port}</div>
+      <div className="project-card__port">
+        {project.port}
+        {/* stopPropagation on both events, not just click: the card above also activates on an
+            Enter/Space keydown, and a menu item is a real <button> a keyboard user can reach and
+            "press" the same way — without this, choosing Edit or Delete by keyboard would also
+            open the project underneath the menu. Mirrors Tovu-Runner's identical `CardConfirmOverlay`
+            guard (`Tovu-Runner/src/renderer/ProjectGrid.tsx`). */}
+        <div
+          className="project-card__menu"
+          role="group"
+          ref={menu.containerRef}
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+        >
+          <button
+            type="button"
+            className="project-card__menu-trigger"
+            aria-label={`${project.name} options`}
+            aria-haspopup="true"
+            aria-expanded={menu.open}
+            onClick={() => menu.setOpen((current) => !current)}
+          >
+            <Kebab size={14} />
+          </button>
+          {menu.open && (
+            <div className="project-card__menu-dropdown" role="menu">
+              <button
+                type="button"
+                role="menuitem"
+                className="project-card__menu-item"
+                onClick={() => { menu.setOpen(false); onEdit(); }}
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="project-card__menu-item project-card__menu-item--danger"
+                onClick={() => { menu.setOpen(false); onDelete(); }}
+              >
+                Delete
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
       <div className="project-card__body">
         <div className="project-card__name">{project.name}</div>
         <div className="project-card__status">

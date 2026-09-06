@@ -68,6 +68,7 @@ export interface ZanaProjectsApi {
   start(id: string): Promise<Project>;
   stop(id: string): Promise<Project>;
   remove(id: string): Promise<void>;
+  rename(id: string, name: string): Promise<Project>;
   /** @returns An unsubscribe function. This is the renderer's only source of project state after
    *  the initial {@link ZanaProjectsApi.list} call — nothing in this app polls. */
   onChange(cb: (projects: Project[]) => void): () => void;

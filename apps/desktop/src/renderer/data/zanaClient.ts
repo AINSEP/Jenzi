@@ -48,10 +48,13 @@ export const createProject = (input: CreateProjectInput): Promise<Project> =>
   call('projects.create', (api) => api.projects.create(input));
 export const startProject = (id: string): Promise<Project> => call('projects.start', (api) => api.projects.start(id));
 export const stopProject = (id: string): Promise<Project> => call('projects.stop', (api) => api.projects.stop(id));
-/** Retained even though no surface in this build calls it yet — the contract has no assigned UI
- *  trigger for it (see the handoff notes); flagged there as an open item rather than wired to a
- *  guessed-at delete button. */
+/** Irreversible — see `components/ProjectsGrid.hooks.ts`'s `useDeleteConfirmation`, the one caller,
+ *  for the typed-name gate that stands between a click and this call. */
 export const removeProject = (id: string): Promise<void> => call('projects.remove', (api) => api.projects.remove(id));
+/** Display-name only. See `project-contracts.ts`'s `rename` channel doc for why this never touches
+ *  a project's id, port, or directory. */
+export const renameProject = (id: string, name: string): Promise<Project> =>
+  call('projects.rename', (api) => api.projects.rename(id, name));
 export const openExternal = (url: string): Promise<void> => call('shell.openExternal', (api) => api.shell.openExternal(url));
 
 /**

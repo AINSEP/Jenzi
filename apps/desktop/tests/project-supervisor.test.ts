@@ -221,6 +221,52 @@ describe('remove', () => {
   });
 });
 
+describe('rename', () => {
+  let ctx: Awaited<ReturnType<typeof makeSupervisor>>;
+  beforeEach(async () => {
+    ctx = await makeSupervisor();
+  });
+  afterEach(() => ctx.cleanup());
+
+  it('updates the display name and emits the new snapshot', async () => {
+    const created = await ctx.supervisor.create({ name: 'Old Name', storage: SQLITE_STORAGE });
+    const events: Project[][] = [];
+    ctx.supervisor.onChange((projects) => events.push(projects));
+
+    const renamed = await ctx.supervisor.rename(created.id, 'New Name');
+
+    expect(renamed.name).toBe('New Name');
+    expect(ctx.registry.get(created.id)?.name).toBe('New Name');
+    expect(events.at(-1)?.find((p) => p.id === created.id)?.name).toBe('New Name');
+  });
+
+  it('trims the new name', async () => {
+    const created = await ctx.supervisor.create({ name: 'Trim Me', storage: SQLITE_STORAGE });
+    const renamed = await ctx.supervisor.rename(created.id, '  Padded  ');
+    expect(renamed.name).toBe('Padded');
+  });
+
+  it('rejects a blank name and leaves the row untouched', async () => {
+    const created = await ctx.supervisor.create({ name: 'Keep Me', storage: SQLITE_STORAGE });
+    await expect(ctx.supervisor.rename(created.id, '   ')).rejects.toThrow(/non-empty name/);
+    expect(ctx.registry.get(created.id)?.name).toBe('Keep Me');
+  });
+
+  it('throws for an unknown project id', async () => {
+    await expect(ctx.supervisor.rename('never-existed', 'Anything')).rejects.toThrow(/no such project/);
+  });
+
+  it('touches only the name — port, projectDir, and status are unaffected', async () => {
+    const created = await ctx.supervisor.create({ name: 'Untouched Fields', storage: SQLITE_STORAGE });
+    const before = ctx.registry.get(created.id)!;
+    await ctx.supervisor.rename(created.id, 'Renamed');
+    const after = ctx.registry.get(created.id)!;
+    expect(after.port).toBe(before.port);
+    expect(after.projectDir).toBe(before.projectDir);
+    expect(after.status).toBe(before.status);
+  });
+});
+
 describe('reconcile', () => {
   let ctx: Awaited<ReturnType<typeof makeSupervisor>>;
   beforeEach(async () => {

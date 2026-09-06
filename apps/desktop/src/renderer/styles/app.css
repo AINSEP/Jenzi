@@ -31,6 +31,8 @@ h1, h2 { margin: 0; font-family: var(--font-display); }
 .btn:disabled { opacity: 0.5; cursor: default; }
 .btn--primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .btn--primary:hover { background: var(--accent-lift); border-color: var(--accent-lift); }
+.btn--danger { border-color: var(--red); color: var(--red); }
+.btn--danger:hover { background: rgba(198, 40, 40, 0.08); }
 
 .icon-btn {
   display: inline-flex; align-items: center; justify-content: center;
@@ -217,10 +219,38 @@ h1, h2 { margin: 0; font-family: var(--font-display); }
 .project-card:focus-visible, .project-card--add:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 .project-card__port {
+  position: relative;
   display: flex; align-items: center; justify-content: center;
   height: 100px; background: var(--panel-2);
   font-family: var(--mono); font-size: 36px; font-weight: 500; color: var(--text-2);
 }
+
+/* Revealed on hover/focus (or while its own menu is open) rather than always drawn — same
+   reasoning as Tovu-Runner's `.card__delete`: a grid whose every tile carries a visible control
+   reads as a screen about deleting things. */
+.project-card__menu { position: absolute; top: 8px; right: 8px; }
+.project-card__menu-trigger {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; border-radius: var(--radius-sm);
+  background: var(--panel); border: 1px solid var(--line); color: var(--text-dim);
+  opacity: 0; pointer-events: none; transition: opacity 120ms ease;
+}
+.project-card:hover .project-card__menu-trigger,
+.project-card:focus-within .project-card__menu-trigger,
+.project-card__menu-trigger[aria-expanded="true"] { opacity: 1; pointer-events: auto; }
+.project-card__menu-trigger:hover { border-color: var(--text-dim); color: var(--text); }
+
+.project-card__menu-dropdown {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 5;
+  display: flex; flex-direction: column; min-width: 128px; padding: 5px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md);
+}
+.project-card__menu-item {
+  padding: 7px 9px; border-radius: 5px; text-align: left; font-size: 13px; color: var(--text);
+}
+.project-card__menu-item:hover { background: var(--hover-wash); }
+.project-card__menu-item--danger { color: var(--red); }
 .project-card__body { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px 16px; }
 .project-card__name { font-family: var(--font-display); font-weight: 600; font-size: 15px; }
 .project-card__status { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-dim); }
@@ -389,3 +419,29 @@ h1, h2 { margin: 0; font-family: var(--font-display); }
 }
 .assistant-dock__empty h4 { margin: 0; color: var(--text); font-size: 14px; }
 .assistant-dock__empty p { margin: 0; font-size: 13px; line-height: 1.5; }
+
+/* ---------- rename / delete modals (project card kebab menu) ----------
+   The card's kebab menu opens a real, page-covering modal for both Edit and Delete — unlike the
+   "New Website" form above, which moved OUT of a modal into its own tab. That move does not apply
+   here: this is a real modal because the operator asked for one directly for delete, and it stays
+   the same shape for edit rather than inventing a second interaction pattern for the same menu. */
+.modal-overlay {
+  position: fixed; inset: 0; z-index: 50;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+}
+.modal {
+  display: flex; flex-direction: column; gap: 14px;
+  width: 100%; max-width: 400px; margin: 0 20px; padding: 22px;
+  border-radius: var(--radius-lg); background: var(--panel); border: 1px solid var(--line);
+  box-shadow: var(--shadow-md);
+}
+.modal h2 { font-size: 17px; font-weight: 700; }
+.modal__body { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-dim); }
+.modal__field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-dim); }
+.modal__field input {
+  height: 38px; padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--line);
+  background: var(--bg); color: var(--text); font-size: 14px;
+}
+.modal__error { margin: 0; font-size: 12px; color: var(--red); }
+.modal__actions { display: flex; justify-content: flex-end; gap: 8px; }
