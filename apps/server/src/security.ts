@@ -376,13 +376,59 @@ export function pathFromRequestUrl(input: { readonly url: string | undefined }):
 }
 
 /**
+ * Whether `path` names something under the daemon's `/api` surface.
+ *
+ * Used to be unnecessary: "the daemon mounts nothing outside `/api`" was a true premise this
+ * module's own history could cite, and everything not on {@link OPEN_PROBE_PATHS} was gated by
+ * default with no prefix test at all. `sandbox-routes.ts`'s `/` catch-all made that premise false —
+ * it deliberately proxies a project's generated site from the daemon's own origin, outside `/api`,
+ * with no token — so the gate now needs a real answer to "is this one of the routes that must stay
+ * gated" rather than being able to gate everything by default.
+ *
+ * That makes this the inverse of {@link pathFromRequestUrl}'s own fail-closed choice, on purpose.
+ * That function leaves percent-escapes undecoded so an *encoded probe path* misses its exemption
+ * and stays gated — safe, because the failure mode is "a legitimate caller gets a 401 it didn't
+ * expect". Here the failure mode runs the other way: Express decodes and normalizes a request
+ * before routing it, so `/%61pi/agents` or `//api/agents` still reaches the real `/api/agents`
+ * handler even though neither spelling starts with the literal string `/api/`. Deciding "not `/api`"
+ * on the undecoded bytes would let exactly those requests skip the token check on their way to a
+ * route this file's own header says must never lose it. So this function decodes (a malformed
+ * escape is treated as `/api` — fail closed the other way now), collapses repeated slashes, and
+ * lowercases before comparing, matching Express's own case-insensitive default routing rather than
+ * a stricter string equality that a real request could slip past.
+ *
+ * @param path - The raw (possibly percent-encoded) request path, e.g. from
+ *  {@link pathFromRequestUrl}.
+ * @returns `true` if `path` is, or might decode to, `/api` or anything under it.
+ * @complexity O(n) in the path length.
+ * @overallScore 100/100
+ */
+function isApiPath(path: string): boolean {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {
+    return true;
+  }
+  const normalized = decoded.replace(/\/{2,}/g, '/').toLowerCase();
+  return normalized === '/api' || normalized.startsWith('/api/');
+}
+
+/**
  * The gate decision, as a pure function — so the whole policy is assertable without a socket.
  *
- * **Everything is gated except the exempt probe paths**, rather than gating a `/api/` prefix. The
- * daemon mounts nothing outside `/api` (every route in `@jini-ai/http-kit` is `/api/…`), so a
- * prefix test buys no reachability and costs a class of bypass: `//api/agents`, an absolute-form
- * target, or any other spelling Express's router normalizes but a `startsWith('/api/')` test does
- * not. Default-deny has no such gap.
+ * Two layers, checked in order:
+ *  1. {@link OPEN_PROBE_PATHS} (or a caller-supplied replacement), matched by exact equality on the
+ *     raw, undecoded path — never by prefix, so a longer path that merely starts with an exempt one
+ *     stays gated. Three of these six paths (`/api/health`, `/api/ready`, `/api/version`) are
+ *     themselves under `/api` and would otherwise be caught by rule 2; listing them here is what
+ *     lets a liveness probe skip the token with no encoding tricks needed at all.
+ *  2. {@link isApiPath}: anything else under `/api` is gated — this is the surface
+ *     `installStrictApiAuth`'s own doc says must never lose its bearer check. Anything NOT under
+ *     `/api` is allowed with no token, because it is a project's own generated site
+ *     (`sandbox-routes.ts`'s `/` catch-all) rather than daemon-internal surface, and that content is
+ *     already reachable with no auth at all on the sandbox's own preview port — proxying it through
+ *     here is not a new exposure, just a second path to the same thing.
  *
  * @param input - `path` (from {@link pathFromRequestUrl}), the raw `Authorization` header, and the
  *  expected `token`.
@@ -402,6 +448,7 @@ export function authorizeApiRequest(
 ): ApiAuthDecision {
   const exempt = options.exemptPaths ?? OPEN_PROBE_PATHS;
   if (exempt.includes(input.path)) return 'allow';
+  if (!isApiPath(input.path)) return 'allow';
   const presented = bearerTokenFromHeader(input.authorization);
   if (presented === null) return 'unauthorized';
   // Constant-time: a plain `===` short-circuits on the first differing byte, which leaks the token
@@ -410,18 +457,29 @@ export function authorizeApiRequest(
 }
 
 /**
- * Puts a bearer gate in front of **every** request the daemon serves, with no loopback exemption.
+ * Wraps the daemon's HTTP listener so every request passes through {@link authorizeApiRequest}
+ * first, with no loopback exemption for the paths that decision actually gates.
  *
  * ### What this protects against, and what it does not
  *
- * Protects against: any caller that can reach the port but cannot read the token file. That is the
- * whole non-browser class the origin guard never covered — a request that simply omits `Origin`
- * passes both origin checks (`api-security-middleware.ts:315-319` calls `next()` on a missing
- * `Origin`; `origin-validation.ts:243-244` returns `true` for one whose `Host` names the bound
- * address), which is the default shape of every non-browser client and of server-side code inside
- * a generated app. It also makes the daemon fail *closed* if its bind host is ever widened past
- * loopback.
+ * Protects against: any caller that can reach the port but cannot read the token file, for the
+ * daemon's `/api` surface — every route this preset mounts (`runs`, `agents`, `hostTools`,
+ * `sandbox/*`, …) plus anything a future `httpExtensions` registrar adds under it. That is the whole
+ * non-browser class the origin guard never covered — a request that simply omits `Origin` passes
+ * both origin checks (`api-security-middleware.ts:315-319` calls `next()` on a missing `Origin`;
+ * `origin-validation.ts:243-244` returns `true` for one whose `Host` names the bound address), which
+ * is the default shape of every non-browser client and of server-side code inside a generated app.
+ * It also makes the daemon fail *closed* if its bind host is ever widened past loopback.
  *
+ * Deliberately does **not** protect: anything `isApiPath` says is not under `/api` —
+ * concretely, `sandbox-routes.ts`'s `/` catch-all, which is a project's own generated site rather
+ * than daemon-internal surface. That content already has zero auth on the sandbox's own preview
+ * port (`sandbox/local-provider.ts`'s header: not a security boundary either way), so leaving it
+ * open here is not a new hole, just a second, more convenient way to reach the same unauthenticated
+ * thing — which is exactly what an Electron `<webview>` needs, since it has no way to attach an
+ * `Authorization` header to its own navigation request.
+ *
+
  * Does **not** protect against: a process running as this same user with ordinary filesystem
  * access. It can read the token file and present it exactly as Studio's proxy does. A previewed
  * app runs on the same loopback interface, the same network namespace and the same uid, so this

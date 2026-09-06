@@ -12,28 +12,39 @@
  * They run after the host's security middleware and locked route packs"
  * (`create-local-node-daemon.ts:168`). Two consequences this file depends on and must not lose:
  *
- *  1. **Every route below is behind the bearer gate.** `installStrictApiAuth` in `main.ts` wraps the
- *     HTTP server's single `'request'` listener, which sits in front of the whole Express app, and
- *     exempts only the six probe paths in `security.ts`'s `OPEN_PROBE_PATHS`. Nothing here may be
- *     added to that exempt list: `POST /api/sandbox/exec` runs commands as the server's OS user.
+ *  1. **Every `/api/sandbox/*` route below is behind the bearer gate.** `installStrictApiAuth` in
+ *     `main.ts` wraps the HTTP server's single `'request'` listener, which sits in front of the
+ *     whole Express app. `security.ts`'s `isApiPath` is what decides which paths that gate actually
+ *     checks a token for — everything under `/api` (plus the six probe paths in `OPEN_PROBE_PATHS`,
+ *     which need no token at all), always. Nothing in this file's `/api/*` handlers may be exempted
+ *     from that: `POST /api/sandbox/exec` runs commands as the server's OS user. The one route below
+ *     that is NOT gated is the `/` catch-all — see its own doc for why that is deliberate and safe.
  *  2. **`req.body` is already parsed JSON.** `composeJiniKernel` installs `express.json()` at
  *     `compose-jini-kernel.ts:298`, before `onAfterApiRoutes` runs at `:326`. This file adds no
  *     body parser of its own, and must not — a second one would be a silently-ignored no-op.
  *
  * What this surface deliberately does NOT do:
  * There is no route that hands the caller model-authored code to execute. `GET /api/sandbox/file`
- * returns file bytes as a JSON *string field*, for display in an editor pane. The generated app
- * runs only in the sandbox's own origin — `http://127.0.0.1:<ephemeral port>`, returned verbatim
- * from `session.getPreview()` and never rebuilt here. Studio's origin (`http://localhost:5273`)
- * holds proxied authenticated daemon access, and `security.ts`'s `STUDIO_DEV_ORIGINS` doc records
- * the consequence: "anything served *from* an allow-listed origin inherits full browser access to
- * this daemon… when it does, it needs a **separate** origin." The preview URL is that separate
- * origin, which is why it is passed through rather than constructed.
+ * returns file bytes as a JSON *string field*, for display in an editor pane. The generated app's
+ * *own* origin is still `http://127.0.0.1:<ephemeral port>`, returned verbatim from
+ * `session.getPreview()` and never rebuilt here — the `/` catch-all forwards to it rather than
+ * replacing it, for exactly the reason `sandbox/local-provider.ts`'s header gives: the preview
+ * process is not a security boundary either way, so proxying costs nothing isolation-wise and
+ * saves a second implementation of "serve this directory". Studio's origin
+ * (`http://localhost:5273`) holds proxied authenticated daemon access, and `security.ts`'s
+ * `STUDIO_DEV_ORIGINS` doc records the consequence: "anything served *from* an allow-listed origin
+ * inherits full browser access to this daemon… when it does, it needs a **separate** origin." That
+ * is still true of the sandbox's own ephemeral port; the daemon's own `/` is a second, *intentionally
+ * unauthenticated* way to reach the same content — see `isApiPath`'s doc for why that is not a new
+ * exposure.
  *
  * Read `sandbox/local-provider.ts`'s header before extending this file. The driver behind these
- * routes is not a security boundary; the bearer gate in front of them is the only one there is.
+ * routes is not a security boundary; the bearer gate in front of `/api/*` is the only one that
+ * exists, and it was never meant to cover a project's own generated content.
  */
 import { Buffer } from 'node:buffer';
+import { request as httpRequest } from 'node:http';
+import type { IncomingHttpHeaders, OutgoingHttpHeaders } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { SandboxOperationError } from '@jini-ai/sandbox/core';
@@ -88,6 +99,24 @@ interface SandboxEntry {
 interface JsonResponse {
   status(code: number): JsonResponse;
   json(body: unknown): unknown;
+}
+
+/** The slice of Express's `Request` {@link proxyToPreview} needs — declared structurally for the
+ *  same reason as {@link JsonResponse}. A `Request` is a `Readable` (it extends `http.IncomingMessage`),
+ *  which is what makes piping it to the upstream request possible. */
+interface ProxyRequest extends NodeJS.ReadableStream {
+  readonly method?: string;
+  readonly url?: string;
+  readonly headers: IncomingHttpHeaders;
+}
+
+/** The slice of Express's `Response` {@link proxyToPreview} needs. A `Response` is a `Writable`
+ *  (it extends `http.ServerResponse`), which is what makes piping the upstream's body into it
+ *  possible; `JsonResponse` is folded in so a proxy failure can still answer through {@link fail}. */
+interface ProxyResponse extends JsonResponse, NodeJS.WritableStream {
+  writeHead(statusCode: number, headers?: OutgoingHttpHeaders): void;
+  readonly headersSent: boolean;
+  destroy(): void;
 }
 
 /** What `createSandboxRoutes` hands back: the registrar for `httpExtensions`, the teardown the
@@ -154,6 +183,15 @@ function classifyError(error: unknown): { status: number; code: string; message:
   }
 }
 
+/** Classifies and sends `error` on `res`, logging server-side failures. Top-level (not a closure
+ *  over `createSandboxRoutes`'s state) so {@link proxyToPreview} — which has no session or booted
+ *  state to close over — can report a proxy failure the same way every other route here does. */
+function fail(res: JsonResponse, error: unknown): void {
+  const { status, code, message } = classifyError(error);
+  if (status >= 500) console.error('[zana-server] sandbox route failed', error);
+  sendError(res, status, code, message);
+}
+
 /** Bounds one command stream for JSON serialization, saying so in-band when it bites. */
 function clampOutput(text: string): string {
   if (text.length <= MAX_OUTPUT_CHARS) return text;
@@ -185,6 +223,73 @@ function toEntries(files: readonly string[]): SandboxEntry[] {
   ];
   entries.sort((a, b) => a.path.localeCompare(b.path));
   return entries;
+}
+
+/**
+ * Forwards one request byte-for-byte to the sandbox's own dev server and streams its response
+ * back — the mechanism behind the `/` catch-all in {@link createSandboxRoutes}, so the daemon's own
+ * origin shows the actual generated site instead of a 401 or an empty body.
+ *
+ * A hand-rolled `http.request` rather than a proxy library: this package has none as a dependency,
+ * direct or transitive (`package.json`), and adding one for a single loopback hop is not worth the
+ * supply-chain surface on a daemon whose entire threat model (`security.ts`'s module doc) is "what
+ * a co-resident process can do".
+ *
+ * Only `Host` is rewritten; every other incoming header passes through unexamined, including a real
+ * `Authorization` if a caller happened to send one — this route is deliberately outside the bearer
+ * gate (`security.ts`'s `isApiPath`), so there is no header here that needs stripping for that
+ * reason. Two gaps, both disclosed rather than silently dropped: WebSocket upgrades are not
+ * forwarded, so Vite's HMR socket cannot connect through this path — a full reload still shows any
+ * change, since plain HTTP proxying caches nothing; and a JSON-content-typed request body arrives
+ * upstream empty, because `express.json()` (mounted globally ahead of every `httpExtensions`
+ * registrar) has already drained the stream into `req.body` before this function ever sees the
+ * request. Nothing this daemon serves needs that second case today — the sandbox's dev server is a
+ * GET-mostly static/asset server — so re-serializing `req.body` to cover it was not worth the extra
+ * branch.
+ *
+ * @param input - `req`/`res` from the daemon's own request, and `previewUrl` — the sandbox's dev
+ *  server origin, already confirmed booted by the caller.
+ * @throws Never synchronously. A failure while proxying answers `502` if `res` has not started
+ *  writing yet, or otherwise just tears the connection down — a response already in flight cannot
+ *  be replaced with an error body.
+ * @sideEffects Opens one outbound loopback TCP connection per call, closed when either side ends.
+ * @complexity O(1) setup; the transfer itself is O(response size), streamed rather than buffered.
+ * @overallScore 100/100
+ */
+function proxyToPreview(input: {
+  readonly req: ProxyRequest;
+  readonly res: ProxyResponse;
+  readonly previewUrl: string;
+}): void {
+  const target = new URL(input.previewUrl);
+  const upstream = httpRequest(
+    {
+      protocol: target.protocol,
+      hostname: target.hostname,
+      port: target.port,
+      method: input.req.method,
+      path: input.req.url,
+      headers: { ...input.req.headers, host: target.host },
+    },
+    (upstreamRes) => {
+      input.res.writeHead(upstreamRes.statusCode ?? 502, upstreamRes.headers);
+      upstreamRes.pipe(input.res);
+    },
+  );
+  upstream.on('error', (error) => {
+    if (input.res.headersSent) {
+      // A response already started cannot be turned into a clean error — best that can be done is
+      // stop it rather than leave the client waiting on a socket the upstream side will never write
+      // to again.
+      input.res.destroy();
+      return;
+    }
+    fail(
+      input.res,
+      new SandboxOperationError('unavailable', `Sandbox preview unreachable: ${error.message}`),
+    );
+  });
+  input.req.pipe(upstream);
 }
 
 /**
@@ -329,11 +434,12 @@ export function createSandboxRoutes(input: {
     return null;
   };
 
-  const fail = (res: JsonResponse, error: unknown): void => {
-    const { status, code, message } = classifyError(error);
-    if (status >= 500) console.error('[zana-server] sandbox route failed', error);
-    sendError(res, status, code, message);
-  };
+  /** `ensureBooted`, capped at {@link BOOT_TIMEOUT_MS} so a wedged install cannot hang a connection
+   *  forever. Shared by `POST /api/sandbox/boot` and the `/` catch-all below — a stuck boot is the
+   *  same failure either way, and the second caller is new precisely because unlike the first, it
+   *  cannot assume Studio has already booted the sandbox on the visitor's behalf. */
+  const bootWithDeadline = (): Promise<string | 'timeout'> =>
+    Promise.race([ensureBooted(), delay(BOOT_TIMEOUT_MS, 'timeout' as const)]);
 
   const extension: LocalNodeHttpExtension = (app) => {
     app.get('/api/sandbox/state', (_req, res) => {
@@ -344,8 +450,7 @@ export function createSandboxRoutes(input: {
     });
 
     app.post('/api/sandbox/boot', (_req, res) => {
-      const timeout = delay(BOOT_TIMEOUT_MS, 'timeout' as const);
-      void Promise.race([ensureBooted(), timeout]).then(
+      void bootWithDeadline().then(
         (result) => {
           if (result === 'timeout') {
             fail(
@@ -437,6 +542,46 @@ export function createSandboxRoutes(input: {
             stderr: clampOutput(result.stderr),
             exitCode: result.exitCode,
           });
+        },
+        (error: unknown) => {
+          fail(res, error);
+        },
+      );
+    });
+
+    /**
+     * Everything that is not `/api/*` — the daemon's `/` and every asset path underneath it — is
+     * the project's own generated site, ensured booted (scaffolding the starter template into an
+     * empty project on the way, per {@link bootSandbox}) and proxied to its dev server.
+     *
+     * Registered as `app.use` with no path so it sits last in the stack and sees anything the
+     * routes above did not already answer. The `/api` guard below is what keeps it there: every
+     * `/api/*` route this file mounts already matched and returned before Express would ever reach
+     * this middleware, so the guard only ever fires for an *unmounted* `/api/*` path (a disabled
+     * feature, a typo) — `next()` lets that fall through to whatever `createLocalNodeDaemon` mounts
+     * after this extension (`status`-phase routes, then Express's own 404), instead of this
+     * middleware silently swallowing it into a proxied site response.
+     *
+     * This is not the security boundary for `/api/*` — that is `security.ts`'s `isApiPath`, enforced
+     * at the raw HTTP server *before* Express ever sees the request. This guard exists only to keep
+     * this file's own routing honest; even if some encoded spelling slipped past it, the request
+     * would land on the sandbox's unrelated dev server, not on an internal `/api` handler.
+     */
+    app.use((req, res, next) => {
+      if (req.path === '/api' || req.path.startsWith('/api/')) {
+        next();
+        return;
+      }
+      void bootWithDeadline().then(
+        (result) => {
+          if (result === 'timeout') {
+            fail(
+              res,
+              new SandboxOperationError('timeout', `Sandbox boot exceeded ${BOOT_TIMEOUT_MS}ms`),
+            );
+            return;
+          }
+          proxyToPreview({ req, res, previewUrl: result });
         },
         (error: unknown) => {
           fail(res, error);

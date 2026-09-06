@@ -100,16 +100,39 @@ describe('authorizeApiRequest', () => {
     expect(auth('/api/version')).toBe('allow');
   });
 
-  it('denies everything else with no credential — default-deny, not an /api prefix test', () => {
+  it('denies /api with no credential, by prefix — not by a fixed exempt list', () => {
+    // `sandbox-routes.ts`'s `/api/sandbox/*` is mounted after this module ships; a route this test
+    // has never heard of must still be gated, which only a prefix test (not an enumerated list)
+    // guarantees.
     expect(auth('/api/agents')).toBe('unauthorized');
-    expect(auth('//api/agents')).toBe('unauthorized');
-    expect(auth('/')).toBe('unauthorized');
-    expect(auth('/anything')).toBe('unauthorized');
+    expect(auth('/api/sandbox/exec')).toBe('unauthorized');
   });
 
   it('matches exempt paths by exact equality, never by prefix', () => {
     expect(auth('/api/healthz')).toBe('unauthorized');
     expect(auth('/api/health/agents')).toBe('unauthorized');
+  });
+
+  it('allows anything outside /api with no credential — the project site, not daemon surface', () => {
+    // `sandbox-routes.ts`'s `/` catch-all proxies exactly this traffic to the sandbox's own
+    // (already-unauthenticated) preview server; see `isApiPath`'s doc for why this is not a new
+    // exposure. Regression guard for the OLD default-deny-everything behavior this gate had before
+    // that catch-all existed.
+    expect(auth('/')).toBe('allow');
+    expect(auth('/anything')).toBe('allow');
+    expect(auth('/assets/index-abc123.js')).toBe('allow');
+    expect(auth('/@vite/client')).toBe('allow');
+  });
+
+  it('still gates /api spellings a real request could route to the real handler with', () => {
+    // These must stay `unauthorized` even though none of them is the literal string `/api/...` —
+    // Express decodes and normalizes before routing, so treating any of these as "not /api" here
+    // would let them skip the token on the way to a real `/api/*` handler. See `isApiPath`'s doc.
+    expect(auth('//api/agents')).toBe('unauthorized');
+    expect(auth('/API/agents')).toBe('unauthorized');
+    expect(auth('/%61pi/agents')).toBe('unauthorized'); // %61 decodes to 'a'
+    expect(auth('/api/%2e%2e/agents')).toBe('unauthorized');
+    expect(auth('/%zz')).toBe('unauthorized'); // malformed escape — fails closed
   });
 
   it('rejects a missing, malformed, or wrong credential', () => {
@@ -414,5 +437,15 @@ describe('installStrictApiAuth', () => {
       body: JSON.stringify({ contextRef: '{}', agentId: 'claude' }),
     });
     expect(response.status).toBe(401);
+  });
+
+  it('passes a project-site request through with no credential at all', async () => {
+    // The load-bearing case for `sandbox-routes.ts`'s `/` catch-all: an Electron `<webview>` cannot
+    // attach an `Authorization` header to its own navigation request, so this path must reach the
+    // downstream handler (here, the proxy to the sandbox's dev server) with none.
+    const origin = await gatedServer();
+    const response = await fetch(`${origin}/`);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('downstream');
   });
 });
