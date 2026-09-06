@@ -1,44 +1,9 @@
-import type { AgentEvent, ChatMessage } from '@jini-ai/chat/core';
+import type { ChatMessage } from '@jini-ai/chat/core';
 import type { ComposerDiscoveryGroup, ComposerDiscoveryItem, ConversationListItem } from '@jini-ai/chat/react';
 import { VIBECODING_TOOL_IDS, type VibecodingToolRunner } from '@jini-ai/vibecoding/react';
 import { PROPOSE_EDITS_MACROS } from './vibecodingDocument';
 
 export const PROJECT_TITLE = 'Glassmorphic Landing Page';
-
-export const ACTIONS = [
-  'src/components/Navbar.tsx',
-  'src/components/Hero.tsx',
-  'src/components/InteractiveDashboard.tsx',
-  'src/components/GlassPlayground.tsx',
-  'src/components/Features.tsx',
-  'src/components/Pricing.tsx',
-  'src/components/Testimonials.tsx',
-  'src/components/FAQ.tsx',
-  'src/components/CTA.tsx',
-  'src/components/Footer.tsx',
-  'src/components/DemoModal.tsx',
-  'src/App.tsx',
-];
-
-export const RUN_COMMAND = 'npm install && npm run dev';
-
-/** Canned dev-server output, still real data for exactly one consumer: the seeded transcript
- *  below uses it as a completed `Bash` tool result, so the chat pane has something to render on
- *  first paint. It is no longer what the Workbench's terminal shows — that runs
- *  `POST /api/sandbox/exec` now (`../components/Workbench.hooks.ts`). */
-export const TERMINAL_LINES = [
-  { text: 'added 284 packages, and audited 285 packages in 9s', tone: 'dim' },
-  { text: '', tone: 'dim' },
-  { text: 'run `npm fund` for details', tone: 'dim' },
-  { text: '', tone: 'dim' },
-  { text: '> vite-react-typescript-starter@0.0.0 dev', tone: 'prompt' },
-  { text: '> vite', tone: 'prompt' },
-  { text: '', tone: 'dim' },
-  { text: '  VITE v6.0.7  ready in 412 ms', tone: 'ok' },
-  { text: '', tone: 'dim' },
-  { text: '  ➜  Local:   http://localhost:5173/', tone: 'dim' },
-  { text: '  ➜  Network: use --host to expose', tone: 'dim' },
-] as const;
 
 /**
  * A humanized label for a `vibecoding.*` tool id, e.g. `"vibecoding.list_parts"` -> `"List parts"`.
@@ -129,76 +94,36 @@ export function buildVibecodeDiscoveryGroups(runner: VibecodingToolRunner): Comp
   ];
 }
 
-/** Stable id for the transcript seeded below — the pane's default/active conversation on load,
- *  and the key `ConversationList`'s "active" highlight and `BaseChat`'s mock chat-history map both
- *  key off of. */
-export const DEFAULT_CONVERSATION_ID = 'conv-landing-page';
-
-/** One `Write` tool call + its result, in `@jini-ai/chat/core`'s `AgentEvent` shape — the same
- *  pairing `ToolCard.tsx`'s `FileWriteCard` renders as a single checked-off row. */
-function writeFileEvents(id: string, path: string): AgentEvent[] {
-  return [
-    { kind: 'tool_use', id, name: 'Write', input: { file_path: path } },
-    { kind: 'tool_result', toolUseId: id, content: '', isError: false },
-  ];
-}
-
-/** The pane's opening transcript: a build request plus the already-completed scaffold, so the
- *  chat surface reads exactly like the mock it replaces (`ACTIONS.map` in the old `BaseChat.tsx`)
- *  the moment the app loads, with no transport round-trip needed for the first paint. Reuses the
- *  same `ACTIONS`/`RUN_COMMAND` data the old static mock and the file-tree/code-view mocks above
- *  already share, so every panel in the shell keeps telling the same story. */
-export const INITIAL_CHAT_MESSAGES: ChatMessage[] = [
-  {
-    id: 'seed-user',
-    role: 'user',
-    content: `Build a ${PROJECT_TITLE.toLowerCase()} — hero section, pricing, testimonials, and an FAQ.`,
-  },
-  {
-    id: 'seed-assistant',
-    role: 'assistant',
-    runStatus: 'succeeded',
-    content: `Done — here's your ${PROJECT_TITLE.toLowerCase()}:`,
-    events: [
-      ...ACTIONS.flatMap((path, i) => writeFileEvents(`seed-write-${i}`, path)),
-      { kind: 'tool_use', id: 'seed-bash-0', name: 'Bash', input: { command: RUN_COMMAND, description: 'Install dependencies and start the dev server' } },
-      { kind: 'tool_result', toolUseId: 'seed-bash-0', content: TERMINAL_LINES.map((line) => line.text).join('\n'), isError: false },
-    ],
-  },
-];
-
-/** A second, shorter seed transcript — proves the pane's `ConversationList` switcher (below) is
- *  genuinely wired to per-conversation history, not just a decorative header control that always
- *  shows the same messages. */
-const PRICING_COPY_MESSAGES: ChatMessage[] = [
-  {
-    id: 'pricing-seed-user',
-    role: 'user',
-    content: 'Rename the pricing tiers to Starter / Growth / Scale.',
-  },
-  {
-    id: 'pricing-seed-assistant',
-    role: 'assistant',
-    runStatus: 'succeeded',
-    content: 'Done — tier names updated in Pricing.tsx.',
-    events: writeFileEvents('pricing-seed-write-0', 'src/components/Pricing.tsx'),
-  },
-];
+/** Stable id for the one conversation Studio starts with before any real session has been
+ *  persisted — see `../components/BaseChat.hooks.ts`'s `readStoredChatHistory`, which takes over
+ *  from here the moment a real session exists. `ConversationList`'s "active" highlight and the
+ *  chat-history map below both key off of it. */
+export const DEFAULT_CONVERSATION_ID = 'conv-default';
 
 /**
- * Rows for `@jini-ai/chat/react`'s `<ConversationList>`, mirroring Tovu's `AssistantDock.tsx`
- * header switcher — mounted here so switching conversations, not just sending a message, is
- * demonstrably wired end to end. Backed entirely by `BaseChat`'s own local state (no persistence,
- * no backend); `messageCount`/`updatedAt` are static since nothing here actually appends live.
+ * Studio's first-ever landing state: one empty, untitled conversation, no messages.
+ *
+ * This used to seed a whole finished build — a user request plus a completed multi-file scaffold
+ * and an `npm install && npm run dev` transcript, as if the agent had already built something.
+ * Nothing had. That was fiction rendered as history, and it was not just cosmetic:
+ * `../data/chatTransport.ts`'s `composeRunPrompt` sends the pane's full history as prior turns to
+ * the real agent, so the first real message typed into that seeded conversation reached the model
+ * with a fabricated project already "done" in front of it. Same problem, smaller copy, existed for
+ * the second seeded conversation this file used to carry (a fake "renamed the pricing tiers" turn),
+ * kept only to prove the conversation switcher was wired to per-conversation history — a real test
+ * for that belongs in a test file, not in data the agent can read.
+ *
+ * `null` here matches `Diff`'s own rule (`../components/Workbench.tsx`'s `DiffView`): an honest
+ * empty state beats an invented one. `ConversationList` renders a `null` title as "Untitled".
  */
 export const INITIAL_CONVERSATIONS: ConversationListItem[] = [
-  { id: DEFAULT_CONVERSATION_ID, title: PROJECT_TITLE, messageCount: INITIAL_CHAT_MESSAGES.length, updatedAt: Date.now() },
-  { id: 'conv-pricing-copy', title: 'Pricing tier names', messageCount: PRICING_COPY_MESSAGES.length, updatedAt: Date.now() - 3_600_000 },
+  { id: DEFAULT_CONVERSATION_ID, title: null, messageCount: 0, updatedAt: Date.now() },
 ];
 
-/** Per-conversation transcript lookup for the two seeded rows above — the mock equivalent of
- *  Tovu's server-backed `useAssistantChats` conversation store. */
+/** Per-conversation transcript lookup, seeded empty for the same reason as `INITIAL_CONVERSATIONS`
+ *  above — the mock equivalent of Tovu's server-backed `useAssistantChats` conversation store. As of
+ *  `BaseChat.hooks.ts`'s `useChatHistory`, this is only the very first value: a real session
+ *  overwrites it in `localStorage` and is read back on the next load. */
 export const CONVERSATION_MESSAGES: Readonly<Record<string, ChatMessage[]>> = {
-  [DEFAULT_CONVERSATION_ID]: INITIAL_CHAT_MESSAGES,
-  'conv-pricing-copy': PRICING_COPY_MESSAGES,
+  [DEFAULT_CONVERSATION_ID]: [],
 };

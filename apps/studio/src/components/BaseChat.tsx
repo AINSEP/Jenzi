@@ -13,10 +13,11 @@ import '../styles/chat.css';
  * each of which needs a product surface Zana has not built yet, rather than a daemon it lacks.
  * What IS ported directly, matching structure and behavior:
  *
- * - `chats` (`./BaseChat.hooks.ts`) is a local-state stand-in for the admin dock's `useChatsSeam`/
- *   `useAssistantChats`: `conversations`/`activeId`/`paneKey`/`initialMessages` plus
- *   `select`/`create`/`remove`/`rename`, backed by `../data/mock.ts`'s `INITIAL_CONVERSATIONS` +
- *   `CONVERSATION_MESSAGES` instead of a real chat-history store.
+ * - `chats` (`./BaseChat.hooks.ts`'s `useChatHistory`) is a local stand-in for the admin dock's
+ *   `useChatsSeam`/`useAssistantChats`: `conversations`/`activeId`/`paneKey`/`initialMessages` plus
+ *   `select`/`create`/`remove`/`rename`/`onMessagesChange`, backed by `localStorage` rather than a
+ *   server — `../data/mock.ts`'s `INITIAL_CONVERSATIONS`/`CONVERSATION_MESSAGES` are only the
+ *   honestly-empty seed for a conversation's first-ever run.
  * - `runtimeAccess`/`selection`/`onSelectionChange` mirrors `AssistantDock`'s own Local CLI picker
  *   (`useLocalCliSelection` + `useRuntimeAccess`) — fully controlled, not `initialSelection` (same
  *   reason: a value that might hydrate later needs to flow through on every render, not just at
@@ -88,6 +89,9 @@ export function BaseChat({ vibecoding, hidden }: BaseChatProps) {
           // Carries the picker's model/reasoning halves into each run's `contextRef`.
           runContext={runContext}
           initialMessages={chats.initialMessages}
+          // The pane's read side — see `ChatHistory.onMessagesChange`'s own doc in
+          // `./BaseChat.hooks.ts` for why this is what makes a turn survive a reload.
+          onMessagesChange={chats.onMessagesChange}
           header={
             <div className="jini-chat-pane__header">
               <div className="jini-chat-pane__heading">

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FETCH_TIMEOUT_MS } from '@jini-ai/platform/fetch-with-timeout';
 import type {
   ChatPaneAgent, ChatPaneAgentSelection, ChatPaneRunContext, ChatPaneRunContextInput,
@@ -98,13 +98,80 @@ function useRuntimeAccess(): ChatPaneRuntimeAccess {
   );
 }
 
-/** The mock chat-history store's shape — `../data/mock.ts`'s data plus the local mutations
- *  `<ConversationList>` needs. This is now the LAST mock in the chat path: the transport became
- *  real at Stage 3, and conversation persistence is Stage 4's job. Kept as one object (mirroring
- *  Tovu's `UseAssistantChats`) so
- *  `BaseChat`'s render body reads as "wire this bag of state into `ChatPane`", not eight separate
- *  `useState`s threaded through by hand. */
-interface MockChats {
+/** localStorage key for Studio's persisted chat-history store. Versioned so a future shape change
+ *  can invalidate stale data instead of misreading it.
+ *
+ *  Origin-scoped rather than project-scoped by an explicit id, like `../App.hooks.ts`'s own
+ *  `CHAT_WIDTH_STORAGE_KEY`: this frontend has no project id to key on (nothing under
+ *  `apps/studio/src` reads one — the desktop shell only stamps `?shell=desktop`, see
+ *  `../desktopShell.ts`), and each project's daemon — and, in the packaged app, the assets that
+ *  serve Studio itself — runs on its own port (`apps/desktop/src/project-ports.ts`), so the browser
+ *  origin already IS the per-project boundary this key rides on. */
+const CHAT_HISTORY_STORAGE_KEY = 'zana.studio.chat-history.v1';
+
+/** How long to wait after the last change before writing to storage — the same "commit on settle,
+ *  not on every tick" rule `../App.hooks.ts` applies to the dragged chat width, adapted for
+ *  streaming text: a run can call `onMessagesChange` many times a second while tokens arrive, and
+ *  stringifying the whole store on every delta would be needless churn for a value nothing reads
+ *  until the NEXT page load. */
+const PERSIST_DEBOUNCE_MS = 400;
+
+/** Everything {@link readStoredChatHistory}/{@link writeStoredChatHistory} round-trip through
+ *  storage — the same three pieces of state {@link useChatHistory} otherwise seeds from
+ *  `../data/mock.ts`. */
+interface StoredChatHistory {
+  conversations: ConversationListItem[];
+  messagesById: Record<string, ChatMessage[]>;
+  activeId: string;
+}
+
+/**
+ * Reads Studio's persisted chat history.
+ * @returns The stored bag, or `null` when there is nothing stored, storage is unavailable, or the
+ *  value does not look like {@link StoredChatHistory} (a shape change, or hand-edited devtools
+ *  storage) — every one of those is treated as "nothing to resume from" rather than crashing on a
+ *  bad parse. The caller falls back to `../data/mock.ts`'s empty seed in that case.
+ * @complexity O(n) in stored transcript size, to parse.
+ * @overallScore 100/100
+ */
+function readStoredChatHistory(): StoredChatHistory | null {
+  try {
+    // Private browsing, a blocked-cookies profile and a screenshot/thumbnail context all throw on
+    // access itself rather than returning null, so the try must wrap the read, not just the parse —
+    // same reasoning as `../App.hooks.ts`'s `readStoredChatWidth`.
+    const raw = window.localStorage.getItem(CHAT_HISTORY_STORAGE_KEY);
+    if (raw === null) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredChatHistory> | null;
+    if (
+      parsed === null ||
+      !Array.isArray(parsed.conversations) ||
+      typeof parsed.messagesById !== 'object' ||
+      parsed.messagesById === null ||
+      typeof parsed.activeId !== 'string'
+    ) {
+      return null;
+    }
+    return parsed as StoredChatHistory;
+  } catch {
+    return null;
+  }
+}
+
+/** Best-effort write: a storage failure (quota, private browsing, blocked site data) must never
+ *  break the chat itself — the history just does not survive this particular reload. */
+function writeStoredChatHistory(history: StoredChatHistory): void {
+  try {
+    window.localStorage.setItem(CHAT_HISTORY_STORAGE_KEY, JSON.stringify(history));
+  } catch {
+    /* Storage unavailable or full — history still applies for this session. */
+  }
+}
+
+/** The chat-history store's shape — `../data/mock.ts`'s data as a first-run seed, `localStorage` as
+ *  the source of truth after that, plus the local mutations `<ConversationList>` needs. Kept as one
+ *  object (mirroring Tovu's `UseAssistantChats`) so `BaseChat`'s render body reads as "wire this bag
+ *  of state into `ChatPane`", not eight separate `useState`s threaded through by hand. */
+interface ChatHistory {
   conversations: ConversationListItem[];
   activeId: string;
   /** Re-key `<ChatPane>` on every conversation switch — see the prop's own comment in `BaseChat.tsx`
@@ -115,37 +182,45 @@ interface MockChats {
   create: () => void;
   remove: (id: string) => void;
   rename: (id: string, title: string) => void;
+  /** Wired straight to `<ChatPane onMessagesChange>` — the pane's read side for a host that needs to
+   *  know what the live conversation actually contains. This is what makes a turn survive a reload:
+   *  without it, `messagesById` below only ever held `../data/mock.ts`'s seed, never anything a real
+   *  run appended. */
+  onMessagesChange: (messages: ChatMessage[]) => void;
 }
 
 /** One title for a conversation created via the switcher's "New" button — `ConversationList`
  *  renders a `null` title as "Untitled", which is indistinguishable across multiple new,
  *  still-empty conversations; a short counter-suffixed label keeps them tellable apart at a
- *  glance without inventing real naming logic this mock doesn't need. */
+ *  glance without inventing real naming logic this store doesn't need. */
 function nextUntitledTitle(existing: readonly ConversationListItem[]): string {
   const untitledCount = existing.filter((c) => c.title?.startsWith('New chat')).length;
   return untitledCount === 0 ? 'New chat' : `New chat (${untitledCount + 1})`;
 }
 
 /**
- * Local-state mock of a chat-history store: conversation rows plus per-conversation transcripts,
- * seeded from `../data/mock.ts` and mutated only in memory. Stands in for Tovu admin's
- * server-backed `useAssistantChats` until Stage 4 replaces it. There is no persistence, no backend
- * call, and no cross-tab sync.
- *
- * Now that runs are real, the seeded transcripts have a consequence they did not have as decoration:
- * `buildTranscript` sends a seeded conversation's fake prior turns to the agent as its own history.
- * Observed live — asked what directory it was in, the agent also volunteered that it had NOT in fact
- * built the landing page the seed claims it built. Harmless, and it disappears with Stage 4, but it
- * means a first message in a seeded conversation is not a clean-slate prompt. "New chat" is.
- * @returns The `MockChats` bag `useBaseChat` wires onto `<ConversationList>` and `<ChatPane>`.
+ * Studio's chat-history store: conversation rows plus per-conversation transcripts, seeded from
+ * `../data/mock.ts` on a first-ever run and from `localStorage` on every run after that. Stands in
+ * for Tovu admin's server-backed `useAssistantChats` — there is still no backend call and no
+ * cross-tab sync, but a reload no longer loses the conversation, which was the concrete gap this
+ * closed: a real run's transcript used to live in this hook's state ONLY, and `<ChatPane>` never
+ * reported live message changes back to it, so even switching conversations and back (never mind a
+ * reload) discarded whatever had just been said. `onMessagesChange` below is what fixed the first
+ * half; the persistence effect fixes the second.
+ * @returns The `ChatHistory` bag `useBaseChat` wires onto `<ConversationList>` and `<ChatPane>`.
  * @complexity O(1) per call for every returned callback except `remove`, which is O(n) in
- *  conversation count (an array filter) — irrelevant at the handful of rows this demo ever holds.
+ *  conversation count (an array filter) — irrelevant at the handful of rows this app ever holds.
  * @overallScore 100/100
  */
-function useMockChats(): MockChats {
-  const [conversations, setConversations] = useState<ConversationListItem[]>(INITIAL_CONVERSATIONS);
-  const [messagesById, setMessagesById] = useState<Record<string, ChatMessage[]>>(CONVERSATION_MESSAGES);
-  const [activeId, setActiveId] = useState(DEFAULT_CONVERSATION_ID);
+function useChatHistory(): ChatHistory {
+  const stored = useMemo(() => readStoredChatHistory(), []);
+  const [conversations, setConversations] = useState<ConversationListItem[]>(
+    stored?.conversations ?? INITIAL_CONVERSATIONS,
+  );
+  const [messagesById, setMessagesById] = useState<Record<string, ChatMessage[]>>(
+    stored?.messagesById ?? CONVERSATION_MESSAGES,
+  );
+  const [activeId, setActiveId] = useState(stored?.activeId ?? DEFAULT_CONVERSATION_ID);
 
   const create = useCallback(() => {
     setConversations((prev) => {
@@ -173,6 +248,41 @@ function useMockChats(): MockChats {
     setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, title } : c)));
   }, []);
 
+  /** `<ChatPane>`'s read side (`onMessagesChange`) fires with the active conversation's full,
+   *  current message list on every change, including mid-stream deltas — it is the only place this
+   *  hook ever learns what a real run actually said. `messageCount`/`updatedAt` are recomputed here
+   *  too, for the same reason: leaving them static once messages actually append would just move
+   *  the "history that doesn't match what happened" problem from the transcript into the sidebar. */
+  const handleMessagesChange = useCallback(
+    (messages: ChatMessage[]) => {
+      setMessagesById((prev) => ({ ...prev, [activeId]: messages }));
+      setConversations((prev) =>
+        prev.map((c) => (c.id === activeId ? { ...c, messageCount: messages.length, updatedAt: Date.now() } : c)),
+      );
+    },
+    [activeId],
+  );
+
+  /**
+   * Persists `{conversations, messagesById, activeId}` to `localStorage` after changes settle
+   * ({@link PERSIST_DEBOUNCE_MS}), and immediately on `beforeunload` so a reload landing inside that
+   * debounce window is not the one turn that fails to survive it — the exact failure this exists to
+   * close: a $2.69 conversation vanishing on reload while the files it wrote stayed on disk.
+   */
+  useEffect(() => {
+    const snapshot: StoredChatHistory = { conversations, messagesById, activeId };
+    const timer = window.setTimeout(() => writeStoredChatHistory(snapshot), PERSIST_DEBOUNCE_MS);
+    const flushNow = () => {
+      window.clearTimeout(timer);
+      writeStoredChatHistory(snapshot);
+    };
+    window.addEventListener('beforeunload', flushNow);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('beforeunload', flushNow);
+    };
+  }, [conversations, messagesById, activeId]);
+
   return {
     conversations,
     activeId,
@@ -182,12 +292,13 @@ function useMockChats(): MockChats {
     create,
     remove,
     rename,
+    onMessagesChange: handleMessagesChange,
   };
 }
 
 export interface UseBaseChatResult {
   readonly transport: ReturnType<typeof createDaemonChatTransport>;
-  readonly chats: MockChats;
+  readonly chats: ChatHistory;
   /** The daemon I/O effects `<ChatPane>` runs its own agent inventory from — see
    *  `useRuntimeAccess`. Effects, not rows: the pane owns the list, the rescan, and the polling. */
   readonly runtimeAccess: ChatPaneRuntimeAccess;
@@ -202,7 +313,7 @@ export interface UseBaseChatResult {
 
 /**
  * Wires every piece of state `BaseChat.tsx` renders from: the daemon-backed run transport, the
- * daemon's agent-inventory effects, the mock conversation-history store, the composer's
+ * daemon's agent-inventory effects, the persisted conversation-history store, the composer's
  * agent-runtime selection, and the vibecoding discovery catalog plus its selection handler.
  *
  * `selection`/`onSelectionChange` mirrors Tovu's `AssistantDock`'s own controlled
@@ -217,10 +328,11 @@ export interface UseBaseChatResult {
  * the selection it actually resolved, so a mid-session model change applies to the next run without
  * this hook having to mirror the pane's own state back into a memoized value.
  *
- * The conversation store is still `../data/mock.ts` — real chat history is Stage 4. One consequence
- * is worth knowing while testing: the seeded conversations ship with a transcript, and
- * `buildTranscript` sends it as prior context, so a first message in a SEEDED conversation reaches
- * the agent with that fake history in front of it. "New chat" starts genuinely empty.
+ * The conversation store (`useChatHistory` above) seeds from `../data/mock.ts` only on a genuinely
+ * first-ever run; every run after that resumes from `localStorage`, and every real turn — including
+ * mid-stream deltas, via `<ChatPane>`'s `onMessagesChange` — is written back. `../data/mock.ts`'s
+ * seed is an honestly empty conversation, so a first message anywhere, including the default one,
+ * is a clean-slate prompt with no fabricated prior turns in front of it.
  *
  * @param runner - the live `VibecodingToolRunner` `App.tsx`'s `useVibecodingWorkbench()` built,
  *  shared with `Workbench` via the same session — see that hook's own doc.
@@ -231,7 +343,7 @@ export interface UseBaseChatResult {
  */
 export function useBaseChat(runner: VibecodingToolRunner): UseBaseChatResult {
   const transport = useMemo(() => createDaemonChatTransport(), []);
-  const chats = useMockChats();
+  const chats = useChatHistory();
   const runtimeAccess = useRuntimeAccess();
 
   const [selection, setSelection] = useState<ChatPaneAgentSelection>({ agentId: DEFAULT_AGENT_ID });
