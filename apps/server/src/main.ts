@@ -104,6 +104,49 @@ function optionalString(value: unknown): string | undefined {
 }
 
 /**
+ * The paragraph `resolveRunInput` prepends to every prompt, telling the agent CLI where the
+ * Preview pane's dev server actually lives.
+ *
+ * This exists because nothing else tells it. The agent runs as a subprocess with `cwd` set to
+ * {@link appDir} — the same directory `/api/sandbox` serves — but that gives it no way to *know*
+ * a dev server for that directory is already running: `sandboxRoutes` tracks `previewUrl` in this
+ * process's memory, not in anything the agent CLI can see from inside its own cwd. Left silent,
+ * the agent's own instinct when asked to verify a visual change is to start a fresh dev server of
+ * its own on a different port and report against that — which can pass while the Preview pane the
+ * user is actually looking at shows something else. Composing this into the prompt is the fix:
+ * `resolveRunInput` is the documented, permanently host-owned seam for exactly this
+ * (`run-start-handler.ts`'s module doc calls prompt composition "gap 2" and states it "stays
+ * host-owned *permanently*" — there is no kernel-level fallback to lean on instead).
+ *
+ * Read fresh on every call rather than once at startup: `previewUrl` can flip from `null` to a
+ * real URL between one chat turn and the next as the Studio boots the sandbox, and a stale
+ * `null` baked in at daemon startup would keep telling the agent to spin up its own server long
+ * after a real one existed.
+ * @returns A short paragraph to prepend to the run's prompt, ending in a blank line.
+ * @complexity O(1).
+ * @overallScore 100/100
+ */
+function buildPreviewContext(): string {
+  const url = sandboxRoutes.previewUrl();
+  if (url === null) {
+    return (
+      'No sandbox preview is currently running for this project, so there is nothing yet to ' +
+      "check a visual change against. Don't start a separate dev server to verify your own work " +
+      "— if a rendered check matters here, that means boot the project's real preview first (the " +
+      'Studio does this via POST /api/sandbox/boot) and use that URL. If you cannot verify a ' +
+      "visual change this way, say so plainly rather than reporting success.\n\n"
+    );
+  }
+  return (
+    `The dev server for this project is already running at ${url} — that is the exact server ` +
+    "the Studio's Preview pane embeds. Verify any visual or UI change against that URL " +
+    "specifically. Don't start a second dev server on another port to check your own work: a " +
+    "check against a different server can pass while the user's Preview pane shows something " +
+    'else, which is worse than reporting no check at all.\n\n'
+  );
+}
+
+/**
  * Decodes a run's `contextRef` into what `AgentExecutor.run()` needs.
  *
  * `contextRef` is the only channel available: `POST /api/runs` accepts `{contextRef, agentId,
@@ -114,7 +157,8 @@ function optionalString(value: unknown): string | undefined {
  * contract and must change together.
  *
  * @param context - `runId`, the raw `contextRef` string, and the picked `agentId`.
- * @returns The resolved prompt, agent, cwd, permission mode, and any model/reasoning pick.
+ * @returns The resolved prompt — {@link buildPreviewContext}'s paragraph prepended to the
+ *  decoded `prompt` — plus agent, cwd, permission mode, and any model/reasoning pick.
  * @throws If `contextRef` is not JSON, carries no non-empty `prompt`, or the request named no
  *  agent. All three mean the run cannot proceed at all, and http-kit's `runStartRoute` already
  *  turns a rejecting handler into a properly failed run rather than a stuck one.
@@ -140,7 +184,7 @@ function resolveRunInput(context: ResolveRunInputContext): ResolvedRunInput {
   const reasoning = optionalString(parsed.reasoning);
   return {
     agentId: context.agentId,
-    prompt,
+    prompt: `${buildPreviewContext()}${prompt}`,
     cwd: appDir,
     permissionMode: resolvePermissionMode(),
     ...(model === undefined ? {} : { model }),

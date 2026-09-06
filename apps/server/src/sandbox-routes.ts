@@ -90,10 +90,23 @@ interface JsonResponse {
   json(body: unknown): unknown;
 }
 
-/** What `createSandboxRoutes` hands back: the registrar for `httpExtensions`, and the teardown
- *  the host must call on shutdown so a running Vite child process is not orphaned. */
+/** What `createSandboxRoutes` hands back: the registrar for `httpExtensions`, the teardown the
+ *  host must call on shutdown so a running Vite child process is not orphaned, and a read of the
+ *  live preview URL for callers composing an agent run rather than an HTTP response. */
 export interface SandboxRoutes {
   readonly extension: LocalNodeHttpExtension;
+  /**
+   * The booted sandbox's preview URL, or `null` before `POST /api/sandbox/boot` has completed.
+   *
+   * Same cached value `GET /api/sandbox/state` reports, exposed in-process for `main.ts`'s
+   * `resolveRunInput`: the coding agent's cwd is this same sandbox project, and it has no way to
+   * discover on its own that a dev server for it is already running — nothing here proxies that
+   * knowledge into the agent CLI's environment. Without this getter, `resolveRunInput` would have
+   * to either re-implement sandbox-state tracking or guess, and a wrong guess is exactly how the
+   * agent ends up checking a server other than the one Preview shows. Not a liveness probe, for
+   * the same reason `/api/sandbox/state` isn't one — see that route.
+   */
+  previewUrl(): string | null;
   stop(): Promise<void>;
 }
 
@@ -434,6 +447,7 @@ export function createSandboxRoutes(input: {
 
   return {
     extension,
+    previewUrl: () => previewUrl,
     async stop(): Promise<void> {
       const active = session;
       session = null;
