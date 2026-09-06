@@ -1,4 +1,4 @@
-import { useProjectFrame } from './ProjectFrame.hooks';
+import { describeFrameFailure, useProjectFrame } from './ProjectFrame.hooks';
 import type { Project } from '../types';
 import type { ViewKind } from './ProjectView.hooks';
 
@@ -26,17 +26,26 @@ export interface ProjectFrameProps {
 
 export function ProjectFrame({ project, view, url, hidden, reloadToken, onUrlChange }: ProjectFrameProps) {
   const { webviewRef, loading, failure } = useProjectFrame({ reloadToken, onUrlChange });
+  const failureCopy = failure ? describeFrameFailure({ reason: failure }) : null;
 
   return (
     <div className="project-frame" hidden={hidden}>
-      {loading && <div className="project-frame__loading">Loading…</div>}
-      {failure && <div className="project-frame__error">Couldn't load {view}: {failure}</div>}
+      {loading && !failureCopy && <div className="project-frame__loading">Loading…</div>}
       <webview
         ref={webviewRef}
         src={url}
         partition={`zana-project-${project.id}-${view}`}
         className="project-frame__webview"
       />
+      {/* Fully covers the webview rather than the small corner banner this replaced — a completed
+          401 navigation is a real, fully-rendered page (Chromium's own JSON viewer, "Pretty-print"
+          checkbox included), not blank space a corner note could sit beside honestly. */}
+      {failureCopy && (
+        <div className="project-frame__failure">
+          <p className="project-frame__failure-title">{failureCopy.title}</p>
+          <p>{failureCopy.detail}</p>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,8 +1,8 @@
 import { Plus } from './icons';
 
 /** The dashed placeholder card, always first in the grid — a second, always-visible entry point
- *  into project creation alongside the header's "+ Create website" button. Both call the same
- *  handler (`../App.hooks.ts`'s `openCreateDialog`). */
+ *  into project creation alongside the header's "+ Create website" button. Both select the "New
+ *  Website" tab (`../App.tsx`'s `s.selectTab('new')`), same as `TabStrip.tsx`'s own tab. */
 export interface CreateProjectCardProps {
   readonly onClick: () => void;
 }

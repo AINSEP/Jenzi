@@ -3,15 +3,21 @@ import { describeZanaError } from '../data/zanaClient';
 import type { CreateProjectInput, StorageKind } from '../types';
 
 /**
- * @file `CreateProjectDialog.tsx`'s own form state — name, storage choice, and the two Supabase
+ * @file `CreateProjectForm.tsx`'s own form state — name, storage choice, and the two Supabase
  * fields it reveals. Per `ADS-project-knowledge/reports/23-onboarding-flow-spec.md` §7-8, which
- * reverse-engineered Tovu-Runner's own onboarding form for this exact shape.
+ * reverse-engineered Tovu-Runner's own onboarding form for this exact shape; ported here unchanged
+ * from this file's former name, `CreateProjectDialog.hooks.ts`, when the "New Website" tab stopped
+ * opening this form as a modal and started being it (`../App.tsx`) — only {@link submit}'s own
+ * `onClose` step changed, since there is no dialog left to close.
  *
  * **The token never touches React state.** It lives only in the DOM, read once via
  * {@link tokenInputRef} at submit time and cleared immediately after — copied from
  * `CreateWebsiteOnboarding.tsx:80-89`'s pattern (the one thing in that flow worth reusing verbatim,
  * per the spec's §2), so a credential never sits in a React devtools inspector, a serialized state
- * snapshot, or any longer than it takes to read it, even when the submit itself fails.
+ * snapshot, or any longer than it takes to read it, even when the submit itself fails. Becoming a
+ * tab's content rather than a modal makes this property *stronger*, not weaker: `../App.tsx` only
+ * mounts this component while "New Website" is the selected tab, so the input's DOM node itself is
+ * destroyed the moment the operator navigates away, not merely hidden behind a closed dialog.
  */
 
 export interface UseCreateProjectFormResult {
@@ -24,7 +30,7 @@ export interface UseCreateProjectFormResult {
   readonly supabaseUrl: string;
   readonly setSupabaseUrl: (url: string) => void;
   /** `false` for an empty field too — an empty URL is not a valid one, it just isn't an error to
-   *  *show* yet (see `CreateProjectDialog.tsx`'s hint rendering). */
+   *  *show* yet (see `CreateProjectForm.tsx`'s hint rendering). */
   readonly supabaseUrlValid: boolean;
   /** Goes on the uncontrolled `<input type="password">` — see this file's header. */
   readonly tokenInputRef: RefObject<HTMLInputElement | null>;
@@ -74,14 +80,14 @@ export function computeCanCreate(input: {
 }
 
 /**
- * @param onCreate - `../App.hooks.ts`'s `createAndOpenProject`.
- * @param onClose - Called once creation succeeds, closing the dialog.
+ * @param onCreate - `../App.hooks.ts`'s `createAndOpenProject`. Its own success path
+ *  (`setActiveTabId(created.id)`) is what leaves the "New Website" tab — this hook has no `onClose`
+ *  of its own to call, unlike its former dialog-modal shape.
  * @complexity O(1) plus whatever `onCreate` costs.
  * @overallScore 100/100
  */
 export function useCreateProjectForm(
   onCreate: (input: CreateProjectInput) => Promise<void>,
-  onClose: () => void,
 ): UseCreateProjectFormResult {
   const [name, setName] = useState('');
   const [storage, setStorageState] = useState<StorageKind>('sqlite');
@@ -130,10 +136,10 @@ export function useCreateProjectForm(
 
     setSubmitting(true);
     setError(null);
-    onCreate(input)
-      .then(onClose)
-      .catch((cause: unknown) => { setSubmitting(false); setError(describeZanaError(cause)); });
-  }, [canCreate, submitting, name, storage, supabaseUrl, onCreate, onClose]);
+    // No `.then(onClose)`: `onCreate` itself moves `../App.hooks.ts`'s `activeTabId` off "New
+    // Website" on success, which is what unmounts this component — see this function's own doc.
+    onCreate(input).catch((cause: unknown) => { setSubmitting(false); setError(describeZanaError(cause)); });
+  }, [canCreate, submitting, name, storage, supabaseUrl, onCreate]);
 
   return {
     name, setName, storage, setStorage, supabaseUrl, setSupabaseUrl, supabaseUrlValid,
