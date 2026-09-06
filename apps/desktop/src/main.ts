@@ -32,6 +32,7 @@ import { resolveDataDir } from './daemon-discovery.js';
 import { attachOrStartDaemon, type DaemonAttachment } from './daemon-supervisor.js';
 import { prepareSandboxRuntime } from './sandbox-runtime.js';
 import {
+  markAsDesktopShell,
   probeStudio,
   renderStudioUnreachablePage,
   resolveStudioTarget,
@@ -75,6 +76,13 @@ function createBrowserWindow(options: Parameters<ElectronDesktopHostSurfaces['cr
     minWidth: 900,
     minHeight: 640,
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    // Centers the traffic lights in Studio's TopBar (`apps/studio/src/styles/app.css`'s
+    // `.topbar`, ~58px tall) instead of Electron's default, which assumes a much shorter title
+    // bar and sits noticeably high in a bar this size. `x: 20` lines the dots' left edge up with
+    // the topbar's own 20px horizontal padding, so the wordmark's reserved inset
+    // (`.app--desktop .topbar` in `app.css`) reads as one consistent margin rather than two
+    // different ones stacked. Darwin-only: the property is ignored outside `hiddenInset`.
+    trafficLightPosition: process.platform === 'darwin' ? { x: 20, y: 22 } : undefined,
     webPreferences: {
       ...options.webPreferences,
       contextIsolation: true,
@@ -150,7 +158,7 @@ async function boot(): Promise<void> {
 
   const studioUp = await probeStudio({ url: studio.url });
   const target = studioUp
-    ? studio.url
+    ? markAsDesktopShell({ url: studio.url })
     : `data:text/html;charset=utf-8,${encodeURIComponent(
         renderStudioUnreachablePage({ url: studio.url, daemonUrl: attachment.url }),
       )}`;

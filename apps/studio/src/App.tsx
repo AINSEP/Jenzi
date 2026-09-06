@@ -4,6 +4,7 @@ import { BaseChat } from './components/BaseChat';
 import { Workbench } from './components/Workbench';
 import { useVibecodingWorkbench } from './data/vibecodingSession';
 import { useAppShell } from './App.hooks';
+import { IS_DESKTOP_SHELL } from './desktopShell';
 
 /**
  * `useVibecodingWorkbench()` is called ONCE here, not inside `BaseChat`/`Workbench` individually,
@@ -21,7 +22,9 @@ export default function App() {
   } = useAppShell();
 
   return (
-    <div className="app">
+    // `app--desktop` gates the traffic-light inset in `styles/app.css` — see `./desktopShell.ts`
+    // for why a URL marker rather than a preload flag decides it, and never in a browser tab.
+    <div className={`app${IS_DESKTOP_SHELL ? ' app--desktop' : ''}`}>
       <TopBar chatCollapsed={chatCollapsed} onToggleChat={toggleChat} />
       <div
         ref={bodyRef}
