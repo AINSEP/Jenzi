@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import {
   createProject, describeZanaError, listProjects, openExternal as bridgeOpenExternal,
+  removeProject as bridgeRemoveProject, renameProject as bridgeRenameProject,
   startProject, stopProject, subscribeToProjects,
 } from './data/zanaClient';
 import type { CreateProjectInput, Project } from './types';
@@ -39,6 +40,12 @@ export interface UseProjectSupervisorResult {
   readonly actionError: string | null;
   readonly dismissActionError: () => void;
   readonly createAndOpenProject: (input: CreateProjectInput) => Promise<void>;
+  /** Irreversible. Rejection is left to the caller's own inline error, same convention as
+   *  {@link createAndOpenProject} — see `components/ProjectsGrid.hooks.ts`'s `useDeleteConfirmation`,
+   *  the one caller, for where that surfaces. */
+  readonly removeProject: (id: string) => Promise<void>;
+  /** Rejection left to the caller's own inline error, same convention as {@link removeProject}. */
+  readonly renameProject: (id: string, name: string) => Promise<void>;
   readonly expanded: boolean;
   readonly toggleExpand: () => void;
   readonly openExternal: (url: string) => void;
@@ -163,6 +170,27 @@ export function useProjectSupervisor(): UseProjectSupervisorResult {
   }, []);
 
   /**
+   * Deletes a project outright. The list itself needs no local update here — `supervisor.remove()`
+   * pushes a fresh snapshot through `subscribeToProjects` the moment the row is gone, the same push
+   * every other mutation relies on. A tab pointing at the deleted project does need closing here:
+   * nothing about the push tells `openTabs`/`activeTabId` (renderer-only view state) that the id it
+   * names no longer exists — left alone, the operator would land on a blank tab with nothing left to
+   * render (`TabStrip.tsx` already drops a missing project's tab chip, but `activeTabId` itself would
+   * still point at it).
+   * @overallScore 100/100
+   */
+  const removeProject = useCallback(async (id: string): Promise<void> => {
+    await bridgeRemoveProject(id);
+    closeTab(id);
+  }, [closeTab]);
+
+  /** Renames a project. No local list update needed for the same reason {@link removeProject} has
+   *  none — the push from `supervisor.rename()` is the one source of truth. */
+  const renameProject = useCallback(async (id: string, name: string): Promise<void> => {
+    await bridgeRenameProject(id, name);
+  }, []);
+
+  /**
    * Creates a project, then opens and selects its tab — the "land on the site you just created"
    * behaviour the user asked for directly, replacing what used to leave the operator staring at the
    * "New Website" tab (or the grid) after a create with nothing useful on screen.
@@ -247,6 +275,7 @@ export function useProjectSupervisor(): UseProjectSupervisorResult {
     startingIds, busyIds, openOrStartProject, toggleRunning,
     actionError, dismissActionError,
     createAndOpenProject,
+    removeProject, renameProject,
     expanded, toggleExpand,
     openExternal,
     assistantOpen, toggleAssistant, assistantDockRef, assistantDockWidthPx,

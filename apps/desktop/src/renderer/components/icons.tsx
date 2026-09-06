@@ -48,3 +48,12 @@ export const Gear = ({ size = 16 }: P) => (
     <path d="M12 3.5v2.6M12 17.9v2.6M20.5 12h-2.6M6.1 12H3.5M17.7 6.3l-1.8 1.8M8.1 15.9l-1.8 1.8M17.7 17.7l-1.8-1.8M8.1 8.1 6.3 6.3" />
   </svg>
 );
+/** `ProjectCard.tsx`'s kebab menu trigger — three filled dots rather than this file's usual stroked
+ *  outline: a stroked circle this small reads as a ring, not a dot. */
+export const Kebab = ({ size = 16 }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" stroke="none">
+    <circle cx="12" cy="5" r="1.9" />
+    <circle cx="12" cy="12" r="1.9" />
+    <circle cx="12" cy="19" r="1.9" />
+  </svg>
+);

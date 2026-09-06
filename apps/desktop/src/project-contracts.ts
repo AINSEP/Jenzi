@@ -66,6 +66,10 @@ export const PROJECT_IPC_CHANNELS = Object.freeze({
   start: 'zana:projects:start',
   stop: 'zana:projects:stop',
   remove: 'zana:projects:remove',
+  /** Display-name only — `name` is metadata, not part of the id/port/directory a project is keyed
+   *  by, so a rename touches nothing else in the registry row. See `project-supervisor.ts`'s
+   *  `rename`. */
+  rename: 'zana:projects:rename',
   /** Main-to-renderer push, sent after every registry mutation (`project-supervisor.ts`'s
    *  `onChange`), not request/response. */
   changed: 'zana:projects:changed',

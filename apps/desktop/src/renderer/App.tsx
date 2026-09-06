@@ -76,6 +76,8 @@ export function App() {
           onActivate={s.openOrStartProject}
           onToggleRunning={s.toggleRunning}
           onCreate={() => s.selectTab('new')}
+          onRename={s.renameProject}
+          onRemove={s.removeProject}
         />
       </div>
       {/* Unmounted (not merely hidden) when the operator navigates away, unlike the tabs below —

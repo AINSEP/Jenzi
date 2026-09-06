@@ -27,6 +27,8 @@ const zana = {
     start: (id: string): Promise<Project> => ipcRenderer.invoke(PROJECT_IPC_CHANNELS.start, id),
     stop: (id: string): Promise<Project> => ipcRenderer.invoke(PROJECT_IPC_CHANNELS.stop, id),
     remove: (id: string): Promise<void> => ipcRenderer.invoke(PROJECT_IPC_CHANNELS.remove, id),
+    rename: (id: string, name: string): Promise<Project> =>
+      ipcRenderer.invoke(PROJECT_IPC_CHANNELS.rename, id, name),
     /**
      * Subscribes to registry changes, pushed from the main process after every mutation.
      * @returns An unsubscribe function — call it to stop listening (e.g. on component unmount).

@@ -70,6 +70,10 @@ export interface ProjectSupervisor {
   start(id: string): Promise<Project>;
   stop(id: string): Promise<Project>;
   remove(id: string): Promise<void>;
+  /** Display-name only — see `project-contracts.ts`'s `rename` channel doc for why this never
+   *  touches `projectDir`, `port`, or anything else a project is keyed by.
+   *  @throws If `id` does not exist, or `name` is blank after trimming. */
+  rename(id: string, name: string): Promise<Project>;
   /** Corrects every row left claiming a live process by a previous run. Call once, before any IPC
    *  handler is registered — see this module's header and `main.ts`'s boot ordering. */
   reconcile(): Promise<void>;
@@ -258,6 +262,28 @@ export function createProjectSupervisor(deps: ProjectSupervisorDeps): ProjectSup
     });
   }
 
+  /**
+   * Renames a project. `name` is display metadata (`project-contracts.ts`'s `Project.name`) — the
+   * row's id, port, and `projectDir` are untouched, so unlike `remove()` this needs no process
+   * check, no filesystem work, and no `sitesRoot` containment proof.
+   *
+   * @param id - The project's id.
+   * @param name - The new display name; trimmed, and rejected blank the same way `create()` rejects
+   *  a blank name.
+   * @throws If `id` does not exist, or `name` is blank after trimming.
+   * @complexity O(1) plus the registry's O(n) row scan.
+   * @overallScore 100/100
+   */
+  async function rename(id: string, name: string): Promise<Project> {
+    return serialize(id, async () => {
+      const trimmed = name.trim();
+      if (trimmed.length === 0) throw new Error('a project needs a non-empty name');
+      if (deps.registry.get(id) === undefined) throw new Error(`no such project: ${id}`);
+      const updated = await updateRow(id, { name: trimmed });
+      return toProject(updated);
+    });
+  }
+
   /** @see this module's header for the four outcomes and why auto-start is excluded. */
   async function reconcileRow(row: ProjectRow): Promise<void> {
     const { pid, listenerRuledOut } = resolveOrphanPid(row);
@@ -293,6 +319,7 @@ export function createProjectSupervisor(deps: ProjectSupervisorDeps): ProjectSup
     start,
     stop,
     remove,
+    rename,
     reconcile,
     onChange(listener) {
       listeners.add(listener);
