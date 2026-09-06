@@ -3,8 +3,6 @@ import type { ComposerDiscoveryGroup, ComposerDiscoveryItem, ConversationListIte
 import { VIBECODING_TOOL_IDS, type VibecodingToolRunner } from '@jini-ai/vibecoding/react';
 import { PROPOSE_EDITS_MACROS } from './vibecodingDocument';
 
-export const PROJECT_TITLE = 'Glassmorphic Landing Page';
-
 /**
  * A humanized label for a `vibecoding.*` tool id, e.g. `"vibecoding.list_parts"` -> `"List parts"`.
  * Used only for the generic tools group in {@link buildVibecodeDiscoveryGroups} — the id itself
