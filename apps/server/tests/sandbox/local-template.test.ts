@@ -57,7 +57,7 @@ describe('the local template', () => {
     expect(LOCAL_VITE_REACT_TEMPLATE.map((file) => file.path)).toEqual([
       'package.json',
       'vite.config.js',
-      'tailwind.config.js',
+      'tailwind.config.cjs',
       'postcss.config.js',
       'index.html',
       'src/main.jsx',
@@ -81,7 +81,28 @@ describe('the local template', () => {
     expect(byPath.get('package.json') ?? '').not.toContain('--host');
   });
 
-  it.each(['tailwind.config.js', 'postcss.config.js', 'index.html', 'src/main.jsx', 'src/App.jsx', 'src/index.css'])(
+  it('loads the tailwind config as CommonJS, sidestepping a jiti caching bug in ESM configs', () => {
+    // See TAILWIND_CONFIG's doc in local-template.ts: under this template's "type": "module",
+    // an ESM `tailwind.config.js` gets loaded through jiti, which never re-reads a changed file
+    // for the life of the dev server process. `.cjs` + `module.exports` keeps `require()` on the
+    // plain, correctly-invalidating path instead.
+    const tailwindConfig = byPath.get('tailwind.config.cjs') ?? '';
+    expect(tailwindConfig).toContain('module.exports = {');
+    expect(tailwindConfig).not.toContain('export default');
+  });
+
+  it('keeps the same tailwind config body as Jini, aside from the .cjs export syntax', () => {
+    // Same drift-detection intent as the byte-identical checks below: if Jini's real template
+    // changes `content`/`theme`/`plugins`, this should fail rather than silently diverge. Only
+    // the export syntax is normalized first, since that line is this file's one deliberate diff.
+    const tailwindConfig = (byPath.get('tailwind.config.cjs') ?? '').replace(
+      'module.exports = {',
+      'export default {',
+    );
+    expect(jiniTemplateSource).toContain(tailwindConfig.trimEnd());
+  });
+
+  it.each(['postcss.config.js', 'index.html', 'src/main.jsx', 'src/App.jsx', 'src/index.css'])(
     'keeps %s byte-identical to Jini\'s',
     (filePath) => {
       // Each of Jini's file constants is a template literal; the local copy must appear verbatim

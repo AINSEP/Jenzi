@@ -100,9 +100,37 @@ export default defineConfig({
 })
 `;
 
-/** Byte-identical to Jini's `TAILWIND_CONFIG`. */
+/**
+ * Diverges from Jini's `TAILWIND_CONFIG` in file extension and export syntax — `.cjs` and
+ * `module.exports`, not `.js` and `export default`. Forced by a bug, not a preference:
+ *
+ * `package.json` below sets `"type": "module"`, which makes Node's `require()` refuse a plain
+ * `.js` config outright. Tailwind's own loader (`tailwindcss/lib/lib/load-config.js`) catches that
+ * and falls back to `jiti` to evaluate the ESM syntax. Verified directly against this project's
+ * vendored `tailwindcss@3.4.19` + `jiti@1.21.7`: once jiti has loaded an ESM `tailwind.config.js`
+ * in a process, it keeps returning that first result forever — even after Tailwind's own
+ * mtime-based cache correctly notices the file changed and deletes the `require.cache` entry jiti
+ * populated (`setupTrackingContext.js`'s `getTailwindConfig`), a second load through jiti still
+ * returns the stale config (isolated with a bare `postcss([tailwindcss(...)]).process()` loop, no
+ * Vite involved). The long-lived per-sandbox Vite server never restarts on its own, so every
+ * palette edit after the first `npm run dev` was silently discarded — the classes never reached
+ * compiled CSS, no matter how many times the file was rewritten.
+ *
+ * `.cjs` keeps `require()` on the plain, working path: Node loads it as CommonJS regardless of
+ * `"type": "module"`, so `load-config.js`'s first branch succeeds and jiti — and its caching bug —
+ * is never reached. Re-verified the same way: a live rename inside one process is picked up on the
+ * very next build. Content globs elsewhere in the file need no such workaround; only the loader
+ * jiti sits behind is affected.
+ *
+ * Known residual gap, disclosed rather than silently left: even on `.cjs`, changing only the
+ * *value* behind an already-used color key (not adding or renaming one) did not reach compiled
+ * CSS in testing, despite Tailwind's own mtime check and context rebuild both firing correctly —
+ * traced as far as `createContext` returning the fresh value before generation still emits the
+ * old one. That is a narrower, separate defect somewhere in `generateRules`/rule caching, not the
+ * jiti bug this fix addresses, and it was out of scope here.
+ */
 const TAILWIND_CONFIG = `/** @type {import('tailwindcss').Config} */
-export default {
+module.exports = {
   content: [
     "./index.html",
     "./src/**/*.{js,ts,jsx,tsx}",
@@ -181,13 +209,14 @@ body {
 
 /**
  * The same starter app Jini's `DEFAULT_VITE_REACT_TEMPLATE` produces, with the loopback/HMR
- * changes documented on `VITE_CONFIG` and `PACKAGE_JSON`. Same file list, same order, so a diff
- * against Jini's array shows only the two files that were meant to change.
+ * changes documented on `VITE_CONFIG` and `PACKAGE_JSON`, plus the `.cjs` extension documented on
+ * `TAILWIND_CONFIG`. Same file list otherwise, same order, so a diff against Jini's array shows
+ * only the files that were meant to change.
  */
 export const LOCAL_VITE_REACT_TEMPLATE: readonly SandboxFile[] = [
   { path: 'package.json', content: PACKAGE_JSON },
   { path: 'vite.config.js', content: VITE_CONFIG },
-  { path: 'tailwind.config.js', content: TAILWIND_CONFIG },
+  { path: 'tailwind.config.cjs', content: TAILWIND_CONFIG },
   { path: 'postcss.config.js', content: POSTCSS_CONFIG },
   { path: 'index.html', content: INDEX_HTML },
   { path: 'src/main.jsx', content: MAIN_JSX },
