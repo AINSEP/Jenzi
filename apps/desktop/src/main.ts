@@ -269,7 +269,12 @@ function createBrowserWindow(options: Parameters<ElectronDesktopHostSurfaces['cr
       nodeIntegration: false,
       sandbox: true,
       webviewTag: true,
-      preload: path.join(path.dirname(fileURLToPath(import.meta.url)), 'preload.js'),
+      // `.cjs`, and built by `vite.preload.config.ts` rather than emitted by `tsc`: this package is
+      // `"type": "module"`, and Electron cannot load an ESM preload into a `sandbox: true` renderer.
+      // It fails silently — no error on either side, `window.zana` simply never appears, and the
+      // renderer shows `zanaClient.ts`'s bridge-missing state from inside the desktop app. See that
+      // config's file doc for the whole constraint.
+      preload: path.join(path.dirname(fileURLToPath(import.meta.url)), 'preload.cjs'),
     },
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
