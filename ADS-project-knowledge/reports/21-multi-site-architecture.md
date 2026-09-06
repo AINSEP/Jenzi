@@ -636,6 +636,26 @@ waiting for the whole product API.
 > current location of the generated app INSIDE the product package (`apps/server/.zana-data/
 > sandboxes/app/`) is now a correctness problem, not just an aesthetic one.
 >
+> **Q-DB — DECIDED: every site gets its own SQLite, via `better-sqlite3`, same as Tovu.**
+> Leona: *"does every site have its own SQLite to start off with? It should be able to switch to
+> a Supabase database later if they have a token. But right now it should default to
+> better-sqlite3, same as Tovu."*
+>
+> So per-site data is a file inside the site's own directory, which is what makes a site folder
+> self-contained and portable — the property Tovu's `sites/` split exists to protect. With one
+> process per site, that file is opened the ordinary way; there is no singleton to work around.
+>
+> **The forward-looking half is the part with a design consequence.** "Switch to Supabase later
+> if they have a token" means the storage backend must be a PORT from the start, chosen per site
+> from its own config, not a hardcoded `better-sqlite3` import scattered through the code. This is
+> the same argument `12-server-reuse-plan.md` §7.3 makes for `SandboxProviderPort` and that
+> `local-provider.ts`'s header records: what cannot be retrofitted is the port, not the driver. A
+> codebase that reached for SQLite directly has to be rewritten to gain Postgres; one that went
+> through a port swaps a driver.
+>
+> Do NOT build the Supabase driver now. Build the port, ship the SQLite driver behind it, and let
+> the second driver prove the seam when someone actually has a token.
+>
 > **This makes §8's identity invariant a blocker rather than a note.** Zana cannot make the argv
 > proof today: the port travels via `env.PORT` and the app id is the child's cwd, and neither
 > appears in `ps -o command=`. A per-site supervisor that cannot prove which process is whose is
