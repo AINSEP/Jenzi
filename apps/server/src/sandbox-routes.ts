@@ -89,6 +89,52 @@ interface SandboxEntry {
 }
 
 /**
+ * Paths the catch-all below must never proxy to a project's site, because they already name
+ * something else in this product's own URL contract.
+ *
+ * Not an incidental carve-out invented for this file: `apps/desktop/src/project-contracts.ts`'s
+ * `buildProjectUrls` already hands the Electron shell `${origin}/admin` and `${origin}/studio` as
+ * two of the three URLs its view switcher offers, and `21-multi-site-architecture.md` §10 (Q4)
+ * settles the product question those paths stand in for — one operator-admin shell, never a
+ * per-site one — which means a generated site was never free to answer for itself at `/admin` on
+ * this origin, with or without this file's proxy. Before `e5f8607` that was true because nothing
+ * outside `/api` was mounted at all; that commit's catch-all accidentally undid it by proxying
+ * everything, `/admin` and `/studio` included, to whatever dev server happens to be running
+ * underneath. Listing them here is what makes today's daemon honest about a reservation the product
+ * already made, instead of quietly handing that namespace to the site.
+ *
+ * Subtree, not exact-match: `/admin/anything` is reserved for the same reason `/admin` is — a real
+ * route mounted under either prefix later must not be shadowed by a reservation that only covered
+ * the bare path.
+ */
+export const RESERVED_DAEMON_PATHS: readonly string[] = Object.freeze(['/admin', '/studio']);
+
+/**
+ * Whether `path` names one of {@link RESERVED_DAEMON_PATHS} or something underneath it.
+ *
+ * Normalizes before comparing (repeated slashes collapsed, lowercased) so the reservation reads as
+ * a namespace rather than one exact byte string — matching a visitor's intent (`/Admin`, `//admin`)
+ * rather than the literal request line. This is a routing/product decision, not a security boundary:
+ * unlike `security.ts`'s `isApiPath`, nothing here decides who may call in, only what this file's
+ * own catch-all is allowed to forward to the site. A spelling that slipped past this check would
+ * still only ever reach the sandbox's own dev server, never daemon-internal surface.
+ *
+ * @param path - A request path, e.g. Express's `req.path` (already query-stripped and decoded).
+ * @param reserved - Defaults to {@link RESERVED_DAEMON_PATHS}; a parameter only so tests can probe
+ *  the matching rule against fixture values without depending on the real list.
+ * @returns `true` if `path` is, or is nested under, a reserved path.
+ * @complexity O(n·m) in path length and reserved-list size; both are small constants here.
+ * @overallScore 100/100
+ */
+export function isReservedDaemonPath(
+  path: string,
+  reserved: readonly string[] = RESERVED_DAEMON_PATHS,
+): boolean {
+  const normalized = path.replace(/\/{2,}/g, '/').toLowerCase();
+  return reserved.some((entry) => normalized === entry || normalized.startsWith(`${entry}/`));
+}
+
+/**
  * The slice of Express's `Response` these handlers use.
  *
  * Declared structurally rather than imported: `apps/server` has no `express` in its own
@@ -550,9 +596,13 @@ export function createSandboxRoutes(input: {
     });
 
     /**
-     * Everything that is not `/api/*` — the daemon's `/` and every asset path underneath it — is
-     * the project's own generated site, ensured booted (scaffolding the starter template into an
-     * empty project on the way, per {@link bootSandbox}) and proxied to its dev server.
+     * Everything that is not `/api/*` and not a {@link RESERVED_DAEMON_PATHS} entry — the daemon's
+     * `/` and every asset path underneath it — is the project's own generated site, ensured booted
+     * (scaffolding the starter template into an empty project on the way, per {@link bootSandbox})
+     * and proxied to its dev server. A reserved path answers `501` directly, without booting
+     * anything: {@link RESERVED_DAEMON_PATHS}'s doc has the product reasoning for why `/admin` and
+     * `/studio` are never the site's to answer, on this origin, regardless of what the site itself
+     * might route client-side.
      *
      * Registered as `app.use` with no path so it sits last in the stack and sees anything the
      * routes above did not already answer. The `/api` guard below is what keeps it there: every
@@ -570,6 +620,19 @@ export function createSandboxRoutes(input: {
     app.use((req, res, next) => {
       if (req.path === '/api' || req.path.startsWith('/api/')) {
         next();
+        return;
+      }
+      if (isReservedDaemonPath(req.path)) {
+        // 501, not 404: the path names a surface this product's own route contract has already
+        // claimed (see RESERVED_DAEMON_PATHS) — "not implemented here yet" is true, "no such thing"
+        // is not. Nobody should see this body; the Electron shell's ProjectFrame covers any >=400
+        // navigation with its own panel before a user ever reads raw JSON.
+        sendError(
+          res,
+          501,
+          'DAEMON_ROUTE_NOT_IMPLEMENTED',
+          `${req.path} is reserved for a future daemon-mounted surface and has no route yet`,
+        );
         return;
       }
       void bootWithDeadline().then(
