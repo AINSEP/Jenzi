@@ -349,9 +349,21 @@ export function Workbench({ vibecoding }: WorkbenchProps) {
         // `@jini-ai/vibecoding/react`'s `VibecodingWorkbench`, over the same session the chat
         // composer's macros drive (`App.tsx` builds it once and hands it to both panels). This is a
         // different artifact from the sandbox project the other three tabs show: one static HTML
-        // document with tagged, allowlisted regions — see `../data/vibecodingSession.ts`.
+        // document with tagged, allowlisted regions — see `../data/vibecodingSession.ts`. The note
+        // below says so out loud rather than leaving a visitor to guess it from an unrelated
+        // "Aurora" landing page rendered with no label at all.
         <div className="wb-main--vibecoding">
-          <VibecodingWorkbench session={vibecoding.session} documentHtml={vibecoding.documentHtml} style={{ border: 'none', borderRadius: 0, width: '100%' }} />
+          <p className="wb-doc-note">
+            This is one fixed demo page, not the sandbox project the other tabs show — it has no
+            connection to the site your agent is building. It exists to prove out real tagged-region
+            editing: picking a vibecoding macro from the composer (e.g. &ldquo;Add dark-mode
+            toggle&rdquo;) applies a genuine, undoable edit here, visible immediately below.
+          </p>
+          <VibecodingWorkbench
+            session={vibecoding.session}
+            documentHtml={vibecoding.documentHtml}
+            style={{ border: 'none', borderRadius: 0, width: '100%', flex: 1, minHeight: 0 }}
+          />
         </div>
       ) : null}
 
