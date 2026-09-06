@@ -30,3 +30,21 @@ export const Expand = ({ size = 16 }: P) => (
 export const Shrink = ({ size = 16 }: P) => (
   <svg {...base(size)}><path d="M9 3v4a2 2 0 0 1-2 2H3" /><path d="M15 3v4a2 2 0 0 0 2 2h4" /><path d="M9 21v-4a2 2 0 0 0-2-2H3" /><path d="M15 21v-4a2 2 0 0 1 2-2h4" /></svg>
 );
+/** The pill toolbar's "Projects" link (`PillToolbar.tsx`) — a 2x2 grid standing in for the fleet
+ *  view, the one destination this shell has today. */
+export const Grid = ({ size = 16 }: P) => (
+  <svg {...base(size)}>
+    <rect x="3" y="3" width="7.5" height="7.5" rx="1.5" />
+    <rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5" />
+    <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5" />
+    <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5" />
+  </svg>
+);
+/** The pill toolbar's settings link — inert today (`PillToolbar.tsx`), same as every other icon
+ *  in this file, no surface exists behind it yet. */
+export const Gear = ({ size = 16 }: P) => (
+  <svg {...base(size)}>
+    <circle cx="12" cy="12" r="3.2" />
+    <path d="M12 3.5v2.6M12 17.9v2.6M20.5 12h-2.6M6.1 12H3.5M17.7 6.3l-1.8 1.8M8.1 15.9l-1.8 1.8M17.7 17.7l-1.8-1.8M8.1 8.1 6.3 6.3" />
+  </svg>
+);

@@ -18,6 +18,11 @@ import { useProjectSupervisor } from './App.hooks';
 export function App() {
   const s = useProjectSupervisor();
 
+  // A pure render-time derivation, not state — same reasoning Tovu-Runner's own `App` uses for its
+  // identical `runningCount` (`Tovu-Runner/src/renderer/App.tsx`), which is why it lives here
+  // rather than in `App.hooks.ts`.
+  const runningCount = (s.projects ?? []).filter((project) => project.status === 'running').length;
+
   if (s.bridgeError !== null && s.projects === null) {
     return (
       <div className="bridge-error">
@@ -41,13 +46,20 @@ export function App() {
     >
       {!s.expanded && (
         <div className="zana-shell__chrome">
-          <PillToolbar onRefresh={s.refresh} refreshing={s.refreshing} />
+          <PillToolbar
+            onRefresh={s.refresh}
+            refreshing={s.refreshing}
+            runningCount={runningCount}
+            projectsActive={s.activeTabId === 'all'}
+            onSelectProjects={() => s.selectTab('all')}
+          />
           <TabStrip
             projects={s.projects ?? []}
             openTabs={s.openTabs}
             activeTabId={s.activeTabId}
             onSelect={s.selectTab}
             onClose={s.closeTab}
+            onCreate={s.openCreateDialog}
           />
         </div>
       )}
