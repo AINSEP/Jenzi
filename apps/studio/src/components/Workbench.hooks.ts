@@ -232,6 +232,31 @@ export function useSandboxSession(): UseSandboxSessionResult {
  */
 const MAX_TREE_ENTRIES = 4_000;
 
+/**
+ * How often the tree re-lists the sandbox in the background while booted.
+ *
+ * The daemon has a real `onFileChange` watcher (`apps/server/tests/sandbox/local-session.test.ts`'s
+ * "file change events" suite), but nothing under `/api/sandbox/*` streams it out — the route set is
+ * `state`/`boot`/`files`/`file`/`exec`, full stop (grepped `sandbox-routes.ts`; no SSE/WS route
+ * exists). Adding one is a server change, out of this pass's scope. Polling is the fallback that
+ * still fixes the actual defect — new files (an agent run's output, a `npm install`, anything
+ * written from outside this tab) show up without the operator clicking "Reload files" — at the cost
+ * of a few seconds' staleness instead of true push. 4s matches this panel's own read-only, "mirrors
+ * bolt.diy" ambition: fast enough to feel live, slow enough not to be a self-inflicted load pattern
+ * against the daemon.
+ */
+const FILE_POLL_INTERVAL_MS = 4_000;
+
+/** Whether two listings would build the same tree, so a poll that found nothing new can skip the
+ *  `setEntries` that would otherwise re-render the panel (and recompute {@link buildSandboxTree})
+ *  every {@link FILE_POLL_INTERVAL_MS} for no visible change. Order-sensitive on purpose: the server
+ *  is the source of truth for ordering (see `fetchSandboxFiles`'s own doc), so a reorder IS a change
+ *  worth redrawing, not noise to normalize away. */
+function sandboxEntriesEqual(a: readonly SandboxEntry[], b: readonly SandboxEntry[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((entry, i) => entry.path === b[i].path && entry.kind === b[i].kind);
+}
+
 export interface UseSandboxFilesResult {
   readonly nodes: readonly SandboxTreeNode[];
   readonly status: SandboxLoadStatus;
@@ -247,11 +272,13 @@ export interface UseSandboxFilesResult {
  *
  * Gated on `booted`: an unbooted sandbox has no project root to list, so this reports `idle` and an
  * empty tree rather than firing a call that can only 4xx. When boot flips true the listing loads
- * without the operator asking again.
+ * without the operator asking again, and then keeps re-listing in the background every
+ * {@link FILE_POLL_INTERVAL_MS} — see that constant's doc for why a poll, not a push.
  *
  * @param booted - Whether the sandbox is running, from {@link useSandboxSession}.
  * @returns {@link UseSandboxFilesResult}.
- * @complexity One round trip per load; O(total path segments + n log n) to build the tree.
+ * @complexity One round trip per load or poll tick; O(total path segments + n log n) to build the
+ *  tree, skipped on a poll tick that found no change.
  * @overallScore 100/100
  */
 export function useSandboxFiles(booted: boolean): UseSandboxFilesResult {
@@ -260,6 +287,9 @@ export function useSandboxFiles(booted: boolean): UseSandboxFilesResult {
   const [error, setError] = useState<string | null>(null);
   const [entryCount, setEntryCount] = useState(0);
   const [reloadNonce, setReloadNonce] = useState(0);
+  // Read inside the poll's interval callback, never as a render dependency — see the poll effect.
+  const entriesRef = useRef(entries);
+  entriesRef.current = entries;
 
   useEffect(() => {
     if (!booted) {
@@ -289,6 +319,33 @@ export function useSandboxFiles(booted: boolean): UseSandboxFilesResult {
     );
     return () => { cancelled = true; };
   }, [booted, reloadNonce]);
+
+  useEffect(() => {
+    // Idle until the first load above lands `status: 'ready'` at least once — polling ahead of that
+    // would race the initial fetch's own `setStatus`/`setError` and could flip a genuine boot-time
+    // error back to a silently empty tree the instant the interval's first tick lands.
+    if (!booted || status !== 'ready') return;
+    // Guards against a slow response still in flight when the next tick fires — an unbounded dev
+    // machine slowdown must not queue ever more concurrent `GET /api/sandbox/files` calls.
+    let inFlight = false;
+    const timer = setInterval(() => {
+      if (inFlight) return;
+      inFlight = true;
+      fetchSandboxFiles()
+        .then((listing) => {
+          const capped = listing.slice(0, MAX_TREE_ENTRIES);
+          if (sandboxEntriesEqual(capped, entriesRef.current)) return;
+          setEntryCount(listing.length);
+          setEntries(capped);
+        })
+        // A background tick's failure (a momentary daemon hiccup) must not blank a tree already
+        // showing real files, or fight the visible `status`/`error` an explicit `reload()` owns —
+        // this poll only ever writes `entries`/`entryCount` on success.
+        .catch(() => {})
+        .finally(() => { inFlight = false; });
+    }, FILE_POLL_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [booted, status]);
 
   const nodes = useMemo(() => buildSandboxTree(entries), [entries]);
   const reload = useCallback(() => setReloadNonce((nonce) => nonce + 1), []);
