@@ -136,7 +136,13 @@ h1, h2 { margin: 0; font-family: var(--font-display); }
 @media (prefers-reduced-motion: reduce) { .pill-toolbar__link--busy svg { animation: none; } }
 
 .tab-strip {
-  display: flex; align-items: flex-end; gap: 2px; width: 100%; max-width: 900px; padding: 0 16px;
+  /* No `max-width` here on purpose — `.zana-shell__chrome`'s `align-items: center` (which is what
+     keeps `.pill-toolbar` centered above this) would otherwise center a capped-width strip too,
+     insetting it ~200px on a wide window instead of running to the same edge `.projects-view`
+     starts at. `width: 100%` with nothing capping it is Tovu-Runner's own approach ported from a
+     grid onto this flex chrome: Runner's `.tabstrip` has no `max-width` either, just its own small
+     `margin` inside a full-width grid row (`Tovu-Runner/src/renderer/app.css`). */
+  display: flex; align-items: flex-end; gap: 2px; width: 100%; padding: 0 16px;
   /* The active tab's own fill is this exact color (below), so its bottom edge disappears into
      this line instead of sitting on top of it — the "merges into the rule" look the design calls
      for. Ports Tovu-Runner's identical `border-bottom: 2px solid var(--fg)` on `.tabstrip`. */
@@ -201,7 +207,15 @@ h1, h2 { margin: 0; font-family: var(--font-display); }
 .zana-shell__content { flex: 1; min-height: 0; overflow: auto; }
 .zana-shell__content[hidden] { display: none; }
 
-.projects-view { max-width: 1100px; margin: 0 auto; padding: 28px 32px 48px; }
+/* No `max-width`/`margin: 0 auto` here: those centered this page in `.zana-shell__content` the
+   same way `.tab-strip`'s old `max-width` centered the strip above it, leaving both floating in
+   the middle of a wide window instead of starting at the window's left edge. `.projects-grid`'s
+   own `auto-fill` columns already reflow at any width, so nothing here needs a cap — matches
+   Tovu-Runner's `.main__head`/`.grid`, neither of which caps width either, they just pad
+   (`Tovu-Runner/src/renderer/app.css`). The 32px side padding is deliberately the same value
+   `.tab-strip`'s chrome padding (16px) plus its own (16px) add up to, so this page's left edge and
+   the tab strip's left edge land in the same place. */
+.projects-view { padding: 28px 32px 48px; }
 .projects-view__header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 20px; }
 .projects-view__header h1 { font-size: 22px; font-weight: 700; }
 .projects-view__status { color: var(--text-dim); }
@@ -213,32 +227,43 @@ h1, h2 { margin: 0; font-family: var(--font-display); }
 .project-card, .project-card--add {
   display: flex; flex-direction: column; text-align: left;
   border-radius: var(--radius-lg); border: 1px solid var(--line); background: var(--panel);
-  overflow: hidden; transition: box-shadow 120ms ease, border-color 120ms ease;
+  transition: box-shadow 120ms ease, border-color 120ms ease;
 }
 .project-card:hover, .project-card--add:hover { box-shadow: var(--shadow-md); border-color: var(--line-soft); }
 .project-card:focus-visible, .project-card--add:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 .project-card__port {
-  position: relative;
   display: flex; align-items: center; justify-content: center;
   height: 100px; background: var(--panel-2);
   font-family: var(--mono); font-size: 36px; font-weight: 500; color: var(--text-2);
+  /* Used to come from the card's own `overflow: hidden` instead — that also clipped the kebab's
+     dropdown (below) once the trigger moved into the title row and the dropdown started opening
+     lower down the card, so the corner-rounding moved here and the card is no longer a clipping
+     box for anything inside it. -1px accounts for the card's own 1px border this panel sits inside. */
+  border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
 }
 
-/* Revealed on hover/focus (or while its own menu is open) rather than always drawn — same
-   reasoning as Tovu-Runner's `.card__delete`: a grid whose every tile carries a visible control
-   reads as a screen about deleting things. */
-.project-card__menu { position: absolute; top: 8px; right: 8px; }
+.project-card__title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.project-card__name {
+  font-family: var(--font-display); font-weight: 600; font-size: 15px;
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* Always drawn, not hover-revealed. The hover-reveal this replaced was ported deliberately from
+   Tovu-Runner's own `.card__delete` technique, on the reasoning that a grid where every tile shows
+   a visible control reads as a screen about deleting things — overridden by direct user instruction:
+   a menu that only appears on hover is undiscoverable, and invisible outright on touch or
+   keyboard-only. Sits in the title row now (`.project-card__title`), not floating over the port
+   number. Hover/focus stay as emphasis (border/text contrast, below) rather than as the thing that
+   makes the trigger exist. */
+.project-card__menu { position: relative; flex: none; }
 .project-card__menu-trigger {
   display: inline-flex; align-items: center; justify-content: center;
   width: 26px; height: 26px; border-radius: var(--radius-sm);
   background: var(--panel); border: 1px solid var(--line); color: var(--text-dim);
-  opacity: 0; pointer-events: none; transition: opacity 120ms ease;
 }
-.project-card:hover .project-card__menu-trigger,
-.project-card:focus-within .project-card__menu-trigger,
-.project-card__menu-trigger[aria-expanded="true"] { opacity: 1; pointer-events: auto; }
-.project-card__menu-trigger:hover { border-color: var(--text-dim); color: var(--text); }
+.project-card__menu-trigger:hover,
+.project-card__menu-trigger:focus-visible { border-color: var(--text-dim); color: var(--text); }
 
 .project-card__menu-dropdown {
   position: absolute; top: calc(100% + 6px); right: 0; z-index: 5;
@@ -252,9 +277,13 @@ h1, h2 { margin: 0; font-family: var(--font-display); }
 .project-card__menu-item:hover { background: var(--hover-wash); }
 .project-card__menu-item--danger { color: var(--red); }
 .project-card__body { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px 16px; }
-.project-card__name { font-family: var(--font-display); font-weight: 600; font-size: 15px; }
 .project-card__status { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-dim); }
 .project-card__detail { font-size: 12px; color: var(--red); }
+/* `align-self: flex-start` opts out of `.project-card__body`'s default cross-axis stretch — needed
+   there so `.project-card__title`/`.project-card__status` (plain divs, sized by their own content
+   regardless) still span the full row, but a `.btn` is inline-flex and WOULD stretch full-width
+   without this, unlike every other `.btn`/`.btn--primary` elsewhere in this file. */
+.project-card__action { align-self: flex-start; }
 .project-card__meta { font-size: 12px; color: var(--text-faint); }
 
 .project-card--add {
@@ -268,9 +297,9 @@ h1, h2 { margin: 0; font-family: var(--font-display); }
    Page furniture, deliberately not card furniture. This form used to be a modal, and when it first
    moved into the tab it kept the modal's card — a 360px panel with a shadow, floating in the corner
    of an empty page. It still read as a dialog someone had forgotten to close. A tab's content is the
-   page, so the form gets the same frame `.projects-view` gets: same max-width, same padding, same
+   page, so the form gets the same frame `.projects-view` gets: same padding, same left edge, same
    22px/700 heading, no shadow and no panel of its own. */
-.create-project-view { max-width: 1100px; margin: 0 auto; padding: 28px 32px 48px; }
+.create-project-view { padding: 28px 32px 48px; }
 .create-form { display: flex; flex-direction: column; gap: 18px; max-width: 520px; }
 .create-form h1 { font-size: 22px; font-weight: 700; }
 .create-form__intro { margin: -10px 0 0; font-size: 13px; color: var(--text-dim); }

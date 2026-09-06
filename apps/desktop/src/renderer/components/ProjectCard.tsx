@@ -38,6 +38,15 @@ export function ProjectCard({ project, starting, busy, onActivate, onToggleRunni
   const elapsed = usePendingElapsed(isStarting);
   const detail = describeStatusDetail(project.statusDetail);
   const menu = useCardMenu();
+  // Shared by the status dot and the Start/Stop button below: a project mid-transition, or with an
+  // action already in flight for it, takes neither control — so a double click can't fire two starts.
+  const actionDisabled = busy || project.status === 'starting';
+  const actionLabel = project.status === 'running' ? 'Stop' : project.status === 'failed' ? 'Retry' : 'Start';
+  // Stop deliberately keeps the plain `.btn` treatment rather than `.btn--primary`'s orange: the
+  // accent is spent elsewhere on "here's something to start" (a stopped/failed card, the grid
+  // header's own `+ Create website`), and a grid where every RUNNING card also carries a loud accent
+  // button would drown that signal in orange precisely when there is nothing to prompt.
+  const actionClassName = project.status === 'running' ? 'btn' : 'btn btn--primary';
 
   return (
     <div
@@ -49,64 +58,77 @@ export function ProjectCard({ project, starting, busy, onActivate, onToggleRunni
         if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onActivate(); }
       }}
     >
-      <div className="project-card__port">
-        {project.port}
-        {/* stopPropagation on both events, not just click: the card above also activates on an
-            Enter/Space keydown, and a menu item is a real <button> a keyboard user can reach and
-            "press" the same way — without this, choosing Edit or Delete by keyboard would also
-            open the project underneath the menu. Mirrors Tovu-Runner's identical `CardConfirmOverlay`
-            guard (`Tovu-Runner/src/renderer/ProjectGrid.tsx`). */}
-        <div
-          className="project-card__menu"
-          role="group"
-          ref={menu.containerRef}
-          onClick={(event) => event.stopPropagation()}
-          onKeyDown={(event) => event.stopPropagation()}
-        >
-          <button
-            type="button"
-            className="project-card__menu-trigger"
-            aria-label={`${project.name} options`}
-            aria-haspopup="true"
-            aria-expanded={menu.open}
-            onClick={() => menu.setOpen((current) => !current)}
-          >
-            <Kebab size={14} />
-          </button>
-          {menu.open && (
-            <div className="project-card__menu-dropdown" role="menu">
-              <button
-                type="button"
-                role="menuitem"
-                className="project-card__menu-item"
-                onClick={() => { menu.setOpen(false); onEdit(); }}
-              >
-                Edit
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="project-card__menu-item project-card__menu-item--danger"
-                onClick={() => { menu.setOpen(false); onDelete(); }}
-              >
-                Delete
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
+      <div className="project-card__port">{project.port}</div>
       <div className="project-card__body">
-        <div className="project-card__name">{project.name}</div>
+        <div className="project-card__title">
+          <div className="project-card__name">{project.name}</div>
+          {/* stopPropagation on both events, not just click: the card above also activates on an
+              Enter/Space keydown, and a menu item is a real <button> a keyboard user can reach and
+              "press" the same way — without this, choosing Edit or Delete by keyboard would also
+              open the project underneath the menu. Mirrors Tovu-Runner's identical `CardConfirmOverlay`
+              guard (`Tovu-Runner/src/renderer/ProjectGrid.tsx`). */}
+          <div
+            className="project-card__menu"
+            role="group"
+            ref={menu.containerRef}
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => event.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="project-card__menu-trigger"
+              aria-label={`${project.name} options`}
+              aria-haspopup="true"
+              aria-expanded={menu.open}
+              onClick={() => menu.setOpen((current) => !current)}
+            >
+              <Kebab size={14} />
+            </button>
+            {menu.open && (
+              <div className="project-card__menu-dropdown" role="menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="project-card__menu-item"
+                  onClick={() => { menu.setOpen(false); onEdit(); }}
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="project-card__menu-item project-card__menu-item--danger"
+                  onClick={() => { menu.setOpen(false); onDelete(); }}
+                >
+                  Delete
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
         <div className="project-card__status">
           <StatusDot
             status={project.status}
             onClick={onToggleRunning}
-            disabled={busy || project.status === 'starting'}
+            disabled={actionDisabled}
             title={project.status === 'running' ? 'Click to stop' : 'Click to start'}
           />
           <span>{isStarting ? `Starting… ${elapsed}s` : describeStatus(project.status)}</span>
         </div>
         {project.status === 'failed' && detail && <div className="project-card__detail">{detail}</div>}
+        {/* Same stopPropagation guard as the kebab menu above, and for the same reason: this button
+            sits inside the card's own click/Enter/Space target. Mirrors `ProjectView.tsx`'s own
+            Start/Retry control (same label rule, same `onToggleRunning`/`busy`) rather than a second,
+            subtly different state machine for the same action. */}
+        <button
+          type="button"
+          className={`project-card__action ${actionClassName}`}
+          onClick={(event) => { event.stopPropagation(); onToggleRunning(); }}
+          onKeyDown={(event) => event.stopPropagation()}
+          disabled={actionDisabled}
+        >
+          {actionLabel}
+        </button>
         <div className="project-card__meta">
           Created {formatRelativeTime(project.createdAt)} · Zana v{__ZANA_APP_VERSION__}
         </div>
