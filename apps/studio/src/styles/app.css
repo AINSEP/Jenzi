@@ -39,7 +39,19 @@ input, textarea, select { font: inherit; color: inherit; }
      system. The previous purple bloom was a bolt.diy-matching touch, superseded. */
   background: var(--panel);
   border-bottom: 1px solid var(--line);
+  /* The desktop shell's whole-window drag handle — Chrome's own top bar, not an in-page splitter.
+     Harmless in a browser tab: `-webkit-app-region` is a Chromium/Electron-only property that does
+     nothing without a frameless/inset window behind it (`apps/desktop/src/main.ts`'s
+     `hiddenInset`), so this rule ships unconditionally rather than behind `.app--desktop`. Every
+     clickable descendant needs the matching `no-drag` override below, or a drag region here would
+     swallow its clicks. */
+  -webkit-app-region: drag;
 }
+/* macOS `hiddenInset` puts the traffic lights over the bar's top-left corner
+   (`apps/desktop/src/main.ts`'s `trafficLightPosition`) — reserve room for them so the wordmark
+   never sits underneath. Only in the desktop shell (`../desktopShell.ts`); a browser tab keeps the
+   plain 20px inherited from `.topbar` above. */
+.app--desktop .topbar { padding-left: 82px; }
 .topbar-left { display: flex; align-items: center; gap: 14px; }
 .wordmark { font-family: var(--font-display); font-size: 22px; font-weight: 700; letter-spacing: -0.02em; color: var(--text); }
 .wordmark .dim { color: var(--accent); font-weight: 500; }
@@ -47,6 +59,12 @@ input, textarea, select { font: inherit; color: inherit; }
 .icon-btn {
   display: inline-flex; align-items: center; justify-content: center;
   width: 30px; height: 30px; border-radius: 8px; color: var(--text-dim);
+  /* Both `.icon-btn`s the topbar renders (chat-panel toggle, rename) live inside `.topbar`'s drag
+     region above — without this override, the drag would eat their clicks. Applying it here rather
+     than scoping to `.topbar .icon-btn` covers this class everywhere it's reused (e.g.
+     `Workbench`'s file-tree toggle) for free; the property is a no-op outside a drag-region
+     ancestor, so that reuse costs nothing. */
+  -webkit-app-region: no-drag;
 }
 .icon-btn:hover { background: var(--hover-wash); color: var(--text); }
 /* Toggled state for a `PanelLeft` collapse button (`TopBar`'s chat toggle, `Workbench`'s file-tree

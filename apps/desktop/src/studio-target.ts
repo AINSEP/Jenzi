@@ -75,6 +75,34 @@ export function resolveStudioTarget(options: { readonly env?: NodeJS.ProcessEnv 
   return { url: parsed.toString(), origin: parsed.origin };
 }
 
+/** Query key/value the shell stamps onto the URL it loads, read by {@link markAsDesktopShell}. */
+const DESKTOP_SHELL_QUERY_KEY = 'shell';
+const DESKTOP_SHELL_QUERY_VALUE = 'desktop';
+
+/**
+ * Adds the desktop-shell marker to a Studio URL.
+ *
+ * A query param, not a preload-injected flag or IPC bridge: this module's sibling `main.ts` already
+ * commits to shipping neither ("no preload and no `ipcMain` handlers... a bridge would be a hole
+ * with nothing behind it"), and a query param needs neither — it rides on the URL this shell already
+ * builds and loads for itself. It also costs Studio nothing to read: `apps/studio/src/
+ * desktopShell.ts` checks `location.search` once at module load, no bridge to wire up on either
+ * side.
+ *
+ * It is inert everywhere else Studio is served. A browser tab hitting `:5273` directly never sets
+ * it, so the traffic-light inset it gates (`app.css`'s `.app--desktop .topbar`) never applies
+ * there, and Studio's SPA has no router or history logic that could trip over an unrecognized
+ * search param.
+ *
+ * @param input - `url`, the URL about to be loaded (its own query, if any, is preserved).
+ * @returns `url` with the marker query param set.
+ */
+export function markAsDesktopShell(input: { readonly url: string }): string {
+  const marked = new URL(input.url);
+  marked.searchParams.set(DESKTOP_SHELL_QUERY_KEY, DESKTOP_SHELL_QUERY_VALUE);
+  return marked.toString();
+}
+
 /**
  * Whether Studio is actually being served at `url`.
  *
