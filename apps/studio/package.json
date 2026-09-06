@@ -10,12 +10,12 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@jini-ai/agentic": "^0.3.0",
-    "@jini-ai/chat": "^0.3.4",
-    "@jini-ai/platform": "^0.3.0",
-    "@jini-ai/protocol": "^0.3.1",
-    "@jini-ai/ui": "^0.3.4",
-    "@jini-ai/vibecoding": "^0.3.0",
+    "@jini-ai/agentic": "link:../../../Jini/packages/agentic",
+    "@jini-ai/chat": "link:../../../Jini/packages/chat",
+    "@jini-ai/platform": "link:../../../Jini/packages/platform",
+    "@jini-ai/protocol": "link:../../../Jini/packages/protocol",
+    "@jini-ai/ui": "link:../../../Jini/packages/ui",
+    "@jini-ai/vibecoding": "link:../../../Jini/packages/vibecoding",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

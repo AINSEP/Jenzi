@@ -4,21 +4,20 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "setup": "./setup-links.sh",
     "dev": "node src/main.ts",
     "start": "node src/main.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@jini-ai/agent-runtime": "^0.3.1",
-    "@jini-ai/core": "^0.3.1",
-    "@jini-ai/daemon": "^0.3.1",
-    "@jini-ai/http-kit": "^0.3.2",
-    "@jini-ai/protocol": "^0.3.0",
-    "@jini-ai/sandbox": "^0.3.0",
-    "@jini-ai/server": "^0.3.0",
-    "@jini-ai/sidecar": "^0.3.0",
-    "@jini-ai/sqlite": "^0.3.0"
+    "@jini-ai/agent-runtime": "link:../../../Jini/packages/agent-runtime",
+    "@jini-ai/core": "link:../../../Jini/packages/core",
+    "@jini-ai/daemon": "link:../../../Jini/packages/daemon",
+    "@jini-ai/http-kit": "link:../../../Jini/packages/http-kit",
+    "@jini-ai/protocol": "link:../../../Jini/packages/protocol",
+    "@jini-ai/sandbox": "link:../../../Jini/packages/sandbox",
+    "@jini-ai/server": "link:../../../Jini/packages/server",
+    "@jini-ai/sidecar": "link:../../../Jini/packages/sidecar",
+    "@jini-ai/sqlite": "link:../../../Jini/packages/sqlite"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

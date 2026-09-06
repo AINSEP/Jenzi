@@ -5,15 +5,14 @@
   "type": "module",
   "main": "dist/main.js",
   "scripts": {
-    "setup": "./setup-links.sh",
     "build": "tsc -p tsconfig.json",
-    "dev": "npm run build && electron .",
+    "dev": "pnpm run build && electron .",
     "start": "electron .",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@jini-ai/desktop-host": "^0.3.0",
-    "@jini-ai/sidecar": "^0.3.0",
+    "@jini-ai/desktop-host": "link:../../../Jini/packages/desktop-host",
+    "@jini-ai/sidecar": "link:../../../Jini/packages/sidecar",
     "npm": "11.19.0"
   },
   "devDependencies": {
