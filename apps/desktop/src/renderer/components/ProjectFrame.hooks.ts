@@ -42,12 +42,18 @@ export interface ProjectFrameFailureCopy {
  * bearer-gated origin is a real, fully-loaded JSON body Chromium draws its own "Pretty-print"
  * control over, not a failure Chromium itself reports.
  *
- * The `HTTP 401` case gets its own copy because it is not a guess: `project-contracts.ts`'s
- * `buildProjectUrls` doc and `apps/server/src/security.ts`'s `installStrictApiAuth` together
- * confirm every request this daemon serves — `/`, `/admin`, `/studio` included — sits behind a
- * bearer gate with no exemption, and none of those three paths has a mounted route even for a
- * caller that presents one; the daemon serves nothing outside `/api/*` and three health probes
- * today. Any other failure gets the raw reason verbatim rather than an invented explanation.
+ * Two statuses get their own copy because neither is a guess; everything else gets the raw reason
+ * verbatim rather than an invented explanation.
+ *
+ * `HTTP 501` is `/admin` and `/studio`. `sandbox-routes.ts` reserves both subtrees
+ * (`RESERVED_DAEMON_PATHS`) and answers 501 rather than letting the catch-all proxy them to the
+ * project's own site — which is what it did before, byte for byte, so all three views rendered the
+ * same page while the toolbar named a different one each time. The daemon telling the truth here is
+ * what lets this panel do the same.
+ *
+ * `HTTP 401` is the `/api/*` surface, which `security.ts`'s `installStrictApiAuth` gates with no
+ * exemption an embedded view could satisfy. It is no longer what `/`, `/admin` or `/studio` return —
+ * this file's own doc used to say so, and that stopped being true when the site began serving.
  *
  * @param input - `reason`, the raw string captured by {@link useProjectFrame}.
  * @returns Title/detail copy for `ProjectFrame.tsx` to render.
@@ -55,13 +61,19 @@ export interface ProjectFrameFailureCopy {
  * @overallScore 100/100
  */
 export function describeFrameFailure(input: { readonly reason: string }): ProjectFrameFailureCopy {
+  if (input.reason.startsWith('HTTP 501')) {
+    return {
+      title: 'This view is not built yet',
+      detail: "A project's server does not serve an admin or a Studio of its own yet. It answers "
+        + 'here deliberately rather than falling through to the site, so this panel stays empty '
+        + 'instead of showing you the site under another name.',
+    };
+  }
   if (input.reason.startsWith('HTTP 401')) {
     return {
-      title: 'This view has no route yet',
-      detail: "This project's server gates every request behind a bearer token this embedded "
-        + "view has no way to present — and does not serve a page here even for a caller that "
-        + "does, since apps/server mounts nothing outside /api/* today. This panel stays empty "
-        + 'until both exist.',
+      title: 'This view needs a credential this frame cannot present',
+      detail: "This project's server gates the path behind a bearer token, and an embedded view "
+        + 'has no way to attach one to its own navigation.',
     };
   }
   return { title: "Couldn't load this view", detail: input.reason };

@@ -425,10 +425,13 @@ function isApiPath(path: string): boolean {
  *     lets a liveness probe skip the token with no encoding tricks needed at all.
  *  2. {@link isApiPath}: anything else under `/api` is gated — this is the surface
  *     `installStrictApiAuth`'s own doc says must never lose its bearer check. Anything NOT under
- *     `/api` is allowed with no token, because it is a project's own generated site
+ *     `/api` is allowed with no token: for most paths that is a project's own generated site
  *     (`sandbox-routes.ts`'s `/` catch-all) rather than daemon-internal surface, and that content is
  *     already reachable with no auth at all on the sandbox's own preview port — proxying it through
- *     here is not a new exposure, just a second path to the same thing.
+ *     here is not a new exposure, just a second path to the same thing. A handful of paths
+ *     (`sandbox-routes.ts`'s `RESERVED_DAEMON_PATHS`, e.g. `/admin`, `/studio`) are neither the site
+ *     nor daemon-internal surface — they answer `501` directly — but the same "not gated" call still
+ *     holds: nothing behind them needs the token any more than the site does.
  *
  * @param input - `path` (from {@link pathFromRequestUrl}), the raw `Authorization` header, and the
  *  expected `token`.
@@ -477,7 +480,9 @@ export function authorizeApiRequest(
  * port (`sandbox/local-provider.ts`'s header: not a security boundary either way), so leaving it
  * open here is not a new hole, just a second, more convenient way to reach the same unauthenticated
  * thing — which is exactly what an Electron `<webview>` needs, since it has no way to attach an
- * `Authorization` header to its own navigation request.
+ * `Authorization` header to its own navigation request. `sandbox-routes.ts`'s reserved paths
+ * (`/admin`, `/studio`) are in this same ungated bucket for a different reason — they carry no
+ * content at all yet, just a `501` — but "gated" was never the axis that mattered for them either.
  *
 
  * Does **not** protect against: a process running as this same user with ordinary filesystem
