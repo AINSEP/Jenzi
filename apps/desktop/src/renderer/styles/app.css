@@ -71,30 +71,117 @@ h1, h2 { margin: 0; font-family: var(--font-display); }
 }
 
 .pill-toolbar {
-  display: flex; align-items: center; gap: 10px;
-  padding: 6px 8px 6px 16px; border-radius: 999px;
+  display: flex; align-items: center; gap: 18px;
+  padding: 7px 8px 7px 18px; border-radius: 999px;
   background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow-md);
 }
-.pill-toolbar__mark { font-family: var(--font-display); font-weight: 700; font-size: 15px; letter-spacing: -0.01em; }
 
-.tab-strip { display: flex; align-items: flex-end; gap: 2px; width: 100%; max-width: 900px; padding: 0 16px; }
-.tab {
-  display: flex; align-items: center; gap: 8px;
-  height: 34px; padding: 0 14px; max-width: 220px;
-  color: var(--text-dim); font-size: 13px; white-space: nowrap;
-  background: transparent;
-  -webkit-app-region: no-drag;
-  /* Trapezoid, per the design — wider at the base where it meets the content, narrower at the top. */
-  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 100%, 0 100%);
+.pill-toolbar__brand { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+
+/* Ring + offset dot, ported from Tovu-Runner's `topnav__mark` (`Tovu-Runner/src/renderer/
+   app.css`) — a generic brand-mark shape, not the Runner logo asset itself (that stays out of this
+   repo per the port's own constraint). The ring is `currentColor` and only the dot carries the
+   accent, same reasoning Runner's version documents: accent is spent elsewhere on "this is live",
+   so the mark itself stays neutral ink. */
+.pill-toolbar__mark {
+  position: relative;
+  width: 18px; height: 18px; flex: none;
+  border: 1.5px solid currentColor; border-radius: 50%;
 }
-.tab:hover { background: var(--hover-wash); }
-.tab--active { background: var(--panel); color: var(--text); box-shadow: var(--shadow-md); }
+.pill-toolbar__mark::after {
+  content: '';
+  position: absolute; top: -2px; left: 50%;
+  width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%;
+  background: var(--accent);
+}
+
+.pill-toolbar__wordmark {
+  font-family: var(--font-display); font-weight: 700; font-size: 15px;
+  letter-spacing: -0.01em; white-space: nowrap;
+}
+
+.pill-toolbar__links { display: flex; align-items: center; gap: 2px; }
+/* A separate flex child from `__links`, so the toolbar's own `gap` (18px) reads as a deliberate
+   break before Settings rather than just another icon in the row — ports Runner's `topnav__tools`
+   grouping for the same reason. */
+.pill-toolbar__tools { display: flex; align-items: center; flex: none; }
+
+.pill-toolbar__link {
+  position: relative;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; flex: none; padding: 0; border-radius: 999px;
+  color: var(--text-faint);
+  -webkit-app-region: no-drag; /* every icon button sits inside a drag region below; see `.pill-toolbar` */
+}
+.pill-toolbar__link:hover { color: var(--text); background: var(--panel-2); }
+.pill-toolbar__link--active { color: var(--text); background: var(--panel-2); }
+.pill-toolbar__link--disabled { opacity: 0.45; cursor: default; }
+.pill-toolbar__link--disabled:hover { background: none; color: var(--text-faint); }
+.pill-toolbar__link:disabled { opacity: 0.4; cursor: default; }
+.pill-toolbar__link:disabled:hover { background: none; color: var(--text-faint); }
+
+/* The one live signal in the toolbar: how many supervised sites are actually running. Pinned to
+   the Projects link's corner, same placement as Runner's own `topnav__count`. */
+.pill-toolbar__count {
+  position: absolute; top: -2px; right: -2px; min-width: 15px; padding: 0 3px;
+  border-radius: 999px; background: var(--accent); color: var(--accent-ink);
+  font-family: var(--mono); font-size: 10px; line-height: 15px; text-align: center;
+  box-shadow: 0 0 0 2px var(--panel);
+}
+
+@keyframes zana-spin { to { transform: rotate(360deg); } }
+.pill-toolbar__link--busy svg { animation: zana-spin 0.8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .pill-toolbar__link--busy svg { animation: none; } }
+
+.tab-strip {
+  display: flex; align-items: flex-end; gap: 2px; width: 100%; max-width: 900px; padding: 0 16px;
+  /* The active tab's own fill is this exact color (below), so its bottom edge disappears into
+     this line instead of sitting on top of it — the "merges into the rule" look the design calls
+     for. Ports Tovu-Runner's identical `border-bottom: 2px solid var(--fg)` on `.tabstrip`. */
+  border-bottom: 2px solid var(--text);
+}
+.tab {
+  position: relative;
+  display: inline-flex; align-items: center; gap: 8px;
+  height: 34px; padding: 0 14px; max-width: 220px;
+  color: var(--text-2); font-size: 13px; font-weight: 500; white-space: nowrap;
+  background: var(--panel-2);
+  -webkit-app-region: no-drag;
+  /*
+   * Trapezoid with rounded top corners, via an SVG mask rather than `clip-path` — ports
+   * Tovu-Runner's identical technique (`Tovu-Runner/src/renderer/app.css`'s `.tab`) and its
+   * documented reason: `clip-path: shape(... round ...)` is spec-legal but unsupported in the
+   * Chromium build this app ships on, and a plain `clip-path: polygon(...)` cannot round a corner
+   * at all. The `Q` (quadratic Bezier) corners are load-bearing, not decorative: `Q <original
+   * sharp-corner point> <end>` is mathematically guaranteed to bulge toward its own control point,
+   * which IS the sharp vertex being rounded — so, unlike an `A` (arc) command, there is no wrong
+   * sweep-flag it could pick and no risk of the corner rounding inward into a notch instead of
+   * outward into a curve.
+   *
+   * Fixed 100x34 viewBox, 34 matching `height` exactly, so the vertical axis maps 1:1 to real
+   * pixels regardless of how wide `mask-size: 100% 100%` stretches the horizontal axis for a
+   * given tab's label — the corner radius scales with tab width as a result, which reads fine
+   * across this app's ~100-220px tab range.
+   */
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 34' preserveAspectRatio='none'%3E%3Cpath d='M0 34 L10.86 5.6 Q13 0 19 0 L81 0 Q87 0 89.14 5.6 L100 34 Z' fill='black'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 34' preserveAspectRatio='none'%3E%3Cpath d='M0 34 L10.86 5.6 Q13 0 19 0 L81 0 Q87 0 89.14 5.6 L100 34 Z' fill='black'/%3E%3C/svg%3E");
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  cursor: pointer;
+}
+.tab:hover { background: var(--panel); color: var(--text); }
+.tab--active { background: var(--text); color: var(--bg); font-weight: 600; }
+.tab--fleet { padding: 0 18px; }
 .tab__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab__close {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 18px; height: 18px; border-radius: 5px; color: var(--text-faint); flex-shrink: 0;
+  width: 18px; height: 18px; border-radius: 5px; color: inherit; flex-shrink: 0;
+  opacity: 0.6;
 }
-.tab__close:hover { background: var(--hover-wash); color: var(--text); }
+.tab__close:hover { background: var(--hover-wash); opacity: 1; }
+.tab--active .tab__close:hover { background: rgba(255, 255, 255, 0.18); }
 
 .action-error {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
