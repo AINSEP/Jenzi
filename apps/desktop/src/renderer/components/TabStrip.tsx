@@ -7,6 +7,13 @@ import type { Project } from '../types';
  * project in the order it was opened. Closing a tab (×) only removes the view — the project it
  * belonged to keeps running; that's the status dot's job, not this component's.
  *
+ * "New Website" is a real, selectable, non-closeable tab like "All" — not a button that pops a
+ * dialog. Selecting it is `onSelect('new')`; `../App.tsx` renders `CreateProjectForm` as that tab's
+ * body, the same way it renders `ProjectsGrid` for "All". The grid header's "+ Create website"
+ * button and the dashed "Add project" card (`ProjectsGrid.tsx`, `CreateProjectCard.tsx`) select the
+ * same tab id through their own `onCreate` prop, so there is one create entry point behind three
+ * affordances, not three — now by navigation, not by dialog.
+ *
  * Each project tab is a `<div role="tab">` rather than a `<button>`: it needs a real nested
  * `<button>` for the close control, and a button cannot contain another interactive element.
  */
@@ -16,13 +23,9 @@ export interface TabStripProps {
   readonly activeTabId: string;
   readonly onSelect: (id: string) => void;
   readonly onClose: (id: string) => void;
-  /** "New Website"'s click handler — the same `openCreateDialog` the grid header's "+ Create
-   *  website" button and the dashed "Add project" card already call (`CreateProjectDialog.tsx`),
-   *  so there is one create entry point behind three affordances, not three. */
-  readonly onCreate: () => void;
 }
 
-export function TabStrip({ projects, openTabs, activeTabId, onSelect, onClose, onCreate }: TabStripProps) {
+export function TabStrip({ projects, openTabs, activeTabId, onSelect, onClose }: TabStripProps) {
   const byId = new Map(projects.map((project) => [project.id, project] as const));
   return (
     <div className="tab-strip" role="tablist">
@@ -35,10 +38,13 @@ export function TabStrip({ projects, openTabs, activeTabId, onSelect, onClose, o
       >
         All
       </button>
-      {/* Not `role="tab"`/`aria-selected`: it never becomes the strip's selected tab, it only pops
-          the create dialog as an overlay over whatever tab is already showing — so it is styled
-          like a tab (same trapezoid, same strip) but behaves like the button it actually is. */}
-      <button type="button" className="tab tab--fleet" onClick={onCreate}>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={activeTabId === 'new'}
+        className={`tab tab--fleet${activeTabId === 'new' ? ' tab--active' : ''}`}
+        onClick={() => onSelect('new')}
+      >
         + New Website
       </button>
       {openTabs.map((id) => {

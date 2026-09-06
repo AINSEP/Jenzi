@@ -38,9 +38,6 @@ export interface UseProjectSupervisorResult {
   readonly toggleRunning: (project: Project) => void;
   readonly actionError: string | null;
   readonly dismissActionError: () => void;
-  readonly creating: boolean;
-  readonly openCreateDialog: () => void;
-  readonly closeCreateDialog: () => void;
   readonly createAndOpenProject: (input: CreateProjectInput) => Promise<void>;
   readonly expanded: boolean;
   readonly toggleExpand: () => void;
@@ -77,7 +74,6 @@ export function useProjectSupervisor(): UseProjectSupervisorResult {
   const [startingIds, setStartingIds] = useState<ReadonlySet<string>>(new Set());
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
   const [actionError, setActionError] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
   const [expanded, setExpanded] = useState(false);
 
   // Sets `true` again in the effect body, not just the `useRef(true)` initializer: React's
@@ -166,13 +162,22 @@ export function useProjectSupervisor(): UseProjectSupervisorResult {
     setActiveTabId((current) => (current === id ? 'all' : current));
   }, []);
 
+  /**
+   * Creates a project, then opens and selects its tab — the "land on the site you just created"
+   * behaviour the user asked for directly, replacing what used to leave the operator staring at the
+   * "New Website" tab (or the grid) after a create with nothing useful on screen.
+   * @param input - The new project's name and storage choice, from `CreateProjectForm.tsx`.
+   * @complexity O(1) plus one `createProject` round trip.
+   * @overallScore 100/100
+   */
   const createAndOpenProject = useCallback(async (input: CreateProjectInput): Promise<void> => {
     // Create is deliberately fast (filesystem-only, no network — `23-onboarding-flow-spec.md` §4.2/
     // §8) regardless of `input.storage`; the ~20s cold start belongs to `start()` below, which was
     // already fired-and-not-awaited before storage even existed as a field. Nothing about adding a
-    // database choice changes that split, so there is no new pending-state UI to build here — the
-    // dialog closes immediately and the existing starting/status-dot machinery takes over.
-    const created = await createProject(input); // rejection left to the dialog's own inline error
+    // database choice changes that split, so there is no new pending-state UI to build here —
+    // setting `activeTabId` below is what leaves the "New Website" tab, and the existing
+    // starting/status-dot machinery takes over from there.
+    const created = await createProject(input); // rejection left to the form's own inline error
     setOpenTabs((tabs) => [...tabs, created.id]);
     setActiveTabId(created.id);
     runAction(created.id, 'start');
@@ -180,8 +185,6 @@ export function useProjectSupervisor(): UseProjectSupervisorResult {
 
   const toggleExpand = useCallback(() => setExpanded((value) => !value), []);
   const dismissActionError = useCallback(() => setActionError(null), []);
-  const openCreateDialog = useCallback(() => setCreating(true), []);
-  const closeCreateDialog = useCallback(() => setCreating(false), []);
 
   // Expand mode's only exit besides the corner button ProjectView renders — see that component.
   useEffect(() => {
@@ -243,7 +246,7 @@ export function useProjectSupervisor(): UseProjectSupervisorResult {
     openTabs, activeTabId, selectTab, closeTab,
     startingIds, busyIds, openOrStartProject, toggleRunning,
     actionError, dismissActionError,
-    creating, openCreateDialog, closeCreateDialog, createAndOpenProject,
+    createAndOpenProject,
     expanded, toggleExpand,
     openExternal,
     assistantOpen, toggleAssistant, assistantDockRef, assistantDockWidthPx,

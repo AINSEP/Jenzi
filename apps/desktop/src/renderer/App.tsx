@@ -4,7 +4,7 @@ import { PillToolbar } from './components/PillToolbar';
 import { TabStrip } from './components/TabStrip';
 import { ProjectsGrid } from './components/ProjectsGrid';
 import { ProjectView } from './components/ProjectView';
-import { CreateProjectDialog } from './components/CreateProjectDialog';
+import { CreateProjectForm } from './components/CreateProjectForm';
 import { AssistantDock } from './components/AssistantDock';
 import { useProjectSupervisor } from './App.hooks';
 
@@ -59,7 +59,6 @@ export function App() {
             activeTabId={s.activeTabId}
             onSelect={s.selectTab}
             onClose={s.closeTab}
-            onCreate={s.openCreateDialog}
           />
         </div>
       )}
@@ -76,9 +75,18 @@ export function App() {
           busyIds={s.busyIds}
           onActivate={s.openOrStartProject}
           onToggleRunning={s.toggleRunning}
-          onCreate={s.openCreateDialog}
+          onCreate={() => s.selectTab('new')}
         />
       </div>
+      {/* Unmounted (not merely hidden) when the operator navigates away, unlike the tabs below —
+          `TabStrip.tsx`'s own doc explains why "New Website" is a real tab now; there is no reason
+          for a half-filled form to survive a trip away from it, and this keeps a fresh mount as the
+          simplest way to guarantee that (the token field's own DOM node included). */}
+      {s.activeTabId === 'new' && !s.expanded && (
+        <div className="zana-shell__content">
+          <CreateProjectForm onCreate={s.createAndOpenProject} />
+        </div>
+      )}
       {s.projects?.filter((project) => s.openTabs.includes(project.id)).map((project) => (
         <ProjectView
           key={project.id}
@@ -91,7 +99,6 @@ export function App() {
           onOpenExternal={s.openExternal}
         />
       ))}
-      {s.creating && <CreateProjectDialog onCreate={s.createAndOpenProject} onClose={s.closeCreateDialog} />}
       {/* Hidden in expand mode along with the rest of the chrome — a floating assistant button over
           a project's own full-window view would defeat the point of expanding it. */}
       {!s.expanded && (

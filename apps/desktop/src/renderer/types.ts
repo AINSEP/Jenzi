@@ -39,8 +39,8 @@ export type StorageKind = 'sqlite' | 'supabase';
 
 /**
  * A project's database choice at creation time. `sqlite` is zero-configuration and the default —
- * see `components/CreateProjectDialog.tsx`'s doc for why the dialog never shows a token field for
- * it. Only these two exist; per `ADS-project-knowledge/reports/23-onboarding-flow-spec.md` §6, a
+ * see `components/CreateProjectForm.tsx`'s doc for why the form never shows a token field for it.
+ * Only these two exist; per `ADS-project-knowledge/reports/23-onboarding-flow-spec.md` §6, a
  * third ("custom") option in Tovu-Runner's own onboarding flow is UI-complete but a permanent
  * backend dead end — Zana does not repeat that shape, and does not show a disabled placeholder for
  * a provider that does not exist yet either.
@@ -50,7 +50,7 @@ export type StorageKind = 'sqlite' | 'supabase';
  * open question (the frozen contract once typed it optional) toward the stricter reading a token
  * alone cannot resolve to a project, so the UI never had a reason to make it optional either.
  * `resolveStorageDriver` in that module throws for `supabase` today (no driver registered yet) —
- * this dialog still offers it rather than hiding it, so that throw surfaces as this build's honest,
+ * this form still offers it rather than hiding it, so that throw surfaces as this build's honest,
  * immediate failure instead of Tovu-Runner's silent permanent-dead-project shape.
  */
 export type ProjectStorageInput =
