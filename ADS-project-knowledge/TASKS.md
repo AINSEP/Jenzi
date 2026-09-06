@@ -7,6 +7,66 @@ Ports: studio `:5273` · admin `:5373` · server `:5473`.
 
 ---
 
+## Session `zana-10` — 2026-09-05 night
+
+Picked up the handoff below. What changed since it was written:
+
+- `41142bf` **the desktop project supervisor is committed** — 56 files that had been sitting
+  uncommitted in the working tree. 225 tests green at the time of commit.
+- `48234e6` **the desktop bridge could never load.** `package.json` is `"type": "module"`, so the
+  `dist/preload.js` tsc emitted was ESM, and Electron cannot load an ESM preload into a
+  `sandbox: true` renderer — it fails silently, `window.zana` never appears, and the renderer shows
+  its bridge-missing state *from inside the desktop app*. Every symptom pointed at the window.
+  `vite.preload.config.ts` now emits one bundled CommonJS `dist/preload.cjs`. `sandbox: true` kept.
+- `301a45c` **the whole project lifecycle is now proven**, not just start/stop:
+  `apps/desktop/tests/project-lifecycle.test.ts` runs create → provision → port → real
+  `/api/health` 200 → orphan reconcile → stop against a real `apps/server` daemon.
+- `1cc5239` **Tovu-Runner's nav ported** — pill toolbar, trapezoid tabs. Tab order is now
+  `All` → `New Website` → opened sites; the first two are permanent. **Leona says the New Website
+  behaviour is wrong; awaiting her description of what it should do.**
+
+Corrections to the handoff below:
+
+- **`pnpm dev` / `pnpm start` in `apps/desktop` cannot work alone.** Unpackaged, `main.ts` requires a
+  Vite dev server on `:5573` that no script starts. Undocumented, still unfixed.
+- **`reports/20` never read Tovu-Runner's renderer**, only its registry — so the UI prior art was
+  never captured. Read directly from `Tovu-Runner/src/renderer/App.tsx` this session: two views
+  (`View admin`/`View site`), `<webview>` not `<iframe>`, hidden-not-unmounted on tab switch, and a
+  single guest whose `src` is swapped rather than one guest per view.
+- **The stale 107-node `Tovu-Runner` codebase-memory project has been deleted.** Only
+  `Users-la-Programming-Tovu-Runner` (898 nodes) remains.
+- Reports `00`–`19` live in `.local-artifacts/` — the folder AGENTS.md defines as session-only —
+  while this file cites `11`, `12` and `17` as authority. They are committed, so nothing is lost.
+
+**Gap 3 was misdiagnosed in the handoff below.** The Document tab is not a fake fixture: it renders a
+real, working `@jini-ai/vibecoding` demo with live undo/redo, and `BaseChat.hooks.ts` calls the real
+`propose_edits` tool against that same document. Its only fault was carrying no label, so it reads as
+the user's own site. Deleting it — which the handoff and the dispatch both proposed — would have left
+the composer's macros wired to a document with nowhere to render, turning them into silent no-ops.
+It now carries a disclosure banner in Diff's voice instead.
+
+**Gap 5 is fixed by polling, not by change events.** `/api/sandbox/*` exposes only
+`state`/`boot`/`files`/`file`/`exec`; the daemon's `onFileChange` watcher is not routed. The tree now
+polls `GET /api/sandbox/files` every 4s while booted. Real push events still need a server route —
+that remains open work, not done.
+
+**A created site serves nothing.** Verified: a running project answers `401 API_TOKEN_REQUIRED` on
+all three of `/`, `/admin`, `/studio`, and the `<webview>` renders that JSON under Chromium's
+"Pretty-print" checkbox. Two causes: the URLs carry no bearer token, and nothing ever provisions a
+starter app into a new project's sandbox — the coffee shop only has content because Studio's agent
+generated it. `apps/server` may not mount admin or studio at all yet.
+
+**The New Website tab was built wrong.** It opens the existing modal; Leona wants the tab body itself
+to be the create form, and the user to land in the new project afterwards. `create-flow` is on it.
+
+In flight when this was written: `tailwind-lie` (gap 1), `studio-honesty` (gaps 2 and 4),
+`workbench-truth` (gaps 3 and 5, reported), `create-flow` (the create flow).
+
+Still untouched: the `__tests__/` rename (fix the root glob, move them back) — deferred only
+because it collides with agents running tests.
+
+---
+
 ## Session handoff — 2026-09-05 evening
 
 Written for the session that picks this up. Status is what is TRUE, not what was intended.
