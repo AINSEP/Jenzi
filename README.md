@@ -26,39 +26,40 @@ together end to end.
 
 ## Prerequisites
 
-Zana consumes Jini from a **sibling checkout**, not from the registry — clone
-`Jini` next to `Zana` so the two share a parent directory, and build its
-packages. The `@jini-ai/*` versions in each app's `package.json` describe what
-Zana is written against; the local links are what dev actually resolves.
-
-Each app links itself with its own script, because the links live in gitignored
-`node_modules` and so do not survive a clone:
+**A sibling Jini checkout is required.** Zana consumes Jini from a working copy
+next to it, not from the registry. Clone `Jini` so that it and `Zana` share a
+parent directory, and build its packages — Zana resolves `dist/`, so an unbuilt
+Jini fails at import, not at install:
 
 ```bash
-./apps/server/setup-links.sh        # re-runnable; warns if a Jini package is unbuilt
+git clone <jini-remote> Jini && cd Jini && pnpm install && pnpm -r run build
 ```
 
-**A fresh clone does not currently reach a running app.** This is known and
-tracked; do not read the Run block below as a working recipe yet. What breaks,
-in order:
+Every `@jini-ai/*` dependency in this repo is declared with pnpm's `link:`
+protocol pointing at `../../../Jini/packages/<name>`, so the links are created by
+`pnpm install` rather than by a side script. Two things follow from that, both
+deliberate:
 
-1. There is no `pnpm install` step anywhere in this README, and without one
-   every command below is `vite: command not found`.
-2. `apps/desktop` pins `@jini-ai/desktop-host@^0.3.0`, whose latest published
-   release is `0.1.2`. That fails the install for the **whole workspace**, not
-   just that app — excluding the project with `--filter` does not help, pnpm
-   still resolves it.
-3. The four unpublished packages above cannot be fetched from the registry, so
-   they need the `link:` protocol rather than a version range.
-4. Only `apps/server` and `apps/desktop` have a `setup-links.sh`. There is no
-   scripted path to a linked `apps/studio` or `apps/admin`.
-5. `apps/admin/src/styles.css` imports `@jini-ai/tokens` three times and no
-   `package.json` in this repo declares it. It resolves in an existing checkout
-   only because of a hand-made symlink that no script creates.
+- **The sibling path is the contract.** It is written into each app's
+  `package.json`. A Jini checkout somewhere else needs those paths edited; there
+  is no environment override.
+- **`link:` carries no version range.** Zana resolves whatever the checkout has,
+  so the manifests no longer record which `@jini-ai/*` version Zana was written
+  against. This matches what dev already resolved — the previous version ranges
+  were not what got loaded.
 
-The fix for 2–5 is one change — the pending pnpm consolidation, which moves the
-unpublished packages onto `link:` so a single `pnpm install` links all four
-apps.
+pnpm is the only package manager used here. The root `packageManager` field pins
+`pnpm@9.0.0`, so corepack fetches the matching version. **Do not run `npm install`
+inside an app** — it replaces the Jini links with registry copies, and the four
+unpublished packages above will 404.
+
+## Setup
+
+One install, from the repo root, links all four apps:
+
+```bash
+pnpm install
+```
 
 ## Run
 
@@ -68,7 +69,30 @@ Each app runs independently in dev:
 pnpm --filter @zana/server dev   # http://localhost:5473
 pnpm --filter @zana/admin dev    # http://localhost:5373
 pnpm --filter @zana/studio dev   # http://localhost:5273 (proxies /api to :5473)
+pnpm --filter @zana/desktop dev  # builds, then launches the Electron shell
 ```
+
+Studio expects the server to be up: it proxies `/api` to :5473 and attaches the
+daemon's bearer token in the dev server, so the browser never holds it. Starting
+Studio first is fine — the resulting 401s are the honest signal that no daemon is
+listening yet.
+
+## Checks
+
+```bash
+pnpm test        # vitest, repo-wide
+pnpm typecheck   # every app
+```
+
+## Known rough edges
+
+- **`pnpm typecheck` fails.** `apps/admin` has three pre-existing `TS2345`
+  errors (`AssistantDock.hooks.tsx`, `EmbedInsertControl.tsx`,
+  `WidgetPickerDialog.tsx`). They are a known, accepted baseline, not new
+  breakage; `apps/server`, `apps/studio` and `apps/desktop` are clean.
+- **The Electron binary downloads on first launch, not at install.**
+  `electron@43` dropped its postinstall hook, so the first
+  `pnpm --filter @zana/desktop dev` pauses to fetch it.
 
 ## License
 
