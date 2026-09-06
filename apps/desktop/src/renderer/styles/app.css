@@ -234,28 +234,32 @@ h1, h2 { margin: 0; font-family: var(--font-display); }
 .project-card--add__title { font-family: var(--font-display); font-weight: 600; color: var(--text); }
 .project-card--add__subtitle { font-size: 12px; color: var(--text-faint); }
 
-/* ---------- "New Website" tab (its content is this form, not a dialog) ---------- */
+/* ---------- "New Website" tab ----------
+   Page furniture, deliberately not card furniture. This form used to be a modal, and when it first
+   moved into the tab it kept the modal's card — a 360px panel with a shadow, floating in the corner
+   of an empty page. It still read as a dialog someone had forgotten to close. A tab's content is the
+   page, so the form gets the same frame `.projects-view` gets: same max-width, same padding, same
+   22px/700 heading, no shadow and no panel of its own. */
 .create-project-view { max-width: 1100px; margin: 0 auto; padding: 28px 32px 48px; }
-.dialog {
-  display: flex; flex-direction: column; gap: 14px; width: 360px; padding: 20px;
-  border-radius: var(--radius-lg); background: var(--panel); box-shadow: var(--shadow-md);
+.create-form { display: flex; flex-direction: column; gap: 18px; max-width: 520px; }
+.create-form h1 { font-size: 22px; font-weight: 700; }
+.create-form__intro { margin: -10px 0 0; font-size: 13px; color: var(--text-dim); }
+.create-form__field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-dim); }
+.create-form__field input {
+  height: 38px; padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--line);
+  background: var(--bg); color: var(--text); font-size: 14px;
 }
-.dialog h2 { font-size: 16px; }
-.dialog__field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-dim); }
-.dialog__field input {
-  height: 34px; padding: 0 10px; border-radius: var(--radius-sm); border: 1px solid var(--line);
-  background: var(--bg); color: var(--text);
-}
-.dialog__hint { font-size: 11px; }
-.dialog__hint--error { color: var(--red); }
-.dialog__error { margin: 0; font-size: 12px; color: var(--red); }
-.dialog__actions { display: flex; justify-content: flex-end; gap: 8px; }
+.create-form__hint { font-size: 11px; }
+.create-form__hint--error { color: var(--red); }
+.create-form__error { margin: 0; font-size: 12px; color: var(--red); }
+/* Leading, not trailing. A dialog puts its confirm button bottom-right because the eye ends at the
+   backdrop's edge; a page has no such edge, so the primary action sits where the fields start. */
+.create-form__actions { display: flex; justify-content: flex-start; gap: 8px; }
 
-/* The "Database" section of the create dialog — a plain `<fieldset>`, not styled as its own card,
-   so it reads as part of one form rather than a wizard step (`23-onboarding-flow-spec.md` §1: one
-   screen, not a wizard). */
-.dialog__storage { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; border: none; }
-.dialog__storage legend { padding: 0; margin-bottom: 2px; font-size: 13px; color: var(--text-dim); }
+/* The "Database" section — a plain `<fieldset>`, not styled as its own card, so it reads as part of
+   one form rather than a wizard step (`23-onboarding-flow-spec.md` §1: one screen, not a wizard). */
+.create-form__storage { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; border: none; }
+.create-form__storage legend { padding: 0; margin-bottom: 2px; font-size: 13px; color: var(--text-dim); }
 .storage-options { display: flex; gap: 14px; }
 .storage-option { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .storage-supabase-fields {

@@ -46,11 +46,13 @@ export function CreateProjectForm({ onCreate }: CreateProjectFormProps) {
 
   return (
     <div className="create-project-view">
-      {/* `.dialog`'s styling (card, field, and action classes) is reused as-is — the "New Website"
-          tab's form is visually the same card this used to be, just no longer on a backdrop. */}
-      <form className="dialog" onSubmit={submit}>
-        <h2>Create website</h2>
-        <label className="dialog__field">
+      {/* Page furniture, not card furniture. Reusing the old `.dialog` card here left a 360px
+          shadowed panel floating in the corner of an empty page — it still read as a dialog someone
+          had forgotten to close. `.create-form` takes the same frame `.projects-view` takes. */}
+      <form className="create-form" onSubmit={submit}>
+        <h1>Create website</h1>
+        <p className="create-form__intro">A site of its own — its own port, its own database, its own git repo.</p>
+        <label className="create-form__field">
           <span>Name</span>
           <input
             autoFocus
@@ -61,7 +63,7 @@ export function CreateProjectForm({ onCreate }: CreateProjectFormProps) {
           />
         </label>
 
-        <fieldset className="dialog__storage" disabled={submitting}>
+        <fieldset className="create-form__storage" disabled={submitting}>
           <legend>Database</legend>
           <div className="storage-options">
             {STORAGE_OPTIONS.map((option) => (
@@ -82,7 +84,7 @@ export function CreateProjectForm({ onCreate }: CreateProjectFormProps) {
               always-visible token field for it would make the easy path look harder than it is. */}
           {storage === 'supabase' && (
             <div className="storage-supabase-fields">
-              <label className="dialog__field">
+              <label className="create-form__field">
                 <span>Project URL</span>
                 <input
                   type="url"
@@ -92,10 +94,10 @@ export function CreateProjectForm({ onCreate }: CreateProjectFormProps) {
                   disabled={submitting}
                 />
                 {supabaseUrl.length > 0 && !supabaseUrlValid && (
-                  <span className="dialog__hint dialog__hint--error">Must be a full https:// URL.</span>
+                  <span className="create-form__hint create-form__hint--error">Must be a full https:// URL.</span>
                 )}
               </label>
-              <label className="dialog__field">
+              <label className="create-form__field">
                 <span>API token</span>
                 {/* Uncontrolled — deliberately not a React-state value. See `.hooks.ts`'s header for
                     why: the DOM must never hold this any longer than it takes to read it once. */}
@@ -112,8 +114,8 @@ export function CreateProjectForm({ onCreate }: CreateProjectFormProps) {
           )}
         </fieldset>
 
-        {error && <p className="dialog__error">{error}</p>}
-        <div className="dialog__actions">
+        {error && <p className="create-form__error">{error}</p>}
+        <div className="create-form__actions">
           <button type="submit" className="btn btn--primary" disabled={submitting || !canCreate}>
             {submitting ? 'Creating…' : 'Create'}
           </button>
