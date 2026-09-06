@@ -2,7 +2,7 @@
  * Tests for `apps/server/src/security.ts`.
  *
  * Placed in `tests/` rather than `src/**\/__tests__/` because that is the only location the repo's
- * runner actually collects: `vitest.config.ts:18` includes `apps/**\/tests/**\/*.test.ts` and
+ * runner actually collects: `vitest.config.ts` includes `apps/**\/__tests__/**\/*.test.ts` and
  * nothing under `src/`.
  *
  * The gate is asserted against a real `http.Server` rather than a mocked one. The whole reason
