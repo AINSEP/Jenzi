@@ -17,13 +17,16 @@
  */
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
+import { allocatePort } from '@jini-ai/sidecar';
 import { createLocalNodeDaemon } from '@jini-ai/server';
 import { createSandboxRoutes } from './sandbox-routes.ts';
 import { createLocalSandboxProvider } from './sandbox/index.ts';
+import { createStudioRoutes } from './studio-routes.ts';
 import {
   applyOriginAllowList, hardenedDaemonSurface, installStrictApiAuth, provisionApiToken,
-  resolveTokenFile,
+  resolveTokenFile, STUDIO_DEV_ORIGINS,
 } from './security.ts';
 import type { ResolveRunInputContext, ResolvedRunInput } from '@jini-ai/daemon';
 
@@ -62,12 +65,30 @@ await mkdir(appDir, { recursive: true });
 // 5273 = studio, 5373 = admin, 5473 = server. `0` asks the OS for any free port.
 const port = Number(process.env.PORT ?? 5473);
 
+// This project's own dedicated Studio dev-server port — allocated here, before the daemon
+// composes, because it has to be in the origin allow-list below and that list is read once at
+// composition time (see the next comment). `studio-routes.ts`'s header has the full reasoning for
+// why every project gets its own Studio instance rather than sharing the standalone `:5273` one.
+const studioPortAllocation = await allocatePort({ host: '127.0.0.1', label: 'zana-studio' });
+const studioPort = studioPortAllocation.port;
+
 // Browser origins allowed to reach `/api`, and the API gate's token. Both must be set BEFORE
 // `createLocalNodeDaemon`: the origin guard reads its list once at composition time, so a later
-// write is never seen. The full rationale — including why the allow-list is two exact origins and
-// not the wider `JINI_WEB_PORT` — lives in `security.ts` beside the code, deliberately in one
-// place rather than duplicated here where the two would drift.
-const allowedOrigins = applyOriginAllowList({ env: process.env });
+// write is never seen. The full rationale — including why the allow-list is exact origins and not
+// the wider `JINI_WEB_PORT` — lives in `security.ts` beside the code, deliberately in one place
+// rather than duplicated here where the two would drift. `studioPort`'s two loopback spellings join
+// the default `STUDIO_DEV_ORIGINS` (the standalone `:5273` instance) rather than replacing them —
+// both are real Studio origins that may call this daemon's `/api`.
+const allowedOrigins = applyOriginAllowList(
+  { env: process.env },
+  {
+    origins: [
+      ...STUDIO_DEV_ORIGINS,
+      `http://localhost:${studioPort}`,
+      `http://127.0.0.1:${studioPort}`,
+    ],
+  },
+);
 // `resolveTokenFile` rather than a path built here: the token must NOT live under `dataDir`.
 // Agent runs execute at `<dataDir>/workspace` with `permissionMode: 'bypass'`, which puts
 // `<dataDir>/api-token` exactly one `../` from model-authored code. That guard is the reason
@@ -209,6 +230,13 @@ const sandboxes = createLocalSandboxProvider({
   projectName: SANDBOX_PROJECT_NAME,
 });
 const sandboxRoutes = createSandboxRoutes({ provider: sandboxes });
+// `apps/studio` sits two directories up from this file (`src/main.ts` -> `apps/server` -> `apps` ->
+// `apps/studio`), resolved from `import.meta.url` rather than `process.cwd()` so this is correct
+// regardless of the directory the daemon happened to be launched from
+// (`apps/desktop/src/project-process.ts` spawns it with `cwd: <repoRoot>/apps/server`, but nothing
+// here should depend on that staying true).
+const studioDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'studio');
+const studioRoutes = createStudioRoutes({ daemonPort: port, studioPort, studioDir });
 
 const daemon = await createLocalNodeDaemon({
   dataDir, packs: [], port, resolveRunInput,
@@ -217,10 +245,15 @@ const daemon = await createLocalNodeDaemon({
   // The preset's documented seam for product routes — "Incubating capabilities register their
   // routes here instead of becoming downward dependencies of this locked host preset"
   // (`create-local-node-daemon.ts:112-114`). This file does not grow an Express app of its own.
-  httpExtensions: [sandboxRoutes.extension],
+  // `studioRoutes` before `sandboxRoutes`: both extensions mount onto the same Express app in this
+  // array's order, and `sandboxRoutes.extension`'s own catch-all is a path-less `app.use` that
+  // matches everything — registered first, it would answer `/studio` itself (proxying it to the
+  // site) before `studioRoutes`'s `GET /studio` handler ever ran.
+  httpExtensions: [studioRoutes.extension, sandboxRoutes.extension],
   // Runs after the HTTP listener has closed. Without it, `daemon.stop()` returns while the
-  // sandbox's `npm run dev` child process keeps running and holding its preview port.
-  onShutdown: () => sandboxRoutes.stop(),
+  // sandbox's `npm run dev` child process — and now Studio's own — keeps running and holding its
+  // port.
+  onShutdown: () => Promise.all([sandboxRoutes.stop(), studioRoutes.stop()]).then(() => undefined),
 });
 
 /**
@@ -242,6 +275,7 @@ console.log(`[zana-server] active features (${daemon.activeFeatures.length}): ${
 console.log(`[zana-server] api gate ON (token from ${apiToken.source}${apiToken.tokenFile === null ? '' : `, ${apiToken.tokenFile}`})`);
 console.log(`[zana-server] allowed origins ${allowedOrigins}`);
 console.log(`[zana-server] sandbox rootDir ${sandboxRootDir} (routes under /api/sandbox)`);
+console.log(`[zana-server] studio dev server reserved on 127.0.0.1:${studioPort}, boots lazily on first /studio hit`);
 
 let stopping = false;
 const stop = async (signal: string): Promise<void> => {

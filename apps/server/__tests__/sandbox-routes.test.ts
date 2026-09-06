@@ -21,12 +21,16 @@ describe('isReservedDaemonPath', () => {
 
   it('matches a reserved path\'s own subtree', () => {
     expect(isReservedDaemonPath('/admin/foo')).toBe(true);
-    expect(isReservedDaemonPath('/studio/foo/bar')).toBe(true);
   });
 
   it('is case-insensitive, matching Express\'s own routing default', () => {
     expect(isReservedDaemonPath('/ADMIN')).toBe(true);
-    expect(isReservedDaemonPath('/Studio/Settings')).toBe(true);
+  });
+
+  it('no longer reserves /studio — studio-routes.ts answers it with a real route now', () => {
+    expect(isReservedDaemonPath('/studio')).toBe(false);
+    expect(isReservedDaemonPath('/studio/foo/bar')).toBe(false);
+    expect(isReservedDaemonPath('/Studio/Settings')).toBe(false);
   });
 
   it('collapses repeated slashes before comparing', () => {

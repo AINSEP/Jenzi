@@ -100,14 +100,21 @@ interface SandboxEntry {
  * this origin, with or without this file's proxy. Before `e5f8607` that was true because nothing
  * outside `/api` was mounted at all; that commit's catch-all accidentally undid it by proxying
  * everything, `/admin` and `/studio` included, to whatever dev server happens to be running
- * underneath. Listing them here is what makes today's daemon honest about a reservation the product
- * already made, instead of quietly handing that namespace to the site.
+ * underneath. Listing `/admin` here is what makes today's daemon honest about a reservation the
+ * product already made, instead of quietly handing that namespace to the site.
+ *
+ * `/studio` is no longer in this list. `studio-routes.ts`'s `createStudioRoutes` mounts a real
+ * `GET /studio` handler — registered before this file's extension in `main.ts`'s `httpExtensions`
+ * array, so it answers before this catch-all ever sees the request — and that file's header has the
+ * full reasoning for why the answer is a redirect to a separate origin rather than a proxy through
+ * this one. `/admin` stays reserved because nothing mounts it yet; the day something does, it should
+ * follow the same pattern (a real route ahead of this catch-all) and drop out of this list too.
  *
  * Subtree, not exact-match: `/admin/anything` is reserved for the same reason `/admin` is — a real
  * route mounted under either prefix later must not be shadowed by a reservation that only covered
  * the bare path.
  */
-export const RESERVED_DAEMON_PATHS: readonly string[] = Object.freeze(['/admin', '/studio']);
+export const RESERVED_DAEMON_PATHS: readonly string[] = Object.freeze(['/admin']);
 
 /**
  * Whether `path` names one of {@link RESERVED_DAEMON_PATHS} or something underneath it.
@@ -600,9 +607,10 @@ export function createSandboxRoutes(input: {
      * `/` and every asset path underneath it — is the project's own generated site, ensured booted
      * (scaffolding the starter template into an empty project on the way, per {@link bootSandbox})
      * and proxied to its dev server. A reserved path answers `501` directly, without booting
-     * anything: {@link RESERVED_DAEMON_PATHS}'s doc has the product reasoning for why `/admin` and
-     * `/studio` are never the site's to answer, on this origin, regardless of what the site itself
-     * might route client-side.
+     * anything: {@link RESERVED_DAEMON_PATHS}'s doc has the product reasoning for why `/admin` is
+     * never the site's to answer, on this origin, regardless of what the site itself might route
+     * client-side. `/studio` no longer needs this — `studio-routes.ts`'s own `GET /studio` handler
+     * answers it before this middleware ever runs.
      *
      * Registered as `app.use` with no path so it sits last in the stack and sees anything the
      * routes above did not already answer. The `/api` guard below is what keeps it there: every
