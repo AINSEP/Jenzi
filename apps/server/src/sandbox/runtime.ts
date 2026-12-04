@@ -6,7 +6,7 @@
  * its own dev server, so a Node and an npm are as much a part of the product as the template is.
  * Before this file, both came from `PATH`: `spawnInProject('npm', …)` resolved whatever the user
  * happened to have, and a machine with no Node could not run a generated app at all. That makes
- * the user's toolchain an undeclared dependency of Zana's output — the same app scaffolds
+ * the user's toolchain an undeclared dependency of Jenzi's output — the same app scaffolds
  * differently, or not at all, depending on a version nobody chose.
  *
  * What this file is:
@@ -21,7 +21,7 @@
  * The shell decides, and says so through {@link PINNED_NODE_BIN_ENV}. This file only reads.
  *
  * Why the `PATH` fallback stays:
- * `pnpm --filter @zana/server dev` starts the daemon with no desktop shell anywhere, and that has
+ * `pnpm --filter @jenzi/server dev` starts the daemon with no desktop shell anywhere, and that has
  * to keep working. `PATH` is therefore not a bug to be deleted but the documented answer for a
  * server nobody pinned a runtime for — demoted from "the only mechanism" to "the last branch".
  *
@@ -40,12 +40,12 @@ import { SandboxOperationError } from '@jini-ai/sandbox/core';
 
 /** Absolute path to a Node-compatible binary. Its basename must be `node` — see the file header
  *  on why the `PATH` prefix, not the binary alone, is what makes a pin stick. */
-export const PINNED_NODE_BIN_ENV = 'ZANA_SANDBOX_NODE_BIN';
+export const PINNED_NODE_BIN_ENV = 'JENZI_SANDBOX_NODE_BIN';
 
 /** Absolute path to npm's CLI entry (`npm-cli.js`), executed *by* {@link PINNED_NODE_BIN_ENV}.
  *  Separate from the binary because a runtime can ship Node without shipping npm, which is exactly
  *  what Electron does. */
-export const PINNED_NPM_CLI_ENV = 'ZANA_SANDBOX_NPM_CLI';
+export const PINNED_NPM_CLI_ENV = 'JENZI_SANDBOX_NPM_CLI';
 
 /**
  * Command names this driver resolves to the runtime instead of to `PATH`.

@@ -5,7 +5,7 @@ import { createVibecodingSession, createVibecodingToolRunner, type VibecodingSes
 import { INITIAL_DOCUMENT_HTML } from './vibecodingDocument';
 
 /**
- * @file Wires Zana Vibecoding up as a real `@jini-ai/vibecoding` host over one static HTML document —
+ * @file Wires Jenzi Vibecoding up as a real `@jini-ai/vibecoding` host over one static HTML document —
  * the only `EditTarget` this package ships an implementation for today (`@jini-ai/vibecoding/html`'s
  * tagged-region target; see that package's README). `useVibecodingWorkbench` is the one hook both
  * `BaseChat` (which needs `runner` to wire composer macros to real tool calls) and `Workbench`
@@ -58,7 +58,7 @@ export interface UseVibecodingWorkbenchResult {
 
 /**
  * Builds (once) the html-region `EditTarget`, its `VibecodingSession`, and a no-daemon
- * `VibecodingToolRunner` over it — Zana Vibecoding has no backend, so `createVibecodingToolRunner`
+ * `VibecodingToolRunner` over it — Jenzi Vibecoding has no backend, so `createVibecodingToolRunner`
  * (not a `@jini-ai/core` `ToolRegistry` + `authorizeToolInvocation`, which needs a daemon on the
  * other end) is the right seam here. See `@jini-ai/vibecoding/react`'s `tools.ts` for why both
  * exist.

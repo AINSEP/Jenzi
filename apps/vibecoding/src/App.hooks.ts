@@ -4,6 +4,8 @@ import {
   type PointerEvent as ReactPointerEvent, type RefObject,
 } from 'react';
 
+import { readChatStorage } from './data/chatStorage';
+
 /**
  * @file `App.tsx`'s own state — per this codebase's feature-slicing convention (mirrors Tovu's own
  * `Component.tsx` + `Component.hooks.tsx` pairing, e.g. `apps/admin/src/App.hooks.tsx`), a
@@ -52,8 +54,7 @@ const WORKBENCH_MIN_WIDTH_PX = 480;
 
 /** Survives a reload; namespaced because the Vibecoding origin is shared with anything else served
  *  from the dev server. */
-// Keep the original storage key across the Studio → Vibecoding rename.
-const CHAT_WIDTH_STORAGE_KEY = 'zana.studio.chat-width';
+const CHAT_WIDTH_STORAGE_KEY = 'jenzi.studio.chat-width';
 
 /** One arrow-key press. Fine enough to land on a specific width, coarse enough to cross the range
  *  without holding the key forever. */
@@ -124,7 +125,7 @@ function readStoredChatWidth(): number | null {
   try {
     // Private browsing, a blocked-cookies profile and a screenshot/thumbnail context all throw on
     // access itself rather than returning null, so the try must wrap the read, not just the parse.
-    const raw = window.localStorage.getItem(CHAT_WIDTH_STORAGE_KEY);
+    const raw = readChatStorage(CHAT_WIDTH_STORAGE_KEY);
     if (raw === null) return null;
     const width = Number.parseFloat(raw);
     return Number.isFinite(width) ? width : null;

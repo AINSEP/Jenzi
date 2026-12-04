@@ -30,12 +30,12 @@ import {
 const TOKEN = 'test-token-0123456789';
 
 function freshDataDir(): string {
-  return mkdtempSync(path.join(tmpdir(), 'zana-security-'));
+  return mkdtempSync(path.join(tmpdir(), 'jenzi-security-'));
 }
 
 /** A token path in its own temp dir, never inside the dataDir under test. */
 function freshTokenFile(): string {
-  return path.join(mkdtempSync(path.join(tmpdir(), 'zana-token-')), 'api-token');
+  return path.join(mkdtempSync(path.join(tmpdir(), 'jenzi-token-')), 'api-token');
 }
 
 const openServers: Server[] = [];
@@ -168,30 +168,30 @@ describe('authorizeApiRequest', () => {
 });
 
 describe('resolveTokenFile', () => {
-  it('defaults to ~/.zana/api-token — outside dataDir by construction', () => {
-    const file = resolveTokenFile({ dataDir: '/tmp/zana-data' }, { env: {}, home: '/home/dev' });
-    expect(file).toBe(path.join('/home/dev', '.zana', 'api-token'));
+  it('defaults to ~/.jenzi/api-token — outside dataDir by construction', () => {
+    const file = resolveTokenFile({ dataDir: '/tmp/jenzi-data' }, { env: {}, home: '/home/dev' });
+    expect(file).toBe(path.join('/home/dev', '.jenzi', 'api-token'));
   });
 
-  it('honours ZANA_API_TOKEN_FILE', () => {
+  it('honours JENZI_API_TOKEN_FILE', () => {
     const file = resolveTokenFile(
-      { dataDir: '/tmp/zana-data' },
-      { env: { ZANA_API_TOKEN_FILE: '/etc/zana/tok' }, home: '/home/dev' },
+      { dataDir: '/tmp/jenzi-data' },
+      { env: { JENZI_API_TOKEN_FILE: '/etc/jenzi/tok' }, home: '/home/dev' },
     );
-    expect(file).toBe('/etc/zana/tok');
+    expect(file).toBe('/etc/jenzi/tok');
   });
 
   it('refuses any path inside dataDir — agent runs execute at <dataDir>/workspace', () => {
     // The whole point of the guard: `<dataDir>/api-token` is `../api-token` from the cwd of an
     // agent CLI running with permissions bypassed.
     for (const candidate of [
-      '/tmp/zana-data/api-token',
-      '/tmp/zana-data/workspace/api-token',
-      '/tmp/zana-data',
-      '/tmp/zana-data/nested/deep/tok',
+      '/tmp/jenzi-data/api-token',
+      '/tmp/jenzi-data/workspace/api-token',
+      '/tmp/jenzi-data',
+      '/tmp/jenzi-data/nested/deep/tok',
     ]) {
       expect(() =>
-        resolveTokenFile({ dataDir: '/tmp/zana-data' }, { env: { ZANA_API_TOKEN_FILE: candidate } }),
+        resolveTokenFile({ dataDir: '/tmp/jenzi-data' }, { env: { JENZI_API_TOKEN_FILE: candidate } }),
       ).toThrow(/must not live inside dataDir/);
     }
   });
@@ -199,8 +199,8 @@ describe('resolveTokenFile', () => {
   it('is not fooled by a traversal that lands back inside dataDir', () => {
     expect(() =>
       resolveTokenFile(
-        { dataDir: '/tmp/zana-data' },
-        { env: { ZANA_API_TOKEN_FILE: '/tmp/zana-data/workspace/../api-token' } },
+        { dataDir: '/tmp/jenzi-data' },
+        { env: { JENZI_API_TOKEN_FILE: '/tmp/jenzi-data/workspace/../api-token' } },
       ),
     ).toThrow(/must not live inside dataDir/);
   });
@@ -208,10 +208,10 @@ describe('resolveTokenFile', () => {
   it('allows a sibling directory whose name merely shares a prefix', () => {
     expect(
       resolveTokenFile(
-        { dataDir: '/tmp/zana-data' },
-        { env: { ZANA_API_TOKEN_FILE: '/tmp/zana-data-secrets/api-token' } },
+        { dataDir: '/tmp/jenzi-data' },
+        { env: { JENZI_API_TOKEN_FILE: '/tmp/jenzi-data-secrets/api-token' } },
       ),
-    ).toBe('/tmp/zana-data-secrets/api-token');
+    ).toBe('/tmp/jenzi-data-secrets/api-token');
   });
 });
 
@@ -246,7 +246,7 @@ describe('provisionApiToken', () => {
   });
 
   it('creates a missing token directory rather than failing the first boot', () => {
-    const tokenFile = path.join(mkdtempSync(path.join(tmpdir(), 'zana-home-')), '.zana', 'api-token');
+    const tokenFile = path.join(mkdtempSync(path.join(tmpdir(), 'jenzi-home-')), '.jenzi', 'api-token');
     const result = provisionApiToken({ tokenFile }, { env: {} });
 
     expect(result.source).toBe('minted');
@@ -295,7 +295,7 @@ describe('provisionApiToken', () => {
 describe('hardenDaemonBoot', () => {
   it('never provisions a token inside dataDir', () => {
     const dataDir = freshDataDir();
-    const home = mkdtempSync(path.join(tmpdir(), 'zana-home-'));
+    const home = mkdtempSync(path.join(tmpdir(), 'jenzi-home-'));
     const env: NodeJS.ProcessEnv = {};
 
     const result = hardenDaemonBoot({ dataDir }, { env, home });
@@ -305,7 +305,7 @@ describe('hardenDaemonBoot', () => {
     expect(result.config).toBe(hardenedDaemonSurface);
     expect(env.JINI_API_TOKEN).toBe(result.token.token);
     expect(env.JINI_ALLOWED_ORIGINS).toBe(VIBECODING_DEV_ORIGINS.join(','));
-    expect(result.token.tokenFile).toBe(path.join(home, '.zana', 'api-token'));
+    expect(result.token.tokenFile).toBe(path.join(home, '.jenzi', 'api-token'));
   });
 
   it('refuses to boot when an operator points the token file into dataDir', () => {
@@ -313,7 +313,7 @@ describe('hardenDaemonBoot', () => {
     expect(() =>
       hardenDaemonBoot(
         { dataDir },
-        { env: { ZANA_API_TOKEN_FILE: path.join(dataDir, 'workspace', 'api-token') } },
+        { env: { JENZI_API_TOKEN_FILE: path.join(dataDir, 'workspace', 'api-token') } },
       ),
     ).toThrow(/must not live inside dataDir/);
   });

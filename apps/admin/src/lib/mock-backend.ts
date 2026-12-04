@@ -1,7 +1,7 @@
 /**
  * @file In-memory mock transport standing in for Tovu's real `/api/admin/v1` server.
  *
- * Zana has no Tovu backend running anywhere near it, so `api.ts`'s `request<T>()` — the single
+ * Jenzi has no Tovu backend running anywhere near it, so `api.ts`'s `request<T>()` — the single
  * fetch seam every one of that file's ~180 `api.*` methods funnels through — is replaced with
  * {@link mockRequest} instead of being deleted. This is the whole port strategy: every exported
  * type and every `api.*` wrapper function in `api.ts` stays byte-for-byte what Tovu shipped (same
@@ -16,7 +16,7 @@
  * behave plausibly within one tab session. Nothing here persists across a reload — there is no
  * disk, no database, no other tab sharing state.
  *
- * Coverage is deliberately uneven: the domains the Zana port was asked to keep — users/identity,
+ * Coverage is deliberately uneven: the domains the Jenzi port was asked to keep — users/identity,
  * media, settings, menus, taxonomy, workspace, forms, widgets, SEO/redirects/analytics,
  * connectors/MCP, and database — get real per-field fixtures. Deeper ops ceremonies this admin
  * also ships (migrate-forward, restore, publish/export polling, deployment credential verify) get
@@ -30,7 +30,7 @@
 const WS = "workspace-local";
 
 /** Lets upstream UI features avoid long-lived streams that this in-memory transport cannot serve. */
-export const IS_ZANA_MOCK_BACKEND = true;
+export const IS_JENZI_MOCK_BACKEND = true;
 
 // ---------------------------------------------------------------------------
 // Small helpers
@@ -137,8 +137,8 @@ const contentStore = makeStore([
     id: "content-1",
     workspaceId: WS,
     kind: "post" as const,
-    title: "Welcome to Zana",
-    slug: "welcome-to-zana",
+    title: "Welcome to Jenzi",
+    slug: "welcome-to-jenzi",
     bodyJson: {},
     status: "published" as const,
     updatedAt: agoIso(1),
@@ -198,7 +198,7 @@ const membersStore = makeStore([
 const analyticsHits = Array.from({ length: 12 }, (_, i) => ({
   occurredAt: agoIso(i * 0.3),
   kind: (i % 5 === 0 ? "event" : "pageview") as "pageview" | "event",
-  path: ["/", "/about", "/blog/welcome-to-zana", "/pricing"][i % 4],
+  path: ["/", "/about", "/blog/welcome-to-jenzi", "/pricing"][i % 4],
   referrerHost: i % 3 === 0 ? "google.com" : null,
   deviceClass: (["desktop", "mobile", "tablet"] as const)[i % 3],
   browserFamily: ["Chrome", "Safari", "Firefox"][i % 3],
@@ -292,17 +292,17 @@ const mcpServersStore = makeStore([
 let composioConfig = { configured: false, apiKeyTail: "" };
 const connectorsStore = makeStore([
   { id: "github", name: "GitHub", provider: "github", category: "dev-tools", description: "Repos, issues, and pull requests.", status: "available" as const, tools: [{ name: "create_issue", title: "Create issue", safety: { sideEffect: "write" } }], toolCount: 12 },
-  { id: "slack", name: "Slack", provider: "slack", category: "communication", description: "Send messages and read channels.", status: "connected" as const, accountLabel: "zana-workspace", tools: [{ name: "post_message", title: "Post message", safety: { sideEffect: "write" } }], toolCount: 8 },
+  { id: "slack", name: "Slack", provider: "slack", category: "communication", description: "Send messages and read channels.", status: "connected" as const, accountLabel: "jenzi-workspace", tools: [{ name: "post_message", title: "Post message", safety: { sideEffect: "write" } }], toolCount: 8 },
 ]);
 const connectorStatuses: Record<string, { status: string; accountLabel?: string; lastError?: string }> = {
   github: { status: "available" },
-  slack: { status: "connected", accountLabel: "zana-workspace" },
+  slack: { status: "connected", accountLabel: "jenzi-workspace" },
 };
 
 const usersStore = makeStore(
   [
-    { principalId: "admin-1", workspaceId: WS, username: "admin", email: "admin@zana.local", status: "active" as const, createdAt: agoIso(200), lastLoginAt: agoIso(0), roleIds: ["role-owner"], policyIds: [] as string[] },
-    { principalId: "user-2", workspaceId: WS, username: "editor", email: "editor@zana.local", status: "active" as const, createdAt: agoIso(90), lastLoginAt: agoIso(3), roleIds: ["role-editor"], policyIds: [] as string[] },
+    { principalId: "admin-1", workspaceId: WS, username: "admin", email: "admin@jenzi.local", status: "active" as const, createdAt: agoIso(200), lastLoginAt: agoIso(0), roleIds: ["role-owner"], policyIds: [] as string[] },
+    { principalId: "user-2", workspaceId: WS, username: "editor", email: "editor@jenzi.local", status: "active" as const, createdAt: agoIso(90), lastLoginAt: agoIso(3), roleIds: ["role-editor"], policyIds: [] as string[] },
   ],
   (row) => row.principalId
 );
@@ -318,7 +318,7 @@ const policyPermissionsStore = makeStore([
   { id: "pp-1", workspaceId: WS, policyId: "policy-1", permission: "content.write", resourceType: null },
 ]);
 
-const workspaceRecord = { id: WS, name: "Zana", slug: "zana", createdAt: agoIso(365) };
+const workspaceRecord = { id: WS, name: "Jenzi", slug: "jenzi", createdAt: agoIso(365) };
 
 // Settings — a tiny in-memory ledger, layered by scope like the real Phase-5 routes.
 const settingsLedger = new Map<string, { key: string; value: unknown; sourceLayer: "user" | "workspace" | "global" | "default"; defVersion: number; scope: "global" | "workspace" | "user" }>();
@@ -338,7 +338,7 @@ const formsStore = makeStore([
       { id: "f-email", label: "Email", type: "email" as const, required: true },
       { id: "f-message", label: "Message", type: "textarea" as const, required: false },
     ],
-    notify: { enabled: true, recipients: ["hello@zana.local"] },
+    notify: { enabled: true, recipients: ["hello@jenzi.local"] },
     status: "active" as const,
     createdAt: agoIso(30),
     updatedAt: agoIso(2),
@@ -358,8 +358,8 @@ let siteAssistantCredential: any = { configured: false };
 let adminExecutionCredential: any = { configured: false };
 
 let seoSettings = {
-  titleTemplate: "%s — Zana",
-  defaultDescription: "Zana, built on the Jini platform.",
+  titleTemplate: "%s — Jenzi",
+  defaultDescription: "Jenzi, built on the Jini platform.",
   defaultOgImage: undefined as string | undefined,
   twitterSite: undefined as string | undefined,
   defaultRobots: { noindex: false, nofollow: false },
@@ -428,7 +428,7 @@ const commentsStore = makeStore<any>([
 let commentsSettings = { enabled: true, requireModeration: true, maxDepth: 3, closeAfterDays: null as number | null, spamAutoRejectScore: 0.9, maxPerIpPerHour: 10 };
 
 const widgetsStore = makeStore([
-  { id: "widget-1", workspaceId: WS, slug: "about-blurb", title: "About Blurb", status: "active" as const, widgetType: "text" as const, config: { text: "Zana is built on the Jini platform." }, updatedAt: agoIso(14), version: 1 },
+  { id: "widget-1", workspaceId: WS, slug: "about-blurb", title: "About Blurb", status: "active" as const, widgetType: "text" as const, config: { text: "Jenzi is built on the Jini platform." }, updatedAt: agoIso(14), version: 1 },
   { id: "widget-2", workspaceId: WS, slug: "social-links", title: "Social Links", status: "active" as const, widgetType: "social-links" as const, config: { links: [{ network: "github", url: "https://github.com" }] }, updatedAt: agoIso(6), version: 1 },
 ]);
 const widgetAreasStore = makeStore([
@@ -448,16 +448,16 @@ const deploymentOverview = {
   productionReadinessGate: { applicable: false, passed: true },
   defaultOwnerPasswordUnsafe: false,
   daemonKnownFailed: false,
-  dbPath: "(mock) sites/zana/data/content.db",
-  uploadsDir: "(mock) sites/zana/uploads",
-  envVars: [{ name: "ZANA_SITE", set: true }],
+  dbPath: "(mock) sites/jenzi/data/content.db",
+  uploadsDir: "(mock) sites/jenzi/uploads",
+  envVars: [{ name: "JENZI_SITE", set: true }],
   deployClis: [
     { name: "gh", installed: true },
     { name: "vercel", installed: false },
   ],
 };
 
-const sitesStore = makeStore([{ id: "zana", name: "zana", dir: "sites/zana", displayName: "Zana", createdAt: agoIso(90), active: true }]);
+const sitesStore = makeStore([{ id: "jenzi", name: "jenzi", dir: "sites/jenzi", displayName: "Jenzi", createdAt: agoIso(90), active: true }]);
 let dockerfileContents: string | null = null;
 
 let exportRun = { status: "idle" as "idle" | "running" | "completed" | "errored", startedAtIso: null as string | null, finishedAtIso: null as string | null, outputDir: null as string | null };
@@ -733,7 +733,7 @@ const routes: Route[] = [
 
   // --- Deployment / Sites / Dockerfile / Export / Publish / Credentials ---
   { method: "GET", pattern: `${W}/system/deployment-overview`, handle: () => deploymentOverview },
-  { method: "GET", pattern: `${W}/system/sites`, handle: () => ({ switchingEnabled: true, sites: sitesStore.list(), currentSite: { dir: "sites/zana", name: "zana", dirOverridden: false, listed: true }, persistedSiteName: null }) },
+  { method: "GET", pattern: `${W}/system/sites`, handle: () => ({ switchingEnabled: true, sites: sitesStore.list(), currentSite: { dir: "sites/jenzi", name: "jenzi", dirOverridden: false, listed: true }, persistedSiteName: null }) },
   { method: "POST", pattern: `${W}/system/sites`, handle: (_p, body) => ({ site: { name: body?.name, dir: `sites/${body?.name}`, siteId: nextId("site") } }) },
   { method: "POST", pattern: `${W}/system/sites/:name/activate`, handle: (p) => ({ ok: true, activeSiteName: p.name, restartRequired: true, restartInstructions: "Restart the dev server to serve this site (mock)." }) },
   { method: "GET", pattern: `${W}/system/dockerfile`, handle: () => ({ exists: dockerfileContents !== null, contents: dockerfileContents }) },

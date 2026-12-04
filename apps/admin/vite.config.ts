@@ -15,7 +15,7 @@ const adminDevPort = 5373;
 /** Keeps `admin-dev-origin.ts` aligned with the port Vite actually resolved, including a CLI
  * `--port` used by browser tests or a desktop-launched dev server. */
 const injectAdminDevPort: Plugin = {
-  name: "zana:admin-dev-port-define",
+  name: "jenzi:admin-dev-port-define",
   config: (config) => ({
     define: {
       __TOVU_ADMIN_DEV_PORT__: JSON.stringify(String(config.server?.port ?? adminDevPort)),
@@ -24,7 +24,7 @@ const injectAdminDevPort: Plugin = {
 };
 
 const redirectBareAdmin: Plugin = {
-  name: "zana:redirect-bare-admin",
+  name: "jenzi:redirect-bare-admin",
   configureServer(server) {
     server.middlewares.use((req, res, next) => {
       if (req.url !== "/admin" && !req.url?.startsWith("/admin?")) return next();
@@ -51,12 +51,12 @@ export default defineConfig({
     alias: {
       "@": path.resolve(__dirname, "src"),
       // `use-theme-explore.hooks.ts` imports Tovu's own `resolveThemeLayout` via this alias, which
-      // in Tovu points at a sibling `apps/website` package Zana does not have. The resolver itself
+      // in Tovu points at a sibling `apps/website` package Jenzi does not have. The resolver itself
       // is pure and Tovu-agnostic, so it was copied verbatim to `src/lib/theme-layout.ts` (see that
       // file's own port note) rather than dragging in `apps/website` — this alias keeps the hook's
       // import statement unchanged.
       "@tovu/theme-layout": path.resolve(__dirname, "src/lib/theme-layout.ts"),
-      // Zana does not have Tovu's website package, so the pure publish ceremony contract is kept
+      // Jenzi does not have Tovu's website package, so the pure publish ceremony contract is kept
       // beside the Admin client while retaining the upstream import path.
       "@tovu/publish-content-ui": path.resolve(__dirname, "src/lib/publish-content-ui/index.ts"),
     },

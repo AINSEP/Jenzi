@@ -1,5 +1,5 @@
 /**
- * Zana's server host — Stages 1 and 3 of `12-server-reuse-plan.md` §6.
+ * Jenzi's server host — Stages 1 and 3 of `12-server-reuse-plan.md` §6.
  *
  * Still one `createLocalNodeDaemon` call. `@jini-ai/server` ships that preset for exactly this
  * ("boot a running daemon process by implementing zero interfaces"), and the reuse plan's headline
@@ -15,7 +15,8 @@
  * run stay `running` with an empty event stream). Supplying it makes the kernel build its default
  * `RunStartHandler` and drive `AgentExecutor`, which is what spawns the agent CLI.
  */
-import { mkdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, rename } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -25,14 +26,23 @@ import { createAdminRoutes, registerAdminUpgradeProxy } from './admin-routes.ts'
 import { createSandboxRoutes } from './sandbox-routes.ts';
 import { createLocalSandboxProvider } from './sandbox/index.ts';
 import { createVibecodingRoutes } from './vibecoding-routes.ts';
-import {
-  applyOriginAllowList, hardenedDaemonSurface, installStrictApiAuth, provisionApiToken,
-  resolveTokenFile, VIBECODING_DEV_ORIGINS,
-} from './security.ts';
+import { hardenDaemonBoot, installStrictApiAuth, VIBECODING_DEV_ORIGINS } from './security.ts';
 import type { ResolveRunInputContext, ResolvedRunInput } from '@jini-ai/daemon';
 
 /** `CreateLocalNodeDaemonConfig.dataDir` requires the directory to already exist. */
-const dataDir = process.env.ZANA_DATA_DIR ?? path.join(process.cwd(), '.zana-data');
+const configuredDataDir = process.env.JENZI_DATA_DIR;
+const dataDir = configuredDataDir ?? path.join(process.cwd(), '.jenzi-data');
+if (configuredDataDir === undefined && !existsSync(dataDir)) {
+  // Adopt the previous standalone sandbox and daemon state the first time the new default is used.
+  try {
+    await rename(path.join(process.cwd(), '.zana-data'), dataDir);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== 'ENOENT' && !((code === 'EEXIST' || code === 'ENOTEMPTY') && existsSync(dataDir))) {
+      throw error;
+    }
+  }
+}
 await mkdir(dataDir, { recursive: true });
 
 /** Where sandboxed app projects live, one directory per app. */
@@ -53,14 +63,14 @@ const SANDBOX_PROJECT_NAME = 'app';
  * `sandboxes/app/` held the actual Vite project being previewed.
  *
  * Still never `process.cwd()` — that is whatever shell launched the daemon, i.e. this repo's own
- * source for `npm run dev`. `ZANA_WORKSPACE_DIR` survives as an override for anyone who wants the
+ * source for `npm run dev`. `JENZI_WORKSPACE_DIR` survives as an override for anyone who wants the
  * agent pointed somewhere else, but its default is now the app.
  *
  * Created eagerly because a run's `cwd` must exist before the first `boot()` scaffolds it —
  * otherwise the first chat turn of a fresh install fails on a missing directory rather than
  * writing into the app.
  */
-const appDir = process.env.ZANA_WORKSPACE_DIR ?? path.join(sandboxRootDir, SANDBOX_PROJECT_NAME);
+const appDir = process.env.JENZI_WORKSPACE_DIR ?? path.join(sandboxRootDir, SANDBOX_PROJECT_NAME);
 await mkdir(appDir, { recursive: true });
 
 // 5273 = vibecoding, 5373 = admin, 5473 = server. `0` asks the OS for any free port.
@@ -70,7 +80,7 @@ const port = Number(process.env.PORT ?? 5473);
 // composes, because it has to be in the origin allow-list below and that list is read once at
 // composition time (see the next comment). `vibecoding-routes.ts`'s header has the full reasoning for
 // why every project gets its own Vibecoding instance rather than sharing the standalone `:5273` one.
-const vibecodingPortAllocation = await allocatePort({ host: '127.0.0.1', label: 'zana-vibecoding' });
+const vibecodingPortAllocation = await allocatePort({ host: '127.0.0.1', label: 'jenzi-vibecoding' });
 const vibecodingPort = vibecodingPortAllocation.port;
 
 // Browser origins allowed to reach `/api`, and the API gate's token. Both must be set BEFORE
@@ -80,8 +90,8 @@ const vibecodingPort = vibecodingPortAllocation.port;
 // rather than duplicated here where the two would drift. `vibecodingPort`'s two loopback spellings join
 // the default `VIBECODING_DEV_ORIGINS` (the standalone `:5273` instance) rather than replacing them —
 // both are real Vibecoding origins that may call this daemon's `/api`.
-const allowedOrigins = applyOriginAllowList(
-  { env: process.env },
+const { allowedOrigins, config: hardenedDaemonSurface, token: apiToken } = hardenDaemonBoot(
+  { dataDir },
   {
     origins: [
       ...VIBECODING_DEV_ORIGINS,
@@ -90,12 +100,6 @@ const allowedOrigins = applyOriginAllowList(
     ],
   },
 );
-// `resolveTokenFile` rather than a path built here: the token must NOT live under `dataDir`.
-// Agent runs execute at `<dataDir>/workspace` with `permissionMode: 'bypass'`, which puts
-// `<dataDir>/api-token` exactly one `../` from model-authored code. That guard is the reason
-// `resolveTokenFile` exists, and building the path inline — as this line used to — walked
-// straight past it.
-const apiToken = provisionApiToken({ tokenFile: resolveTokenFile({ dataDir }) });
 
 /**
  * Whether the agent CLI may act without per-action confirmation.
@@ -112,7 +116,7 @@ const apiToken = provisionApiToken({ tokenFile: resolveTokenFile({ dataDir }) })
  * @overallScore 100/100
  */
 function resolvePermissionMode(): 'bypass' | 'restricted' {
-  const override = process.env.ZANA_AGENT_PERMISSION_MODE;
+  const override = process.env.JENZI_AGENT_PERMISSION_MODE;
   if (override === 'bypass' || override === 'restricted') return override;
   return process.env.NODE_ENV === 'production' ? 'restricted' : 'bypass';
 }
@@ -238,7 +242,7 @@ const sandboxRoutes = createSandboxRoutes({ provider: sandboxes });
 // here should depend on that staying true).
 const vibecodingDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'vibecoding');
 const vibecodingRoutes = createVibecodingRoutes({ daemonPort: port, vibecodingPort, vibecodingDir });
-const adminDevUrl = process.env.ZANA_ADMIN_DEV_URL?.trim();
+const adminDevUrl = process.env.JENZI_ADMIN_DEV_URL?.trim();
 const adminRoutes = adminDevUrl ? createAdminRoutes({ devUrl: adminDevUrl }) : null;
 
 const daemon = await createLocalNodeDaemon({
@@ -270,7 +274,7 @@ if (adminRoutes !== null && adminDevUrl) {
 /**
  * The daemon's own bearer gate does not bite a loopback caller: the preset hardcodes
  * `security: { mode: 'jini-local' }`, which trusts every unproxied loopback peer *before* reading
- * the header — verified live, a request with a deliberately WRONG token still got 200. Since Zana
+ * the header — verified live, a request with a deliberately WRONG token still got 200. Since Jenzi
  * runs model-written code as a co-resident process, that is the caller this has to stop.
  *
  * Delete this call the moment `CreateLocalNodeDaemonConfig` forwards `security`, and pass
@@ -279,21 +283,21 @@ if (adminRoutes !== null && adminDevUrl) {
  */
 installStrictApiAuth({ server: daemon.server, token: apiToken.token });
 
-console.log(`[zana-server] listening on ${daemon.url}`);
-console.log(`[zana-server] dataDir ${dataDir}`);
-console.log(`[zana-server] agent cwd ${appDir} (permissionMode ${resolvePermissionMode()}) — same directory /api/sandbox serves`);
-console.log(`[zana-server] active features (${daemon.activeFeatures.length}): ${daemon.activeFeatures.join(', ')}`);
-console.log(`[zana-server] api gate ON (token from ${apiToken.source}${apiToken.tokenFile === null ? '' : `, ${apiToken.tokenFile}`})`);
-console.log(`[zana-server] allowed origins ${allowedOrigins}`);
-console.log(`[zana-server] sandbox rootDir ${sandboxRootDir} (routes under /api/sandbox)`);
-console.log(`[zana-server] vibecoding dev server reserved on 127.0.0.1:${vibecodingPort}, boots lazily on first /vibecoding hit`);
-console.log(`[zana-server] admin ${adminRoutes === null ? 'not attached (ZANA_ADMIN_DEV_URL is unset)' : `proxied from ${adminRoutes.origin}`}`);
+console.log(`[jenzi-server] listening on ${daemon.url}`);
+console.log(`[jenzi-server] dataDir ${dataDir}`);
+console.log(`[jenzi-server] agent cwd ${appDir} (permissionMode ${resolvePermissionMode()}) — same directory /api/sandbox serves`);
+console.log(`[jenzi-server] active features (${daemon.activeFeatures.length}): ${daemon.activeFeatures.join(', ')}`);
+console.log(`[jenzi-server] api gate ON (token from ${apiToken.source}${apiToken.tokenFile === null ? '' : `, ${apiToken.tokenFile}`})`);
+console.log(`[jenzi-server] allowed origins ${allowedOrigins}`);
+console.log(`[jenzi-server] sandbox rootDir ${sandboxRootDir} (routes under /api/sandbox)`);
+console.log(`[jenzi-server] vibecoding dev server reserved on 127.0.0.1:${vibecodingPort}, boots lazily on first /vibecoding hit`);
+console.log(`[jenzi-server] admin ${adminRoutes === null ? 'not attached (JENZI_ADMIN_DEV_URL is unset)' : `proxied from ${adminRoutes.origin}`}`);
 
 let stopping = false;
 const stop = async (signal: string): Promise<void> => {
   if (stopping) return;
   stopping = true;
-  console.log(`[zana-server] ${signal} — stopping`);
+  console.log(`[jenzi-server] ${signal} — stopping`);
   await daemon.stop();
   process.exit(0);
 };

@@ -8,7 +8,7 @@ import { openProjectRegistry, resolveRegistryFile, type ProjectRow } from '../sr
 let tmpDir: string;
 
 beforeEach(async () => {
-  tmpDir = await mkdtemp(path.join(os.tmpdir(), 'zana-registry-test-'));
+  tmpDir = await mkdtemp(path.join(os.tmpdir(), 'jenzi-registry-test-'));
 });
 
 afterEach(async () => {
@@ -20,7 +20,7 @@ function makeRow(overrides: Partial<ProjectRow> = {}): ProjectRow {
   return {
     id: overrides.id ?? 'proj-1',
     name: overrides.name ?? 'Harbor & Vine',
-    projectDir: overrides.projectDir ?? '/tmp/zana-sites/proj-1',
+    projectDir: overrides.projectDir ?? '/tmp/jenzi-sites/proj-1',
     port: overrides.port ?? 41200,
     desiredState: overrides.desiredState ?? 'stopped',
     status: overrides.status ?? 'stopped',

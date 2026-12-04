@@ -8,13 +8,10 @@ Applies to every unattended run launched against this repository: `RemoteTrigger
 routines, any agent working with no human watching. Every rule here has already cost a real run
 elsewhere in this portfolio.
 
-> **Precondition: Zana is not a git repository yet** (no `.git` as of 2026-08-03), and this file is
-> untracked. `RemoteTrigger` sources are GitHub URLs and a cloud agent only ever sees *tracked*
-> files — so no cloud task can be dispatched against Zana until it is `git init`ed, pushed, and this
-> file committed. Until then these rules are aspirational here and binding in Tovu, Tovu-Runner,
-> and Jini.
+> **Precondition:** Push Jenzi and this file to GitHub before dispatching a cloud task.
+> `RemoteTrigger` takes a GitHub URL, and cloud agents only see tracked files.
 
-**1. Set up before reading a single source file.** Zana consumes `@jini-ai/*` packages, whose
+**1. Set up before reading a single source file.** Jenzi consumes `@jini-ai/*` packages, whose
 `dist/` is gitignored — a fresh clone has no build output, so every import resolves to nothing. The
 Jini checkout must sit beside this one named **exactly** `Jini`; run `pnpm install && pnpm -r build`
 there first. Then record a **green baseline on the unmodified tree**, so a setup failure is never

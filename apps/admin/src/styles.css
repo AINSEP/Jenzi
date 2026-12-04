@@ -18,13 +18,11 @@
                             ~3,800 rules below did not have to be rewritten
      3. themes/tovu.css   — values only; the brand layer
 
-   Step 3 is Tovu's palette rather than Zana's on purpose. This admin was ported from
+   Step 3 is Tovu's palette rather than Jenzi's on purpose. This admin was ported from
    Tovu and still wears Tovu's colors, so importing Tovu's theme keeps the migration
    provably pixel-identical — the point being proven here is that the tokens moved
-   without anything moving on screen. Giving Zana its own identity is now a one-word
-   change on line 3 below (`themes/zana.css`, already published in the same package),
-   and that is the whole demonstration: two products, one shared contract, differing
-   by a single import.
+   without anything moving on screen. A future Jenzi palette can use the same token
+   contract by replacing the theme import below.
    ============================================================ */
 @import '@jini-ai/tokens/tokens.css';
 @import '@jini-ai/tokens/admin-aliases.css';

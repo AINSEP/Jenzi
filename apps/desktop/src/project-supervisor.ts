@@ -53,7 +53,7 @@ export interface ProjectSupervisorDeps {
    *  product package and must never be committed to this repo; see `main.ts`'s resolution of it
    *  and the root `.gitignore` entry for `sites/`. */
   readonly sitesRoot: string;
-  /** The Zana checkout root, forwarded to `project-process.ts` to locate `apps/server`. */
+  /** The Jenzi checkout root, forwarded to `project-process.ts` to locate `apps/server`. */
   readonly repoRoot: string;
   /** Merged into every spawned project's environment — e.g. the sandbox-runtime Node/npm pin from
    *  `sandbox-runtime.ts`. Optional so tests can spawn without it. */

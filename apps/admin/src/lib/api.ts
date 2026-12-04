@@ -2268,10 +2268,10 @@ function buildRequestFailedError({
 }
 
 /**
- * Zana port note: this file's original `request<T>()` was a real `fetch()` seam — building
+ * Jenzi port note: this file's original `request<T>()` was a real `fetch()` seam — building
  * `fetch()`'s init, parsing JSON, translating unreachable/timeout/non-2xx failures into
  * `ApiError`, and notifying {@link onUnauthenticated} listeners on a genuine session-invalidity
- * 401. None of that machinery has anything to talk to here: Zana has no Tovu backend anywhere near
+ * 401. None of that machinery has anything to talk to here: Jenzi has no Tovu backend anywhere near
  * it. `request<T>()` below delegates to `./mock-backend`'s in-memory fixture router instead,
  * keeping this function's exact signature — including the raw-`Response` `onOk` hook
  * `getDockerfileSource`/`setDockerfileSource` use for their `ETag` header — so every `api.*`

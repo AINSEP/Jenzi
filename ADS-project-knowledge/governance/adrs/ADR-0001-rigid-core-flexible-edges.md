@@ -14,7 +14,7 @@ Deleting code is self-documenting; deleting an *idea* is not. `packages/core` wa
 because its 234 lines were superseded, **not** because its thesis was wrong. The thesis was
 right, and it is the same thesis behind two still-open design items (generic entity port,
 registration API). Without this record, the next pass reads an empty `packages/` directory,
-concludes Zana never had a port model, and re-invents one.
+concludes Jenzi never had a port model, and re-invents one.
 
 This ADR exists so that the retirement reads as **adoption**, and so that the next person who
 proposes hand-writing a capability port has to argue against a recorded decision rather than
@@ -30,20 +30,20 @@ From the deleted `packages/core/src/ports.ts` header (recoverable at `git show 0
 > provider manifest, and must implement the matching port.
 > **This is the "rigid core, flexible edges" rule: ports are stable; providers swap.**
 
-That rule is adopted. What is retired is Zana's private implementation of it.
+That rule is adopted. What is retired is Jenzi's private implementation of it.
 
 ## 3. Context
 
-`packages/{core,db,ai}` plus `apps/daemon` totalled 558 LOC and predated Zana's dependency on
-Jini. `12-server-reuse-plan.md` §5 measured them against the Jini packages Zana already
+`packages/{core,db,ai}` plus `apps/daemon` totalled 558 LOC and predated Jenzi's dependency on
+Jini. `12-server-reuse-plan.md` §5 measured them against the Jini packages Jenzi already
 symlinks and found the replacement ratio not close (144 → 24,684 for the db layer alone).
 Stage 1 landed `apps/server`, which boots a real daemon via `createLocalNodeDaemon` and
 supersedes `apps/daemon` outright.
 
 ## 4. Decision
 
-**Zana holds no first-party capability-port abstraction. The port vocabulary is
-`@jini-ai/server`'s, and Zana consumes it.**
+**Jenzi holds no first-party capability-port abstraction. The port vocabulary is
+`@jini-ai/server`'s, and Jenzi consumes it.**
 
 Concretely, the mapping from the retired idea to its adopted implementation — each right-hand
 claim verified against Jini source, not against the plan document:
@@ -65,7 +65,7 @@ TODO was standing in for.
 ## 5. Consequences
 
 **Accepted:**
-- Zana's port vocabulary is now versioned outside Zana. A capability Zana needs and Jini lacks
+- Jenzi's port vocabulary is now versioned outside Jenzi. A capability Jenzi needs and Jini lacks
   is a Jini change, not a local one. That is the intended cost of convergence.
 - `packages/` is empty. `pnpm-workspace.yaml` keeps the `packages/*` glob with a comment naming
   the constraint: adding `packages/<x>` asserts that `<x>` must **not** be a Jini package.
@@ -83,14 +83,14 @@ not design them.
 1. No `@chassis/*` or `@app-chassis/*` import specifier in any source file. (`apps/admin` and
    `apps/studio` still carry `@app-chassis/*` *package names* in their own `package.json`;
    those are names, not specifiers, and are owned elsewhere.)
-2. A new hand-written capability union, port interface, or provider registry inside Zana is an
+2. A new hand-written capability union, port interface, or provider registry inside Jenzi is an
    ADR violation. Extend `CapabilityId` in Jini instead, or record a superseding ADR here
    explaining why the capability cannot live in the shared vocabulary.
 3. `pnpm-workspace.yaml`'s comment is the enforcement point for rule 2 at the package level.
 
 ## 7. Directory structure
 
-No `__specs__`/`__tests__` decision is introduced: this ADR retires code and adds none. Zana's
+No `__specs__`/`__tests__` decision is introduced: this ADR retires code and adds none. Jenzi's
 existing convention (tests in a `tests/` dir sibling to `src/`, never inside it —
 `vitest.config.ts`) is unchanged. It currently matches zero files, because the only tests in
 the repo were `packages/core/tests/{provider,tools}.test.ts`, deleted here; the root `test`

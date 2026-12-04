@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import { isExcludedPath, resolveInsideRoot, toRelativePosixPath } from '../../src/sandbox/project-root.ts';
 
-const ROOT = path.resolve('/tmp/zana-sandbox-root');
+const ROOT = path.resolve('/tmp/jenzi-sandbox-root');
 
 describe('resolveInsideRoot', () => {
   it('resolves an ordinary nested path', () => {
@@ -31,9 +31,9 @@ describe('resolveInsideRoot', () => {
   });
 
   it('rejects traversal that re-enters a sibling with the same prefix', () => {
-    // `/tmp/zana-sandbox-root-other` starts with the root string but is a different directory —
+    // `/tmp/jenzi-sandbox-root-other` starts with the root string but is a different directory —
     // the reason the check compares against `root + sep` rather than using `startsWith(root)`.
-    expect(() => resolveInsideRoot(ROOT, '../zana-sandbox-root-other/x')).toThrow(
+    expect(() => resolveInsideRoot(ROOT, '../jenzi-sandbox-root-other/x')).toThrow(
       SandboxOperationError,
     );
   });

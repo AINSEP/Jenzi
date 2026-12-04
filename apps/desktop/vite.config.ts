@@ -13,11 +13,11 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
  * builds have incompatible settings (Node/ES2023, no DOM vs. browser/react-jsx) and were never meant
  * to share one program. `tsconfig.renderer.json` is this build's own type-check config.
  *
- * Port 5573 continues the sequence Zana's other dev servers already use: vibecoding `:5273`
+ * Port 5573 continues the sequence Jenzi's other dev servers already use: vibecoding `:5273`
  * (`apps/vibecoding/vite.config.ts`), admin `:5373` (`apps/admin/vite.config.ts`), the daemon `:5473` —
  * the next free `x73`. `:5173`/`:5174` were deliberately not reused: both were live on this machine
  * while this was built, but as Tovu-Runner's own dev servers (a different product's checkout) — not
- * ports Zana has ever claimed.
+ * ports Jenzi has ever claimed.
  */
 const appVersion = (
   JSON.parse(readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')) as { version: string }
@@ -31,7 +31,7 @@ export default defineConfig({
   base: './',
   plugins: [react()],
   define: {
-    __ZANA_APP_VERSION__: JSON.stringify(appVersion),
+    __JENZI_APP_VERSION__: JSON.stringify(appVersion),
   },
   server: {
     port: 5573,

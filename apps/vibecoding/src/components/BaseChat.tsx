@@ -4,13 +4,13 @@ import { useBaseChat } from './BaseChat.hooks';
 import '../styles/chat.css';
 
 /**
- * @file Zana Vibecoding's chat panel — `@jini-ai/chat/react`'s real `<ChatPane>`, wired to match
+ * @file Jenzi Vibecoding's chat panel — `@jini-ai/chat/react`'s real `<ChatPane>`, wired to match
  * **Tovu's admin dock** (`Tovu/apps/admin/src/components/AssistantDock/AssistantDock.tsx`), and as
  * of Stage 3 sitting in front of the same kind of backend: `apps/server`'s `createLocalNodeDaemon`.
  * Sending a message spawns a real coding-agent CLI and streams its real events. What remains
  * un-ported from `AssistantDock` is narrower than it was — BYOK/Local-CLI execution settings with a
  * persisted ledger, MCP-UI/A2UI tool-result surfaces, attachment uploads, and `agentControl` —
- * each of which needs a product surface Zana has not built yet, rather than a daemon it lacks.
+ * each of which needs a product surface Jenzi has not built yet, rather than a daemon it lacks.
  * What IS ported directly, matching structure and behavior:
  *
  * - `chats` (`./BaseChat.hooks.ts`'s `useChatHistory`) is a local stand-in for the admin dock's
@@ -39,7 +39,7 @@ import '../styles/chat.css';
  *   the undo-history transaction, the allowlist check — is real.
  * - The BYOK/Local-CLI execution-mode split, MCP-UI/A2UI surface rendering, attachment uploads, and
  *   `agentControl` are deliberately NOT reproduced: each needs a product surface (a credential
- *   ledger, an attachment store, a bound browser session) Zana has not built. Reproducing their
+ *   ledger, an attachment store, a bound browser session) Jenzi has not built. Reproducing their
  *   shape without one behind it would be UI theater with no real behavior, which is exactly what
  *   porting the composer's tool catalog onto `vibecoding.runner` above was written to avoid being.
  *
@@ -97,7 +97,7 @@ export function BaseChat({ vibecoding, hidden }: BaseChatProps) {
               <div className="jini-chat-pane__heading">
                 <span className="jini-chat-pane__eyebrow">Workspace chat</span>
                 <h2 className="jini-chat-pane__title">
-                  {chats.conversations.find((c) => c.id === chats.activeId)?.title ?? 'Zana'}
+                  {chats.conversations.find((c) => c.id === chats.activeId)?.title ?? 'Jenzi'}
                 </h2>
               </div>
               <ConversationList
@@ -110,8 +110,8 @@ export function BaseChat({ vibecoding, hidden }: BaseChatProps) {
               />
             </div>
           }
-          title="Zana"
-          placeholder="How can Zana help you today?"
+          title="Jenzi"
+          placeholder="How can Jenzi help you today?"
           // `suggestions` is deliberately NOT passed, and this absence is the feature — not an
           // oversight to be "restored". `ChatPane` renders the starter-prompt chips above the
           // composer only when it is given some (`suggestions?: readonly string[]`, optional in

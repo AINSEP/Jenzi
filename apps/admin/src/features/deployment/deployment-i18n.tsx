@@ -980,9 +980,9 @@ const DEPLOYMENT_DICT: Record<string, Record<string, string>> = {
     "A small always-on machine close to your visitors — roughly $2–9/mo.":
       "Mała, stale działająca maszyna blisko Twoich odwiedzających — około 2–9 USD/mies.",
     "A managed container platform with a simple deploy flow — Hobby plan from $5/mo.":
-      "Zarządzana platforma kontenerowa z prostym procesem wdrażania — plan Hobby od 5 USD/mies.",
+      "Zarządzan\u0061 platforma kontenerowa z prostym procesem wdrażania — plan Hobby od 5 USD/mies.",
     "A managed container platform with persistent disks — Starter plan from $7/mo (one service per disk).":
-      "Zarządzana platforma kontenerowa z trwałymi dyskami — plan Starter od 7 USD/mies. (jedna usługa na dysk).",
+      "Zarządzan\u0061 platforma kontenerowa z trwałymi dyskami — plan Starter od 7 USD/mies. (jedna usługa na dysk).",
     "Full control over the machine, at AWS's own complexity and pricing.":
       "Pełna kontrola nad maszyną, wraz z właściwą dla AWS złożonością i cennikiem.",
     "A straightforward virtual machine (Droplet) — basic plans from around $4–6/mo.":

@@ -1,9 +1,9 @@
 /**
- * Same-origin Admin development proxy for one Zana project daemon.
+ * Same-origin Admin development proxy for one Jenzi project daemon.
  *
  * Desktop starts the Admin Vite server once, then every project daemon forwards `/admin/*` to it.
  * The browser stays on the project's origin, matching Tovu's desktop contract and leaving `/api/*`
- * available to that project's own server when Zana replaces the current Admin mock transport.
+ * available to that project's own server when Jenzi replaces the current Admin mock transport.
  */
 import { request as httpRequest, type IncomingHttpHeaders, type IncomingMessage } from 'node:http';
 import type { Socket } from 'node:net';
@@ -36,11 +36,11 @@ export function resolveAdminDevOrigin(raw: string | undefined): URL | null {
   try {
     url = new URL(configured);
   } catch {
-    throw new Error(`ZANA_ADMIN_DEV_URL is not a valid URL: ${configured}`);
+    throw new Error(`JENZI_ADMIN_DEV_URL is not a valid URL: ${configured}`);
   }
   const loopback = url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]';
   if (url.protocol !== 'http:' || !loopback) {
-    throw new Error('ZANA_ADMIN_DEV_URL must be an http:// loopback URL');
+    throw new Error('JENZI_ADMIN_DEV_URL must be an http:// loopback URL');
   }
   return url;
 }
@@ -81,7 +81,7 @@ function requestOptions(origin: URL, req: { readonly method?: string; readonly h
 
 export function createAdminRoutes(input: { readonly devUrl: string }): AdminRoutes {
   const origin = resolveAdminDevOrigin(input.devUrl);
-  if (origin === null) throw new Error('createAdminRoutes requires ZANA_ADMIN_DEV_URL');
+  if (origin === null) throw new Error('createAdminRoutes requires JENZI_ADMIN_DEV_URL');
 
   const extension: LocalNodeHttpExtension = (app) => {
     app.use(['/admin', '/admin/*'], (req, res) => {
@@ -107,7 +107,7 @@ export function createAdminRoutes(input: { readonly devUrl: string }): AdminRout
         res
           .status(502)
           .type('text/plain')
-          .send(`Zana Admin is unreachable at ${origin.origin}: ${error.message}`);
+          .send(`Jenzi Admin is unreachable at ${origin.origin}: ${error.message}`);
       });
       req.pipe(upstream);
     });

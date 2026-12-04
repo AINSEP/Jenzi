@@ -4,8 +4,8 @@
  * rather than imported: a preload script and a Vite-bundled renderer are never part of the same
  * TypeScript program, so the two sides agreed this shape up front and each types it independently.
  *
- * `window.zana` is typed as optional (`?`) even though the contract promises it will always exist
- * once the preload lands — `./data/zanaClient.ts` is what actually enforces "never trust it's
+ * `window.jenzi` is typed as optional (`?`) even though the contract promises it will always exist
+ * once the preload lands — `./data/jenziClient.ts` is what actually enforces "never trust it's
  * there", so the type says the honest thing rather than papering over the one runtime state (the
  * bridge genuinely absent) every surface in this app has to be able to survive.
  */
@@ -42,7 +42,7 @@ export type StorageKind = 'sqlite' | 'supabase';
  * see `components/CreateProjectForm.tsx`'s doc for why the form never shows a token field for it.
  * Only these two exist; per `ADS-project-knowledge/reports/23-onboarding-flow-spec.md` §6, a
  * third ("custom") option in Tovu-Runner's own onboarding flow is UI-complete but a permanent
- * backend dead end — Zana does not repeat that shape, and does not show a disabled placeholder for
+ * backend dead end — Jenzi does not repeat that shape, and does not show a disabled placeholder for
  * a provider that does not exist yet either.
  *
  * Mirrors `apps/desktop/src/project-storage.ts`'s `StorageConfig` exactly, including
@@ -62,7 +62,7 @@ export interface CreateProjectInput {
   readonly storage: ProjectStorageInput;
 }
 
-export interface ZanaProjectsApi {
+export interface JenziProjectsApi {
   list(): Promise<Project[]>;
   create(input: CreateProjectInput): Promise<Project>;
   start(id: string): Promise<Project>;
@@ -70,24 +70,24 @@ export interface ZanaProjectsApi {
   remove(id: string): Promise<void>;
   rename(id: string, name: string): Promise<Project>;
   /** @returns An unsubscribe function. This is the renderer's only source of project state after
-   *  the initial {@link ZanaProjectsApi.list} call — nothing in this app polls. */
+   *  the initial {@link JenziProjectsApi.list} call — nothing in this app polls. */
   onChange(cb: (projects: Project[]) => void): () => void;
 }
 
-export interface ZanaShellApi {
+export interface JenziShellApi {
   openExternal(url: string): Promise<void>;
 }
 
-export interface ZanaApi {
-  readonly projects: ZanaProjectsApi;
-  readonly shell: ZanaShellApi;
+export interface JenziApi {
+  readonly projects: JenziProjectsApi;
+  readonly shell: JenziShellApi;
 }
 
 declare global {
   interface Window {
     /** Present once the preload script attaches it. Absent in a plain browser tab, and — for as
      *  long as the main-process half of this build is still landing — possibly absent even inside
-     *  the desktop shell. Every call in `./data/zanaClient.ts` checks before touching it. */
-    readonly zana?: ZanaApi;
+     *  the desktop shell. Every call in `./data/jenziClient.ts` checks before touching it. */
+    readonly jenzi?: JenziApi;
   }
 }

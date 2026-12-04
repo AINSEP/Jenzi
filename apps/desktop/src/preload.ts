@@ -19,7 +19,7 @@ import type { IpcRendererEvent } from 'electron';
 import { PROJECT_IPC_CHANNELS, SHELL_IPC_CHANNELS } from './project-contracts.js';
 import type { CreateProjectInput, Project } from './project-contracts.js';
 
-const zana = {
+const jenzi = {
   projects: {
     list: (): Promise<Project[]> => ipcRenderer.invoke(PROJECT_IPC_CHANNELS.list),
     create: (input: CreateProjectInput): Promise<Project> =>
@@ -46,6 +46,6 @@ const zana = {
   },
 };
 
-contextBridge.exposeInMainWorld('zana', zana);
+contextBridge.exposeInMainWorld('jenzi', jenzi);
 
-export type ZanaBridge = typeof zana;
+export type JenziBridge = typeof jenzi;

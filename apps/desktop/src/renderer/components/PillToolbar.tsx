@@ -9,7 +9,7 @@ import { Gear, Grid, Refresh } from './icons';
  * trailing edge.
  *
  * Runner fills its icon row with several section links (Projects, Generation, …), only one of
- * which has anything behind it today. Zana has exactly one destination — the projects grid — so
+ * which has anything behind it today. Jenzi has exactly one destination — the projects grid — so
  * the row holds exactly that link plus the one other real action this shell has (`onRefresh`);
  * padding it out with inert section icons the way Runner temporarily did would be the same "button
  * that does nothing" this file already argued against for Settings. `onSelectProjects` mirrors
@@ -35,7 +35,7 @@ export function PillToolbar({
     <div className="pill-toolbar">
       <span className="pill-toolbar__brand">
         <span className="pill-toolbar__mark" aria-hidden="true" />
-        <span className="pill-toolbar__wordmark">Zana</span>
+        <span className="pill-toolbar__wordmark">Jenzi</span>
       </span>
 
       <div className="pill-toolbar__links">

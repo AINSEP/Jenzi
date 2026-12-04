@@ -5,7 +5,7 @@
  * tokens.css`, kept in sync by hand rather than imported. Vibecoding and this renderer are two separate
  * Vite builds in two separate packages with no shared package between them (the same reason
  * `apps/admin/vite.config.ts` copied `theme-layout.ts` instead of reaching into another app's
- * `src/`), so "reuse Zana's existing design tokens" means keeping this file identical to the
+ * `src/`), so "reuse Jenzi's existing design tokens" means keeping this file identical to the
  * original, not depending on it across a package boundary.
  *
  * Every rule from the original still applies: this file declares each name exactly once with a

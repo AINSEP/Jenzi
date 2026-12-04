@@ -34,23 +34,23 @@
  *
  * So this file does neither. It boots a real, separate Vibecoding dev-server process — the same binary,
  * the same `vite.config.ts`, the same token-reading proxy `apps/vibecoding` already ships — pointed at
- * THIS daemon via `ZANA_SERVER_URL`, and redirects the browser to it. The webview ends up on a
+ * THIS daemon via `JENZI_SERVER_URL`, and redirects the browser to it. The webview ends up on a
  * genuinely different origin (a fresh loopback port), where Vibecoding's existing, already-reviewed
  * mechanism applies completely unmodified: Vite reads the token off disk and attaches it
  * server-side, and the browser never sees it. No new route hands out a credential; `security.ts`'s
  * gate is untouched.
  *
  * This relies on one fact verified by reading `apps/desktop/src/project-process.ts`: every project
- * daemon inherits the *same* `~/.zana/api-token` (no project ever sets `ZANA_API_TOKEN_FILE`), so
+ * daemon inherits the *same* `~/.jenzi/api-token` (no project ever sets `JENZI_API_TOKEN_FILE`), so
  * the one token Vite already knows how to find authenticates against any project's daemon —
- * retargeting `ZANA_SERVER_URL` per spawn is the only thing that has to vary per project.
+ * retargeting `JENZI_SERVER_URL` per spawn is the only thing that has to vary per project.
  *
  * ## Why a fresh instance per project, not the existing shared one
  *
- * `ZANA_SERVER_URL` is read once, when Vite starts (`vite.config.ts`'s `readDaemonToken` doc makes
+ * `JENZI_SERVER_URL` is read once, when Vite starts (`vite.config.ts`'s `readDaemonToken` doc makes
  * the same point about the token file: a value captured at boot goes stale). One Vibecoding instance
  * can therefore only ever point at one daemon for its whole life — which is exactly why the
- * pre-existing standalone instance on `:5273` (`ZANA_SERVER_URL` unset, defaulting to `:5473`) is
+ * pre-existing standalone instance on `:5273` (`JENZI_SERVER_URL` unset, defaulting to `:5473`) is
  * left running untouched rather than reused here: retargeting it would make it always show
  * whichever project it was started against, not whichever project's tab the operator clicked. A
  * fresh, project-scoped instance per daemon is what makes "Vibecoding, scoped to that project" true.
@@ -63,7 +63,7 @@
  * assets served some other way, and — because a static file server has no Vite process to attach a
  * header — a *different* answer to "how does the browser authenticate", most plausibly the Electron
  * main process attaching `Authorization` via `session.webRequest.onBeforeSendHeaders`, scoped to the
- * exact `<webview>` partition `ProjectFrame.tsx` already gives Vibecoding (`zana-project-<id>-vibecoding`).
+ * exact `<webview>` partition `ProjectFrame.tsx` already gives Vibecoding (`jenzi-project-<id>-vibecoding`).
  * That is `apps/desktop` work and out of this file's scope — see the handoff report.
  */
 import { spawn } from 'node:child_process';
@@ -104,7 +104,7 @@ export interface VibecodingRoutes {
 }
 
 export interface CreateVibecodingRoutesInput {
-  /** This daemon's own port — passed to the spawned Vibecoding instance as `ZANA_SERVER_URL`, so its
+  /** This daemon's own port — passed to the spawned Vibecoding instance as `JENZI_SERVER_URL`, so its
    *  `/api` proxy targets THIS project rather than `vite.config.ts`'s default (`:5473`) or another
    *  project's daemon. */
   readonly daemonPort: number;
@@ -227,11 +227,11 @@ export function createVibecodingRoutes(input: CreateVibecodingRoutesInput): Vibe
           ['--port', String(input.vibecodingPort), '--strictPort', '--host', '127.0.0.1'],
           {
             cwd: input.vibecodingDir,
-            // `ZANA_SERVER_URL` is the one thing that has to vary per project — see this file's
+            // `JENZI_SERVER_URL` is the one thing that has to vary per project — see this file's
             // header. Everything else rides the ambient environment, same as any other dev-mode
             // child this codebase spawns (`apps/desktop/src/project-process.ts`'s daemon spawn does
             // the same merge-over-`process.env` rather than building an environment from scratch).
-            env: { ...process.env, ZANA_SERVER_URL: `http://127.0.0.1:${input.daemonPort}` },
+            env: { ...process.env, JENZI_SERVER_URL: `http://127.0.0.1:${input.daemonPort}` },
             // Detached so this daemon's own process tree does not implicitly own Vibecoding's
             // lifetime — `stop()` below decides that explicitly, mirroring
             // `sandbox/child-process.ts`'s reasoning for its own dev-server children.
@@ -244,8 +244,8 @@ export function createVibecodingRoutes(input: CreateVibecodingRoutesInput): Vibe
           `Failed to start Vibecoding dev server (${viteBin}): ${error instanceof Error ? error.message : String(error)}`,
         );
       }
-      spawned.stdout?.on('data', (chunk: Buffer) => process.stdout.write(`[zana-server] vibecoding: ${chunk}`));
-      spawned.stderr?.on('data', (chunk: Buffer) => process.stderr.write(`[zana-server] vibecoding: ${chunk}`));
+      spawned.stdout?.on('data', (chunk: Buffer) => process.stdout.write(`[jenzi-server] vibecoding: ${chunk}`));
+      spawned.stderr?.on('data', (chunk: Buffer) => process.stderr.write(`[jenzi-server] vibecoding: ${chunk}`));
       child = spawned;
 
       // A bad `viteBin` path or a crash-on-start surfaces as an `'error'`/early `'exit'` event, not
@@ -283,7 +283,7 @@ export function createVibecodingRoutes(input: CreateVibecodingRoutesInput): Vibe
           res.end();
         },
         (error: unknown) => {
-          console.error('[zana-server] vibecoding route failed', error);
+          console.error('[jenzi-server] vibecoding route failed', error);
           res.status(502).json({
             error: {
               code: 'VIBECODING_UNAVAILABLE',

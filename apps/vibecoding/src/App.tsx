@@ -63,7 +63,7 @@ export default function App() {
        * (`open` reflects whether the panel is currently shown, `onToggle` is the identical
        * `toggleChat` callback — one piece of state, two entry points). Tovu's dock is an overlay
        * the FAB opens/closes over page content, which is why `AssistantDock`'s own `App.hooks.tsx`
-       * also tracks `resolveChatFabClearance` (avoiding the FAB overlapping the open dock); Zana's
+       * also tracks `resolveChatFabClearance` (avoiding the FAB overlapping the open dock); Jenzi's
        * chat panel is inline in the shell grid instead, so there is no overlap to avoid and no
        * clearance math to port. What's left is exactly what a FAB is for: a second, always-
        * reachable way back to the panel once it's been collapsed — most useful at a narrow

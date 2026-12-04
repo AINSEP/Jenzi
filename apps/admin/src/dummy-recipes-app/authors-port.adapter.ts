@@ -3,7 +3,7 @@ import type { AdminMember, AdminMembersPort } from "@jini-ai/admin/core";
 import { authors, type Author } from "./data";
 
 /**
- * @file The actual ports-and-adapters spike: this is the ONLY file in the Zana repo (as of this
+ * @file The actual ports-and-adapters spike: this is the ONLY file in the Jenzi repo (as of this
  * writing) that implements a real `@jini-ai/admin/core` port interface — imported from the package
  * itself, not re-declared. Everything else that looks like "a port" in `apps/admin/src/features/*`
  * is a same-shaped-by-convention LOCAL interface (e.g. `features/members/hooks/members-port.hooks

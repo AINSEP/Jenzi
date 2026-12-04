@@ -1,5 +1,5 @@
 /**
- * @file Zana's local copy of Tovu's pure publish-content UI contract. Admin keeps the upstream
+ * @file Jenzi's local copy of Tovu's pure publish-content UI contract. Admin keeps the upstream
  * `@tovu/publish-content-ui` import path through matching TypeScript and Vite aliases.
  *
  * ## What belongs in this folder, and what does not
@@ -11,7 +11,7 @@
  * `planner.ts`'s real behaviour without anything going red.
  *
  * The React component and API hook remain under `features/publish-content`; this folder stays pure
- * TypeScript so Zana can refresh it from Tovu without pulling in Tovu's website package.
+ * TypeScript so Jenzi can refresh it from Tovu without pulling in Tovu's website package.
  */
 export type {
   PublishContentConfirmResult,

@@ -27,7 +27,7 @@ describe('startProjectProcess / terminateProjectProcess (real apps/server daemon
   });
 
   it('boots a real daemon, makes it discoverable, then cleanly stops it and frees the port', async () => {
-    projectDir = await mkdtemp(path.join(os.tmpdir(), 'zana-project-process-test-'));
+    projectDir = await mkdtemp(path.join(os.tmpdir(), 'jenzi-project-process-test-'));
     const port = await allocateProjectPort();
     const id = 'integration-project';
 
@@ -46,7 +46,7 @@ describe('startProjectProcess / terminateProjectProcess (real apps/server daemon
   }, 30_000);
 
   it('rejects when the daemon never becomes discoverable within the ready timeout', async () => {
-    projectDir = await mkdtemp(path.join(os.tmpdir(), 'zana-project-process-test-'));
+    projectDir = await mkdtemp(path.join(os.tmpdir(), 'jenzi-project-process-test-'));
     // A nonexistent node binary fails to spawn a real daemon at all, which is the cheapest reliable
     // way to force the never-ready path without waiting out the full 20s timeout for a real hang.
     await expect(
@@ -55,7 +55,7 @@ describe('startProjectProcess / terminateProjectProcess (real apps/server daemon
         port: await allocateProjectPort(),
         projectDir,
         repoRoot,
-        env: { ...process.env, ZANA_NODE_BIN: '/nonexistent/node-binary-for-tests' },
+        env: { ...process.env, JENZI_NODE_BIN: '/nonexistent/node-binary-for-tests' },
       }),
     ).rejects.toThrow();
   }, 30_000);
@@ -99,7 +99,7 @@ describe('terminateProjectProcess (dummy processes — the SIGKILL re-proof disc
     // identical from `terminateProjectProcess`'s point of view, since it only ever asks the process
     // for its own argv.
     const identity = { id: 'expected-project', port: 41202 };
-    const child = spawnDummyProcess({ ignoreSigterm: true, extraArgs: ['--not-a-zana-project'] });
+    const child = spawnDummyProcess({ ignoreSigterm: true, extraArgs: ['--not-a-jenzi-project'] });
     spawned.push(child);
     await waitUntilReady(child);
 

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 /**
  * @file A small hook shared by every surface that has to show "how long has this been running for"
- * against a Zana project's `starting` status — currently `../components/ProjectCard.hooks.ts` (the
+ * against a Jenzi project's `starting` status — currently `../components/ProjectCard.hooks.ts` (the
  * Projects grid) and `../components/ProjectView.hooks.ts` (a project's own tab). Factored out here
  * rather than duplicated in both, since the reasoning below applies identically to each.
  *

@@ -51,27 +51,27 @@ export interface VibecodingTarget {
 /**
  * Resolves where Vibecoding is being served from.
  *
- * `ZANA_VIBECODING_URL` exists for the case the plan's parallel-testing requirement actually creates:
+ * `JENZI_VIBECODING_URL` exists for the case the plan's parallel-testing requirement actually creates:
  * Vite's `strictPort: false` (`apps/vibecoding/vite.config.ts:9`) means a second Vibecoding lands on 5274,
  * and a shell with a hardcoded 5273 would silently attach to the *first* developer's dev server.
  * An explicit override is the only honest fix — the port is not discoverable from outside Vite.
- * The former `ZANA_STUDIO_URL` remains a fallback for existing launch configurations.
+ * The former `JENZI_STUDIO_URL` remains a fallback for existing launch configurations.
  *
  * @param options - `env` defaults to `process.env`.
  * @returns The target URL and its origin.
- * @throws If `ZANA_VIBECODING_URL` is set but unparseable. A malformed override is a configuration
+ * @throws If `JENZI_VIBECODING_URL` is set but unparseable. A malformed override is a configuration
  *  mistake worth failing on, not something to quietly replace with the default the operator was
  *  explicitly trying to escape.
  */
 export function resolveVibecodingTarget(options: { readonly env?: NodeJS.ProcessEnv } = {}): VibecodingTarget {
   const env = options.env ?? process.env;
-  const configured = (env.ZANA_VIBECODING_URL ?? env.ZANA_STUDIO_URL ?? '').trim();
+  const configured = (env.JENZI_VIBECODING_URL ?? env.JENZI_STUDIO_URL ?? '').trim();
   const raw = configured.length > 0 ? configured : DEFAULT_VIBECODING_URL;
   let parsed: URL;
   try {
     parsed = new URL(raw);
   } catch {
-    throw new Error(`ZANA_VIBECODING_URL is not a valid URL: ${raw}`);
+    throw new Error(`JENZI_VIBECODING_URL is not a valid URL: ${raw}`);
   }
   return { url: parsed.toString(), origin: parsed.origin };
 }
@@ -173,7 +173,7 @@ export function renderVibecodingUnreachablePage(input: {
     value.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c);
   return `<!doctype html>
 <meta charset="utf-8">
-<title>Zana — Vibecoding not running</title>
+<title>Jenzi — Vibecoding not running</title>
 <style>
   :root { color-scheme: light dark; }
   body { font: 15px/1.6 ui-sans-serif, system-ui, sans-serif; margin: 0; padding: 3rem 2.5rem; max-width: 46rem; }
@@ -187,9 +187,9 @@ export function renderVibecodingUnreachablePage(input: {
 <p>The desktop shell is up and the daemon is up. Nothing is listening at
 <code>${escape(input.url)}</code>, which is where Vibecoding should be.</p>
 <p>Start it, then reopen this window:</p>
-<pre>pnpm --filter @zana/vibecoding dev</pre>
+<pre>pnpm --filter @jenzi/vibecoding dev</pre>
 <p class="ok">Daemon: <code>${escape(input.daemonUrl)}</code> — reachable.</p>
 <p class="ok">If Vibecoding is running on another port (Vite falls back past 5273 when it is taken),
-relaunch the shell with <code>ZANA_VIBECODING_URL=http://localhost:&lt;port&gt;</code>.</p>
+relaunch the shell with <code>JENZI_VIBECODING_URL=http://localhost:&lt;port&gt;</code>.</p>
 `;
 }

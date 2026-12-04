@@ -15,8 +15,8 @@ let tmpDir: string;
 let sitesRoot: string;
 
 beforeEach(async () => {
-  tmpDir = await mkdtemp(path.join(os.tmpdir(), 'zana-vault-test-'));
-  sitesRoot = await mkdtemp(path.join(os.tmpdir(), 'zana-vault-sites-'));
+  tmpDir = await mkdtemp(path.join(os.tmpdir(), 'jenzi-vault-test-'));
+  sitesRoot = await mkdtemp(path.join(os.tmpdir(), 'jenzi-vault-sites-'));
 });
 
 afterEach(async () => {

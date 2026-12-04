@@ -8,7 +8,7 @@
  * about `apps/server` itself.
  *
  * **Deliberately a script FILE, not `node -e`.** The first version of this helper used `-e`, and
- * every test built on it failed: `node -e "<script>" --zana-project-id=x` exits immediately with
+ * every test built on it failed: `node -e "<script>" --jenzi-project-id=x` exits immediately with
  * code 9 — Node's eval mode tries to parse a trailing `--foo=bar` token as one of ITS OWN CLI
  * flags rather than a script argument, and fails closed. Running a real `.js` file has none of that
  * ambiguity (`node file.js --foo=bar` always forwards `--foo=bar` to the script), which is also
@@ -24,7 +24,7 @@ import path from 'node:path';
  *  test files that never spawn a dummy process never touch the filesystem for this. */
 let scriptDir: string | undefined;
 function resolveScriptDir(): string {
-  scriptDir ??= mkdtempSync(path.join(os.tmpdir(), 'zana-dummy-process-'));
+  scriptDir ??= mkdtempSync(path.join(os.tmpdir(), 'jenzi-dummy-process-'));
   return scriptDir;
 }
 

@@ -1,7 +1,7 @@
 /**
  * @module daemon-discovery
  *
- * Finding a running Zana daemon — and deciding whether to believe what is found.
+ * Finding a running Jenzi daemon — and deciding whether to believe what is found.
  *
  * The daemon publishes `<dataDir>/daemon.json` (`url`/`host`/`port`/`pid`/`startedAt`) once it is
  * listening and removes it on a graceful `stop()`, guarded so a late-shutting old daemon cannot
@@ -40,17 +40,19 @@ import path from 'node:path';
 import { readLiveDaemonRegistryRecord, resolveDaemonRegistryPath } from '@jini-ai/sidecar';
 import type { LocalDaemonRegistryRecord } from '@jini-ai/sidecar';
 
+import { resolveDefaultServerDataDir } from './data-directories.js';
+
 /**
  * Where the daemon's bearer token lives, mirroring `apps/server/src/security.ts`'s
- * `resolveTokenFile` — `ZANA_API_TOKEN_FILE`, else `~/.zana/api-token`.
+ * `resolveTokenFile` — `JENZI_API_TOKEN_FILE`, else `~/.jenzi/api-token`.
  *
  * Deliberately NOT under `dataDir`. Agent runs execute at `<dataDir>/workspace` with permissions
  * bypassed, so a token beside it is one `../` from model-authored code; the server refuses to boot
  * with the token there. This shell has to resolve it the same way or it reads a file that is no
  * longer written.
  */
-const TOKEN_FILE_ENV_VAR = 'ZANA_API_TOKEN_FILE';
-const DEFAULT_TOKEN_DIR = '.zana';
+const TOKEN_FILE_ENV_VAR = 'JENZI_API_TOKEN_FILE';
+const DEFAULT_TOKEN_DIR = '.jenzi';
 const TOKEN_FILE_NAME = 'api-token';
 
 /** Unauthenticated liveness route. See this module's doc for why it needs no token. */
@@ -74,14 +76,14 @@ export interface LiveDaemon {
 /**
  * Resolves the daemon's data directory — the one input both sides of discovery must agree on.
  *
- * Mirrors `apps/server/src/main.ts:25` exactly (`ZANA_DATA_DIR`, else `<cwd>/.zana-data`) with one
+ * Mirrors `apps/server/src/main.ts` (`JENZI_DATA_DIR`, else `<cwd>/.jenzi-data`) with one
  * substitution that is the entire point: the server resolves its default against `process.cwd()`,
  * and a desktop shell's cwd is wherever the OS launched the bundle from — `/` on macOS for a
  * double-clicked app. `12-server-reuse-plan.md` §8 point 2 names this trap by name. The caller
  * passes an explicit `repoRoot` derived from `import.meta.url`, so the two processes land on the
  * same directory regardless of who started whom.
  *
- * @param input - `repoRoot`, the Zana checkout root; `env` defaults to `process.env`.
+ * @param input - `repoRoot`, the Jenzi checkout root; `env` defaults to `process.env`.
  * @returns The absolute data directory path.
  */
 export function resolveDataDir(input: {
@@ -89,11 +91,11 @@ export function resolveDataDir(input: {
   readonly env?: NodeJS.ProcessEnv;
 }): string {
   const env = input.env ?? process.env;
-  const configured = (env.ZANA_DATA_DIR ?? '').trim();
+  const configured = (env.JENZI_DATA_DIR ?? '').trim();
   if (configured.length > 0) return path.resolve(configured);
-  // `apps/server` is where the server's own `process.cwd()` points under `pnpm --filter @zana/server
+  // `apps/server` is where the server's own `process.cwd()` points under `pnpm --filter @jenzi/server
   // dev`, so this is the same directory that flow already writes — not a second, parallel one.
-  return path.join(input.repoRoot, 'apps', 'server', '.zana-data');
+  return resolveDefaultServerDataDir(input.repoRoot);
 }
 
 /**
@@ -116,16 +118,22 @@ export function readApiToken(
   options: { readonly env?: NodeJS.ProcessEnv; readonly home?: string } = {},
 ): string | null {
   const env = options.env ?? process.env;
+  const home = options.home ?? homedir();
   const override = (env[TOKEN_FILE_ENV_VAR] ?? '').trim();
-  const file = path.resolve(
-    override.length > 0 ? override : path.join(options.home ?? homedir(), DEFAULT_TOKEN_DIR, TOKEN_FILE_NAME),
-  );
+  const file = path.resolve(override || path.join(home, DEFAULT_TOKEN_DIR, TOKEN_FILE_NAME));
+  let token: string;
   try {
-    const token = readFileSync(file, 'utf8').trim();
-    return token.length > 0 ? token : null;
-  } catch {
-    return null;
+    token = readFileSync(file, 'utf8').trim();
+  } catch (error) {
+    if (override || (error as NodeJS.ErrnoException).code !== 'ENOENT') return null;
+    // A daemon started before migration may still be using the old token file.
+    try {
+      token = readFileSync(path.join(home, '.zana', TOKEN_FILE_NAME), 'utf8').trim();
+    } catch {
+      return null;
+    }
   }
+  return token || null;
 }
 
 /**

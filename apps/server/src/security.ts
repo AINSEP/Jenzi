@@ -3,8 +3,8 @@
  *
  * The daemon's hardening, kept out of `main.ts` so its three decisions are reviewable together:
  * **what surface mounts**, **who may call it**, and **which browser origins the origin guard
- * admits**. Sourced from `ADS-project-knowledge/.local-artifacts/zana-gap-analysis-2026-09-04/
- * 17-daemon-security-review.md` (findings F1, F3, F4, F5, F6), every claim below re-verified
+ * admits**. Sourced from the archived `17-daemon-security-review.md` (findings F1, F3, F4, F5, F6),
+ * with every claim below re-verified
  * against `@jini-ai/*` source at the `file:line` cited, and against a live daemon.
  *
  * One threat drives all of it: **another process running as this same OS user**. A `127.0.0.1`
@@ -17,7 +17,7 @@
  * The origin guard is **not** part of the answer for that threat and cannot be made into one: a
  * request that omits `Origin` passes it unconditionally (`api-security-middleware.ts:315-319`,
  * `origin-validation.ts:243-244`), and omitting `Origin` is the default for every non-browser
- * client — including server-side code inside a generated app, which is Zana's normal caller rather
+ * client — including server-side code inside a generated app, which is Jenzi's normal caller rather
  * than an exotic one. Origin policy stops hostile *browser* pages and nothing else. The bearer gate
  * is what covers the rest.
  *
@@ -26,7 +26,7 @@
  * between what a token does and does not stop is the whole point of reading it.
  */
 import { randomBytes } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import type { IncomingMessage, RequestListener, Server, ServerResponse } from 'node:http';
@@ -38,7 +38,7 @@ import type { CapabilityId } from '@jini-ai/server';
 const TOKEN_ENV_VAR = 'JINI_API_TOKEN';
 
 /** Operator override for the token file's location. */
-const TOKEN_FILE_ENV_VAR = 'ZANA_API_TOKEN_FILE';
+const TOKEN_FILE_ENV_VAR = 'JENZI_API_TOKEN_FILE';
 
 /**
  * Default token-file location — **deliberately outside `dataDir`**, and this is load-bearing.
@@ -55,7 +55,7 @@ const TOKEN_FILE_ENV_VAR = 'ZANA_API_TOKEN_FILE';
  * the relative-traversal adjacency, which is the difference between "found by accident" and
  * "found on purpose". {@link resolveTokenFile} enforces the invariant rather than trusting it.
  */
-const DEFAULT_TOKEN_DIR = '.zana';
+const DEFAULT_TOKEN_DIR = '.jenzi';
 const TOKEN_FILE_NAME = 'api-token';
 
 /** 32 bytes of CSPRNG output — 256 bits, base64url-encoded to 43 URL/header-safe characters. */
@@ -199,7 +199,7 @@ function isInside(input: { readonly parent: string; readonly child: string }): b
  * up from its own working directory.
  *
  * The guard is the point. A reader who moves this file back under `dataDir` for convenience — or
- * who points `ZANA_API_TOKEN_FILE` at the workspace to make a script simpler — reintroduces the
+ * who points `JENZI_API_TOKEN_FILE` at the workspace to make a script simpler — reintroduces the
  * `../api-token` adjacency described on {@link DEFAULT_TOKEN_DIR}, and nothing else in the system
  * would notice. Here it is a boot error naming both paths.
  *
@@ -221,7 +221,7 @@ export function resolveTokenFile(
   );
   if (isInside({ parent: input.dataDir, child: file })) {
     throw new Error(
-      `zana-security: the API token file (${file}) must not live inside dataDir (${input.dataDir}) — ` +
+      `jenzi-security: the API token file (${file}) must not live inside dataDir (${input.dataDir}) — ` +
         `agent runs execute at <dataDir>/workspace with permissions bypassed, so a token there is ` +
         `reachable as '../${TOKEN_FILE_NAME}'. Set ${TOKEN_FILE_ENV_VAR} to a path outside dataDir.`,
     );
@@ -273,9 +273,10 @@ function readTokenFile(input: { readonly file: string }): string | null {
  *    a deliberate trade: the protection is bounded by the *file's* reachability, not the token's
  *    lifetime, so rotating on every restart buys nothing and would break every local client
  *    (Vibecoding's Vite proxy reads the file once, at Vite start) on each daemon restart.
- * 3. Otherwise 256 bits of CSPRNG output are minted and written `0600`.
+ * 3. On upgrade, an existing legacy token is copied to the new default path with mode `0600`.
+ * 4. Otherwise 256 bits of CSPRNG output are minted and written `0600`.
  *
- * `env[JINI_API_TOKEN]` is set in all three cases, before `createLocalNodeDaemon` runs. That
+ * `env[JINI_API_TOKEN]` is set before `createLocalNodeDaemon` runs. That
  * engages the preset's own `jini-local` bearer gate too (`compose-jini-kernel.ts:309-316`), which
  * registers **zero middleware** while no token is configured (`api-security-middleware.ts:141-143`)
  * — the F1 headline. That gate is not sufficient on its own (it exempts every unproxied loopback
@@ -295,7 +296,7 @@ function readTokenFile(input: { readonly file: string }): string | null {
  * @overallScore 100/100
  */
 export function provisionApiToken(
-  input: { readonly tokenFile: string },
+  input: { readonly tokenFile: string; readonly legacyTokenFile?: string },
   options: { readonly env?: NodeJS.ProcessEnv } = {},
 ): ProvisionedApiToken {
   const env = options.env ?? process.env;
@@ -313,10 +314,14 @@ export function provisionApiToken(
     return { token: existing, source: 'file', tokenFile: file };
   }
 
-  const minted = randomBytes(TOKEN_BYTES).toString('base64url');
+  // Copy the old token once so already-running local clients keep authenticating after upgrade.
+  const legacy = input.legacyTokenFile !== undefined && !existsSync(file)
+    ? readTokenFile({ file: input.legacyTokenFile })
+    : null;
+  const token = legacy ?? randomBytes(TOKEN_BYTES).toString('base64url');
   try {
     // `wx` so two daemons booting on one dataDir cannot race to clobber each other's token.
-    writeFileSync(file, `${minted}\n`, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+    writeFileSync(file, `${token}\n`, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
   } catch (error) {
     // A file is in the way. Two very different situations, and treating them alike is a bug:
     const raced = readTokenFile({ file });
@@ -331,13 +336,13 @@ export function provisionApiToken(
     //     and fails EEXIST forever. Overwrite it. Anything other than EEXIST is a real filesystem
     //     failure and still propagates.
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-    writeFileSync(file, `${minted}\n`, { encoding: 'utf8', mode: 0o600 });
+    writeFileSync(file, `${token}\n`, { encoding: 'utf8', mode: 0o600 });
     // `mode` applies only when `writeFileSync` creates the file, so an existing one keeps whatever
     // permissions it had — tighten explicitly.
     chmodSync(file, 0o600);
   }
-  env[TOKEN_ENV_VAR] = minted;
-  return { token: minted, source: 'minted', tokenFile: file };
+  env[TOKEN_ENV_VAR] = token;
+  return { token, source: legacy === null ? 'minted' : 'file', tokenFile: file };
 }
 
 /** What {@link authorizeApiRequest} decided. Named rather than boolean so a call site cannot read `false` as "allow". */
@@ -500,7 +505,7 @@ export function authorizeApiRequest(
  * forwards a fixed allowlist (`PATH`, `HOME`, `SHELL`, `USER`, `LOGNAME`, `LANG`, `LC_ALL`,
  * `TMPDIR`) rather than `process.env`, so `JINI_API_TOKEN` is out today — but `buildEnvironment`
  * merges a caller's `config.env` *over* that allowlist, so it can still be reintroduced from the
- * call site. Neither `JINI_API_TOKEN` nor `ZANA_API_TOKEN_FILE` belongs in either place.
+ * call site. Neither `JINI_API_TOKEN` nor `JENZI_API_TOKEN_FILE` belongs in either place.
  *
  * ### Why this wraps the server instead of configuring the daemon
  *
@@ -547,13 +552,13 @@ export function installStrictApiAuth(
   options: { readonly exemptPaths?: readonly string[] } = {},
 ): void {
   if (input.token.length === 0) {
-    throw new Error('zana-security: refusing to install an API gate with an empty token');
+    throw new Error('jenzi-security: refusing to install an API gate with an empty token');
   }
 
   const listeners = input.server.listeners('request') as RequestListener[];
   if (listeners.length !== 1) {
     throw new Error(
-      `zana-security: expected exactly one 'request' listener to wrap, found ${listeners.length} — ` +
+      `jenzi-security: expected exactly one 'request' listener to wrap, found ${listeners.length} — ` +
         'the daemon composed differently than this gate assumes; refusing to boot ungated',
     );
   }
@@ -653,10 +658,14 @@ export function hardenDaemonBoot(
 ): DaemonHardening {
   const env = options.env ?? process.env;
   const allowedOrigins = applyOriginAllowList({ env }, { origins: options.origins ?? VIBECODING_DEV_ORIGINS });
-  const tokenFile = resolveTokenFile(
-    { dataDir: input.dataDir },
-    { env, ...(options.home === undefined ? {} : { home: options.home }) },
+  const home = options.home ?? homedir();
+  const tokenFile = resolveTokenFile(input, { env, home });
+  const legacy = path.resolve(home, '.zana', TOKEN_FILE_NAME);
+  const useLegacy = !(env[TOKEN_FILE_ENV_VAR] ?? '').trim() &&
+    !isInside({ parent: input.dataDir, child: legacy });
+  const token = provisionApiToken(
+    { tokenFile, ...(useLegacy ? { legacyTokenFile: legacy } : {}) },
+    { env },
   );
-  const token = provisionApiToken({ tokenFile }, { env });
   return { config: hardenedDaemonSurface, token, allowedOrigins };
 }

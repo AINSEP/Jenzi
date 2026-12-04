@@ -1,5 +1,5 @@
 /**
- * @file Whether this page is running inside Zana's Electron shell rather than a plain browser tab.
+ * @file Whether this page is running inside Jenzi's Electron shell rather than a plain browser tab.
  *
  * The shell stamps `?shell=desktop` onto the URL it loads (`apps/desktop/src/vibecoding-target.ts`'s
  * `markAsDesktopShell`) instead of exposing a preload-injected flag or an IPC bridge — the desktop

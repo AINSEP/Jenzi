@@ -61,22 +61,22 @@ export interface CreateProjectInput {
 /** IPC channel names, defined once so `preload.ts` (the caller) and `main.ts` (the handler) cannot
  *  drift into disagreeing about a string literal. */
 export const PROJECT_IPC_CHANNELS = Object.freeze({
-  list: 'zana:projects:list',
-  create: 'zana:projects:create',
-  start: 'zana:projects:start',
-  stop: 'zana:projects:stop',
-  remove: 'zana:projects:remove',
+  list: 'jenzi:projects:list',
+  create: 'jenzi:projects:create',
+  start: 'jenzi:projects:start',
+  stop: 'jenzi:projects:stop',
+  remove: 'jenzi:projects:remove',
   /** Display-name only — `name` is metadata, not part of the id/port/directory a project is keyed
    *  by, so a rename touches nothing else in the registry row. See `project-supervisor.ts`'s
    *  `rename`. */
-  rename: 'zana:projects:rename',
+  rename: 'jenzi:projects:rename',
   /** Main-to-renderer push, sent after every registry mutation (`project-supervisor.ts`'s
    *  `onChange`), not request/response. */
-  changed: 'zana:projects:changed',
+  changed: 'jenzi:projects:changed',
 } as const);
 
 export const SHELL_IPC_CHANNELS = Object.freeze({
-  openExternal: 'zana:shell:open-external',
+  openExternal: 'jenzi:shell:open-external',
 } as const);
 
 /**

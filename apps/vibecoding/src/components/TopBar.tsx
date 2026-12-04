@@ -26,7 +26,7 @@ export function TopBar({ chatCollapsed, onToggleChat }: TopBarProps) {
           <PanelLeft />
         </button>
         <span className="wordmark">
-          zana<span className="dim">.vibecoding</span>
+          jenzi<span className="dim">.vibecoding</span>
         </span>
       </div>
 
@@ -34,7 +34,7 @@ export function TopBar({ chatCollapsed, onToggleChat }: TopBarProps) {
           "Rename project" pencil that was wired to nothing — harmless while Vibecoding was a mockup,
           a lie the moment `View vibecoding` began opening it on a real project, since it then named
           someone's actual site after a demo that has nothing to do with it. Vibecoding has no way to
-          learn a project's name today: it is pinned to one daemon by `ZANA_SERVER_URL`
+          learn a project's name today: it is pinned to one daemon by `JENZI_SERVER_URL`
           (`apps/server/src/vibecoding-routes.ts`) and the registry that holds names lives in the
           desktop shell, not here. So the slot stays empty until a real source exists — the same
           call `DiffView` makes, and the reason the fake terminal was removed rather than kept. */}

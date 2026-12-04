@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState, type FormEvent, type RefObject } from 'react';
-import { describeZanaError } from '../data/zanaClient';
+import { describeJenziError } from '../data/jenziClient';
 import type { CreateProjectInput, StorageKind } from '../types';
 
 /**
@@ -138,7 +138,7 @@ export function useCreateProjectForm(
     setError(null);
     // No `.then(onClose)`: `onCreate` itself moves `../App.hooks.ts`'s `activeTabId` off "New
     // Website" on success, which is what unmounts this component — see this function's own doc.
-    onCreate(input).catch((cause: unknown) => { setSubmitting(false); setError(describeZanaError(cause)); });
+    onCreate(input).catch((cause: unknown) => { setSubmitting(false); setError(describeJenziError(cause)); });
   }, [canCreate, submitting, name, storage, supabaseUrl, onCreate]);
 
   return {

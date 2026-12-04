@@ -1,17 +1,17 @@
-# Zana
+# Jenzi
 
-Zana takes [Tovu](../Tovu)'s shape — a CMS/website product: public site, per-site
+Jenzi takes [Tovu](../Tovu)'s shape — a CMS/website product: public site, per-site
 admin, content model — and adds a **Vibecoding** where people vibe-code apps, wired to
 [Jini](../Jini)'s adapters, managed through a port of Tovu's admin.
 
 ## Apps
 
-- `apps/admin` — Zana's admin, ported from Tovu's admin (`@zana/admin`).
-- `apps/desktop` — the Electron project manager and app switcher (`@zana/desktop`).
-- `apps/server` — Zana's server host, built on Jini's `@jini-ai/server` daemon
-  preset (`@zana/server`).
+- `apps/admin` — Jenzi's admin, ported from Tovu's admin (`@jenzi/admin`).
+- `apps/desktop` — the Electron project manager and app switcher (`@jenzi/desktop`).
+- `apps/server` — Jenzi's server host, built on Jini's `@jini-ai/server` daemon
+  preset (`@jenzi/server`).
 - `apps/vibecoding` — the coding workspace, built on Jini's agentic/chat/vibecoding
-  packages (`@zana/vibecoding`). Talks to `apps/server` over `/api`.
+  packages (`@jenzi/vibecoding`). Talks to `apps/server` over `/api`.
 
 All of them depend on Jini's `@jini-ai/*` packages (agent runtime, protocol, UI,
 chat, server, vibecoding) rather than reimplementing that layer. Four of those
@@ -24,9 +24,9 @@ together end to end.
 
 ## Prerequisites
 
-**A sibling Jini checkout is required.** Zana consumes Jini from a working copy
-next to it, not from the registry. Clone `Jini` so that it and `Zana` share a
-parent directory, and build its packages — Zana resolves `dist/`, so an unbuilt
+**A sibling Jini checkout is required.** Jenzi consumes Jini from a working copy
+next to it, not from the registry. Clone `Jini` so that it and `Jenzi` share a
+parent directory, and build its packages — Jenzi resolves `dist/`, so an unbuilt
 Jini fails at import, not at install:
 
 ```bash
@@ -41,8 +41,8 @@ deliberate:
 - **The sibling path is the contract.** It is written into each app's
   `package.json`. A Jini checkout somewhere else needs those paths edited; there
   is no environment override.
-- **`link:` carries no version range.** Zana resolves whatever the checkout has,
-  so the manifests no longer record which `@jini-ai/*` version Zana was written
+- **`link:` carries no version range.** Jenzi resolves whatever the checkout has,
+  so the manifests no longer record which `@jini-ai/*` version Jenzi was written
   against. This matches what dev already resolved — the previous version ranges
   were not what got loaded.
 
@@ -65,10 +65,10 @@ Each app runs independently in dev:
 
 ```bash
 pnpm desktop                       # complete Desktop launch from the repo root
-pnpm --filter @zana/server dev   # http://localhost:5473
-pnpm --filter @zana/admin dev    # http://localhost:5373
-pnpm --filter @zana/vibecoding dev   # http://localhost:5273 (proxies /api to :5473)
-pnpm --filter @zana/desktop dev  # same Desktop launch, from its workspace package
+pnpm --filter @jenzi/server dev   # http://localhost:5473
+pnpm --filter @jenzi/admin dev    # http://localhost:5373
+pnpm --filter @jenzi/vibecoding dev   # http://localhost:5273 (proxies /api to :5473)
+pnpm --filter @jenzi/desktop dev  # same Desktop launch, from its workspace package
 ```
 
 `npm run desktop` also works from the repo root. The Desktop launcher builds its
@@ -92,11 +92,11 @@ The four app folders describe the workspace: desktop hosts the switcher, server
 provides the backend, and vibecoding is the section currently being developed.
 The product direction is one window with Admin and Vibecoding apps, with the
 rendered Website living in Vibecoding's fullscreen-capable Preview. The workspace
-will support raw React, Vue, and Angular apps. Zana Admin tracks
-the current Tovu Admin while keeping Zana-specific ports and mock data; framework-
+will support raw React, Vue, and Angular apps. Jenzi Admin tracks
+the current Tovu Admin while keeping Jenzi-specific ports and mock data; framework-
 specific runtime support is subsequent work.
 The per-project Admin view is attached to the current Admin development server;
-its data transport is still Zana's in-memory mock rather than a project-backed
+its data transport is still Jenzi's in-memory mock rather than a project-backed
 CMS service. Packaged desktop delivery of Admin and Vibecoding remains future
 work; the current routes launch or proxy Vite from source.
 
@@ -105,7 +105,7 @@ work; the current routes launch or proxy Vite from source.
 ```bash
 pnpm test        # vitest, repo-wide
 pnpm typecheck   # every app
-pnpm --filter @zana/desktop typecheck:renderer
+pnpm --filter @jenzi/desktop typecheck:renderer
 ```
 
 ## Known rough edges
@@ -115,10 +115,10 @@ pnpm --filter @zana/desktop typecheck:renderer
   500 kB warning threshold.
 - **The Electron binary downloads on first launch, not at install.**
   `electron@43` dropped its postinstall hook, so the first
-  `pnpm --filter @zana/desktop dev` pauses to fetch it.
+  `pnpm --filter @jenzi/desktop dev` pauses to fetch it.
 
 ## License
 
-Apache License, Version 2.0 — see [`LICENSE`](LICENSE). Zana ports and depends on
+Apache License, Version 2.0 — see [`LICENSE`](LICENSE). Jenzi ports and depends on
 code from Tovu and Jini, both also Apache-2.0; see [`NOTICE`](NOTICE) for
 attribution.

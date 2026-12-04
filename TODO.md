@@ -8,7 +8,7 @@
       the rendered Website available as a fullscreen Vibecoding Preview.
 - [x] Proxy the current Admin app through each project's `/admin/*` routes in the
       Desktop development loop.
-- [x] Refresh Zana Admin from the latest Tovu Admin while retaining Zana's mock
+- [x] Refresh Jenzi Admin from the latest Tovu Admin while retaining Jenzi's mock
       backend, entity screens, and local Jini adapters.
 - [x] Make Vibecoding use the current Tovu Admin visual language: shared neutral
       surfaces, typography, borders, selection states, and burnt-orange actions.
@@ -31,7 +31,7 @@
 Pipeline per repo (see memory `reference-repo-analysis-workflow` / `other_repos/README.md`):
 1. `index_repository` via codebase-memory MCP (moderate mode).
 2. Graph-query the key surfaces (admin/extensibility/access/AI), validate against source.
-3. Write `ADS-project-knowledge/reference/<repo>-learnings.md` ("what to steal for Zana").
+3. Write `ADS-project-knowledge/reference/<repo>-learnings.md` ("what to steal for Jenzi").
 4. Update `other_repos/README.md` → "Last analyzed".
 
 ### Pending — AI-app references (new)

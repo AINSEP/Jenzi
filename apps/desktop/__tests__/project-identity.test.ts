@@ -18,8 +18,8 @@ import { killDummyProcess, spawnDummyProcess, waitUntilReady } from './helpers/d
 describe('buildIdentityArgs', () => {
   it('produces the two documented argv tokens in order', () => {
     expect(buildIdentityArgs({ id: 'abc-123', port: 4321 })).toEqual([
-      '--zana-project-id=abc-123',
-      '--zana-project-port=4321',
+      '--jenzi-project-id=abc-123',
+      '--jenzi-project-port=4321',
     ]);
   });
 });
@@ -39,8 +39,8 @@ describe('readProcessCommand / isProjectProcess (real processes)', () => {
 
     const command = readProcessCommand(child.pid!);
     expect(command).toBeDefined();
-    expect(command).toContain('--zana-project-id=proj-read');
-    expect(command).toContain('--zana-project-port=41111');
+    expect(command).toContain('--jenzi-project-id=proj-read');
+    expect(command).toContain('--jenzi-project-port=41111');
   });
 
   it('returns undefined for a pid that does not exist', async () => {
