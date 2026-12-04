@@ -13,8 +13,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
  * builds have incompatible settings (Node/ES2023, no DOM vs. browser/react-jsx) and were never meant
  * to share one program. `tsconfig.renderer.json` is this build's own type-check config.
  *
- * Port 5573 continues the sequence Zana's other dev servers already use: studio `:5273`
- * (`apps/studio/vite.config.ts`), admin `:5373` (`apps/admin/vite.config.ts`), the daemon `:5473` —
+ * Port 5573 continues the sequence Zana's other dev servers already use: vibecoding `:5273`
+ * (`apps/vibecoding/vite.config.ts`), admin `:5373` (`apps/admin/vite.config.ts`), the daemon `:5473` —
  * the next free `x73`. `:5173`/`:5174` were deliberately not reused: both were live on this machine
  * while this was built, but as Tovu-Runner's own dev servers (a different product's checkout) — not
  * ports Zana has ever claimed.
@@ -26,7 +26,7 @@ const appVersion = (
 export default defineConfig({
   root: path.resolve(__dirname, 'src/renderer'),
   // Relative, not Vite's default absolute '/': a packaged app loads `dist-renderer/index.html` with
-  // no server behind it (see `12-server-reuse-plan.md`-style precedent in `apps/studio`), and an
+  // no server behind it (see `12-server-reuse-plan.md`-style precedent in `apps/vibecoding`), and an
   // absolute base breaks asset resolution the moment there is no origin to root it against.
   base: './',
   plugins: [react()],
@@ -35,7 +35,7 @@ export default defineConfig({
   },
   server: {
     port: 5573,
-    strictPort: false,
+    strictPort: true,
   },
   build: {
     outDir: path.resolve(__dirname, 'dist-renderer'),

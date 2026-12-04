@@ -63,7 +63,7 @@ export interface AttachOrStartDeps {
   readonly repoRoot: string;
   /** `createNodeSidecarLauncher()` in production; a fake in tests. */
   readonly launcher: SidecarLauncherPort;
-  /** `JINI_ALLOWED_ORIGINS` for a daemon this shell spawns. See `studio-target.ts`. */
+  /** `JINI_ALLOWED_ORIGINS` for a daemon this shell spawns. See `vibecoding-target.ts`. */
   readonly allowedOrigins: string;
   /** Where the spawned daemon's stdout/stderr is captured. */
   readonly logPath: string;

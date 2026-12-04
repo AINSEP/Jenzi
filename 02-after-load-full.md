@@ -1,0 +1,148 @@
+- generic [ref=f1e3]:
+  - banner [ref=f1e4]:
+    - generic [ref=f1e5]:
+      - button "Hide chat panel" [pressed] [ref=f1e6] [cursor=pointer]
+      - generic [ref=f1e9]: zana.studio
+    - generic [ref=f1e10]:
+      - generic [ref=f1e11]: Glassmorphic Landing Page
+      - button "Rename project" [ref=f1e12] [cursor=pointer]
+  - generic [ref=f1e15]:
+    - generic [ref=f1e17]:
+      - generic [ref=f1e18]:
+        - generic [ref=f1e19]:
+          - generic [ref=f1e20]: Workspace chat
+          - heading "Glassmorphic Landing Page" [level=2] [ref=f1e21]
+        - button "Conversations — Glassmorphic Landing Page" [ref=f1e23] [cursor=pointer]
+      - generic [ref=f1e26]:
+        - generic [ref=f1e27]:
+          - generic [ref=f1e28]:
+            - generic [ref=f1e29]: Build a glassmorphic landing page — hero section, pricing, testimonials, and an FAQ.
+            - button "Copy message" [ref=f1e31] [cursor=pointer]
+          - generic [ref=f1e36]:
+            - paragraph [ref=f1e38]: "Done — here's your glassmorphic landing page:"
+            - generic [ref=f1e39]:
+              - generic [ref=f1e41]:
+                - button "Write Navbar.tsx" [ref=f1e42] [cursor=pointer]:
+                  - generic "Done" [ref=f1e43]
+                  - generic [ref=f1e46]: Write
+                  - generic [ref=f1e47]: Navbar.tsx
+                - code [ref=f1e53]: src/components/Navbar.tsx
+              - generic [ref=f1e55]:
+                - button "Write Hero.tsx" [ref=f1e56] [cursor=pointer]:
+                  - generic "Done" [ref=f1e57]
+                  - generic [ref=f1e60]: Write
+                  - generic [ref=f1e61]: Hero.tsx
+                - code [ref=f1e67]: src/components/Hero.tsx
+              - generic [ref=f1e69]:
+                - button "Write InteractiveDashboard.tsx" [ref=f1e70] [cursor=pointer]:
+                  - generic "Done" [ref=f1e71]
+                  - generic [ref=f1e74]: Write
+                  - generic [ref=f1e75]: InteractiveDashboard.tsx
+                - code [ref=f1e81]: src/components/InteractiveDashboard.tsx
+              - generic [ref=f1e83]:
+                - button "Write GlassPlayground.tsx" [ref=f1e84] [cursor=pointer]:
+                  - generic "Done" [ref=f1e85]
+                  - generic [ref=f1e88]: Write
+                  - generic [ref=f1e89]: GlassPlayground.tsx
+                - code [ref=f1e95]: src/components/GlassPlayground.tsx
+              - generic [ref=f1e97]:
+                - button "Write Features.tsx" [ref=f1e98] [cursor=pointer]:
+                  - generic "Done" [ref=f1e99]
+                  - generic [ref=f1e102]: Write
+                  - generic [ref=f1e103]: Features.tsx
+                - code [ref=f1e109]: src/components/Features.tsx
+              - generic [ref=f1e111]:
+                - button "Write Pricing.tsx" [ref=f1e112] [cursor=pointer]:
+                  - generic "Done" [ref=f1e113]
+                  - generic [ref=f1e116]: Write
+                  - generic [ref=f1e117]: Pricing.tsx
+                - code [ref=f1e123]: src/components/Pricing.tsx
+              - generic [ref=f1e125]:
+                - button "Write Testimonials.tsx" [ref=f1e126] [cursor=pointer]:
+                  - generic "Done" [ref=f1e127]
+                  - generic [ref=f1e130]: Write
+                  - generic [ref=f1e131]: Testimonials.tsx
+                - code [ref=f1e137]: src/components/Testimonials.tsx
+              - generic [ref=f1e139]:
+                - button "Write FAQ.tsx" [ref=f1e140] [cursor=pointer]:
+                  - generic "Done" [ref=f1e141]
+                  - generic [ref=f1e144]: Write
+                  - generic [ref=f1e145]: FAQ.tsx
+                - code [ref=f1e151]: src/components/FAQ.tsx
+              - generic [ref=f1e153]:
+                - button "Write CTA.tsx" [ref=f1e154] [cursor=pointer]:
+                  - generic "Done" [ref=f1e155]
+                  - generic [ref=f1e158]: Write
+                  - generic [ref=f1e159]: CTA.tsx
+                - code [ref=f1e165]: src/components/CTA.tsx
+              - generic [ref=f1e167]:
+                - button "Write Footer.tsx" [ref=f1e168] [cursor=pointer]:
+                  - generic "Done" [ref=f1e169]
+                  - generic [ref=f1e172]: Write
+                  - generic [ref=f1e173]: Footer.tsx
+                - code [ref=f1e179]: src/components/Footer.tsx
+              - generic [ref=f1e181]:
+                - button "Write DemoModal.tsx" [ref=f1e182] [cursor=pointer]:
+                  - generic "Done" [ref=f1e183]
+                  - generic [ref=f1e186]: Write
+                  - generic [ref=f1e187]: DemoModal.tsx
+                - code [ref=f1e193]: src/components/DemoModal.tsx
+              - generic [ref=f1e195]:
+                - button "Write App.tsx" [ref=f1e196] [cursor=pointer]:
+                  - generic "Done" [ref=f1e197]
+                  - generic [ref=f1e200]: Write
+                  - generic [ref=f1e201]: App.tsx
+                - code [ref=f1e207]: src/App.tsx
+              - generic [ref=f1e209]:
+                - button "Bash Install dependencies and start the dev server" [ref=f1e210] [cursor=pointer]:
+                  - generic "Done" [ref=f1e211]
+                  - generic [ref=f1e214]: Bash
+                  - generic [ref=f1e215]: Install dependencies and start the dev server
+                - generic [ref=f1e220]:
+                  - generic [ref=f1e221]: npm install && npm run dev
+                  - generic [ref=f1e222]: "added 284 packages, and audited 285 packages in 9s run `npm fund` for details > vite-react-typescript-starter@0.0.0 dev > vite VITE v6.0.7 ready in 412 ms ➜ Local: http://localhost:5173/ ➜ Network: use --host to expose"
+            - button "Copy message" [ref=f1e224] [cursor=pointer]
+        - generic [ref=f1e232]:
+          - textbox "How can Zana help you today?" [ref=f1e233]
+          - generic [ref=f1e234]:
+            - button "Add context" [ref=f1e236] [cursor=pointer]:
+              - generic [aria-hidden] [ref=f1e237]: 
+            - button "Set working directory" [ref=f1e239] [cursor=pointer]:
+              - generic [aria-hidden] [ref=f1e240]: 
+            - button "Choose AI runtime" [ref=f1e243] [cursor=pointer]:
+              - generic [aria-hidden] [ref=f1e245]: 
+            - button "Send" [disabled] [ref=f1e246]:
+              - generic [aria-hidden] [ref=f1e247]: 
+    - separator "Resize the chat panel" [ref=f1e248]
+    - generic [ref=f1e250]:
+      - generic [ref=f1e251]:
+        - button "Hide file panel" [pressed] [ref=f1e252] [cursor=pointer]
+        - generic [ref=f1e255]:
+          - button "Code" [ref=f1e256] [cursor=pointer]
+          - button "Diff" [ref=f1e257] [cursor=pointer]
+          - button "Preview" [ref=f1e258] [cursor=pointer]
+          - button "Document" [ref=f1e259] [cursor=pointer]
+        - button "Reload files" [ref=f1e260] [cursor=pointer]
+      - generic [ref=f1e264]:
+        - generic [ref=f1e265]:
+          - button "Files" [ref=f1e266] [cursor=pointer]
+          - button "Search" [ref=f1e267] [cursor=pointer]
+          - button "Locks" [ref=f1e268] [cursor=pointer]
+        - generic [ref=f1e269]: no file selected
+      - generic [ref=f1e271]:
+        - generic [ref=f1e272]:
+          - button "src" [ref=f1e281] [cursor=pointer]
+          - button "App.jsx" [ref=f1e286] [cursor=pointer]
+          - button "index.css" [ref=f1e291] [cursor=pointer]
+          - button "main.jsx" [ref=f1e296] [cursor=pointer]
+          - button "index.html" [ref=f1e301] [cursor=pointer]
+          - button "package-lock.json" [ref=f1e306] [cursor=pointer]
+          - button "package.json" [ref=f1e311] [cursor=pointer]
+          - button "postcss.config.js" [ref=f1e316] [cursor=pointer]
+          - button "tailwind.config.js" [ref=f1e321] [cursor=pointer]
+          - button "vite.config.js" [ref=f1e326] [cursor=pointer]
+        - generic [ref=f1e275]:
+          - heading "No file selected" [level=4] [ref=f1e276]
+          - paragraph [ref=f1e277]: Pick a file in the tree to read it.
+  - button "Hide workspace chat" [expanded] [ref=f1e278]:
+    - generic [aria-hidden] [ref=f1e279]: ×

@@ -1,19 +1,17 @@
 # Zana
 
 Zana takes [Tovu](../Tovu)'s shape — a CMS/website product: public site, per-site
-admin, content model — and adds a **Studio** where people vibe-code apps, wired to
+admin, content model — and adds a **Vibecoding** where people vibe-code apps, wired to
 [Jini](../Jini)'s adapters, managed through a port of Tovu's admin.
 
 ## Apps
 
 - `apps/admin` — Zana's admin, ported from Tovu's admin (`@zana/admin`).
-- `apps/studio` — the vibe-coding Studio, built on Jini's agentic/chat/vibecoding
-  packages (`@zana/studio`). Talks to `apps/server` over `/api`.
+- `apps/desktop` — the Electron project manager and app switcher (`@zana/desktop`).
 - `apps/server` — Zana's server host, built on Jini's `@jini-ai/server` daemon
   preset (`@zana/server`).
-
-There is a fourth, `apps/desktop` — an Electron shell that finds or starts the
-daemon (`@zana/desktop`).
+- `apps/vibecoding` — the coding workspace, built on Jini's agentic/chat/vibecoding
+  packages (`@zana/vibecoding`). Talks to `apps/server` over `/api`.
 
 All of them depend on Jini's `@jini-ai/*` packages (agent runtime, protocol, UI,
 chat, server, vibecoding) rather than reimplementing that layer. Four of those
@@ -21,7 +19,7 @@ are **not on the public registry** — `@jini-ai/server`, `@jini-ai/vibecoding`,
 `@jini-ai/sandbox` and `@jini-ai/tokens` all 404 — which is why the sibling
 checkout below is a hard requirement and not a convenience.
 
-This is early, active work — the three apps above are still being wired
+This is early, active work — the four apps above are still being wired
 together end to end.
 
 ## Prerequisites
@@ -66,30 +64,55 @@ pnpm install
 Each app runs independently in dev:
 
 ```bash
+pnpm desktop                       # complete Desktop launch from the repo root
 pnpm --filter @zana/server dev   # http://localhost:5473
 pnpm --filter @zana/admin dev    # http://localhost:5373
-pnpm --filter @zana/studio dev   # http://localhost:5273 (proxies /api to :5473)
-pnpm --filter @zana/desktop dev  # builds, then launches the Electron shell
+pnpm --filter @zana/vibecoding dev   # http://localhost:5273 (proxies /api to :5473)
+pnpm --filter @zana/desktop dev  # same Desktop launch, from its workspace package
 ```
 
-Studio expects the server to be up: it proxies `/api` to :5473 and attaches the
+`npm run desktop` also works from the repo root. The Desktop launcher builds its
+main process and preload, starts the renderer on `:5573` and Admin on `:5373`,
+waits for both to answer, then opens Electron. Each running project proxies its
+`/admin/*` routes to that Admin server, matching Tovu's same-origin development
+flow. Closing Electron also stops the development servers the launcher started.
+
+Vibecoding expects the server to be up: it proxies `/api` to :5473 and attaches the
 daemon's bearer token in the dev server, so the browser never holds it. Starting
-Studio first is fine — the resulting 401s are the honest signal that no daemon is
+Vibecoding first is fine — the resulting 401s are the honest signal that no daemon is
 listening yet.
+
+In the desktop app, open a running project and switch between **Admin** and
+**Vibecoding**. The `/vibecoding` route starts a dedicated UI instance connected to
+that project's server; switching views keeps each visited app mounted. Vibecoding's
+Preview tab renders the generated site and can expand to fill the workspace. Old
+`/studio` links redirect to `/vibecoding`.
+
+The four app folders describe the workspace: desktop hosts the switcher, server
+provides the backend, and vibecoding is the section currently being developed.
+The product direction is one window with Admin and Vibecoding apps, with the
+rendered Website living in Vibecoding's fullscreen-capable Preview. The workspace
+will support raw React, Vue, and Angular apps. Zana Admin tracks
+the current Tovu Admin while keeping Zana-specific ports and mock data; framework-
+specific runtime support is subsequent work.
+The per-project Admin view is attached to the current Admin development server;
+its data transport is still Zana's in-memory mock rather than a project-backed
+CMS service. Packaged desktop delivery of Admin and Vibecoding remains future
+work; the current routes launch or proxy Vite from source.
 
 ## Checks
 
 ```bash
 pnpm test        # vitest, repo-wide
 pnpm typecheck   # every app
+pnpm --filter @zana/desktop typecheck:renderer
 ```
 
 ## Known rough edges
 
-- **`pnpm typecheck` fails.** `apps/admin` has three pre-existing `TS2345`
-  errors (`AssistantDock.hooks.tsx`, `EmbedInsertControl.tsx`,
-  `WidgetPickerDialog.tsx`). They are a known, accepted baseline, not new
-  breakage; `apps/server`, `apps/studio` and `apps/desktop` are clean.
+- **The Admin and Vibecoding production bundles need code splitting.** Both
+  currently build successfully, but their main JavaScript chunks exceed Vite's
+  500 kB warning threshold.
 - **The Electron binary downloads on first launch, not at install.**
   `electron@43` dropped its postinstall hook, so the first
   `pnpm --filter @zana/desktop dev` pauses to fetch it.

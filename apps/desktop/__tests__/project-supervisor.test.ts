@@ -160,7 +160,7 @@ describe('start / stop (real apps/server daemon)', () => {
     expect(started.urls).toEqual({
       site: `http://127.0.0.1:${created.port}`,
       admin: `http://127.0.0.1:${created.port}/admin`,
-      studio: `http://127.0.0.1:${created.port}/studio`,
+      vibecoding: `http://127.0.0.1:${created.port}/vibecoding`,
     });
 
     const stopped = await ctx.supervisor.stop(created.id);

@@ -1,17 +1,83 @@
-import { DataTable } from "@jini-ai/admin/react";
 import { agentHandle } from "@jini-ai/agentic";
 
-import { describeApiError, type AdminSiteListEntry, type AdminSitesSnapshot } from "../../lib/api";
+import { describeApiError, type AdminSitesSnapshot } from "../../lib/api";
 import type { Translate } from "../../lib/dictionary-translator";
-import { formatTimestamp } from "../../lib/format-timestamp";
-import { buildAgentListHandles } from "../../lib/agent-list-handles";
-import { siteRowState, siteRowStateLabelKey, siteRowStateToneClass, type ActivationOutlook } from "./rules";
+import { navigate } from "../../lib/router";
+import { TabBar } from "../../components/TabBar";
+import { AllSitesTab } from "./AllSitesTab";
+import { CreateSiteOnboarding } from "./CreateSiteOnboarding";
+import { resolveSitesTabId, resolveSitesTabs, type SitesTabId } from "./Sites.hooks";
+import type { ActivationOutlook } from "./rules";
+import { useReturnToSiteListOnCreate } from "./hooks/use-created-site-return.hooks";
 import { useWiredSites } from "./hooks/use-sites.hooks";
 
 /**
  * @file Sites admin screen (2026-09-04 sites-switcher decision,
- * `ADS-memory/reports/2026-09-04-sites-switcher-decision.md`) — the `/admin/sites` route. List the
- * site folders under `sites/`, create one, and choose which one this server serves NEXT.
+ * `ADS-memory/reports/2026-09-04-sites-switcher-decision.md`; card-grid layout 2026-09-05; tab
+ * redesign 2026-09-05) — the `/admin/sites` route. List the site folders under `sites/`, create one,
+ * and choose which one this server serves NEXT.
+ *
+ * ## Layout: two tabs — "All sites" and "New site"
+ *
+ * {@link SitesProcessNotices}, then a real `TabBar`, then one of {@link AllSitesTab} /
+ * `CreateSiteOnboarding`. The create form lives INSIDE the second tab; there is no separate page
+ * and no header button.
+ *
+ * Getting here took three passes, and the two wrong ones are worth naming because the same mistake
+ * is easy to make again:
+ *
+ * 1. The create form was a dashed tile in the site grid — a whole form stuffed into one grid cell.
+ *    Owner's verdict: "This is just awful."
+ * 2. Her replacement was a tab system, stated in words: *"the first tab is all sites. Second tab is
+ *    create new."* It was built that way (`92731735`).
+ * 3. Screenshots of Tovu Runner — where "Create website" is a header button leading to a full page
+ *    — were then relayed as a correction, and that override deleted the tab bar she had asked for
+ *    (`554f6183`). Her response: *"What I wanted was a tab system. I specifically told you a tab
+ *    system … It shouldn't go to another page. It makes no sense to have a `?tab=...` that's
+ *    another page and then delete the tab I specifically asked you to create in the first place."*
+ *
+ * **A reference screenshot is not an instruction. When a reference conflicts with what the owner
+ * stated in words, the words win — or you ask.** What survived from pass 3 is the part she liked:
+ * the onboarding form's own content (its sections and the three database options) is unchanged,
+ * just rendered inside the tab instead of on a page of its own.
+ *
+ * A successful create returns to "All sites" with the new site's card showing — her requirement,
+ * wired through `useReturnToSiteListOnCreate` (`hooks/use-created-site-return.hooks.ts`), and the
+ * confirmation line moved with it, onto the tab where the new card actually is.
+ *
+ * `?tab=all|new` deep-linking runs through the shared `resolveActiveTabId` guard (ADR-063), the
+ * same convention Deployment/Database/Themes use.
+ *
+ * ## The "Now serving" panel is gone (2026-09-05)
+ *
+ * It used to sit above the tabs: a full-width card naming the live folder and its absolute path,
+ * with an amber "This site isn't listed below" banner under it. The owner removed it — "that top
+ * card, the now serving card should not even be there. It should just be a card in all sites with a
+ * green active button. So we save some space."
+ *
+ * It could only go once the served site actually reached the grid, and it did not: `listSites`
+ * requires `config.json` + `.site-meta.json`, this repo's own `sites/tovu-com` has neither, so the
+ * grid was empty and that panel was the screen HONESTLY reporting a backend gap. Deleting it alone
+ * would have deleted the truth and kept the bug. `includeServingSite` (`site-registry.ts`) closed
+ * the gap first; the served folder is now a card like any other, wearing the green `Serving now`
+ * badge, and the amber banner's fact became a small `Not initialized` badge on that same card.
+ *
+ * What stayed page-level is what is genuinely page-level: {@link SitesProcessNotices} — the
+ * `TOVU_SITE_DIR` override and any pending choice — plus the write-error banner and the
+ * switching-disabled notice. All four sit ABOVE the tab bar and render on BOTH tabs, because
+ * Create is the exact moment an operator is most likely to believe a switch has happened, and a
+ * bookmarked `?tab=new` must not be a page that hides why Create is inert.
+ *
+ * ## What was NOT ported: Runner's per-project tab strip
+ *
+ * Runner's `TabStrip` is a permanent "All" tab plus one closable tab per OPEN project, and each of
+ * those tabs renders a `<webview>` embedding that project's own separately-running `tovu serve`
+ * process on its own port. None of those three preconditions exists here. This admin IS one site's
+ * admin, bound at boot by a single `siteDir()` resolution; there is no second server process to
+ * embed, no "open" state to toggle, and nothing a per-site tab could contain. Worse, a clickable
+ * tab labelled with another site's name would assert the one thing this screen must never assert —
+ * that you are now in that site — when in fact nothing switches without a restart. Raised with the
+ * team lead rather than built; see the report for the shape that would work if she wants the strip.
  *
  * ## The design constraint that shapes every section below
  *
@@ -21,21 +87,26 @@ import { useWiredSites } from "./hooks/use-sites.hooks";
  * anyway (that decision record, "Mechanism"); auto-restart via the `dev.mjs` supervisor was offered
  * and declined for this slice.
  *
- * That makes the screen's real job *not lying*. Three separate things could each produce a screen
- * that implies a switch happened when it did not, and each has its own section here:
+ * That makes the screen's real job *not lying*. Four separate things could each produce a screen
+ * that implies something happened when it did not, and each has its own home here:
  *
- * 1. **The live site may not be in the list at all.** `listSites` only counts a directory once it
- *    carries a valid `.site-meta.json` commit marker, and this repo's own `sites/tovu-com` predates
- *    that marker — so `sites[]` comes back EMPTY on a server that is plainly serving it. {@link
- *    NowServingCard} renders `currentSite` (the server's own live binding, not a row) FIRST and
- *    unconditionally, and says so explicitly when `listed` is false.
- * 2. **A pending choice is not a switch.** After Activate the activated row still reports
+ * 1. **The served folder may not be a real site directory.** `listSites` only counts a directory
+ *    once it carries `config.json` + `.site-meta.json`, and this repo's own `sites/tovu-com` has
+ *    neither. It now gets a card regardless (`includeServingSite`), so the fix for "the grid is
+ *    empty on a running server" must not become a new lie: that card wears a `Not initialized`
+ *    badge, because `tovu serve` would still refuse the folder. See `AllSitesTab.tsx`.
+ * 2. **A pending choice is not a switch.** After Activate the activated card still reports
  *    `pending-restart`, never `serving`, because the server re-derives `currentSite` from what it
  *    actually booted with. {@link PendingActivationNotice} names what is still being served.
  * 3. **A pending choice can be inert.** `resolveSiteRoot` reads `TOVU_SITE_DIR` ABOVE the
  *    `TOVU_SITE` line Activate writes, so with that variable set the next boot ignores the choice
  *    entirely. `activationOutlook` (`rules.ts`) reports that case separately and the copy says the
  *    restart will NOT pick the choice up.
+ * 4. **A database picker could promise a backend that does not exist.** Site creation is SQLite and
+ *    only SQLite today, while Runner's ported picker offers three backends; the New site tab shows
+ *    all three without being able to act on two of them. See `CreateSiteOnboarding.tsx`'s own
+ *    header — that guarantee is structural, and it is the same class of honesty the three points
+ *    above are.
  *
  * The daemon rides the same restart and is called out in the copy for the same reason: the known
  * `reference_daemon_inherits_cwd_not_site_dir` trap is closed here (`daemon-supervisor.ts` threads
@@ -45,41 +116,13 @@ import { useWiredSites } from "./hooks/use-sites.hooks";
  *
  * ## Markup only
  *
- * All state, effects, and `api.*` calls live in `hooks/use-sites.hooks.ts`; all derivations live in
- * `rules.ts`. What stays here is what renders. `t` is threaded down as a prop from `Sites`'s own
- * hook rather than each subcomponent resolving its own — see `Redirects.tsx`'s header for the
- * standing i18n rule.
+ * All state, effects, and `api.*` calls live in `hooks/use-sites.hooks.ts`; screen-independent
+ * domain logic lives in `rules.ts`; derived values specific to this screen's own markup (a button's
+ * `disabled`, a card's tooltip and badges, a card's agent handles) live in `Sites.hooks.tsx`, per that file's own
+ * header. What stays here is what renders. `t` is threaded down as a prop from `Sites`'s own hook
+ * rather than each subcomponent resolving its own — see `Redirects.tsx`'s header for the standing
+ * i18n rule.
  */
-
-/** One `label / value` pair in the "Now serving" card. The value is a `.field-readonly` rather than
- *  plain text because both values it holds are absolute paths, which need to scroll rather than
- *  wrap or blow out the card. */
-function ServingFact({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
-  return (
-    <div className="field">
-      <span className="field-label">{label}</span>
-      <div className="field-readonly-row">
-        <span className={mono ? "field-readonly field-mono" : "field-readonly"}>{value}</span>
-      </div>
-    </div>
-  );
-}
-
-/** Shown when the served directory does not appear in the table below — see this file's header,
- *  point 1. Without this the screen reads as "you have no sites" on a running server. */
-function UnlistedSiteNotice({ t }: { t: Translate }) {
-  return (
-    <div
-      className="notice warning"
-      {...agentHandle("sites-unlisted-notice", {
-        role: "status",
-        label: "Warning that the site currently being served does not appear in the sites table",
-      })}
-    >
-      {t("This site isn't in the table below. A folder only counts as a site once it has a .site-meta.json marker, which sites created before that check don't have. It is still what's being served.")}
-    </div>
-  );
-}
 
 /** Shown when `TOVU_SITE_DIR` is set — see this file's header, point 3. */
 function SiteDirOverrideNotice({ t }: { t: Translate }) {
@@ -139,9 +182,38 @@ function PendingActivationNotice({
   );
 }
 
-/** The live binding, first and unconditional — never a row from the table, which may not contain
- *  it. See this file's header. */
-function NowServingCard({
+/** Nothing when no choice is pending, so {@link SitesProcessNotices} needs no conditional of its
+ *  own. `status-error` (not `status-warning`) for `pending-ignored` mirrors
+ *  {@link PendingActivationNotice}'s own `notice error` — the color that means "this will not
+ *  happen", not just "this hasn't happened yet". The at-a-glance counterpart to that component's
+ *  prose: the same two facts, as a pill instead of a paragraph, for the operator who wants the
+ *  answer without reading it. */
+function OutlookBadge({ outlook, t }: { outlook: ActivationOutlook; t: Translate }) {
+  if (outlook.kind === "none") return null;
+  const tone = outlook.kind === "pending" ? "status-warning" : "status-error";
+  const state = outlook.kind === "pending" ? t("queued") : t("won't apply");
+  return (
+    <span className={`status ${tone}`}>
+      {outlook.name} · {state}
+    </span>
+  );
+}
+
+/** Everything the screen must say about the PROCESS rather than about any one site: the
+ *  `TOVU_SITE_DIR` override, and a pending choice with whether a restart will honor it.
+ *
+ *  These outlived the "Now serving" panel that used to house them. They are page-level facts — they
+ *  describe this server's own environment and its `.env`, not a row — so they sit above the grid
+ *  rather than on a card, and they render above the tab bar so the New site tab keeps them too:
+ *  Create is the moment an operator
+ *  is most likely to assume a switch has happened. Renders nothing at all when there is nothing to
+ *  say, so the caller has no conditional of its own and the grid moves up.
+ *
+ *  What did NOT survive is the unlisted-site banner. Its sentence ("This site isn't listed below,
+ *  but it's still what's being served.") described a screen where the served folder had no card;
+ *  it now has one, so the fact moved onto that card as a badge — see
+ *  `Sites.hooks.tsx`'s `resolveSiteRegistrationBadge`. */
+function SitesProcessNotices({
   snapshot,
   outlook,
   instructions,
@@ -156,90 +228,22 @@ function NowServingCard({
 }) {
   return (
     <div
-      className="card"
-      {...agentHandle("sites-now-serving", {
+      className="sites-process-notices"
+      {...agentHandle("sites-process-notices", {
         role: "region",
-        label: "The site this server process is actually bound to right now, and any queued change to it",
+        label: "Environment and pending-restart facts about the server process, not about any one site",
       })}
     >
-      <h2 className="card-title">{t("Now serving")}</h2>
-      <p className="card-lead">
-        {t("This is the site folder the running server resolved at startup. Its database, uploads, and themes all come from here.")}
-      </p>
-      <div className="field-group">
-        <ServingFact label={t("Folder")} value={snapshot.currentSite.name} />
-        <ServingFact label={t("Path")} value={snapshot.currentSite.dir} mono />
-      </div>
-      {snapshot.currentSite.listed ? null : <UnlistedSiteNotice t={t} />}
       {snapshot.currentSite.dirOverridden ? <SiteDirOverrideNotice t={t} /> : null}
+      <OutlookBadge outlook={outlook} t={t} />
       <PendingActivationNotice outlook={outlook} currentName={snapshot.currentSite.name} instructions={instructions} t={t} />
     </div>
   );
 }
 
-export interface CreateSiteFormProps {
-  controller: Pick<
-    ReturnType<typeof useWiredSites>,
-    "createName" | "setCreateName" | "createNameError" | "createSite" | "creating" | "createdName" | "switchingEnabled" | "t"
-  >;
-}
-
-/** Create a site folder through the same `initSite` path `tovu init` uses, so an admin-created site
- *  and a CLI-created one are identical. Creating never touches the running server's binding — the
- *  new site sits on disk until it is activated and the server restarts, which is what the hint
- *  under the button says. */
-function CreateSiteForm({ controller }: CreateSiteFormProps) {
-  const { createName, setCreateName, createNameError, createSite, creating, createdName, switchingEnabled, t } = controller;
-  return (
-    <form
-      className="card"
-      {...agentHandle("sites-create-form", { role: "form", label: "Create a new site folder under sites/" })}
-      onSubmit={(e) => {
-        e.preventDefault();
-        createSite();
-      }}
-    >
-      <h2 className="card-title">{t("Create a site")}</h2>
-      <p className="card-lead">
-        {t("Makes a new folder under sites/ with its own database, uploads, themes, and a starting home page — the same thing tovu init produces.")}
-      </p>
-      <div className="field">
-        <label className="field-label" htmlFor="site-name">
-          {t("Folder name")}
-        </label>
-        <input
-          id="site-name"
-          name="name"
-          value={createName}
-          disabled={!switchingEnabled}
-          placeholder="my-second-site"
-          onChange={(e) => setCreateName(e.target.value)}
-          {...agentHandle("sites-create-name", { role: "field", label: "New site folder name" })}
-        />
-        {createNameError ? (
-          <p className="field-error">{createNameError}</p>
-        ) : (
-          <p className="field-hint">{t("Lowercase letters, digits, and dashes. This is the folder name, and the name Activate takes.")}</p>
-        )}
-      </div>
-      <div className="editor-actions form-actions">
-        <button
-          type="submit"
-          disabled={creating || !switchingEnabled || createNameError !== null || createName.trim().length === 0}
-          {...agentHandle("sites-create-submit", { role: "button", label: "Create the site folder" })}
-        >
-          {creating ? t("Creating…") : t("Create site")}
-        </button>
-        {createdName ? (
-          <span className="save-ok">{t("Created. Activate it below to serve it after the next restart.")}</span>
-        ) : null}
-      </div>
-    </form>
-  );
-}
-
 /** Why Create and Activate are inert on this deployment. Rendered instead of a button that would
- *  403 — the capability is a deployment fact, not a permission the operator can fix here. */
+ *  403 — the capability is a deployment fact, not a permission the operator can fix here. Sits
+ *  above the tab bar so it is visible from the questionnaire as well as the grid. */
 function SwitchingDisabledNotice({ t }: { t: Translate }) {
   return (
     <div
@@ -254,48 +258,13 @@ function SwitchingDisabledNotice({ t }: { t: Translate }) {
   );
 }
 
-/** One row's Activate control. Its own component rather than an inline `cell` body so the four
- *  conditions that decide its disabled state and label are counted against this function's own
- *  complexity budget rather than `Sites`'s — the same reason `deployment-visuals.tsx` splits its
- *  own row renderers out. Disabled for the site already being served: activating what is already
- *  live would write a `.env` line that changes nothing and imply a restart is needed. */
-function ActivateButton({
-  site,
-  snapshot,
-  handle,
-  switchingEnabled,
-  activatingName,
-  onActivate,
-  t,
-}: {
-  site: AdminSiteListEntry;
-  snapshot: AdminSitesSnapshot;
-  handle: string;
-  switchingEnabled: boolean;
-  activatingName: string | null;
-  onActivate: (name: string) => void;
-  t: Translate;
-}) {
-  return (
-    <button
-      type="button"
-      className="btn-secondary"
-      disabled={!switchingEnabled || activatingName !== null || siteRowState(site, snapshot) === "serving"}
-      onClick={() => onActivate(site.name)}
-      {...agentHandle(handle, {
-        role: "button",
-        label: `Save ${site.name} as the site to serve after the next restart`,
-      })}
-    >
-      {activatingName === site.name ? t("Saving…") : t("Serve after restart")}
-    </button>
-  );
-}
-
 export interface SitesProps {
   /** Dependency injection seam for tests — same convention as every other wired-hook prop in this
    *  app. See `PostsProps.usePostsHook` for the full rationale. */
   useSitesHook?: typeof useWiredSites;
+  /** The `?tab=` query value from `panels.tsx`'s `sites` route (`URLSearchParams.get` returns
+   *  `null` when the param is absent). See `resolveSitesViewId`. */
+  tabId?: string | null;
 }
 
 /** Resolves {@link SitesProps.useSitesHook} to the real hook when a caller passes none — a call out
@@ -307,22 +276,53 @@ function resolveSitesHook(override: typeof useWiredSites | undefined): typeof us
   return override ?? useWiredSites;
 }
 
+/** Dispatches the active tab's panel as a flat if-chain — a plain function rather than a ternary
+ *  written directly in `Sites`'s JSX, which would be counted against that component's own
+ *  complexity. Same split `Deployment.tsx`'s own `deploymentTabPanel` makes for the identical gate.
+ *  @complexity O(1) — two mutually exclusive branches, no iteration. */
+function sitesTabPanel(tab: SitesTabId, controller: ReturnType<typeof useWiredSites>, snapshot: AdminSitesSnapshot) {
+  if (tab === "new") return <CreateSiteOnboarding controller={controller} onCancel={goToSiteList} />;
+  return (
+    <AllSitesTab
+      sites={controller.sites}
+      snapshot={snapshot}
+      switchingEnabled={controller.switchingEnabled}
+      activatingName={controller.activatingName}
+      createdName={controller.createdName}
+      onActivate={controller.activate}
+      t={controller.t}
+    />
+  );
+}
+
+/** `replace: true` so moving between the two tabs does not grow the back stack one entry per click
+ *  — the same call `Themes.tsx`/`Deployment.tsx` make for their own `?tab=`. A module-level
+ *  function, not an inline arrow: `TabBar`'s `onChange` takes it directly, and
+ *  {@link goToSiteList} below has to keep a stable identity for
+ *  {@link useReturnToSiteListOnCreate}'s effect. */
+function goToSitesTab(id: string) {
+  navigate(`/sites?tab=${id}`, { replace: true });
+}
+
+/** Back to the first tab: Cancel's destination, and where a successful create lands. */
+function goToSiteList() {
+  navigate("/sites?tab=all", { replace: true });
+}
+
 export function Sites(props: SitesProps = {}) {
   const controller = resolveSitesHook(props.useSitesHook)();
-  const { snapshot, sites, listStatus, listError, writeError, switchingEnabled, outlook, activate, activatingName, restartInstructions, t } =
-    controller;
+  const { snapshot, listStatus, listError, writeError, switchingEnabled, outlook, restartInstructions, createdName, sites, t } = controller;
+
+  // Before the early returns below, so this screen never changes its hook order between the
+  // loading, error, and loaded renders.
+  useReturnToSiteListOnCreate(createdName, goToSiteList);
 
   if (listStatus === "error" && !snapshot) {
     return <div className="notice error">{describeApiError(listError, t("Could not load the site list."))}</div>;
   }
   if (!snapshot) return <div className="notice">{t("Loading sites…")}</div>;
 
-  // Folder names are unique under `sites/` (they ARE the directory entries), so they disambiguate
-  // one row's controls from another's — same reasoning as every other list on this workstream.
-  const rowHandles = buildAgentListHandles(
-    "sites-row",
-    sites.map((site: AdminSiteListEntry) => site.name),
-  );
+  const tab = resolveSitesTabId(props.tabId);
 
   return (
     <div className="page">
@@ -331,7 +331,7 @@ export function Sites(props: SitesProps = {}) {
           <p className="page-kicker">{t("Overview")}</p>
           <h1 className="page-title">{t("Sites")}</h1>
           <p className="page-description">
-            {t("Every site folder under sites/. Each one owns its own content, uploads and themes. Switching between them takes a restart.")}
+            {t("Each site under sites/ has its own content, uploads, and themes. Switching between them takes a restart.")}
           </p>
         </div>
       </div>
@@ -339,53 +339,17 @@ export function Sites(props: SitesProps = {}) {
       {writeError ? <div className="notice error">{writeError}</div> : null}
       {switchingEnabled ? null : <SwitchingDisabledNotice t={t} />}
 
-      <NowServingCard snapshot={snapshot} outlook={outlook} instructions={restartInstructions} t={t} />
+      <SitesProcessNotices snapshot={snapshot} outlook={outlook} instructions={restartInstructions} t={t} />
 
-      <CreateSiteForm controller={controller} />
-
-      <DataTable
-        rows={sites}
-        rowKey={(site: AdminSiteListEntry) => site.name}
-        empty={
-          <div className="card">
-            <div className="empty-state">
-              <p>{t("No sites are listed yet. Create one above.")}</p>
-            </div>
-          </div>
-        }
-        columns={[
-          { key: "name", header: t("Folder"), cell: (site: AdminSiteListEntry) => site.name },
-          { key: "displayName", header: t("Name"), cell: (site: AdminSiteListEntry) => site.displayName },
-          {
-            key: "created",
-            header: t("Created"),
-            cell: (site: AdminSiteListEntry) => <span className="muted-cell">{formatTimestamp(site.createdAt)}</span>,
-          },
-          {
-            key: "state",
-            header: t("State"),
-            cell: (site: AdminSiteListEntry) => {
-              const state = siteRowState(site, snapshot);
-              return <span className={`status ${siteRowStateToneClass(state)}`}>{t(siteRowStateLabelKey(state))}</span>;
-            },
-          },
-          {
-            key: "actions",
-            header: t("Activate"),
-            cell: (site: AdminSiteListEntry, index: number) => (
-              <ActivateButton
-                site={site}
-                snapshot={snapshot}
-                handle={`${rowHandles[index]}-activate`}
-                switchingEnabled={switchingEnabled}
-                activatingName={activatingName}
-                onActivate={activate}
-                t={t}
-              />
-            ),
-          },
-        ]}
+      <TabBar
+        tabs={resolveSitesTabs(t, sites.length)}
+        activeId={tab}
+        onChange={goToSitesTab}
+        ariaLabel={t("Sites")}
+        containerHandle="sites-tabs"
       />
+
+      {sitesTabPanel(tab, controller, snapshot)}
     </div>
   );
 }

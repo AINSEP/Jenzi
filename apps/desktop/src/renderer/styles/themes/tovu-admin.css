@@ -1,6 +1,6 @@
 /**
- * @file Theme: Tovu admin (light) — a verbatim copy of `apps/studio/src/styles/themes/
- * tovu-admin.css`, Studio's own active theme. See `../tokens.css`'s header for why this is a copy
+ * @file Theme: Tovu admin (light) — a verbatim copy of `apps/vibecoding/src/styles/themes/
+ * tovu-admin.css`, Vibecoding's own active theme. See `../tokens.css`'s header for why this is a copy
  * rather than a cross-package import. Every name here must already exist in `../tokens.css`.
  */
 :root {

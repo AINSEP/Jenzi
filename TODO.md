@@ -1,5 +1,31 @@
 # TODO
 
+## Current modular app integration
+
+- [x] Rename the coding workspace from `apps/studio` to `apps/vibecoding`, with a
+      compatibility redirect for old `/studio` links.
+- [x] Let the desktop project window switch between Admin and Vibecoding, with
+      the rendered Website available as a fullscreen Vibecoding Preview.
+- [x] Proxy the current Admin app through each project's `/admin/*` routes in the
+      Desktop development loop.
+- [x] Refresh Zana Admin from the latest Tovu Admin while retaining Zana's mock
+      backend, entity screens, and local Jini adapters.
+- [x] Make Vibecoding use the current Tovu Admin visual language: shared neutral
+      surfaces, typography, borders, selection states, and burnt-orange actions.
+- [ ] Replace the per-project Admin placeholder with a project-backed Admin
+      service and data boundary.
+- [ ] Define a project capability manifest so Desktop discovers Admin and
+      Vibecoding URLs plus preview health instead of assembling hard-coded surfaces.
+- [ ] Add swappable React, Vue, and Angular runtime adapters behind one
+      Vibecoding runtime contract.
+- [ ] Package Admin and Vibecoding with Desktop so production does not depend on
+      source-tree Vite servers.
+- [ ] Extract shared design tokens so Admin, Desktop, and Vibecoding stay aligned
+      without copying CSS.
+- [ ] Add an Electron end-to-end smoke test for project lifecycle, switching
+      between both project apps, and fullscreen Preview.
+- [ ] Split the Admin and Vibecoding production bundles by route/feature.
+
 ## Reference repos to index + graph-analyze
 
 Pipeline per repo (see memory `reference-repo-analysis-workflow` / `other_repos/README.md`):

@@ -5,7 +5,7 @@ import type { CreateProjectInput, StorageKind } from '../types';
  * The options `storage` can be. **A plain array, not a hardcoded pair of `<label>`s** — a real
  * third provider is one more entry away from working once its backend exists (per the brief: no
  * disabled/greyed-out placeholder for one that doesn't exist yet, which would be the same kind of
- * lie as Studio's Document tab). `sqlite` first and pre-selected: zero-configuration is the
+ * lie as Vibecoding's Document tab). `sqlite` first and pre-selected: zero-configuration is the
  * default, and its fields never render — see `CreateProjectForm.hooks.ts`'s `setStorage`.
  */
 const STORAGE_OPTIONS: ReadonlyArray<{ kind: StorageKind; label: string }> = [

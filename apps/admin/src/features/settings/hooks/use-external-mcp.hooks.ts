@@ -26,6 +26,7 @@ import {
   type AdminExternalMcpServer,
   type AdminExternalMcpServerInput,
 } from "@/lib/api";
+import { useExternalMcpDriftCopy } from "../ExternalMcpSettingsPanel.hooks";
 import { mergeSourceUpdate, resolveExternalMcpEffectiveAuthMode, validateExternalMcpOAuthIdentity } from "../rules";
 
 /**
@@ -99,10 +100,37 @@ function toItem(server: AdminExternalMcpServer): SourceConfigItem {
       oauthAuthorizationEndpoint: "",
       oauthTokenEndpoint: "",
       oauthDeviceAuthorizationEndpoint: "",
+      // Write-only, exactly like `oauthClientSecret`: the store seals it and no read model returns it,
+      // so it always arrives blank and {@link toAccessTokenWriteBody} treats blank as "keep".
+      accessToken: "",
+      // A NAME, not a secret — round-trips the real stored value like `oauthTokenEnvName` does.
+      accessTokenEnvName: server.accessTokenEnvName ?? "",
     },
-    ...(server.envNames.length > 0
-      ? { statusMessage: `Credentials set: ${server.envNames.join(", ")}` }
-      : {}),
+    ...includeIfDefined("statusMessage", describeStoredCredentials(server)),
+  };
+}
+
+/** The card's "what is stored" line: env variable NAMES and whether an access token is held — never
+ *  a value. `undefined` when neither is stored, so the card shows no status line at all.
+ *  @complexity O(n) in the env variable count. */
+function describeStoredCredentials(server: AdminExternalMcpServer): string | undefined {
+  const parts = [
+    ...(server.envNames.length > 0 ? [`Credentials set: ${server.envNames.join(", ")}`] : []),
+    ...(server.hasAccessToken ? ["Access token set"] : []),
+  ];
+  return parts.length > 0 ? parts.join(" · ") : undefined;
+}
+
+/** The `static_env` access-token half of a save, or nothing for any other auth mode — the store only
+ *  reads these for a `static_env` row. Both are omit-when-blank: a blank token means "keep the sealed
+ *  one" (the `env` rule), and a blank variable name resolves to the stored name server-side either way,
+ *  so omitting it keeps every other mode's write body byte-identical to before this field existed.
+ *  @complexity O(1). */
+function toAccessTokenWriteBody(fields: Record<string, string>): Pick<AdminExternalMcpServerInput, "accessToken" | "accessTokenEnvName"> {
+  if (resolveExternalMcpEffectiveAuthMode(fields) !== "static_env") return {};
+  return {
+    ...omitIfBlank("accessToken", fieldOrEmpty(fields, "accessToken")),
+    ...omitIfBlank("accessTokenEnvName", fieldOrEmpty(fields, "accessTokenEnvName")),
   };
 }
 
@@ -184,6 +212,7 @@ function toWriteBody(fields: Record<string, string>, enabled: boolean, label?: s
     authMode: resolveExternalMcpEffectiveAuthMode(fields),
     // Blank means "untouched", never "clear" — see this file's header.
     ...omitIfBlank("env", fieldOrEmpty(fields, "env")),
+    ...toAccessTokenWriteBody(fields),
     ...includeIfDefined("oauth", oauth),
   };
 }
@@ -203,12 +232,56 @@ export interface ExternalMcpController {
  * @complexity O(n) per fetch in the configured server count.
  * @overallScore 100
  */
+/**
+ * Runs `task` behind whatever `updateSource` write for THIS SAME id is already in flight, so a
+ * second concurrent edit never reads `lastKnown` until the first one has actually committed its
+ * own result there.
+ *
+ * The merge in `updateSource` is a read-then-write over `lastKnown` (see that ref's own doc), and
+ * nothing else serializes two calls for the same id: `SourceConfigList` can fire a toggle and a
+ * field-save close together (e.g. flipping "enabled" while a command edit is still saving), and
+ * without this both reads see the SAME pre-write snapshot. Whichever write then lands second wins
+ * outright — not merges — because it built its own full-row body from a `previous` that never
+ * saw the first write's change, so the field the first write touched (and the second's own patch
+ * never named) silently reverts the moment the second write's response arrives. Chaining per id
+ * closes that: the second call's `previous` read is delayed until the first call's `lastKnown.set`
+ * has actually run, so it merges against the true current state instead of a stale one. Different
+ * ids are NOT serialized against each other — they are independent rows with no shared merge base.
+ *
+ * @complexity O(1) beyond the chained promise itself.
+ */
+function chainedSourceWrite(
+  chain: React.MutableRefObject<Map<string, Promise<unknown>>>,
+  id: string,
+  task: () => Promise<SourceConfigItem | null>,
+): Promise<SourceConfigItem | null> {
+  const prior = chain.current.get(id) ?? Promise.resolve();
+  const next = prior.then(task, task);
+  // Swallow the outcome for the CHAIN's own bookkeeping only — `next` itself (returned below)
+  // still carries the real result/rejection to this call's own caller.
+  chain.current.set(
+    id,
+    next.then(
+      () => undefined,
+      () => undefined,
+    ),
+  );
+  return next;
+}
+
 export function useExternalMcp(): ExternalMcpController {
   const [restartRequired, setRestartRequired] = useState(false);
   // `updateSource` receives a PARTIAL patch, but the write route replaces the whole row, so the
   // last-known field values are kept here to merge against. Without this, toggling `enabled` would
   // blank out `command` and the allowlist.
   const lastKnown = useRef(new Map<string, SourceConfigItem>());
+  // Serializes `updateSource` per id — see `chainedSourceWrite`'s own doc for the race this closes.
+  const updateChain = useRef(new Map<string, Promise<unknown>>());
+  // Same bound translator `ExternalMcpToolPicker.tsx` uses for this dictionary (Phase 2C) — reused
+  // here rather than re-resolving the locale a second way, so `testSource`'s unreachable-server
+  // fallback below stays word-for-word identical to the picker's own copy in every locale, not just
+  // English.
+  const t = useExternalMcpDriftCopy();
 
   const dependencies = useMemo<SourceConfigDependencies<SourceConfigItem>>(
     () => ({
@@ -251,17 +324,19 @@ export function useExternalMcp(): ExternalMcpController {
         },
 
         async updateSource(id: string, patch: SourceUpdateInput) {
-          const previous = lastKnown.current.get(id);
-          const merged = mergeSourceUpdate(previous, patch);
-          try {
-            const { server } = await api.saveExternalMcpServer(id, toWriteBody(merged.fields, merged.enabled, merged.label));
-            setRestartRequired(true);
-            const item = toItem(server);
-            lastKnown.current.set(item.id, item);
-            return item;
-          } catch {
-            return null;
-          }
+          return chainedSourceWrite(updateChain, id, async () => {
+            const previous = lastKnown.current.get(id);
+            const merged = mergeSourceUpdate(previous, patch);
+            try {
+              const { server } = await api.saveExternalMcpServer(id, toWriteBody(merged.fields, merged.enabled, merged.label));
+              setRestartRequired(true);
+              const item = toItem(server);
+              lastKnown.current.set(item.id, item);
+              return item;
+            } catch {
+              return null;
+            }
+          });
         },
 
         /**
@@ -300,12 +375,12 @@ export function useExternalMcp(): ExternalMcpController {
               latencyMs: Date.now() - startedAt,
             };
           } catch (e) {
-            return { ok: false, message: describeApiError(e, "Could not reach this server. You can still type tool names by hand.") };
+            return { ok: false, message: describeApiError(e, t("Could not reach this server. You can still type tool names by hand.")) };
           }
         },
       },
     }),
-    []
+    [t]
   );
 
   return { dependencies, restartRequired };

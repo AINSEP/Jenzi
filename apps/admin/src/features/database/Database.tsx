@@ -1,27 +1,29 @@
 import { type AdminLedgerRow } from "../../lib/api";
 import { formatTimestamp } from "../../lib/format-timestamp";
 import { DataTable } from "@jini-ai/admin/react";
+import { agentHandle } from "@jini-ai/agentic";
+import { buildAgentListHandles } from "../../lib/agent-list-handles";
 
 import { navigateToRecoveryWithDeepLink, useWiredTimelineSection } from "./hooks/use-timeline-section.hooks";
-import { useWiredRestorePointsSection } from "./hooks/use-restore-points-section.hooks";
 import { useWiredMigrateForwardSection, type MigrateForwardSectionController } from "./hooks/use-migrate-forward-section.hooks";
 import { useWiredSchemaStateSection } from "./hooks/use-schema-state-section.hooks";
 import { useAdminLocale } from "../../hooks/use-admin-locale.hooks";
 import { navigate } from "../../lib/router";
 import { resolveActiveTabId } from "../../lib/resolve-active-tab-id";
 import { TabBar, type TabBarTab } from "../../components/TabBar";
+import { MigrateForwardIcon, TimelineIcon } from "./database-visuals";
 import { t, planReadyMessage } from "./database-i18n";
+import { viewInRecoveryAccessibleName } from "./rules";
 
 /**
  * @file Database screen (design-spec.md §3, ADR-041) — the `/admin/database` route: the
- * read-first Timeline, the restore-points list, and the migrate-forward ceremony, behind a
- * `TabBar` (`components/TabBar.tsx`) with three tabs — Timeline, Restore points, Migrate forward.
- * Markup only.
+ * read-first Timeline and the migrate-forward ceremony, behind a `TabBar` (`components/TabBar.tsx`)
+ * with two tabs — Timeline, Migrate forward. Markup only.
  *
- * State and API calls live in `hooks/use-timeline-section.hooks.ts`,
- * `hooks/use-restore-points-section.hooks.ts`, and `hooks/use-migrate-forward-section.hooks.ts` —
- * one per section, matching the three independent pieces of screen state. Structural reference:
- * `Analytics.tsx`'s "raw ingest, said so explicitly" pattern (design-spec.md §0.3).
+ * State and API calls live in `hooks/use-timeline-section.hooks.ts` and
+ * `hooks/use-migrate-forward-section.hooks.ts` — one per section, matching the two independent
+ * pieces of screen state. Structural reference: `Analytics.tsx`'s "raw ingest, said so explicitly"
+ * pattern (design-spec.md §0.3).
  *
  * The migrate-forward plan/confirm/execute ceremony (ADR-041 §3, SPEC-017 C-103/C-105) is now
  * wired to the real `core/gated-mutations`-backed routes (Session 5-6 backend gap closure).
@@ -37,27 +39,33 @@ import { t, planReadyMessage } from "./database-i18n";
  * the `PENDING_MIGRATION` boot banner and the Tier-3 browser have no route yet — this screen omits
  * them rather than rendering dead affordances.
  *
- * TAB GROUPING (this pass): three tabs, one per section, in read → recover → change order —
- * **Timeline** (the read-first ledger, so it's what a returning operator sees first), **Restore
- * points** (the snapshots available to recover to), **Migrate forward** (the one ceremony that
- * actually writes). `?tab=` deep-linking follows `Deployment.tsx`/`SettingsUi.tsx`'s own pattern:
- * `panels.tsx` passes `ctx.query.get("tab")` in as `tabId`, an unrecognized or absent value falls
- * back to the first tab ("timeline") rather than rendering nothing, and switching tabs calls
- * `navigate(..., { replace: true })` so the URL stays a correct deep link without growing the
+ * NO RESTORE-POINTS TAB (2026-09-10): this screen used to carry a third tab — Restore points
+ * (list + create, `RestorePointsSection`/`useRestorePointsSection`) — between Timeline and Migrate
+ * forward. `development/todos.md`'s "Recovery vs Database's Restore Points tab" entry (owner,
+ * 2026-09-10, superseded same morning) moved that whole capability into `features/recovery/
+ * Recovery.tsx`, now tabbed itself, alongside the restore ceremony it already owned — restore
+ * points were never a "database" concern per the owner's own call. `Database.tsx` keeps only the
+ * two tabs below; anything about a restore point's own list/create lives in Recovery now, not here.
+ *
+ * TAB GROUPING (this pass): two tabs, one per section, in read → change order — **Timeline** (the
+ * read-first ledger, so it's what a returning operator sees first), **Migrate forward** (the one
+ * ceremony that actually writes). `?tab=` deep-linking follows `Deployment.tsx`/`SettingsUi.tsx`'s
+ * own pattern: `panels.tsx` passes `ctx.query.get("tab")` in as `tabId`, an unrecognized or absent
+ * value falls back to the first tab ("timeline") rather than rendering nothing, and switching tabs
+ * calls `navigate(..., { replace: true })` so the URL stays a correct deep link without growing the
  * back-button history one entry per click.
  *
  * `Database` itself still has no hook of its own (no single fetch/state this top-level shell owns
  * — the tab-id resolution below is pure, not stateful), so it keeps calling
  * `useAdminLocale()`/`database-i18n`'s `t` directly for its own header and tab-bar text — per the
  * standing i18n rule's carve-out for components with no hook file. Each SECTION below
- * (`useTimelineSection`, `useRestorePointsSection`, `useMigrateForwardSection`) already
- * independently resolves `useAdminLocale()` for its own internal error-string translations
- * (unrelated to this file), so `t`/`locale` are sourced from each section's own hook rather than
- * threaded down from `Database` as a prop — that prop was redundant with a resolution each hook
- * was already doing.
+ * (`useTimelineSection`, `useMigrateForwardSection`) already independently resolves
+ * `useAdminLocale()` for its own internal error-string translations (unrelated to this file), so
+ * `t`/`locale` are sourced from each section's own hook rather than threaded down from `Database`
+ * as a prop — that prop was redundant with a resolution each hook was already doing.
  */
 
-const DATABASE_TAB_IDS = ["timeline", "restore-points", "migrate-forward"] as const;
+const DATABASE_TAB_IDS = ["timeline", "migrate-forward"] as const;
 type DatabaseTabId = (typeof DATABASE_TAB_IDS)[number];
 
 /** Falls back to the first tab for an absent or unrecognized `?tab=` value. Delegates to the
@@ -81,10 +89,9 @@ const KIND_OPTIONS = [
 
 export interface TimelineSectionProps {
   /** Dependency injection seam for tests — the same convention `@jini-ai/ui`'s `CustomSelect` uses
-   *  for `useCustomSelect`. Mirrored per-section below (`RestorePointsSectionProps`,
-   *  `MigrateForwardSectionProps`) since each section owns independent state. Defaulted to the
-   *  WIRED hook (2026-08-14, Orc-BASH pass) — see `use-timeline-section.hooks.ts`'s own
-   *  `useWiredTimelineSection`. */
+   *  for `useCustomSelect`. Mirrored below (`MigrateForwardSectionProps`) since each section owns
+   *  independent state. Defaulted to the WIRED hook (2026-08-14, Orc-BASH pass) — see
+   *  `use-timeline-section.hooks.ts`'s own `useWiredTimelineSection`. */
   useTimelineSectionHook?: typeof useWiredTimelineSection;
 }
 
@@ -108,7 +115,12 @@ function TimelineFilterForm(props: {
     <form className="notice database-filter-bar toolbar" onSubmit={props.onSubmit}>
       <div className="field">
         <label className="field-label" htmlFor="database-filter-kind">{t(locale, "Kind")}</label>
-        <select id="database-filter-kind" value={props.kind} onChange={(e) => props.onKindChange(e.target.value)}>
+        <select
+          id="database-filter-kind"
+          value={props.kind}
+          onChange={(e) => props.onKindChange(e.target.value)}
+          {...agentHandle("database-filter-kind", { role: "field", label: "Filter the timeline by event kind" })}
+        >
           <option value="">{t(locale, "(any)")}</option>
           {KIND_OPTIONS.map((k) => (
             <option key={k} value={k}>
@@ -124,6 +136,7 @@ function TimelineFilterForm(props: {
           value={props.outcome}
           onChange={(e) => props.onOutcomeChange(e.target.value)}
           placeholder={t(locale, "e.g. success")}
+          {...agentHandle("database-filter-outcome", { role: "field", label: "Filter the timeline by outcome text" })}
         />
       </div>
       <div className="field">
@@ -133,13 +146,26 @@ function TimelineFilterForm(props: {
           type="date"
           value={props.fromDate}
           onChange={(e) => props.onFromDateChange(e.target.value)}
+          {...agentHandle("database-filter-from", { role: "field", label: "Filter the timeline to entries on or after this date" })}
         />
       </div>
       <div className="field">
         <label className="field-label" htmlFor="database-filter-to">{t(locale, "To")}</label>
-        <input id="database-filter-to" type="date" value={props.toDate} onChange={(e) => props.onToDateChange(e.target.value)} />
+        <input
+          id="database-filter-to"
+          type="date"
+          value={props.toDate}
+          onChange={(e) => props.onToDateChange(e.target.value)}
+          {...agentHandle("database-filter-to", { role: "field", label: "Filter the timeline to entries on or before this date" })}
+        />
       </div>
-      <button type="submit" className="btn-secondary">{t(locale, "Apply filters")}</button>
+      <button
+        type="submit"
+        className="btn-secondary"
+        {...agentHandle("database-filter-apply", { role: "button", label: "Apply the timeline filters" })}
+      >
+        {t(locale, "Apply filters")}
+      </button>
     </form>
   );
 }
@@ -147,7 +173,14 @@ function TimelineFilterForm(props: {
 /** Builds the Timeline `DataTable`'s column descriptors. A plain function rather than a closure
  *  declared inside `TimelineBody`'s body — it closes over nothing but module-scope values, so it
  *  takes no parameters at all beyond `locale`. */
-function timelineColumns(locale: string): Array<{
+/** Timeline rows page in over "Load more", so handles are derived fresh each render from
+ *  whichever rows are currently on screen — same per-row-id derivation every other list on this
+ *  workstream uses (`buildAgentListHandles`), keyed by a lookup rather than row position because
+ *  `DataTable`'s `cell` callback only receives the row, not its index. */
+function timelineColumns(
+  locale: string,
+  handleForRestorePointCell: (rowId: string) => string,
+): Array<{
   key: string;
   header: string;
   cell: (row: AdminLedgerRow) => React.ReactNode;
@@ -164,7 +197,20 @@ function timelineColumns(locale: string): Array<{
       header: t(locale, "Restore point"),
       cell: (row: AdminLedgerRow) =>
         row.restorePointId ? (
-          <button type="button" className="database-restore-point-link" onClick={() => navigateToRecoveryWithDeepLink(row)}>
+          <button
+            type="button"
+            className="database-restore-point-link"
+            onClick={() => navigateToRecoveryWithDeepLink(row)}
+            // Every row's visible text is the identical "View in Recovery →", and every row's
+            // button is on screen at once (not a per-row menu item) — see `rules.ts`'s
+            // `viewInRecoveryAccessibleName` doc comment for why that is ambiguous to anything
+            // resolving elements by accessible name rather than table position.
+            aria-label={viewInRecoveryAccessibleName(locale, row)}
+            {...agentHandle(handleForRestorePointCell(row.id), {
+              role: "button",
+              label: "Open this ledger entry's restore point in Recovery",
+            })}
+          >
             {t(locale, "View in Recovery →")}
           </button>
         ) : (
@@ -189,11 +235,27 @@ function TimelineBody(props: { locale: string; rows: AdminLedgerRow[]; nextCurso
       </div>
     );
   }
+  const restorePointHandles = buildAgentListHandles(
+    "database-timeline-restore-point",
+    props.rows.map((row) => row.id),
+  );
+  const restorePointHandleById = new Map(props.rows.map((row, index) => [row.id, restorePointHandles[index]!]));
+
   return (
     <>
-      <DataTable rows={props.rows} rowKey={(row) => row.id} columns={timelineColumns(locale)} />
+      <DataTable
+        rows={props.rows}
+        rowKey={(row) => row.id}
+        columns={timelineColumns(locale, (rowId) => restorePointHandleById.get(rowId)!)}
+      />
       {props.nextCursor ? (
-        <button type="button" className="btn-secondary" onClick={props.loadMore} disabled={props.loadingMore}>
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={props.loadMore}
+          disabled={props.loadingMore}
+          {...agentHandle("database-timeline-load-more", { role: "button", label: "Load more timeline rows" })}
+        >
           {props.loadingMore ? t(locale, "Loading…") : t(locale, "Load more")}
         </button>
       ) : null}
@@ -246,52 +308,6 @@ function TimelineSection({ useTimelineSectionHook = useWiredTimelineSection }: T
   );
 }
 
-export interface RestorePointsSectionProps {
-  /** Defaulted to the WIRED hook (2026-08-14, Orc-BASH pass) — see `use-restore-points-
-   *  section.hooks.ts`'s own `useWiredRestorePointsSection`. */
-  useRestorePointsSectionHook?: typeof useWiredRestorePointsSection;
-}
-
-function RestorePointsSection({ useRestorePointsSectionHook = useWiredRestorePointsSection }: RestorePointsSectionProps) {
-  const { points, error, creating, createRestorePoint, t } = useRestorePointsSectionHook();
-
-  if (error && !points) return <div className="notice error">{error}</div>;
-  if (!points) return <div className="notice">{t("Loading restore points…")}</div>;
-
-  return (
-    <div>
-      <div className="editor-header">
-        <h2>{t("Restore points")}</h2>
-        <button type="button" onClick={createRestorePoint} disabled={creating}>
-          {creating ? t("Creating…") : t("Create restore point")}
-        </button>
-      </div>
-      {error ? <div className="notice error">{error}</div> : null}
-      <DataTable
-        rows={points}
-        rowKey={(p) => p.id}
-        empty={
-          <div className="card">
-            <div className="empty-state">
-              <p>{t("No restore points yet.")}</p>
-            </div>
-          </div>
-        }
-        columns={[
-          { key: "timestamp", header: t("Timestamp"), cell: (p) => formatTimestamp(p.createdAt) },
-          { key: "trigger", header: t("Trigger"), cell: (p) => p.trigger },
-          {
-            key: "cost-class",
-            header: t("Cost class"),
-            cell: (p) => <span className={`status status-${p.costClass}`}>{p.costClass}</span>,
-          },
-          { key: "kind", header: t("Kind"), cell: (p) => p.kind },
-        ]}
-      />
-    </div>
-  );
-}
-
 export interface MigrateForwardSectionProps {
   /** Defaulted to the WIRED hook (2026-08-14, Orc-BASH pass) — see `use-migrate-forward-
    *  section.hooks.ts`'s own `useWiredMigrateForwardSection`. */
@@ -301,7 +317,13 @@ export interface MigrateForwardSectionProps {
 /** step === "idle": the entry point into the ceremony. */
 function PlanMigrationStep(props: { locale: string; busy: boolean; onStartPlan: () => void }) {
   return (
-    <button type="button" className="btn-ghost" onClick={props.onStartPlan} disabled={props.busy}>
+    <button
+      type="button"
+      className="btn-ghost"
+      onClick={props.onStartPlan}
+      disabled={props.busy}
+      {...agentHandle("database-migrate-plan", { role: "button", label: "Plan the forward migration" })}
+    >
       {props.busy ? t(props.locale, "Planning…") : t(props.locale, "Plan migration")}
     </button>
   );
@@ -315,7 +337,13 @@ function PlannedStep(props: { locale: string; plan: { planId: string }; busy: bo
   return (
     <div className="notice">
       <p>{planReadyMessage(props.locale, props.plan.planId)}</p>
-      <button type="button" className="btn-secondary" onClick={props.onConfirm} disabled={props.busy}>
+      <button
+        type="button"
+        className="btn-secondary"
+        onClick={props.onConfirm}
+        disabled={props.busy}
+        {...agentHandle("database-migrate-confirm", { role: "button", label: "Confirm the planned migration, issuing a one-time execution token" })}
+      >
         {props.busy ? t(props.locale, "Confirming…") : t(props.locale, "Confirm migration")}
       </button>
     </div>
@@ -328,7 +356,13 @@ function ConfirmedStep(props: { locale: string; busy: boolean; onExecute: () => 
   return (
     <div className="notice">
       <p>{t(props.locale, "Confirmed. Executing runs the migration now.")}</p>
-      <button type="button" className="btn-warning" onClick={props.onExecute} disabled={props.busy}>
+      <button
+        type="button"
+        className="btn-warning"
+        onClick={props.onExecute}
+        disabled={props.busy}
+        {...agentHandle("database-migrate-execute", { role: "button", label: "Execute the confirmed migration now" })}
+      >
         {props.busy ? t(props.locale, "Migrating…") : t(props.locale, "Execute migration")}
       </button>
     </div>
@@ -380,7 +414,13 @@ function MigrateForwardSection({ useMigrateForwardSectionHook = useWiredMigrateF
       <div className="editor-header">
         <h2>{t("Migrate forward")}</h2>
         {step !== "idle" ? (
-          <button type="button" className="btn-ghost" onClick={reset} disabled={busy}>
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={reset}
+            disabled={busy}
+            {...agentHandle("database-migrate-reset", { role: "button", label: "Reset the migrate-forward ceremony back to idle" })}
+          >
             {t("Reset")}
           </button>
         ) : null}
@@ -442,9 +482,8 @@ function SchemaStateWarningBanner({ useSchemaStateSectionHook = useWiredSchemaSt
  *  `migrateForwardStep` use for the identical complexity-gate reason: a component's OWN
  *  cyclomatic/cognitive score counts a ternary or `&&` written directly in its JSX, not one
  *  delegated to a plain function like this.
- *  @complexity O(1) — three mutually exclusive branches, no iteration. */
+ *  @complexity O(1) — two mutually exclusive branches, no iteration. */
 function databaseTabPanel(activeTabId: DatabaseTabId) {
-  if (activeTabId === "restore-points") return <RestorePointsSection />;
   if (activeTabId === "migrate-forward") return <MigrateForwardSection />;
   return <TimelineSection />;
 }
@@ -459,10 +498,11 @@ export function Database(props: DatabaseProps) {
   const locale = useAdminLocale();
   const activeTabId = resolveDatabaseTabId(props.tabId);
 
+  // Icons (2026-09-06): the same icon-beside-label idiom every other `TabBar` row in this admin
+  // carries — this was one of two rows still bare after the Media pass. See `database-visuals.tsx`.
   const tabs: TabBarTab[] = [
-    { id: "timeline", label: t(locale, "Timeline") },
-    { id: "restore-points", label: t(locale, "Restore points") },
-    { id: "migrate-forward", label: t(locale, "Migrate forward") },
+    { id: "timeline", label: t(locale, "Timeline"), icon: <TimelineIcon /> },
+    { id: "migrate-forward", label: t(locale, "Migrate forward"), icon: <MigrateForwardIcon /> },
   ];
 
   function handleTabChange(nextTabId: string) {
@@ -481,7 +521,13 @@ export function Database(props: DatabaseProps) {
         </div>
       </div>
       <SchemaStateWarningBanner />
-      <TabBar ariaLabel={t(locale, "Database")} tabs={tabs} activeId={activeTabId} onChange={handleTabChange} />
+      <TabBar
+        ariaLabel={t(locale, "Database")}
+        tabs={tabs}
+        activeId={activeTabId}
+        onChange={handleTabChange}
+        containerHandle="database-tab-bar"
+      />
       {databaseTabPanel(activeTabId)}
     </div>
   );

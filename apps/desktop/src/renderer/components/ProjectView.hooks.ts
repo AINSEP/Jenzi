@@ -1,20 +1,28 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import type { WebviewTag } from 'electron';
 import { useElapsedSeconds } from '../hooks/useElapsedSeconds';
 import type { Project } from '../types';
+import {
+  NO_PROJECT_HISTORY,
+  readProjectHistory,
+  reloadProjectGuest,
+  stepProjectHistory,
+  type ProjectHistory,
+} from './project-navigation';
 
 /**
- * @file `ProjectView.tsx`'s own state: which of the three views is on screen, which have been
+ * @file `ProjectView.tsx`'s own state: which embedded app is on screen, which have been
  * visited at least once, per-view reload requests, and the live URL each embedded view is actually
  * showing (as opposed to the URL it was launched with).
  *
  * Local rather than lifted to `App.hooks.ts`: `App.tsx` keeps a closed-tab's `ProjectView`
- * mounted-but-hidden for as long as the tab stays open (mirrors `apps/studio/src/App.tsx`'s
+ * mounted-but-hidden for as long as the tab stays open (mirrors `apps/vibecoding/src/App.tsx`'s
  * treatment of its chat panel — see that file's own doc), so this state already survives switching
  * away and back without needing to live any higher.
  */
 
-export type ViewKind = 'admin' | 'site' | 'studio';
-export const VIEW_KINDS: readonly ViewKind[] = ['admin', 'site', 'studio'];
+export type ViewKind = 'admin' | 'vibecoding';
+export const VIEW_KINDS: readonly ViewKind[] = ['admin', 'vibecoding'];
 
 export interface UseProjectViewResult {
   readonly activeView: ViewKind;
@@ -27,24 +35,27 @@ export interface UseProjectViewResult {
   /** Seconds elapsed while `project.status === 'starting'` — drives the "not running yet" panel's
    *  pending message. */
   readonly startingElapsed: number;
-  /** Bumped by {@link reloadActiveView}; `ProjectFrame.hooks.ts` watches its own view's token and
-   *  calls the underlying webview's `reload()` whenever it changes after mount. A counter rather
-   *  than a boolean so two reloads in a row (before the first one's effect has re-run) are both
-   *  seen as distinct changes. */
-  readonly reloadTokens: Record<ViewKind, number>;
   readonly reloadActiveView: () => void;
+  readonly goBackActiveView: () => void;
+  readonly goForwardActiveView: () => void;
+  readonly historyByView: Record<ViewKind, ProjectHistory>;
   /** The URL each visited view is actually showing right now, updated as the guest navigates
    *  (`ProjectFrame.hooks.ts`'s `did-navigate`/`did-navigate-in-page` listeners). Falls back to the
    *  project's own declared URL until a view has navigated at least once. */
   readonly liveUrls: Partial<Record<ViewKind, string>>;
-  readonly setLiveUrl: (view: ViewKind, url: string) => void;
+  readonly reportNavigation: (view: ViewKind, url: string, history: ProjectHistory) => void;
+  readonly registerGuest: (view: ViewKind, guest: WebviewTag | null) => void;
 }
 
 export function useProjectView(project: Project): UseProjectViewResult {
-  const [activeView, setActiveViewState] = useState<ViewKind>('site');
-  const [visitedViews, setVisitedViews] = useState<ReadonlySet<ViewKind>>(new Set<ViewKind>(['site']));
-  const [reloadTokens, setReloadTokens] = useState<Record<ViewKind, number>>({ admin: 0, site: 0, studio: 0 });
+  const [activeView, setActiveViewState] = useState<ViewKind>('vibecoding');
+  const [visitedViews, setVisitedViews] = useState<ReadonlySet<ViewKind>>(new Set<ViewKind>(['vibecoding']));
   const [liveUrls, setLiveUrls] = useState<Partial<Record<ViewKind, string>>>({});
+  const [historyByView, setHistoryByView] = useState<Record<ViewKind, ProjectHistory>>({
+    admin: NO_PROJECT_HISTORY,
+    vibecoding: NO_PROJECT_HISTORY,
+  });
+  const guests = useRef<Partial<Record<ViewKind, WebviewTag>>>({});
 
   const setActiveView = useCallback((view: ViewKind) => {
     setActiveViewState(view);
@@ -52,14 +63,47 @@ export function useProjectView(project: Project): UseProjectViewResult {
   }, []);
 
   const reloadActiveView = useCallback(() => {
-    setReloadTokens((prev) => ({ ...prev, [activeView]: prev[activeView] + 1 }));
+    reloadProjectGuest(guests.current[activeView]);
   }, [activeView]);
 
-  const setLiveUrl = useCallback((view: ViewKind, url: string) => {
+  const goBackActiveView = useCallback(() => {
+    stepProjectHistory(guests.current[activeView], 'back');
+  }, [activeView]);
+
+  const goForwardActiveView = useCallback(() => {
+    stepProjectHistory(guests.current[activeView], 'forward');
+  }, [activeView]);
+
+  const reportNavigation = useCallback((view: ViewKind, url: string, history: ProjectHistory) => {
     setLiveUrls((prev) => (prev[view] === url ? prev : { ...prev, [view]: url }));
+    setHistoryByView((prev) => {
+      const current = prev[view];
+      return current.canGoBack === history.canGoBack && current.canGoForward === history.canGoForward
+        ? prev
+        : { ...prev, [view]: history };
+    });
+  }, []);
+
+  const registerGuest = useCallback((view: ViewKind, guest: WebviewTag | null) => {
+    if (guest) guests.current[view] = guest;
+    else delete guests.current[view];
+    const history = readProjectHistory(guest);
+    setHistoryByView((prev) => ({ ...prev, [view]: history }));
   }, []);
 
   const startingElapsed = useElapsedSeconds(project.status === 'starting');
 
-  return { activeView, setActiveView, visitedViews, startingElapsed, reloadTokens, reloadActiveView, liveUrls, setLiveUrl };
+  return {
+    activeView,
+    setActiveView,
+    visitedViews,
+    startingElapsed,
+    reloadActiveView,
+    goBackActiveView,
+    goForwardActiveView,
+    historyByView,
+    liveUrls,
+    reportNavigation,
+    registerGuest,
+  };
 }

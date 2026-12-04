@@ -18,7 +18,7 @@ export type ProjectStatus = 'stopped' | 'starting' | 'running' | 'failed';
 export interface ProjectUrls {
   readonly site: string;
   readonly admin: string;
-  readonly studio: string;
+  readonly vibecoding: string;
 }
 
 /** One supervised project, as reported by the main process. */

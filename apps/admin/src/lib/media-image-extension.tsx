@@ -9,7 +9,7 @@ import { MediaPickerDialog } from "../components/MediaPickerDialog/MediaPickerDi
  * `{assetId, transformName}` attrs, PLUS a custom node view that resolves the in-editor preview
  * live from `assetId` rather than persisting a preview URL into `bodyJson`.
  *
- * Stays named `"image"` (`Image.extend`, not a new node type): `server/http/site/render.ts`'s
+ * Stays named `"image"` (`Image.extend`, not a new node type): `server/inbound/public-http/http/site/render.ts`'s
  * `renderDocNode` switches on `node.type === "image"` specifically — introducing a differently
  * named node here would silently fall through to that switch's `default` case (render children,
  * i.e. nothing, for a leaf node — the exact D7 bug this task's own render-path fix just closed)
@@ -22,7 +22,7 @@ import { MediaPickerDialog } from "../components/MediaPickerDialog/MediaPickerDi
  * satisfy TipTap's schema but violate that "never URLs" property the moment the doc round-trips
  * through `getJSON()`/`setContent()` — the stored `src` would sit in `bodyJson` right next to the
  * ref, persisted forever, exactly the shape the ADR calls out by name. Instead, `assetId`/
- * `transformName` are the ONLY attrs `insertMediaRef` ever writes; `MediaImageNodeView` computes
+ * `transformName` are the ONLY ref attrs this node stores; `MediaImageNodeView` computes
  * `api.mediaOriginalUrl(assetId)` (the authenticated admin preview route — safe here because the
  * editor is itself an authenticated admin surface, unlike the public render path this ref
  * ultimately resolves against via a *different* URL, `/m/{assetId}/{transformName}.v{version}/…`,
@@ -31,24 +31,12 @@ import { MediaPickerDialog } from "../components/MediaPickerDialog/MediaPickerDi
  *
  * The legacy `setImage({ src, alt })` command (`@tiptap/extension-image`'s own, unchanged) still
  * exists and still works — a node with `src` but no `assetId`/`transformName` renders via this same
- * NodeView's legacy branch, and `render.ts`'s own `image` case (unchanged for this shape) still
- * degrades it to the public-safe placeholder exactly as before this task, per the explicit
- * backward-compat requirement. Its own toolbar button ("Insert image by URL") was REMOVED
- * 2026-08-12 (`PostEditor.tsx`'s own comment on the removal — owner-reported bug: it wrote exactly
- * this `src`-only shape, which never renders on the public site), so this branch is no longer
- * reachable from a fresh insert; it stays purely so a post SAVED before that removal keeps
- * displaying correctly in the admin editor rather than breaking backward compatibility.
+ * NodeView's legacy branch. That branch is still reachable from a fresh insert: `PostEditor.tsx`'s
+ * "Img by URL" toolbar button (removed and restored the same day, 2026-08-12 — see its own comment
+ * there) writes exactly this `src`-only shape. On the public site, `render.ts`'s `renderDocImage`
+ * renders that `src` as a real `<img>` when `safeImageSrc` accepts it (an `http(s):` allowlist) and
+ * degrades anything else to the placeholder.
  */
-
-declare module "@tiptap/core" {
-  interface Commands<ReturnType> {
-    mediaImage: {
-      /** Inserts a ref-based image node — ONLY `assetId`/`transformName`/`alt` are written to
-       *  `bodyJson`; no `src` is ever stored (see this file's header). */
-      insertMediaRef: (attrs: { assetId: string; transformName: string; alt?: string }) => ReturnType;
-    };
-  }
-}
 
 /**
  * The in-canvas rendered representation of an `image` node. Two branches, matching the two shapes
@@ -108,15 +96,5 @@ export const MediaImage = TiptapImage.extend({
 
   addNodeView() {
     return ReactNodeViewRenderer(MediaImageNodeView);
-  },
-
-  addCommands() {
-    return {
-      ...this.parent?.(),
-      insertMediaRef:
-        (attrs) =>
-        ({ commands }) =>
-          commands.insertContent({ type: this.name, attrs: { assetId: attrs.assetId, transformName: attrs.transformName, alt: attrs.alt ?? null } }),
-    };
   },
 });

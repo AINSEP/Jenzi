@@ -23,9 +23,12 @@ declare module 'react' {
       webview: DetailedHTMLProps<
         HTMLAttributes<HTMLWebViewElement> & {
           src?: string;
-          /** Isolates the guest's cookies/storage per project *and* per view (site/admin/studio) —
+          /** Isolates the guest's cookies/storage per project *and* app (admin/vibecoding) —
            *  see `ProjectFrame.tsx`'s own doc for why. */
           partition?: string;
+          /** Allows `target="_blank"` to reach the main-process window-open policy, which denies
+           * the popup and opens approved loopback destinations in the system browser. */
+          allowpopups?: boolean;
         },
         HTMLWebViewElement
       >;

@@ -1,6 +1,7 @@
-import type { AdminDegradedBanner, DatabaseContextEnvelope } from "../../lib/api";
+import type { AdminDegradedBanner, AdminRestorePoint, DatabaseContextEnvelope } from "../../lib/api";
 import { t } from "./recovery-i18n";
 import { interpolate } from "../../lib/template-i18n";
+import { formatTimestamp } from "../../lib/format-timestamp";
 
 /**
  * @file Pure logic for the `recovery` feature — everything that computes a value rather than
@@ -78,24 +79,6 @@ export function costClassLabel(costClass: string, locale: string): string {
   return known ? t(locale, known) : costClass;
 }
 
-/** Longer explanation for the same value, meant for an {@link InfoTip} on the top-of-page capability
- *  badge only (design-spec.md §2.2's `CapabilityStatusBar`) — the per-row/per-flow badges stay
- *  compact with just {@link costClassLabel}'s short text, matching this app's existing "detail lives
- *  in a hover affordance, not a repeated paragraph" convention (see `ThemeExplore.tsx`'s own
- *  `InfoTip` use). Reuses the existing `"No restore-point mechanism available — see the runbook."`
- *  copy for `unavailable` rather than minting new text, since `RestorePointsList`'s per-row cell
- *  already says exactly that in the same situation and the two should agree. */
-const COST_CLASS_EXPLANATIONS: Record<string, string> = {
-  cheap: "Restore points are lightweight file snapshots — fast and low-impact to capture or restore.",
-  expensive: "Restore points are full database dumps — capturing or restoring takes longer and uses more resources.",
-  unavailable: "No restore-point mechanism available — see the runbook.",
-};
-
-export function costClassExplanation(costClass: string, locale: string): string | null {
-  const known = COST_CLASS_EXPLANATIONS[costClass];
-  return known ? t(locale, known) : null;
-}
-
 /** Visual severity for a Recovery degraded banner — `.notice.error` vs `.notice.warning`, both
  *  already in `styles.css` (no new CSS). Mirrors `Database.tsx`'s `resolveSchemaStateWarning`
  *  `tone` field, the identical precedent for "not every degraded state is an error."
@@ -155,4 +138,26 @@ export function parseDeepLinkEnvelope(raw: string): DeepLinkEnvelopeParseResult 
   } catch {
     return { ok: false };
   }
+}
+
+/**
+ * Distinct accessible name for one restore point's "Restore…" button.
+ *
+ * Every row's button carries the identical visible text (`t(locale, "Restore…")`), which is fine
+ * for a sighted operator reading the row it sits in but reads as one ambiguous "Restore…" control
+ * to anything that resolves elements by role+name rather than DOM position — an
+ * accessibility-tree-driven agent (`getByRole("button", { name: "Restore…" })` matches every row at
+ * once), or a screen-reader user who jumps button-to-button outside table-navigation mode. Restore
+ * is also this screen's single most consequential action (SPEC-019 C-303: "this cannot be undone"),
+ * so picking the wrong row's button is the worst possible place for that ambiguity to live.
+ *
+ * Appends the row's own timestamp — already the column's own visible, effectively-unique
+ * identifier — AFTER the visible label rather than replacing it, so the accessible name still
+ * starts with the exact visible text (WCAG 2.5.3 Label in Name: a speech-control user saying
+ * "click Restore" should still land on it).
+ *
+ * @complexity O(1).
+ */
+export function restoreButtonAccessibleName(locale: string, point: Pick<AdminRestorePoint, "createdAt">): string {
+  return `${t(locale, "Restore…")} ${formatTimestamp(point.createdAt)}`;
 }

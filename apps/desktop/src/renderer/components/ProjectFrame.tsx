@@ -1,14 +1,14 @@
 import { describeFrameFailure, useProjectFrame } from './ProjectFrame.hooks';
 import type { Project } from '../types';
 import type { ViewKind } from './ProjectView.hooks';
+import type { ProjectHistory } from './project-navigation';
+import type { WebviewTag } from 'electron';
 
 /**
- * One embedded view (site, admin, or studio) for one project, rendered as a real Electron
- * `<webview>` — never an `<iframe>`. The embedded content is a customer's own generated app, and it
- * must never share the supervisor UI's origin or renderer process; `<webview>` runs its guest in a
- * separate process by construction, where an `<iframe>` would still execute the guest's script in
- * this same renderer's process and JS context. `partition` further scopes cookies/storage per
- * project *and* per view, so a customer's site session never bleeds into their own admin session
+ * One embedded app (Admin or Vibecoding) for one project, rendered as a real Electron `<webview>`.
+ * The nested app must not share the supervisor renderer process; `<webview>` runs its guest in a
+ * separate process by construction. `partition` further scopes cookies/storage per project and
+ * app, so a project's workspace session never bleeds into its own Admin session
  * (or into another project entirely) — deliberately in-memory (no `persist:` prefix), since these
  * are local dev projects with no reason to keep a signed-in session across app restarts.
  *
@@ -20,12 +20,12 @@ export interface ProjectFrameProps {
   readonly view: ViewKind;
   readonly url: string;
   readonly hidden: boolean;
-  readonly reloadToken: number;
-  readonly onUrlChange: (url: string) => void;
+  readonly onNavigation: (view: ViewKind, url: string, history: ProjectHistory) => void;
+  readonly onGuestChange: (view: ViewKind, guest: WebviewTag | null) => void;
 }
 
-export function ProjectFrame({ project, view, url, hidden, reloadToken, onUrlChange }: ProjectFrameProps) {
-  const { webviewRef, loading, failure } = useProjectFrame({ reloadToken, onUrlChange });
+export function ProjectFrame({ project, view, url, hidden, onNavigation, onGuestChange }: ProjectFrameProps) {
+  const { webviewRef, loading, failure } = useProjectFrame({ view, onNavigation, onGuestChange });
   const failureCopy = failure ? describeFrameFailure({ reason: failure }) : null;
 
   return (
@@ -35,6 +35,7 @@ export function ProjectFrame({ project, view, url, hidden, reloadToken, onUrlCha
         ref={webviewRef}
         src={url}
         partition={`zana-project-${project.id}-${view}`}
+        allowpopups
         className="project-frame__webview"
       />
       {/* Fully covers the webview rather than the small corner banner this replaced — a completed

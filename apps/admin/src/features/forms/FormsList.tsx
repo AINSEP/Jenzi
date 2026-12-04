@@ -39,7 +39,7 @@ export interface FormsListProps {
 }
 
 export function FormsList({ useFormsListHook = useWiredFormsList }: FormsListProps = {}) {
-  const { forms, error, rowSavingId, toggleStatus, t } = useFormsListHook();
+  const { forms, error, toggleStatus, t } = useFormsListHook();
 
   if (error && !forms) return <div className="notice error">{error}</div>;
   if (!forms) return <div className="notice">Loading forms…</div>;
@@ -69,8 +69,15 @@ export function FormsList({ useFormsListHook = useWiredFormsList }: FormsListPro
           <p className="page-description">{t("Manage the forms embedded across the site and their submissions.")}</p>
         </div>
         <div className="page-actions">
-          <a href="/admin/forms/new" {...agentHandle("forms-new", { role: "link", label: "Create a new form" })}>
-            <button>{t("New form")}</button>
+          {/* Plain `<a className="btn-primary">`, not a `<button>` nested inside an `<a>` (invalid
+              HTML, undefined activation behaviour) — same `a.btn-*` mechanism `Dashboard.tsx`'s
+              "View site ↗" already uses. */}
+          <a
+            className="btn-primary"
+            href="/admin/forms/new"
+            {...agentHandle("forms-new", { role: "link", label: "Create a new form" })}
+          >
+            {t("New form")}
           </a>
         </div>
       </div>
@@ -125,10 +132,7 @@ export function FormsList({ useFormsListHook = useWiredFormsList }: FormsListPro
                   form,
                   {
                     onEdit: (f) => navigate(`/forms/${f.slug}`),
-                    onToggleStatus: (f) => {
-                      if (rowSavingId) return;
-                      void toggleStatus(f);
-                    },
+                    onToggleStatus: (f) => void toggleStatus(f),
                   },
                   t,
                 )}

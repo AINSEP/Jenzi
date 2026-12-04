@@ -1,3 +1,4 @@
+import { agentHandle } from "@jini-ai/agentic";
 import { useComposioKeyField } from "./hooks/use-composio-key-field.hooks";
 import type { ComposioConfigController } from "./hooks/use-composio-config.hooks";
 
@@ -55,11 +56,19 @@ export function ComposioKeyField({ composio, useKeyField: useKeyFieldProp }: Com
         )}
       </p>
       <div className="composio-key-row">
+        {/* `autoComplete="new-password"`, NOT `"off"` — Chrome deliberately ignores `off` on
+            credential-shaped fields (a long-standing intentional decision, not a bug); `off` is
+            what let Chrome's saved-password manager silently prefill this field with a saved
+            login password, so the vendor rejected a key the owner never typed and she debugged
+            her real key for nothing. `new-password` is the documented signal that suppresses
+            both the saved-credential dropdown and the silent fill (matching this repo's own
+            corrected precedent on `users/Users.tsx` and `security/AccessTokensTab.tsx`, commit
+            `fc64f2d9`). */}
         <input
           id="composio-api-key"
           className="composio-key-input"
           type="password"
-          autoComplete="off"
+          autoComplete="new-password"
           spellCheck={false}
           placeholder={placeholder}
           value={draft}
@@ -68,12 +77,14 @@ export function ComposioKeyField({ composio, useKeyField: useKeyFieldProp }: Com
           onKeyDown={(event) => {
             if (event.key === "Enter") void onSave();
           }}
+          {...agentHandle("settings-composio-key", { role: "field", label: "Composio API key" })}
         />
         <button
           type="button"
           className="settings-ui-dialog-btn"
           disabled={busy || draft.trim().length === 0}
           onClick={() => void onSave()}
+          {...agentHandle("settings-composio-key-save", { role: "button", label: "Save the Composio API key" })}
         >
           {busy ? "Saving…" : "Save"}
         </button>
@@ -83,6 +94,7 @@ export function ComposioKeyField({ composio, useKeyField: useKeyFieldProp }: Com
             className="settings-ui-dialog-btn"
             disabled={busy}
             onClick={() => void composio.clear()}
+            {...agentHandle("settings-composio-key-clear", { role: "button", label: "Clear the saved Composio API key" })}
           >
             Clear
           </button>

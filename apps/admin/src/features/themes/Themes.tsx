@@ -1,17 +1,21 @@
 import { useState } from "react";
 import { Toast } from "@jini-ai/ui";
+import { agentHandle } from "@jini-ai/agentic";
 
-import { type PresentationSettings, type ThemeTier } from "../../lib/api";
+import { NO_THEME_ID, type PresentationSettings, type ThemeTier } from "../../lib/api";
 import { siteUrl } from "../../lib/site-url";
 import { navigate } from "../../lib/router";
 import { resolveActiveTabId } from "../../lib/resolve-active-tab-id";
 import { TabBar, type TabBarTab } from "../../components/TabBar";
 import { ImagePreviewModal } from "../../components/ImagePreviewModal";
+import { buildAgentListHandles } from "../../lib/agent-list-handles";
 import type { Translate } from "../../lib/dictionary-translator";
+import { splitOnPlaceholders } from "../../lib/template-i18n";
 import { useWiredThemes, type ThemesController, type MarketplaceItem } from "./hooks/use-themes.hooks";
 import {
   isActiveTheme,
   isStrandedActiveTheme,
+  isThemeDisabled,
   groupThemesByTabGroup,
   defaultThemeTabGroup,
   THEME_TAB_GROUPS,
@@ -34,6 +38,21 @@ const THEME_BLURBS: Record<string, string> = {
 /** A stable id for the Marketplace placeholder tab — deliberately not a {@link ThemeTabGroup}
  *  value, since it has no themes to bucket and never becomes the active/default tab. */
 const MARKETPLACE_TAB_ID = "marketplace";
+
+/**
+ * An `aria-label` naming which card a repeated action button acts on.
+ *
+ * "Activate"/"Download" read identically on every card in their own grid — a screen reader or a
+ * generic browser agent reading the accessibility tree (roles + accessible names, not this repo's
+ * own `data-agent-label` — `agentHandle()`'s `label` option is a private `data-agent-*` attribute,
+ * invisible to both) has no way to tell one card's button from another's without this. Busy and
+ * idle share this one derivation so the accessible name never drifts from the visible verb.
+ *
+ * @complexity O(1).
+ */
+function actionButtonAriaLabel(idleVerb: string, busyVerb: string, busy: boolean, itemName: string): string {
+  return `${busy ? busyVerb : idleVerb} ${itemName}`;
+}
 
 /** `group` capitalized for a tab label — honest rather than inventing marketing names for tiers
  *  (`code`) that have no shipped theme and no established product name yet. Routed through `t()`
@@ -69,7 +88,7 @@ type PreviewStage = "jpg" | "png" | "failed";
  *
  * @complexity Time/space: O(1) — one `<img>`, one three-state fallback stage, one modal-open boolean.
  */
-function ThemeCardPreview({ themeId }: { themeId: string }) {
+function ThemeCardPreview({ themeId, agentHandleBase }: { themeId: string; agentHandleBase: string }) {
   // STAYS LOCAL — deliberately not moved into `use-themes.hooks.ts`'s controller (owner-ratified,
   // 2026-08-14 DI migration sweep). Interactive DOM chrome, not async/API state: no I/O, and
   // `Themes.unit.test.tsx` asserts it through REAL DOM behavior (the jpg→png→placeholder `<img>`
@@ -106,6 +125,7 @@ function ThemeCardPreview({ themeId }: { themeId: string }) {
             className="theme-card-preview-trigger"
             onClick={() => setExpanded(true)}
             aria-label={`Expand preview for ${themeId}`}
+            {...agentHandle(`${agentHandleBase}-preview`, { role: "button", label: `Expand the "${themeId}" theme's preview image` })}
           >
             <img src={src} alt="" loading="lazy" onError={handleError} />
           </button>
@@ -259,6 +279,40 @@ function ThemesBanners({
           ).replace("{id}", settings.activeThemeId)}
         </div>
       ) : null}
+      {/* Deliberately a plain `.notice`, NOT `.notice warning` — the operator chose this, and
+          styling a choice as a fault trains them to ignore the banner. It is persistent rather than
+          a toast because "no theme" is a standing state of the site, not an event: an operator
+          arriving at this screen later needs to know why every card shows Activate and none shows
+          Active, and that is the same question the stranded-theme warning above answers for a
+          different cause. */}
+      {isThemeDisabled(settings) ? (
+        <div className="notice">
+          {t(
+            "No theme is active. Your site renders unstyled so you can supply your own CSS; posts, pages and products still publish normally. Activate a theme below to switch back at any time — nothing was deleted.",
+          )}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * A marketplace card's "you already have this id" note — one whole sentence with an `{id}`
+ * placeholder rather than two fragments concatenated around a `<code>` element (that shape can't
+ * be reordered for a locale whose grammar doesn't put the clause in English order around the id).
+ * `splitOnPlaceholders` keeps `<code>` as a real React node while the key stays a full,
+ * per-locale-reorderable sentence. The trailing "installed under a new name" note is its own
+ * separate sentence already — nothing to defragment there.
+ *
+ * @complexity O(1).
+ */
+function MarketplaceIdTakenNote({ id, t }: { id: string; t: Translate }) {
+  const [before, after] = splitOnPlaceholders(t("You already have a theme called {id}."), ["{id}"]);
+  return (
+    <>
+      {before}
+      <code>{id}</code>
+      {after}
     </>
   );
 }
@@ -291,9 +345,15 @@ function MarketplaceGrid({
       </div>
     );
   }
+  // Marketplace item ids are stable and unique, same per-row-handle derivation every other list on
+  // this workstream uses (`buildAgentListHandles`).
+  const cardHandles = buildAgentListHandles(
+    "themes-marketplace-card",
+    marketplace.map((item) => item.id),
+  );
   return (
     <div className="theme-grid" role="group" aria-label={t("Marketplace")}>
-      {marketplace.map((item) => (
+      {marketplace.map((item, index) => (
         <div key={item.id} className="theme-card">
           <h3>{item.name}</h3>
           <p>{item.description}</p>
@@ -303,12 +363,17 @@ function MarketplaceGrid({
               just reported after. */}
           {item.idTaken ? (
             <p className="theme-card-note">
-              {t("You already have a theme called")} <code>{item.id}</code>.{" "}
-              {t("This one will be installed under a new name.")}
+              <MarketplaceIdTakenNote id={item.id} t={t} /> {t("This one will be installed under a new name.")}
             </p>
           ) : null}
           <div className="theme-card-actions">
-            <button className="btn-primary" disabled={downloading !== null} onClick={() => void download?.(item.id)}>
+            <button
+              className="btn-primary"
+              disabled={downloading !== null}
+              onClick={() => void download?.(item.id)}
+              aria-label={actionButtonAriaLabel(t("Download"), t("Downloading…"), downloading === item.id, item.name)}
+              {...agentHandle(`${cardHandles[index]}-download`, { role: "button", label: `Download the "${item.name}" theme` })}
+            >
               {downloading === item.id ? t("Downloading…") : t("Download")}
             </button>
           </div>
@@ -343,16 +408,20 @@ function ThemeGrid({
       </div>
     );
   }
+  // Theme ids are stable and unique, same per-row-handle derivation every other list on this
+  // workstream uses (`buildAgentListHandles`).
+  const cardHandles = buildAgentListHandles("themes-card", visibleThemes);
   return (
     // `role="group"` + `aria-label` names the picker as a whole, matching `PageEditor.tsx`'s
     // `role="group" aria-label="Preview width"` — the codebase's existing pattern for "a set of
     // related controls with one label" rather than nothing.
     <div className="theme-grid" role="group" aria-label={t("Themes")}>
-      {visibleThemes.map((themeId) => {
+      {visibleThemes.map((themeId, index) => {
         const active = isActiveTheme(settings, themeId);
+        const handleBase = cardHandles[index]!;
         return (
           <div key={themeId} className={`theme-card theme-${themeId}${active ? " active" : ""}`}>
-            <ThemeCardPreview themeId={themeId} />
+            <ThemeCardPreview themeId={themeId} agentHandleBase={handleBase} />
             <h3>{themeId}</h3>
             <p>{t(THEME_BLURBS[themeId] ?? "")}</p>
             {/* Activate stays left, Explore is pushed right. Explore takes the app's existing
@@ -365,7 +434,13 @@ function ThemeGrid({
               {active ? (
                 <span className="theme-active-tag">{t("Active")}</span>
               ) : (
-                <button className="btn-primary" disabled={busyTheme !== null} onClick={() => activate(themeId)}>
+                <button
+                  className="btn-primary"
+                  disabled={busyTheme !== null}
+                  onClick={() => activate(themeId)}
+                  aria-label={actionButtonAriaLabel(t("Activate"), t("Activating…"), busyTheme === themeId, themeId)}
+                  {...agentHandle(`${handleBase}-activate`, { role: "button", label: `Activate the "${themeId}" theme` })}
+                >
                   {busyTheme === themeId ? t("Activating…") : t("Activate")}
                 </button>
               )}
@@ -373,6 +448,8 @@ function ThemeGrid({
                 type="button"
                 className="btn-explore"
                 onClick={() => navigate(`/themes/explore?theme=${encodeURIComponent(themeId)}`)}
+                aria-label={`${t("Explore")} ${themeId}`}
+                {...agentHandle(`${handleBase}-explore`, { role: "button", label: `Explore the "${themeId}" theme's files` })}
               >
                 {t("Explore")}
               </button>
@@ -380,6 +457,70 @@ function ThemeGrid({
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/** "View site" and the rescan control share one row, the rescan pushed to the far right. The server
+ *  discovers themes once at boot, so anything that reaches the themes folder afterwards — a
+ *  marketplace download, a copy of an original, a `git pull`, the `npm run theme` CLI — is invisible
+ *  here until someone asks it to look again. In-app actions will rescan on their own; this is the
+ *  control for every change the app never saw happen. Extracted to a top-level component
+ *  (complexity-ceiling pass) so its disabled/label ternaries score independently of `Themes`'s own
+ *  complexity. */
+function ThemesToolbar({
+  settings,
+  rescanning,
+  rescan,
+  busyTheme,
+  activate,
+  t,
+}: {
+  settings: PresentationSettings;
+  rescanning: boolean;
+  rescan: ThemesController["rescan"];
+  busyTheme: ThemesController["busyTheme"];
+  activate: ThemesController["activate"];
+  t: Translate;
+}) {
+  return (
+    <div className="page-toolbar">
+      <a
+        href={siteUrl("/")}
+        target="_blank"
+        rel="noreferrer"
+        {...agentHandle("themes-view-site", { role: "link", label: "Open the public site in a new tab" })}
+      >
+        {t("View site ↗")}
+      </a>
+      <button
+        type="button"
+        className="btn-secondary"
+        disabled={rescanning || rescan === undefined}
+        onClick={() => void rescan?.()}
+        {...agentHandle("themes-rescan", { role: "button", label: "Rescan the themes folder for changes" })}
+      >
+        {rescanning ? t("Rescanning…") : t("Rescan themes")}
+      </button>
+      {/* Hidden once the theme is already off — a control whose only effect is to re-send the
+          state you are already in reads as broken when nothing changes. Getting back is the
+          Activate button on any card, which is always present. A toolbar control rather than a
+          card in the grid: the grid is split across tier tabs, so a card would be visible in only
+          one of them and invisible in the rest. */}
+      {isThemeDisabled(settings) ? null : (
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={busyTheme !== null}
+          onClick={() => void activate(NO_THEME_ID)}
+          {...agentHandle("themes-disable", {
+            role: "button",
+            label: "Turn the theme off and render the site unstyled",
+          })}
+        >
+          {busyTheme === NO_THEME_ID ? t("Turning off…") : t("Turn the theme off")}
+        </button>
+      )}
     </div>
   );
 }
@@ -440,22 +581,14 @@ export function Themes({ useThemesHook = useWiredThemes, tabId, basePath = "/the
           </p>
         </div>
       </div>
-      {/* "View site" and the rescan control share one row, the rescan pushed to the far right. The
-          server discovers themes once at boot, so anything that reaches the themes folder afterwards
-          — a marketplace download, a copy of an original, a `git pull`, the `npm run theme` CLI — is
-          invisible here until someone asks it to look again. In-app actions will rescan on their own;
-          this is the control for every change the app never saw happen. */}
-      <div className="page-toolbar">
-        <a href={siteUrl("/")} target="_blank" rel="noreferrer">{t("View site ↗")}</a>
-        <button
-          type="button"
-          className="btn-secondary"
-          disabled={rescanning || rescan === undefined}
-          onClick={() => void rescan?.()}
-        >
-          {rescanning ? t("Rescanning…") : t("Rescan themes")}
-        </button>
-      </div>
+      <ThemesToolbar
+        settings={settings}
+        rescanning={rescanning}
+        rescan={rescan}
+        busyTheme={busyTheme}
+        activate={activate}
+        t={t}
+      />
       <RescanToast rescanNotice={rescanNotice} onDismiss={dismissRescanNotice} />
       {/* Stranded active theme (2026-08-10) — `settings.activeThemeId` names a theme the server no
           longer resolves, so no card below can ever show the Active tag and nothing else said why —
@@ -465,6 +598,7 @@ export function Themes({ useThemesHook = useWiredThemes, tabId, basePath = "/the
         ariaLabel={t("Themes")}
         tabs={buildThemeTabs(t, grouped, marketplace)}
         activeId={activeTab}
+        containerHandle="themes-tab-bar"
         onChange={(id) => {
           // Real `navigate()`, not local state (ADR-063) — same idiom Deployment/Database's tab
           // strips use: `replace: true` so switching tabs updates the deep link without growing

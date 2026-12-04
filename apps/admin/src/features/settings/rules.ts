@@ -131,7 +131,22 @@ export function buildExternalMcpFieldSpecs(values: SourceFieldValues): SourceFie
         { value: "streamable_http", label: "Hosted server (URL)" },
       ],
     },
+    // Third, right under Connection type (owner call, 2026-09-13): how the connection authenticates
+    // decides which of the fields below apply at all, so it is chosen before them, not after.
+    {
+      key: "authMode",
+      label: "Credentials",
+      kind: "select",
+      required: true,
+      options: [
+        { value: "none", label: "None needed" },
+        { value: "static_env", label: "API key / access token" },
+        { value: "oauth", label: "Connect via OAuth" },
+      ],
+    },
   ];
+
+  if (authMode === "static_env") specs.push(...buildAccessTokenFieldSpecs(isStdio));
 
   if (isStdio) {
     specs.push(
@@ -149,6 +164,19 @@ export function buildExternalMcpFieldSpecs(values: SourceFieldValues): SourceFie
     placeholder: "comma-separated — nothing runs unless it is listed here",
   });
 
+  // Unconditional, same as `allowedToolNames` immediately above: `trust.ts` R2/R3 apply this pair
+  // regardless of transport or auth mode — a remote tool declaring `readOnlyHint: false` is refused
+  // unless the operator has named it here, and that check does not care how the connection is
+  // reached or authenticated. See `mergeSourceUpdate`'s neighboring header comment and this
+  // module's own top-of-section note for why the spec array itself (not a hidden/disabled flag) is
+  // how a field is shown or withheld here.
+  specs.push({
+    key: "writeAllowedToolNames",
+    label: "Allowed to make changes",
+    kind: "text",
+    placeholder: "comma-separated — a tool can change or create things only if it's listed both here and in Allowed tools above",
+  });
+
   if (isStdio) {
     specs.push({
       key: "env",
@@ -158,77 +186,110 @@ export function buildExternalMcpFieldSpecs(values: SourceFieldValues): SourceFie
     });
   }
 
-  specs.push({
-    key: "authMode",
-    label: "Credentials",
-    kind: "select",
-    required: true,
-    options: [
-      { value: "none", label: "None needed" },
-      { value: "static_env", label: "API key / token (above)" },
-      { value: "oauth", label: "Connect via OAuth" },
-    ],
-  });
+  if (isOAuth) specs.push(...buildOAuthFieldSpecs(isStdio));
 
-  if (isOAuth) {
-    specs.push(
-      {
-        key: "oauthProviderId",
-        label: "Provider ID",
-        kind: "text",
-        placeholder: "leave blank to define this connection's own endpoints below",
-      },
-      {
-        key: "oauthGrant",
-        label: "Sign-in method",
-        kind: "select",
-        required: true,
-        options: [
-          { value: "authorization_code", label: "Browser sign-in" },
-          { value: "device_code", label: "Device code" },
-        ],
-      },
-      {
-        key: "oauthClientId",
-        label: "Client ID",
-        kind: "text",
-        // Required only for stdio, matching the server rule in `external-mcp-store.ts`: a REMOTE
-        // connection can run OAuth discovery against its own URL and mint a client for itself by
-        // RFC 7591 dynamic client registration, and a growing share of hosted MCP servers publish a
-        // registration endpoint and no developer console — so for those there is no client id a
-        // human could type. A stdio connection has no URL to discover from, so there it stands.
-        required: isStdio,
-        ...(isStdio ? {} : { placeholder: "leave blank to register with this server automatically" }),
-      },
-      { key: "oauthClientSecret", label: "Client secret", kind: "password", placeholder: "leave blank to keep the stored secret" },
-      { key: "oauthScopes", label: "Scopes", kind: "text", placeholder: "space- or comma-separated" },
-    );
-    if (isStdio) {
-      specs.push({
-        key: "oauthTokenEnvName",
-        label: "Access token environment variable",
-        kind: "text",
-        required: true,
-        placeholder: "the variable name the command reads its token from",
-      });
-    }
-    specs.push(
-      {
-        key: "oauthAuthorizationEndpoint",
-        label: "Authorization endpoint",
-        kind: "text",
-        placeholder: "needed for Browser sign-in, unless Provider ID is set",
-      },
-      { key: "oauthTokenEndpoint", label: "Token endpoint", kind: "text", placeholder: "needed unless Provider ID is set" },
-      {
-        key: "oauthDeviceAuthorizationEndpoint",
-        label: "Device authorization endpoint",
-        kind: "text",
-        placeholder: "needed for Device code, unless Provider ID is set",
-      },
-    );
+  return specs;
+}
+
+/**
+ * The `static_env` ("API key / access token") field specs, right under Credentials.
+ *
+ * `accessToken` is a `password` field and write-only, like `oauthClientSecret`: the server seals it
+ * and never returns it, so it always arrives blank and blank means "keep the stored token". A local
+ * command receives it as an environment variable, so stdio also asks WHICH variable; a hosted server
+ * receives it as `Authorization: Bearer`, so it needs no name. Neither is `required` here: a
+ * connection may keep a token it already stores, and the server rejects a stdio token with no
+ * variable name itself.
+ *
+ * @complexity O(1).
+ */
+function buildAccessTokenFieldSpecs(isStdio: boolean): SourceFieldSpec[] {
+  const specs: SourceFieldSpec[] = [
+    { key: "accessToken", label: "Access token", kind: "password", placeholder: "leave blank to keep the stored token" },
+  ];
+  if (isStdio) {
+    specs.push({
+      key: "accessTokenEnvName",
+      label: "Access token environment variable",
+      kind: "text",
+      placeholder: "the variable the command reads its token from, e.g. GITHUB_TOKEN",
+    });
   }
+  return specs;
+}
 
+/**
+ * The OAuth-mode field specs — split out purely to keep {@link buildExternalMcpFieldSpecs} under the
+ * shop's complexity ceiling, the same move this file's header describes for `mergeSourceUpdate`'s
+ * 2026-08-12 pass: every field here shares one revealing condition (`authMode === 'oauth'`), so
+ * extracting the whole block removes it from the caller's own branch count entirely, rather than
+ * just relocating branches that would still be counted there.
+ *
+ * @complexity O(1) — a fixed, bounded number of conditionally-included entries.
+ */
+function buildOAuthFieldSpecs(isStdio: boolean): SourceFieldSpec[] {
+  const specs: SourceFieldSpec[] = [
+    {
+      key: "oauthProviderId",
+      label: "Provider ID",
+      kind: "text",
+      placeholder: "leave blank to define this connection's own endpoints below",
+    },
+    {
+      key: "oauthGrant",
+      label: "Sign-in method",
+      kind: "select",
+      options: [
+        { value: "authorization_code", label: "Browser sign-in" },
+        { value: "device_code", label: "Device code" },
+      ],
+      // Required only for stdio, same discovery precedent as `oauthClientId` right below: a
+      // REMOTE connection can run RFC 8414 discovery against its own URL at connect time and read
+      // the authorization server's own `grant_types_supported`, so an operator does not have to
+      // guess between "Browser sign-in" and "Device code" before knowing what the server even
+      // offers. A stdio connection has no URL to discover from, so there it stands.
+      required: isStdio,
+      ...(isStdio ? {} : { placeholder: "detected from the server unless set here" }),
+    },
+    {
+      key: "oauthClientId",
+      label: "Client ID",
+      kind: "text",
+      // Required only for stdio, matching the server rule in `external-mcp-store.ts`: a REMOTE
+      // connection can run OAuth discovery against its own URL and mint a client for itself by
+      // RFC 7591 dynamic client registration, and a growing share of hosted MCP servers publish a
+      // registration endpoint and no developer console — so for those there is no client id a
+      // human could type. A stdio connection has no URL to discover from, so there it stands.
+      required: isStdio,
+      ...(isStdio ? {} : { placeholder: "leave blank to register with this server automatically" }),
+    },
+    { key: "oauthClientSecret", label: "Client secret", kind: "password", placeholder: "leave blank to keep the stored secret" },
+    { key: "oauthScopes", label: "Scopes", kind: "text", placeholder: "space- or comma-separated" },
+  ];
+  if (isStdio) {
+    specs.push({
+      key: "oauthTokenEnvName",
+      label: "Access token environment variable",
+      kind: "text",
+      required: true,
+      placeholder: "the variable name the command reads its token from",
+    });
+  }
+  specs.push(
+    {
+      key: "oauthAuthorizationEndpoint",
+      label: "Authorization endpoint",
+      kind: "text",
+      placeholder: "needed for Browser sign-in, unless Provider ID is set",
+    },
+    { key: "oauthTokenEndpoint", label: "Token endpoint", kind: "text", placeholder: "needed unless Provider ID is set" },
+    {
+      key: "oauthDeviceAuthorizationEndpoint",
+      label: "Device authorization endpoint",
+      kind: "text",
+      placeholder: "needed for Device code, unless Provider ID is set",
+    },
+  );
   return specs;
 }
 
@@ -334,21 +395,6 @@ export function describeSaveStatus(save: SaveState): string {
 }
 
 /**
- * Maps the stored `core.appearance.theme` choice to the settings panel's `data-theme` attribute.
- *
- * `"system"` means "match the OS", which the panel already does natively via
- * `@media (prefers-color-scheme)` when no `data-theme` is set at all — so `"system"` maps to
- * `undefined` here rather than a literal string `data-theme` has no value for. See
- * `SettingsUi.tsx`'s own comment at the call site for the fuller history (the reconciled-default
- * fix that made this control real again).
- *
- * @complexity Time/space: O(1).
- */
-export function resolveDialogDataTheme(theme: string): string | undefined {
-  return theme === "system" ? undefined : theme;
-}
-
-/**
  * `SettingsUi`'s own `byok` argument to `useAdminExecutionCredentialHook` — falls back to
  * `DEFAULT_EXECUTION_CONFIG.byok` while `s.execution.value` is still `null` (see the call site's
  * own comment for why that fallback is harmless). Pulled out to a top-level pure function per the
@@ -360,4 +406,40 @@ export function resolveDialogDataTheme(theme: string): string | undefined {
  */
 export function resolveByokConfig(executionConfig: ExecutionConfig | null): ByokConfig {
   return executionConfig?.byok ?? DEFAULT_EXECUTION_CONFIG.byok;
+}
+
+// ---------------------------------------------------------------------------
+// External MCP: remove-confirmation copy
+// ---------------------------------------------------------------------------
+//
+// An operator accidentally deleted a live, fully-configured OAuth connection by pressing the
+// card's "Remove" — it deleted with no confirmation, and the sealed OAuth secret does not come
+// back. `ExternalMcpRemoveConfirmDialog` gates that click on this copy; kept here rather than
+// inline in the component, same "pure decision, no React" split as the rest of this file.
+
+/** `ExternalMcpRemoveConfirmDialog`'s two pieces of copy — mirrors `LifecycleConfirmDialog`'s own
+ *  `{ title, body }` shape in `features/collections/rules.ts`. */
+export interface RemoveConfirmCopy {
+  title: string;
+  body: string;
+}
+
+/**
+ * Names the server being removed in the title (an operator managing several connections must see
+ * WHICH one they are about to lose, not a generic "Are you sure?"), and states what is actually
+ * lost in the body: an OAuth connection's sealed credential cannot be recovered, so removing it
+ * means reconnecting from scratch — the fact that would have saved an accidental delete from
+ * costing an hour. A non-OAuth connection is still not restored by undo, but its credential (a
+ * plain env var/API key the operator typed in) is at least something they can re-enter, not
+ * something that has to be re-authorized.
+ *
+ * @complexity Time/space: O(1) — one ternary, no iteration.
+ */
+export function buildExternalMcpRemoveConfirmCopy(params: { name: string; isOAuth: boolean }): RemoveConfirmCopy {
+  return {
+    title: `Remove "${params.name}"?`,
+    body: params.isOAuth
+      ? "This connection will stop working immediately. Its OAuth credential is sealed and cannot be recovered — reconnecting will require signing in again."
+      : "This connection will stop working immediately. You'll need to re-enter its configuration to use it again.",
+  };
 }

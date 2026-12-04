@@ -1,0 +1,108 @@
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=JetBrains+Mono:wght@400;500&display=swap');
+
+/**
+ * @file The token CONTRACT — every custom property `app.css`/`chat.css` are allowed to read.
+ * This file declares each name exactly once, with a neutral, deliberately generic default (not
+ * sourced from any real theme — a plain grayscale/blue placeholder). A `themes/*.css` file's only
+ * job is to REDEFINE these same names with real values; it must never introduce a name that isn't
+ * declared here, and must never rename one. That rule is what makes swapping themes a single
+ * import change in `main.tsx` rather than a per-theme audit of `app.css`/`chat.css`.
+ *
+ * Component stylesheets (`app.css`, `chat.css`) read tokens only — they must contain zero literal
+ * color, radius, font, or shadow values. If a component needs a new visual concept a theme should
+ * control, add its name here first (with a neutral default), THEN reference it from the component
+ * file and from every `themes/*.css` file — never the other way around.
+ *
+ * The Google Fonts `@import` lives here, not in a theme file, because both themes shipped so far
+ * (`themes/tovu-admin.css`, `themes/tovu-admin-dark.css`) need the exact same three families —
+ * hoisting it here means a theme swap never re-fetches fonts, and a future theme that genuinely
+ * needs different fonts can still override `--sans`/`--mono`/`--font-display` below without
+ * touching this import.
+ *
+ * Load order (`main.tsx`): this file, then exactly one `themes/*.css`, then `app.css`. All three
+ * declare on plain `:root`, so — ordinary CSS cascade, not a build step — whichever file loads
+ * LAST for a given property wins. Swapping the active theme is changing which `themes/*.css` that
+ * second import points at; nothing else needs to change.
+ */
+:root {
+  /* ---- surfaces ---- */
+  --bg: #ffffff;
+  --panel: #ffffff;
+  --panel-2: #f2f2f2;
+  --chip: #ececec;
+  --line: #d0d0d0;
+  --line-soft: #e3e3e3;
+
+  /* ---- text ---- */
+  --text: #1a1a1a;
+  --text-2: #333333;    /* heading/name-weight text — one step lighter than --text */
+  --text-dim: #666666;
+  --text-faint: #999999;
+
+  /* ---- brand accent ---- */
+  --accent: #3366cc;
+  --accent-lift: #5588dd;
+  --accent-text: #1a1a1a;  /* a theme's neutral "selected row" ink, independent of --accent's hue */
+  --accent-soft: rgba(51, 102, 204, 0.12);
+  --accent-ink: #ffffff;   /* text/icon color for content sitting ON an --accent-filled surface */
+  --primary: #a85a38;
+  --primary-strong: #c0714f;
+  --primary-soft: rgba(168, 90, 56, 0.12);
+  --primary-ink: #ffffff;
+
+  /* ---- semantic colors ---- */
+  --green: #2e7d32;              /* status text/icons (checkmarks, diff-add badges) */
+  --green-solid: #2e7d32;        /* a FILL-safe green for buttons — kept separate from --green
+                                     because a theme's display green can be too light/bright to
+                                     pair with light ink once it becomes a background instead of
+                                     text (see `themes/tovu-admin-dark.css`'s header) */
+  --green-solid-ink: #ffffff;    /* text/icon color for content sitting ON a --green-solid fill */
+  --orange: #b26a00;             /* the file-tree "unsaved" dot */
+  --red: #c62828;                /* diff-remove badges, error/danger states */
+
+  /* ---- code + terminal ---- */
+  --code-bg: #f2f2f2;
+  /* The `--term-*` five currently have NO consumer: Vibecoding's terminal panel was removed from the
+     web app (see `../components/Workbench.tsx`'s header). They are kept rather than deleted for the
+     same reason `data/sandboxClient.ts` keeps `execInSandbox` — the desktop shell will need a real
+     terminal, and this contract plus its two theme implementations is the part worth not
+     re-deriving. Every theme file still defines them; nothing reads them yet.
+     The terminal is a deliberately independent surface — most IDEs (light or dark) keep it dark
+     regardless of the rest of the chrome, so it gets its own bg/fg/dim/ok tokens rather than
+     reusing --bg/--text/etc. A theme may alias these to its own main tokens (see
+     `themes/tovu-admin-dark.css`) or hardcode a fixed dark island (see `themes/tovu-admin.css`) —
+     both are legitimate; the contract only requires the five names to resolve to something. */
+  --term-bg: #1a1a1a;
+  --term-fg: #eaeaea;
+  --term-dim: #888888;
+  --term-ok: #4caf50;
+  /* stderr and failed commands. Its own name rather than --red because the terminal's ground is
+     dark in BOTH shipped themes, and the app's --red is tuned for contrast on a light panel. */
+  --term-err: #ef5350;
+
+  /* ---- syntax highlighting ---- */
+  /* `--syntax-string`/`--syntax-number` exist because even Tovu's own real source hand-picks these
+     two (its `hljs-string`/`hljs-number` rules use fixed hex, not a `--*` token, and never vary
+     them between its own light/dark themes) — named here instead of inlined so `app.css` still
+     reads zero literals. Everything else in the code view (keyword/comment/name/punctuation) reuses
+     the base text/accent tokens above; see `app.css`'s `.t-*` rules. */
+  --syntax-string: #3f9142;
+  --syntax-number: #a15c2e;
+
+  /* ---- interaction ---- */
+  --hover-wash: rgba(0, 0, 0, 0.06);  /* subtle overlay for a hover state with no dedicated surface
+                                          token (icon buttons, code-view rows) */
+
+  /* ---- elevation ---- */
+  --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.08), 0 2px 5px rgba(0, 0, 0, 0.05);
+
+  /* ---- radii ---- */
+  --radius: 10px;
+  --radius-sm: 6px;
+  --radius-lg: 14px;
+
+  /* ---- type ---- */
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+  --font-display: var(--sans);
+}

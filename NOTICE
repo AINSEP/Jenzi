@@ -23,7 +23,7 @@ Ported / derived code in this repository:
   apps/admin/  -- ported from Tovu's admin. Retains Tovu's structure and much of
                   its source, adapted to Zana's own data layer where the
                   in-source comments note a port.
-  apps/admin/, apps/studio/, apps/server/
+  apps/admin/, apps/vibecoding/, apps/server/
                -- depend on `@jini-ai/*` packages (agent runtime, protocol, UI,
                   chat, admin, agentic, vibecoding, http-kit, server, sidecar,
                   sqlite, etc.) as declared dependencies, not vendored source.

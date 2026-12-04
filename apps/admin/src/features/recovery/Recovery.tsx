@@ -1,9 +1,19 @@
 import { DataTable } from "@jini-ai/admin/react";
+import { agentHandle } from "@jini-ai/agentic";
 
-import { InfoTip } from "../../components/InfoTip";
+import { TabBar, type TabBarTab } from "../../components/TabBar";
+import { buildAgentListHandles } from "../../lib/agent-list-handles";
 import { formatTimestamp } from "../../lib/format-timestamp";
+import { navigate } from "../../lib/router";
+import { resolveActiveTabId } from "../../lib/resolve-active-tab-id";
 import type { AdminDisclosureResult, AdminRecoveryStatus, AdminRestorePoint } from "../../lib/api";
-import { categoryLabel, costClassExplanation, costClassLabel, isAssertiveRecoveryBanner, recoveryBannerTone } from "./rules";
+import {
+  categoryLabel,
+  costClassLabel,
+  isAssertiveRecoveryBanner,
+  recoveryBannerTone,
+  restoreButtonAccessibleName,
+} from "./rules";
 import { useWiredRecovery } from "./hooks/use-recovery.hooks";
 import { useWiredRestoreFlow, type CeremonyStep } from "./hooks/use-restore-flow.hooks";
 import {
@@ -18,9 +28,27 @@ import {
 /**
  * @file Recovery screen (design-spec.md §4, ADR-045) — the `/admin/recovery` route.
  *
- * Per design-spec.md §0.1: one screen, two views — a restore-points list and a restore-flow for a
- * selected point — never a separate "Backups" route (ADR-045 explicitly rejects that shape).
- * Applies §6's own recommendation: a full inline swap (list ⇄ restore-flow), not a modal-over-list.
+ * Per design-spec.md §0.1: one screen, holding every restore-point capability — never a separate
+ * "Backups" route (ADR-045 explicitly rejects that shape). `development/todos.md`'s "Recovery vs
+ * Database's Restore Points tab" entry (owner, 2026-09-10, superseded same morning) is the reason
+ * this now has two tabs rather than Database's old three: Database's `RestorePointsSection`
+ * (list + create, no restore action) moved here in full, and Database's own `restore-points` tab
+ * was removed — restore points were never a "database" concern per the owner's own call. This
+ * still applies §6's own recommendation (a full swap, not a modal-over-list) — the swap is now
+ * between the two tabs below instead of an untabbed inline ternary.
+ *
+ * ## Tabs (2026-09-10)
+ *
+ * `TabBar` + `?tab=` deep-linking, NOT `SettingsDialogShell` — this screen is a list-plus-ceremony
+ * operational surface (the same shape `Database.tsx` already is), not a settings form, so it takes
+ * `Database.tsx`'s own tab convention (`resolveActiveTabId`, `navigate(..., { replace: true })`)
+ * rather than the vertical-sidebar dialog shell `Plugins.tsx`/`AgentPlugins.tsx`/`Security.tsx` use
+ * for theirs. Two tabs: **Restore points** (`RestorePointsPanel` — the list, the create action, and
+ * the entry point into a restore) and **Restore** (`RestoreTabPanel` — `RestoreFlow` for whichever
+ * point is selected, or a prompt back to the list when nothing is selected yet). Selecting a row
+ * and confirming/cancelling the ceremony both navigate between the two tabs explicitly (see
+ * `Recovery`'s own `onSelectPoint`/`onBackFromFlow` below) rather than deriving the active tab from
+ * `selected` — the tab bar stays a plain, always-clickable pair either way, same as `Database.tsx`.
  *
  * The restore ceremony (`plan`/`confirm`/`execute`, SPEC-019 C-301/C-302/C-303) is wired to the
  * real `core/gated-mutations`-backed routes (Session 5-6 backend gap closure). `executeRestore`
@@ -32,12 +60,13 @@ import {
  *
  * ## Markup only
  *
- * `Recovery`'s own list/status state lives in `hooks/use-recovery.hooks.ts`; `RestoreFlow`'s
+ * `Recovery`'s own list/status/create state lives in `hooks/use-recovery.hooks.ts`; `RestoreFlow`'s
  * ceremony state lives in `hooks/use-restore-flow.hooks.ts` — independent state with its own
  * lifecycle, keyed to whichever restore point is selected. `DegradedBannerView`,
- * `RestorePointsList`, and `DisclosurePanel` hold no state of their own and stay as plain,
- * props-driven presentation with no hook. Pure logic (category labels, cost-class badge text/tone,
- * the banner urgency check and severity, the deep-link envelope parse) lives in `rules.ts`.
+ * `RestorePointsList`, `RestorePointsPanel`, and `DisclosurePanel` hold no state of their own and
+ * stay as plain, props-driven presentation with no hook. Pure logic (category labels, cost-class
+ * badge text/tone, the banner urgency check and severity, the deep-link envelope parse) lives in
+ * `rules.ts`.
  *
  * `src/__tests__/unit/admin-nav-recovery-acs.unit.test.ts` reads this file's source directly
  * (`readFileSync`) to assert AC-32 against the `page-description` copy below — keep that
@@ -47,23 +76,19 @@ import {
  * `useRestoreFlow`), and each hook already independently calls `useAdminLocale()` for its own
  * error-string translations — so each component now gets `t`/`locale` from its OWN hook rather than
  * `Recovery` threading a single resolved `locale` down as a prop, per the standing i18n rule. This
- * adds no new fetch (see each hook's own file header). `DegradedBannerView`/`RestorePointsList`
- * have no hook of their own, so they keep receiving `locale` as a prop from `Recovery` and import
- * `t` directly — same carve-out `Database.tsx`'s local subcomponents use.
+ * adds no new fetch (see each hook's own file header). `DegradedBannerView`/`RestorePointsList`/
+ * `RestorePointsPanel` have no hook of their own, so they keep receiving `locale` as a prop from
+ * `Recovery` and import `t` directly — same carve-out `Database.tsx`'s local subcomponents use.
  */
 
-/** The "Restore capability: <cost class>" notice at the top of the screen, split out from
- * `Recovery` itself purely to keep `Recovery`'s own complexity under the gate — same
- * no-state, props-driven shape as `DegradedBannerView` below it. */
-function RestoreCapabilityNotice(props: { locale: string; status: AdminRecoveryStatus }) {
-  const { locale, status } = props;
-  const explanation = costClassExplanation(status.costClass, locale);
-  return (
-    <div className="notice">
-      {t(locale, "Restore capability:")} <span className={`status status-${status.costClass}`}>{costClassLabel(status.costClass, locale)}</span>
-      {explanation ? <InfoTip label={explanation} /> : null}
-    </div>
-  );
+const RECOVERY_TAB_IDS = ["restore-points", "restore"] as const;
+type RecoveryTabId = (typeof RECOVERY_TAB_IDS)[number];
+
+/** Falls back to the "restore-points" tab for an absent or unrecognized `?tab=` value — same
+ *  shared guard, same reasoning, as `Database.tsx`'s own `resolveDatabaseTabId`: a stale link or a
+ *  typo must not blank the panel. */
+function resolveRecoveryTabId(tabId: string | null | undefined): RecoveryTabId {
+  return resolveActiveTabId(tabId, RECOVERY_TAB_IDS, "restore-points");
 }
 
 function DegradedBannerView(props: { locale: string; status: AdminRecoveryStatus }) {
@@ -79,15 +104,28 @@ function DegradedBannerView(props: { locale: string; status: AdminRecoveryStatus
   const tone = recoveryBannerTone(banner);
 
   return (
-    <div className={`notice ${tone} recovery-degraded-banner`} role={assertive ? "alert" : undefined} aria-live={assertive ? "assertive" : "polite"}>
+    <div
+      className={`notice ${tone} recovery-degraded-banner recovery-plain-notice`}
+      role={assertive ? "alert" : undefined}
+      aria-live={assertive ? "assertive" : "polite"}
+    >
       <span>{banner.accessibleText}</span>
       {banner.actionKind === "deep-link-to-database-migration" ? (
-        <a href="/admin/database">
-          <button type="button" className="btn-secondary">{t(locale, "Go to Database")}</button>
+        <a
+          className="btn-secondary"
+          href="/admin/database"
+          {...agentHandle("recovery-banner-go-to-database", { role: "link", label: "Go to Database to resolve the pending migration" })}
+        >
+          {t(locale, "Go to Database")}
         </a>
       ) : null}
       {banner.actionKind === "unblock-interrupted-migration" ? (
-        <button type="button" disabled title={t(locale, "No unblock route exists yet — see this screen's file header.")}>
+        <button
+          type="button"
+          disabled
+          title={t(locale, "No unblock route exists yet — see this screen's file header.")}
+          {...agentHandle("recovery-banner-unblock", { role: "button", label: "Unblock an interrupted migration (not yet available)" })}
+        >
           {t(locale, "Unblock (not yet available)")}
         </button>
       ) : null}
@@ -101,6 +139,14 @@ function RestorePointsList(props: {
   onSelect: (point: AdminRestorePoint) => void;
 }) {
   const { locale } = props;
+  // Restore-point ids are stable and unique, same per-row-handle derivation every other list on
+  // this workstream uses (`buildAgentListHandles`) — needed because `DataTable`'s `cell` callback
+  // only receives the row, not its index.
+  const rowHandles = buildAgentListHandles(
+    "recovery-row",
+    props.points.map((p) => p.id),
+  );
+  const rowHandleById = new Map(props.points.map((p, index) => [p.id, rowHandles[index]!]));
   return (
     <DataTable
       rows={props.points}
@@ -126,13 +172,55 @@ function RestorePointsList(props: {
             p.costClass === "unavailable" ? (
               <span className="muted-cell">{t(locale, "No restore-point mechanism available — see the runbook.")}</span>
             ) : (
-              <button type="button" onClick={() => props.onSelect(p)}>
+              <button
+                type="button"
+                onClick={() => props.onSelect(p)}
+                // Every row's visible text is the identical "Restore…" — see
+                // `rules.ts`'s `restoreButtonAccessibleName` doc comment for why that is ambiguous
+                // to anything resolving elements by accessible name rather than table position, and
+                // why this is the one screen where that ambiguity matters most.
+                aria-label={restoreButtonAccessibleName(locale, p)}
+                {...agentHandle(`${rowHandleById.get(p.id)}-restore`, { role: "button", label: "Begin the restore ceremony for this restore point" })}
+              >
                 {t(locale, "Restore…")}
               </button>
             ),
         },
       ]}
     />
+  );
+}
+
+/** The "Restore points" tab's full panel — `RestorePointsList` (unchanged from before the tabs
+ *  pass) plus the create action Database's own `RestorePointsSection` used to own
+ *  (`development/todos.md`'s "Recovery vs Database's Restore Points tab" entry, 2026-09-10). Split
+ *  out from `RestorePointsList` itself, rather than folding the header/button into it, so the bare
+ *  list stays reusable exactly as it already is for anything that only needs the table (there is no
+ *  such caller today, but the split cost nothing and matches how `Database.tsx`'s own
+ *  `RestorePointsSection` kept its header separate from its `DataTable` call). */
+function RestorePointsPanel(props: {
+  locale: string;
+  points: AdminRestorePoint[];
+  creating: boolean;
+  onCreate: () => void;
+  onSelect: (point: AdminRestorePoint) => void;
+}) {
+  const { locale } = props;
+  return (
+    <div>
+      <div className="editor-header">
+        <h2>{t(locale, "Restore points")}</h2>
+        <button
+          type="button"
+          onClick={props.onCreate}
+          disabled={props.creating}
+          {...agentHandle("recovery-create-restore-point", { role: "button", label: "Create a new restore point now" })}
+        >
+          {props.creating ? t(locale, "Creating…") : t(locale, "Create restore point")}
+        </button>
+      </div>
+      <RestorePointsList locale={locale} points={props.points} onSelect={props.onSelect} />
+    </div>
   );
 }
 
@@ -152,24 +240,41 @@ function DisclosurePanel(props: {
   const categories = Object.entries(props.disclosure.counts);
 
   return (
-    <div className="notice recovery-disclosure-panel">
-      <p>{sinceDiscardMessage(locale, props.point.createdAt)}</p>
-      <ul>
-        {categories.map(([category, count]) => (
-          <li key={category}>{discardCountLine(locale, count, categoryLabel(category, locale))}</li>
-        ))}
-      </ul>
-      <p>{t(locale, "This covers watermark-stamped write paths only (posts/pages and plugin-table writes today) and is NOT a complete count of everything written since this restore point — change-sets, taxonomy writes, Collections entries, and sessions are not yet counted here.")}</p>
+    <div className="recovery-disclosure-panel">
+      <div className="recovery-loss-manifest">
+        <p className="recovery-loss-lede">{sinceDiscardMessage(locale, props.point.createdAt)}</p>
+        <ul className="recovery-loss-list">
+          {categories.map(([category, count]) => (
+            <li key={category}>{discardCountLine(locale, count, categoryLabel(category, locale))}</li>
+          ))}
+        </ul>
+        <p className="recovery-loss-caveat">{t(locale, "This covers watermark-stamped write paths only (posts/pages and plugin-table writes today) and is NOT a complete count of everything written since this restore point — change-sets, taxonomy writes, Collections entries, and sessions are not yet counted here.")}</p>
+      </div>
+      {/* A SIBLING of the manifest, not a child of it (web-design pass #3, 2026-09-10). This is the
+          one sentence on the screen that changes what an operator should do — it says every figure
+          they just read is unverified — so it is the composition's rank-1 element and gets the
+          card's full width, the same full-bleed band treatment every other region here has. Nested
+          inside the manifest it rendered as a rounded red box floating inside a tinted box, which
+          is the boxes-in-boxes shape pass #2's own header says it set out to remove.
+
+          Order is unchanged and must stay unchanged: its own text reads "every count **above** is
+          shown as 'unknown'", so it has to follow the counts. That sentence is translated as one
+          static block in all 19 locales (`BASELINE_UNAVAILABLE_TEXT`), so moving it ahead of the
+          ledger would need 19 rewrites, not a reflow. */}
       {!props.disclosure.watermarkBaselineAvailable ? (
-        <p className="save-error" role="alert">
+        <p className="save-error recovery-baseline-alarm" role="alert">
           {baselineUnavailableMessage(locale)}
         </p>
       ) : null}
-      <label id="recovery-ack-label">
+      <label id="recovery-ack-label" className="recovery-ack-gate">
         <input
           type="checkbox"
           checked={props.acknowledged}
           onChange={(e) => props.onAcknowledgeChange(e.target.checked)}
+          {...agentHandle("recovery-disclosure-acknowledge", {
+            role: "field",
+            label: "Acknowledge the discarded-write-window disclosure",
+          })}
         />
         {t(locale, "I understand this count is partial, not exhaustive, and accept the loss window described above.")}
       </label>
@@ -205,14 +310,15 @@ function RestoreDisclosureStatus(props: {
 function RestoreIdleStep(props: { locale: string; acknowledged: boolean; busy: boolean; onStart: () => void }) {
   const { locale, acknowledged, busy, onStart } = props;
   return (
-    <div className="notice">
+    <div className="recovery-ceremony-step">
       <button
         type="button"
-        className="btn-ghost"
+        className="btn-primary"
         disabled={!acknowledged || busy}
         aria-describedby="recovery-ack-label"
         title={!acknowledged ? t(locale, "Acknowledge the disclosure above to continue.") : undefined}
         onClick={onStart}
+        {...agentHandle("recovery-restore-start", { role: "button", label: "Continue to confirm the restore" })}
       >
         {busy ? t(locale, "Planning…") : t(locale, "Continue to confirm")}
       </button>
@@ -224,9 +330,15 @@ function RestoreIdleStep(props: { locale: string; acknowledged: boolean; busy: b
 function RestorePlannedStep(props: { locale: string; planId: string; busy: boolean; onConfirm: () => void }) {
   const { locale, planId, busy, onConfirm } = props;
   return (
-    <div className="notice">
+    <div className="recovery-ceremony-step">
       <p>{restorePlanReadyMessage(locale, planId)}</p>
-      <button type="button" className="btn-secondary" onClick={onConfirm} disabled={busy}>
+      <button
+        type="button"
+        className="btn-secondary"
+        onClick={onConfirm}
+        disabled={busy}
+        {...agentHandle("recovery-restore-confirm", { role: "button", label: "Confirm the planned restore, issuing a one-time execution token" })}
+      >
         {busy ? t(locale, "Confirming…") : t(locale, "Confirm restore")}
       </button>
     </div>
@@ -237,9 +349,15 @@ function RestorePlannedStep(props: { locale: string; planId: string; busy: boole
 function RestoreConfirmedStep(props: { locale: string; busy: boolean; onExecute: () => void }) {
   const { locale, busy, onExecute } = props;
   return (
-    <div className="notice">
+    <div className="recovery-ceremony-step">
       <p>{t(locale, "Confirmed. Executing performs the restore — this cannot be undone.")}</p>
-      <button type="button" className="btn-danger" onClick={onExecute} disabled={busy}>
+      <button
+        type="button"
+        className="btn-danger"
+        onClick={onExecute}
+        disabled={busy}
+        {...agentHandle("recovery-restore-execute", { role: "button", label: "Execute the confirmed restore now — cannot be undone" })}
+      >
         {busy ? t(locale, "Restoring…") : t(locale, "Execute restore")}
       </button>
     </div>
@@ -253,7 +371,7 @@ function RestoreConfirmedStep(props: { locale: string; busy: boolean; onExecute:
 function RestoreDoneStep(props: { locale: string; restoreRunId: string; state: string; restartRequired?: boolean }) {
   const { locale, restoreRunId, state, restartRequired } = props;
   return (
-    <div className="notice">
+    <div className="recovery-ceremony-step">
       <p role="status">
         {restoreDoneMessage(locale, restoreRunId, <span className={`status status-${state}`}>{state}</span>)}
       </p>
@@ -330,45 +448,92 @@ function RestoreFlow({
   } = useRestoreFlowHook({ point });
 
   return (
-    <div>
-      <button type="button" className="btn-ghost" onClick={onBack}>
+    <div className="recovery-restore-docket">
+      <button
+        type="button"
+        className="btn-ghost recovery-back-link"
+        onClick={onBack}
+        {...agentHandle("recovery-back-to-list", { role: "button", label: "Back to the restore points list" })}
+      >
         {t("← Restore points")}
       </button>
-      <h2>
-        {t("Restore to")} {formatTimestamp(point.createdAt)}
-      </h2>
+      <div className="card recovery-restore-card">
+        <div className="recovery-ceremony-summary">
+          <div className="recovery-restore-title-row">
+            <h2 className="recovery-restore-title">
+              {t("Restore to")} {formatTimestamp(point.createdAt)}
+            </h2>
+            <span className="visually-hidden">{t("Cost class")}</span>
+            <span className={`status status-${point.costClass}`}>{costClassLabel(point.costClass, locale)}</span>
+          </div>
+          <p className="recovery-restore-meta">
+            <span>
+              <span className="recovery-meta-key">{t("Trigger")}</span>
+              <span className="recovery-meta-value">{point.trigger}</span>
+            </span>
+            <span>
+              <span className="recovery-meta-key">{t("Kind")}</span>
+              <span className="recovery-meta-value">{point.kind}</span>
+            </span>
+          </p>
+        </div>
 
-      <div className="settings-layer-grid">
-        <div className="settings-layer-cell">
-          <span className="settings-layer-label">{t("Trigger")}</span>
-          <span>{point.trigger}</span>
-        </div>
-        <div className="settings-layer-cell">
-          <span className="settings-layer-label">{t("Cost class")}</span>
-          <span className={`status status-${point.costClass}`}>{costClassLabel(point.costClass, locale)}</span>
-        </div>
-        <div className="settings-layer-cell">
-          <span className="settings-layer-label">{t("Kind")}</span>
-          <span>{point.kind}</span>
-        </div>
+        <RestoreDisclosureStatus locale={locale} point={point} disclosure={disclosure} error={error} acknowledged={acknowledged} onAcknowledgeChange={setAcknowledged} />
+
+        <RestoreCeremonySteps
+          locale={locale}
+          ceremonyError={ceremonyError}
+          step={step}
+          busy={busy}
+          acknowledged={acknowledged}
+          plan={plan}
+          confirmationToken={confirmationToken}
+          result={result}
+          onStart={startPlan}
+          onConfirm={doConfirm}
+          onExecute={doExecute}
+        />
       </div>
-
-      <RestoreDisclosureStatus locale={locale} point={point} disclosure={disclosure} error={error} acknowledged={acknowledged} onAcknowledgeChange={setAcknowledged} />
-
-      <RestoreCeremonySteps
-        locale={locale}
-        ceremonyError={ceremonyError}
-        step={step}
-        busy={busy}
-        acknowledged={acknowledged}
-        plan={plan}
-        confirmationToken={confirmationToken}
-        result={result}
-        onStart={startPlan}
-        onConfirm={doConfirm}
-        onExecute={doExecute}
-      />
     </div>
+  );
+}
+
+/** The "Restore" tab's own panel — `RestoreFlow` for whichever point is selected, or a prompt back
+ *  to the "Restore points" tab when nothing is selected yet (a direct `?tab=restore` visit, or the
+ *  ceremony was already backed out of via `onBack`). Split out purely so `recoveryTabPanel`'s own
+ *  dispatch stays a flat if-chain, same complexity-gate reason `Database.tsx`'s own
+ *  `databaseTabPanel` documents. */
+function RestoreTabPanel(props: { locale: string; selected: AdminRestorePoint | null; onBack: () => void }) {
+  if (!props.selected) {
+    return (
+      <div className="notice">
+        <p>{t(props.locale, "Select a restore point from the Restore points tab to begin.")}</p>
+      </div>
+    );
+  }
+  return <RestoreFlow point={props.selected} onBack={props.onBack} />;
+}
+
+/** Dispatches the one active tab's panel as a flat if-chain — same shape `Database.tsx`'s own
+ *  `databaseTabPanel` uses, for the identical complexity-gate reason: a component's OWN
+ *  cyclomatic/cognitive score counts a ternary written directly in its JSX, not one delegated to a
+ *  plain function like this.
+ *  @complexity O(1) — two mutually exclusive branches, no iteration. */
+function recoveryTabPanel(
+  activeTabId: RecoveryTabId,
+  props: {
+    locale: string;
+    points: AdminRestorePoint[];
+    creating: boolean;
+    onCreate: () => void;
+    onSelect: (point: AdminRestorePoint) => void;
+    selected: AdminRestorePoint | null;
+    onBack: () => void;
+  },
+) {
+  if (activeTabId === "restore") return <RestoreTabPanel locale={props.locale} selected={props.selected} onBack={props.onBack} />;
+  return (
+    <RestorePointsPanel locale={props.locale} points={props.points} creating={props.creating} onCreate={props.onCreate} onSelect={props.onSelect} />
   );
 }
 
@@ -381,13 +546,39 @@ export interface RecoveryProps {
    * `useWiredRecovery`.
    */
   useRecoveryHook?: typeof useWiredRecovery;
+  /** The `?tab=` query value from `panels.tsx`'s `recovery` route (`URLSearchParams.get` returns
+   *  `null` when the param is absent). See {@link resolveRecoveryTabId}. */
+  tabId?: string | null;
 }
 
-export function Recovery({ useRecoveryHook = useWiredRecovery }: RecoveryProps = {}) {
-  const { status, points, error, selected, setSelected, t, locale } = useRecoveryHook();
+export function Recovery({ useRecoveryHook = useWiredRecovery, tabId }: RecoveryProps = {}) {
+  const { status, points, error, creating, createRestorePoint, selected, setSelected, t, locale } = useRecoveryHook();
 
   if (error && !points) return <div className="notice error">{error}</div>;
   if (!points || !status) return <div className="notice">{t("Loading restore points…")}</div>;
+
+  const activeTabId = resolveRecoveryTabId(tabId);
+
+  function handleTabChange(nextTabId: string) {
+    navigate(`/recovery?tab=${nextTabId}`, { replace: true });
+  }
+
+  // Selecting a row and backing out of the ceremony both navigate between the two tabs explicitly
+  // (rather than deriving `activeTabId` from `selected`) — see this file's own header for why.
+  function onSelectPoint(point: AdminRestorePoint) {
+    setSelected(point);
+    navigate("/recovery?tab=restore", { replace: true });
+  }
+
+  function onBackFromFlow() {
+    setSelected(null);
+    navigate("/recovery?tab=restore-points", { replace: true });
+  }
+
+  const tabs: TabBarTab[] = [
+    { id: "restore-points", label: t("Restore points") },
+    { id: "restore", label: t("Restore") },
+  ];
 
   return (
     <div className="page">
@@ -399,14 +590,18 @@ export function Recovery({ useRecoveryHook = useWiredRecovery }: RecoveryProps =
         </div>
       </div>
       {error ? <div className="notice error">{error}</div> : null}
-      <RestoreCapabilityNotice locale={locale} status={status} />
       <DegradedBannerView locale={locale} status={status} />
 
-      {selected ? (
-        <RestoreFlow point={selected} onBack={() => setSelected(null)} />
-      ) : (
-        <RestorePointsList locale={locale} points={points} onSelect={setSelected} />
-      )}
+      <TabBar ariaLabel={t("Recovery")} tabs={tabs} activeId={activeTabId} onChange={handleTabChange} containerHandle="recovery-tab-bar" />
+      {recoveryTabPanel(activeTabId, {
+        locale,
+        points,
+        creating,
+        onCreate: createRestorePoint,
+        onSelect: onSelectPoint,
+        selected,
+        onBack: onBackFromFlow,
+      })}
     </div>
   );
 }

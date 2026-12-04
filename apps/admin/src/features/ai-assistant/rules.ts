@@ -36,15 +36,9 @@ export function describeApiError(e: unknown, fallback: string): string {
   return describeApiErrorDefault(e, fallback);
 }
 
-/** A key exists — either just typed here, or already stored on the server. Both make the two probe
- *  controls meaningful, which is the only thing they need to decide.
- *
- * @complexity Time/space: O(1).
- * @overallScore 100
- */
-export function hasUsableKey(apiKey: string, stored: SiteAssistantCredential | null): boolean {
-  return Boolean(apiKey.trim()) || stored?.isSet === true;
-}
+// The stored-key endpoint rules (`storedKeyIsForOtherEndpoint`, `hasUsableKey`, `storedKeyBlocksProbe`,
+// `describeProbeError` and their two copy constants) live in `lib/stored-credential-endpoint.ts`, shared
+// with the admin's own key screen.
 
 /** Whether the server currently has a credential stored for this site — the "leave the stored key
  *  alone" case `saveVisitorSettings` relies on when it writes a patch with no `apiKey`.

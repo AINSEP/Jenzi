@@ -4,6 +4,7 @@ import { ApiError, describeApiError, type AdminWidget, type AdminWidgetType } fr
 import { WIDGETS_LIBRARY_RESOURCE, describeReferencingLocations } from "../rules";
 import { useAdminLocale } from "@/hooks/use-admin-locale.hooks";
 import { useContentRefreshSubscription } from "@/hooks/use-content-refresh-subscription.hooks";
+import { useSettlementGeneration } from "@/hooks/use-settlement-generation.hooks";
 import { WIDGETS_DICT, t as translate } from "../widgets-i18n";
 import type { Translate } from "@/lib/dictionary-translator";
 import { defaultWidgetsPort } from "./widgets-dependencies.hooks";
@@ -88,6 +89,15 @@ export function useWidgetsLibrary({ port, locale, t }: WidgetsLibraryDependencie
   // unconditionally below (see its own doc comment on why); this is what drives its `open` prop.
   const [pendingForcePurge, setPendingForcePurge] = useState<{ widget: AdminWidget; summary: string } | null>(null);
   const [forcePurging, setForcePurging] = useState(false);
+  // Monotonic per-call id (extracted into `useSettlementGeneration` 2026-09-06, same shape as
+  // `use-theme-explore.hooks.ts`'s own `renameSettlement`): nothing disables a row's delete button
+  // during a widget's FIRST purge attempt (`force: false`, before any dialog is showing), so the
+  // operator can click "Delete permanently" on two DIFFERENT widgets back to back, racing two
+  // independent `WIDGETS_REFERENCED` 409s. Without this, whichever 409 lands LAST wins
+  // `pendingForcePurge` regardless of click order — and confirming that dialog calls
+  // `port.purgeWidget` with THAT widget's id, so the bug is not just cosmetic: it force-purges the
+  // WRONG widget.
+  const purgeSettlement = useSettlementGeneration();
 
   const load = useCallback(() => {
     port
@@ -122,12 +132,18 @@ export function useWidgetsLibrary({ port, locale, t }: WidgetsLibraryDependencie
    * computed here, at the point the 409 is caught, same as before; only where it's rendered
    * (a real dialog body instead of a blocking prompt string) changed. */
   async function purge(widget: AdminWidget) {
+    const generation = purgeSettlement.next();
     setError(null);
     try {
       await port.purgeWidget({ id: widget.id }, { force: false });
       load();
     } catch (e) {
       if (e instanceof ApiError && e.code === "WIDGETS_REFERENCED") {
+        // Superseded by a newer purge attempt (on ANY widget) started after this one — that later
+        // attempt owns `pendingForcePurge` now, and opening this stale 409's dialog would let
+        // whichever attempt happens to 409 LAST win regardless of which widget was actually
+        // clicked last. See `purgeSettlement`'s doc comment above.
+        if (!purgeSettlement.isCurrent(generation)) return;
         const locations = (e.body?.details as { referencingLocations?: Array<{ kind: string; entryId: string }> } | undefined)?.referencingLocations ?? [];
         const summary = describeReferencingLocations(locations);
         setPendingForcePurge({ widget, summary });
@@ -148,7 +164,11 @@ export function useWidgetsLibrary({ port, locale, t }: WidgetsLibraryDependencie
       setError(describeApiError(e2, translate(locale, "force-purge failed")));
     } finally {
       setForcePurging(false);
-      setPendingForcePurge(null);
+      // Only close the dialog for THIS widget — a newer purge attempt (started while this
+      // force-purge was in flight) may have already opened `pendingForcePurge` for a DIFFERENT
+      // widget, and an unconditional reset would silently dismiss that one too. Same shape as
+      // `use-roles.hooks.ts`'s `runRowDelete`'s `clearPending` fix.
+      setPendingForcePurge((current) => (current?.widget.id === widget.id ? null : current));
     }
   }
 

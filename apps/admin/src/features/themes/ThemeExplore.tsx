@@ -1,12 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type MouseEvent,
-  type RefObject,
-  type SyntheticEvent,
-} from "react";
+import { useState, type KeyboardEvent, type MouseEvent, type RefObject, type SyntheticEvent } from "react";
 import { ConfirmDialog, RowMenu } from "@jini-ai/admin/react";
 import { agentHandle } from "@jini-ai/agentic";
 import { Toast } from "@jini-ai/ui";
@@ -15,12 +7,18 @@ import { InfoTip } from "../../components/InfoTip";
 import { siteUrl } from "../../lib/site-url";
 import { navigate } from "../../lib/router";
 import type { Translate } from "../../lib/dictionary-translator";
+import { splitOnPlaceholders } from "../../lib/template-i18n";
 import { buildAgentListHandles } from "../../lib/agent-list-handles";
+import { themePageCollisionAdminPath } from "../pages/hooks/use-theme-pages.hooks";
+import { PAGE_PREVIEW_WIDTHS, type PagePreviewDevice } from "../pages/hooks/use-page-editor.hooks";
 import {
   THEME_FILE_GROUPS,
+  canResetThemeFile,
+  isThemeFileModified,
   readOnlyReason,
   selectedFileLabel,
   selectedFilePublishState,
+  themeExploreHtmlMode,
   useWiredThemeExplore,
   type ThemeExploreDetail,
   type ThemeExploreFile,
@@ -29,6 +27,7 @@ import {
   type ThemeExploreView,
 } from "./hooks/use-theme-explore.hooks";
 import { useThemeExplorePreviewFrame } from "./hooks/use-theme-explore-preview-frame.hooks";
+import { useThemeExploreFullscreen } from "./ThemeExplore.hooks";
 
 /**
  * @file Explore — edit any theme, active or not, and see it rendered.
@@ -125,16 +124,8 @@ const VIEWS: ReadonlyArray<{ key: ThemeExploreView; label: string }> = [
   { key: "html", label: "HTML" },
 ];
 
-// Zana port note: `PAGE_PREVIEW_WIDTHS`/`PagePreviewDevice` were originally imported from the now-
-// removed Pages feature's `use-page-editor.hooks.ts` (the Posts/Pages CMS editors this port drops —
-// see this app's `panels.tsx` port note). Inlined here verbatim rather than dragging that feature
-// back in: this screen only ever used the three fixed preview widths, never anything else Pages
-// editor-specific.
-const PAGE_PREVIEW_WIDTHS = { desktop: 1280, tablet: 834, mobile: 390 } as const;
-type PagePreviewDevice = keyof typeof PAGE_PREVIEW_WIDTHS;
-
-/** Same three widths the (removed) Pages editor's own preview offered — see `PAGE_PREVIEW_WIDTHS`'s
- *  doc above for why a fixed rendered width, not the pane's real width, is the point. */
+/** Same three widths `PageEditor.tsx`'s own preview offers — see `PAGE_PREVIEW_WIDTHS`'s doc for why
+ *  a fixed rendered width, not the pane's real width, is the point. */
 const DEVICES: ReadonlyArray<{ key: PagePreviewDevice; label: string }> = [
   { key: "desktop", label: "Desktop" },
   { key: "tablet", label: "Tablet" },
@@ -232,39 +223,26 @@ function canSaveSelectedFile(file: ThemeExploreFile | undefined): boolean {
 }
 
 /**
- * Which of the HTML tab's three renderings applies to a file.
+ * The HTML tab's body for the selected file — binary (no source, Preview tab instead), unloaded (the
+ * file's text is not in the buffer), read-only (script/`other`, visible but not saveable), or a normal
+ * editable textarea. `themeExploreHtmlMode` (`use-theme-explore.hooks.ts`) picks which.
  *
- * `undefined` (nothing selected yet) intentionally maps to `"editable"`, matching the pre-existing
- * fallback behavior: an empty textarea, not a binary notice, is what rendered here before this
- * file/kind concept existed.
- *
- * @complexity O(1) — three independent boolean checks, no iteration.
- */
-function themeExploreHtmlMode(file: ThemeExploreFile | undefined): "binary" | "readonly" | "editable" {
-  if (!file) return "editable";
-  if (!file.readable) return "binary";
-  if (!file.editable) return "readonly";
-  return "editable";
-}
-
-/**
- * The HTML tab's body for the selected file — binary (no source, Preview tab instead), read-only
- * (script/`other`, visible but not saveable), or a normal editable textarea.
- *
- * @complexity O(1) — renders exactly one of three fixed shapes.
+ * @complexity O(1) — renders exactly one of four fixed shapes.
  */
 function ThemeExploreHtmlPane({
   file,
   source,
+  sourceLoaded,
   setSource,
   t,
 }: {
   file: ThemeExploreFile | undefined;
   source: string;
+  sourceLoaded: boolean;
   setSource: (value: string) => void;
   t: Translate;
 }) {
-  const mode = themeExploreHtmlMode(file);
+  const mode = themeExploreHtmlMode(file, sourceLoaded);
 
   if (mode === "binary") {
     // Never rendered into a textarea: reading a PNG as UTF-8 gives mojibake, and saving that back
@@ -273,6 +251,21 @@ function ThemeExploreHtmlPane({
       <div className="notice">
         {t("This is a binary file, so it has no editable source. Use the Preview tab to view it.")}
       </div>
+    );
+  }
+
+  if (mode === "unloaded") {
+    // The open file's text is not in the buffer: its read is in flight or failed (a file past the
+    // 1 MB text-read limit), or a reset returned no text. Whatever the buffer holds is not this file,
+    // so it is neither shown nor editable. The error toast carries the reason.
+    return (
+      <textarea
+        className="page-html-source"
+        value=""
+        readOnly
+        spellCheck={false}
+        aria-label={t("Theme file source (read-only)")}
+      />
     );
   }
 
@@ -328,6 +321,27 @@ function handleFileRowRenameKeyDown(
     e.preventDefault();
     actions.cancelRename();
   }
+}
+
+/**
+ * The file list's modified marker: a dot beside a file whose bytes differ from its catalog original
+ * ({@link isThemeFileModified}), nothing for any other file. `role="img"` with an `aria-label` gives
+ * the dot an accessible name, so the signal is not colour alone; `title` shows sighted users the same
+ * meaning on hover. Rendered as a sibling of the filename button, not inside it, so the button's
+ * ellipsis truncation cannot clip it.
+ *
+ * @complexity O(1).
+ */
+function ThemeExploreModifiedMarker({ file, t }: { file: ThemeExploreFile; t: Translate }) {
+  if (!isThemeFileModified(file)) return null;
+  return (
+    <span
+      className="theme-explore-file-modified"
+      role="img"
+      aria-label={t("Modified")}
+      title={t("Modified from the original")}
+    />
+  );
 }
 
 /**
@@ -411,6 +425,7 @@ function ThemeExploreFileRow({
           {file.label}
         </button>
       )}
+      <ThemeExploreModifiedMarker file={file} t={t} />
       {/* Copy is unconditional — see the hook's own `copyFile` doc comment for why duplicating bytes
           carries none of the risk editing does. Rename and Delete are always offered too: a LOCKED
           file (pages/index.html, theme.json, tokens.json, or any script/`other`-group file — see
@@ -649,11 +664,26 @@ function PageRenameWarningBody({
   pageRenameWarning: { path: string; name: string } | null;
   t: Translate;
 }) {
+  // One sentence, not three concatenated fragments (`t("Renaming")` + a `<code>` + `t("to")`
+  // + …): each fragment word DID have a per-locale translation, but the fixed English word order
+  // around the two `<code>` boundaries can't be reordered for a verb-final language — Japanese's
+  // own "に" (to) is a postposition that belongs AFTER the target name, not between "Renaming" and
+  // it, so the old fragment order was ungrammatical there regardless of the words being correct.
+  // `splitOnPlaceholders` keeps the `<code>` elements as real React nodes while the key itself
+  // carries a full, reorderable sentence per locale.
+  const [before, between, after] = splitOnPlaceholders(
+    t(
+      "Renaming {file} to {name} changes its public URL. Anything already linking to it directly will need updating.",
+    ),
+    ["{file}", "{name}"],
+  );
   return (
     <p>
-      {t("Renaming")} <code>{pageRenameWarning?.path}</code> {t("to")}{" "}
-      <code>{pageRenameWarning?.name}</code>{" "}
-      {t("changes its public URL. Anything already linking to it directly will need updating.")}
+      {before}
+      <code>{pageRenameWarning?.path}</code>
+      {between}
+      <code>{pageRenameWarning?.name}</code>
+      {after}
     </p>
   );
 }
@@ -667,15 +697,46 @@ function PageRenameWarningBody({
  * @complexity O(1).
  */
 function DeleteFileWarningBody({ deleteTarget, t }: { deleteTarget: string | null; t: Translate }) {
+  // One whole sentence with a `{file}` placeholder — see `PageRenameWarningBody`'s comment for why
+  // this replaced two fragments split around the `<code>` element.
+  const [before, after] = splitOnPlaceholders(
+    t("Are you sure you want to delete {file}? This permanently removes the file. There is no way to get it back."),
+    ["{file}"],
+  );
   return (
     <p>
-      {t("Are you sure you want to delete")} <code>{deleteTarget}</code>
+      {before}
+      <code>{deleteTarget}</code>
       {/* Deliberately NOT the literal phrase "cannot be undone" — the Reset dialog above already
           owns that exact wording, and both dialogs' body markup renders unconditionally regardless
           of `open` (`ConfirmDialog`'s own behavior), so identical phrasing across two simultaneously-
           mounted dialogs would make `getByText` ambiguous for either one. Same meaning, distinct
           wording — see `ThemeExplore.unit.test.tsx`'s "delete confirmation" describe block. */}
-      {t("? This permanently removes the file. There is no way to get it back.")}
+      {after}
+    </p>
+  );
+}
+
+/**
+ * The Reset-file `ConfirmDialog`'s body — same "name the exact target" shape as
+ * {@link PageRenameWarningBody} and {@link DeleteFileWarningBody}, pulled out to a top-level
+ * function to match them (this one used to stay inline, since it only had one `<code>` node, but
+ * the `splitOnPlaceholders` call reads better named than nested in JSX).
+ *
+ * @complexity O(1).
+ */
+function ResetFileWarningBody({ selected, t }: { selected: string | null; t: Translate }) {
+  const [before, after] = splitOnPlaceholders(
+    t(
+      "This replaces {file} with the version from the original theme. Any changes you have made to this file will be lost, and this cannot be undone.",
+    ),
+    ["{file}"],
+  );
+  return (
+    <p>
+      {before}
+      <code>{selected}</code>
+      {after}
     </p>
   );
 }
@@ -765,12 +826,13 @@ function ThemeExploreToolbarButtons({
           {themeExploreSaveLabel({ saving, dirty, file: selectedFile }, t)}
         </button>
       ) : null}
-      {/* Hidden entirely, not disabled, when the file has no original to restore from — same
-          reasoning as Save's own absence above. Reset stays reachable for a read-only file, though:
-          it can only ever write back the file's ORIGINAL bytes, never operator-authored content, so
-          "read-only" here means "cannot be AUTHORED from this screen," not "cannot be restored" — the
-          restriction Save enforces has no bearing on what Reset does. */}
-      {selectedFile?.resettable ? (
+      {/* Hidden entirely, not disabled, when the file has no original to restore from, or when its
+          bytes still match that original (2026-09-12 owner decision: a reset would change nothing) —
+          same reasoning as Save's own absence above. See `canResetThemeFile`. Reset stays reachable
+          for a read-only file, though: it can only ever write back the file's ORIGINAL bytes, never
+          operator-authored content, so "read-only" here means "cannot be AUTHORED from this screen,"
+          not "cannot be restored" — the restriction Save enforces has no bearing on what Reset does. */}
+      {canResetThemeFile(selectedFile) ? (
         <button
           type="button"
           className="btn-danger"
@@ -976,17 +1038,14 @@ function ThemeExploreSlugCollisionWarning({
   t: Translate;
 }) {
   if (!collidingContent) return null;
-  // A Post's admin editor route is keyed by id (`/posts/:postId`); a Page's would have gone through
-  // the removed Pages feature's own `pageAdminPath` (prefers the slug, falling back to the id only
-  // for the one page whose slug can't be a path segment at all — the root slug `"/"`). Inlined
-  // verbatim below since this port drops the Pages screen but not this warning — see the port note
-  // by `PAGE_PREVIEW_WIDTHS` above. Neither route actually resolves to a live editor in this port
-  // (Posts/Pages panels are gone), so this is display-only provenance, same as `collidingContent`
-  // itself already is elsewhere in this file.
-  const adminPath =
-    collidingContent.kind === "post"
-      ? `/posts/${collidingContent.id}`
-      : `/pages/${collidingContent.slug === "/" ? collidingContent.id : collidingContent.slug}`;
+  // `themePageCollisionAdminPath` (`features/pages/hooks/use-theme-pages.hooks.ts`) — a Post's admin
+  // editor route is keyed by id (`/posts/:postId`); a Page's goes through `pageAdminPath`
+  // (`features/pages/rules.ts`), which prefers the slug and falls back to the id only for the one
+  // page whose slug can't be a path segment at all (the root slug `"/"`). `ThemeExploreSlugCollision`
+  // and that hook's own `ThemePageSlugCollision` are independently declared, identically-shaped
+  // `{ id, slug, title, kind }` port types (see `pages/rules.ts`'s own doc on this structural-typing
+  // convention), so this call needs no cast.
+  const adminPath = themePageCollisionAdminPath(collidingContent);
   return (
     <div
       className="notice warning theme-explore-slug-collision-warning"
@@ -1034,6 +1093,7 @@ function ThemeExploreMainPane({
   previewWidth,
   selectedFile,
   source,
+  sourceLoaded,
   setSource,
   t,
 }: {
@@ -1042,44 +1102,19 @@ function ThemeExploreMainPane({
   previewWidth: number;
   selectedFile: ThemeExploreFile | undefined;
   source: string;
+  sourceLoaded: boolean;
   setSource: (value: string) => void;
   t: Translate;
 }) {
   if (view === "html") {
-    return <ThemeExploreHtmlPane file={selectedFile} source={source} setSource={setSource} t={t} />;
+    return (
+      <ThemeExploreHtmlPane file={selectedFile} source={source} sourceLoaded={sourceLoaded} setSource={setSource} t={t} />
+    );
   }
   if (previewSrc === null) {
     return <div className="notice">{themeExplorePreviewNotice(t)}</div>;
   }
   return <ThemeExplorePreview src={previewSrc} width={previewWidth} title={t("Theme preview")} />;
-}
-
-/**
- * Open/close the native `<dialog>` to match `fullscreen` — the same `showModal()`/`close()` with an
- * `open`-attribute jsdom fallback `ImagePreviewModal.tsx` established, extracted to a plain top-level
- * function so the `useEffect` that calls it is a single expression rather than an 8-line nested-if
- * body scored as part of `ThemeExplore` itself (this was the file's second-largest single
- * cognitive-complexity contributor, after the render body's own branching, before this extraction).
- *
- * Flattened relative to the original inline version: an early return once `dialog.open` already
- * matches `fullscreen` replaces two separate nested "only call the native method if not already in
- * that state" checks. This is behavior-preserving for the jsdom fallback branch too — that branch used
- * to call `setAttribute`/`removeAttribute` unconditionally, which is an idempotent no-op when the
- * attribute is already correct, so skipping it changes nothing observable.
- *
- * @complexity O(1) — four independent branches, no iteration, no nesting deeper than one level.
- */
-function syncFullscreenDialog(dialog: HTMLDialogElement | null, fullscreen: boolean): void {
-  if (!dialog) return;
-  if (fullscreen === dialog.open) return;
-  const supportsNativeDialog = typeof dialog.showModal === "function" && typeof dialog.close === "function";
-  if (fullscreen) {
-    if (supportsNativeDialog) dialog.showModal();
-    else dialog.setAttribute("open", "");
-    return;
-  }
-  if (supportsNativeDialog) dialog.close();
-  else dialog.removeAttribute("open");
 }
 
 /**
@@ -1156,11 +1191,13 @@ export function ThemeExplore({
     files,
     selected,
     select,
+    highlightedPath,
     view,
     setView,
     source,
     setSource,
     dirty,
+    sourceLoaded,
     saving,
     error,
     dismissError,
@@ -1207,36 +1244,15 @@ export function ThemeExplore({
   // Async/API state (the rest of this controller) is NOT exempt — this carve-out is for DOM-chrome
   // state asserted through real interaction only.
   const [device, setDevice] = useState<PagePreviewDevice>("desktop");
-  const [fullscreen, setFullscreen] = useState(false);
-  const fullscreenTriggerRef = useRef<HTMLButtonElement>(null);
-  const dialogRef = useRef<HTMLDialogElement>(null);
-
-  // Same open/close lifecycle `ImagePreviewModal.tsx` established for a native `<dialog>` driven by a
-  // boolean prop — see `syncFullscreenDialog`'s own doc comment for the mechanism.
-  useEffect(() => {
-    syncFullscreenDialog(dialogRef.current, fullscreen);
-  }, [fullscreen]);
-
-  function closeFullscreen() {
-    setFullscreen(false);
-    // `showModal()` restores focus to the previously-focused element in every current browser, but
-    // that UA behavior isn't relied on elsewhere in this codebase (`ImagePreviewModal` doesn't either)
-    // — explicit here because "focus returns to the trigger" is a hard requirement for this control,
-    // not a nice-to-have, and jsdom's `<dialog>` doesn't implement the restoration at all.
-    fullscreenTriggerRef.current?.focus();
-  }
-
-  function handleFullscreenCancel(e: SyntheticEvent<HTMLDialogElement>) {
-    // Fires on Escape. Prevented and routed through `closeFullscreen` rather than left to the
-    // browser's own close, so the `fullscreen` state stays the single source of truth the effect
-    // above reads — same pattern `ImagePreviewModal.tsx` uses for the same reason.
-    e.preventDefault();
-    closeFullscreen();
-  }
-
-  function handleFullscreenBackdropClick(e: MouseEvent<HTMLDialogElement>) {
-    if (e.target === dialogRef.current) closeFullscreen();
-  }
+  const {
+    fullscreen,
+    setFullscreen,
+    fullscreenTriggerRef,
+    dialogRef,
+    closeFullscreen,
+    handleFullscreenCancel,
+    handleFullscreenBackdropClick,
+  } = useThemeExploreFullscreen();
 
   if (error && !detail) return <div className="notice error">{error}</div>;
   if (!detail) return <div className="notice">{t("Loading theme…")}</div>;
@@ -1275,17 +1291,18 @@ export function ThemeExplore({
         </div>
         <div className="theme-explore-header-actions">
           <div className="page-actions">
-            <a
-              href="/admin/themes"
-              onClick={(e) => {
-                e.preventDefault();
-                navigate("/themes");
-              }}
-            >
-              <button type="button" className="btn-secondary">
-                {t("← All themes")}
-              </button>
-            </a>
+            {/* A plain `<button>`, not a `<button>` nested inside an `<a href>` — that nesting
+                (interactive content inside interactive content) is invalid HTML, and a browser
+                agent's accessibility-tree read (or a screen reader) sees either a link wrapping a
+                button or an ambiguous merge of the two roles, depending on the engine. The 2026-08-11
+                toolbar restructure (`ThemeExplore.unit.test.tsx`'s "toolbar restructure" describe
+                block) deliberately settled this control as a BUTTON — grouped with Save/Reset in the
+                same row, not a bare link — so the fix here is to drop the redundant wrapping anchor
+                rather than the button; `navigate()` is a real client-side route change, same as
+                `ThemeGrid`'s own "Explore" button in `Themes.tsx` right above this file. */}
+            <button type="button" className="btn-secondary" onClick={() => navigate("/themes")}>
+              {t("← All themes")}
+            </button>
             <ThemeExploreToolbarButtons
               selectedFile={selectedFile}
               resetting={resetting}
@@ -1320,7 +1337,7 @@ export function ThemeExplore({
       <div className="theme-explore">
         <ThemeExploreFileList
           files={files}
-          selected={selected}
+          selected={highlightedPath}
           select={select}
           renamingPath={renamingPath}
           renameDraft={renameDraft}
@@ -1386,6 +1403,7 @@ export function ThemeExplore({
             previewWidth={previewWidth}
             selectedFile={selectedFile}
             source={source}
+            sourceLoaded={sourceLoaded}
             setSource={setSource}
             t={t}
           />
@@ -1408,15 +1426,9 @@ export function ThemeExplore({
           should never be ambiguous about its target. */}
       <ConfirmDialog
         open={resetConfirmOpen}
+        agentHandle="theme-explore-reset-file"
         title={t("Reset this file to the original?")}
-        body={
-          <p>
-            {t("This replaces")} <code>{selected}</code>{" "}
-            {t(
-              "with the version from the original theme. Any changes you have made to this file will be lost, and this cannot be undone."
-            )}
-          </p>
-        }
+        body={<ResetFileWarningBody selected={selected} t={t} />}
         confirmLabel={t("Reset file")}
         destructive
         pending={resetting}
@@ -1429,6 +1441,7 @@ export function ThemeExplore({
           page's public URL, which anything already linking to it will silently stop reaching. */}
       <ConfirmDialog
         open={pageRenameWarning !== null}
+        agentHandle="theme-explore-rename-page"
         title={t("Rename this page?")}
         body={<PageRenameWarningBody pageRenameWarning={pageRenameWarning} t={t} />}
         confirmLabel={t("Rename page")}
@@ -1445,6 +1458,7 @@ export function ThemeExplore({
           the exact file rather than "this file", same reasoning as Reset's own dialog. */}
       <ConfirmDialog
         open={deleteTarget !== null}
+        agentHandle="theme-explore-delete-file"
         title={t("Delete this file?")}
         body={<DeleteFileWarningBody deleteTarget={deleteTarget} t={t} />}
         confirmLabel={t("Delete file")}

@@ -12,7 +12,8 @@
     "types": ["vite/client"],
     "paths": {
       "@/*": ["./src/*"],
-      "@tovu/theme-layout": ["./src/lib/theme-layout.ts"]
+      "@tovu/theme-layout": ["./src/lib/theme-layout.ts"],
+      "@tovu/publish-content-ui": ["./src/lib/publish-content-ui/index.ts"]
     }
   },
   "include": ["src", "vite.config.ts"],

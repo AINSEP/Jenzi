@@ -201,6 +201,126 @@ export function terminalReasonNotice(reason: string): AgentEvent | null {
   };
 }
 
+/** A daemon `end` frame's non-successful terminal classification, as the daemon itself recorded it
+ *  in `@jini-ai/protocol`'s `RunEndPayload`. */
+interface TerminalOutcome {
+  readonly status: "failed" | "canceled";
+  readonly code: string;
+  readonly signal: string;
+  readonly resumable: string;
+}
+
+/**
+ * Reads that classification off a raw `end` frame, or `null` when the run succeeded, sent nothing,
+ * or sent something unparseable.
+ *
+ * `code`/`signal`/`resumable` come back pre-rendered as display strings rather than as their wire
+ * types, because both callers ({@link terminalOutcomeNotice} and {@link terminalFailureError}) want
+ * the same human-facing rendering of an absent value (`"none"`/`"no"`) and neither does arithmetic
+ * on them. Rendering once, here, is what stops the operator-facing notice and the persisted error
+ * from describing the same dead run in two different ways.
+ *
+ * Every field is `typeof`-checked before use, and a malformed body returns `null` rather than
+ * throwing: this runs inside an `EventSource` listener whose other job is to END the run, and a
+ * throw there would strand the pane mid-turn over a cosmetic detail.
+ */
+function readTerminalOutcome(raw: string | undefined): TerminalOutcome | null {
+  if (!raw) return null;
+  let payload: Record<string, unknown>;
+  try {
+    payload = ((JSON.parse(raw) as Record<string, unknown>).payload ?? {}) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  const status = payload.status;
+  if (status !== "failed" && status !== "canceled") return null;
+  return {
+    status,
+    code: typeof payload.code === "number" ? String(payload.code) : "none",
+    signal: typeof payload.signal === "string" ? payload.signal : "none",
+    resumable: payload.resumable === true ? "yes" : "no",
+  };
+}
+
+/**
+ * Turns a daemon `end` frame's terminal outcome into a visible `status` event when — and only when —
+ * the run did NOT succeed.
+ *
+ * WHY THIS EXISTS (2026-09-06 chat-death investigation, `ADS-memory/reports/2026-09-06-chat-death-investigation.md`):
+ * `@jini-ai/protocol`'s `RunEndPayload` carries `status`/`code`/`signal`/`resumable`, and
+ * `@jini-ai/daemon`'s `finish()` is the ONLY event a terminal run emits — there is no separate
+ * `error` frame for a failed run. {@link subscribeToRun}'s `end` listener read only `reason` (a
+ * field `RunEndPayload` does not even have — it is BYOK-only), so a run the daemon had already
+ * classified `failed` arrived here indistinguishable from a completed one, was reported through
+ * `onDone`, and was persisted to `chat.db` as `run_status='succeeded'` with empty content. Two such
+ * rows exist in `sites/tovu-com/chat.db` — one `codex`, one `claude`, 578 ms and 552 ms — and they
+ * are what "the chat just craps out with no error" actually looks like on disk.
+ *
+ * This is the SEEN half of that fix; {@link terminalFailureError} below is the WRITTEN-DOWN half
+ * (2026-09-07, owner-approved). An earlier version of this comment said the persistence change was
+ * deliberately NOT made and was out of scope until the owner signed off — that is no longer true,
+ * and the two halves stayed separate functions only because they disagree on exactly one input:
+ * `canceled` earns a notice but is not a failure.
+ *
+ * Returns `null` for a successful or absent status so a normal turn gains no extra event.
+ */
+export function terminalOutcomeNotice(raw: string | undefined): AgentEvent | null {
+  const outcome = readTerminalOutcome(raw);
+  if (!outcome) return null;
+  const { status, code, signal, resumable } = outcome;
+  return {
+    kind: "status",
+    label: status === "canceled" ? "Run canceled" : "Run failed \u2014 the agent process exited without answering",
+    detail: `exit code ${code}, signal ${signal}, resumable ${resumable}. The agent CLI's own stderr is shown above when it printed anything; otherwise check the server log for \`[agent-daemon] run <id> ended\`.`,
+  };
+}
+
+/**
+ * The reportable `Error` for a daemon `end` frame the daemon itself classified as `failed`, or
+ * `null` for every other terminal outcome.
+ *
+ * WHY THIS EXISTS (2026-09-07, owner-approved): it is what makes a dead run RECOVERABLE FROM THE
+ * DATABASE ALONE. Until now a failed run was reported only through `onDone`, so the durable record
+ * said `run_status='succeeded'` with empty content: the live transcript was the ONLY place the
+ * failure was visible, and once it was gone the row was indistinguishable from a successful turn
+ * that happened to answer with nothing. That lie is why diagnosing chat deaths burned multiple
+ * sessions and carried a wrong premise through two handoffs. `f682eff2` deliberately left it in
+ * place ("a behavior change to what the product writes down... out of scope until the owner signs
+ * off"); the owner has now signed off, and this is that change.
+ *
+ * NOTHING IN THIS FILE COMPUTES `runStatus`. Three pieces of `@jini-ai/chat` do, and the whole
+ * effect of this function rests on all three:
+ *   1. `useRunStream`'s `onError` sets the run's status to `'error'` — and its `onDone` is written
+ *      as `prev.status === 'error' ? prev.status : 'done'`, so an `onDone` arriving AFTER this
+ *      preserves the failure instead of overwriting it. That is what lets {@link subscribeToRun}
+ *      report the failure and STILL settle the run through `finish()` with its collected events
+ *      intact, rather than having to choose between the two. The call order in that listener is
+ *      load-bearing, not incidental.
+ *   2. `useConversation` maps run status `'error'` to `ChatMessage.runStatus: 'failed'`.
+ *   3. `isTerminalRunStatus` already counts `'failed'` as terminal, so `assistant-chats.ts`'s
+ *      `persistableMessages` KEEPS the message (it discards only still-streaming turns) and
+ *      `AssistantDock/hooks/AssistantDock.hooks.tsx`'s `shouldPublishOnMessagesChange` still
+ *      settles the dock. A failed run therefore cannot hang the pane waiting for a terminal state
+ *      that never arrives — which is the failure this change would otherwise have traded the wrong
+ *      record for.
+ *
+ * `canceled` is excluded on purpose: a run the operator stopped is not a failure, and
+ * `useRunStream.cancel()` already stamps its own `'canceled'` status. Marking it `failed` would
+ * swap one wrong record for another.
+ *
+ * Historical rows are NOT retrofitted. `sites/tovu-com/chat.db` held 2 such rows on 2026-09-07 and
+ * the pre-split `sites/tovu-com/content.db` copy held 6; nothing distinguishes a genuinely empty
+ * successful answer from a death after the fact, so a migration could only guess. Going-forward
+ * correctness is the goal.
+ */
+export function terminalFailureError(raw: string | undefined): Error | null {
+  const outcome = readTerminalOutcome(raw);
+  if (!outcome || outcome.status !== "failed") return null;
+  return new Error(
+    `The agent process exited without answering (exit code ${outcome.code}, signal ${outcome.signal}, resumable ${outcome.resumable}).`,
+  );
+}
+
 /** Reads a terminal frame's `reason` from either stream shape without letting a malformed or absent
  *  body prevent the turn from ending: the daemon path wraps it in a `RunProtocolEventWire.payload`,
  *  the BYOK path sends a bare `{reason}`, and `subscribeToRun`'s `end` event may carry no data at
@@ -237,8 +357,112 @@ function readTerminalReason(raw: string | undefined, wrapped: boolean): string {
  * keeps a long-running chat from silently becoming the most expensive thing in the product.
  */
 function runPrompt(history: StartRunInput["history"]): string {
-  const recent = history.slice(-MAX_TRANSCRIPT_TURNS);
-  return buildTranscript(recent as ChatMessage[]);
+  // `historyForTranscript` first, THEN the cap: dropping failed rows before slicing means the 40
+  // turns that survive are 40 real ones, not 40 slots some of which are rows the agent never wrote.
+  const recent = historyForTranscript(history as ChatMessage[]).slice(-MAX_TRANSCRIPT_TURNS);
+  return buildTranscript(recent);
+}
+
+/**
+ * Whether an assistant message represents a turn the agent actually answered — the single
+ * definition both {@link historyForTranscript} and {@link undeliveredUserPrompt} key off.
+ *
+ * `undefined` counts as answered: rows written before `ai_chat_messages.run_status` existed carry
+ * no status at all, and treating those as unanswered would re-send the whole history of every
+ * legacy conversation on its next turn. Every non-`succeeded` status counts as unanswered —
+ * `failed` and `canceled` obviously, and `queued`/`running` because a run killed mid-flight (a
+ * daemon respawn, see `daemon-supervisor.ts`) never reaches a terminal status at all and leaves
+ * exactly such a row behind.
+ *
+ * Do not "simplify" this away by deleting the failed rows at the source instead. That was the first
+ * shape proposed for this fix and it is the wrong trade: `run_status='failed'` was ALREADY the
+ * explicit failed state, and the only thing missing was somewhere that skips it. The row's
+ * `events_json` is the sole durable record of why a run died (exit code, signal, the CLI's own
+ * stderr) once the daemon's in-memory event log is gone, and the pane renders it on reload — so
+ * dropping the row trades a history bug for a forensics hole. The skip belongs here, on the read
+ * side. See {@link historyForTranscript} and `assistant-chats.ts`'s `persistableMessages`.
+ */
+function isAnsweredAssistantTurn(message: ChatMessage): boolean {
+  return message.runStatus === undefined || message.runStatus === "succeeded";
+}
+
+/**
+ * The history a transcript may be built from: every user turn, and only those assistant turns the
+ * agent actually answered.
+ *
+ * Defect 3 of the 2026-09-11 chat-lifecycle repair. `ai_chat_messages` in
+ * `sites/tovu-com/chat.db` holds assistant rows with `run_status='failed'` and
+ * `length(content)=0` — the durable trace of a run that died before writing a token. Replayed
+ * through `buildTranscript` they become a `## assistant` block with nothing under it: the next run
+ * is told the agent replied when what actually happened is that it died, and a failure the user can
+ * see in the pane is laundered into an empty answer in the model's context.
+ *
+ * The rows themselves are deliberately NOT deleted, and this is the fix instead: their
+ * `events_json` carries the only surviving record of why the run failed (exit code, signal, the
+ * CLI's own stderr), the daemon's event log is in-memory and gone, and the pane renders that notice
+ * on reload. Partial output from a failed run stays stored as partial output for the same reason —
+ * it is visible to the user, and it is not the agent's answer, so it does not go back into a prompt.
+ *
+ * @param history - The pane's transcript, oldest first.
+ * @returns A new array; the input is never mutated.
+ * @complexity O(n) in history length, one pass, no allocation per message.
+ */
+export function historyForTranscript(history: readonly ChatMessage[]): ChatMessage[] {
+  return history.filter((message) => message.role !== "assistant" || isAnsweredAssistantTurn(message));
+}
+
+/**
+ * Prepended when more than one user turn is being sent at once, so the agent is not told the user
+ * typed all of it just now. Deliberately absent from the single-turn case — a note on every
+ * ordinary message would be a standing lie in the prompt of every turn in every conversation.
+ */
+const UNDELIVERED_TURNS_NOTE =
+  "[Some of the messages below never reached you: the run that should have answered them failed before it could. Treat them as the user's own words, in order, and answer all of them.]";
+
+/**
+ * The user text a run must carry when the agent carries its own conversation memory: every user
+ * turn since the last one the agent actually answered, not only the newest.
+ *
+ * Defect 2 of the 2026-09-11 chat-lifecycle repair, and the half of it that was actually lossy. In
+ * `sites/tovu-com/chat.db` conversation `9289701c-…`, position 5's user text is present in
+ * `ai_chat_messages` and absent from every agent-session transcript: the run meant to answer it
+ * failed 140 ms after start, so no CLI ever read it — and because
+ * {@link resolveLocalCliPrompt} sends only the NEWEST user turn to a resume-capable agent, no later
+ * turn ever carried it either. The message was durable the whole time and still lost, permanently,
+ * with nothing anywhere saying so.
+ *
+ * Re-delivering costs a duplicate whenever the CLI did read the prompt before dying, which the
+ * agent can reconcile from its own session. Not re-delivering costs the user a message with no
+ * trace. The two are not symmetric, so this errs toward the duplicate.
+ *
+ * @param history - The pane's transcript, oldest first.
+ * @returns The prompt text — the bare newest turn in the ordinary case (the previous turn was
+ *   answered), or the unanswered turns joined oldest-first behind {@link UNDELIVERED_TURNS_NOTE}.
+ *   Falls back to the newest user turn when the history ends in an answered assistant turn and
+ *   there is therefore nothing pending.
+ * @complexity O(n) in history length — one forward scan for the boundary plus one slice/filter over
+ *   the tail. A backwards scan with an early exit would be O(1) in practice but needs `break`, and
+ *   `n` here is bounded by one conversation's transcript; this is not a hot path (once per turn).
+ *   The result is capped at {@link MAX_TRANSCRIPT_TURNS} for the pathological case of a
+ *   conversation whose every run has failed.
+ */
+export function undeliveredUserPrompt(history: readonly ChatMessage[]): string {
+  // `Array.prototype.findLastIndex` would say this in one call, but it is ES2023 and this app
+  // targets ES2022 (`apps/admin/tsconfig.json`), so the index is accumulated instead.
+  let lastAnsweredIndex = -1;
+  history.forEach((message, position) => {
+    if (message.role === "assistant" && isAnsweredAssistantTurn(message)) lastAnsweredIndex = position;
+  });
+
+  const pending = history
+    .slice(lastAnsweredIndex + 1)
+    .filter((message) => message.role === "user")
+    .map((message) => message.content)
+    .slice(-MAX_TRANSCRIPT_TURNS);
+
+  if (pending.length === 0) return latestUserPromptFromHistory(history as ChatMessage[]);
+  if (pending.length === 1) return pending[0] as string;
+  return `${UNDELIVERED_TURNS_NOTE}\n\n${pending.join("\n\n")}`;
 }
 
 /** `@jini-ai/protocol`'s `RunState` -> chat-core's flat `RunStatus` union (different spelling: `cancelled` vs `canceled`, `pending` vs `queued`). */
@@ -298,6 +522,20 @@ function subscribeToRun(runId: string, handlers: RunHandlers, signal?: AbortSign
     handlers.onEvent(translated);
   });
 
+  // The agent CLI's stderr. `@jini-ai/daemon`'s `agent-executor.ts` emits this as its own SSE event
+  // kind (one `lifecycle.emit(runId, { event: 'stderr', ... })` per supported driver), and until
+  // 2026-09-06 nothing here listened for it — an `EventSource` silently drops a named event with no
+  // listener. That is where a dying CLI prints WHY it is dying, so every diagnostic for the failure
+  // class this whole file's `terminalOutcomeNotice` exists to surface was crossing the wire and
+  // being discarded in the browser. Rendered as `raw`, exactly like `stdout` above.
+  source.addEventListener("stderr", (event) => {
+    const frame = JSON.parse((event as MessageEvent<string>).data) as RunProtocolEventWire;
+    const chunk = asString((frame.payload as { chunk?: unknown }).chunk);
+    const translated: AgentEvent = { kind: "raw", line: chunk };
+    collected.push(translated);
+    handlers.onEvent(translated);
+  });
+
   source.addEventListener("error", (event) => {
     const raw = (event as MessageEvent<string>).data;
     if (raw) {
@@ -312,10 +550,34 @@ function subscribeToRun(runId: string, handlers: RunHandlers, signal?: AbortSign
   });
 
   source.addEventListener("end", (event) => {
-    const notice = terminalReasonNotice(readTerminalReason((event as MessageEvent<string>).data, true));
+    const raw = (event as MessageEvent<string>).data;
+    const notice = terminalReasonNotice(readTerminalReason(raw, true));
     if (notice) {
       collected.push(notice);
       handlers.onEvent(notice);
+    }
+    // Additive, and ordered after `terminalReasonNotice` so a `max_tool_turns` turn keeps its own
+    // more specific wording first. `terminalOutcomeNotice` returns null on a successful run, so a
+    // normal turn is byte-identical to before.
+    const outcome = terminalOutcomeNotice(raw);
+    if (outcome) {
+      collected.push(outcome);
+      handlers.onEvent(outcome);
+    }
+    // The durable half (2026-09-07). `finish()` alone reports the run through `onDone`, which is
+    // what persisted a dead run as `run_status='succeeded'` with empty content. Reporting the
+    // daemon's own `failed` classification through `onError` FIRST is what makes the stored row
+    // say `failed` instead — see {@link terminalFailureError} for the three `@jini-ai/chat` steps
+    // that turn this call into that column value.
+    //
+    // ORDER IS LOAD-BEARING: `useRunStream`'s `onDone` keeps an existing `'error'` status
+    // (`prev.status === 'error' ? prev.status : 'done'`), so error-then-finish marks the run failed
+    // AND hands `onDone` the collected events — including the `terminalOutcomeNotice` above, so the
+    // persisted row carries its own exit code and stops being a mystery. Swapping the two lines
+    // would silently restore the old `succeeded`.
+    const failure = terminalFailureError(raw);
+    if (failure) {
+      handlers.onError(failure);
     }
     finish();
   });
@@ -437,7 +699,11 @@ async function startByokRun(
   byokAbortControllers.set(runId, controller);
   input.signal?.addEventListener("abort", () => controller.abort());
 
-  const messages = (input.history as ChatMessage[])
+  // `historyForTranscript` first (Defect 3, 2026-09-11): the empty-content filter below already
+  // hides a failed run that produced nothing, but NOT one that emitted a few tokens before dying —
+  // that partial output would be sent to the provider as if it were the assistant's answer. This is
+  // the same defect as on the Local CLI path, reachable by a second route.
+  const messages = historyForTranscript(input.history as ChatMessage[])
     .filter((message) => message.content.trim().length > 0)
     .map((message) => ({ role: message.role, content: message.content }));
 
@@ -579,9 +845,20 @@ function pluginRefIdsField(input: StartRunInput): Record<string, unknown> {
  * (or from a future daemon client that never sends one) just gets no session-resume behavior, not
  * an error.
  */
-function conversationIdField(input: StartRunInput): Record<string, unknown> {
-  const conversationId = input.context?.["conversationId"];
+function conversationIdField(input: StartRunInput, resolvedConversationId?: string): Record<string, unknown> {
+  const conversationId = resolvedConversationId ?? input.context?.["conversationId"];
   return typeof conversationId === "string" && conversationId.length > 0 ? { conversationId } : {};
+}
+
+/**
+ * The admin screen this message was sent from (`lib/agent-screen-context.ts`, read by
+ * `AssistantDock.hooks.tsx`'s `useRunContext` at send time), so the agent knows what "this page"
+ * means. Forwarded as-is when it is a plain object — the daemon's `run-page-context.ts` owns
+ * validating and capping its fields, the same split `attachmentIds` has — and omitted otherwise.
+ */
+function pageContextField(input: StartRunInput): Record<string, unknown> {
+  const pageContext = input.context?.["pageContext"];
+  return typeof pageContext === "object" && pageContext !== null && !Array.isArray(pageContext) ? { pageContext } : {};
 }
 
 /**
@@ -599,8 +876,16 @@ function conversationIdField(input: StartRunInput): Record<string, unknown> {
  * @param prompt - The already-built transcript string ({@link runPrompt}'s result) — this function
  *   only decides which of the six OPTIONAL fields ride alongside it, not how the prompt itself is
  *   built.
+ * @param resolvedConversationId - {@link resolveRunConversationId}'s answer, when `startRun` had to
+ *   adopt a conversation because `input.context` named none (the first turn of a chat). Omitted by
+ *   every caller that already has an id on `input.context`, and by this function's own unit tests —
+ *   in which case the `context` field is read exactly as before.
  */
-export function buildLocalCliContextRef(input: StartRunInput, prompt: string): Record<string, unknown> {
+export function buildLocalCliContextRef(
+  input: StartRunInput,
+  prompt: string,
+  resolvedConversationId?: string,
+): Record<string, unknown> {
   return {
     prompt,
     ...frontendBindTokenField(input),
@@ -608,7 +893,8 @@ export function buildLocalCliContextRef(input: StartRunInput, prompt: string): R
     ...reasoningField(input),
     ...attachmentIdsField(input),
     ...pluginRefIdsField(input),
-    ...conversationIdField(input),
+    ...conversationIdField(input, resolvedConversationId),
+    ...pageContextField(input),
   };
 }
 
@@ -655,24 +941,129 @@ export interface CreateTovuAssistantTransportOptions {
    * symmetric, so "unknown" must resolve to "send everything," not to "send only the latest message."
    */
   getResumeCapableAgentIds?: () => ReadonlySet<string>;
+  /**
+   * This pane's conversation id, adopting one if none is active yet —
+   * `useAssistantChats.ensureConversationId` (`hooks/use-assistant-chats.hooks.ts`), wired through
+   * `AssistantDock`'s `useAssistantTransport`. Awaited by `startRun` ONLY when `input.context` names
+   * no conversation, which in practice means the first turn of a chat.
+   *
+   * Why the transport has to be the one to ask: the admin adopts a conversation lazily, from the
+   * first message delta — and `@jini-ai/chat`'s `useChatPane.sendPrompt` freezes `runContext(...)`
+   * into `input.context` BEFORE calling `conversation.sendMessage(...)`, the very call that produces
+   * that delta. So on turn 1 there is no id to capture yet, and `runContext` (synchronous by
+   * contract) has no way to wait for one. `startRun` is the last point in the chain that can still
+   * `await`, which makes it the only place the run can acquire the identity its agent-CLI session id
+   * gets filed under. Without it, `agent-daemon-server.ts`'s `onStarted` skipped its entire
+   * session-capture subscription for turn 1, and turn 2 — sent only the bare latest user message,
+   * trusting a resume that had nothing stored — answered with none of the conversation.
+   *
+   * Contract: resolves `null` rather than rejecting when creation fails. `startRun` treats that as
+   * "send the turn anyway, with no conversationId" — one run with no resumable session is a far
+   * smaller loss than a run that never happens.
+   */
+  ensureConversationId?: () => Promise<string | null>;
+  /**
+   * Writes one user message to durable storage — `useAssistantChats.persistUserTurn`
+   * (`hooks/use-assistant-chats.hooks.ts`), wired through `AssistantDock`'s `useAssistantTransport`.
+   * Awaited by `startRun` on the Local CLI path before `POST /api/runs`, so the user's words are on
+   * disk before the run that may fail to deliver them ever starts. See
+   * {@link persistUserTurnBeforeDispatch} for the defect and the idempotency contract.
+   *
+   * Optional so a transport built without it (every test, any non-dock consumer) keeps the
+   * pre-fix behavior — the delta-driven `flush` still writes the message, just not before dispatch.
+   * Its rejection is swallowed at the call site rather than failing the turn.
+   */
+  persistUserTurn?: (conversationId: string, message: ChatMessage) => Promise<void>;
 }
 
 /**
- * Resolves the prompt string `startRun`'s Local CLI branch sends: the full rendered transcript by
- * default, or just the newest user turn when `input.agentId` is present in `resumeCapableAgentIds` —
- * see `getResumeCapableAgentIds`'s own doc on {@link CreateTovuAssistantTransportOptions} for the
- * full contract this mirrors. Pulled out of `startRun` (2026-09-04, complexity pass) as its own pure
+ * The conversation id this run must carry, adopting one if the caller had none.
+ *
+ * @param input - `startRun`'s own input; `input.context.conversationId` wins whenever it is a
+ *   non-empty string, so turn 2 onward never touches {@link ensureConversationId} and never issues a
+ *   redundant `POST /conversations`.
+ * @param ensureConversationId - `CreateTovuAssistantTransportOptions.ensureConversationId`, or
+ *   `undefined` for a transport built without it (every test and any non-dock consumer).
+ * @returns The id to put on the wire, or `undefined` to omit the key entirely — including when
+ *   adoption failed. The `.catch` is load-bearing: `ensureConversationId`'s own contract promises
+ *   `null` over a rejection, and this makes that promise safe to depend on even if a future
+ *   implementation breaks it, rather than failing the user's turn over a lost session id.
+ * @complexity O(1) plus at most one conversation-creation round trip, on the first turn only.
+ */
+async function resolveRunConversationId(
+  input: StartRunInput,
+  ensureConversationId: (() => Promise<string | null>) | undefined,
+): Promise<string | undefined> {
+  const fromContext = input.context?.["conversationId"];
+  if (typeof fromContext === "string" && fromContext.length > 0) return fromContext;
+  if (!ensureConversationId) return undefined;
+  const adopted = await ensureConversationId().catch(() => null);
+  return typeof adopted === "string" && adopted.length > 0 ? adopted : undefined;
+}
+
+/**
+ * Resolves the prompt string `startRun`'s Local CLI branch sends: the full rendered transcript
+ * ({@link runPrompt}) by default, or only what the agent has not already been given
+ * ({@link undeliveredUserPrompt}) when `input.agentId` is present in `resumeCapableAgentIds` — see
+ * `getResumeCapableAgentIds`'s own doc on {@link CreateTovuAssistantTransportOptions} for the full
+ * contract this mirrors. Pulled out of `startRun` (2026-09-04, complexity pass) as its own pure
  * step. `options.getResumeCapableAgentIds?.()` is still called at the same point in `startRun` as
  * before — only the "which agentIds carries own memory" branch itself moves here, so the "read fresh
  * on every call" convention that doc argues for is unchanged.
  */
 function resolveLocalCliPrompt(
   input: StartRunInput,
-  latestUserPrompt: string,
   resumeCapableAgentIds: ReadonlySet<string> | undefined,
 ): string {
   const carriesOwnMemory = input.agentId !== undefined && resumeCapableAgentIds?.has(input.agentId) === true;
-  return carriesOwnMemory ? latestUserPrompt : runPrompt(input.history);
+  // BEHAVIOR CHANGE (2026-09-11, Defect 2): the resume-capable branch was `latestUserPrompt` — the
+  // single newest user turn, on the assumption that everything before it is already inside the
+  // CLI's own session. That assumption holds only for turns the agent actually answered; a turn
+  // whose run died before the CLI read its prompt is in neither place, and nothing ever sent it
+  // again. `undeliveredUserPrompt` returns the identical single string in the ordinary case and
+  // differs only when there is genuinely something unanswered to catch up on. The
+  // `latestUserPrompt` parameter this used to take went with it: `startRun` still computes that
+  // string for its own send guard, but this branch has no use for it any more.
+  return carriesOwnMemory ? undeliveredUserPrompt(input.history as ChatMessage[]) : runPrompt(input.history);
+}
+
+/**
+ * Writes the newest user turn to durable storage before its run is dispatched, and never fails the
+ * turn over it.
+ *
+ * Defect 2 of the 2026-09-11 chat-lifecycle repair. Message persistence is a client-side
+ * `Promise.all` driven by `onMessagesChange` deltas (`use-assistant-chats.hooks.ts`'s `flush`) and
+ * run dispatch is a separate `POST /api/runs` here — nothing orders them and nothing makes them
+ * atomic, so a browser or daemon death in the window between them can leave a dispatched run whose
+ * prompt exists nowhere durable. Awaiting the write first closes that window in the one direction
+ * that matters: the user's words are on disk before anything can go wrong with the run.
+ *
+ * The idempotency key is the message's own id — `assistant-chats.ts`'s `saveMessage` PUTs to
+ * `/messages/<id>`, so this write and the `flush` that will race it converge on one row rather than
+ * two, and a retry of the same content is free. `useAssistantChats`'s own `persistUserTurn` also
+ * marks the id written, so in practice `flush` skips it entirely.
+ *
+ * @param input - `startRun`'s own input; the newest `role: "user"` message in its history is what
+ *   gets written.
+ * @param conversationId - The already-resolved conversation (see `resolveRunConversationId`), or
+ *   `undefined` when adoption failed — there is no row to write into in that case.
+ * @param persistUserTurn - `CreateTovuAssistantTransportOptions.persistUserTurn`, or `undefined`
+ *   for a transport built without it (every test and any non-dock consumer).
+ * @returns Nothing, always. The `.catch` is load-bearing and not defensive padding: losing the
+ *   durable copy of one message is a far smaller loss than refusing to send the user's turn at all,
+ *   which is the same trade `ensureConversationId` already makes one line above the call site.
+ * @complexity O(n) in history length for the newest-user-turn scan, plus one PUT.
+ */
+async function persistUserTurnBeforeDispatch(
+  input: StartRunInput,
+  conversationId: string | undefined,
+  persistUserTurn: ((conversationId: string, message: ChatMessage) => Promise<void>) | undefined,
+): Promise<void> {
+  if (conversationId === undefined || persistUserTurn === undefined) return;
+  const history = input.history as ChatMessage[];
+  const message = [...history].reverse().find((candidate) => candidate.role === "user");
+  if (message === undefined) return;
+  await persistUserTurn(conversationId, message).catch(() => undefined);
 }
 
 /**
@@ -736,8 +1127,19 @@ export function createTovuAssistantTransport(options: CreateTovuAssistantTranspo
 
       // Local CLI path below. `resolveLocalCliPrompt`'s own doc has the full contract for why an
       // unresolved/absent agentId fails open to the full transcript rather than the bare message.
-      const prompt = resolveLocalCliPrompt(input, latestUserPrompt, options.getResumeCapableAgentIds?.());
-      const contextRef = buildLocalCliContextRef(input, prompt);
+      const prompt = resolveLocalCliPrompt(input, options.getResumeCapableAgentIds?.());
+      // Awaited BEFORE the POST, and only on this branch: session resume is a daemon-run concept, so
+      // neither the BYOK nor the AG-UI path above has anything to file a session id under. See
+      // `resolveRunConversationId` and `CreateTovuAssistantTransportOptions.ensureConversationId`.
+      const conversationId = await resolveRunConversationId(input, options.ensureConversationId);
+      // Also before the POST, and for the same reason it is awaited rather than fired off: the
+      // user's turn must be durable before a run that can fail to deliver it exists at all
+      // (Defect 2, 2026-09-11). Ordered after conversation adoption because it needs the id that
+      // adoption produces. Known gap, not an oversight: the BYOK and AG-UI branches above return
+      // before this point and resolve no conversation id of their own, so neither writes a durable
+      // user turn ahead of dispatch — closing that needs those paths to adopt a conversation first.
+      await persistUserTurnBeforeDispatch(input, conversationId, options.persistUserTurn);
+      const contextRef = buildLocalCliContextRef(input, prompt, conversationId);
 
       const response = await fetch(RUNS_URL, {
         method: "POST",

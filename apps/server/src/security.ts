@@ -73,7 +73,7 @@ const TOKEN_BYTES = 32;
  * `/api/version`. An earlier version of this list carried only the prefixed three, with a comment
  * asserting they were "the only routes the health feature mounts" — that was false, and the cost
  * was concrete: `GET /health` answered **401**, which breaks any container liveness probe and
- * Studio's own daemon-health polling. Verified against a running daemon, not read off the doc.
+ * Vibecoding's own daemon-health polling. Verified against a running daemon, not read off the doc.
  */
 const OPEN_PROBE_PATHS: readonly string[] = Object.freeze([
   '/health', '/ready', '/version',
@@ -83,12 +83,12 @@ const OPEN_PROBE_PATHS: readonly string[] = Object.freeze([
 /**
  * Browser origins allowed to reach `/api`.
  *
- * Studio is served by Vite on :5273 and proxies `/api` to this daemon with `changeOrigin: true`
- * (`apps/studio/vite.config.ts:20`). A proxy rewrites `Host`, never `Origin`, so every Studio
+ * Vibecoding is served by Vite on :5273 and proxies `/api` to this daemon with `changeOrigin: true`
+ * (`apps/vibecoding/vite.config.ts:20`). A proxy rewrites `Host`, never `Origin`, so every Vibecoding
  * request arrives stamped `Origin: http://localhost:5273` against a `Host` of `127.0.0.1:5473`.
  * http-kit's guard requires the origin's **port** to be in the daemon's allowed set
  * (`origin-validation.ts:212-214`), which is `[boundPort]` plus `JINI_WEB_PORT`
- * (`origin-validation.ts:101-110`) — so without an explicit allow-list Studio's POSTs 403.
+ * (`origin-validation.ts:101-110`) — so without an explicit allow-list Vibecoding's POSTs 403.
  *
  * **`JINI_ALLOWED_ORIGINS`, never `JINI_WEB_PORT` — do not "simplify" this later.** The two are not
  * equivalent. `JINI_WEB_PORT=5273` adds a *port*, and `isAllowedBrowserOrigin` then builds the
@@ -108,10 +108,10 @@ const OPEN_PROBE_PATHS: readonly string[] = Object.freeze([
  * proxy, not before.
  *
  * Load-bearing consequence, from the review's F6: anything served *from* an allow-listed origin
- * inherits full browser access to this daemon. Studio has no iframe/`srcdoc`/`blob:`/`eval` today,
+ * inherits full browser access to this daemon. Vibecoding has no iframe/`srcdoc`/`blob:`/`eval` today,
  * so generated code does not execute same-origin — when it does, it needs a **separate** origin.
  */
-export const STUDIO_DEV_ORIGINS: readonly string[] = Object.freeze([
+export const VIBECODING_DEV_ORIGINS: readonly string[] = Object.freeze([
   'http://localhost:5273',
   'http://127.0.0.1:5273',
 ]);
@@ -121,8 +121,8 @@ export const STUDIO_DEV_ORIGINS: readonly string[] = Object.freeze([
  *
  * `local-daemon-v1` taken wholesale mounts 14 features (verified: the daemon's own
  * `activeFeatures` line). Six of them are dead, unused, or a live egress sink. This drops them
- * with no behaviour lost — Studio's entire vocabulary is `/api/runs*`, `/api/agents*` and
- * `/api/daemon/status` (`apps/studio/src/data/chatTransport.ts`, `components/BaseChat.hooks.ts`),
+ * with no behaviour lost — Vibecoding's entire vocabulary is `/api/runs*`, `/api/agents*` and
+ * `/api/daemon/status` (`apps/vibecoding/src/data/chatTransport.ts`, `components/BaseChat.hooks.ts`),
  * all of which stay.
  *
  * **Why `capabilities` for egress and the DB, but `features` for the terminal.** These are not
@@ -272,7 +272,7 @@ function readTokenFile(input: { readonly file: string }): string | null {
  *    it — is reused. Persisting rather than minting per boot is
  *    a deliberate trade: the protection is bounded by the *file's* reachability, not the token's
  *    lifetime, so rotating on every restart buys nothing and would break every local client
- *    (Studio's Vite proxy reads the file once, at Vite start) on each daemon restart.
+ *    (Vibecoding's Vite proxy reads the file once, at Vite start) on each daemon restart.
  * 3. Otherwise 256 bits of CSPRNG output are minted and written `0600`.
  *
  * `env[JINI_API_TOKEN]` is set in all three cases, before `createLocalNodeDaemon` runs. That
@@ -429,7 +429,7 @@ function isApiPath(path: string): boolean {
  *     (`sandbox-routes.ts`'s `/` catch-all) rather than daemon-internal surface, and that content is
  *     already reachable with no auth at all on the sandbox's own preview port — proxying it through
  *     here is not a new exposure, just a second path to the same thing. A handful of paths
- *     (`sandbox-routes.ts`'s `RESERVED_DAEMON_PATHS`, e.g. `/admin`, `/studio`) are neither the site
+ *     (`sandbox-routes.ts`'s `RESERVED_DAEMON_PATHS`, e.g. `/admin`, `/vibecoding`) are neither the site
  *     nor daemon-internal surface — they answer `501` directly — but the same "not gated" call still
  *     holds: nothing behind them needs the token any more than the site does.
  *
@@ -481,12 +481,12 @@ export function authorizeApiRequest(
  * open here is not a new hole, just a second, more convenient way to reach the same unauthenticated
  * thing — which is exactly what an Electron `<webview>` needs, since it has no way to attach an
  * `Authorization` header to its own navigation request. `sandbox-routes.ts`'s reserved paths
- * (`/admin`, `/studio`) are in this same ungated bucket for a different reason — they carry no
+ * (`/admin`, `/vibecoding`) are in this same ungated bucket for a different reason — they carry no
  * content at all yet, just a `501` — but "gated" was never the axis that mattered for them either.
  *
 
  * Does **not** protect against: a process running as this same user with ordinary filesystem
- * access. It can read the token file and present it exactly as Studio's proxy does. A previewed
+ * access. It can read the token file and present it exactly as Vibecoding's proxy does. A previewed
  * app runs on the same loopback interface, the same network namespace and the same uid, so this
  * gate stops its *network* path and not its *filesystem* path. The bar moves from "anything that
  * can open a socket" to "anything that can also find and read one file" — real, bounded, and
@@ -599,7 +599,7 @@ export function installStrictApiAuth(
  * `compose-jini-kernel.ts:204`.
  *
  * @param input - `env`, the environment to configure (`process.env` in `main.ts`).
- * @param options - `origins` defaults to {@link STUDIO_DEV_ORIGINS}.
+ * @param options - `origins` defaults to {@link VIBECODING_DEV_ORIGINS}.
  * @returns The effective comma-separated allow-list, whether this call set it or an operator did.
  * @sideEffects Sets `env.JINI_ALLOWED_ORIGINS` when it is unset or empty.
  * @complexity O(n) in the number of origins.
@@ -611,7 +611,7 @@ export function applyOriginAllowList(
 ): string {
   const existing = (input.env.JINI_ALLOWED_ORIGINS ?? '').trim();
   if (existing.length > 0) return existing;
-  const configured = (options.origins ?? STUDIO_DEV_ORIGINS).join(',');
+  const configured = (options.origins ?? VIBECODING_DEV_ORIGINS).join(',');
   input.env.JINI_ALLOWED_ORIGINS = configured;
   return configured;
 }
@@ -634,7 +634,7 @@ export interface DaemonHardening {
  * @param input - `dataDir`, the daemon's durable-state directory. Used **only** as the exclusion
  *  zone {@link resolveTokenFile} checks the token path against — the token itself never lives
  *  there, because agent runs execute at `<dataDir>/workspace`.
- * @param options - `env` defaults to `process.env`; `origins` defaults to {@link STUDIO_DEV_ORIGINS}.
+ * @param options - `env` defaults to `process.env`; `origins` defaults to {@link VIBECODING_DEV_ORIGINS}.
  * @returns The config fragment, the provisioned token, and the effective origin allow-list.
  * @throws Whatever {@link resolveTokenFile} or {@link provisionApiToken} throws.
  * @sideEffects Mutates `env`; may create the token directory and write the token file.
@@ -652,7 +652,7 @@ export function hardenDaemonBoot(
   } = {},
 ): DaemonHardening {
   const env = options.env ?? process.env;
-  const allowedOrigins = applyOriginAllowList({ env }, { origins: options.origins ?? STUDIO_DEV_ORIGINS });
+  const allowedOrigins = applyOriginAllowList({ env }, { origins: options.origins ?? VIBECODING_DEV_ORIGINS });
   const tokenFile = resolveTokenFile(
     { dataDir: input.dataDir },
     { env, ...(options.home === undefined ? {} : { home: options.home }) },

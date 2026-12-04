@@ -6,9 +6,9 @@ const base = (size: number) => ({
 });
 
 /**
- * @file The renderer's own small icon set — stroke-based, matching `apps/studio/src/components/
+ * @file The renderer's own small icon set — stroke-based, matching `apps/vibecoding/src/components/
  * icons.tsx`'s visual language (same `base()` shape, same 24-unit viewBox) so the desktop shell and
- * Studio read as one product, without importing across the package boundary: `apps/studio/src` is a
+ * Vibecoding read as one product, without importing across the package boundary: `apps/vibecoding/src` is a
  * separate Vite build this package cannot reach into.
  */
 
@@ -20,6 +20,12 @@ export const Close = ({ size = 14 }: P) => (
 );
 export const Refresh = ({ size = 16 }: P) => (
   <svg {...base(size)}><path d="M21 12a9 9 0 1 1-3-6.7L21 8" /><path d="M21 3v5h-5" /></svg>
+);
+export const ArrowLeft = ({ size = 16 }: P) => (
+  <svg {...base(size)}><path d="m15 18-6-6 6-6" /></svg>
+);
+export const ArrowRight = ({ size = 16 }: P) => (
+  <svg {...base(size)}><path d="m9 18 6-6-6-6" /></svg>
 );
 export const ExternalLink = ({ size = 16 }: P) => (
   <svg {...base(size)}><path d="M14 4h6v6" /><path d="M10 14 20 4" /><path d="M18 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h6" /></svg>

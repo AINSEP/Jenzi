@@ -72,6 +72,13 @@ import { MEDIA_PROVIDER_CATALOG } from "../media/media-provider-catalog";
  */
 export const ACCESS_TOKENS_RESOURCE = "access-tokens";
 
+/** The permission that gates the Site Token tab's very visibility, not just its actions — mirrors
+ *  `apps/website/src/features/identity/site-token-permission.ts`'s `SITE_TOKEN_MANAGE_PERMISSION`
+ *  literal. Duplicated as a plain string rather than imported: this app cannot import server code,
+ *  the same reason `use-external-mcp-admissions.hooks.ts` duplicates `"system.write"` rather than
+ *  importing it. */
+export const SITE_TOKEN_MANAGE_PERMISSION = "admin.security.tokens.manage";
+
 /** Which credential store a row belongs to. `"custom"` (2026-08-17) is the odd one out — see
  *  {@link AccessTokenRow.category}'s own doc: it has no fixed provider catalog behind it at all, an
  *  operator-typed row IS its own provider identity. */
@@ -831,8 +838,8 @@ export const OTHER_CREDENTIAL_STORES: readonly OtherCredentialStoreInfo[] = [
     category: "media",
     purposeLabel: "Media",
     supportsReplace: true,
-    screenLabel: "Media · Providers",
-    screenPath: "/media",
+    screenLabel: "Providers · Media",
+    screenPath: "/providers?tab=media",
   },
   {
     id: "composio-project",
@@ -840,8 +847,8 @@ export const OTHER_CREDENTIAL_STORES: readonly OtherCredentialStoreInfo[] = [
     category: "ops",
     purposeLabel: "Ops",
     supportsReplace: true,
-    screenLabel: "Settings · Connectors",
-    screenPath: "/settings?tab=connectors",
+    screenLabel: "Providers · Composio",
+    screenPath: "/providers?tab=composio",
   },
   {
     id: "composio-connector",
@@ -849,8 +856,8 @@ export const OTHER_CREDENTIAL_STORES: readonly OtherCredentialStoreInfo[] = [
     category: "ops",
     purposeLabel: "Ops",
     supportsReplace: false,
-    screenLabel: "Settings · Connectors",
-    screenPath: "/settings?tab=connectors",
+    screenLabel: "Providers · Composio",
+    screenPath: "/providers?tab=composio",
   },
   {
     id: "external-mcp",
@@ -858,8 +865,8 @@ export const OTHER_CREDENTIAL_STORES: readonly OtherCredentialStoreInfo[] = [
     category: "ai",
     purposeLabel: "AI",
     supportsReplace: false,
-    screenLabel: "Settings · External MCP",
-    screenPath: "/settings?tab=external-mcp",
+    screenLabel: "Providers · External MCP",
+    screenPath: "/providers?tab=external-mcp",
   },
 ] as const;
 
@@ -883,7 +890,7 @@ export function otherCredentialMatchesQuery(store: OtherCredentialStoreInfo, ite
 
 /** A media provider's human catalog label (e.g. `"grok"` → `"xAI Grok Imagine"`) — same
  *  `MEDIA_PROVIDER_CATALOG` lookup `Media.tsx` itself uses, so a media-provider row on this page
- *  reads with the identical name an operator already sees on the Media → Providers screen. Falls
+ *  reads with the identical name an operator already sees on the Media → External Providers tab. Falls
  *  back to the raw provider id for one this workspace has a stored key under but the catalog no
  *  longer lists (a removed vendor) — a stale id is still a fact worth showing, not a reason to hide
  *  the row. @complexity O(n) in the catalog's own (small, fixed) size. */

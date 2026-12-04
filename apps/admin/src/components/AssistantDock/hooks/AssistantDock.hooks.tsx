@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import {
   createDaemonAttachmentUploader,
   type ChatPaneAgent,
@@ -15,13 +15,16 @@ import { DEFAULT_PROVIDER_PRESETS, resolveSelectedPreset, type ExecutionConfig }
 import { buildSandboxProxyDataUrl } from "@jini-ai/ui/mcp-ui/surfaces";
 
 import { navigate } from "@/lib/router";
+import { createChatAttachmentValidator } from "@/lib/chat-attachment-liveness";
 import { publishSettingsRefresh, subscribeToSettingsRefresh } from "@/lib/settings-refresh-bus";
 import { publishContentRefresh } from "@/lib/content-refresh-bus";
 import { createTovuAssistantTransport } from "@/lib/assistant-transport";
 import { isAgUiTransportEnabled } from "@/lib/assistant-transport-ag-ui";
 import { createBrowserWorkingDirectoryAccess } from "@/lib/browser-working-directory-access";
+import { isAbortError, retryWhileUnreachable } from "@/lib/retry-unreachable";
 import { useWiredAssistantChats, type UseAssistantChats } from "@/hooks/use-assistant-chats.hooks";
 import { useWiredAdminLocale } from "@/hooks/use-admin-locale.hooks";
+import { readAgentScreenContext, type AgentScreenContext } from "@/lib/agent-screen-context";
 import {
   DEFAULT_EXECUTION_CONFIG,
   EXECUTION_NAMESPACE,
@@ -40,6 +43,7 @@ import {
 } from "@/features/plugins/composer-capabilities";
 import { ASSISTANT_DOCK_DICT, createChatI18nAdapter } from "../assistant-dock-i18n";
 import type { SelectedAgentPluginChip } from "../SelectedAgentPluginTray";
+import { useFolderDrop, type UseFolderDrop, type UseFolderDropInput } from "@/features/fs-files/hooks/use-folder-drop.hooks";
 
 /**
  * @file `AssistantDock`'s state/effects layer, split out of `AssistantDock.tsx` (2026-08-06
@@ -55,10 +59,10 @@ import type { SelectedAgentPluginChip } from "../SelectedAgentPluginTray";
  * and the composer discovery selection resolver), pulled out for the same
  * directly-assertable-without-mounting reason. Each function's own doc comment explains why it, in
  * particular, is shaped this way; see `AssistantDock.tsx` for how each one is actually wired in.
- * `resolveComposerDiscoveryOutcome` has an external consumer outside this folder
- * (`features/plugins/__tests__/agent-plugin-capability-adapter.unit.test.ts`), so per `INFO.md`'s
- * Components rule 2 it is re-exported by name from `AssistantDock.tsx` rather than living here
- * `.hooks.tsx`-only.
+ * `resolveComposerDiscoveryOutcome` is reached through `AssistantDock.tsx` rather than here
+ * `.hooks.tsx`-only: per `INFO.md`'s Components rule 2 it is re-exported by name from the component
+ * file, and that is the path its own suite
+ * (`../__tests__/resolve-composer-discovery-outcome.unit.test.ts`) imports.
  *
  * Per `INFO.md`'s Components rule 3 (any hook touching the DOM, browser APIs, or IO is an
  * injectable prop, defaulted to the real hook), seven hooks below are exposed as injectable seams
@@ -187,20 +191,25 @@ export function useExecutionConfig(): UseExecutionConfig {
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    void loadExecutionConfig()
+    const controller = new AbortController();
+    // Retried while the API is unreachable (`retryWhileUnreachable`): this dock mounts once per
+    // session, so a load that lands inside a dev-API restart would otherwise leave the picker on
+    // defaults until a full reload even though the API is back seconds later.
+    void retryWhileUnreachable({ load: loadExecutionConfig, signal: controller.signal })
       .then((config) => {
         // Goes through the raw setter, not the wrapped `setExecutionConfig` above: applying a
         // load must never itself count as a "local write" (see `localWriteRef`'s doc) — only an
         // operator action should. Skipped once a local write has landed — see that doc for why.
-        if (!cancelled && !localWriteRef.current) setExecutionConfigState(config);
+        if (!controller.signal.aborted && !localWriteRef.current) setExecutionConfigState(config);
       })
       // The dock is mounted on EVERY admin route, so an unhandled rejection here is not a
       // localized failure — it fires on any page load where the settings read fails (server
       // down, a 5xx, a body without `data`). `DEFAULT_EXECUTION_CONFIG` is already this
       // state's initial value, so swallowing to a log leaves the picker on Local CLI rather
       // than blanking the dock. Same shape as `handleExecutionModeChange`'s save catch below.
+      // A cancellation (unmount, or the page navigating away mid-request) is not a failure.
       .catch((error: unknown) => {
+        if (isAbortError(error)) return;
         console.error("[AssistantDock] failed to load execution config", error);
       })
       // Runs regardless of resolve/reject — `configLoaded` means "the GET settled", not "it
@@ -208,11 +217,9 @@ export function useExecutionConfig(): UseExecutionConfig {
       // whatever `executionConfig` ends up holding (the `DEFAULT_EXECUTION_CONFIG` this state
       // already initialized to) rather than waiting forever for a load that already gave up.
       .finally(() => {
-        if (!cancelled) setConfigLoaded(true);
+        if (!controller.signal.aborted) setConfigLoaded(true);
       });
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, []);
 
   /**
@@ -231,15 +238,18 @@ export function useExecutionConfig(): UseExecutionConfig {
    */
   const [hasStoredAdminKey, setHasStoredAdminKey] = useState<boolean | null>(null);
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
+    // Same restart-survival and cancellation handling as the ledger load above; `hasStoredAdminKey`
+    // stays `null` (unknown) while retrying rather than claiming "not configured".
     const refresh = () => {
-      void loadAdminExecutionCredential()
+      void retryWhileUnreachable({ load: loadAdminExecutionCredential, signal: controller.signal })
         .then((view) => {
-          if (!cancelled) setHasStoredAdminKey(view.isSet);
+          if (!controller.signal.aborted) setHasStoredAdminKey(view.isSet);
         })
         .catch((error: unknown) => {
+          if (isAbortError(error)) return;
           console.error("[AssistantDock] failed to load stored BYOK credential state", error);
-          if (!cancelled) setHasStoredAdminKey(false);
+          if (!controller.signal.aborted) setHasStoredAdminKey(false);
         });
     };
     refresh();
@@ -248,7 +258,7 @@ export function useExecutionConfig(): UseExecutionConfig {
       refresh();
     });
     return () => {
-      cancelled = true;
+      controller.abort();
       unsubscribe();
     };
   }, []);
@@ -273,6 +283,7 @@ export function useExecutionConfig(): UseExecutionConfig {
       void saveExecutionConfig(next, previous)
         .then(() => publishSettingsRefresh([EXECUTION_NAMESPACE]))
         .catch((error: unknown) => {
+          if (isAbortError(error)) return;
           console.error("[AssistantDock] failed to save execution mode", error);
         });
       return next;
@@ -410,6 +421,7 @@ export function useByokRuntime(
         void saveExecutionConfig(next, previous)
           .then(() => publishSettingsRefresh([EXECUTION_NAMESPACE]))
           .catch((error: unknown) => {
+            if (isAbortError(error)) return;
             console.error("[AssistantDock] failed to save BYOK model", error);
           });
         return next;
@@ -549,6 +561,7 @@ export function useLocalCliSelection(
       void saveExecutionConfig(next, previous)
         .then(() => publishSettingsRefresh([EXECUTION_NAMESPACE]))
         .catch((error: unknown) => {
+          if (isAbortError(error)) return;
           console.error("[AssistantDock] failed to save Local CLI selection", error);
         });
       return next;
@@ -728,17 +741,37 @@ export function useSelectedPluginChips(
  *
  * @param input.executionConfigRef - {@link UseExecutionConfig.executionConfigRef} — read fresh
  *   inside `getExecutionConfig`, never captured by value.
+ * @param input.ensureConversationId - `useChatsSeam`'s `ensureConversationId`. Stable for the
+ *   component's lifetime (a `useCallback` over two other stable callbacks — see its own declaration
+ *   in `use-assistant-chats.hooks.ts`), so listing it in the dependency array below does not defeat
+ *   the memo any more than `executionConfigRef` does. Optional so a test that injects a `useChats`
+ *   stub predating it still builds a working transport — one without first-turn session capture,
+ *   which is exactly the pre-fix behavior and never a crash.
  * @returns The memoized transport instance.
  * @example
- * const transport = useAssistantTransport({ executionConfigRef });
+ * const transport = useAssistantTransport({ executionConfigRef, ensureConversationId: chats.ensureConversationId });
  */
 export function useAssistantTransport(
-  { executionConfigRef }: { executionConfigRef: React.MutableRefObject<ExecutionConfig> },
+  { executionConfigRef, ensureConversationId, persistUserTurn }: {
+    executionConfigRef: React.MutableRefObject<ExecutionConfig>;
+    ensureConversationId?: () => Promise<string | null>;
+    persistUserTurn?: (conversationId: string, message: ChatMessage) => Promise<void>;
+  },
 ): ReturnType<typeof createTovuAssistantTransport> {
   return useMemo(
     () =>
       createTovuAssistantTransport({
         getExecutionConfig: () => executionConfigRef.current,
+        // Turn 1's run has no conversation id of its own to send — the pane adopts one lazily, from
+        // a message delta that does not exist yet when `runContext` is frozen. See
+        // `CreateTovuAssistantTransportOptions.ensureConversationId` for the full mechanism and the
+        // amnesia it caused.
+        ...(ensureConversationId ? { ensureConversationId } : {}),
+        // Defect 2 (2026-09-11): awaited by `startRun` before `POST /api/runs`, so a run can never
+        // be dispatched for a message that exists nowhere durable. Same optional-spread shape as
+        // `ensureConversationId` above and for the same reason — a test that injects a `useChats`
+        // stub predating it still builds a working transport, just without the pre-dispatch write.
+        ...(persistUserTurn ? { persistUserTurn } : {}),
         // ADR-059's AG-UI canary — off by default, flipped per-tab via `localStorage` (see
         // `isAgUiTransportEnabled`'s own doc). Read fresh per `startRun` call, same as
         // `getExecutionConfig` above.
@@ -749,7 +782,7 @@ export function useAssistantTransport(
         // `fetchAgents`/`useRuntimeAccess`'s `rescanAgents` keep the set it reads current.
         getResumeCapableAgentIds,
       }),
-    [executionConfigRef],
+    [executionConfigRef, ensureConversationId, persistUserTurn],
   );
 }
 
@@ -772,6 +805,28 @@ export function useAssistantTransport(
  */
 export function useAttachmentUploader(): ReturnType<typeof createDaemonAttachmentUploader> {
   return useMemo(() => createDaemonAttachmentUploader(""), []);
+}
+
+/**
+ * Builds the `validateAttachments` callback `AssistantDock.tsx` passes to `<ChatPane>` — the host
+ * half of restoring a persisted composer draft's ATTACHMENTS. Injectable per `INFO.md`'s Components
+ * rule 3 for the same reason {@link useAttachmentUploader} above is: every probe is a real `fetch`
+ * to `/api/attachments/:ref`, which a fake bypasses entirely.
+ *
+ * Without this prop `@jini-ai/chat` restores such a draft's TEXT only: it persists the attachment
+ * references, but hands back none that no host has vouched for, because the staged bytes sit under
+ * the daemon's one-hour `retentionMs` and a chip for a pruned file looks intact and dies at send.
+ * See `lib/chat-attachment-liveness.ts` for the full rule and why a HEAD answers it.
+ *
+ * Memoized for the same reason the uploader is: `ChatPane` reads this on a draft restore at mount,
+ * and a new identity each render would make that a moving dependency.
+ *
+ * @returns The memoized validator instance.
+ * @example
+ * const validateAttachments = useAttachmentValidator();
+ */
+export function useAttachmentValidator(): ReturnType<typeof createChatAttachmentValidator> {
+  return useMemo(() => createChatAttachmentValidator(), []);
 }
 
 /**
@@ -945,9 +1000,8 @@ export interface ResolveComposerDiscoveryOutcomeDeps {
   /**
    * Pins a selected capability's `pluginRefId` (`composer-capabilities.ts`'s own doc on that
    * field) as a removable chip — {@link UseSelectedAgentPlugins.addPluginRef}. Optional so every
-   * existing caller of this function (including `agent-plugin-capability-adapter.unit.test.ts`'s
-   * fixtures, none of which project a `pluginRefId` capability) keeps compiling and passing
-   * unchanged; a selection that resolves to a `pluginRefId` capability with this omitted is simply
+   * existing caller of this function keeps compiling and passing unchanged even when it projects no
+   * `pluginRefId` capability; a selection that resolves to a `pluginRefId` capability with this omitted is simply
    * a no-op rather than a crash, matching `resolveTovuComposerDiscoveryRoute`'s own "no route, no
    * effect" posture for an id nothing recognizes.
    */
@@ -967,9 +1021,8 @@ export interface ResolveComposerDiscoveryOutcomeDeps {
  * so the resolution logic (including the `'allowlisted-tool-call'` branch, unreachable through any
  * bundled capability today) is provable without rendering `AssistantDock` at all.
  *
- * Has an external consumer outside this folder
- * (`features/plugins/__tests__/agent-plugin-capability-adapter.unit.test.ts`), so per `INFO.md`'s
- * Components rule 2 it is re-exported by name from `AssistantDock.tsx` — see that file.
+ * Per `INFO.md`'s Components rule 2 it is re-exported by name from `AssistantDock.tsx` — see that
+ * file — which is the path its own suite imports it through.
  *
  * @complexity O(1) plus the cost of `callAllowlistedTool` when a tool-call binding is resolved.
  * @overallScore 100
@@ -1093,6 +1146,54 @@ export function shouldPublishOnMessagesChange(
   return { publish: true, nextSettledRunMessageId: last.id };
 }
 
+/** How far through a run's tool calls the content-refresh publisher has already announced. */
+export interface ToolProgressMark {
+  readonly messageId: string;
+  readonly toolResultCount: number;
+}
+
+/**
+ * Whether a newly-returned tool call should announce a content refresh right now, and what the
+ * next {@link ToolProgressMark} the caller's ref should hold is.
+ *
+ * Exists because {@link shouldPublishOnMessagesChange} only fires at run completion: a run that
+ * writes content and then, in the same turn, navigates to inspect the write is shown a screen that
+ * fetched before the write, since nothing had been published yet. Counting `tool_result` events
+ * (rather than matching a tool name) keeps the "ignorance is cheaper than coupling" property this
+ * file's own doc argues for — see {@link shouldPublishOnMessagesChange}'s doc comment. The count is
+ * monotonic within one RUN, but not within one message id: a retry reuses the failed message's id
+ * with `events` reset, so the mark is superseded by a lower count as well as by a different id.
+ *
+ * @param input.messages - The full transcript as of this `onMessagesChange` event.
+ * @param input.publishedToolProgress - The mark already published for, or `null`.
+ * @returns `publish` (whether to announce now) and `nextPublishedToolProgress` (what the caller's
+ *   ref should hold next — unchanged when `publish` is `false`).
+ */
+export function shouldPublishContentOnToolProgress(
+  { messages, publishedToolProgress }: {
+    messages: ChatMessage[];
+    publishedToolProgress: ToolProgressMark | null;
+  },
+): { publish: boolean; nextPublishedToolProgress: ToolProgressMark | null } {
+  const last = messages[messages.length - 1];
+  if (!last || last.role !== "assistant") {
+    return { publish: false, nextPublishedToolProgress: publishedToolProgress };
+  }
+  const toolResultCount = (last.events ?? []).filter((event) => event.kind === "tool_result").length;
+  // A count BELOW the mark under the same id is a NEW run, not a delta already announced: retrying
+  // a failed run rebuilds that assistant message in place — same `id`, `events` reset to `[]` — so
+  // the retry's counts restart at 1 while the mark still holds the failed run's higher count.
+  // Keyed on the id alone, every retried tool call up to that count reads as "already announced",
+  // and `shouldPublishOnMessagesChange` cannot cover for it because its own `settledRunMessageId`
+  // already holds the same id. Within one run `events` only ever grows, so a decrease is unambiguous.
+  const mark = publishedToolProgress?.messageId === last.id ? publishedToolProgress : null;
+  const alreadyPublished = mark && mark.toolResultCount <= toolResultCount ? mark.toolResultCount : 0;
+  if (toolResultCount <= alreadyPublished) {
+    return { publish: false, nextPublishedToolProgress: publishedToolProgress };
+  }
+  return { publish: true, nextPublishedToolProgress: { messageId: last.id, toolResultCount } };
+}
+
 /**
  * Builds the `onMessagesChange` callback `AssistantDock.tsx` passes to `<ChatPane>`. Pure
  * state/wiring, not I/O of its own — `chats.onMessagesChange` and `publishSettingsRefresh` are
@@ -1131,6 +1232,7 @@ export function useMessagesChangeHandler(
   { chats }: { chats: Pick<UseAssistantChats, "onMessagesChange"> },
 ): (messages: ChatMessage[]) => void {
   const settledRunMessageId = useRef<string | null>(null);
+  const publishedToolProgress = useRef<ToolProgressMark | null>(null);
 
   return useCallback(
     (messages: ChatMessage[]) => {
@@ -1144,10 +1246,20 @@ export function useMessagesChangeHandler(
         settledRunMessageId: settledRunMessageId.current,
       });
       settledRunMessageId.current = nextSettledRunMessageId;
-      if (publish) {
-        publishSettingsRefresh();
-        publishContentRefresh();
-      }
+
+      const toolProgress = shouldPublishContentOnToolProgress({
+        messages,
+        publishedToolProgress: publishedToolProgress.current,
+      });
+      publishedToolProgress.current = toolProgress.nextPublishedToolProgress;
+
+      // Settings stay on run completion: `settings_set_ui_preference` writes are rare, and the
+      // settings tabs hold editable form state a mid-run reload would be more likely to disturb
+      // than to help.
+      if (publish) publishSettingsRefresh();
+      // One publish per delta at most, so a terminal delta that also carries a new tool result
+      // does not announce twice.
+      if (publish || toolProgress.publish) publishContentRefresh();
     },
     [chats],
   );
@@ -1163,8 +1275,12 @@ function includeIfDefined<K extends string, V>(key: K, value: V | undefined): { 
 /** `typeof value === "string" && value.length > 0 ? { [key]: value } : {}` as a named helper —
  *  same rationale as {@link includeIfDefined}: each of {@link resolveRunContext}'s "send only when
  *  a real value is present" string fields was its own two-branch (`&&` + ternary) contributor to
- *  that function's own complexity. Same value, same "absent means default" behavior. */
-function includeIfNonEmptyString<K extends string>(key: K, value: string | undefined): { [P in K]?: string } {
+ *  that function's own complexity. Same value, same "absent means default" behavior.
+ *
+ *  `null` is accepted alongside `undefined` and treated identically — `conversationId` is
+ *  `chats.activeId`, which is `null` (not `undefined`) between chats. The `typeof` guard already
+ *  excluded it; only the parameter type had not said so. */
+function includeIfNonEmptyString<K extends string>(key: K, value: string | null | undefined): { [P in K]?: string } {
   return (typeof value === "string" && value.length > 0 ? { [key]: value } : {}) as { [P in K]?: string };
 }
 
@@ -1202,12 +1318,14 @@ function includeIfNonEmptyArray<K extends string, V>(key: K, value: readonly V[]
  * const context = resolveRunContext({ bindToken: agentBridge?.bindToken(), model: selection.model, pluginRefIds, conversationId });
  */
 export function resolveRunContext(
-  { bindToken, model, reasoning, pluginRefIds, conversationId }: {
+  { bindToken, model, reasoning, pluginRefIds, conversationId, pageContext }: {
     bindToken: string | undefined;
     model?: string;
     reasoning?: string;
     pluginRefIds?: readonly string[];
     conversationId?: string | null;
+    /** `readAgentScreenContext()` at send time — the screen "this page" refers to. */
+    pageContext?: AgentScreenContext;
   },
 ): {
   frontendBindToken?: string;
@@ -1215,6 +1333,7 @@ export function resolveRunContext(
   reasoning?: string;
   pluginRefIds?: readonly string[];
   conversationId?: string;
+  pageContext?: AgentScreenContext;
 } {
   return {
     ...includeIfDefined("frontendBindToken", bindToken),
@@ -1229,6 +1348,7 @@ export function resolveRunContext(
     // `assistant-transport.ts`'s `buildLocalCliContextRef`.
     ...includeIfNonEmptyArray("pluginRefIds", pluginRefIds),
     ...includeIfNonEmptyString("conversationId", conversationId),
+    ...includeIfDefined("pageContext", pageContext),
   };
 }
 
@@ -1288,17 +1408,21 @@ export function buildAssistantMcpUiSandboxProxyUrl(hostOrigin: string): URL {
  *   identity mid-render.
  * @param input.conversationId - {@link resolveRunContext}'s own `conversationId` doc — forwarded
  *   straight through, same "rebuild when it changes" posture as `model`/`pluginRefIds`.
+ * @param input.readScreenContext - Reads the admin screen the operator is on; called inside the
+ *   callback, like `bindToken()`, because navigation does not rebuild this callback. Defaults to
+ *   `lib/agent-screen-context.ts`'s real store; a test passes its own.
  * @returns The memoized `runContext` callback.
  * @example
  * const runContext = useRunContext({ agentBridge, model: localCliSelection.model, pluginRefIds: selectedPluginRefIds, conversationId: chats.activeId });
  */
 export function useRunContext(
-  { agentBridge, model, reasoning, pluginRefIds, conversationId }: {
+  { agentBridge, model, reasoning, pluginRefIds, conversationId, readScreenContext = readAgentScreenContext }: {
     agentBridge: FrontendSessionBridge | null | undefined;
     model?: string;
     reasoning?: string;
     pluginRefIds?: readonly string[];
     conversationId?: string | null;
+    readScreenContext?: () => AgentScreenContext | undefined;
   },
 ): () => {
   frontendBindToken?: string;
@@ -1306,11 +1430,19 @@ export function useRunContext(
   reasoning?: string;
   pluginRefIds?: readonly string[];
   conversationId?: string;
+  pageContext?: AgentScreenContext;
 } {
   return useMemo(
     () => () =>
-      resolveRunContext({ bindToken: agentBridge?.bindToken(), model, reasoning, pluginRefIds, conversationId }),
-    [agentBridge, model, reasoning, pluginRefIds, conversationId],
+      resolveRunContext({
+        bindToken: agentBridge?.bindToken(),
+        model,
+        reasoning,
+        pluginRefIds,
+        conversationId,
+        pageContext: readScreenContext(),
+      }),
+    [agentBridge, model, reasoning, pluginRefIds, conversationId, readScreenContext],
   );
 }
 
@@ -1444,7 +1576,11 @@ export function useComposerCapabilitiesSeam(
 
 export function useAssistantTransportSeam(
   override: typeof useAssistantTransport | undefined,
-  input: { executionConfigRef: React.MutableRefObject<ExecutionConfig> },
+  input: {
+    executionConfigRef: React.MutableRefObject<ExecutionConfig>;
+    ensureConversationId?: () => Promise<string | null>;
+    persistUserTurn?: (conversationId: string, message: ChatMessage) => Promise<void>;
+  },
 ): ReturnType<typeof createTovuAssistantTransport> {
   return (override ?? useAssistantTransport)(input);
 }
@@ -1455,6 +1591,12 @@ export function useAttachmentUploaderSeam(
   return (override ?? useAttachmentUploader)();
 }
 
+export function useAttachmentValidatorSeam(
+  override: typeof useAttachmentValidator | undefined,
+): ReturnType<typeof createChatAttachmentValidator> {
+  return (override ?? useAttachmentValidator)();
+}
+
 export function useRuntimeAccessSeam(override: typeof useRuntimeAccess | undefined): ChatPaneRuntimeAccess {
   return (override ?? useRuntimeAccess)();
 }
@@ -1463,4 +1605,35 @@ export function useWorkingDirectoryAccessSeam(
   override: typeof useWorkingDirectoryAccess | undefined,
 ): ChatPaneWorkingDirectoryAccess | undefined {
   return (override ?? useWorkingDirectoryAccess)();
+}
+
+/**
+ * Bridges `useFolderDrop`'s imperative `handleDropCapture` out of `AssistantDock` to the wrapping
+ * `<aside onDropCapture={...}>` in `App.tsx` (SPEC-053) — `AssistantDock.tsx` itself holds "props
+ * interface + JSX, and nothing else" per this file's own header, so the `useEffect` that publishes
+ * the handler through a caller-supplied ref lives here, not there. Not a `use*Seam` wrapper like its
+ * neighbors above: `useFolderDrop` is this feature's own new hook, not an existing DOM/IO hook this
+ * component previously called bare, so there is no "real hook to default to when no override is
+ * given" to resolve — `useComposerVoiceInput` (a bare call in `AssistantDock.tsx`, no seam) is the
+ * closer precedent, not the eight/nine `use*Seam` hooks.
+ *
+ * @param input - {@link UseFolderDropInput} — passed straight through to `useFolderDrop`.
+ * @param onReady - `AssistantDockProps.onFolderDropCaptureReady`. Invoked once per identity change
+ *   of `handleDropCapture` (which itself only changes if `input.composerHandle` or `useFolderDrop`'s
+ *   internal callbacks change — effectively once per mount). `undefined` when the caller (e.g. a
+ *   test rendering `AssistantDock` directly) does not care to receive it.
+ * @returns {@link UseFolderDrop} — `AssistantDock.tsx` renders `notice`/`dismiss`/`retry` from this
+ *   directly; `handleDropCapture` is consumed only via `onReady` above, never by `AssistantDock.tsx`
+ *   itself (nothing there needs to call it directly).
+ * @complexity Time/space: O(1) beyond what `useFolderDrop` itself costs.
+ */
+export function useFolderDropBridge(
+  input: UseFolderDropInput,
+  onReady: ((handleDropCapture: (event: DragEvent<HTMLElement>) => void) => void) | undefined,
+): UseFolderDrop {
+  const folderDrop = useFolderDrop(input);
+  useEffect(() => {
+    onReady?.(folderDrop.handleDropCapture);
+  }, [onReady, folderDrop.handleDropCapture]);
+  return folderDrop;
 }

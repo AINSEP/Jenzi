@@ -1,9 +1,10 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { describeApiError, type AdminSiteActivation, type AdminSiteListEntry, type AdminSitesSnapshot } from "@/lib/api";
 import { useFetchMutation, useFetchQuery, useInvalidate, type QueryStatus } from "@/lib/fetch-query";
 import { useAdminLocale } from "@/hooks/use-admin-locale.hooks";
 import { useContentRefreshSubscription } from "@/hooks/use-content-refresh-subscription.hooks";
+import { useSettlementGeneration } from "@/hooks/use-settlement-generation.hooks";
 import type { Translate } from "@/lib/dictionary-translator";
 import { t as defaultT } from "../sites-i18n";
 import { KEYS, SITES_RESOURCE, readSnapshot, siteNameErrorKey, siteWriteErrorKey, type ActivationOutlook } from "../rules";
@@ -62,14 +63,18 @@ export interface SitesController {
   outlook: ActivationOutlook;
 
   createName: string;
+  /** Also clears {@link SitesController.createdName} — a still-showing "Created." banner must not
+   *  survive the operator changing what's in the field (finding 25, 2026-09-05 admin-tooling audit). */
   setCreateName: (value: string) => void;
   /** Client-side name check, already translated — `null` while the field is acceptable. */
   createNameError: string | null;
   /** Submits the create form. A no-op while the name is invalid or a write is already in flight. */
   createSite: () => void;
   creating: boolean;
-  /** The site name the last successful Create made — drives the success line, cleared on the next
-   *  Create attempt. */
+  /** The site name the last successful Create made — drives the success line. Cleared at the start
+   *  of the next Create attempt, and also the moment the operator edits {@link
+   *  SitesController.createName} again (via {@link SitesController.setCreateName}), so the banner
+   *  can never sit next to an unrelated name. */
   createdName: string | null;
 
   /** Persists `name` as the next boot's site. Never switches anything — see this file's header. */
@@ -97,7 +102,7 @@ export function useSites(port: SitesPort, t: Translate): SitesController {
   const invalidateList = useCallback(() => invalidate(KEYS.list), [invalidate]);
   useContentRefreshSubscription(SITES_RESOURCE, invalidateList);
 
-  const [createName, setCreateName] = useState("");
+  const [createName, setCreateNameRaw] = useState("");
   const [createdName, setCreatedName] = useState<string | null>(null);
   const [activation, setActivation] = useState<AdminSiteActivation | null>(null);
   const [activatingName, setActivatingName] = useState<string | null>(null);
@@ -111,11 +116,40 @@ export function useSites(port: SitesPort, t: Translate): SitesController {
     invalidates: [KEYS.list],
   });
 
+  // Check-then-set in-flight guard for Create — same shape and same reason
+  // `use-static-publish.hooks.ts`'s `publishingRef` documents: this is a plain `useRef`, not
+  // `createMutation.status`, because the read-then-write has to be synchronous to be safe against a
+  // second click landing in the SAME tick, before React has re-rendered with `creating` reflecting
+  // the first click yet. Cleared in `finally` so a later attempt (after this one settles, success or
+  // failure) is never refused.
+  const creatingRef = useRef(false);
+
+  // Monotonic per-call id (extracted into `useSettlementGeneration` 2026-09-06, same shape as
+  // `use-access-tokens.hooks.ts`'s own `settlement`): two rapid Activate clicks on different rows
+  // race two independent requests, and network completion order does not have to match click order.
+  const activateSettlement = useSettlementGeneration();
+
   const nameErrorKey = siteNameErrorKey(createName);
+
+  // The view's own `setCreateName` — every edit to the field also clears a still-showing "Created."
+  // banner, so it can never sit next to a name the operator has since changed their mind about
+  // (finding 25, 2026-09-05 admin-tooling audit). Kept separate from `setCreateNameRaw`, which
+  // `createSite`'s own success handler below uses directly: that reset must NOT clear `createdName`
+  // — it runs right after `setCreatedName(result.site.name)` sets the very name the banner reports.
+  const setCreateName = useCallback((value: string) => {
+    setCreateNameRaw(value);
+    setCreatedName(null);
+  }, []);
 
   const createSite = useCallback(() => {
     const name = createName.trim();
     if (siteNameErrorKey(name) !== null) return;
+    if (creatingRef.current) return;
+    creatingRef.current = true;
+    // Clears a stale Activate failure so it cannot mask THIS write's own outcome below — mirrors
+    // `use-redirects.hooks.ts`'s `clearOtherWriteErrors`; `mutate` already clears `createMutation`'s
+    // own prior error, so only the sibling mutation needs the explicit reset.
+    activateMutation.reset();
     setCreatedName(null);
     // `.catch` is required even though `mutate` itself never raises `unhandledrejection` (see
     // `MutationResult.mutate`'s own doc): `.then` above it produces a NEW promise, and that one
@@ -124,22 +158,40 @@ export function useSites(port: SitesPort, t: Translate): SitesController {
       .mutate(name)
       .then((result) => {
         setCreatedName(result.site.name);
-        setCreateName("");
+        // Raw, not the wrapped `setCreateName` — that also clears `createdName`, which would erase
+        // the very name just set on the line above before the banner ever renders it.
+        setCreateNameRaw("");
       })
-      .catch(() => {});
-  }, [createMutation, createName]);
+      .catch(() => {})
+      .finally(() => {
+        creatingRef.current = false;
+      });
+  }, [activateMutation, createMutation, createName]);
 
   const activate = useCallback(
     (name: string) => {
+      const generation = activateSettlement.next();
+      // Clears a stale Create failure so it cannot mask THIS write's own outcome below — see
+      // `createSite`'s identical reset of `activateMutation` above.
+      createMutation.reset();
       setActivatingName(name);
       setActivation(null);
       activateMutation
         .mutate(name)
-        .then(setActivation)
+        .then((result) => {
+          // Superseded by a newer activate call started after this one — that later call owns
+          // `activation`/`activatingName` now, and applying this stale result would let whichever
+          // request happens to settle LAST win regardless of which row was actually clicked last.
+          if (!activateSettlement.isCurrent(generation)) return;
+          setActivation(result);
+        })
         .catch(() => {})
-        .finally(() => setActivatingName(null));
+        .finally(() => {
+          if (!activateSettlement.isCurrent(generation)) return;
+          setActivatingName(null);
+        });
     },
-    [activateMutation],
+    [activateMutation, createMutation, activateSettlement],
   );
 
   const view = readSnapshot(list.data);

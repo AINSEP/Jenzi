@@ -7,7 +7,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && pnpm run build:preload",
     "build:preload": "vite build --config vite.preload.config.ts",
-    "dev": "pnpm run build && electron .",
+    "dev": "node scripts/dev-desktop.mjs",
     "start": "electron .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "dev:renderer": "vite",

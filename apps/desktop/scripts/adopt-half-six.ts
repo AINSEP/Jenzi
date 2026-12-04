@@ -1,7 +1,7 @@
 /**
  * @file One-shot migration: adopts the pre-supervisor "Half Six" espresso-window sandbox
  * (`apps/server/.zana-data/sandboxes/app` — a real vibe-coded app a user built through Zana
- * Studio before `project-supervisor.ts` existed) as a real supervised project, so it shows up
+ * Vibecoding before `project-supervisor.ts` existed) as a real supervised project, so it shows up
  * in the projects grid and starts/stops like any other site.
  *
  * Why a script and not hand-editing `projects.json`: the source app predates the supervisor

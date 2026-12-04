@@ -10,6 +10,7 @@ import {
   type SettingsDialogTab,
 } from "@jini-ai/ui";
 import "@jini-ai/ui/settings-dialog.css";
+import { agentHandle } from "@jini-ai/agentic";
 import { SeeMore } from "../../components/SeeMore/SeeMore";
 import { AdminByokKeyFooter, AdminByokMigrationPrompt, AdminByokSettingsFooter } from "../../components/AdminByokKeyPanel";
 import { useAdminAssistantSwitch } from "./hooks/use-admin-assistant-switch.hooks";
@@ -17,6 +18,7 @@ import { useAdminExecutionMode } from "./hooks/use-admin-execution-mode.hooks";
 import { useWiredAssistantDaemonRestart, type AssistantDaemonRestartController } from "./hooks/use-assistant-daemon-restart.hooks";
 import { useWiredAdminExecutionCredential } from "../../hooks/use-admin-execution-credential.hooks";
 import { DEFAULT_EXECUTION_CONFIG } from "../../lib/execution-settings";
+import { createProbeErrorDescriber } from "../../lib/stored-credential-endpoint";
 import {
   navigateToAiAssistantTab,
   resolveAiAssistantRequestedTabId,
@@ -184,7 +186,12 @@ function AdminAssistantSwitch({
   return (
     <div className="assistant-switch">
       <label>
-        <input type="checkbox" checked={open} onChange={(e) => setOpen(e.target.checked)} />
+        <input
+          type="checkbox"
+          checked={open}
+          onChange={(e) => setOpen(e.target.checked)}
+          {...agentHandle("ai-assistant-admin-dock-toggle", { role: "field", label: "Show the AI assistant on the admin site" })}
+        />
         {t("Show the AI assistant on the admin site")}
       </label>
       <p className="muted-cell">
@@ -256,8 +263,8 @@ interface AdminExecutionModeProps {
  * groups use (2026-08-14, DI migration sweep's complexity follow-up): ESLint's
  * cyclomatic-complexity rule counts a default parameter value inside a function's OWN body as one
  * of that function's own branches — a call out to a separately-scoped resolver does not. Shared by
- * `AdminExecutionMode` and `VisitorCredentialKeyFooter` below, this file's two debt-listed
- * functions, since both use the identical `(key: string) => key` fallback.
+ * `AdminExecutionMode` and `VisitorCredentialKeyFooter` below, since both use the identical
+ * `(key: string) => key` fallback.
  */
 function resolveT(override: ((key: string) => string) | undefined): (key: string) => string {
   return override ?? ((key: string) => key);
@@ -302,7 +309,7 @@ export function AdminExecutionMode(props: AdminExecutionModeProps) {
   return (
     <section className="assistant-execution">
       {execution.loadError ? <div className="save-error">{execution.loadError}</div> : null}
-      <AdminByokMigrationPrompt controller={adminCredential} />
+      <AdminByokMigrationPrompt controller={adminCredential} agentHandle="ai-assistant-admin-byok-migration" />
       <ExecutionTab
         config={execution.value}
         onConfigChange={execution.onChange}
@@ -313,14 +320,18 @@ export function AdminExecutionMode(props: AdminExecutionModeProps) {
         // changes, both must.
         localCliScopeLabel={t("Detected on the Tovu server, not on your own computer.")}
         // The admin's own BYOK credential is encrypted server-side and write-only (2026-08-05) —
-        // same four pass-through props `SettingsUi.tsx`'s mount sets, and for the same "must never
+        // same six pass-through props `SettingsUi.tsx`'s mount sets, and for the same "must never
         // disagree" reason this file's own header already documents for `useStoredCredential`. The
         // two footers write DISJOINT patches (key vs. settings); see
-        // `hooks/use-admin-execution-credential.hooks.ts`.
+        // `hooks/use-admin-execution-credential.hooks.ts`. `canDiscoverModels` keeps a provider switch
+        // from probing with a key saved for another endpoint; `describeProbeError` words the server's
+        // endpoint-pin refusals in plain language (`lib/stored-credential-endpoint.ts`).
         apiKeyStoredExternally={adminCredential.apiKeyStoredExternally}
         apiKeyPlaceholder={adminCredential.apiKeyPlaceholder}
-        apiKeyFooter={<AdminByokKeyFooter controller={adminCredential} />}
-        formFooter={<AdminByokSettingsFooter controller={adminCredential} />}
+        canDiscoverModels={adminCredential.canDiscoverModels}
+        describeProbeError={createProbeErrorDescriber(t)}
+        apiKeyFooter={<AdminByokKeyFooter controller={adminCredential} agentHandle="ai-assistant-admin-byok-save-key" t={t} />}
+        formFooter={<AdminByokSettingsFooter controller={adminCredential} agentHandle="ai-assistant-admin-byok-save-settings" t={t} />}
       />
       {/*
         Save feedback for the ledger's OWN debounced auto-save — `SettingsUi.tsx` gets the equivalent
@@ -411,10 +422,22 @@ export function AssistantDaemonRestart(props: AssistantDaemonRestartProps) {
         )}
       </p>
       <div className="assistant-daemon-restart-actions">
-        <button type="button" className="btn-secondary" onClick={() => void restart()} disabled={restarting}>
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={() => void restart()}
+          disabled={restarting}
+          {...agentHandle("ai-assistant-daemon-restart", { role: "button", label: "Restart the Local CLI assistant process" })}
+        >
           {restarting ? t("Restarting…") : t("Restart assistant")}
         </button>
-        <button type="button" className="btn-secondary" onClick={() => void checkStatus()} disabled={checkingStatus}>
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={() => void checkStatus()}
+          disabled={checkingStatus}
+          {...agentHandle("ai-assistant-daemon-check-status", { role: "button", label: "Check the Local CLI assistant process status" })}
+        >
           {t("Check status")}
         </button>
       </div>
@@ -483,7 +506,7 @@ export function AssistantDaemonRestart(props: AssistantDaemonRestartProps) {
  *  this same file — is what actually moved the parent's score, not just its ESLint per-closure one. */
 type VisitorCredentialKeyFooterProps = Pick<
   VisitorCredentialFormController,
-  "config" | "saveState" | "stored" | "hasUsableKey" | "discovery" | "saveKey" | "runKeyTest"
+  "config" | "saveState" | "stored" | "storedKeyIsForOtherEndpoint" | "hasUsableKey" | "discovery" | "saveKey" | "runKeyTest"
 > & {
   /** `AiAssistant`'s own `t` — see {@link AdminAssistantSwitchProps.t}'s doc. Defaults to English
    *  passthrough so `VisitorCredentialForm.unit.test.tsx`'s direct renders (no `t` passed) keep
@@ -528,6 +551,7 @@ export function VisitorCredentialKeyFooter({
   config,
   saveState,
   stored,
+  storedKeyIsForOtherEndpoint,
   hasUsableKey,
   discovery,
   saveKey,
@@ -552,6 +576,7 @@ export function VisitorCredentialKeyFooter({
           className="btn-primary"
           onClick={() => void saveKey()}
           disabled={!config.apiKey.trim() || saveState.status === "saving"}
+          {...agentHandle("ai-assistant-visitor-save-key", { role: "button", label: "Save the visitor-facing API key" })}
         >
           {saveState.status === "saving" ? t("Saving…") : t("Save key")}
         </button>
@@ -576,13 +601,16 @@ export function VisitorCredentialKeyFooter({
           // key — the server has it even though this field is empty — and disabling the
           // control told the operator their working credential could not be checked.
           disabled={!hasUsableKey || discovery.status === "loading"}
+          {...agentHandle("ai-assistant-visitor-test-key", { role: "button", label: "Test the visitor-facing API key against the provider" })}
         >
           {discovery.status === "loading" ? t("Testing…") : t("Test Key")}
         </button>
         <span className="assistant-key-status" role="status">{visitorCredentialKeyStatusMessage(discovery, t)}</span>
       </div>
 
-      {discovery.status === "error" ? <div className="save-error">{discovery.message}</div> : null}
+      {/* `t` passes a provider's own error text through unchanged; it translates only this screen's
+          own plain-language probe copy (`lib/stored-credential-endpoint.ts`'s `describeProbeError`). */}
+      {discovery.status === "error" ? <div className="save-error">{t(discovery.message)}</div> : null}
 
       {/*
         No model picker here any more, deliberately.
@@ -601,7 +629,7 @@ export function VisitorCredentialKeyFooter({
 
       {/* Save key's status line — see `visitorCredentialSaveStatusMessage`'s own doc comment above
           for the mask/placeholder reasoning, and for why `dirty` is no longer read here. */}
-      <p className="assistant-save-line">{visitorCredentialSaveStatusMessage(saveState, stored, t)}</p>
+      <p className="assistant-save-line">{visitorCredentialSaveStatusMessage(saveState, stored, t, storedKeyIsForOtherEndpoint)}</p>
       {saveState.status === "error" ? <div className="save-error">{saveState.message}</div> : null}
     </div>
   );
@@ -637,6 +665,7 @@ export function VisitorCredentialSettingsFooter({
           className="btn-primary"
           onClick={() => void saveSettings()}
           disabled={!dirty || settingsSaveState.status === "saving"}
+          {...agentHandle("ai-assistant-visitor-save-settings", { role: "button", label: "Save the visitor assistant's provider/model settings" })}
         >
           {settingsSaveState.status === "saving" ? t("Saving…") : t("Save settings")}
         </button>
@@ -655,8 +684,15 @@ export function VisitorCredentialSettingsFooter({
  *  sends nothing at all and the stored key is left alone. A pre-filled value here would be a
  *  real value the save path would persist AS the key. Pulled to a top-level pure function per the
  *  complexity-pass extraction rule — one of the few remaining branch points in
- *  `VisitorCredentialForm` itself once {@link VisitorCredentialKeyFooter} moved out. */
-export function visitorCredentialApiKeyPlaceholder(stored: VisitorCredentialFormController["stored"]): string | undefined {
+ *  `VisitorCredentialForm` itself once {@link VisitorCredentialKeyFooter} moved out.
+ *
+ *  Also `undefined` when the stored key belongs to another endpoint: after a provider switch the mask
+ *  would read as a key saved for the provider now selected. */
+export function visitorCredentialApiKeyPlaceholder(
+  stored: VisitorCredentialFormController["stored"],
+  storedKeyIsForOtherEndpoint = false,
+): string | undefined {
+  if (storedKeyIsForOtherEndpoint) return undefined;
   return stored?.isSet ? (stored.masked ?? undefined) : undefined;
 }
 
@@ -683,6 +719,7 @@ export function VisitorCredentialForm({
     settingsSaveState,
     dirty,
     hasUsableKey,
+    storedKeyIsForOtherEndpoint,
     configuredPresetIds,
     selectPreset,
     saveKey,
@@ -803,13 +840,16 @@ export function VisitorCredentialForm({
         // Tells the shared form that the empty key field is not a missing required field, so
         // "Test connection" stops being permanently disabled on a screen whose key lives on the
         // server. Only affects the emptiness check for `apiKey`; base URL and model still validate.
-        apiKeyStoredExternally={stored?.isSet === true}
-        apiKeyPlaceholder={visitorCredentialApiKeyPlaceholder(stored)}
+        // `hasUsableKey` rather than "a key is stored": a key stored for another endpoint cannot be
+        // probed here, so after a provider switch the field is genuinely required again.
+        apiKeyStoredExternally={hasUsableKey}
+        apiKeyPlaceholder={visitorCredentialApiKeyPlaceholder(stored, storedKeyIsForOtherEndpoint)}
         apiKeyFooter={
           <VisitorCredentialKeyFooter
             config={config}
             saveState={saveState}
             stored={stored}
+            storedKeyIsForOtherEndpoint={storedKeyIsForOtherEndpoint}
             hasUsableKey={hasUsableKey}
             discovery={discovery}
             saveKey={saveKey}
@@ -926,6 +966,7 @@ export function AiAssistant({ useAiAssistantHook = useWiredAiAssistant, tabId }:
                 checked={settings.publicEnabled}
                 disabled={saving}
                 onChange={(e) => void setPublicEnabled(e.target.checked)}
+                {...agentHandle("ai-assistant-visitor-enable", { role: "field", label: "Enable the AI assistant on the public site" })}
               />
               {t("Enable the AI assistant on the public site. *API Key needed*")}
             </label>

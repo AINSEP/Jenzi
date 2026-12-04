@@ -6,10 +6,10 @@ import { useEffect, useRef, useState } from 'react';
  * Projects grid) and `../components/ProjectView.hooks.ts` (a project's own tab). Factored out here
  * rather than duplicated in both, since the reasoning below applies identically to each.
  *
- * Mirrors `apps/studio/src/components/Workbench.hooks.ts`'s own `useElapsedSeconds` — written there
+ * Mirrors `apps/vibecoding/src/components/Workbench.hooks.ts`'s own `useElapsedSeconds` — written there
  * for the same measured reason (a project boot is a real `npm install`-class wait, not something an
  * indeterminate spinner can honestly stand in for). Copied rather than imported: a Vite-bundled
- * Studio and a Vite-bundled desktop renderer are two separate builds with no shared package between
+ * Vibecoding and a Vite-bundled desktop renderer are two separate builds with no shared package between
  * them.
  */
 
