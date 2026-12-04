@@ -24,7 +24,7 @@ import {
   pathFromRequestUrl,
   provisionApiToken,
   resolveTokenFile,
-  STUDIO_DEV_ORIGINS,
+  VIBECODING_DEV_ORIGINS,
 } from '../src/security.ts';
 
 const TOKEN = 'test-token-0123456789';
@@ -304,7 +304,7 @@ describe('hardenDaemonBoot', () => {
     expect(result.token.tokenFile!.startsWith(dataDir)).toBe(false);
     expect(result.config).toBe(hardenedDaemonSurface);
     expect(env.JINI_API_TOKEN).toBe(result.token.token);
-    expect(env.JINI_ALLOWED_ORIGINS).toBe(STUDIO_DEV_ORIGINS.join(','));
+    expect(env.JINI_ALLOWED_ORIGINS).toBe(VIBECODING_DEV_ORIGINS.join(','));
     expect(result.token.tokenFile).toBe(path.join(home, '.zana', 'api-token'));
   });
 
@@ -320,7 +320,7 @@ describe('hardenDaemonBoot', () => {
 });
 
 describe('applyOriginAllowList', () => {
-  it('sets the Studio dev origins when nothing is configured', () => {
+  it('sets the Vibecoding dev origins when nothing is configured', () => {
     const env: NodeJS.ProcessEnv = {};
     const result = applyOriginAllowList({ env });
 
@@ -336,7 +336,7 @@ describe('applyOriginAllowList', () => {
 
   it('treats a whitespace-only list as unset', () => {
     const env: NodeJS.ProcessEnv = { JINI_ALLOWED_ORIGINS: '  ' };
-    expect(applyOriginAllowList({ env })).toBe(STUDIO_DEV_ORIGINS.join(','));
+    expect(applyOriginAllowList({ env })).toBe(VIBECODING_DEV_ORIGINS.join(','));
   });
 
   it('accepts a caller-supplied origin list', () => {
@@ -349,7 +349,7 @@ describe('applyOriginAllowList', () => {
   it('lists only exact http loopback origins — never a bare port, never https, never a LAN host', () => {
     // Regression guard for the F6 decision: `JINI_WEB_PORT` was rejected because it admits
     // https:// and any private-LAN host on the same port. Every entry here must be a full origin.
-    for (const origin of STUDIO_DEV_ORIGINS) {
+    for (const origin of VIBECODING_DEV_ORIGINS) {
       expect(origin).toMatch(/^http:\/\/(localhost|127\.0\.0\.1):\d+$/);
     }
   });

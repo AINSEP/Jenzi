@@ -1,7 +1,8 @@
 import { buildAgentPageMap } from "@jini-ai/admin/core";
 import type { DomPageDriverPage } from "@jini-ai/agentic/dom";
 import { ADMIN_PANELS } from "../panels";
-import { navigate } from "./router";
+import { currentRoutePath, navigate } from "./router";
+import { publishContentRefresh } from "./content-refresh-bus";
 
 /**
  * @file Which admin pages an agent may navigate to, and the route path that gets there.
@@ -30,7 +31,7 @@ import { navigate } from "./router";
  * Detail routes (`/posts/:id`, `/collections/:key/:entryId`, …) are deliberately absent unless a
  * panel names one with a param-free pattern (see `widgets`' `/regions` in `panels.tsx`): most need
  * an id an agent has to look up first, and the tool for that is the content catalog
- * (`content_post_list` and friends), not a navigation allowlist that would have to enumerate every
+ * (`content_read.content_post` and friends), not a navigation allowlist that would have to enumerate every
  * row in the database.
  */
 
@@ -68,6 +69,34 @@ const PANEL_LABELS: Readonly<Record<string, string>> = Object.fromEntries(
   ADMIN_PANELS.map((panel) => [panel.id, panel.nav?.label ?? humanizeId(panel.id)]),
 );
 
+/** The label an agent sees for a published page id. `PANEL_LABELS` is keyed by panel id; a
+ *  per-route agent page id (`widget-regions`) was never a panel id, so it falls through to
+ *  `humanizeId` here too, not just inside `PANEL_LABELS` itself. */
+function labelForPageId(pageId: string): string {
+  return PANEL_LABELS[pageId] ?? humanizeId(pageId);
+}
+
+/** One agent-navigable admin screen: published page id, label, and route path. */
+export interface AdminAgentScreen {
+  readonly id: string;
+  readonly label: string;
+  readonly path: string;
+}
+
+/**
+ * Every published page id with its label and route path, in {@link ADMIN_AGENT_PAGE_PATHS} order —
+ * the same pairs {@link buildAdminAgentPages} hands `page.navigate`, minus the navigate thunk.
+ *
+ * The source of `apps/website/src/features/site-inspection/admin-screens.generated.ts`, the server's
+ * checked-in copy that `site_describe_capabilities` reports (the server cannot import this browser
+ * bundle). `__tests__/admin-screens-manifest.unit.test.ts` fails when the two disagree.
+ *
+ * @returns One `{id, label, path}` per published page id.
+ */
+export function listAdminAgentScreens(): readonly AdminAgentScreen[] {
+  return Object.entries(ADMIN_AGENT_PAGE_PATHS).map(([id, path]) => ({ id, label: labelForPageId(id), path }));
+}
+
 /**
  * Projects {@link ADMIN_AGENT_PAGE_PATHS} into the `pages` record `createDomPageDriver` takes —
  * each published page id paired with the label `page.find_elements`/`page.navigate` will show for
@@ -85,11 +114,14 @@ export function buildAdminAgentPages(): Readonly<Record<string, DomPageDriverPag
     Object.entries(ADMIN_AGENT_PAGE_PATHS).map(([pageId, routePath]) => [
       pageId,
       {
-        // `PANEL_LABELS` is keyed by panel id; a per-route agent page id (`widget-regions`) was
-        // never a panel id, so it falls through to `humanizeId` here too, not just inside
-        // `PANEL_LABELS` itself.
-        label: PANEL_LABELS[pageId] ?? humanizeId(pageId),
+        label: labelForPageId(pageId),
         navigate: () => {
+          // Navigating to the route already displayed is a no-op: `useRouteLocation`'s snapshot
+          // string is unchanged, so nothing remounts and the screen keeps rendering what it
+          // fetched at mount. Every other destination mounts fresh and fetches in its own mount
+          // effect, so this is the only case where an agent asking to SEE a screen would otherwise
+          // be shown a stale one.
+          if (currentRoutePath() === routePath) publishContentRefresh();
           navigate(routePath);
         },
       },

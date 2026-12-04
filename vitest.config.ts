@@ -12,7 +12,7 @@ export default defineConfig({
       // `apps/admin` addresses its own `src/` as `@/` (see `apps/admin/vite.config.ts`), and a test
       // importing anything under `features/` pulls that alias in transitively. Without it here the
       // `apps/**/__tests__/**` glob above can only ever run tests over modules with no internal
-      // imports, which is not a useful subset. `apps/studio` declares no `@` alias of its own, so
+      // imports, which is not a useful subset. `apps/vibecoding` declares no `@` alias of its own, so
       // `@/` means one thing repo-wide.
       "@": path.resolve(__dirname, "apps/admin/src"),
     },

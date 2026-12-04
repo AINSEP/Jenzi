@@ -62,6 +62,7 @@ describe('project lifecycle (real apps/server daemon, end to end)', () => {
   let projectPort: number;
   let projectDir: string;
   let firstPid: number;
+  let vibecodingPort: number;
 
   beforeAll(async () => {
     scratchBase = await mkdtemp(path.join(os.tmpdir(), 'zana-project-lifecycle-'));
@@ -126,6 +127,41 @@ describe('project lifecycle (real apps/server daemon, end to end)', () => {
   );
 
   it(
+    'opens the renamed vibecoding section with a project-scoped API proxy and keeps old links working',
+    async () => {
+      const project = supervisorA.list().find((item) => item.id === projectId)!;
+      const url = project.urls!.vibecoding;
+      expect(url).toBe(`http://127.0.0.1:${projectPort}/vibecoding`);
+
+      const legacy = await fetch(`http://127.0.0.1:${projectPort}/studio`, { redirect: 'manual' });
+      expect(legacy.status).toBe(302);
+      expect(legacy.headers.get('location')).toBe('/vibecoding');
+
+      const redirect = await fetch(url, { redirect: 'manual' });
+      expect(redirect.status).toBe(302);
+      const target = redirect.headers.get('location')!;
+      vibecodingPort = Number(new URL(target).port);
+      expect(vibecodingPort).not.toBe(projectPort);
+      const page = await fetch(target);
+      expect(page.status).toBe(200);
+      expect(await page.text()).toContain('<title>Zana Vibecoding</title>');
+
+      // The browser gets authenticated daemon access only through this UI's server-side proxy.
+      const direct = await fetch(`http://127.0.0.1:${projectPort}/api/agents`);
+      expect(direct.status).toBe(401);
+      const proxied = await fetch(new URL('/api/agents', target));
+      expect(proxied.status).toBe(200);
+      const status = await fetch(new URL('/api/sandbox/state', target));
+      expect(status.status).toBe(200);
+      expect(await status.json()).toEqual({ booted: false, previewUrl: null });
+
+      const reopened = await fetch(url, { redirect: 'manual' });
+      expect(reopened.headers.get('location')).toBe(target);
+    },
+    60_000,
+  );
+
+  it(
     'reconcile() from a second supervisor instance proves, reclaims, and stops the still-live orphan',
     async () => {
       // Simulates an app restart: a brand-new supervisor, sharing only the on-disk registry and
@@ -150,6 +186,7 @@ describe('project lifecycle (real apps/server daemon, end to end)', () => {
 
       expect(isProcessAlive(firstPid)).toBe(false);
       await expect(isPortFree(projectPort)).resolves.toBe(true);
+      await expect(isPortFree(vibecodingPort)).resolves.toBe(true);
     },
     15_000,
   );

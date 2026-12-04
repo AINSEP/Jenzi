@@ -14,6 +14,10 @@ import { RoutedA2uiSurfaceCard } from "./RoutedA2uiSurfaceCard";
 import { OverflowAwareMcpUiSurfaceCard } from "./OverflowAwareMcpUiSurfaceCard";
 import { SlowRunNoticeCard } from "./SlowRunNoticeCard";
 import { SelectedAgentPluginTray } from "./SelectedAgentPluginTray";
+import { FolderDropNotice } from "./FolderDropNotice";
+import { PushToTalkMicButton } from "../../features/voice-input/PushToTalkMicButton";
+import { useComposerVoiceInput } from "../../features/voice-input/hooks/use-composer-voice-input.hooks";
+import { VOICE_INPUT_ENABLED } from "../../features/voice-input/voice-input-config";
 import { hasUsableAdminKey, selectedLocalCliReasoning } from "../../lib/execution-settings";
 import type { UseAssistantChats } from "../../hooks/use-assistant-chats.hooks";
 import "../../styles/assistant.css";
@@ -32,6 +36,8 @@ import {
   useAssistantTransportSeam,
   useAttachmentUploader,
   useAttachmentUploaderSeam,
+  useAttachmentValidator,
+  useAttachmentValidatorSeam,
   useByokRuntime,
   useByokRuntimeSeam,
   useChatsSeam,
@@ -48,14 +54,17 @@ import {
   useRuntimeAccessSeam,
   useSelectedAgentPlugins,
   useSelectedPluginChips,
+  useFolderDropBridge,
 } from "./hooks/AssistantDock.hooks";
+import type { DragEvent } from "react";
 
 // `resolveComposerDiscoveryOutcome` lives in `AssistantDock.hooks.tsx` now (2026-08-18, alongside
-// `shouldPublishOnMessagesChange`/`resolveRunContext` as a third pure decision helper), but has an
-// external consumer outside this folder
-// (`features/plugins/__tests__/agent-plugin-capability-adapter.unit.test.ts`) — per `INFO.md`'s
-// Components rule 2 ("a hook with an external consumer gets re-exported by name from the component
-// file"), it stays reachable at this same import path.
+// `shouldPublishOnMessagesChange`/`resolveRunContext` as a third pure decision helper). Per
+// `INFO.md`'s Components rule 2 ("a hook with an external consumer gets re-exported by name from the
+// component file") it stays reachable at this same import path, which is how
+// `__tests__/resolve-composer-discovery-outcome.unit.test.ts` reaches it. (Its one consumer outside
+// this folder, `features/plugins/__tests__/agent-plugin-capability-adapter.unit.test.ts`, was deleted
+// 2026-09-15 with the candidate Agent Plugin capability projection it tested.)
 export { resolveComposerDiscoveryOutcome, type ResolveComposerDiscoveryOutcomeDeps } from "./hooks/AssistantDock.hooks";
 
 /**
@@ -96,6 +105,20 @@ export { resolveComposerDiscoveryOutcome, type ResolveComposerDiscoveryOutcomeDe
  */
 const mcpUiToolCaller = createMcpUiToolCaller("", { path: "/api/admin/v1/mcp-ui/tool-calls" });
 /**
+ * Computed once, module scope — same posture as `mcpUiToolCaller` above, and for the same reason:
+ * `registerExtEventRenderer`'s render-function argument below is re-invoked by `@jini-ai/chat/react`
+ * on every transcript render of an active `mcp-ui` event, not just once at registration. Building
+ * this URL inline there (as it used to be) minted a fresh `new URL(...)` object every such call —
+ * same string value, new identity — which flows straight through `OverflowAwareMcpUiSurfaceCard` ->
+ * `McpUiSurfaceCard` -> `McpUiHost` into Jini's `useMcpUiHost`, where `rendererProps = useMemo(...,
+ * [html, sandboxProxyUrl, ...])` (`useMcpUiHost.ts`) treats a changed `sandboxProxyUrl` identity as a
+ * reason to recompute even when `html` (the real View content) hasn't changed — silently defeating
+ * that memo on every re-render (2026-09-05 Gemini audit finding 33, confirmed by tracing into
+ * `useMcpUiHost.ts`). `globalThis.location.origin` does not change for the life of this tab, so
+ * hoisting to a plain module-scope constant is exact, not an approximation.
+ */
+const assistantMcpUiSandboxProxyUrl = buildAssistantMcpUiSandboxProxyUrl(globalThis.location.origin);
+/**
  * Registered via the low-level `registerExtEventRenderer` (not Jini's own
  * `registerMcpUiSurfaceRenderer` convenience call, which would bind `McpUiSurfaceCard` itself with
  * no seam to wrap it) so this dock can render `OverflowAwareMcpUiSurfaceCard` instead — the "Show
@@ -134,7 +157,7 @@ registerExtEventRenderer(MCP_UI_EXT_EVENT_NAME, (props) => (
     // same-origin route would hand any third-party MCP server's HTML this admin origin's full
     // authority, because `@mcp-ui/client`'s `AppFrame` hardcodes `allow-same-origin` on the iframe
     // it creates.
-    sandboxProxyUrl={buildAssistantMcpUiSandboxProxyUrl(globalThis.location.origin)}
+    sandboxProxyUrl={assistantMcpUiSandboxProxyUrl}
   />
 ));
 
@@ -291,12 +314,30 @@ export interface AssistantDockProps {
    */
   useAttachmentUploader?: typeof useAttachmentUploader;
   /**
+   * Injectable seam for the composer's attachment liveness validator — see
+   * {@link useAttachmentValidator}. Defaults to the real hook, same rationale as
+   * `useAttachmentUploader` above: the real hook's validator probes `/api/attachments/:ref` with a
+   * real `fetch`, which a fake bypasses entirely.
+   */
+  useAttachmentValidator?: typeof useAttachmentValidator;
+  /**
    * Injectable seam for the Local CLI picker's agent list/rescan/daemon-online poll — see
    * {@link useRuntimeAccess}. Defaults to the real hook, same 2026-08-18 rationale as the two
    * above: the real hook's `listAgents`/`rescanAgents`/`daemonOnline` are all `fetch`-backed, which
    * a fake bypasses entirely.
    */
   useRuntimeAccess?: typeof useRuntimeAccess;
+  /**
+   * SPEC-053: invoked once `useFolderDrop`'s `handleDropCapture` is ready, so `App.tsx`'s wrapping
+   * `<aside onDropCapture={...}>` (`AssistantChrome`) can forward a real drop event into it — capture
+   * phase, before `@jini-ai/chat`'s own bubble-phase drop handling would expand a dropped folder into
+   * per-leaf attachment files. See {@link useFolderDropBridge}'s own doc (`AssistantDock.hooks.tsx`)
+   * for why this is a callback rather than a `forwardRef`/`useImperativeHandle` pair: it keeps
+   * `AssistantDock` a plain function component, unchanged for every existing caller that renders it
+   * without this prop (e.g. this component's own tests). Optional — a caller that does not pass it
+   * (any test rendering `AssistantDock` directly) simply never receives folder-drop capture events.
+   */
+  onFolderDropCaptureReady?: (handleDropCapture: (event: DragEvent<HTMLElement>) => void) => void;
 }
 
 /**
@@ -347,7 +388,9 @@ export function AssistantDock({
   useComposerCapabilities: useComposerCapabilitiesOverride,
   useAssistantTransport: useAssistantTransportOverride,
   useAttachmentUploader: useAttachmentUploaderOverride,
+  useAttachmentValidator: useAttachmentValidatorOverride,
   useRuntimeAccess: useRuntimeAccessOverride,
+  onFolderDropCaptureReady,
 }: AssistantDockProps) {
   const agentBridge = resolveAgentBridge(agentBridgeProp);
   // Translates this component's own pane chrome (eyebrow, title fallback, composer placeholder)
@@ -364,10 +407,23 @@ export function AssistantDock({
     configLoaded,
   });
 
-  const transport = useAssistantTransportSeam(useAssistantTransportOverride, { executionConfigRef });
-  const uploadAttachments = useAttachmentUploaderSeam(useAttachmentUploaderOverride);
-  const runtimeAccess = useRuntimeAccessSeam(useRuntimeAccessOverride);
+  // Resolved BEFORE the transport, which now takes `chats.ensureConversationId`: turn 1's run must
+  // be able to adopt this pane's conversation before it is dispatched, because the lazy adoption
+  // driven by `onMessagesChange` starts too late for the run to carry the id. See
+  // `CreateTovuAssistantTransportOptions.ensureConversationId` for the full mechanism.
   const chats = useChatsSeam(useChats);
+  const transport = useAssistantTransportSeam(useAssistantTransportOverride, {
+    executionConfigRef,
+    ensureConversationId: chats.ensureConversationId,
+    // Defect 2 (2026-09-11): the same reasoning one line up, for the message rather than the
+    // conversation. `startRun` awaits this before dispatching, so the user's turn is durable before
+    // a run that may fail to deliver it exists at all — see `persistUserTurn`'s own doc in
+    // `use-assistant-chats.hooks.ts`.
+    persistUserTurn: chats.persistUserTurn,
+  });
+  const uploadAttachments = useAttachmentUploaderSeam(useAttachmentUploaderOverride);
+  const validateAttachments = useAttachmentValidatorSeam(useAttachmentValidatorOverride);
+  const runtimeAccess = useRuntimeAccessSeam(useRuntimeAccessOverride);
   /**
    * The composer's discovery catalog, projected asynchronously (debate 2, "Composer slash
    * commands") — replaces the pre-2026-08-12 static `TOVU_COMPOSER_DISCOVERY_GROUPS` import. See
@@ -388,6 +444,17 @@ export function AssistantDock({
   });
   // See `useSelectedPluginChips`'s own doc for the projection and its label-fallback reasoning.
   const selectedPluginChips = useSelectedPluginChips(selectedPluginRefIds, composerCapabilities);
+
+  /**
+   * Owns the `ChatPaneComposerHandle` a voice transcript is delivered through. No Jini change was
+   * needed: `composerHandle` and its append-don't-replace `insertText` already existed — see
+   * `use-composer-voice-input.hooks.ts`.
+   */
+  const voiceInput = useComposerVoiceInput();
+  // SPEC-053: folder-drop-to-path + fs-files `custom` root wiring — reuses `voiceInput`'s own
+  // `composerHandle` (the same "insert text into the composer" seam a voice transcript already goes
+  // through) rather than owning a second ref to the same `ChatPaneComposerHandle`.
+  const folderDrop = useFolderDropBridge({ composerHandle: voiceInput.composerHandle }, onFolderDropCaptureReady);
 
   const handleMessagesChange = useMessagesChangeHandler({ chats });
   const runContext = useRunContext({
@@ -506,6 +573,11 @@ export function AssistantDock({
         // the ungated in-page WebMCP surface — see that option's own doc for why that stays opt-in.
         agentControl={{ enabled: true, bridgeAccess: agentBridge?.bridgeAccess }}
         uploadAttachments={uploadAttachments}
+        // Restores a persisted draft's ATTACHMENTS, not just its text. `@jini-ai/chat` caches the
+        // references but hands back only the subset a host confirms is still served — the staged
+        // bytes sit under the daemon's `retentionMs` (one hour, not overridden here), and a chip for
+        // a pruned file looks intact and fails at send. Absent, the package restores text only.
+        validateAttachments={validateAttachments}
         // Host-owned, data-only inventory, now an async projection (debate 2) instead of a static
         // import. Jini renders/filter/selects it generically; these rows describe source-backed
         // resources and do not claim that Agent Plugin installation or execution exists. The same
@@ -513,6 +585,20 @@ export function AssistantDock({
         composerSlots={{
           discoveryGroups: composerCapabilities.groups,
           onDiscoverySelect: handleComposerDiscoverySelect,
+          // Renders next to the composer's "+" trigger in the footer action row, not above the
+          // input — owner report: the mic previously rode `leadingAccessory` below (the pinned-
+          // context zone) and read as a stray circular badge half-overlapping the input's top
+          // edge. `footerLeadingAccessory` (`@jini-ai/chat` 2026-09-06) is a new footer-row slot
+          // added for exactly this: unlike `footerAccessories` (reserved for `AgentRuntimePicker`,
+          // pushed to the row's far end) or `plusMenuItems` (plain click-to-select buttons, no room
+          // for this button's press-and-hold/recording-indicator UI), it renders host content
+          // immediately after the attach/discovery button with no change to the button itself.
+          //
+          // Owner report, 2026-09-13: the button should not show at all in Workspace chat.
+          // `VOICE_INPUT_ENABLED` (`voice-input-config.ts`) is the reversible switch — `undefined`
+          // here omits the slot entirely rather than rendering a disabled/hidden button, and
+          // flipping that one constant back to `true` restores this exactly as it was.
+          footerLeadingAccessory: VOICE_INPUT_ENABLED ? <PushToTalkMicButton onTranscript={voiceInput.insertTranscript} /> : undefined,
         }}
         // Renders the pinned-plugin chip tray above the composer's textarea. NOT passed inside
         // `composerSlots` above — verified live (2026-08-21) that `ChatPane`'s own
@@ -527,7 +613,29 @@ export function AssistantDock({
         // something introduced here. Using this top-level prop instead (unused by this component
         // until now) avoids the gap entirely, with no change to Jini's package needed.
         // `null` when nothing is pinned (`SelectedAgentPluginTray`'s own early return).
-        leadingAccessory={<SelectedAgentPluginTray chips={selectedPluginChips} onRemove={removePluginRef} />}
+        //
+        // `FsFolderIndicator` used to render here, above the plugin chips, as an always-visible
+        // "No folder set" control. Unpinned 2026-09-10 on the owner's call: a persistent chip for a
+        // capability most sessions never use is clutter on the one surface that must stay quiet.
+        // ONLY the mount is removed — the component, its route, and the `custom` fs root all still
+        // work (`features/fs-files/`), so restoring this is re-adding the element, nothing more.
+        //
+        // `FolderDropNotice` (SPEC-053) takes this same slot back, but only transiently: unlike the
+        // old always-visible chip, it renders `null` except right after a folder drop, and clears
+        // itself again (auto-dismiss or explicit dismiss) — a fragment here adds no DOM node of its
+        // own, so `assistant.css`'s `.admin-chat-dock > * { flex: 1 }` selector still reaches
+        // `ChatPane`'s own root exactly as before (see `App.tsx`'s own comment on why a real wrapper
+        // element in this position is a layout trap).
+        leadingAccessory={
+          <>
+            <FolderDropNotice notice={folderDrop.notice} onDismiss={folderDrop.dismiss} onRetry={folderDrop.retry} />
+            <SelectedAgentPluginTray chips={selectedPluginChips} onRemove={removePluginRef} />
+          </>
+        }
+        // Populated by `ChatPane` itself on mount; `PushToTalkMicButton`'s transcript is written
+        // through it. Append-only by contract, so a transcript can never clobber a half-written
+        // message — see `use-composer-voice-input.hooks.ts`.
+        composerHandle={voiceInput.composerHandle}
         // No `attachmentAccept` on purpose: the upload path is kind-agnostic end to end, so a
         // type filter here has no security or correctness payoff, only friction. `attachments.ts`
         // (`@jini-ai/http-kit`) sniffs `detectAttachmentKind` from the leading bytes and stores

@@ -31,7 +31,7 @@ export type ProjectStatus = 'stopped' | 'starting' | 'running' | 'failed';
 export interface ProjectUrls {
   readonly site: string;
   readonly admin: string;
-  readonly studio: string;
+  readonly vibecoding: string;
 }
 
 /** The DTO crossing the preload bridge — see this module's header for why it is narrower than the
@@ -82,12 +82,9 @@ export const SHELL_IPC_CHANNELS = Object.freeze({
 /**
  * The three URLs a running project answers at.
  *
- * `site` is the project's own daemon origin — the one URL guaranteed to mean something today (at
- * minimum its unauthenticated `/api/health`). `admin` and `studio` follow the route convention
- * `21-multi-site-architecture.md`'s migration plan settles on for a future stage (`/admin`,
- * `/studio` on the same per-project origin) but `apps/server` does not mount those paths yet — this
- * is a documented placeholder for the renderer to open ahead of that server work landing, not a
- * working page today. Tracked as a known gap in this handoff's report, not silently assumed away.
+ * `site` is the project's daemon origin, which proxies the generated site. `/vibecoding` starts
+ * and redirects to a dedicated UI connected to this project's daemon. `/admin` remains reserved
+ * and answers 501 until the per-project admin view is implemented.
  *
  * @param port - The project's allocated port.
  * @returns The three URLs, all on the project's own loopback origin.
@@ -96,7 +93,7 @@ export const SHELL_IPC_CHANNELS = Object.freeze({
  */
 function buildProjectUrls(port: number): ProjectUrls {
   const origin = `http://127.0.0.1:${port}`;
-  return { site: origin, admin: `${origin}/admin`, studio: `${origin}/studio` };
+  return { site: origin, admin: `${origin}/admin`, vibecoding: `${origin}/vibecoding` };
 }
 
 /**

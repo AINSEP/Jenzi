@@ -1,9 +1,29 @@
+import type {
+  PublishContentConfirmResult,
+  PublishContentExecuteResult,
+  PublishContentPeerSummary,
+  PublishContentPlanResult,
+} from "@tovu/publish-content-ui";
+
+import { isPageUnloading } from "./page-lifecycle";
 import { siteUrl } from "./site-url";
 import { mockRequest } from "./mock-backend";
 
 export const WORKSPACE_ID = "workspace-local";
 
 const BASE = "/api/admin/v1";
+
+/** The peer-scoped prefix every publish-content push call hangs off — the peer is named in the PATH
+ *  (`routes/publish-content/peer-transport.ts`), never in a body, and never as a URL or credential. */
+function publishContentPeerPath(peerId: string): string {
+  return `/workspaces/${WORKSPACE_ID}/publish-content/peers/${encodeURIComponent(peerId)}`;
+}
+
+/** The zero-setup connect action's own path — a workspace-scoped singleton, not peer-scoped, since
+ *  there is nothing to name until it exists (`routes/publish-content/destination.ts`). */
+function publishContentDestinationPath(): string {
+  return `/workspaces/${WORKSPACE_ID}/publish-content/destination`;
+}
 
 export interface AdminUser {
   id: string;
@@ -129,6 +149,11 @@ export interface AdminExternalMcpServer {
   writeGrantsUpdatedByPrincipalId: string | null;
   writeGrantsUpdatedAt: string | null;
   envNames: string[];
+  /** Whether a static access token (auth mode `static_env`) is stored. Presence only — the token is
+   *  sealed and never returned. Optional so an API that predates the field reads as "none stored". */
+  hasAccessToken?: boolean;
+  /** For a `stdio` + `static_env` server: which environment variable receives that token. */
+  accessTokenEnvName?: string | null;
   oauth: AdminExternalMcpOAuthView;
 }
 
@@ -178,6 +203,12 @@ export interface AdminExternalMcpServerInput {
   env?: string;
   /** Absent keeps an existing row's auth mode; otherwise one of `none` | `static_env` | `oauth`. */
   authMode?: string;
+  /** SECRET, write-only, `static_env` only. Tri-state like {@link env}: omit to keep the stored token,
+   *  a string replaces it, `""` clears it. Delivered as `Authorization: Bearer` to a hosted server, or
+   *  as {@link accessTokenEnvName} to a local command. */
+  accessToken?: string;
+  /** For `stdio` + `static_env`: the environment variable that receives {@link accessToken}. */
+  accessTokenEnvName?: string;
   oauth?: AdminExternalMcpOAuthInput;
 }
 
@@ -242,9 +273,9 @@ export interface AdminExternalMcpProbeResult {
 
 /**
  * One connection's live admission accounting from the RUNNING agent daemon — a subset of
- * `mcp-federation/trust.ts`'s `FederatedAdmissionReport`, mirrored per connection the way
- * `GET .../mcp-servers/admissions` proxies it from the daemon's own `GET /api/federation/admissions`
- * (`src/server/routes/admin/external-mcp/admissions.ts`, C-008).
+ * `mcp-federation/trust.ts`'s `FederatedAdmissionReport`, FLATTENED per connection by
+ * {@link api.getExternalMcpAdmissions} (see {@link RawAdmissionConnection} for why that flattening
+ * step exists and is not optional).
  *
  * `admitted` intentionally carries only what a drift banner needs (a name and whether it is
  * write-authorized), not the full `AdmittedFederatedTool` the daemon holds (which also carries a
@@ -260,13 +291,135 @@ export interface AdminFederatedAdmissionEntry {
   allowlistedButAbsent: string[];
   /** Names write-authorized but not also allowlisted — a write grant that can never take effect. */
   writeAllowedButNotAllowlisted: string[];
+  /**
+   * Whether this connection came from a first-party plugin preset (`mcp-federation/presets.ts`)
+   * rather than this workspace's editable roster — `AttachFederatedToolsResult.reports`'s own field,
+   * relayed verbatim through two passthrough hops. `external-mcp-admissions-rules.ts` reads this to
+   * tell "no roster card because this is a preset, by design" apart from "no roster card because the
+   * operator deleted it" — both used to look identical (no roster card either way), which is why a
+   * genuinely-deleted-but-still-live connection was silently reported as agreeing instead of as
+   * drift (2026-09-07). Optional, not defaulted at this type's boundary: an older daemon build that
+   * predates this field omits it, and `!entry.isPreset` already reads `undefined` the same as
+   * `false` — the safe direction, since it means "warn about a live connection" rather than "stay
+   * silent about one that might not be a preset".
+   */
+  isPreset?: boolean;
 }
 
-/** `GET .../mcp-servers/admissions`'s response shape (C-008). A down daemon is a 503 — see
+/**
+ * One SAVED, enabled external-MCP row the daemon could not even attempt to connect — it never
+ * reached `attachFederatedMcpTools` at all, so it has no matching {@link AdminFederatedAdmissionEntry}
+ * either. Most commonly a sealed env block that failed to decrypt because the site token is not
+ * available (`assistant/external-mcp-store.ts`'s `openExternalMcpEnv`).
+ *
+ * `reason` is the daemon's own operator-facing failure string
+ * (`readEnabledExternalMcpConfigs`/`external-mcp-store.ts`) — already guaranteed secret-free by that
+ * module's own contract (`admin-http/routes/external-mcp/probe.ts`'s INV-006 doc relays the
+ * identical string to an operator today), never a raw stack trace or provider error. Even so,
+ * `external-mcp-admissions-rules.ts` does not interpolate this string into the banner verbatim — it
+ * classifies known reasons (today: a decrypt failure) into fixed, translated-or-English copy, and
+ * falls back to the pre-existing generic message for anything it does not recognize, rather than
+ * rendering server-authored text straight into UI copy.
+ */
+export interface AdminExternalMcpConfigFailure {
+  connectionId: string;
+  reason: string;
+}
+
+/** `GET .../mcp-servers/admissions`'s response shape (C-008), AFTER {@link api.getExternalMcpAdmissions}
+ *  has flattened it — see {@link RawAdmissionConnection}. A down daemon is a 503 — see
  *  {@link api.getExternalMcpAdmissions}'s own doc — never an empty `connections` array, so "the
  *  assistant is not running" and "it is running with nothing admitted" stay distinguishable. */
 export interface AdminExternalMcpAdmissionsSnapshot {
   connections: AdminFederatedAdmissionEntry[];
+  /**
+   * Optional and NOT defaulted to `[]` at this type's boundary — absent for an older daemon build
+   * that predates this field (`federation-admissions-route.ts`'s own doc), the same "absent means
+   * unknown, not zero" reasoning {@link AdminFederatedAdmissionEntry.isPreset} already uses one field
+   * over. `external-mcp-admissions-rules.ts`'s `describeAdmissionDrift` treats a missing array the
+   * same as an empty one (no known failures to report), so callers that never populate this — every
+   * pre-existing test fixture included — keep behaving exactly as before.
+   */
+  configFailures?: AdminExternalMcpConfigFailure[];
+}
+
+/**
+ * The wire shape `GET .../mcp-servers/admissions` (C-008) actually sends, BEFORE
+ * {@link api.getExternalMcpAdmissions} normalizes it into {@link AdminFederatedAdmissionEntry} — one
+ * entry per connection, exactly `federation-admissions-route.ts`'s own
+ * `FederationAdmissionsRouteDeps.reports` shape, serialized untouched: that daemon route "is a pure
+ * serializer, never a reshape point" by its own header, and `admin-http/routes/external-mcp/
+ * admissions.ts` (C-008's own proxy) deliberately treats the body as `unknown` and relays it
+ * VERBATIM too — proven by `admin-external-mcp-admissions-routes.test.ts`'s "a live daemon's real
+ * report is relayed verbatim" test, which this type must keep matching rather than the other way
+ * around.
+ *
+ * So every admission field arrives nested one level deeper than {@link AdminFederatedAdmissionEntry}
+ * declares — under `report`, not on the entry itself. Before `getExternalMcpAdmissions` normalized
+ * this (ADM-003, 2026-09-08), `entry.admitted` (and every sibling field) was `undefined` for EVERY
+ * connection the daemon ever reported, which is what crashed `<ExternalMcpSettingsPanel>`:
+ * `external-mcp-admissions-rules.ts`'s several reads of it (`connectionLevelEntry`,
+ * `liveOnlyEntries`, `describeConnectionDrift`, `removedButStillRunningEntry`) all assumed the flat
+ * shape and none of them were guarded, because that file's contract — matching what
+ * `AdminFederatedAdmissionEntry` has always declared — was never wrong; only this one wire hop
+ * silently violated it. This type documents the wire's REAL shape so that hop can close the gap
+ * itself, instead of every downstream reader growing a defensive `?.` that would collapse a real
+ * empty admitted set and a missing one into the same silent zero (see that function's own doc on
+ * why `savedAllowedToolNames === undefined` is load-bearing, not a default).
+ */
+interface RawAdmissionConnection {
+  readonly connectionId: string;
+  /** Absent for an older daemon build that predates this field — see
+   *  {@link AdminFederatedAdmissionEntry.isPreset}'s own doc on why that must NOT default to `false`. */
+  readonly isPreset?: boolean;
+  /**
+   * NOT optional here, and {@link flattenAdmissionConnection} reads into it unguarded — deliberately,
+   * unlike `isPreset` above. Proven from `bootstrap.ts`'s OWN construction code, not from a type
+   * declaration (a type declaration is exactly what lied about this shape last time): `attachFederatedMcpTools`
+   * only ever pushes a `reports` entry from inside `if (attached.report) reports.push({ connectionId,
+   * report: attached.report, isPreset })` — there is no code path that pushes an entry with no
+   * `report`. That gate has existed, unchanged, since the very first commit that introduced this
+   * `reports` shape (`e3843594`) — every daemon build in this repo's entire history that can produce a
+   * `reports` entry at all produces one with a real `report`. `isPreset` is optional because it was
+   * added LATER (`333eb70e`, 2026-09-07) and an already-running older daemon process predates it;
+   * `report` has no such history — it is not a "recently added field" case.
+   *
+   * A future entry that somehow arrives without one anyway (corrupt payload, a hand-rolled test double
+   * that skips this constraint) should throw here, not be silently read as "admitted nothing" — the
+   * same "every refusal is reportable, never silent" reasoning `external-mcp-admissions-rules.ts`'s own
+   * header states, and the reason `getExternalMcpAdmissions` does NOT also do `raw.report ?? {...}`
+   * next to its `raw.connections ?? []` guard: `?? []` there defends a shape a REAL test in this repo
+   * already sends (`api-long-tail-endpoints.unit.test.ts`'s shared empty-body fetch stub); no
+   * equivalent real producer of a report-less connection exists to defend against, so adding one would
+   * be a speculative branch with no provable correct behavior, not a fix for anything ever observed.
+   */
+  readonly report: {
+    readonly admitted: readonly { readonly remoteName: string; readonly writeAuthorized: boolean }[];
+    readonly refused: readonly { readonly remoteName: string; readonly reason: AdminToolRefusalReason }[];
+    readonly allowlistedButAbsent: readonly string[];
+    readonly writeAllowedButNotAllowlisted: readonly string[];
+  };
+}
+
+/** Un-nests one {@link RawAdmissionConnection} into the flat {@link AdminFederatedAdmissionEntry}
+ *  contract every other reader in this app is written against. `isPreset` is copied only when the
+ *  wire actually sent it, never defaulted, for the same reason the type doc above states.
+ *  `raw.report.*` below is read unguarded on purpose: `federation-admissions-route.ts:48` types
+ *  `report` non-optional and `:61` (`res.status(200).json({ connections: deps.reports })`) is a pure
+ *  pass-through of that same typed value, in the same process — the producer's type IS the
+ *  serializer's input, not a second, independently-authored type the wire could drift out of sync
+ *  with (that drift, across a boundary, is what `admitted`/`refused`/etc. being nested under `report`
+ *  in the first place actually was — see {@link RawAdmissionConnection}'s own doc). No guard needed.
+ *  @complexity O(1) — copies four already-computed arrays, does not iterate them. */
+function flattenAdmissionConnection(raw: RawAdmissionConnection): AdminFederatedAdmissionEntry {
+  return {
+    connectionId: raw.connectionId,
+    admitted: raw.report.admitted as { remoteName: string; writeAuthorized: boolean }[],
+    refused: raw.report.refused as { remoteName: string; reason: AdminToolRefusalReason }[],
+    allowlistedButAbsent: raw.report.allowlistedButAbsent as string[],
+    writeAllowedButNotAllowlisted: raw.report.writeAllowedButNotAllowlisted as string[],
+    ...(raw.isPreset !== undefined ? { isPreset: raw.isPreset } : {}),
+  };
 }
 
 /** One required-for-production env var's presence — never its value. Mirrors
@@ -298,6 +451,16 @@ export interface AdminDeploymentOverview {
   envVars: AdminDeploymentEnvVarStatus[];
   /** `gh`/`vercel` PATH presence, in server display order. See {@link AdminDeployCliStatus}. */
   deployClis: AdminDeployCliStatus[];
+}
+
+/** Mirrors `ObservabilityConfig` in `apps/website/src/platform/observability/config.ts`, flattened
+ *  for the wire the same way {@link AdminDeploymentOverview} flattens its own source config.
+ *  `serviceName` is `null` whenever `enabled` is `false` — there is no service name to report for
+ *  a port that never loads the OTel SDK. Deliberately does NOT carry the OTLP endpoint itself: that
+ *  can embed a collector hostname or credential, and this status read only needs to answer on/off. */
+export interface AdminObservabilityStatus {
+  enabled: boolean;
+  serviceName: string | null;
 }
 
 /** One row of the admin Sites screen — mirrors `SiteListEntry` in
@@ -573,6 +736,48 @@ export interface AdminPublishCredentialsSnapshot {
   executionMode: AdminPublishExecutionMode;
 }
 
+/** Mirrors `resolveRuntimeMode()`'s own closed union (`contracts/core/runtime-mode.ts`) — the
+ *  Site Token tab's own copy of "is this a production deployment" (the fact that decides whether
+ *  the generate action can matter at all — see `AdminSiteTokenStatus`'s doc). */
+export type AdminSiteTokenRuntimeMode = "production" | "local";
+
+/** Mirrors `GET .../system/site-token`'s response shape (`inspectRootKeyMaterial`, server-side).
+ *  NEVER carries the key value itself — only whether one is active, which of the two possible
+ *  sources it came from, and a one-way `fingerprint` a human can use to recognize "same key as
+ *  before" across a reload without revealing it. Call `api.revealSiteToken()` for the actual
+ *  value, behind its own explicit action. */
+export interface AdminSiteTokenStatus {
+  active: boolean;
+  source: "env" | "file" | "none";
+  fingerprint?: string;
+  /** `true` when a source was found but is not valid hex — `active` is `false` in this case too. */
+  invalid?: boolean;
+  /** Where a generated file lives (or would live) — not secret, a fixed filesystem convention.
+   *  Always present, even when `source` isn't `"file"`, so a `"none"` status can still say where
+   *  Generate would write. */
+  keyFilePath: string;
+  runtimeMode: AdminSiteTokenRuntimeMode;
+}
+
+/** Mirrors `POST .../system/site-token/generate`'s `201` response shape. Deliberately has NO
+ *  `hex` field (sol finding 3-2, 2026-09-16 fix): `useSiteToken`'s `generate()` only ever reads
+ *  `fingerprint`/`keyFilePath`/`runtimeMode` from this response, so the server stopped sending the
+ *  raw key value here — it had no consumer and was pure exposure. `api.revealSiteToken()` (below)
+ *  stays the one, explicit, on-purpose call that returns the value; `AdminSiteTokenStatus` (the
+ *  plain `GET`) never carries it either. */
+export interface AdminGeneratedSiteToken {
+  fingerprint: string;
+  keyFilePath: string;
+  runtimeMode: AdminSiteTokenRuntimeMode;
+}
+
+/** Mirrors `POST .../system/site-token/reveal`'s response shape — {@link AdminSiteTokenStatus}
+ *  plus the raw value when one is active. `hex` is absent when `active` is `false` (nothing to
+ *  reveal). */
+export interface AdminRevealedSiteToken extends AdminSiteTokenStatus {
+  hex?: string;
+}
+
 /**
  * The three providers the Source Control page can save a connection for. Deliberately its own
  * union, NOT reusing {@link AdminPublishCredentialProviderId} — that type is a deploy-target id by
@@ -736,6 +941,23 @@ export interface AdminDeploymentsSnapshot {
   runs: AdminDeploymentRun[];
 }
 
+/** Mirrors `PublishDestinationView` in `src/server/inbound/admin-http/routes/publish-content/
+ *  destination.ts` — the zero-setup connect action's own response shape. Defined here rather than
+ *  re-exported from `@tovu/publish-content-ui` because the destination flow is admin-only: unlike
+ *  the plan/confirm/execute contract, no peer-side code shares this shape. */
+export interface AdminPublishDestinationView {
+  /** `true` once this computer's grant has been written for a site. */
+  connected: boolean;
+  /** The connected site, as the publish list already models it. `null` when there is none. */
+  site: PublishContentPeerSummary | null;
+  /** Read out of the repo's deploy config — what to offer when nothing is connected yet. */
+  candidateUrl: string | null;
+  /** One sentence describing where things stand. */
+  message: string;
+  /** One sentence naming what the owner does next, or `null` when nothing is pending. */
+  nextStep: string | null;
+}
+
 /**
  * Whether this workspace has a Composio API key. Mirrors `src/platform/connectors/composio-config-store.ts`'s
  * `ComposioConfigView` and, structurally, `@jini-ai/integrations/composio`'s `PublicComposioConfig`.
@@ -776,14 +998,23 @@ export interface AdminConnector {
 }
 
 /** Mirrors `@jini-ai/ui`'s `ExecutionTab` `DetectedAgent` shape — see
- *  `src/server/routes/admin/assistant/detect-agents.ts`'s `toExecutionTabAgent`. */
+ *  `src/server/routes/admin/assistant/detect-agents.ts`'s `toExecutionTabAgent`.
+ *
+ *  Each model's `reasoning` mirrors `@jini-ai/agent-runtime`'s `RuntimeModelOption.reasoning`
+ *  (`packages/agent-runtime/src/types.ts` in Jini) — a model's OWN effort levels, narrowed to
+ *  `{id,label}` the same way every other field on this interface narrows its Jini counterpart.
+ *  `undefined` means the runtime doesn't report per-model levels for this agent (Codex today);
+ *  it is never defaulted to `[]`, which would misreport "unknown" as "this model supports zero" —
+ *  see `toExecutionTabAgent`'s `projectModelReasoning` for the same rule on the wire side. No
+ *  `@jini-ai/ui` picker reads this yet; it exists so a future one can narrow the "Reasoning effort"
+ *  control to the SELECTED model instead of `reasoningOptions`' agent-wide union. */
 export interface AdminExecutionDetectedAgent {
   id: string;
   label: string;
   installed: boolean;
   version?: string;
   path?: string;
-  models?: Array<{ id: string; label: string }>;
+  models?: Array<{ id: string; label: string; reasoning?: Array<{ id: string; label: string }> }>;
   modelsSource?: "live" | "fallback";
   authStatus?: "ok" | "missing" | "unknown";
   authMessage?: string;
@@ -880,6 +1111,23 @@ export interface SeoSettings {
 }
 
 /**
+ * The shape `setSeoSettings` accepts — `Partial<SeoSettings>` with the three nullable-on-write
+ * scalars widened to also allow `null`.
+ *
+ * Same vocabulary as {@link SeoEntryOverridesPatch}: `null` CLEARS the site default (the server's
+ * `SEO_DEFINITIONS` register these three as `nullable: true` and `buildScalarWrites` normalizes
+ * `null` to its `""` absent-sentinel, which `getSeoSettings` reads back as `undefined`), while an
+ * omitted key means "leave unchanged" — `setSeoSettings` is a merge, and `buildScalarWrites` skips
+ * every `undefined` key outright. `SeoSettings` itself stays un-widened because it is also the
+ * RESPONSE shape, where these three are only ever `string | undefined`.
+ */
+export type SeoSettingsPatch = Partial<Omit<SeoSettings, "defaultDescription" | "defaultOgImage" | "twitterSite">> & {
+  defaultDescription?: string | null;
+  defaultOgImage?: string | null;
+  twitterSite?: string | null;
+};
+
+/**
  * Per-entry SEO (SPEC-008, mirrored from `src/seo/types.ts` per SPEC-037 REQ-06/07 — read
  * directly off `SeoMeta`/`SeoAnalysis`/`SeoIssue`, not guessed).
  */
@@ -916,8 +1164,14 @@ export interface SeoEntryMeta {
   jsonLd: Record<string, unknown>[];
 }
 
-/** Mirrors `src/seo/types.ts`'s `SeoExtFields` — the partial override bag `putSeoEntry` accepts. */
-export interface SeoEntryOverridesPatch {
+/**
+ * Mirrors `apps/website/src/features/seo/types.ts`'s `SeoExtFields` — the per-entry override
+ * fields themselves. (The old comment here said "Mirrors `src/seo/types.ts`'s `SeoExtFields` — the
+ * partial override bag `putSeoEntry` accepts", which had been wrong on both halves since
+ * `eb10f5de`: the path moved, and the shape the route accepts is `SeoExtFieldsPatch`, not
+ * `SeoExtFields`. See {@link SeoEntryOverridesPatch} below.)
+ */
+export interface SeoEntryOverrides {
   title?: string;
   description?: string;
   canonical?: string;
@@ -933,6 +1187,20 @@ export interface SeoEntryOverridesPatch {
   twitterDescription?: string;
   twitterImage?: string;
 }
+
+/**
+ * Mirrors that same file's `SeoExtFieldsPatch` — the bag `putSeoEntry` actually accepts, which
+ * widens every field to also allow `null`.
+ *
+ * `null` means REMOVE this override, so resolution falls back through the site default to the
+ * derived value; `undefined` (an omitted key) still means "leave unchanged". This distinction is
+ * the whole point of the type: `setEntrySeoOverrides` (`write-service.ts`) stores `""` as a
+ * genuine override, and `getEntryMeta` (`features/seo/seo.ts`) resolves overrides with `??`, so an
+ * override of `""` BEATS the site default and pins the entry to a blank. Before this widening the
+ * admin could only ever send `""`, which is how a post reached `{"description":""}` with no way
+ * back from the UI.
+ */
+export type SeoEntryOverridesPatch = { [K in keyof SeoEntryOverrides]?: SeoEntryOverrides[K] | null };
 
 export type SeoIssueSeverity = "error" | "warning" | "info";
 
@@ -1001,6 +1269,22 @@ export interface PresentationSettings {
   activeThemeId: string;
   updatedAt: string;
 }
+
+/**
+ * The reserved `activeThemeId` meaning "the operator turned the theme OFF deliberately" — the site
+ * renders unstyled and handles its own CSS. Never a theme id, and deliberately never present in
+ * `availableThemeIds` (that list is a catalogue of themes an operator can PICK; this is a value the
+ * API accepts, which is a different set — see `routes/presentation/get.ts`'s own note on the
+ * asymmetry).
+ *
+ * Mirrored client-side rather than imported, same decoupling precedent as {@link ThemeTier} and
+ * `rules.ts`'s `THEME_TIERS` — a browser bundle cannot import server internals. Canonical
+ * definition: `apps/website/src/features/theme/active-theme.ts`'s `NO_THEME_ID`. BOTH sides pin the
+ * exact literal in their own test suite (`features/theme/__tests__/active-theme.test.ts` and
+ * `features/themes/__tests__/rules.unit.test.ts`), so changing one without the other turns a suite
+ * red instead of silently splitting the sentinel in two.
+ */
+export const NO_THEME_ID = "none";
 
 /**
  * ADR-020 capability tier, mirrored client-side from `#src/contracts/headless`'s `HeadlessThemeTier` —
@@ -1140,6 +1424,10 @@ export interface AdminMedia {
   id: string;
   workspaceId: string;
   title: string;
+  /** Human-memorable, unique-per-workspace lookup key (2026-09-07) — auto-derived from `title` at
+   *  upload, then independently editable here. Renaming `title` never changes this field; see
+   *  `EditMediaPanel`'s slug field for the operator-facing edit surface. */
+  slug: string;
   alt: string;
   caption: string;
   credit: string;
@@ -1154,6 +1442,15 @@ export interface AdminMedia {
   width: number | null;
   height: number | null;
   cssClass: string | null;
+  /**
+   * Free-text HTML attributes (2026-09-07, owner-directed) threaded onto this asset's public
+   * `<img>`/`<video>` tag — same "one string column, `null` means not set" shape as `cssClass`.
+   * Raw, ALREADY-VALIDATED source text (e.g. `data-motion="fade-in" loading="lazy"`). This is a
+   * stored-XSS boundary: the server re-validates against the same allowlist
+   * (`features/media/rules.ts`'s `parseMediaHtmlAttributes`) on both write and render, so a
+   * client-side check here is a UX convenience, never the enforcement itself.
+   */
+  htmlAttributes: string | null;
   /**
    * The asset's real media type, sniffed server-side from the stored bytes — never the content
    * type the browser reported at upload time. Drives the Media screen's "Images"/"Videos" tabs.
@@ -1349,7 +1646,24 @@ export interface AdminRedirectImportResponse {
  * "Session 5" backend-gap-closure pass (`progress-ledger.md`); see this file's own
  * per-method comments for exact response envelope shapes.
  */
-export const CONTENT_TYPE_FIELD_KINDS = ["text", "integer", "real", "boolean", "datetime"] as const;
+/**
+ * Hand-copied on purpose, not imported: `@jini-ai/cms/content-types` (the source of truth below)
+ * is a barrel that also pulls in `write-service`/`lifecycle`/`repo.memory` — server-only code with
+ * no place in this app's browser bundle. A plain hand-copy is exactly what drifted silently once
+ * already, so this one is guarded by a runtime test instead of another silent copy:
+ * `lib/__tests__/content-type-field-kind.sync.test.ts` imports Jini's own
+ * `CONTENT_TYPE_FIELD_KINDS` (a test file never ships in the browser bundle, so the barrel's
+ * server-only weight is harmless there) and fails loudly the moment this array and Jini's stop
+ * being the same set.
+ *
+ * Mirrors `@jini-ai/cms`'s `packages/cms/src/content-types/types.ts` `CONTENT_TYPE_FIELD_KINDS`
+ * (`ContentTypeFieldKind`, re-exported from `@jini-ai/cms/content-types`). Widened 2026-09-05 to
+ * add `relation`/`json` (Jini `df1be096`) after the FIRST drift: this array had silently stayed at
+ * the original 5 while Jini widened its enum, and `CollectionEntryEditor.tsx`'s `FIELD_CONTROLS`
+ * lookup — keyed on this same union — returned `undefined` for either new kind and crashed on
+ * render. See that file's `FIELD_CONTROLS` for the fix on that side.
+ */
+export const CONTENT_TYPE_FIELD_KINDS = ["text", "integer", "real", "boolean", "datetime", "relation", "json"] as const;
 export type ContentTypeFieldKind = (typeof CONTENT_TYPE_FIELD_KINDS)[number];
 
 export interface ContentTypeFieldDef {
@@ -1615,6 +1929,46 @@ export interface AdminPlugin {
   errors: Array<{ code: string; file: string | null; message: string }>;
 }
 
+/** Mirrors `server/inbound/admin-http/routes/plugins/files.ts`'s `PLUGIN_FILES` entry (2026-09-13) —
+ *  one file in a plugin's own directory. `content` is `null` exactly when `omitted` is set. */
+export interface AdminPluginPackageFile {
+  relativePath: string;
+  sizeBytes: number;
+  content: string | null;
+  omitted: null | "binary" | "too-large" | "symlink" | "unreadable";
+}
+
+/** `PLUGIN_FILES`' whole response: the files, whether the server's caps cut the listing short,
+ *  and those caps. */
+export interface AdminPluginFiles {
+  pluginId: string;
+  source: "built-in" | "site";
+  files: AdminPluginPackageFile[];
+  truncated: boolean;
+  limits: { maxFiles: number; maxEntries: number; maxFileBytes: number; maxTotalBytes: number };
+}
+
+/** Mirrors `server/inbound/admin-http/routes/agent-plugins/list.ts`'s response shape — the
+ *  `AGENT_PLUGINS_LIST` per-plugin wire shape (2026-09-09). A DIFFERENT family from {@link
+ *  AdminPlugin} above: Agent Plugins (agent-plugins.org packages) versus the `.tovu-plugin`
+ *  site/runtime plugins `AdminPlugin` describes — see that route's own header. `version`/
+ *  `description` are nullable, not optional-absent: the wire always sends the key, `null` when the
+ *  installed package's own `plugin.json` carries none (the spec itself makes both fields optional). */
+export interface AdminAgentPlugin {
+  pluginId: string;
+  version: string | null;
+  description: string | null;
+  keywords: string[];
+  enabled: boolean;
+  skills: Array<{ name: string; summary: string }>;
+  mcpServerIds: string[];
+}
+
+/** `AGENT_PLUGIN_FILES`' response (`server/inbound/admin-http/routes/agent-plugins/files.ts`,
+ *  2026-09-13): one installed Agent Plugin's own files — the same entries and caps as
+ *  {@link AdminPluginFiles}, minus the `.tovu-plugin`-only `source`. */
+export type AdminAgentPluginFiles = Omit<AdminPluginFiles, "source">;
+
 export class ApiError extends Error {
   readonly status: number;
   /** Canonical error `code` from the response body (`FORBIDDEN`, `GRANT_EXCEEDS_ISSUER`,
@@ -1656,6 +2010,112 @@ export const API_UNREACHABLE_CODE = "API_UNREACHABLE";
  */
 export const REQUEST_TIMEOUT_CODE = "REQUEST_TIMEOUT";
 
+/** How long a request may go unanswered before {@link fetchOrThrowUnreachable} gives up on it.
+ *  Most real calls through `request()` are CRUD round trips measured in low tens of milliseconds
+ *  locally, and the few genuinely long-running operations (static export/publish) are start/poll,
+ *  never a single blocking call — EXCEPT `uploadMedia`, which sends a whole file as base64 JSON
+ *  through this same seam and can legitimately run long: `server/app.ts` accepts request bodies up
+ *  to 15mb (`express.json({ limit: "15mb" })`), which a slow/mobile upload could take the better
+ *  part of a minute to send. 60s comfortably covers that worst real case while staying far short of
+ *  "hangs forever" — the failure this timeout exists to convert into something visible. */
+const DEFAULT_REQUEST_TIMEOUT_MS = 60_000;
+
+function timeoutApiMessage(): string {
+  return `the Tovu API did not respond within ${DEFAULT_REQUEST_TIMEOUT_MS / 1000}s — the browser may be out of free connections for this origin (try closing other admin tabs) or the server is unresponsive`;
+}
+
+/**
+ * Operator copy for a request that never reached a Tovu API able to answer it.
+ *
+ * Replaces the old `request failed (500)`, which cost a real debugging hour on 2026-08-06: a bare
+ * status *asserts a server exists and returned a server error*, so the operator reads it as "the
+ * API crashed" and goes looking at application code, when in fact nothing was listening at all.
+ * The status is kept in the message when we have one, because that is the only thing that
+ * distinguishes the two routes described on {@link request} for a human reading the screen.
+ *
+ * @complexity O(1).
+ * @overallScore 100
+ */
+function unreachableApiMessage(status?: number): string {
+  const detail = status === undefined ? "" : ` (HTTP ${status})`;
+  return `cannot reach the Tovu API${detail} — is the server running?`;
+}
+
+/** Sentinel for "the response body was not parseable JSON", distinct from a body that legitimately
+ * parsed to `null`/`{}` — those prove an application answered, and must keep the old behavior. */
+const UNPARSEABLE_BODY = Symbol("unparseable-json-body");
+
+/**
+ * `fetch`, with the one failure mode it signals by REJECTING translated into an `ApiError` like
+ * every other failure here.
+ *
+ * A rejected `fetch` (a `TypeError`: DNS failure, connection refused at the origin itself, offline,
+ * TLS failure) is the case where nothing is listening where the admin app is served from — the
+ * neighbouring route to {@link request}'s unparseable-5xx case, and the one that never reaches its
+ * error handling at all. Unwrapped it surfaces as the browser's own "Failed to fetch"/"NetworkError
+ * when attempting to fetch resource", which is both browser-specific and says nothing about Tovu.
+ *
+ * `AbortError` is deliberately re-thrown untouched: a caller-cancelled request is not a reachability
+ * failure, and reporting it as one would be exactly the misleading-assertion bug this fixes. The
+ * original failure text is preserved on `body.cause` rather than discarded.
+ *
+ * Only a `TypeError` gets wrapped — the type both the browser's `fetch` and Node's `undici` reject
+ * with for DNS failure/connection refused/offline/TLS failure, per the paragraph above. Anything
+ * else `fetch` rejects with (there is no other real case, but a caller could stub one, e.g. in a
+ * test) is not a reachability failure this function has evidence for, and is re-thrown as-is rather
+ * than relabeled — the same non-assertion discipline the unparseable-5xx case above already applies.
+ *
+ * @complexity O(1) plus the request itself.
+ * @overallScore 100
+ */
+/** `cause.name` without assuming `cause instanceof Error` — a fired `AbortSignal.timeout()` rejects
+ *  `fetch` with a `DOMException`, and DOMException's `instanceof Error` result is realm-dependent
+ *  (true against Node's own global, observed false against a test environment's jsdom-provided
+ *  global). Duck-typing `name` is the only check that holds in both. */
+function errorName(value: unknown): string | undefined {
+  return value && typeof value === "object" && "name" in value && typeof value.name === "string"
+    ? value.name
+    : undefined;
+}
+
+/**
+ * Classifies a `fetch()` rejection cause and throws the appropriate translated error — the whole
+ * catch-block body {@link fetchOrThrowUnreachable} used to carry inline. Pulled into its own
+ * function (2026-09-04, complexity pass) purely to drop nesting: Cognitive Complexity charges extra
+ * for a construct nested inside another (here, three `if`s and a ternary all nested inside the
+ * `catch`), and that penalty is what pushed the caller to 10 against a 9 ceiling even though
+ * cyclomatic complexity (which does not weight nesting) was already within bounds at 7. Moving the
+ * SAME checks into a function of their own does not remove any branch — cyclomatic is unchanged —
+ * it only resets the nesting depth they're scored at. Always throws; never returns normally, exactly
+ * like the catch block it replaces.
+ */
+function throwTranslatedFetchFailure(cause: unknown): never {
+  if (errorName(cause) === "AbortError") throw cause;
+  if (errorName(cause) === "TimeoutError") {
+    const message = cause instanceof Error ? cause.message : String(cause);
+    throw new ApiError(timeoutApiMessage(), 0, REQUEST_TIMEOUT_CODE, { cause: message });
+  }
+  if (!(cause instanceof TypeError)) throw cause;
+  // A navigation cancels in-flight fetches with this SAME `TypeError`, after `pagehide` (see
+  // `page-lifecycle.ts`). That is a cancellation, not evidence the server is down.
+  if (isPageUnloading()) throw new DOMException("request cancelled: the page is unloading", "AbortError");
+  throw new ApiError(unreachableApiMessage(), 0, API_UNREACHABLE_CODE, {
+    cause: cause.message,
+  });
+}
+
+async function fetchOrThrowUnreachable(url: string, init: RequestInit): Promise<Response> {
+  // A caller-supplied signal (none exist today, but `AbortError` handling below already
+  // anticipates one) is honored as-is; otherwise every request is bounded so a queued-forever
+  // request (see `REQUEST_TIMEOUT_CODE`'s own doc) cannot hang a screen indefinitely.
+  const signal = init.signal ?? AbortSignal.timeout(DEFAULT_REQUEST_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal });
+  } catch (cause) {
+    return throwTranslatedFetchFailure(cause);
+  }
+}
+
 type UnauthenticatedListener = () => void;
 const unauthenticatedListeners = new Set<UnauthenticatedListener>();
 
@@ -1688,6 +2148,123 @@ const unauthenticatedListeners = new Set<UnauthenticatedListener>();
 export function onUnauthenticated(listener: UnauthenticatedListener): () => void {
   unauthenticatedListeners.add(listener);
   return () => unauthenticatedListeners.delete(listener);
+}
+
+/** Builds `fetch`'s own `init`, merging in `request`'s two fixed defaults (`credentials`,
+ *  `Content-Type`) under whatever the caller passed. Pulled out of `request` (2026-09-04, complexity
+ *  pass) purely to carry the `= {}` default itself: TypeScript still resolves `buildFetchInit(init)`
+ *  correctly when `request`'s own `init` argument is omitted (`undefined` triggers this function's
+ *  default exactly as it did `request`'s), so no call site — inside or outside this file — changes
+ *  behavior; only which function's signature carries the default-parameter branch changes.
+ *
+ *  `headers` is spread and rebuilt LAST, after `...init`, so `init`'s other fields (`method`, `body`,
+ *  `credentials`) can still override the fixed defaults above them, but `init.headers` itself always
+ *  merges onto the `Content-Type` default rather than replacing the whole `headers` object outright —
+ *  a caller passing one custom header (e.g. `If-Match`) must not silently lose `Content-Type` (see
+ *  `setDockerfileSource`'s regression test in `api-endpoint-option-branches.unit.test.ts`). A caller
+ *  that sets its own `Content-Type` still wins, since it's spread after the default.
+ *
+ *  Exported (browser-file-scope-only otherwise) purely so `api-build-fetch-init.unit.test.ts` can
+ *  assert this merge order directly — no in-repo caller currently overrides `Content-Type` itself, so
+ *  that branch would otherwise be unreachable through the public `api` surface. */
+/**
+ * The Fetch standard's ceiling on the combined body size of all in-flight `keepalive` requests
+ * (64 KiB). A `fetch` whose keepalive body exceeds it rejects rather than being sent.
+ */
+export const KEEPALIVE_MAX_BODY_BYTES = 64 * 1024;
+
+/**
+ * Whether `body` is small enough to ride a `keepalive` fetch — measured in BYTES, not characters:
+ * the ceiling is on the encoded payload, and a body of astral-plane characters is up to four bytes
+ * each, so a `length` check would wave through a body four times over the limit.
+ *
+ * Conservative on purpose. The ceiling is shared across every in-flight keepalive request, so a
+ * body at exactly the limit can still be refused when something else is in flight; being under it
+ * is necessary, not sufficient. That is acceptable here because the fallback is an ordinary fetch,
+ * which is what this path did before keepalive existed.
+ *
+ * @complexity Time O(n) in body length; space O(n) for the encoded copy.
+ */
+export function bodyFitsKeepalive(body: string): boolean {
+  return new TextEncoder().encode(body).length <= KEEPALIVE_MAX_BODY_BYTES;
+}
+
+export function buildFetchInit(init: RequestInit = {}): RequestInit {
+  return {
+    credentials: "same-origin",
+    ...init,
+    headers: { "Content-Type": "application/json", ...(init.headers ?? {}) },
+  };
+}
+
+/** Parses `res`'s body as JSON, folding the "not valid JSON at all" case into the same
+ *  `UNPARSEABLE_BODY` sentinel {@link request} always used, via `wasUnparseable`. `body` is `{}`
+ *  when unparseable (unchanged from `request`'s own prior fallback) and the raw parsed value
+ *  otherwise — including a legitimate JSON literal `null`, which is NOT the same thing as
+ *  unparseable (see `UNPARSEABLE_BODY`'s own doc). Pulled out of `request` (2026-09-04, complexity
+ *  pass) as its own step; the two callers below (`notifyIfUnauthenticated`,
+ *  `buildRequestFailedError`) both need `wasUnparseable`, not just `body`. */
+async function parseJsonBody(res: Response): Promise<{ body: Record<string, unknown>; wasUnparseable: boolean }> {
+  const parsed = await res.json().catch(() => UNPARSEABLE_BODY);
+  const wasUnparseable = parsed === UNPARSEABLE_BODY;
+  return { body: wasUnparseable ? {} : parsed, wasUnparseable };
+}
+
+/** The one side effect on `request`'s error path: notifying every {@link onUnauthenticated}
+ *  listener when, and only when, this non-2xx response is a genuine session invalidation. Gated on
+ *  `status === 401 && code === "UNAUTHENTICATED"` specifically — not bare 401, and not 403. Bare 401
+ *  is overloaded in this codebase: a relayed Composio failure (bad API key) is also a verbatim 401,
+ *  see `onUnauthenticated`'s own doc comment for the concrete route that proved it. Only
+ *  `dev-auth.ts`'s genuine session-invalidity 401s carry this code. 403 means an authenticated
+ *  principal lacks a permission, a completely different, per-action condition that must not kick the
+ *  operator back to the login screen. Pulled out of `request` (2026-09-04, complexity pass) as its
+ *  own step, run before {@link buildRequestFailedError} builds the thrown error. */
+function notifyIfUnauthenticated({ status, body }: { status: number; body: Record<string, unknown> }): void {
+  if (status === 401 && body?.code === "UNAUTHENTICATED") {
+    for (const listener of unauthenticatedListeners) listener();
+  }
+}
+
+/** Builds the {@link ApiError} for `request`'s non-2xx branch. Three different failures can leave
+ *  the operator staring at this error, and they need different actions:
+ *
+ *  1. **An application answered and reported a failure** — the body is JSON with an `error`/`code`
+ *     envelope. Its own message wins, unchanged.
+ *  2. **Nothing was listening upstream.** In dev, Vite's `/api` proxy answers an unreachable target
+ *     with a bare `500`, `Content-Type: text/plain`, and a zero-length body (verified live against
+ *     this repo's own proxy config, 2026-08-06); a production reverse proxy answers the same shape
+ *     with 502/503/504. `fetch` resolves normally in this case — the proxy IS reachable — so this is
+ *     the branch that must not report a plain "500".
+ *  3. **The origin itself was unreachable**, so `fetch` rejected — handled one level down in
+ *     {@link fetchOrThrowUnreachable}, and never reaches this function.
+ *
+ *  Cases 2 and 3 are the ones the old message got wrong. Note the limit of what case 2 can prove: an
+ *  unparseable 5xx is *also* what a genuine server-side crash looks like when it escapes to
+ *  Express's default (HTML) error handler rather than this codebase's JSON envelopes — the wire
+ *  shape is the same, so this cannot distinguish them, and the message deliberately does not claim
+ *  to. It names the likeliest cause, keeps the status for the other one, and points at the server
+ *  either way, which is the correct first action for both. Parseable JSON (including a literal
+ *  `null` body) is the discriminator that IS reliable: it proves an application, not a proxy,
+ *  composed the response, so those keep `request failed (n)`.
+ *
+ *  Pulled out of `request` (2026-09-04, complexity pass) as its own pure step: a `{status, body,
+ *  wasUnparseable}` triple in, an `ApiError` out, no `fetch`/parsing involved. */
+function buildRequestFailedError({
+  status,
+  body,
+  wasUnparseable,
+}: {
+  status: number;
+  body: Record<string, unknown>;
+  wasUnparseable: boolean;
+}): ApiError {
+  const noAppEnvelope = wasUnparseable && status >= 500;
+  return new ApiError(
+    String(body?.error ?? (noAppEnvelope ? unreachableApiMessage(status) : `request failed (${status})`)),
+    status,
+    noAppEnvelope ? API_UNREACHABLE_CODE : typeof body?.code === "string" ? body.code : undefined,
+    body
+  );
 }
 
 /**
@@ -1769,7 +2346,7 @@ export const api = {
       body: JSON.stringify({ title }),
     }),
   getPost: (id: string) =>
-    request<{ post: AdminPost }>(`/workspaces/${WORKSPACE_ID}/posts/${id}`),
+    request<{ post: AdminPost }>(`/workspaces/${WORKSPACE_ID}/posts/${encodeURIComponent(id)}`),
   // Template-preview fix (2026-08-11). Kind-blind like getPost/updatePost/deletePost above — one
   // route serves both editors' Preview tabs (`routes/admin/posts/template-preview.ts`'s own file
   // header explains why). NOT run through `request()`: the caller points an `<iframe src>` (or a
@@ -1800,11 +2377,18 @@ export const api = {
         templateChoice === null ? "" : `?templateChoice=${encodeURIComponent(templateChoice)}`
       }`
     ),
+  // `expectedVersion` (2026-09-06) is the optimistic-concurrency basis, not a writable field —
+  // the `AdminPost.version` the caller loaded, which the server compares and rejects with
+  // `409 VERSION_CONFLICT` when a newer save has superseded it. Purely additive and optional: a
+  // caller that omits it (every caller but `features/posts`' editor today, PageEditor included)
+  // gets exactly the last-write-wins behavior this method has always had.
   updatePost: (
     { id }: { id: string },
-    options: Partial<Pick<AdminPost, "title" | "slug" | "bodyJson" | "status" | "templateChoice" | "overridesThemePage">> = {}
+    options: Partial<Pick<AdminPost, "title" | "slug" | "bodyJson" | "status" | "templateChoice" | "overridesThemePage">> & {
+      expectedVersion?: number;
+    } = {}
   ) =>
-    request<{ post: AdminPost }>(`/workspaces/${WORKSPACE_ID}/posts/${id}`, {
+    request<{ post: AdminPost }>(`/workspaces/${WORKSPACE_ID}/posts/${encodeURIComponent(id)}`, {
       method: "PUT",
       body: JSON.stringify(options),
     }),
@@ -1813,7 +2397,67 @@ export const api = {
   // deletes whatever row has this id regardless of whether it is a post or a page, which is why
   // PostEditor (shared between both) calls this rather than deletePage.
   deletePost: (id: string) =>
-    request<{ post: AdminPost }>(`/workspaces/${WORKSPACE_ID}/posts/${id}`, {
+    request<{ post: AdminPost }>(`/workspaces/${WORKSPACE_ID}/posts/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+  // Standing-draft autosave (2026-09-06) — kind-blind like getPost/updatePost/deletePost above, one
+  // route serves both editors (`server/inbound/admin-http/routes/posts/autosave.ts`'s own file
+  // header explains why there is no parallel `/pages/.../autosave`).
+  //
+  // `applied: false` is an ORDINARY outcome, not a thrown error: it means the row's `version` moved
+  // (a real Save/Publish happened) since `baseVersion` was captured, so the caller's own in-memory
+  // edit is no longer the current basis and this tick was correctly dropped rather than clobbering
+  // the newer save.
+  //
+  // `options.keepalive` (2026-09-07) is the UNLOAD-SAFE transport, requested only by the autosave
+  // hook's exit flush (`pagehide` / `visibilitychange`→hidden). An ordinary `fetch` started from
+  // one of those events is cancelled when the browser tears the document down, so the newest edit
+  // — the one still sitting in the debounce window, which is exactly what those listeners exist to
+  // rescue — was the one most likely to be dropped. It is opt-in rather than always-on because
+  // `keepalive` carries a 64 KiB body ceiling an ordinary request does not; see
+  // {@link bodyFitsKeepalive} for what happens to a body over it.
+  putAutosave: (
+    id: string,
+    draft: { bodyFormat: "doc"; bodyJson: Record<string, unknown>; title: string; slug: string; baseVersion: number } | {
+      bodyFormat: "html";
+      bodyHtml: string;
+      title: string;
+      slug: string;
+      baseVersion: number;
+    },
+    options: { keepalive?: boolean } = {}
+  ) => {
+    const body = JSON.stringify(draft);
+    return request<{ applied: boolean }>(`/workspaces/${WORKSPACE_ID}/posts/${encodeURIComponent(id)}/autosave`, {
+      method: "PUT",
+      body,
+      // Silently dropped rather than sent for an oversized body: `fetch` REJECTS outright when a
+      // keepalive body exceeds the ceiling, which would turn a request that had at least a chance
+      // of completing into one that provably never leaves. A plain fetch on the way out is the
+      // pre-2026-09-07 behavior, i.e. no worse than before for the pages this cannot cover.
+      ...(options.keepalive === true && bodyFitsKeepalive(body) ? { keepalive: true } : {}),
+    });
+  },
+  // The recovery-banner check on editor mount — reads whatever standing draft is currently parked,
+  // or `null` when there is nothing to offer.
+  getAutosave: (id: string) =>
+    request<{
+      autosave: {
+        bodyFormat: "doc" | "html";
+        bodyJson?: Record<string, unknown>;
+        bodyHtml?: string;
+        title: string;
+        slug: string;
+        baseVersion: number;
+        savedAt: string;
+        savedByPrincipalId: string;
+      } | null;
+    }>(`/workspaces/${WORKSPACE_ID}/posts/${encodeURIComponent(id)}/autosave`),
+  // Clears the standing draft — called after a real Save/Publish succeeds, and on an explicit
+  // operator Discard. Unconditional: there is no stale basis to guard against when the intent is
+  // simply "there is no longer a draft to offer".
+  discardAutosave: (id: string) =>
+    request<{ ok: boolean }>(`/workspaces/${WORKSPACE_ID}/posts/${encodeURIComponent(id)}/autosave`, {
       method: "DELETE",
     }),
   listPages: () =>
@@ -1828,13 +2472,26 @@ export const api = {
   // are separate features with separate editors, and the id in the URL is the only thing standing
   // between them.
   getPage: (id: string) =>
-    request<{ post: AdminPost }>(`/workspaces/${WORKSPACE_ID}/pages/${id}`),
+    request<{ post: AdminPost }>(`/workspaces/${WORKSPACE_ID}/pages/${encodeURIComponent(id)}`),
   // SPEC-047 — writes the bespoke-HTML body, and births the html row on first call. A DIFFERENT
   // endpoint from `updatePost` on purpose: the body and the title/slug/status go through two
-  // separate server-side write paths, and only this one offers compare-and-set (a 409 rather than a
-  // silent overwrite when someone else edited the page since this editor loaded it).
+  // separate server-side write paths.
+  //
+  // **This route takes no `expectedVersion`, and its server-side compare-and-set does NOT protect a
+  // second editor** — corrected 2026-09-07; this comment used to claim the opposite ("only this one
+  // offers compare-and-set, a 409 rather than a silent overwrite when someone else edited the page
+  // since this editor loaded it"), and `routes/admin/pages/update-html.ts`'s own header still says
+  // something similar. What the route actually does is `read()` then `write()` inside ONE request
+  // (`PagesHtmlDocumentStore`, CIC-1), so the version it conditions on is one it captured
+  // microseconds earlier — it serializes two writes racing inside the server, and can never see the
+  // version the CLIENT loaded. It also BUMPS `version` on every successful write.
+  //
+  // `updatePost` above is the only one of the two that accepts a client-supplied `expectedVersion`,
+  // which is why `usePageEditor.save` writes metadata FIRST and only reaches this route once that
+  // guard has passed. Reordering those two calls, or adding a body-only save path, silently removes
+  // the protection — see `writePage` in `use-page-editor.hooks.ts`.
   updatePageHtml: (id: string, html: string) =>
-    request<{ post: AdminPost }>(`/workspaces/${WORKSPACE_ID}/pages/${id}/html`, {
+    request<{ post: AdminPost }>(`/workspaces/${WORKSPACE_ID}/pages/${encodeURIComponent(id)}/html`, {
       method: "PUT",
       body: JSON.stringify({ html }),
     }),
@@ -1842,7 +2499,7 @@ export const api = {
   // kind-guarded — 404s if the id's row is not actually kind:"page" (indistinguishable from
   // not-found, matching the rest of the pages/* routes' disclosed asymmetry).
   deletePage: (id: string) =>
-    request<{ post: AdminPost }>(`/workspaces/${WORKSPACE_ID}/pages/${id}`, {
+    request<{ post: AdminPost }>(`/workspaces/${WORKSPACE_ID}/pages/${encodeURIComponent(id)}`, {
       method: "DELETE",
     }),
   getPresentation: () =>
@@ -1910,6 +2567,10 @@ export const api = {
          *  (`script`, `other`) even though those stay `readable`. */
         editable: boolean;
         resettable: boolean;
+        /** Whether the live file's bytes differ from its catalog original — `null` exactly when
+         *  `resettable` is false (no original to compare against). Optional so an older cached client
+         *  response (before this field existed) still parses. */
+        modified?: boolean | null;
         /** `null` for every file the publish question does not apply to at all — every non-page
          *  file, plus a page that is `index`/`404` or a declared Post/Page template shell. Only a
          *  real standalone page gets `true`/`false`. Optional so an older cached client response
@@ -1926,11 +2587,13 @@ export const api = {
       hasOriginal: boolean;
     }>(`/workspaces/${WORKSPACE_ID}/themes/${encodeURIComponent(themeId)}`),
   /**
-   * Restore one file to the pristine copy in the originals catalog. DESTRUCTIVE — overwrites the
-   * working copy with no backup, so the caller must confirm with the operator first.
+   * Restore one file to the pristine copy in the originals catalog, byte for byte. DESTRUCTIVE —
+   * overwrites the working copy with no backup, so the caller must confirm with the operator first.
+   * A file already identical to its original is not rewritten: `wasModified: false`, `bytes: 0`.
+   * `content` is the restored file's text, or `null` past the server's 1 MB text-read limit.
    */
   resetThemeFile: (themeId: string, path: string) =>
-    request<{ path: string; bytes: number; content: string }>(
+    request<{ path: string; wasModified: boolean; bytes: number; content: string | null }>(
       `/workspaces/${WORKSPACE_ID}/themes/${encodeURIComponent(themeId)}/file/reset`,
       { method: "POST", body: JSON.stringify({ path }) }
     ),
@@ -1959,6 +2622,7 @@ export const api = {
       readable: boolean;
       editable: boolean;
       resettable: boolean;
+      modified: boolean | null;
       copiedFrom: string;
     }>(`/workspaces/${WORKSPACE_ID}/themes/${encodeURIComponent(themeId)}/file/copy`, {
       method: "POST",
@@ -1977,6 +2641,7 @@ export const api = {
       readable: boolean;
       editable: boolean;
       resettable: boolean;
+      modified: boolean | null;
       renamedFrom: string;
     }>(`/workspaces/${WORKSPACE_ID}/themes/${encodeURIComponent(themeId)}/file/rename`, {
       method: "POST",
@@ -2027,9 +2692,9 @@ export const api = {
   listMembers: () =>
     request<{ members: AdminMember[] }>(`/workspaces/${WORKSPACE_ID}/members`),
   getMember: (id: string) =>
-    request<{ member: AdminMember }>(`/workspaces/${WORKSPACE_ID}/members/${id}`),
+    request<{ member: AdminMember }>(`/workspaces/${WORKSPACE_ID}/members/${encodeURIComponent(id)}`),
   disableMember: (id: string) =>
-    request<{ member: AdminMember }>(`/workspaces/${WORKSPACE_ID}/members/${id}/disable`, {
+    request<{ member: AdminMember }>(`/workspaces/${WORKSPACE_ID}/members/${encodeURIComponent(id)}/disable`, {
       method: "POST",
     }),
   requestMemberMagicLink: ({ email }: { email: string }, options: { redirectPath?: string } = {}) =>
@@ -2044,7 +2709,7 @@ export const api = {
   listMenus: () =>
     request<{ menus: AdminMenu[] }>(`/workspaces/${WORKSPACE_ID}/menus`),
   getMenu: (id: string) =>
-    request<{ menu: AdminMenu }>(`/workspaces/${WORKSPACE_ID}/menus/${id}`),
+    request<{ menu: AdminMenu }>(`/workspaces/${WORKSPACE_ID}/menus/${encodeURIComponent(id)}`),
   createMenu: (
     { title, slug }: { title: string; slug: string },
     options: { items?: AdminMenuItem[] } = {}
@@ -2057,13 +2722,13 @@ export const api = {
     { id, expectedVersion, items }: { id: string; expectedVersion: number; items: AdminMenuItem[] },
     options: { title?: string; slug?: string } = {}
   ) =>
-    request<{ menu: AdminMenu }>(`/workspaces/${WORKSPACE_ID}/menus/${id}`, {
+    request<{ menu: AdminMenu }>(`/workspaces/${WORKSPACE_ID}/menus/${encodeURIComponent(id)}`, {
       method: "PUT",
       body: JSON.stringify({ expectedVersion, items, title: options.title, slug: options.slug }),
     }),
   deleteMenu: ({ id }: { id: string }, options: { force?: boolean } = {}) =>
     request<{ menu: AdminMenu | null; purged: boolean }>(
-      `/workspaces/${WORKSPACE_ID}/menus/${id}${options.force ? "?force=true" : ""}`,
+      `/workspaces/${WORKSPACE_ID}/menus/${encodeURIComponent(id)}${options.force ? "?force=true" : ""}`,
       { method: "DELETE" }
     ),
   listIntegrationSubscriptions: () =>
@@ -2080,17 +2745,17 @@ export const api = {
     _options: Record<string, never> = {}
   ) =>
     request<{ subscription: AdminWebhookSubscription }>(
-      `/workspaces/${WORKSPACE_ID}/integrations/subscriptions/${id}/pause`,
+      `/workspaces/${WORKSPACE_ID}/integrations/subscriptions/${encodeURIComponent(id)}/pause`,
       { method: "POST", body: JSON.stringify({ paused }) }
     ),
   deleteIntegrationSubscription: (id: string) =>
     request<{ subscription: AdminWebhookSubscription }>(
-      `/workspaces/${WORKSPACE_ID}/integrations/subscriptions/${id}`,
+      `/workspaces/${WORKSPACE_ID}/integrations/subscriptions/${encodeURIComponent(id)}`,
       { method: "DELETE" }
     ),
   listIntegrationDeliveries: (subscriptionId: string) =>
     request<{ deliveries: AdminWebhookDelivery[] }>(
-      `/workspaces/${WORKSPACE_ID}/integrations/subscriptions/${subscriptionId}/deliveries`
+      `/workspaces/${WORKSPACE_ID}/integrations/subscriptions/${encodeURIComponent(subscriptionId)}/deliveries`
     ),
   listMedia: () => request<{ media: AdminMedia[] }>(`/workspaces/${WORKSPACE_ID}/media`),
   /** The workspace's media-generation vendor credentials, as markers only — never key material.
@@ -2144,8 +2809,22 @@ export const api = {
    * silently empty `connections` array — a caller must not read "cannot reach the daemon" as "the
    * daemon is running with nothing admitted".
    */
-  getExternalMcpAdmissions: () =>
-    request<AdminExternalMcpAdmissionsSnapshot>(`/workspaces/${WORKSPACE_ID}/mcp-servers/admissions`),
+  getExternalMcpAdmissions: async (): Promise<AdminExternalMcpAdmissionsSnapshot> => {
+    const raw = await request<{ connections?: RawAdmissionConnection[]; configFailures?: AdminExternalMcpConfigFailure[] }>(
+      `/workspaces/${WORKSPACE_ID}/mcp-servers/admissions`,
+    );
+    // `?? []` guards a malformed 200 (no `connections` key at all) — never reachable against the
+    // real C-008 route, which always sends `{ connections: [...] }` on 200 and answers a down/
+    // unreachable daemon with a 503 that `request()` already throws as an `ApiError` before this
+    // line runs (see this function's own doc). Kept anyway: a 200 with a missing `connections` key
+    // is a "we don't know" case, same as the 503 branch, not "the daemon reported zero admissions".
+    return {
+      connections: (raw.connections ?? []).map(flattenAdmissionConnection),
+      // Not defaulted to `[]` here — see `AdminExternalMcpAdmissionsSnapshot.configFailures`'s own
+      // doc on why "absent" and "empty" must stay distinguishable one more hop upstream too.
+      ...(raw.configFailures !== undefined ? { configFailures: raw.configFailures } : {}),
+    };
+  },
   /** Whether this workspace has a Composio API key, as markers only — drives `ConnectorsBrowser`'s
    *  `unlocked` prop. Never carries key material. */
   getComposioConfig: () =>
@@ -2211,7 +2890,7 @@ export const api = {
    *  is sniffed server-side from magic bytes (falls back to `application/octet-stream`, and a
    *  sniffed HTML/SVG is deliberately served as a non-rendering attachment) — see `Media.tsx`'s
    *  `MediaPreview` for how the client discovers which element type an asset actually needs. */
-  mediaOriginalUrl: (id: string) => `${BASE}/workspaces/${WORKSPACE_ID}/media/${id}/original`,
+  mediaOriginalUrl: (id: string) => `${BASE}/workspaces/${WORKSPACE_ID}/media/${encodeURIComponent(id)}/original`,
   uploadMedia: (
     input: { filename: string; contentType: string; dataBase64: string },
     options: { alt?: string; caption?: string; credit?: string } = {}
@@ -2224,24 +2903,26 @@ export const api = {
     { id }: { id: string },
     options: {
       title?: string;
+      slug?: string;
       alt?: string;
       caption?: string;
       credit?: string;
       width?: number | null;
       height?: number | null;
       cssClass?: string | null;
+      htmlAttributes?: string | null;
     } = {}
   ) =>
-    request<{ media: AdminMedia }>(`/workspaces/${WORKSPACE_ID}/media/${id}`, {
+    request<{ media: AdminMedia }>(`/workspaces/${WORKSPACE_ID}/media/${encodeURIComponent(id)}`, {
       method: "PATCH",
       body: JSON.stringify(options),
     }),
   trashMedia: (id: string) =>
-    request<{ media: AdminMedia }>(`/workspaces/${WORKSPACE_ID}/media/${id}/trash`, {
+    request<{ media: AdminMedia }>(`/workspaces/${WORKSPACE_ID}/media/${encodeURIComponent(id)}/trash`, {
       method: "POST",
     }),
   deleteMedia: (id: string) =>
-    request<{ purged: boolean }>(`/workspaces/${WORKSPACE_ID}/media/${id}`, {
+    request<{ purged: boolean }>(`/workspaces/${WORKSPACE_ID}/media/${encodeURIComponent(id)}`, {
       method: "DELETE",
     }),
   listUsers: () => request<{ users: AdminIdentityUser[] }>(`/workspaces/${WORKSPACE_ID}/users`),
@@ -2255,23 +2936,23 @@ export const api = {
     }),
   // SPEC-006 0.6.0 (users/roles/policies CRUD-completion amendment).
   updateUser: ({ principalId }: { principalId: string }, options: { email?: string } = {}) =>
-    request<{ user: AdminIdentityUser }>(`/workspaces/${WORKSPACE_ID}/users/${principalId}`, {
+    request<{ user: AdminIdentityUser }>(`/workspaces/${WORKSPACE_ID}/users/${encodeURIComponent(principalId)}`, {
       method: "PATCH",
       body: JSON.stringify(options),
     }),
   disableUser: (principalId: string) =>
-    request<{ user: AdminIdentityUser }>(`/workspaces/${WORKSPACE_ID}/users/${principalId}/disable`, {
+    request<{ user: AdminIdentityUser }>(`/workspaces/${WORKSPACE_ID}/users/${encodeURIComponent(principalId)}/disable`, {
       method: "POST",
     }),
   enableUser: (principalId: string) =>
-    request<{ user: AdminIdentityUser }>(`/workspaces/${WORKSPACE_ID}/users/${principalId}/enable`, {
+    request<{ user: AdminIdentityUser }>(`/workspaces/${WORKSPACE_ID}/users/${encodeURIComponent(principalId)}/enable`, {
       method: "POST",
     }),
   resetUserPassword: (
     { principalId, password }: { principalId: string; password: string },
     _options: Record<string, never> = {}
   ) =>
-    request<void>(`/workspaces/${WORKSPACE_ID}/users/${principalId}/reset-password`, {
+    request<void>(`/workspaces/${WORKSPACE_ID}/users/${encodeURIComponent(principalId)}/reset-password`, {
       method: "POST",
       body: JSON.stringify({ password }),
     }),
@@ -2279,7 +2960,7 @@ export const api = {
     { principalId, roleId }: { principalId: string; roleId: string },
     _options: Record<string, never> = {}
   ) =>
-    request<{ assignment: unknown }>(`/workspaces/${WORKSPACE_ID}/users/${principalId}/roles`, {
+    request<{ assignment: unknown }>(`/workspaces/${WORKSPACE_ID}/users/${encodeURIComponent(principalId)}/roles`, {
       method: "POST",
       body: JSON.stringify({ roleId }),
     }),
@@ -2287,7 +2968,7 @@ export const api = {
     { principalId, policyId }: { principalId: string; policyId: string },
     _options: Record<string, never> = {}
   ) =>
-    request<{ attachment: unknown }>(`/workspaces/${WORKSPACE_ID}/users/${principalId}/policies`, {
+    request<{ attachment: unknown }>(`/workspaces/${WORKSPACE_ID}/users/${encodeURIComponent(principalId)}/policies`, {
       method: "POST",
       body: JSON.stringify({ policyId }),
     }),
@@ -2302,12 +2983,12 @@ export const api = {
     { roleId, name }: { roleId: string; name: string },
     _options: Record<string, never> = {}
   ) =>
-    request<{ role: AdminRole }>(`/workspaces/${WORKSPACE_ID}/roles/${roleId}`, {
+    request<{ role: AdminRole }>(`/workspaces/${WORKSPACE_ID}/roles/${encodeURIComponent(roleId)}`, {
       method: "PATCH",
       body: JSON.stringify({ name }),
     }),
   deleteRole: (roleId: string) =>
-    request<void>(`/workspaces/${WORKSPACE_ID}/roles/${roleId}`, { method: "DELETE" }),
+    request<void>(`/workspaces/${WORKSPACE_ID}/roles/${encodeURIComponent(roleId)}`, { method: "DELETE" }),
   listPolicies: () => request<{ policies: AdminPolicy[] }>(`/workspaces/${WORKSPACE_ID}/policies`),
   createPolicy: ({ name }: { name: string }, options: { description?: string } = {}) =>
     request<{ policy: AdminPolicy }>(`/workspaces/${WORKSPACE_ID}/policies`, {
@@ -2319,26 +3000,26 @@ export const api = {
     { policyId }: { policyId: string },
     options: { name?: string; description?: string } = {}
   ) =>
-    request<{ policy: AdminPolicy }>(`/workspaces/${WORKSPACE_ID}/policies/${policyId}`, {
+    request<{ policy: AdminPolicy }>(`/workspaces/${WORKSPACE_ID}/policies/${encodeURIComponent(policyId)}`, {
       method: "PATCH",
       body: JSON.stringify(options),
     }),
   deletePolicy: (policyId: string) =>
-    request<void>(`/workspaces/${WORKSPACE_ID}/policies/${policyId}`, { method: "DELETE" }),
+    request<void>(`/workspaces/${WORKSPACE_ID}/policies/${encodeURIComponent(policyId)}`, { method: "DELETE" }),
   writePolicyPermission: (
     { policyId, permission }: { policyId: string; permission: string },
     options: { resourceType?: string } = {}
   ) =>
-    request<{ policyPermission: unknown }>(`/workspaces/${WORKSPACE_ID}/policies/${policyId}/permissions`, {
+    request<{ policyPermission: unknown }>(`/workspaces/${WORKSPACE_ID}/policies/${encodeURIComponent(policyId)}/permissions`, {
       method: "POST",
       body: JSON.stringify({ permission, resourceType: options.resourceType || undefined }),
     }),
   listPolicyPermissions: (policyId: string) =>
     request<{ policyPermissions: AdminPolicyPermission[] }>(
-      `/workspaces/${WORKSPACE_ID}/policies/${policyId}/permissions`
+      `/workspaces/${WORKSPACE_ID}/policies/${encodeURIComponent(policyId)}/permissions`
     ),
   removePolicyPermission: ({ policyId, policyPermissionId }: { policyId: string; policyPermissionId: string }) =>
-    request<void>(`/workspaces/${WORKSPACE_ID}/policies/${policyId}/permissions/${policyPermissionId}`, {
+    request<void>(`/workspaces/${WORKSPACE_ID}/policies/${encodeURIComponent(policyId)}/permissions/${encodeURIComponent(policyPermissionId)}`, {
       method: "DELETE",
     }),
 
@@ -2434,7 +3115,7 @@ export const api = {
 
   // SPEC-010 Forms (Tier-1 sample plugin) — admin UI.
   listForms: () => request<{ data: AdminFormDefinition[] }>(`/workspaces/${WORKSPACE_ID}/forms`),
-  getForm: (id: string) => request<{ data: AdminFormDefinition }>(`/workspaces/${WORKSPACE_ID}/forms/${id}`),
+  getForm: (id: string) => request<{ data: AdminFormDefinition }>(`/workspaces/${WORKSPACE_ID}/forms/${encodeURIComponent(id)}`),
   createForm: (
     input: { name: string; slug: string; fields: AdminFormField[] },
     options: { notify?: AdminFormNotify } = {}
@@ -2447,7 +3128,7 @@ export const api = {
     { id }: { id: string },
     options: { name?: string; fields?: AdminFormField[]; notify?: AdminFormNotify; status?: "active" | "disabled" } = {}
   ) =>
-    request<{ data: AdminFormDefinition }>(`/workspaces/${WORKSPACE_ID}/forms/${id}`, {
+    request<{ data: AdminFormDefinition }>(`/workspaces/${WORKSPACE_ID}/forms/${encodeURIComponent(id)}`, {
       method: "PUT",
       body: JSON.stringify(options),
     }),
@@ -2457,19 +3138,19 @@ export const api = {
     if (options.limit) params.set("limit", String(options.limit));
     const qs = params.toString();
     return request<{ data: AdminFormSubmission[]; nextCursor: string | null }>(
-      `/workspaces/${WORKSPACE_ID}/forms/${formId}/submissions${qs ? `?${qs}` : ""}`
+      `/workspaces/${WORKSPACE_ID}/forms/${encodeURIComponent(formId)}/submissions${qs ? `?${qs}` : ""}`
     );
   },
   getFormSubmission: (
     { formId, submissionId }: { formId: string; submissionId: string },
     _options: Record<string, never> = {}
   ) =>
-    request<{ data: AdminFormSubmission }>(`/workspaces/${WORKSPACE_ID}/forms/${formId}/submissions/${submissionId}`),
+    request<{ data: AdminFormSubmission }>(`/workspaces/${WORKSPACE_ID}/forms/${encodeURIComponent(formId)}/submissions/${encodeURIComponent(submissionId)}`),
   deleteFormSubmission: (
     { formId, submissionId }: { formId: string; submissionId: string },
     _options: Record<string, never> = {}
   ) =>
-    request<void>(`/workspaces/${WORKSPACE_ID}/forms/${formId}/submissions/${submissionId}`, {
+    request<void>(`/workspaces/${WORKSPACE_ID}/forms/${encodeURIComponent(formId)}/submissions/${encodeURIComponent(submissionId)}`, {
       method: "DELETE",
     }),
   // AI Assistant — the visitor-facing assistant's master switch. Same `{ data }` envelope and same
@@ -2488,6 +3169,20 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(patch),
     }),
+  // The chat composer's folder control (`FsFolderIndicator.tsx`) — the operator-set `fs-files`
+  // `custom` root the assistant's `fs_list_files`/`fs_read_file` tools may reach outside this
+  // repo/site (`apps/website`'s `features/fs-files/custom-root-store.ts`). `path: null` means no
+  // folder has been set yet. `setFsFilesCustomRoot` can 400 with a message meant to be shown
+  // verbatim (not an absolute path, does not exist, or is a file rather than a directory) — callers
+  // read `ApiError.body.error` for that case rather than treating every rejection as unexpected.
+  getFsFilesCustomRoot: () => request<{ path: string | null }>(`/workspaces/${WORKSPACE_ID}/fs-files/custom-root`),
+  setFsFilesCustomRoot: (path: string) =>
+    request<{ path: string }>(`/workspaces/${WORKSPACE_ID}/fs-files/custom-root`, {
+      method: "PUT",
+      body: JSON.stringify({ path }),
+    }),
+  clearFsFilesCustomRoot: () =>
+    request<{ path: null }>(`/workspaces/${WORKSPACE_ID}/fs-files/custom-root`, { method: "DELETE" }),
   // The ADMIN's own agent daemon (Local CLI execution) — manual restart action for
   // `features/ai-assistant/AiAssistant.tsx`'s "Admin AI Assistant" tab. `server/routes/admin/system/
   // assistant-daemon.ts`'s route is synchronous and answers as soon as a restart is INITIATED, never
@@ -2563,7 +3258,7 @@ export const api = {
       method: "DELETE",
     }),
   getSeoSettings: () => request<{ data: SeoSettings }>(`/workspaces/${WORKSPACE_ID}/seo/settings`),
-  setSeoSettings: (options: Partial<SeoSettings> = {}) =>
+  setSeoSettings: (options: SeoSettingsPatch = {}) =>
     request<{ data: SeoSettings }>(`/workspaces/${WORKSPACE_ID}/seo/settings`, {
       method: "PUT",
       body: JSON.stringify(options),
@@ -2574,19 +3269,19 @@ export const api = {
     }),
   /** GET an entry's effective/resolved SEO meta (SPEC-037 REQ-06). */
   getSeoEntry: (entryId: string) =>
-    request<{ data: SeoEntryMeta }>(`/workspaces/${WORKSPACE_ID}/seo/entries/${entryId}`),
+    request<{ data: SeoEntryMeta }>(`/workspaces/${WORKSPACE_ID}/seo/entries/${encodeURIComponent(entryId)}`),
   /** PUT partial SEO overrides for an entry; a `409`-shaped body never occurs here (this route has
    * no optimistic-concurrency field) — failures are `400` field/canonical-URL validation errors,
    * surfaced via `ApiError.message` (SPEC-037 REQ-08). Returns the same resolved shape as
    * `getSeoEntry`, reflecting the merged overrides. */
   putSeoEntry: ({ entryId }: { entryId: string }, options: SeoEntryOverridesPatch = {}) =>
-    request<{ data: SeoEntryMeta }>(`/workspaces/${WORKSPACE_ID}/seo/entries/${entryId}`, {
+    request<{ data: SeoEntryMeta }>(`/workspaces/${WORKSPACE_ID}/seo/entries/${encodeURIComponent(entryId)}`, {
       method: "PUT",
       body: JSON.stringify(options),
     }),
   /** GET an entry's SEO score + issues (SPEC-037 REQ-07, read-only). */
   getSeoEntryAnalyze: (entryId: string) =>
-    request<{ data: SeoEntryAnalysis }>(`/workspaces/${WORKSPACE_ID}/seo/entries/${entryId}/analyze`),
+    request<{ data: SeoEntryAnalysis }>(`/workspaces/${WORKSPACE_ID}/seo/entries/${encodeURIComponent(entryId)}/analyze`),
   listRedirects: () => request<{ data: AdminRedirect[] }>(`/workspaces/${WORKSPACE_ID}/redirects`),
   createRedirect: (
     input: { matchType: string; fromPattern: string; toTarget: string; statusCode: number },
@@ -2608,16 +3303,16 @@ export const api = {
       priority: number;
     }> = {}
   ) =>
-    request<{ data: AdminRedirect }>(`/workspaces/${WORKSPACE_ID}/redirects/${id}`, {
+    request<{ data: AdminRedirect }>(`/workspaces/${WORKSPACE_ID}/redirects/${encodeURIComponent(id)}`, {
       method: "PATCH",
       body: JSON.stringify(options),
     }),
   tombstoneRedirect: (id: string) =>
-    request<{ data: AdminRedirect }>(`/workspaces/${WORKSPACE_ID}/redirects/${id}`, {
+    request<{ data: AdminRedirect }>(`/workspaces/${WORKSPACE_ID}/redirects/${encodeURIComponent(id)}`, {
       method: "DELETE",
     }),
   getRedirectHits: (id: string) =>
-    request<{ data: AdminRedirectHitStats }>(`/workspaces/${WORKSPACE_ID}/redirects/${id}/hits`),
+    request<{ data: AdminRedirectHitStats }>(`/workspaces/${WORKSPACE_ID}/redirects/${encodeURIComponent(id)}/hits`),
   /** POST a bulk-import batch (1-500 rules, `MAX_IMPORT_BATCH_SIZE`). Always answers `207` on the
    * wire; `fetch`/`request()` treat 2xx (incl. 207) as success, so the per-item `created`/`failed`
    * breakdown always comes back as the resolved value, never a thrown `ApiError`. */
@@ -2640,7 +3335,7 @@ export const api = {
     { key, fields, expectedVersion }: { key: string; fields: ContentTypeFieldDef[]; expectedVersion: number },
     _options: Record<string, never> = {}
   ) =>
-    request<{ contentType: AdminContentType }>(`/content-types/${key}/fields`, {
+    request<{ contentType: AdminContentType }>(`/content-types/${encodeURIComponent(key)}/fields`, {
       method: "PUT",
       body: JSON.stringify({ fields, expectedVersion }),
     }),
@@ -2652,7 +3347,7 @@ export const api = {
     }: { key: string; op: "deprecate" | "reactivate" | "tombstone"; expectedVersion: number },
     _options: Record<string, never> = {}
   ) =>
-    request<{ contentType: AdminContentType }>(`/content-types/${key}/lifecycle`, {
+    request<{ contentType: AdminContentType }>(`/content-types/${encodeURIComponent(key)}/lifecycle`, {
       method: "POST",
       body: JSON.stringify({ op, expectedVersion }),
     }),
@@ -2670,7 +3365,7 @@ export const api = {
     // has always accepted it, and `updatePost` does too.
     options: { title?: string; fieldsJson?: unknown; bodyJson?: unknown } = {}
   ) =>
-    request<{ entry: AdminEntry }>(`/entries/${id}`, {
+    request<{ entry: AdminEntry }>(`/entries/${encodeURIComponent(id)}`, {
       method: "PUT",
       body: JSON.stringify({ expectedVersion, ...options }),
     }),
@@ -2678,7 +3373,7 @@ export const api = {
     { id, op, expectedVersion }: { id: string; op: "publish" | "unpublish"; expectedVersion: number },
     _options: Record<string, never> = {}
   ) =>
-    request<{ entry: AdminEntry }>(`/entries/${id}/lifecycle`, {
+    request<{ entry: AdminEntry }>(`/entries/${encodeURIComponent(id)}/lifecycle`, {
       method: "POST",
       body: JSON.stringify({ op, expectedVersion }),
     }),
@@ -2691,7 +3386,7 @@ export const api = {
     { taxonomyId, name }: { taxonomyId: string; name: string },
     options: { parentId?: string | null } = {}
   ) =>
-    request<{ term: AdminTerm }>(`/taxonomy/${taxonomyId}/terms`, {
+    request<{ term: AdminTerm }>(`/taxonomy/${encodeURIComponent(taxonomyId)}/terms`, {
       method: "POST",
       body: JSON.stringify({ name, parentId: options.parentId }),
     }),
@@ -2699,7 +3394,7 @@ export const api = {
     { termId, newName }: { termId: string; newName: string },
     _options: Record<string, never> = {}
   ) =>
-    request<{ term: AdminTerm }>(`/taxonomy/terms/${termId}`, {
+    request<{ term: AdminTerm }>(`/taxonomy/terms/${encodeURIComponent(termId)}`, {
       method: "PUT",
       body: JSON.stringify({ newName }),
     }),
@@ -2714,12 +3409,12 @@ export const api = {
   // copy naming the remedy, not just a raw refusal. See `src/server/routes/admin/taxonomy/delete-
   // term.ts`/`delete-taxonomy.ts` for the route implementations this contract was taken from.
   deleteTerm: (termId: string) =>
-    request<{ deletedTermId: string }>(`/taxonomy/terms/${termId}`, { method: "DELETE" }),
+    request<{ deletedTermId: string }>(`/taxonomy/terms/${encodeURIComponent(termId)}`, { method: "DELETE" }),
   /** `deletedTermIds` lists any (unassigned) member terms cascade-deleted along with the taxonomy —
    *  the taxonomy delete is refused (409 `TAXONOMY_HAS_ASSIGNMENTS`) before any of this happens if
    *  even one member term is still assigned, so this list is never a surprise loss of live content. */
   deleteTaxonomy: (taxonomyId: string) =>
-    request<{ deletedTaxonomyId: string; deletedTermIds: string[] }>(`/taxonomy/${taxonomyId}`, {
+    request<{ deletedTaxonomyId: string; deletedTermIds: string[] }>(`/taxonomy/${encodeURIComponent(taxonomyId)}`, {
       method: "DELETE",
     }),
 
@@ -2728,7 +3423,7 @@ export const api = {
     { fromTermId, intoTermId }: { fromTermId: string; intoTermId: string },
     _options: Record<string, never> = {}
   ) =>
-    request<GatedPlanResult<MergeTermPlanDetails>>(`/taxonomy/terms/${fromTermId}/merge/plan`, {
+    request<GatedPlanResult<MergeTermPlanDetails>>(`/taxonomy/terms/${encodeURIComponent(fromTermId)}/merge/plan`, {
       method: "POST",
       body: JSON.stringify({ intoTermId }),
     }),
@@ -2736,7 +3431,7 @@ export const api = {
     { fromTermId, planId, planHash }: { fromTermId: string; planId: string; planHash: string },
     _options: Record<string, never> = {}
   ) =>
-    request<GatedConfirmResult>(`/taxonomy/terms/${fromTermId}/merge/confirm`, {
+    request<GatedConfirmResult>(`/taxonomy/terms/${encodeURIComponent(fromTermId)}/merge/confirm`, {
       method: "POST",
       body: JSON.stringify({ planId, planHash }),
     }),
@@ -2748,7 +3443,7 @@ export const api = {
     }: { fromTermId: string; intoTermId: string; confirmationToken: string },
     _options: Record<string, never> = {}
   ) =>
-    request<{ mergedCount: number }>(`/taxonomy/terms/${fromTermId}/merge/execute`, {
+    request<{ mergedCount: number }>(`/taxonomy/terms/${encodeURIComponent(fromTermId)}/merge/execute`, {
       method: "POST",
       body: JSON.stringify({ intoTermId, confirmationToken }),
     }),
@@ -2805,6 +3500,16 @@ export const api = {
   // Recovery (ADR-045) — restore-points list (shared with Database), disclosure, deep-link, status,
   // and the restore ceremony itself (SPEC-019 C-301/C-302/C-303).
   listRecoveryRestorePoints: () => request<{ items: AdminRestorePoint[] }>("/recovery/restore-points"),
+  /** Same underlying `/database/restore-points` write `createDatabaseRestorePoint` above uses — the
+   *  `restore_points` table is genuinely shared (see `AdminRestorePoint`'s own doc comment) and
+   *  there is no separate Recovery-owned write route. Recovery grew its own create action
+   *  (2026-09-10, restore-point functionality consolidation) so this gets a Recovery-named entry
+   *  point for that reason, not because the backend route differs. */
+  createRecoveryRestorePoint: (options: { trigger?: string; costAck?: boolean } = {}) =>
+    request<{ restorePoint: AdminRestorePointSummary }>("/database/restore-points", {
+      method: "POST",
+      body: JSON.stringify(options),
+    }),
   computeRecoveryDisclosure: (restorePointId: string) =>
     request<AdminDisclosureResult>("/recovery/disclosure", {
       method: "POST",
@@ -2857,12 +3562,12 @@ export const api = {
     { commentId, action, expectedVersion }: { commentId: string; action: CommentModerationAction; expectedVersion: number },
     options: { note?: string } = {}
   ) =>
-    request<void>(`/workspaces/${WORKSPACE_ID}/comments/${commentId}/${action}`, {
+    request<void>(`/workspaces/${WORKSPACE_ID}/comments/${encodeURIComponent(commentId)}/${action}`, {
       method: "POST",
       body: JSON.stringify({ expectedVersion, note: options.note }),
     }),
   purgeComment: ({ commentId }: { commentId: string }, options: { note?: string } = {}) =>
-    request<void>(`/workspaces/${WORKSPACE_ID}/comments/${commentId}/purge`, {
+    request<void>(`/workspaces/${WORKSPACE_ID}/comments/${encodeURIComponent(commentId)}/purge`, {
       method: "POST",
       body: JSON.stringify({ note: options.note }),
     }),
@@ -2888,7 +3593,7 @@ export const api = {
     );
   },
   getWidget: (id: string) =>
-    request<{ widget: AdminWidget; whereUsed: AdminWidgetWhereUsed }>(`/workspaces/${WORKSPACE_ID}/widgets/${id}`),
+    request<{ widget: AdminWidget; whereUsed: AdminWidgetWhereUsed }>(`/workspaces/${WORKSPACE_ID}/widgets/${encodeURIComponent(id)}`),
   createWidget: (
     input: { widgetType: AdminWidgetType; title: string; config: Record<string, unknown> },
     options: { slug?: string } = {}
@@ -2901,14 +3606,14 @@ export const api = {
     { id, baseVersion, config }: { id: string; baseVersion: number; config: Record<string, unknown> },
     _options: Record<string, never> = {}
   ) =>
-    request<{ widget: AdminWidget }>(`/workspaces/${WORKSPACE_ID}/widgets/${id}`, {
+    request<{ widget: AdminWidget }>(`/workspaces/${WORKSPACE_ID}/widgets/${encodeURIComponent(id)}`, {
       method: "PUT",
       body: JSON.stringify({ baseVersion, config }),
     }),
   trashWidget: (id: string) =>
-    request<{ widget: AdminWidget }>(`/workspaces/${WORKSPACE_ID}/widgets/${id}/trash`, { method: "POST" }),
+    request<{ widget: AdminWidget }>(`/workspaces/${WORKSPACE_ID}/widgets/${encodeURIComponent(id)}/trash`, { method: "POST" }),
   purgeWidget: ({ id }: { id: string }, options: { force?: boolean } = {}) =>
-    request<{ purged: true }>(`/workspaces/${WORKSPACE_ID}/widgets/${id}/purge${options.force ? "?force=true" : ""}`, { method: "POST" }),
+    request<{ purged: true }>(`/workspaces/${WORKSPACE_ID}/widgets/${encodeURIComponent(id)}/purge${options.force ? "?force=true" : ""}`, { method: "POST" }),
 
   listWidgetRegions: () => request<{ regions: AdminWidgetRegionBinding[] }>(`/workspaces/${WORKSPACE_ID}/widgets/regions`),
   bindWidgetRegion: (regionKey: string) =>
@@ -2917,7 +3622,7 @@ export const api = {
       body: JSON.stringify({ regionKey }),
     }),
   getWidgetRegion: (regionKey: string) =>
-    request<{ area: AdminWidgetArea; placements: AdminWidgetPlacement[] }>(`/workspaces/${WORKSPACE_ID}/widgets/regions/${regionKey}`),
+    request<{ area: AdminWidgetArea; placements: AdminWidgetPlacement[] }>(`/workspaces/${WORKSPACE_ID}/widgets/regions/${encodeURIComponent(regionKey)}`),
   mutateWidgetRegionPlacements: (
     {
       regionKey,
@@ -2930,7 +3635,7 @@ export const api = {
     },
     _options: Record<string, never> = {}
   ) =>
-    request<{ area: AdminWidgetArea }>(`/workspaces/${WORKSPACE_ID}/widgets/regions/${regionKey}`, {
+    request<{ area: AdminWidgetArea }>(`/workspaces/${WORKSPACE_ID}/widgets/regions/${encodeURIComponent(regionKey)}`, {
       method: "PUT",
       body: JSON.stringify({ baseVersion, placements }),
     }),
@@ -2940,7 +3645,7 @@ export const api = {
     _options: Record<string, never> = {}
   ) =>
     request<{ entry: { id: string; version: number; bodyJson: unknown }; placementId: string }>(
-      `/workspaces/${WORKSPACE_ID}/entries/${hostEntryId}/widget-embeds`,
+      `/workspaces/${WORKSPACE_ID}/entries/${encodeURIComponent(hostEntryId)}/widget-embeds`,
       { method: "POST", body: JSON.stringify({ baseVersion, widgetEntryId }) }
     ),
   removeWidgetEmbed: (
@@ -2948,7 +3653,7 @@ export const api = {
     _options: Record<string, never> = {}
   ) =>
     request<{ entry: { id: string; version: number; bodyJson: unknown } }>(
-      `/workspaces/${WORKSPACE_ID}/entries/${hostEntryId}/widget-embeds/${placementId}`,
+      `/workspaces/${WORKSPACE_ID}/entries/${encodeURIComponent(hostEntryId)}/widget-embeds/${encodeURIComponent(placementId)}`,
       { method: "DELETE", body: JSON.stringify({ baseVersion }) }
     ),
 
@@ -2968,9 +3673,59 @@ export const api = {
   listPlugins: () => request<{ plugins: AdminPlugin[] }>(`/workspaces/${WORKSPACE_ID}/plugins`),
   setPluginEnabled: (pluginId: string, { enabled }: { enabled: boolean }) =>
     request<{ plugin: { id: string; version: string; enabled: boolean; updatedAt: string }; changeSetId: string }>(
-      `/workspaces/${WORKSPACE_ID}/plugins/${pluginId}`,
+      `/workspaces/${WORKSPACE_ID}/plugins/${encodeURIComponent(pluginId)}`,
       { method: "PATCH", body: JSON.stringify({ enabled }) }
     ),
+  /**
+   * PLUGIN_UNINSTALL (Milestone 2, 2026-08-20) — `DELETE /workspaces/:id/plugins/:pluginId`.
+   * Deletes a `"site"` plugin's on-disk artifact and every workspace's activation row for it; no
+   * `PLUGINS_LIST`/`PLUGIN_SET_ENABLED`-style spec package covers this route at all (see
+   * `server/inbound/admin-http/routes/plugins/uninstall.ts`'s own header — new surface, not an
+   * implementation of an existing contract). Deliberately NOT `executeCommand`-wrapped server-side
+   * (a filesystem delete has no meaningful inverse), so unlike `setPluginEnabled` above there is no
+   * `changeSetId` in the response — just the id and which workspaces' activation rows were cleared.
+   *
+   * Refuses with `PLUGIN_NOT_FOUND` (404, id unknown), `PLUGIN_NOT_UNINSTALLABLE` (422, the
+   * discovered record is `"built-in"`), `PLUGIN_ENABLED` (409, still enabled in some workspace), or
+   * `PLUGIN_ID_INVALID` (400, path-traversal-shaped id) — see `rules.ts`'s `describeApiError` for
+   * the operator-facing text each maps to.
+   */
+  uninstallPlugin: (pluginId: string) =>
+    request<{ pluginId: string; clearedWorkspaceIds: string[] }>(
+      `/workspaces/${WORKSPACE_ID}/plugins/${encodeURIComponent(pluginId)}`,
+      { method: "DELETE" }
+    ),
+  /** PLUGIN_FILES (2026-09-13) — `GET /workspaces/:id/plugins/:pluginId/files`: the read-only,
+   *  server-capped listing of one plugin's own files behind the Plugins screen's package-files
+   *  viewer. Refuses `PLUGIN_NOT_FOUND` (404) and `PLUGIN_ID_INVALID` (400). */
+  getPluginFiles: (pluginId: string) =>
+    request<AdminPluginFiles>(`/workspaces/${WORKSPACE_ID}/plugins/${encodeURIComponent(pluginId)}/files`),
+
+  // 2026-09-09 — AGENT_PLUGINS_LIST: the `agent-plugins` screen's read of real installed Agent
+  // Plugins (a separate family from listPlugins/setPluginEnabled above — see AdminAgentPlugin's doc).
+  listAgentPlugins: () => request<{ agentPlugins: AdminAgentPlugin[] }>(`/workspaces/${WORKSPACE_ID}/agent-plugins`),
+  /** AGENT_PLUGIN_FILES (2026-09-13) — `GET /workspaces/:id/agent-plugins/:pluginId/files`: one
+   *  installed Agent Plugin's files, switched on or off, behind the Agent Plugins eye button.
+   *  Refuses `AGENT_PLUGIN_NOT_FOUND` (404). */
+  getAgentPluginFiles: (pluginId: string) =>
+    request<AdminAgentPluginFiles>(`/workspaces/${WORKSPACE_ID}/agent-plugins/${encodeURIComponent(pluginId)}/files`),
+  /**
+   * AGENT_PLUGIN_SET_ENABLED — turns one installed Agent Plugin on or off for this workspace.
+   *
+   * Returns the SINGLE updated row rather than a `changeSetId`, deliberately unlike
+   * `setPluginEnabled` above: that family's route is `executeCommand`-wrapped and its client
+   * re-fetches the whole list afterwards, while this one writes one JSON activation record and
+   * hands back the row in `listAgentPlugins`' own shape, so the caller replaces it in place with no
+   * second GET. See the route's own header for what skipping the gateway costs.
+   *
+   * `enabled` is validated server-side, not coerced — an omitted or non-boolean value is 400
+   * `VALIDATION_ERROR` instead of a silent disable.
+   */
+  setAgentPluginEnabled: (pluginId: string, { enabled }: { enabled: boolean }) =>
+    request<{ agentPlugin: AdminAgentPlugin }>(`/workspaces/${WORKSPACE_ID}/agent-plugins/${encodeURIComponent(pluginId)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ enabled }),
+    }),
 
   // Deployment panel (`src/server/routes/admin/system/deployment-overview.ts` /
   // `dockerfile-source.ts`) — `system.read`-gated, same shape as `getModuleStatus` just above.
@@ -2978,6 +3733,13 @@ export const api = {
    *  paths, and required-env-var presence (never values) — the Deployment panel's Overview tab. */
   getDeploymentOverview: () =>
     request<AdminDeploymentOverview>(`/workspaces/${WORKSPACE_ID}/system/deployment-overview`),
+
+  // Observability panel, Overview tab (`apps/website/src/server/inbound/admin-http/routes/system/
+  // observability-status.ts`) — `system.read`-gated, same shape as `getDeploymentOverview` above.
+  /** Whether `platform/observability`'s real OTel adapter is on right now, and under what service
+   *  name — never the OTLP endpoint value itself. See {@link AdminObservabilityStatus}. */
+  getObservabilityStatus: () =>
+    request<AdminObservabilityStatus>(`/workspaces/${WORKSPACE_ID}/system/observability-status`),
 
   // Sites panel (`apps/website/src/server/inbound/admin-http/routes/system/sites.ts`) — list is
   // `system.read`, create/activate are `system.write` AND additionally refused with
@@ -3120,14 +3882,14 @@ export const api = {
    *  owns clearing any previous default for that same provider); omitted leaves default status
    *  unchanged. */
   updatePublishCredential: (id: string, input: { label?: string; connection?: AdminPublishConnectionInput; isDefault?: boolean }) =>
-    request<{ credential: AdminPublishCredentialSummary }>(`/workspaces/${WORKSPACE_ID}/system/publish/credentials/${id}`, {
+    request<{ credential: AdminPublishCredentialSummary }>(`/workspaces/${WORKSPACE_ID}/system/publish/credentials/${encodeURIComponent(id)}`, {
       method: "PUT",
       body: JSON.stringify(input),
     }),
   /** `204`, idempotent — deleting an id that is already gone (a stale list, a double click) still
    *  resolves rather than throwing. */
   deletePublishCredential: (id: string) =>
-    request<void>(`/workspaces/${WORKSPACE_ID}/system/publish/credentials/${id}`, { method: "DELETE" }),
+    request<void>(`/workspaces/${WORKSPACE_ID}/system/publish/credentials/${encodeURIComponent(id)}`, { method: "DELETE" }),
   /** Re-checks one already-saved credential against its real provider right now — the human-facing
    *  counterpart to the best-effort verify a create/update already runs automatically, for when that
    *  cached result has gone stale (a rotated token) or was lost (a server restart clears the
@@ -3136,9 +3898,36 @@ export const api = {
    *  4xxs for an unreachable or rejected provider — a failed verification is still a `200` carrying
    *  `status: "invalid" | "unreachable"`, only a genuinely missing credential id 404s. */
   verifyPublishCredential: (id: string) =>
-    request<{ verification: AdminPublishCredentialVerification }>(`/workspaces/${WORKSPACE_ID}/system/publish/credentials/${id}/verify`, {
+    request<{ verification: AdminPublishCredentialVerification }>(`/workspaces/${WORKSPACE_ID}/system/publish/credentials/${encodeURIComponent(id)}/verify`, {
       method: "POST",
     }),
+
+  // Secrets panel → Site Token tab (`src/server/inbound/admin-http/routes/system/site-token.ts`)
+  // — status of the TOVU_INTEGRATIONS_ROOT_KEY root key's generated-file fallback, an explicit
+  // reveal action, and a create-only generate action. `admin.security.tokens.manage`-gated
+  // server-side on every one of the three calls below. See that route file's own header for the
+  // 2026-09-09 durability fix (a generated key file now genuinely protects every stored credential
+  // in production too, with one disclosed gap: webhook signing/newsletter tokens still need the
+  // env var there) and for the accepted security tradeoff of a key file living beside the
+  // database it protects.
+  /** Never throws for "no key active" — that is `{active: false, source: "none"}`, a normal 200,
+   *  not an error. Never carries the key value — see `revealSiteToken` for that. */
+  getSiteTokenStatus: () => request<AdminSiteTokenStatus>(`/workspaces/${WORKSPACE_ID}/system/site-token`),
+  /** Returns the raw key value (whichever source is active) when one is set — a deliberate,
+   *  explicit, separately-clickable action, never fired on page load. Superseded an earlier
+   *  fingerprint-only brief (owner: "i want that token to be visible to admins or else when it
+   *  breaks they have no idea whats going on"). No audit trail — this codebase has no
+   *  general-purpose sensitive-read audit mechanism to hook into (checked; not built here). */
+  revealSiteToken: () =>
+    request<AdminRevealedSiteToken>(`/workspaces/${WORKSPACE_ID}/system/site-token/reveal`, { method: "POST" }),
+  /** `409 ENV_VAR_ACTIVE` if the env var is already set (it always wins over a file, so writing
+   *  one would be silently inert), `409 ALREADY_EXISTS` if a key file is already present — both
+   *  surfaced as a thrown `ApiError` with that marker on `.code` (or, absent a `code`, on
+   *  `.message` — see `rules.ts`'s `classifyAccessTokenSubmitError` for the precedent this
+   *  mirrors). Only ever CREATES; there is no rotate/replace call in this file. Works in
+   *  production now too (2026-09-09 durability fix) — this is no longer local-only. */
+  generateSiteToken: () =>
+    request<AdminGeneratedSiteToken>(`/workspaces/${WORKSPACE_ID}/system/site-token/generate`, { method: "POST" }),
 
   // Source Control page → credential management (`src/server/routes/admin/system/
   // source-control-credentials.ts`) — one saved GitHub/GitLab/Bitbucket identity connection per
@@ -3166,7 +3955,7 @@ export const api = {
    *  secret untouched; see `use-source-control-credentials.hooks.ts`'s header for why the form can
    *  never send a half-blank one. */
   updateSourceControlCredential: (id: string, input: { label?: string; connection?: AdminSourceControlConnectionInput; isDefault?: boolean }) =>
-    request<{ credential: AdminSourceControlCredentialSummary }>(`/workspaces/${WORKSPACE_ID}/system/source-control/credentials/${id}`, {
+    request<{ credential: AdminSourceControlCredentialSummary }>(`/workspaces/${WORKSPACE_ID}/system/source-control/credentials/${encodeURIComponent(id)}`, {
       method: "PUT",
       body: JSON.stringify(input),
     }),
@@ -3175,7 +3964,7 @@ export const api = {
    *  affordance in the UI — replacing a token PUTs over the existing row), kept for parity with
    *  the publish-credentials block above. */
   deleteSourceControlCredential: (id: string) =>
-    request<void>(`/workspaces/${WORKSPACE_ID}/system/source-control/credentials/${id}`, { method: "DELETE" }),
+    request<void>(`/workspaces/${WORKSPACE_ID}/system/source-control/credentials/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   // Access Tokens page → "Add custom provider" (`src/server/routes/admin/system/
   // custom-credentials.ts`) — a user-defined provider (name, base URL, token, optional username,
@@ -3220,14 +4009,66 @@ export const api = {
       connection?: AdminCustomConnectionInput;
     }
   ) =>
-    request<{ credential: AdminCustomCredentialSummary }>(`/workspaces/${WORKSPACE_ID}/system/custom/credentials/${id}`, {
+    request<{ credential: AdminCustomCredentialSummary }>(`/workspaces/${WORKSPACE_ID}/system/custom/credentials/${encodeURIComponent(id)}`, {
       method: "PUT",
       body: JSON.stringify(input),
     }),
   /** `204`, idempotent. */
-  deleteCustomCredential: (id: string) => request<void>(`/workspaces/${WORKSPACE_ID}/system/custom/credentials/${id}`, { method: "DELETE" }),
+  deleteCustomCredential: (id: string) => request<void>(`/workspaces/${WORKSPACE_ID}/system/custom/credentials/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   /** Full Site tab (`src/server/routes/admin/deployments/list.ts`) — read-only snapshot of the
    *  `deployments` domain's environments/targets/releases/runs. `deployments.read`-gated. */
   getDeployments: () => request<AdminDeploymentsSnapshot>(`/workspaces/${WORKSPACE_ID}/deployments`),
+
+  // Publish Content — the peer push ceremony behind the Dashboard's "Publish Content"
+  // button (`ADS-memory/reports/2026-09-18-publish-feature-implementation-plan.md` §4 task 11).
+  // Same 3-endpoint gated-mutation shape as `planMergeTerm`/`planRestore` above; the result types
+  // come from `@tovu/publish-content-ui` so this client and the server's own planner cannot hold
+  // two drifting copies of the report shape.
+  //
+  // Every call names a PEER by id. A raw peer URL or credential is never sent from the browser and
+  // never returned to it — `PublishContentPeerSummary` carries `masked`/`hasCredential` and nothing
+  // else credential-shaped (Task 10 owns the sealing).
+  listPublishContentPeers: () =>
+    request<{ peers: PublishContentPeerSummary[] }>(`/workspaces/${WORKSPACE_ID}/publish-content/peers`),
+  /** Zero-setup connect — reads whether this install already publishes somewhere, and if not, the
+   *  candidate pre-filled from the repo's own deploy config
+   *  (`routes/publish-content/destination.ts`). Nothing credential-shaped is ever in this response:
+   *  see that route's own header for why. */
+  getPublishDestination: () => request<AdminPublishDestinationView>(publishContentDestinationPath()),
+  /** The one action that turns a fresh install into a connected one — no key is minted, displayed
+   *  or copied. `siteUrl` is optional; omitted, the server falls back to its own candidate, which is
+   *  the only path the Dashboard's empty-state offer uses. */
+  connectPublishDestination: (input: { siteUrl?: string } = {}) =>
+    request<AdminPublishDestinationView>(`${publishContentDestinationPath()}/connect`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  /** `selectedEntityKeys` (the report rows' own `entityType:entityId` keys) narrows the bundle this
+   *  push stages on the peer BEFORE it plans — omitted means "everything", which is what an
+   *  untouched dialog sends. See `features/publish-content/export-bundle.ts`'s `selectBundleEntities`
+   *  for why a selection is applied at stage time rather than carried into execute. */
+  planPublishContent: ({ peerId, selectedEntityKeys }: { peerId: string; selectedEntityKeys?: readonly string[] }) =>
+    request<PublishContentPlanResult>(`${publishContentPeerPath(peerId)}/push/plan`, {
+      method: "POST",
+      ...(selectedEntityKeys === undefined ? {} : { body: JSON.stringify({ selectedEntityKeys }) }),
+    }),
+  confirmPublishContent: (
+    { peerId, planId, planHash }: { peerId: string; planId: string; planHash: string },
+    _options: Record<string, never> = {}
+  ) =>
+    request<PublishContentConfirmResult>(`${publishContentPeerPath(peerId)}/push/confirm`, {
+      method: "POST",
+      body: JSON.stringify({ planId, planHash }),
+    }),
+  /** `bundleId` comes from `planPublishContent`'s own response and is required: the peer's
+   *  `/import/execute` refuses a confirmation token against any bundle but the one it planned. */
+  executePublishContent: (
+    { peerId, bundleId, confirmationToken }: { peerId: string; bundleId: string; confirmationToken: string },
+    _options: Record<string, never> = {}
+  ) =>
+    request<PublishContentExecuteResult>(`${publishContentPeerPath(peerId)}/push/execute`, {
+      method: "POST",
+      body: JSON.stringify({ bundleId, confirmationToken }),
+    }),
 };

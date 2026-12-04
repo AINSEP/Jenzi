@@ -1,4 +1,5 @@
 import { DataTable, RowMenu, ConfirmDialog } from "@jini-ai/admin/react";
+import { agentHandle } from "@jini-ai/agentic";
 import { buildAgentListHandles } from "../../lib/agent-list-handles";
 
 import { integrationRowMenuItems } from "./rules";
@@ -29,10 +30,19 @@ export interface IntegrationsProps {
 }
 
 /** The "Add webhook" form — only rendered while `formOpen`. Top-level rather than an inline
- *  ternary block in `Integrations`'s own body. */
+ *  ternary block in `Integrations`'s own body.
+ *
+ *  Cancel lives here now (2026-09-13, owner: it "floats above the create form" as the header
+ *  toggle's other label) — next to Create, at the bottom, the pairing every other admin form on
+ *  this build uses (`Collections.tsx`'s `NewContentTypeDialog`, `FormEditor.tsx`'s field-attrs
+ *  form). The header toggle above still opens the form and still closes it on click — `onCancel`
+ *  calls the exact same setter, just from a second, better-placed control — but while the form is
+ *  open the header button is a redundant "Cancel" with no form context floating over an empty
+ *  intro line, so `Integrations` below stops rendering it for that state. */
 function IntegrationCreateForm(props: {
   locale: string;
   onSubmit: (e: React.FormEvent) => void;
+  onCancel: () => void;
   formError: string | null;
   label: string;
   onLabelChange: (label: string) => void;
@@ -44,11 +54,16 @@ function IntegrationCreateForm(props: {
 }) {
   const { locale } = props;
   return (
-    <form onSubmit={props.onSubmit} className="notice integrations-form">
+    <form onSubmit={props.onSubmit} className="notice integrations-form form-measure">
       {props.formError ? <span className="save-error">{props.formError}</span> : null}
       <label>
         {t(locale, "Label")}
-        <input value={props.label} onChange={(e) => props.onLabelChange(e.target.value)} required />
+        <input
+          value={props.label}
+          onChange={(e) => props.onLabelChange(e.target.value)}
+          required
+          {...agentHandle("integrations-create-label", { role: "field", label: "New webhook's label" })}
+        />
       </label>
       <label>
         {t(locale, "Target URL")}
@@ -57,15 +72,35 @@ function IntegrationCreateForm(props: {
           onChange={(e) => props.onTargetUrlChange(e.target.value)}
           placeholder="https://example.com/hooks"
           required
+          {...agentHandle("integrations-create-target-url", { role: "field", label: "New webhook's target URL" })}
         />
       </label>
       <label>
         {t(locale, "Topics (comma-separated, e.g. post.published, post.*)")}
-        <input value={props.topics} onChange={(e) => props.onTopicsChange(e.target.value)} required />
+        <input
+          value={props.topics}
+          onChange={(e) => props.onTopicsChange(e.target.value)}
+          required
+          {...agentHandle("integrations-create-topics", { role: "field", label: "New webhook's comma-separated event topics" })}
+        />
       </label>
-      <button type="submit" disabled={props.saving}>
-        {props.saving ? t(locale, "Saving…") : t(locale, "Create")}
-      </button>
+      <span className="editor-actions">
+        <button
+          type="submit"
+          disabled={props.saving}
+          {...agentHandle("integrations-create-submit", { role: "button", label: "Create this webhook" })}
+        >
+          {props.saving ? t(locale, "Saving…") : t(locale, "Create")}
+        </button>
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={props.onCancel}
+          {...agentHandle("integrations-create-cancel", { role: "button", label: "Close this form without creating a webhook" })}
+        >
+          {t(locale, "Cancel")}
+        </button>
+      </span>
     </form>
   );
 }
@@ -83,6 +118,7 @@ function IntegrationDeleteDialog(props: {
   return (
     <ConfirmDialog
       open={props.pendingDelete !== null}
+      agentHandle="integrations-delete-webhook"
       title={t(locale, "Delete webhook?")}
       body={props.pendingDelete ? deleteWebhookBody(locale, props.pendingDelete.label) : null}
       confirmLabel={t(locale, "Delete")}
@@ -129,26 +165,51 @@ export function Integrations({ useIntegrationsHook = useWiredIntegrations }: Int
   );
 
   return (
-    <div className="page">
-      <div className="page-header">
-        <div className="page-header-text">
-          <p className="page-kicker">{t("Operations")}</p>
-          <h1 className="page-title">{t("Integrations")}</h1>
-          <p className="page-description">
-            {t("Send webhook notifications to external services when content on this site changes.")}
-          </p>
-        </div>
-        <div className="page-actions">
-          <button className={formOpen ? "btn-secondary" : undefined} onClick={() => setFormOpen((v) => !v)}>
-            {formOpen ? t("Cancel") : t("Add webhook")}
-          </button>
-        </div>
+    <div className="integrations-tab-body">
+      {/* No `page`/`page-header` of its own since 2026-09-10: this component is a TAB BODY under a
+          single page shell — first `DeveloperApi.tsx`'s (that file is now retired), now
+          `features/providers/Providers.tsx`'s, which draws the kicker, title and description for
+          the whole Integrations page. A tab body that re-declared a page title directly beneath
+          the page title it sits under would read as a rendering bug — the same reason
+          `AccessTokensTab`/`SiteTokenTab` are headerless under `Security.tsx`'s one shell. The
+          description this header used to carry ("Send webhook notifications to external services
+          when content on this site changes.") is not lost — it moved to the tab's own intro line
+          below, where it still explains the tab without competing with the page title.
+
+          The "Add webhook" control moved with it, from `page-actions` into this row. Same button,
+          same handle, same behaviour — only its position changed.
+
+          Withheld while `formOpen` (2026-09-13): with Cancel now living next to Create at the
+          form's own bottom (see `IntegrationCreateForm`'s doc comment), a second "Cancel" up here
+          would be a duplicate control floating over an intro line that no longer has a form of its
+          own to open.
+
+          Capped at `form-measure` (2026-09-13, owner: "the intro sentence, the button, and the
+          card all have different widths" — the intro paragraph ran the tab body's full width while
+          the create form and the empty-state card both stop at 42rem, so the three read as three
+          unrelated objects rather than one column). Same measure, same reason `IntegrationCreateForm`
+          and the empty-state `card` below already use it. */}
+      <div className="integrations-tab-intro form-measure">
+        <p className="page-description">
+          {t("Send webhook notifications to external services when content on this site changes.")}
+        </p>
+        {formOpen ? null : (
+          <div className="page-actions">
+            <button
+              onClick={() => setFormOpen(true)}
+              {...agentHandle("integrations-toggle-create-form", { role: "button", label: "Open the add-webhook form" })}
+            >
+              {t("Add webhook")}
+            </button>
+          </div>
+        )}
       </div>
 
       {formOpen ? (
         <IntegrationCreateForm
           locale={locale}
           onSubmit={onCreate}
+          onCancel={() => setFormOpen(false)}
           formError={formError}
           label={label}
           onLabelChange={setLabel}
@@ -164,10 +225,22 @@ export function Integrations({ useIntegrationsHook = useWiredIntegrations }: Int
         rows={subscriptions}
         rowKey={(subscription) => subscription.id}
         empty={
-          <div className="card">
+          // `form-measure` (2026-09-13, owner: this text read off-center and clipped): the card had
+          // no width of its own, so on a wide viewport it stretched edge to edge and centered its
+          // two sentences around the middle of that whole span instead of around a column a reader
+          // could actually see at once. Same cap the create form right above it already uses, so
+          // the empty state now reads as that form's own column, just without any webhooks in it.
+          //
+          // Reopened same day (owner: "sure as hell doesn't look fixed"): `page-description` on the
+          // second line was carrying the raw UA `<p>` margin (1em, unscoped — that class only gets
+          // rules under `.page-header`, so a bare use here got nothing) on top of `.empty-state`'s
+          // own flex gap, which is what put visible daylight between the two lines. `empty-state-
+          // title`/`empty-state-hint` below zero that out and give the two lines the hierarchy every
+          // other `.empty-state` on this admin gets for free by only ever having ONE line.
+          <div className="card form-measure">
             <div className="empty-state">
-              <p>{t("No webhooks yet.")}</p>
-              <p className="page-description">{t("Add one above to start sending event notifications.")}</p>
+              <p className="empty-state-title">{t("No webhooks yet.")}</p>
+              <p className="empty-state-hint">{t("Add one above to start sending event notifications.")}</p>
             </div>
           </div>
         }
@@ -175,7 +248,14 @@ export function Integrations({ useIntegrationsHook = useWiredIntegrations }: Int
           {
             key: "label",
             header: t("Label"),
-            cell: (subscription) => <a href={`/admin/integrations/${subscription.id}`}>{subscription.label}</a>,
+            cell: (subscription, index) => (
+              <a
+                href={`/admin/integrations/${subscription.id}`}
+                {...agentHandle(`${rowMenuHandles[index]}-label`, { role: "link", label: `Open the "${subscription.label}" webhook's deliveries` })}
+              >
+                {subscription.label}
+              </a>
+            ),
           },
           { key: "target-url", header: t("Target URL"), cell: (subscription) => subscription.targetUrl },
           {

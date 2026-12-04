@@ -21,13 +21,23 @@ const LINE_ICON = {
 
 /** The Access Tokens tab's own icon — a key, i.e. the shape a credential is. Added for the Security
  *  page's tab row (owner request, the same pass that added Deployment's five and Source Control's
- *  Providers tab their own icons); this page has one real tab today, so this is that tab's only
- *  glyph rather than one of a set. */
+ *  Providers tab their own icons); this page's two real tabs are this one and {@link SiteTokenIcon}. */
 export function AccessTokensIcon({ size = 16 }: { size?: number }) {
   return (
     <svg {...LINE_ICON} width={size} height={size}>
       <circle cx="8" cy="8" r="4.5" />
       <path d="m11.2 11.2 8.3 8.3M16.5 16.5l2.3-2.3M19 19l2-2" />
+    </svg>
+  );
+}
+
+/** The Site Token tab's own icon — a shield, distinct from {@link AccessTokensIcon}'s plain key:
+ *  this tab is about the ONE key that protects every OTHER credential, not a credential itself. */
+export function SiteTokenIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg {...LINE_ICON} width={size} height={size}>
+      <path d="M12 3.5 4.5 6.2v5.3c0 4.4 3.1 7.4 7.5 8.9 4.4-1.5 7.5-4.5 7.5-8.9V6.2L12 3.5Z" />
+      <path d="M9.4 12.2l1.8 1.8 3.6-3.8" />
     </svg>
   );
 }

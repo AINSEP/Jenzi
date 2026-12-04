@@ -30,9 +30,9 @@
  * `session.getPreview()` and never rebuilt here — the `/` catch-all forwards to it rather than
  * replacing it, for exactly the reason `sandbox/local-provider.ts`'s header gives: the preview
  * process is not a security boundary either way, so proxying costs nothing isolation-wise and
- * saves a second implementation of "serve this directory". Studio's origin
+ * saves a second implementation of "serve this directory". Vibecoding's origin
  * (`http://localhost:5273`) holds proxied authenticated daemon access, and `security.ts`'s
- * `STUDIO_DEV_ORIGINS` doc records the consequence: "anything served *from* an allow-listed origin
+ * `VIBECODING_DEV_ORIGINS` doc records the consequence: "anything served *from* an allow-listed origin
  * inherits full browser access to this daemon… when it does, it needs a **separate** origin." That
  * is still true of the sandbox's own ephemeral port; the daemon's own `/` is a second, *intentionally
  * unauthenticated* way to reach the same content — see `isApiPath`'s doc for why that is not a new
@@ -93,18 +93,18 @@ interface SandboxEntry {
  * something else in this product's own URL contract.
  *
  * Not an incidental carve-out invented for this file: `apps/desktop/src/project-contracts.ts`'s
- * `buildProjectUrls` already hands the Electron shell `${origin}/admin` and `${origin}/studio` as
+ * `buildProjectUrls` already hands the Electron shell `${origin}/admin` and `${origin}/vibecoding` as
  * two of the three URLs its view switcher offers, and `21-multi-site-architecture.md` §10 (Q4)
  * settles the product question those paths stand in for — one operator-admin shell, never a
  * per-site one — which means a generated site was never free to answer for itself at `/admin` on
  * this origin, with or without this file's proxy. Before `e5f8607` that was true because nothing
  * outside `/api` was mounted at all; that commit's catch-all accidentally undid it by proxying
- * everything, `/admin` and `/studio` included, to whatever dev server happens to be running
+ * everything, `/admin` and `/vibecoding` included, to whatever dev server happens to be running
  * underneath. Listing `/admin` here is what makes today's daemon honest about a reservation the
  * product already made, instead of quietly handing that namespace to the site.
  *
- * `/studio` is no longer in this list. `studio-routes.ts`'s `createStudioRoutes` mounts a real
- * `GET /studio` handler — registered before this file's extension in `main.ts`'s `httpExtensions`
+ * `/vibecoding` is no longer in this list. `vibecoding-routes.ts`'s `createVibecodingRoutes` mounts a real
+ * `GET /vibecoding` handler — registered before this file's extension in `main.ts`'s `httpExtensions`
  * array, so it answers before this catch-all ever sees the request — and that file's header has the
  * full reasoning for why the answer is a redirect to a separate origin rather than a proxy through
  * this one. `/admin` stays reserved because nothing mounts it yet; the day something does, it should
@@ -490,7 +490,7 @@ export function createSandboxRoutes(input: {
   /** `ensureBooted`, capped at {@link BOOT_TIMEOUT_MS} so a wedged install cannot hang a connection
    *  forever. Shared by `POST /api/sandbox/boot` and the `/` catch-all below — a stuck boot is the
    *  same failure either way, and the second caller is new precisely because unlike the first, it
-   *  cannot assume Studio has already booted the sandbox on the visitor's behalf. */
+   *  cannot assume Vibecoding has already booted the sandbox on the visitor's behalf. */
   const bootWithDeadline = (): Promise<string | 'timeout'> =>
     Promise.race([ensureBooted(), delay(BOOT_TIMEOUT_MS, 'timeout' as const)]);
 
@@ -609,7 +609,7 @@ export function createSandboxRoutes(input: {
      * and proxied to its dev server. A reserved path answers `501` directly, without booting
      * anything: {@link RESERVED_DAEMON_PATHS}'s doc has the product reasoning for why `/admin` is
      * never the site's to answer, on this origin, regardless of what the site itself might route
-     * client-side. `/studio` no longer needs this — `studio-routes.ts`'s own `GET /studio` handler
+     * client-side. `/vibecoding` no longer needs this — `vibecoding-routes.ts`'s own `GET /vibecoding` handler
      * answers it before this middleware ever runs.
      *
      * Registered as `app.use` with no path so it sits last in the stack and sees anything the

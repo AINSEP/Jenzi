@@ -1,4 +1,4 @@
-import { forwardRef, useRef, type RefObject } from "react";
+import { forwardRef, useRef } from "react";
 import { agentHandle } from "@jini-ai/agentic";
 
 import { useAdminLocale } from "../../hooks/use-admin-locale.hooks";
@@ -7,6 +7,7 @@ import type { Translate } from "../../lib/dictionary-translator";
 import { otherCredentialMatchesQuery, type OtherCredentialStoreInfo } from "./rules";
 import { removeDialogBody, removeDialogTitle } from "./security-i18n";
 import type { OtherCredentialGroupState, OtherCredentialRowState, OtherCredentialsController } from "./hooks/use-other-credentials.hooks";
+import { useOtherCredentialRemoveDialog } from "./OtherCredentialsSection.hooks";
 
 /**
  * `agentHandle()` throws on anything that isn't lowercase words joined by single hyphens
@@ -133,9 +134,19 @@ function OtherCredentialEntryBody({ store, row, controller }: { store: OtherCred
   return <OtherCredentialStaticRow row={row} controller={controller} />;
 }
 
-function DeepLink({ store, t: translate }: { store: OtherCredentialStoreInfo; t: Translate }) {
+/** @param handleSuffix - Distinguishes this deep link from every other row's — a bare store id for
+ *  the unconfigured placeholder (only one ever renders per store) or {@link rowHandleBase} for a
+ *  real row, since a store like `media-provider` can hold more than one configured item. */
+function DeepLink({ store, handleSuffix, t: translate }: { store: OtherCredentialStoreInfo; handleSuffix: string; t: Translate }) {
   return (
-    <a className="btn-secondary" href={`/admin${store.screenPath}`}>
+    <a
+      className="btn-secondary"
+      href={`/admin${store.screenPath}`}
+      {...safeAgentHandle(`security-other-credentials-manage-${handleSuffix}`, {
+        role: "link",
+        label: `Open ${store.screenLabel} to manage this credential`,
+      })}
+    >
       {translate("Manage on")} {translate(store.screenLabel)} ↗
     </a>
   );
@@ -152,7 +163,7 @@ function OtherCredentialPlaceholderRow({ store, t: translate }: { store: OtherCr
         <span className="access-tokens-row-name">{translate("Not configured")}</span>
       </div>
       <div className="access-tokens-row-actions">
-        <DeepLink store={store} t={translate} />
+        <DeepLink store={store} handleSuffix={store.id} t={translate} />
       </div>
     </div>
   );
@@ -175,11 +186,17 @@ function OtherCredentialStaticRow({ row, controller }: { row: OtherCredentialRow
         ) : null}
       </div>
       <div className="access-tokens-row-actions">
-        <DeepLink store={row.store} t={translate} />
+        <DeepLink store={row.store} handleSuffix={rowHandleBase(row)} t={translate} />
         <button
           type="button"
           className="btn-danger"
           onClick={() => void controller.remove(row)}
+          // `aria-label`: a store can hold more than one configured item (this file's own
+          // `handleSuffix` doc comment above names `media-provider` as an example), and every row
+          // renders unconditionally — no accordion, no menu — so two configured items under the
+          // same store put two identically-labeled "Remove from Tovu" buttons on screen at once.
+          // `row.name` is this row's own display name, already visible in its heading.
+          aria-label={`${translate("Remove from Tovu")} — ${row.name}`}
           {...safeAgentHandle(`security-other-credentials-remove-${rowHandleBase(row)}`, { role: "button", label: `Remove ${row.name} from Tovu` })}
         >
           {translate("Remove from Tovu")}
@@ -235,11 +252,14 @@ function OtherCredentialReplaceableRow({ row, controller }: { row: OtherCredenti
           </div>
         </div>
         <div className="access-tokens-row-actions access-tokens-row-actions-top">
-          <DeepLink store={row.store} t={translate} />
+          <DeepLink store={row.store} handleSuffix={rowHandleBase(row)} t={translate} />
           <button
             type="button"
             className="btn-danger"
             onClick={() => dialogRef.current?.showModal()}
+            // Same multi-item-per-store ambiguity as `OtherCredentialStaticRow`'s identical button
+            // above.
+            aria-label={`${translate("Remove from Tovu")} — ${row.name}`}
             {...safeAgentHandle(`security-other-credentials-remove-${rowHandleBase(row)}`, { role: "button", label: `Remove ${row.name} from Tovu` })}
           >
             {translate("Remove from Tovu")}
@@ -270,16 +290,17 @@ function OtherCredentialReplaceableRow({ row, controller }: { row: OtherCredenti
 const OtherCredentialRemoveDialog = forwardRef<HTMLDialogElement, { row: OtherCredentialRowState; controller: OtherCredentialsController; t: Translate }>(
   function OtherCredentialRemoveDialog({ row, controller, t: translate }, ref) {
     const locale = useAdminLocale();
-    function close() {
-      (ref as RefObject<HTMLDialogElement>).current?.close();
-    }
-    function confirm() {
-      close();
-      void controller.remove(row);
-    }
+    const { close, confirm } = useOtherCredentialRemoveDialog(ref, row, controller);
+    // `aria-labelledby`, not left implicit — same fix, same reasoning, as Tier 1's own
+    // `RemoveConfirmDialog` (`AccessTokensTab.tsx`): a native `<dialog>` gets no accessible name
+    // for free from an `<h2>` inside it, and this doc comment's own header already promises this
+    // dialog "mirrors Tier 1's `RemoveConfirmDialog` exactly" — this brings that true for the title
+    // link too. `rowHandleBase(row)` (already this row's DOM-id-safe base, used below by its own
+    // input/deep-link ids) keeps this id unique across every Tier-2 row's own dialog.
+    const titleId = `security-other-credentials-remove-title-${rowHandleBase(row)}`;
     return (
-      <dialog ref={ref} className="confirm-dialog">
-        <h2>{removeDialogTitle(locale, row.name)}</h2>
+      <dialog ref={ref} className="confirm-dialog" aria-labelledby={titleId}>
+        <h2 id={titleId}>{removeDialogTitle(locale, row.name)}</h2>
         {/* `removeDialogBody` now takes a separate vendor-label param (Tier 1's fix for the
             "Revoke it on GitHub Pages" bug — see `rules.ts`'s `AccessTokenProviderInfo.vendorLabel`
             doc). Tier 2 stores have no vendor/destination split at all — they're deep links to
@@ -287,7 +308,11 @@ const OtherCredentialRemoveDialog = forwardRef<HTMLDialogElement, { row: OtherCr
             `purposeLabel` for both params reproduces this row's exact previous copy unchanged. */}
         <p className="confirm-dialog-body">{removeDialogBody(locale, row.store.purposeLabel, row.store.purposeLabel)}</p>
         <div className="confirm-dialog-actions">
-          <button type="button" onClick={close}>
+          <button
+            type="button"
+            onClick={close}
+            {...safeAgentHandle(`security-other-credentials-remove-cancel-${rowHandleBase(row)}`, { role: "button", label: "Close this dialog without removing the credential" })}
+          >
             {translate("Cancel")}
           </button>
           <button type="button" className="btn-danger" onClick={confirm}>

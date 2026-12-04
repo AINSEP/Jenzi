@@ -3,7 +3,7 @@ import { Gear, Grid, Refresh } from './icons';
 /**
  * The floating pill toolbar centred at the top of the window. Purely presentational — its
  * behaviour (`onRefresh`, `onSelectProjects`) is owned by `../App.hooks.ts`, and there is no local
- * state to justify a sibling `PillToolbar.hooks.ts` (mirrors `apps/studio/src/components/
+ * state to justify a sibling `PillToolbar.hooks.ts` (mirrors `apps/vibecoding/src/components/
  * TopBar.tsx`'s same reasoning). Visual shape ported from Tovu-Runner's `TopNav` (`Tovu-Runner/src/
  * renderer/App.tsx`): brand mark + wordmark, a row of icon links, a settings link set apart at the
  * trailing edge.

@@ -3,17 +3,17 @@ import { Close } from './icons';
 
 /**
  * The assistant sidebar `../App.tsx`'s `ChatFab` opens — an OVERLAY above whatever tab is active
- * (the Projects grid, or an embedded project view), unlike Studio's chat panel, which is inline in
- * that app's shell grid with no overlap to avoid (see `apps/studio/src/App.tsx`'s own comment on
+ * (the Projects grid, or an embedded project view), unlike Vibecoding's chat panel, which is inline in
+ * that app's shell grid with no overlap to avoid (see `apps/vibecoding/src/App.tsx`'s own comment on
  * `ChatFab` for that contrast). This is Tovu's situation instead — its `AssistantDock`/`ChatFab`
  * pair is what `../App.hooks.ts`'s clearance math (`assistantDockWidthPx`) and `styles/app.css`'s
  * `.chat-fab` offset rule are ported from.
  *
  * **No backend exists for this yet, and none is invented here.** This assistant is scoped above
- * every project (fleet-wide), not to one project's own sandbox — it must not reuse Studio's
+ * every project (fleet-wide), not to one project's own sandbox — it must not reuse Vibecoding's
  * per-sandbox chat transport, which talks to exactly one project's daemon. Until a fleet-level
  * assistant surface exists, an honest empty state is the entire feature. Mirrors the Diff tab's
- * pattern in `apps/studio/src/components/Workbench.tsx` (name precisely what is missing and why,
+ * pattern in `apps/vibecoding/src/components/Workbench.tsx` (name precisely what is missing and why,
  * rather than rendering a plausible-looking but non-functional composer — the Document tab's own
  * anti-pattern, which this deliberately does not repeat).
  */
@@ -45,7 +45,7 @@ export function AssistantDock({ open, dockRef, onClose }: AssistantDockProps) {
         <p>
           This will let you ask about your projects, or manage them, from anywhere in the supervisor
           — not scoped to one project&rsquo;s own sandbox, which is what a project&rsquo;s embedded
-          Studio view already talks to. There is no fleet-level assistant backend yet, so this panel
+          Vibecoding view already talks to. There is no fleet-level assistant backend yet, so this panel
           stays empty rather than showing a composer that cannot actually send anything.
         </p>
       </div>

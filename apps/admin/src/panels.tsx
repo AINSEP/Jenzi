@@ -4,6 +4,8 @@ import { Themes, ThemeExplore } from "./features/themes";
 import { Dashboard } from "./features/dashboard";
 import { Placeholder } from "./components/Placeholder";
 import { PlaceholderTabs } from "./components/PlaceholderTabs";
+import { PostEditor, Posts } from "./features/posts";
+import { PageEditor, Pages } from "./features/pages";
 import { Members } from "./features/members";
 // Ports-and-adapters spike (2026-09-05, not committed): the dummy "Recipes" app's authors, adapted
 // through the real `@jini-ai/admin/core` `AdminMembersPort`, registered on the `members` panel
@@ -15,7 +17,8 @@ import { Comments } from "./features/comments";
 import { Analytics } from "./features/analytics";
 import { Media } from "./features/media";
 import { Menus, MenuEditor } from "./features/menus";
-import { Integrations, IntegrationDeliveries } from "./features/integrations";
+import { IntegrationDeliveries, IntegrationsRedirect } from "./features/integrations";
+import { Providers } from "./features/providers";
 import { Users } from "./features/users";
 import { Authentication } from "./features/authentication";
 import { Payments } from "./features/commerce";
@@ -33,8 +36,9 @@ import { Recovery } from "./features/recovery";
 import { Deployment } from "./features/deployment";
 import { SourceControl } from "./features/source-control";
 import { Security } from "./features/security";
+import { Observability } from "./features/observability";
 import { WidgetsLibrary, WidgetInstanceEditor, WidgetRegions, WidgetRegionEditor } from "./features/widgets";
-import { Workspace } from "./features/workspace";
+import { WorkspaceRedirect } from "./features/workspace";
 import { AiAssistant } from "./features/ai-assistant";
 import { Playground } from "./features/playground";
 import { Sites } from "./features/sites";
@@ -111,17 +115,42 @@ export const ADMIN_PANELS: readonly AdminPanel<PanelRenderer>[] = [
     agentReachable: true,
   },
   {
+    id: "sites",
+    // `?tab=<id>` picks the initially-active tab (All sites / New site) and stays in sync as the
+    // operator switches tabs (see `Sites`'s `tabId` prop) — same `?tab=` deep-linking convention as
+    // `deployment`'s and `database`'s own entries elsewhere in this file (ADR-063).
+    render: (ctx) => <Sites tabId={ctx.query.get("tab")} />,
+    nav: {
+      // Directly under Overview in the ungrouped top row, ranked ABOVE AI Assistant (owner call,
+      // 2026-09-05 — supersedes the 2026-09-04 sites-switcher decision that first placed this entry
+      // in the row without specifying which side of AI Assistant it belonged on). It answers the
+      // question that comes BEFORE every other screen in this admin, AI Assistant included: which
+      // site is all of this about? Every grouped section below (Pages, Posts, Media, Themes, …) —
+      // and the AI Assistant kill switch itself — is scoped to whichever site this one names, so
+      // ranking it ahead of AI Assistant (rather than filing it in "Operations") puts the frame
+      // before everything it frames.
+      label: "Sites",
+      // Three stacked cards with the front one offset — "several of the same thing, one in front"
+      // — deliberately distinct from Overview's dashboard grid of four fixed panes and from
+      // Deployment's rocket. Nothing else in the rail uses an overlapping-stack silhouette.
+      icon: '<rect x="2" y="6" width="11" height="9" rx="1.5"/><path d="M5 6V3.5A1.5 1.5 0 016.5 2H15a1 1 0 011 1v8.5A1.5 1.5 0 0114.5 13H13"/>',
+    },
+    // Reachable by the file-wide `defaultReachable: true`. Navigation-only, as everywhere else:
+    // Create and Activate are ordinary buttons with no `data-agent-element` opt-in, so an agent can
+    // land here and read which site is live but cannot switch one.
+  },
+  {
     id: "ai-assistant",
     // `?tab=<id>` picks the initially-active tab and stays in sync as the operator switches tabs
     // (see `AiAssistant`'s `tabId` prop) — same `?tab=` deep-linking convention as `settings`'s and
     // `deployment`'s own entries elsewhere in this file.
     render: (ctx) => <AiAssistant tabId={ctx.query.get("tab")} />,
     nav: {
-      // Sits in the ungrouped top row directly under Overview rather than in "Design & System",
-      // because the control it owns is an incident switch: the operator reaching for it is
-      // dealing with a leak, a bad deploy, or runaway spend, and should not have to scroll a
-      // grouped menu to find the off switch. Kept out of "Marketing" for the same reason — this
-      // is not a growth surface, it is a kill switch with a roadmap attached.
+      // Third in the ungrouped top row, below Overview and Sites (owner moved Sites above this
+      // entry 2026-09-05 — see Sites' own comment above) — but still kept out of any group rather
+      // than filed in "Design & System" or "Marketing": the control it owns is an incident switch,
+      // and the operator reaching for it is dealing with a leak, a bad deploy, or runaway spend, so
+      // it should not have to scroll a grouped menu to find the off switch.
       label: "AI Assistant",
       icon: '<rect x="3" y="5" width="12" height="9" rx="2.5"/><path d="M9 5V2.5M6.5 9v.01M11.5 9v.01M7 12h4"/><path d="M1.5 8.5v2M16.5 8.5v2"/>',
     },
@@ -133,32 +162,44 @@ export const ADMIN_PANELS: readonly AdminPanel<PanelRenderer>[] = [
     // land here; operating the kill switch or reading a credential would need those specific
     // controls individually tagged with `data-agent-element`, which none of them are.
   },
-  {
-    id: "sites",
-    render: () => <Sites />,
-    nav: {
-      // Under "Overview" in the ungrouped top row — the owner's placement (2026-09-04
-      // sites-switcher decision). It belongs beside Overview rather than in "Operations" because
-      // it answers the question that comes BEFORE every other screen in this admin: which site is
-      // all of this about? Every grouped section below (Pages, Posts, Media, Themes, …) is scoped
-      // to whichever site this one names, so filing it among them would put the frame inside the
-      // picture.
-      label: "Sites",
-      // Three stacked cards with the front one offset — "several of the same thing, one in front"
-      // — deliberately distinct from Overview's dashboard grid of four fixed panes and from
-      // Deployment's rocket. Nothing else in the rail uses an overlapping-stack silhouette.
-      icon: '<rect x="2" y="6" width="11" height="9" rx="1.5"/><path d="M5 6V3.5A1.5 1.5 0 016.5 2H15a1 1 0 011 1v8.5A1.5 1.5 0 0114.5 13H13"/>',
-    },
-    // Reachable by the file-wide `defaultReachable: true`. Navigation-only, as everywhere else:
-    // Create and Activate are ordinary buttons with no `data-agent-element` opt-in, so an agent can
-    // land here and read which site is live but cannot switch one.
-  },
 
   // --- Content ---
-  // NOTE (Zana port): Tovu's `pages` and `posts` panels were dropped here. Both rendered
-  // CMS content-entry editors (`PageEditor`/`PostEditor`) that are Tovu-specific and were
-  // confirmed mid-redefinition on the source side — Zana has no content-entry CMS surface to
-  // port them onto. `Collections` below (a generic content-type/entry system) was kept as-is.
+  {
+    id: "pages",
+    render: (ctx) => {
+      switch (ctx.view) {
+        case "page-editor":
+          return <PageEditor key={ctx.params.slug} slug={ctx.params.slug} />;
+        default:
+          return <Pages />;
+      }
+    },
+    routes: [{ pattern: "/:slug", view: "page-editor" }],
+    nav: {
+      label: "Pages",
+      group: "Content",
+      icon: '<rect x="3" y="2" width="12" height="14" rx="1.5"/><path d="M6 6h6M6 9h6M6 12h4"/>',
+    },
+    agentReachable: true,
+  },
+  {
+    id: "posts",
+    render: (ctx) => {
+      switch (ctx.view) {
+        case "post-editor":
+          return <PostEditor key={ctx.params.postId} postId={ctx.params.postId} />;
+        default:
+          return <Posts />;
+      }
+    },
+    nav: {
+      label: "Posts",
+      group: "Content",
+      icon: '<circle cx="3.5" cy="4.5" r="1"/><path d="M6.5 4.5h9"/><circle cx="3.5" cy="9" r="1"/><path d="M6.5 9h9"/><circle cx="3.5" cy="13.5" r="1"/><path d="M6.5 13.5h6"/>',
+    },
+    agentReachable: true,
+    routes: [{ pattern: "/:postId", view: "post-editor" }],
+  },
   {
     id: "media",
     // `?tab=<id>` picks the initially-active tab and stays in sync as the operator switches tabs
@@ -328,7 +369,11 @@ export const ADMIN_PANELS: readonly AdminPanel<PanelRenderer>[] = [
     nav: {
       label: "Categories & Tags",
       group: "Content",
-      icon: '<path d="M9 2l2 3.5 4 .6-3 2.9.7 4L9 11.5 5.6 13l.7-4-3-2.9 4-.6L9 2z"/>',
+      // A price-tag outline with its punch hole — replaces a plain 5-point star (owner report,
+      // 2026-09-13: the star didn't read as "tags" at a glance). Same stroke-based glyph language
+      // as every other row here (18x18 box, `currentColor` stroke, a `circle` for the hole the way
+      // `posts`'/`members`' icons already use circles for their own dots).
+      icon: '<path d="M15.4 10.1 10.1 15.4a1.5 1.5 0 0 1-2.1 0L1.5 9V1.5h7.5l6.4 6.4a1.5 1.5 0 0 1 0 2.1z"/><circle cx="5.3" cy="5.3" r="1"/>',
     },
     agentReachable: true,
   },
@@ -416,7 +461,10 @@ export const ADMIN_PANELS: readonly AdminPanel<PanelRenderer>[] = [
   },
   {
     id: "roles",
-    render: () => <Roles />,
+    // Two tabs (Roles, Policies) as of 2026-09-06 — same `?tab=` deep-linking convention
+    // `deployment`/`settings`/`sites`/`seo` use, so the query value is threaded in here and
+    // guarded by `resolveRolesTabId` inside the screen.
+    render: (ctx) => <Roles tabId={ctx.query.get("tab")} />,
     nav: {
       label: "Roles & Permissions",
       group: "People",
@@ -508,7 +556,7 @@ export const ADMIN_PANELS: readonly AdminPanel<PanelRenderer>[] = [
     // No screen yet — `soon: true` + `Placeholder`, the same shape `newsletter` below already uses
     // for a genuinely unbuilt-but-real nav entry. Deliberately NOT a bespoke "coming soon"
     // component: this repo has one idiom for this, and a second would be a second thing to maintain.
-    render: () => <Placeholder sectionId="skills" />,
+    render: () => <Placeholder sectionId="skills" agentHandle="skills" />,
     nav: {
       label: "Skills",
       group: "Studio",
@@ -522,7 +570,7 @@ export const ADMIN_PANELS: readonly AdminPanel<PanelRenderer>[] = [
   },
   {
     id: "design-system",
-    render: () => <Placeholder sectionId="design-system" />,
+    render: () => <Placeholder sectionId="design-system" agentHandle="design-system" />,
     nav: {
       label: "Design System",
       group: "Studio",
@@ -550,6 +598,7 @@ export const ADMIN_PANELS: readonly AdminPanel<PanelRenderer>[] = [
       <Placeholder
         sectionId="admin-appearance"
         note="This is the admin panel's own look — not the public site's themes (see Themes above). Planned, not yet built."
+        agentHandle="admin-appearance"
       />
     ),
     nav: {
@@ -575,59 +624,161 @@ export const ADMIN_PANELS: readonly AdminPanel<PanelRenderer>[] = [
     agentReachable: true,
   },
 
-  // --- Plugins ---
+  // --- Add-Ons ---
   // Promoted out of Studio to its own group (owner call). Studio is the design surface — themes,
-  // skills, design tokens — whereas plugins are installed capabilities that extend what the site
-  // can DO, which is a different axis. Splitting also gives Marketplace somewhere to live: as a
-  // Studio row it would have read as a fourth design tool.
+  // skills, design tokens — whereas plugins/agent-plugins are installed capabilities that extend
+  // what the site can DO, which is a different axis.
+  //
+  // 2026-09-09: group renamed "Plugins" -> "Add-Ons" (owner call), and the Marketplace nav row
+  // removed (owner call): Marketplace belongs inside the Plugins screen below as a tab, not beside
+  // it as its own top-level row — that tab is not built yet as of this commit, so the row is gone
+  // ahead of its replacement landing. (Do not confuse this with `AgentPlugins.tsx`'s own
+  // `MarketplacePanel` tab, which is a different marketplace for the unrelated agent-plugins.org
+  // standard below.) The `.tovu-plugin` runtime family (this "Plugins" row) and the Agent Plugins
+  // open standard (agent-plugins.org) are genuinely different systems that happen to share the word
+  // "plugin" — the flat "Plugins" heading had already caused an agent to work in the wrong
+  // directory. "Plugins" and "Agent Plugins" are two sibling rows under one umbrella label instead
+  // of one implying it contains the other. All of that reasoning is UNCHANGED by the rename below;
+  // only the umbrella's NAME moved, not the decision to have one or what goes under it.
+  //
+  // 2026-09-10, FIRST PASS (superseded the same day — see SECOND PASS below): group renamed
+  // "Add-Ons" -> "Integrations" and widened from two rows to four (`providers`, `integrations`
+  // joining `plugins`/`agent-plugins`), split on direction of travel. The `integrations` row's own
+  // label went through two wrong answers before landing on "APIs & Webhooks" that same pass
+  // (corrects an earlier pass that shipped "Developer API" twice): that row held two tabs pointed in
+  // OPPOSITE directions — MCP Server (something else connects INTO Tovu) and Webhooks (Tovu pushes
+  // OUT to a subscriber's endpoint). "Developer API" only described the inbound half; "External
+  // APIs" was rejected as backwards — it reads as Tovu CONSUMING outside APIs, which is `providers`'
+  // job, not this row's.
+  //
+  // 2026-09-10, SECOND PASS (this state, owner call): group renamed BACK "Integrations" -> "Add-Ons"
+  // and narrowed from four rows to three. Four rows under one group, split only by directionality
+  // rather than by whether a connection needed its own top-level nav slot, had grown one row too
+  // many for what is really one concern: this install's outside connections. `providers` and
+  // `integrations` COLLAPSE into one row — `providers` keeps its route id (`/admin/providers`
+  // stays a working URL) but its label becomes "Integrations", and its screen
+  // (`features/providers/Providers.tsx`) absorbs `integrations`' two tabs (MCP Server, Webhooks)
+  // alongside its own two (External MCP, Composio) — four tabs, ordered External MCP, Composio, MCP
+  // Server, Webhooks (owner's explicit tab-order call). The `integrations` panel's OWN nav row is
+  // retired — see that panel's own entry below for what happens to its bare `/admin/integrations`
+  // URL and why the id/route still exist.
+  //
+  // Row order (Plugins, Agent Plugins, Integrations) applies the owner's earlier "plugins first,
+  // agent plugins second, providers third" instruction to this collapsed three-row shape — the
+  // fourth slot that instruction implicitly left for the (now-retired) `integrations` row no longer
+  // exists, so the three remaining rows keep their original relative order rather than being
+  // reshuffled around a gap.
+  //
+  // "MCP" deliberately does NOT appear as a nav label at any level in this group (owner call). The
+  // protocol name appears only on TABS inside these pages, where the surrounding page context
+  // explains what it is — an operator who doesn't know the acronym can still find the screen.
   {
     id: "plugins",
-    render: () => <Plugins />,
+    render: (ctx) => <Plugins tabId={ctx.query.get("tab")} />,
     nav: {
       // SPEC-005 REQ-17/AC-25: the plugin system now ships (SPEC-045's Option A — finish SPEC-005,
       // then add this thin admin UI), so this entry links to the real `Plugins` screen instead of
-      // being marked `soon`. Relabelled "Installed" now that it is one of two rows under a
-      // "Plugins" heading — "Plugins > Plugins" would have read as a mistake. The panel **id** is
-      // deliberately unchanged: it is the route (`/plugins`) and the `agent-pages.ts` allowlist
-      // key, so renaming it would break both for a cosmetic gain.
-      label: "Installed",
-      group: "Plugins",
+      // being marked `soon`. Label reverted to "Plugins" once the group above stopped ALSO being
+      // called "Plugins" — the OLD "Installed" relabel existed only to avoid "Plugins > Plugins"
+      // reading as a mistake, which is moot under any other group name ("Add-Ons", both before and
+      // after the "Integrations" detour above). The panel **id** is deliberately unchanged: it is
+      // the route (`/plugins`) and the `agent-pages.ts` allowlist key, so renaming it would break
+      // both for a cosmetic gain.
+      label: "Plugins",
+      group: "Add-Ons",
       icon: '<path d="M7 2v3H4v9h10V5h-3V2H7z"/>',
     },
     agentReachable: true,
   },
   {
-    id: "plugins-marketplace",
-    render: () => <Placeholder sectionId="plugins-marketplace" />,
-    nav: {
-      label: "Marketplace",
-      group: "Plugins",
-      soon: true,
-      icon: '<path d="M3 6.5h12l-1 8H4z"/><path d="M6.5 6.5a2.5 2.5 0 015 0"/>',
-    },
-    // Reachable via `agent-pages.ts`'s flipped default like every other panel here — there is
-    // nothing built yet for an agent to DO on this screen, but landing here to report that back
-    // ("payments isn't set up yet") is itself useful, and is exactly the discoverability gap a
-    // `false` default would reintroduce.
-  },
-  {
     id: "agent-plugins",
     render: () => <AgentPlugins />,
     nav: {
-      // Third row under "Plugins", alongside Installed and Marketplace: surfaces the Agent
-      // Plugins open standard (agent-plugins.org, published 2026-08-06) — portable
-      // skills/MCP-server bundles, distinct from the site-capability plugins the other two rows
-      // manage. No backend yet, but `soonPreviewable: true` (owner request) so the row is a real
-      // clickable link to a reminder note + the spec URL, not an inert "coming soon" label.
+      // Sibling row alongside Plugins: surfaces the Agent Plugins open standard
+      // (agent-plugins.org, published 2026-08-06) — portable skills/MCP-server bundles, distinct
+      // from the site-capability plugins the other row manages. Renders `AgentPlugins.tsx`, a real
+      // screen reading real per-workspace data over `AGENT_PLUGINS_LIST`
+      // (`GET /api/admin/v1/workspaces/:workspaceId/agent-plugins`) — not a stub. This screen's own
+      // Marketplace tab (`MarketplacePanel`) is the agent-plugins.org marketplace, unrelated to the
+      // `.tovu-plugin` Marketplace nav row removed from the Plugins entry above (see that entry's
+      // group comment).
       label: "Agent Plugins",
-      group: "Plugins",
-      soon: true,
-      soonPreviewable: true,
+      group: "Add-Ons",
       icon: '<circle cx="8" cy="8" r="2.25"/><path d="M8 2v2.25M8 11.75V14M2 8h2.25M11.75 8H14M4.5 4.5l1.6 1.6M9.9 9.9l1.6 1.6M4.5 11.5l1.6-1.6M9.9 6.1l1.6-1.6"/>',
     },
-    // Reachable via the default, same as every other panel here — still no backend, so an agent
-    // landing here finds a reminder note and a spec URL, not a usable feature, but that's still a
-    // more useful answer than "no such page" for an operator asking where this is.
+    agentReachable: true,
+  },
+  {
+    // Route id stays `providers` — this is the SAME panel that was labelled "Providers" before the
+    // second pass, not a new one, and not the retired `integrations` panel either. Renaming this id
+    // to `integrations` to match the new LABEL was deliberately rejected: `integrations` is already
+    // a route id (the panel below), so doing that would either collide with it or require also
+    // renaming that one, breaking `/admin/integrations` bookmarks for a cosmetic gain — the same
+    // "route ids are independent of nav labels" rule this file applies everywhere else (`id:
+    // "access-tokens"` labelled "Secrets" is the same call, made for the same reason).
+    id: "providers",
+    // `?tab=<id>` picks the initially-active tab and stays in sync as the operator switches tabs —
+    // same `?tab=` deep-linking convention as `deployment`'s and `settings`'s own entries elsewhere
+    // in this file (ADR-063), guarded by `resolveProvidersTabId` inside the screen. Four tabs as of
+    // the second pass (External MCP, Composio, MCP Server, Webhooks — owner's explicit order); see
+    // `Providers.tsx`'s own header for the absorption of the retired `integrations` panel's two
+    // tabs.
+    render: (ctx) => <Providers tabId={ctx.query.get("tab")} />,
+    nav: {
+      // Third and last row in the group — after Plugins, Agent Plugins (owner's row-order call; see
+      // the group comment above).
+      label: "Integrations",
+      group: "Add-Ons",
+      // Unchanged from the "Providers" label's own icon (an outlet/socket — "somewhere to plug an
+      // outside service in") — still an apt silhouette for a row that now ALSO covers the reverse
+      // direction (other tools connecting in), distinct from `agent-plugins`' radiating-node glyph
+      // and `plugins`' plug-into-a-box silhouette above, both of which describe something installed
+      // INTO Tovu rather than connected to it either way.
+      icon: '<rect x="2.5" y="4" width="13" height="10" rx="2"/><circle cx="6.5" cy="9" r="1.25"/><circle cx="11.5" cy="9" r="1.25"/>',
+    },
+    agentReachable: true,
+  },
+  {
+    // RETIRED as a nav row (second pass, this state) — no `nav` field, which per `AdminPanel`'s own
+    // doc (`@jini-ai/admin/core`) means "routable but not listed", the same convention `appearance`
+    // below already uses. The id/route stay for two reasons: `/:subscriptionId` below is a REAL,
+    // still-reachable-by-direct-link screen (`IntegrationDeliveries`, a drill-down from one webhook
+    // row — reachable today from the Webhooks tab now living on `providers`), and the bare
+    // `/admin/integrations` URL is a real bookmark/agent-remembered link that used to work.
+    //
+    // Decision on what `/admin/integrations` (the bare index route) now does: REDIRECTS to
+    // `/providers?tab=webhooks` (`IntegrationsRedirect`, `features/integrations/
+    // IntegrationsRedirect.tsx`) rather than 404ing or rendering nothing. A dead URL that used to
+    // work is a real regression this file's own dispatch called out explicitly — redirecting is the
+    // only one of the three options that keeps an old bookmark landing on real content instead of a
+    // deliberately broken or blank screen. `?tab=webhooks` specifically (not the merged screen's own
+    // default tab) preserves which screen a stored `/admin/integrations` link opened on before this
+    // pass — see `use-integrations-redirect.hooks.ts`'s own doc for why.
+    //
+    // KNOWN, ACCEPTED SIDE EFFECT: the sidebar has no highlight to give while viewing
+    // `/admin/integrations/:subscriptionId` (the deliveries drill-down) — `currentPanelId`
+    // (`App.tsx`) resolves to this panel's own id, which no nav row claims anymore. Before this pass
+    // that view highlighted "APIs & Webhooks"; there is no row to highlight in its place now. Not
+    // fixed here: redirecting the drill-down route too would be a real functionality loss (it is
+    // live content, not a stale index page), and highlighting `providers` instead would be
+    // inaccurate — that row's own URL is not where this content lives.
+    //
+    // `DeveloperApi.tsx`, the page shell that used to render here, is DELETED — its two tabs moved
+    // into `providers`/`Providers.tsx` verbatim; see that file's own header for the full move.
+    id: "integrations",
+    render: (ctx) => {
+      switch (ctx.view) {
+        case "integration-deliveries":
+          // Guaranteed present: this view only fires when `/:subscriptionId` matched. Unchanged by
+          // the second pass — this is its own full screen, not a tab, and was never part of the
+          // `providers`/`integrations` tab merge.
+          return <IntegrationDeliveries subscriptionId={ctx.params.subscriptionId} />;
+        default:
+          return <IntegrationsRedirect />;
+      }
+    },
+    agentReachable: true,
+    routes: [{ pattern: "/:subscriptionId", view: "integration-deliveries" }],
   },
 
   // --- Commerce ---
@@ -658,7 +809,7 @@ export const ADMIN_PANELS: readonly AdminPanel<PanelRenderer>[] = [
     // (Stripe/PayPal, GitHub/AWS) to preview the way `payments`/`deployment` do. `soonPreviewable`
     // is still set, by owner decision: every row in Commerce previews as a real, clickable link
     // rather than a disabled one, so the section doesn't read as some rows working and others not.
-    render: () => <Placeholder sectionId="orders" />,
+    render: () => <Placeholder sectionId="orders" agentHandle="orders" />,
     nav: {
       label: "Orders",
       group: "Commerce",
@@ -675,7 +826,7 @@ export const ADMIN_PANELS: readonly AdminPanel<PanelRenderer>[] = [
     id: "products",
     // Same shape and reasoning as `orders` above: `p_store__products` exists as a table with rows
     // in it (`store-plugin.ts`), but no admin API or screen exists yet.
-    render: () => <Placeholder sectionId="products" />,
+    render: () => <Placeholder sectionId="products" agentHandle="products" />,
     nav: {
       label: "Products",
       group: "Commerce",
@@ -701,7 +852,7 @@ export const ADMIN_PANELS: readonly AdminPanel<PanelRenderer>[] = [
     // plugin, no admin API. Verified via `grep` for their method names outside that one file and its
     // tests: no hits. This is the recurring-billing counterpart to Payments' provider configuration,
     // but with no reachable code path yet, not just an empty table waiting for traffic.
-    render: () => <Placeholder sectionId="subscriptions" />,
+    render: () => <Placeholder sectionId="subscriptions" agentHandle="subscriptions" />,
     nav: {
       label: "Subscriptions",
       group: "Commerce",
@@ -722,7 +873,7 @@ export const ADMIN_PANELS: readonly AdminPanel<PanelRenderer>[] = [
     // operator pays to run the site. `soonPreviewable` matches the owner decision recorded on
     // `orders` above: every Commerce row previews as a real clickable link, so the section never
     // reads as some rows working and others not.
-    render: () => <Placeholder sectionId="billing" />,
+    render: () => <Placeholder sectionId="billing" agentHandle="billing" />,
     nav: {
       label: "Billing",
       group: "Commerce",
@@ -755,27 +906,12 @@ export const ADMIN_PANELS: readonly AdminPanel<PanelRenderer>[] = [
     agentReachable: true,
   },
   {
-    id: "integrations",
-    render: (ctx) => {
-      switch (ctx.view) {
-        case "integration-deliveries":
-          // Guaranteed present: this view only fires when `/:subscriptionId` matched.
-          return <IntegrationDeliveries subscriptionId={ctx.params.subscriptionId} />;
-        default:
-          return <Integrations />;
-      }
-    },
-    nav: {
-      label: "Integrations & API",
-      group: "Operations",
-      icon: '<path d="M6 6l-3 3 3 3M12 6l3 3-3 3M10 4l-2 10"/>',
-    },
-    agentReachable: true,
-    routes: [{ pattern: "/:subscriptionId", view: "integration-deliveries" }],
-  },
-  {
     id: "recovery",
-    render: () => <Recovery />,
+    // `?tab=<id>` picks the initially-active tab and stays in sync as the operator switches tabs
+    // (see `Recovery`'s `tabId` prop) — same `?tab=` deep-linking convention as `database`'s own
+    // entry above (Recovery took its tab shape from `Database.tsx`, not `SettingsDialogShell` —
+    // see `Recovery.tsx`'s own header comment).
+    render: (ctx) => <Recovery tabId={ctx.query.get("tab")} />,
     nav: {
       // Renamed from "backups" — ADR-045: Recovery supersedes Backups as a concept, there is no
       // separate Backups screen (see Recovery.tsx's own header comment).
@@ -855,13 +991,16 @@ export const ADMIN_PANELS: readonly AdminPanel<PanelRenderer>[] = [
     // `id: "access-tokens"`, not `"security"` — the panel `id` IS the URL segment (`matchRoute`
     // matches `panels.find(p => p.id === segment)`, `App.tsx`'s own comment on that function), and
     // the owner asked for this page at `/admin/access-tokens` specifically, not `/admin/security`.
-    // `nav.label` below is "Security" — the nav LABEL and the route id are independent, same as
-    // every other panel here (e.g. `id: "themes"` labels "Themes" while `id: "admin-appearance"`
-    // also renders a Themes-shaped screen under a different label).
+    // `nav.label` below is "Secrets" (renamed from "Security" 2026-09-09, owner naming decision:
+    // the most accurate label for what's actually on the page — access tokens, the site/root key,
+    // credentials — and matches what Fly/GitHub already call the same thing) — the nav LABEL and
+    // the route id are independent, same as every other panel here (e.g. `id: "themes"` labels
+    // "Themes" while `id: "admin-appearance"` also renders a Themes-shaped screen under a
+    // different label).
     id: "access-tokens",
     render: (ctx) => <Security tabId={ctx.query.get("tab")} />,
     nav: {
-      label: "Security",
+      label: "Secrets",
       group: "Operations",
       // A shield — distinct from Deployment's rocket-launch and Source Control's two-nodes-joined
       // glyph.
@@ -874,12 +1013,42 @@ export const ADMIN_PANELS: readonly AdminPanel<PanelRenderer>[] = [
     // tagging plan).
   },
   {
+    // `development/todos.md`'s "Observability admin page" entry (owner, 2026-09-09) first shipped
+    // this as a real, fully-enabled Operations row with no `soon` badge. Reversed 2026-09-13 (owner
+    // screenshot review): the row now carries `soon: true` + `soonPreviewable: true` — the exact
+    // shape `comments` above already documents — so it reads as "not finished yet" alongside its
+    // still-`soon` neighbours (Activity Log, Import & Export) while staying a real `<a>` (active
+    // state, aria-current, rail tooltip all intact — `Sidebar.js`'s own `item.soon &&
+    // item.soonPreviewable` branch) rather than the disabled `is-soon` div a bare `soon: true` alone
+    // would render. Renders `Observability.tsx`, a real screen whose Overview tab reads REAL current
+    // state over `GET .../system/observability-status` (own
+    // `hooks/use-observability-status.hooks.ts`), same "a real, non-Placeholder component sets
+    // `agentReachable: true` explicitly" convention this file's `agent-plugins` entry documents.
+    // Positioned directly ahead of Activity Log / Import & Export (both still `soon`, unbuilt) —
+    // same "a BUILT screen belongs beside its nearest neighbours in meaning, not buried under panels
+    // nobody can use yet" reasoning `deployment`'s own comment gives for its position relative to
+    // Recovery.
+    id: "observability",
+    render: () => <Observability />,
+    nav: {
+      label: "Observability",
+      group: "Operations",
+      soon: true,
+      soonPreviewable: true,
+      // A monitor with a pulse line — distinct from every sibling Operations icon (database's
+      // ellipse-stack, integrations' zigzag, recovery's circular arrow, deployment's shield-ish
+      // arc, source-control's two-nodes, access-tokens' shield).
+      icon: '<rect x="2" y="3" width="14" height="11" rx="1.5"/><path d="M4.5 9h2l1.2-3 1.6 6 1.2-4.5 1 1.5h2.5"/>',
+    },
+    agentReachable: true,
+  },
+  {
     id: "activity-log",
     // No screen yet — `soon: true` + `Placeholder`, this repo's one idiom for a real-but-unbuilt
     // nav entry. Sits beside Recovery deliberately: both answer "what happened to my site," one
     // after the fact and one as a way back. The read side already exists in the tool catalog as
     // `database_query_timeline`, so this is a missing surface rather than a missing capability.
-    render: () => <Placeholder sectionId="activity-log" />,
+    render: () => <Placeholder sectionId="activity-log" agentHandle="activity-log" />,
     nav: {
       label: "Activity Log",
       group: "Operations",
@@ -895,7 +1064,7 @@ export const ADMIN_PANELS: readonly AdminPanel<PanelRenderer>[] = [
     // are Database, Recovery, and Integrations — not the design surface (Studio) and not this
     // site's own configuration (Administration). It is also the one section that is as much about
     // getting data OUT as in, which is an operational guarantee rather than an authoring feature.
-    render: () => <Placeholder sectionId="import-export" />,
+    render: () => <Placeholder sectionId="import-export" agentHandle="import-export" />,
     nav: {
       label: "Import & Export",
       group: "Operations",
@@ -910,7 +1079,9 @@ export const ADMIN_PANELS: readonly AdminPanel<PanelRenderer>[] = [
     // `?tab=<id>` picks the initially-active tab and stays in sync as the operator switches tabs
     // (see `SettingsUi`'s `tabId` prop) — same "URL names the sub-state" shape as `widgets`' own
     // `?type=` below, so `/admin/settings?tab=privacy` is both bookmarkable and a page an agent's
-    // `page.navigate` could be pointed at once that capability grows param support.
+    // `page.navigate` could be pointed at once that capability grows param support. Ten tabs as of
+    // 2026-09-10: the `workspace` panel immediately below folded into this one as its own
+    // `"workspace"` tab (owner call, resolving SPEC-044's OQ-04) — see that panel's own comment.
     render: (ctx) => <SettingsUi tabId={ctx.query.get("tab")} />,
     nav: {
       label: "Settings",
@@ -920,25 +1091,44 @@ export const ADMIN_PANELS: readonly AdminPanel<PanelRenderer>[] = [
     agentReachable: true,
   },
   {
+    // RETIRED as a nav row (2026-09-10, owner call) — no `nav` field, the same convention the
+    // `integrations` panel below in this file already uses for a route that stays reachable
+    // without a sidebar entry. SPEC-044 (Workspace Administration) shipped this screen with OQ-04
+    // — "standalone nav entry near Settings, or a tab inside it? — either satisfies every REQ/AC
+    // unchanged" — left open in `feature.spec.md`; the owner has now resolved it: **tab**. The
+    // screen itself (`Workspace.tsx`, unchanged) now mounts as `SettingsUi.tsx`'s `"workspace"`
+    // tab instead of its own top-level route+nav pair — see that file's own comment for placement
+    // reasoning and translation reuse. `ADS-memory/specs/044-workspace-administration/
+    // feature.spec.md`'s OQ-04 entry is updated to record this resolution too.
+    //
+    // The id/route stay (this is NOT the same as deleting the panel): `/admin/workspace` is a real
+    // bookmark/agent-remembered link that used to work, and a dead URL that used to work is a
+    // regression this restructure's own dispatch calls out explicitly each time it comes up (see
+    // the `integrations` panel's own comment for the identical reasoning). So the bare route
+    // REDIRECTS to `/admin/settings?tab=workspace` (`WorkspaceRedirect`,
+    // `features/workspace/WorkspaceRedirect.tsx`) rather than 404ing or rendering nothing — unlike
+    // `integrations`, Workspace has no sub-route to preserve (no `/:id` drill-down), so this panel
+    // needs nothing beyond the one redirect branch.
+    //
+    // KNOWN, ACCEPTED SIDE EFFECT, same one `integrations`' own comment records: nothing highlights
+    // in the sidebar for the brief instant `/admin/workspace` is on screen before the redirect
+    // fires, because no nav row claims this panel's id anymore. Not fixable by highlighting
+    // `settings` instead without also making `currentPanelId` resolution generic across every
+    // retired-panel-with-a-redirect case; out of scope for this one-screen fold.
     id: "workspace",
-    render: () => <Workspace />,
-    nav: {
-      // SPEC-044 (Workspace Administration). Placement call (OQ-04 in feature.spec.md, not yet
-      // resolved by the owner): a standalone nav entry near Settings, its closest sibling concept
-      // — could instead become a Settings tab; either satisfies every REQ/AC unchanged.
-      label: "Workspace",
-      group: "Administration",
-      icon: '<rect x="2.5" y="2.5" width="13" height="13" rx="2"/><path d="M2.5 7h13"/>',
-    },
+    render: () => <WorkspaceRedirect />,
     agentReachable: true,
   },
   {
     id: "notifications",
     // Owner placed this "under settings" — read as the Administration group beside Settings, not as
     // a tab inside `SettingsUi`, because it ships as a `soon` NAV entry and a tab would have no nav
-    // row to label. Same open question Workspace's own note records above (standalone entry vs
-    // Settings tab); resolving one should probably resolve both.
-    render: () => <Placeholder sectionId="notifications" />,
+    // row to label. This used to record the same open placement question Workspace's own note
+    // carried (standalone entry vs Settings tab) as one question that would "probably resolve
+    // both" — it didn't: Workspace's resolved 2026-09-10 to "tab" (see that panel's own comment),
+    // but this entry's own `soon`-NAV-with-no-screen-yet reasoning above is unaffected by that
+    // answer and still applies on its own terms. Revisit when this stops being `soon`.
+    render: () => <Placeholder sectionId="notifications" agentHandle="notifications" />,
     nav: {
       label: "Notifications",
       group: "Administration",
@@ -952,7 +1142,7 @@ export const ADMIN_PANELS: readonly AdminPanel<PanelRenderer>[] = [
     // `comments_trash_comment`, and `redirects_tombstone` all exist today and each currently
     // strands its deletions inside its own section. A single cross-cutting recycle bin belongs
     // with the site-wide surfaces, not under any one content type.
-    render: () => <Placeholder sectionId="trash" />,
+    render: () => <Placeholder sectionId="trash" agentHandle="trash" />,
     nav: {
       label: "Trash",
       group: "Administration",
@@ -964,7 +1154,10 @@ export const ADMIN_PANELS: readonly AdminPanel<PanelRenderer>[] = [
   // --- Marketing ---
   {
     id: "seo",
-    render: () => <Seo />,
+    // Three tabs (Site defaults, Sitemap, Pages & posts) as of 2026-09-06 — same `?tab=`
+    // deep-linking convention `deployment`/`settings`/`sites` above already use, so the query
+    // value is threaded in here and guarded by `resolveSeoTabId` inside the screen.
+    render: (ctx) => <Seo tabId={ctx.query.get("tab")} />,
     nav: {
       label: "SEO & Metadata",
       group: "Marketing",
@@ -986,7 +1179,7 @@ export const ADMIN_PANELS: readonly AdminPanel<PanelRenderer>[] = [
     id: "newsletter",
     // No screen yet — renders `Placeholder`, exactly as `#/section/newsletter` did, and exactly
     // what a genuinely unbuilt-but-real `nav` entry (`soon: true`) is for.
-    render: () => <Placeholder sectionId="newsletter" />,
+    render: () => <Placeholder sectionId="newsletter" agentHandle="newsletter" />,
     nav: {
       label: "Newsletter",
       group: "Marketing",

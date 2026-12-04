@@ -103,7 +103,7 @@ export function ProvidersTab(props: ProvidersTabProps) {
 
   return (
     <div
-      className="source-control-tab"
+      className="source-control-tab form-measure"
       {...agentHandle("source-control-providers", {
         role: "region",
         label: "Connect a GitHub, GitLab, or Bitbucket account so Tovu can read and later push to your repositories",
@@ -388,7 +388,15 @@ function SourceControlCredentialFields({
             </summary>
             <p className="field-hint">
               {translate(info.scopeGuidanceKey)}{" "}
-              <a href={info.tokenPageUrl} target="_blank" rel="noreferrer">
+              <a
+                href={info.tokenPageUrl}
+                target="_blank"
+                rel="noreferrer"
+                {...agentHandle(`source-control-credentials-token-page-${row.providerId}`, {
+                  role: "link",
+                  label: `Open ${info.label}'s own page for creating a personal access token`,
+                })}
+              >
                 {translate("Create a token")}
               </a>
             </p>

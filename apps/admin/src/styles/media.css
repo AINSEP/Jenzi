@@ -11,13 +11,38 @@
  * `--jini-*`.
  */
 
-/* `auto-fill`, not a fixed count — the grid finds however many ~180px cards fit the viewport on
-   its own, which is what "fewer columns" than the old 4-column table actually buys: a narrow
-   viewport collapses to 1-2 cards per row without a breakpoint rule of its own, and a wide one
-   fills out without a hardcoded ceiling. */
+/* `auto-fill`, not a fixed count — the grid finds however many cards fit the viewport on its own,
+   which is what "fewer columns" than the old 4-column table actually buys: a narrow viewport
+   collapses to 1-2 cards per row without a breakpoint rule of its own.
+
+   Card min-width doubled 180px -> 360px (owner ask, 2026-09-07 — "make the media card roughly
+   twice as big", thumbnails especially video were hard to read). The bare `minmax(360px, 1fr)`
+   this would naively become breaks a narrow viewport: `auto-fill` still lays out a full 360px
+   TRACK even when only one fits, and a track wider than the viewport overflows it (checked live at
+   375px — a bare 360px minimum overflows the page horizontally the instant the container is
+   narrower than 360px plus this container's own padding). `minmax(min(360px, 100%), ...)` caps the
+   minimum at the container's own width, so the single column at a narrow viewport shrinks to fit
+   instead of forcing an overflow.
+
+   Max side capped at the SAME 360px floor (owner ask, 2026-09-08 — "images are unnecessarily large
+   on a wide display, cap them at half their current maximum size"). The `1fr` this replaces had no
+   ceiling by design (see the removed line above) — the grid's own "maximize tracks" step still
+   distributes leftover row space to a non-flex max (up to its own value) before any `fr` track gets
+   a look-in, so measured live at 1920px this stretched cards to 433px and, near the worst-case
+   auto-fill bracket (~1620-1860px container), as far as ~454px — roughly a fifth to a third over
+   the 360px floor, worse than "half again" on a common desktop width. `1fr`'s only actual job was
+   removing the ceiling for that stretch; swapping it for the same 360px the minimum already uses
+   removes the ceiling-less growth entirely and (per the CSS minmax spec, an inverted range folds to
+   a fixed track at the minimum) is the same result a literal "half of 433-454px" cap would produce,
+   since half of that range sits below the 360px floor either way. Narrow-viewport behavior is
+   unchanged: the "maximize tracks" step still fills a non-flex track's available leftover space up
+   to its max, so a sub-360px single column still grows to fill the container exactly as before —
+   only the wide-viewport overshoot past 360px is gone. Verified in the running admin at 375px,
+   1280px, 1920px, and 3840px — one column at 375px, several at desktop, no horizontal scroll at any
+   width, and cards hold at 360px instead of stretching past it. */
 .media-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 360px));
   gap: var(--space-4);
 }
 
@@ -67,6 +92,28 @@
 }
 .media-card-expand:hover { background: oklch(0% 0 0 / 0.72); opacity: 1; }
 .media-card-expand svg { width: 15px; height: 15px; }
+
+/* The eye-icon "edit metadata" trigger (owner ask, 2026-09-07 — reach `EditMediaModal` from the
+   card itself, not just the row's `RowMenu`). Same corner-badge shape and dark scrim as
+   `.media-card-expand` above (for the identical reason: has to read against an arbitrary photo/
+   video frame in both themes), placed on the OPPOSITE corner so the two never collide and a video
+   card's native `<video controls>` bar (bottom of the frame) never sits under either one. */
+.media-card-edit {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  background: oklch(0% 0 0 / 0.55);
+  color: oklch(100% 0 0);
+  border: none;
+  border-radius: var(--r-sm);
+}
+.media-card-edit:hover { background: oklch(0% 0 0 / 0.72); opacity: 1; }
+.media-card-edit svg { width: 15px; height: 15px; }
 
 .media-card-media {
   width: 100%;
@@ -134,13 +181,36 @@
   gap: var(--space-2);
 }
 
-/* The in-progress metadata edit sits above the grid as its own full-width card rather than inside
-   one grid cell — see `EditMediaPanel`'s own comment for why (a single expanded cell in a CSS grid
-   would either reflow every sibling's row height or get clipped, neither of which is acceptable
-   for a form with 4+ fields plus a read-only hash row). */
-.media-edit-panel {
-  margin-bottom: var(--space-4);
+/* ============================================================
+   EDIT MODAL — `EditMediaModal`'s `<dialog>` (owner ask, 2026-09-07). Used to be a `.card` sitting
+   above the grid, pushing every card down while open; now a modal reachable from either the row's
+   `RowMenu` or the new eye-icon card trigger (`.media-card-edit` above) — see `Media.tsx`'s file
+   header for the full history. Same native-`<dialog>` foundation and `[open]`-scoped `display`
+   split as `.confirm-dialog`/`.theme-page-details-dialog` (see those rules' own comments for the
+   "an author `display` rule on the bare class always beats the UA stylesheet's `dialog:not([open])
+   { display: none }`" trap both of them already found live). Sized wider than
+   `.theme-page-details-dialog`'s 28rem — this form carries far more fields (title/alt/caption/
+   credit/width/height/CSS class/HTML attributes/file URL/sha256) — and capped at `90vh` with its
+   own scroll, since that many fields can exceed a short viewport's height even at this width.
+   ============================================================ */
+.media-edit-dialog {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  padding: var(--space-5) var(--space-6);
+  max-width: min(94vw, 34rem);
+  width: calc(100% - var(--space-6));
+  max-height: 90vh;
+  overflow-y: auto;
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: var(--shadow-md);
 }
+.media-edit-dialog[open] { display: block; }
+.media-edit-dialog::backdrop { background: oklch(0% 0 0 / 0.45); }
+/* The form content's own root, replacing the old `.card` wrapper — the dialog above already
+   supplies the surface/border/shadow, so this contributes layout only (the `.editor-header`/
+   `.field-group` children keep their own existing rules unchanged). */
+.media-edit-modal-body { display: flex; flex-direction: column; }
 
 /* ============================================================
    LIGHTBOX — a single shared <dialog> instance for the whole grid, opened via `.media-card-
@@ -303,31 +373,12 @@
 .media-lightbox-nav-prev { left: var(--space-4); }
 .media-lightbox-nav-next { right: var(--space-4); }
 
-/* Media page tab bar (OD-parity pass, 2026-08-08): All / Images / Videos / Media providers.
-   Deliberately its own small pill row, not a reuse of `@jini-ai/ui`'s settings-dialog nav —
-   that component is a left-sidebar list styled for a dialog's fixed-width panel, not a full
-   admin page's top-of-content tab row. Token-only, same rule as the rest of this file. */
-.media-tabs {
-  display: flex;
-  gap: var(--space-2);
-  border-bottom: 1px solid var(--border);
-  margin-bottom: var(--space-4);
-  padding-bottom: var(--space-2);
-}
-.media-tab {
-  appearance: none;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--faint);
-  font-size: var(--text-sm);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--r-pill);
-  cursor: pointer;
-}
-.media-tab:hover { background: var(--surface-2); color: var(--fg-2); }
-.media-tab[aria-selected="true"] {
-  background: var(--accent-dim);
-  color: var(--accent-text);
-  border-color: var(--accent-ring);
-  font-weight: 600;
-}
+/* "Order by" label + dropdown (`Media.tsx`'s `MediaOrderControl`). Had no rule at all, so the label
+   sat flush against the select (owner screenshot 2026-09-12, #14). Same row spacing as `.toolbar`. */
+.media-order-control { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-4); }
+
+/* The Media page tab bar used to live here as its own pill row (`.media-tabs`/`.media-tab`,
+   OD-parity pass 2026-08-08). Retired 2026-09-06: the strip is drawn by the shared
+   `components/TabBar` now (`Media.tsx`, `Media.hooks.tsx`'s `resolveMediaTabs`), the same
+   underline-and-icon primitive every other tab row in this admin uses, so its rules are
+   `styles.css`'s `.tab-bar*` block. Nothing else ever used these two classes. */

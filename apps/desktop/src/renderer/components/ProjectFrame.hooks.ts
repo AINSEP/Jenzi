@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useState, type RefCallback } from 'react';
 import type { WebviewTag } from 'electron';
+import type { ViewKind } from './ProjectView.hooks';
+import { readProjectHistory, type ProjectHistory } from './project-navigation';
 
 /**
  * @file Wires one `<webview>` element to the Electron guest events this build actually reacts to.
@@ -14,14 +16,13 @@ import type { WebviewTag } from 'electron';
  */
 
 export interface UseProjectFrameOptions {
-  /** Bumped by `ProjectView.hooks.ts` whenever the operator clicks Reload for this view; any change
-   *  after mount triggers a real `webview.reload()`. */
-  readonly reloadToken: number;
-  readonly onUrlChange: (url: string) => void;
+  readonly view: ViewKind;
+  readonly onNavigation: (view: ViewKind, url: string, history: ProjectHistory) => void;
+  readonly onGuestChange: (view: ViewKind, guest: WebviewTag | null) => void;
 }
 
 export interface UseProjectFrameResult {
-  readonly webviewRef: RefObject<HTMLWebViewElement | null>;
+  readonly webviewRef: RefCallback<HTMLWebViewElement>;
   readonly loading: boolean;
   /** Set on a Chromium-level load failure (`did-fail-load`, e.g. connection refused) OR a
    *  navigation that completed but answered a non-2xx status (`did-frame-navigate`, e.g. the
@@ -45,14 +46,8 @@ export interface ProjectFrameFailureCopy {
  * Two statuses get their own copy because neither is a guess; everything else gets the raw reason
  * verbatim rather than an invented explanation.
  *
- * `HTTP 501` is `/admin` and `/studio`. `sandbox-routes.ts` reserves both subtrees
- * (`RESERVED_DAEMON_PATHS`) and answers 501 rather than letting the catch-all proxy them to the
- * project's own site — which is what it did before, byte for byte, so all three views rendered the
- * same page while the toolbar named a different one each time. The daemon telling the truth here is
- * what lets this panel do the same.
- *
  * `HTTP 401` is the `/api/*` surface, which `security.ts`'s `installStrictApiAuth` gates with no
- * exemption an embedded view could satisfy. It is no longer what `/`, `/admin` or `/studio` return —
+ * exemption an embedded view could satisfy. It is no longer what `/`, `/admin` or `/vibecoding` return —
  * this file's own doc used to say so, and that stopped being true when the site began serving.
  *
  * @param input - `reason`, the raw string captured by {@link useProjectFrame}.
@@ -64,7 +59,7 @@ export function describeFrameFailure(input: { readonly reason: string }): Projec
   if (input.reason.startsWith('HTTP 501')) {
     return {
       title: 'This view is not built yet',
-      detail: "A project's server does not serve an admin or a Studio of its own yet. It answers "
+      detail: "A project's server does not serve an admin view of its own yet. It answers "
         + 'here deliberately rather than falling through to the site, so this panel stays empty '
         + 'instead of showing you the site under another name.',
     };
@@ -79,29 +74,30 @@ export function describeFrameFailure(input: { readonly reason: string }): Projec
   return { title: "Couldn't load this view", detail: input.reason };
 }
 
-export function useProjectFrame({ reloadToken, onUrlChange }: UseProjectFrameOptions): UseProjectFrameResult {
-  const webviewRef = useRef<HTMLWebViewElement>(null);
+export function useProjectFrame({ view, onNavigation, onGuestChange }: UseProjectFrameOptions): UseProjectFrameResult {
+  const [element, setElement] = useState<WebviewTag | null>(null);
+  const webviewRef = useCallback((node: HTMLWebViewElement | null) => {
+    setElement(node as unknown as WebviewTag | null);
+  }, []);
   const [loading, setLoading] = useState(true);
   const [failure, setFailure] = useState<string | null>(null);
-  /** The token value at mount, so the very first render (token unchanged) is not mistaken for a
-   *  reload request. */
-  const lastSeenToken = useRef(reloadToken);
-
   useEffect(() => {
-    const element = webviewRef.current as unknown as WebviewTag | null;
     if (!element) return;
+    setLoading(true);
+    setFailure(null);
+    onGuestChange(view, element);
 
     const handleStart = () => { setLoading(true); setFailure(null); };
     const handleStop = () => setLoading(false);
     const handleFail = (event: Electron.DidFailLoadEvent) => {
       // A sub-resource failure (a missing favicon, a blocked tracker) is not the page failing —
       // only the main frame matters for "did this view load".
-      if (!event.isMainFrame) return;
+      if (!event.isMainFrame || event.errorCode === -3) return;
       setLoading(false);
       setFailure(event.errorDescription || `error ${event.errorCode}`);
     };
     const handleNavigate = (event: Electron.DidNavigateEvent | Electron.DidNavigateInPageEvent) => {
-      onUrlChange(event.url);
+      onNavigation(view, event.url, readProjectHistory(element));
     };
     // `did-fail-load` only fires when Chromium never got a response at all (DNS, connection
     // refused, …) — a completed navigation that answers 401/404/500 is not a Chromium failure, it
@@ -118,27 +114,37 @@ export function useProjectFrame({ reloadToken, onUrlChange }: UseProjectFrameOpt
 
     element.addEventListener('did-start-loading', handleStart);
     element.addEventListener('did-stop-loading', handleStop);
+    element.addEventListener('did-finish-load', handleStop);
     element.addEventListener('did-fail-load', handleFail);
     element.addEventListener('did-navigate', handleNavigate);
     element.addEventListener('did-navigate-in-page', handleNavigate);
     element.addEventListener('did-frame-navigate', handleFrameNavigate);
+
+    // A local project can finish its first navigation between React committing the <webview> and
+    // this effect subscribing to Electron's guest events. Reconcile the current guest after the
+    // listeners are attached so a missed `did-stop-loading` cannot leave the loading veil up over
+    // a page that Chromium has already rendered.
+    try {
+      const currentUrl = element.getURL();
+      if (currentUrl) {
+        setLoading(element.isLoading());
+        onNavigation(view, currentUrl, readProjectHistory(element));
+      }
+    } catch {
+      // The guest has not attached yet. Its normal load events will establish state instead.
+    }
+
     return () => {
       element.removeEventListener('did-start-loading', handleStart);
       element.removeEventListener('did-stop-loading', handleStop);
+      element.removeEventListener('did-finish-load', handleStop);
       element.removeEventListener('did-fail-load', handleFail);
       element.removeEventListener('did-navigate', handleNavigate);
       element.removeEventListener('did-navigate-in-page', handleNavigate);
       element.removeEventListener('did-frame-navigate', handleFrameNavigate);
+      onGuestChange(view, null);
     };
-    // Re-attaches if the element identity ever changes (a fresh `<webview>` mount); `onUrlChange`
-    // is `ProjectView.hooks.ts`'s stable `setLiveUrl` closure, included for correctness.
-  }, [onUrlChange]);
-
-  useEffect(() => {
-    if (reloadToken === lastSeenToken.current) return; // mount, not a real reload request
-    lastSeenToken.current = reloadToken;
-    (webviewRef.current as unknown as WebviewTag | null)?.reload();
-  }, [reloadToken]);
+  }, [element, onGuestChange, onNavigation, view]);
 
   return { webviewRef, loading, failure };
 }

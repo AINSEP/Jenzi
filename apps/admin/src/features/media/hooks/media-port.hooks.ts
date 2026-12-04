@@ -43,12 +43,14 @@ export interface MediaPort {
     target: { id: string },
     options?: {
       title?: string;
+      slug?: string;
       alt?: string;
       caption?: string;
       credit?: string;
       width?: number | null;
       height?: number | null;
       cssClass?: string | null;
+      htmlAttributes?: string | null;
     }
   ): Promise<{ media: AdminMedia }>;
   trashMedia(id: string): Promise<{ media: AdminMedia }>;

@@ -8,7 +8,7 @@ import type { CreateProjectInput, Project } from './types';
 
 /**
  * @file All of `App.tsx`'s state — per this codebase's feature-slicing convention (mirrors
- * `apps/studio/src/App.hooks.ts`), a component file renders only; every `useState`/`useEffect`/
+ * `apps/vibecoding/src/App.hooks.ts`), a component file renders only; every `useState`/`useEffect`/
  * `useCallback` it needs lives here.
  *
  * This is the supervisor's whole client-side brain: the live project list (pushed via
@@ -50,7 +50,7 @@ export interface UseProjectSupervisorResult {
   readonly toggleExpand: () => void;
   readonly openExternal: (url: string) => void;
   /** The assistant ChatFab/dock — an overlay above the grid or an embedded project view, unlike
-   *  Studio's inline chat panel. See `components/AssistantDock.tsx`'s doc for why. */
+   *  Vibecoding's inline chat panel. See `components/AssistantDock.tsx`'s doc for why. */
   readonly assistantOpen: boolean;
   readonly toggleAssistant: () => void;
   /** For `<AssistantDock ref>` — measured (never guessed) so the FAB's clearance rule
@@ -87,7 +87,7 @@ export function useProjectSupervisor(): UseProjectSupervisorResult {
   // development StrictMode double-invokes this effect (mount, cleanup, mount) on purpose, and
   // without the second assignment the simulated cleanup's `false` would stick permanently, silently
   // dropping every guarded `setState` call below for the component's entire real lifetime. Mirrors
-  // `apps/studio/src/components/Workbench.hooks.ts`'s own `useIsMounted` for the same reason.
+  // `apps/vibecoding/src/components/Workbench.hooks.ts`'s own `useIsMounted` for the same reason.
   const isMounted = useRef(true);
   useEffect(() => {
     isMounted.current = true;

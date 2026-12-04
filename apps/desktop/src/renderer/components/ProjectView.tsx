@@ -1,19 +1,19 @@
 import { StatusDot } from './StatusDot';
 import { ProjectFrame } from './ProjectFrame';
-import { Refresh, ExternalLink, Expand, Shrink } from './icons';
+import { ArrowLeft, ArrowRight, Refresh, ExternalLink, Expand, Shrink } from './icons';
 import { VIEW_KINDS, useProjectView, type ViewKind } from './ProjectView.hooks';
 import { describeStatusDetail } from '../data/statusCopy';
 import type { Project } from '../types';
 
-const VIEW_LABEL: Record<ViewKind, string> = { admin: 'View admin', site: 'View site', studio: 'View studio' };
+const VIEW_LABEL: Record<ViewKind, string> = { admin: 'Admin', vibecoding: 'Vibecoding' };
 
 /**
  * A project's own tab: its toolbar, then that project embedded below it. Stays mounted for as long
  * as its tab is open (see `hidden`) — `../App.tsx` hides rather than unmounts a background tab, so
  * switching away and back never reloads an embedded view or loses `../ProjectView.hooks.ts`'s state.
  *
- * Differs from the Tovu-Runner shell this build is matching in one place: the view switcher has
- * three segments (`View admin` · `View site` · `View studio`), not two, per the dispatch.
+ * The switcher owns the two applications hosted by Desktop: Admin and Vibecoding. Vibecoding's
+ * Preview tab can fill its viewport, so a second Desktop-level Site view would duplicate it.
  */
 export interface ProjectViewProps {
   readonly project: Project;
@@ -29,7 +29,8 @@ export function ProjectView({
   project, hidden, expanded, busy, onToggleRunning, onToggleExpand, onOpenExternal,
 }: ProjectViewProps) {
   const {
-    activeView, setActiveView, visitedViews, startingElapsed, reloadTokens, reloadActiveView, liveUrls, setLiveUrl,
+    activeView, setActiveView, visitedViews, startingElapsed, reloadActiveView,
+    goBackActiveView, goForwardActiveView, historyByView, liveUrls, reportNavigation, registerGuest,
   } = useProjectView(project);
 
   const declaredUrl = project.urls?.[activeView] ?? null;
@@ -39,6 +40,38 @@ export function ProjectView({
     <div className="project-view" hidden={hidden}>
       {!expanded && (
         <div className="project-toolbar">
+          <div className="project-toolbar__nav" aria-label="Page navigation">
+            <button
+              type="button"
+              className="icon-btn"
+              title="Back"
+              aria-label="Back"
+              onClick={goBackActiveView}
+              disabled={!historyByView[activeView].canGoBack}
+            >
+              <ArrowLeft />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              title="Forward"
+              aria-label="Forward"
+              onClick={goForwardActiveView}
+              disabled={!historyByView[activeView].canGoForward}
+            >
+              <ArrowRight />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              title="Reload"
+              aria-label="Reload"
+              onClick={reloadActiveView}
+              disabled={declaredUrl === null}
+            >
+              <Refresh />
+            </button>
+          </div>
           <StatusDot
             status={project.status}
             onClick={onToggleRunning}
@@ -64,16 +97,6 @@ export function ProjectView({
             <button
               type="button"
               className="icon-btn"
-              title="Reload"
-              aria-label="Reload"
-              onClick={reloadActiveView}
-              disabled={declaredUrl === null}
-            >
-              <Refresh />
-            </button>
-            <button
-              type="button"
-              className="icon-btn"
               title="Open in browser"
               aria-label="Open in browser"
               onClick={() => currentUrl && onOpenExternal(currentUrl)}
@@ -96,8 +119,8 @@ export function ProjectView({
             // Non-null: filtered above to only visited views whose URL currently exists.
             url={project.urls![view]}
             hidden={view !== activeView}
-            reloadToken={reloadTokens[view]}
-            onUrlChange={(url) => setLiveUrl(view, url)}
+            onNavigation={reportNavigation}
+            onGuestChange={registerGuest}
           />
         ))}
         {declaredUrl === null && (

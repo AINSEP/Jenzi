@@ -1,7 +1,7 @@
 import { ApiError, type AdminMedia } from "../../lib/api";
 import type { RowMenuItem } from "@jini-ai/admin/react";
 import type { QueryKey } from "../../lib/fetch-query";
-import type { MediaTabId } from "./hooks/use-media-tabs.hooks";
+import type { MediaContentTabId } from "./hooks/use-media-tabs.hooks";
 import { MEDIA_DICT } from "./media-i18n";
 
 /**
@@ -47,12 +47,18 @@ export function describeApiError(e: unknown, fallback: string): string {
  * both size fields are optional, blank-means-render-at-native-size, never defaulted/computed. */
 export type MediaMetadataPatch = {
   title?: string;
+  /** Independent of `title` (2026-09-07) — see `AdminMedia.slug`'s own doc. Never `null`: unlike
+   *  `cssClass`, a media asset's slug has no "cleared" representation to fall back to. */
+  slug?: string;
   alt?: string;
   caption?: string;
   credit?: string;
   width?: number | null;
   height?: number | null;
   cssClass?: string | null;
+  /** Same undefined/null/value contract as `cssClass` above (2026-09-07) — see `AdminMedia
+   *  .htmlAttributes`'s own doc. */
+  htmlAttributes?: string | null;
 };
 
 /** Builds a partial patch containing only the fields whose draft value differs from `item`'s
@@ -70,16 +76,26 @@ export function diffMediaMetadata(required: {
   draft: Required<MediaMetadataPatch>;
 }): MediaMetadataPatch {
   const { item, draft } = required;
-  const patch: MediaMetadataPatch = {};
-  if (draft.title !== item.title) patch.title = draft.title;
-  if (draft.alt !== item.alt) patch.alt = draft.alt;
-  if (draft.caption !== item.caption) patch.caption = draft.caption;
-  if (draft.credit !== item.credit) patch.credit = draft.credit;
-  if (draft.width !== item.width) patch.width = draft.width;
-  if (draft.height !== item.height) patch.height = draft.height;
-  if (draft.cssClass !== item.cssClass) patch.cssClass = draft.cssClass;
-  return patch;
+  const patch: Record<string, unknown> = {};
+  for (const field of MEDIA_METADATA_PATCH_FIELDS) {
+    if (draft[field] !== item[field]) patch[field] = draft[field];
+  }
+  return patch as MediaMetadataPatch;
 }
+
+/** Every editable field {@link diffMediaMetadata} compares, in patch order. A list rather than one
+ *  `if` per field so adding a field is one entry, not one more branch in that function. */
+const MEDIA_METADATA_PATCH_FIELDS: readonly (keyof MediaMetadataPatch)[] = [
+  "title",
+  "slug",
+  "alt",
+  "caption",
+  "credit",
+  "width",
+  "height",
+  "cssClass",
+  "htmlAttributes",
+];
 
 /** Parses a `<input type="number">`'s string value into the `number | null` shape
  *  `MediaMetadataPatch.width`/`height` need: blank -> `null` (native size), otherwise `Number(...)`.
@@ -88,6 +104,189 @@ export function diffMediaMetadata(required: {
  *  rather than silently save, matching this fix's "quick and dirty, not silently wrong" bar. */
 export function parseOptionalPixelSize(value: string): number | null {
   return value.trim() === "" ? null : Number(value);
+}
+
+/**
+ * WIRED TO `EditMediaPanel`'s "HTML attributes" field (2026-09-07). Originally built ahead of the
+ * field it now backs (see the removed/re-added history in `ADS-memory/reports/
+ * 2026-09-07-media-admin-ui.md` and `2026-09-07-media-slug-and-attributes.md`): `AdminMedia`/
+ * `MediaRecord` gained `htmlAttributes: string | null` (same "one string column, `null` means not
+ * set" shape as `cssClass`), the server now persists and re-validates it (write path:
+ * `updateMediaMetadata`'s `resolveHtmlAttributesForUpdate`; render path: `render.ts`'s
+ * `renderImageTag`/`renderVideoTag`, both re-parsing with `@jini-ai/cms/media`'s own copy of this
+ * allowlist), and this file's `isAllowedMediaHtmlAttributeName`/`parseMediaHtmlAttributes`/
+ * `describeMediaHtmlAttributeError` now back the admin form's live, as-you-type hint.
+ *
+ * That hint is a UX convenience, not the security boundary: the server re-validates independently
+ * (its own ported copy of this same allowlist, `@jini-ai/cms/media`'s `html-attributes.ts` — see
+ * that file's doc for why it is a separate copy, not a shared import across the browser/Node
+ * boundary) and fails closed, so a client bypassed or out of date cannot smuggle a rejected value
+ * onto the public render. This form-side copy exists purely so an operator sees WHY a value would be
+ * rejected before ever clicking save, and it must never gate `save()` itself — see
+ * `use-edit-media-panel.hooks.ts`'s `save()` doc for the incident (`a7cce060`) this rule prevents.
+ *
+ * Exact-match attribute names the allowlist accepts beyond the open-ended `data-`/`aria-` prefix
+ * families (checked separately in {@link isAllowedMediaHtmlAttributeName}) — see
+ * {@link parseMediaHtmlAttributes}'s own header for why this is an allowlist, not a blocklist.
+ * Picked for the owner's stated near-term uses (animations, custom WebMCP hooks) plus the standard
+ * `<img>`/`<video>` attributes those uses actually need; extend this list, not the parser, when a
+ * new one is needed.
+ */
+export const MEDIA_HTML_ATTRIBUTE_ALLOWED_NAMES = [
+  "loading",
+  "decoding",
+  "playsinline",
+  "muted",
+  "loop",
+  "autoplay",
+  "poster",
+] as const;
+
+/**
+ * The shape EVERY accepted attribute name must have, checked before allowlist membership
+ * (2026-09-07 stored-XSS fix; keep identical in `@jini-ai/cms/media`'s `html-attributes.ts` — see
+ * that file's copy of this comment for the full incident).
+ *
+ * The `data-`/`aria-` families below are open-ended by design — no fixed suffix list — so the
+ * prefix check alone accepted whatever characters {@link HTML_ATTRIBUTE_TOKEN}'s name class
+ * (`[^\s="']+`, which excludes only whitespace, `=` and quotes) let through. `<`, `>` and `/` are
+ * all legal in that class, and the server renderer templating a name into ` name="value"` escapes
+ * only the VALUE — so a stored `data-x><svg/onload=alert(1)` closed the `<img>` and opened a live
+ * `<svg onload>` on the public page. Constraining the NAME to the characters a real HTML attribute
+ * name can contain is what makes "the value is escaped" sufficient.
+ */
+const MEDIA_HTML_ATTRIBUTE_NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
+
+/** Whether `name` is on the allowlist — a well-formed attribute name
+ *  ({@link MEDIA_HTML_ATTRIBUTE_NAME_PATTERN}) that is either an exact match against
+ *  {@link MEDIA_HTML_ATTRIBUTE_ALLOWED_NAMES} or carries a `data-`/`aria-` prefix (both open-ended
+ *  families with no fixed suffix list). Case-insensitive: HTML attribute names are themselves
+ *  case-insensitive, and an operator typing `DATA-FOO` should not slip past a lowercase-only check.
+ *
+ * @complexity O(n) in the name's length (one anchored regex test), then O(1) — one prefix check,
+ * one fixed-length array lookup.
+ */
+export function isAllowedMediaHtmlAttributeName(name: string): boolean {
+  const lower = name.toLowerCase();
+  if (!MEDIA_HTML_ATTRIBUTE_NAME_PATTERN.test(lower)) return false;
+  if (lower.startsWith("data-") || lower.startsWith("aria-")) return true;
+  return (MEDIA_HTML_ATTRIBUTE_ALLOWED_NAMES as readonly string[]).includes(lower);
+}
+
+/** Why one parsed attribute token was rejected — see {@link parseMediaHtmlAttributes}'s own doc for
+ *  why `event-handler`/`javascript-url` are checked, and reported, ahead of plain allowlist
+ *  membership. */
+export type MediaHtmlAttributeRejectionReason = "disallowed-name" | "event-handler" | "javascript-url" | "malformed";
+
+export interface MediaHtmlAttributeError {
+  reason: MediaHtmlAttributeRejectionReason;
+  /** The exact attribute name (or, for `malformed`, the unparsable fragment) the caller's error
+   *  message must name — never a generic "invalid input" (owner requirement: a visible, specific
+   *  error naming the rejected attribute). */
+  attribute: string;
+}
+
+export interface ParsedMediaHtmlAttributes {
+  /** Lowercased attribute name -> value. A boolean attribute (`muted`, written with no
+   *  `="..."`) maps to `""` — recording only that it was present; how a valueless attribute gets
+   *  emitted onto the real tag is the future renderer's decision, not this parser's. */
+  attributes: Record<string, string>;
+  /** `null` when every token in the input is allowed and safe; otherwise the FIRST rejection found
+   *  scanning left to right — one specific, visible reason at a time, not a batch of every problem
+   *  in the string. */
+  error: MediaHtmlAttributeError | null;
+}
+
+/** Matches one `name`, or one `name="value"`/`name='value'`/`name=value` pair — the same loose
+ *  shape real HTML attribute syntax allows, since that is the syntax an operator typing this field
+ *  would naturally reach for. */
+const HTML_ATTRIBUTE_TOKEN = /([^\s="']+)(?:=(?:"([^"]*)"|'([^']*)'|([^\s"']+)))?/g;
+
+/** Classifies one already-tokenized `name`/`value` pair. Split out of {@link parseMediaHtmlAttributes}
+ *  so each rejection reason is its own directly testable branch, and so the loop below reads as
+ *  "tokenize, then classify" rather than one function doing both.
+ *
+ * Order matters: `on*`/`javascript:` are checked BEFORE allowlist membership, so a rejected
+ * `onerror="..."` always reports as `event-handler` (the more specific, more actionable reason)
+ * rather than the generic `disallowed-name` — both this repo's XSS threat model and the owner's own
+ * framing single out event handlers and `javascript:` values as the attributes worth naming
+ * precisely, not lumping in with "not on the list".
+ *
+ * @complexity O(1) — three fixed checks against one already-extracted token.
+ */
+function classifyMediaHtmlAttributeToken(name: string, value: string): MediaHtmlAttributeError | null {
+  if (name.startsWith("on")) return { reason: "event-handler", attribute: name };
+  if (value.trim().toLowerCase().startsWith("javascript:")) return { reason: "javascript-url", attribute: name };
+  if (!isAllowedMediaHtmlAttributeName(name)) return { reason: "disallowed-name", attribute: name };
+  return null;
+}
+
+/**
+ * Parses the `HTML attributes` field's free text (`name="value" name2="value2"`, or a bare
+ * boolean `name`) into a validated attribute map, rejecting anything not on the allowlist.
+ *
+ * This is a SECURITY boundary, not a syntax convenience: media metadata is authored in this admin
+ * but rendered on the public site, so a free-text HTML-attribute passthrough is a stored-XSS vector
+ * (`onerror`, `onclick`, `style`, `href="javascript:"`, any `on*` handler) the moment it reaches a
+ * public page. The allowlist in {@link isAllowedMediaHtmlAttributeName} is therefore the ONLY path
+ * to acceptance — nothing here tries to sanitize or escape an otherwise-disallowed name into
+ * something safe, it is rejected outright, and the caller must show the reason (not silently drop
+ * it) so an operator can tell a typo from a hard "no". NOTE: this validator runs in the admin only —
+ * see this repo's media-admin-ui report for where the write and render paths that would actually
+ * persist and emit this attribute still need the SAME allowlist enforced server-side (a client-only
+ * check is not a control, since the API accepts whatever a caller sends).
+ *
+ * @complexity Time O(n) in `text`'s length (one regex pass over it), space O(k) for k parsed
+ *   attributes.
+ */
+export function parseMediaHtmlAttributes(text: string): ParsedMediaHtmlAttributes {
+  const trimmed = text.trim();
+  if (trimmed === "") return { attributes: {}, error: null };
+
+  const attributes: Record<string, string> = {};
+  HTML_ATTRIBUTE_TOKEN.lastIndex = 0;
+  let consumed = 0;
+  let match: RegExpExecArray | null;
+  while ((match = HTML_ATTRIBUTE_TOKEN.exec(trimmed)) !== null) {
+    // Non-whitespace text between the previous match and this one is a fragment the token pattern
+    // could not parse as a name (e.g. a stray quote) — reported once, at the first gap, rather
+    // than silently skipped.
+    const skipped = trimmed.slice(consumed, match.index);
+    if (skipped.trim() !== "") return { attributes: {}, error: { reason: "malformed", attribute: skipped.trim() } };
+    consumed = match.index + match[0].length;
+
+    const name = match[1]!.toLowerCase();
+    const value = match[2] ?? match[3] ?? match[4] ?? "";
+    const rejection = classifyMediaHtmlAttributeToken(name, value);
+    if (rejection) return { attributes: {}, error: rejection };
+    attributes[name] = value;
+  }
+
+  const trailing = trimmed.slice(consumed);
+  if (trailing.trim() !== "") return { attributes: {}, error: { reason: "malformed", attribute: trailing.trim() } };
+  return { attributes, error: null };
+}
+
+/** Formats a {@link MediaHtmlAttributeError} into the specific, visible message the edit form
+ *  shows — always names the rejected attribute or fragment (owner requirement). Same
+ *  `MEDIA_DICT[locale]?.[key] ?? key` + `.replace("{placeholder}", ...)` idiom
+ *  `ThemePageDetailsModal.tsx`'s collision warning already uses for an interpolated value.
+ *
+ * @complexity O(1).
+ */
+export function describeMediaHtmlAttributeError(error: MediaHtmlAttributeError, locale: string): string {
+  const t = (key: string): string => MEDIA_DICT[locale]?.[key] ?? key;
+  const ATTRIBUTE_PLACEHOLDER = "{attribute}";
+  if (error.reason === "event-handler") {
+    return t("Event handler attributes like '{attribute}' are not allowed.").replace(ATTRIBUTE_PLACEHOLDER, error.attribute);
+  }
+  if (error.reason === "javascript-url") {
+    return t("'{attribute}' cannot use a javascript: value.").replace(ATTRIBUTE_PLACEHOLDER, error.attribute);
+  }
+  if (error.reason === "malformed") {
+    return t("Could not parse HTML attributes near '{fragment}'.").replace("{fragment}", error.attribute);
+  }
+  return t("'{attribute}' is not an allowed HTML attribute.").replace(ATTRIBUTE_PLACEHOLDER, error.attribute);
 }
 
 /** Reads a browser `File` into a base64 string (no data: URL prefix). */
@@ -123,10 +322,89 @@ export function readFileAsBase64(file: File): Promise<string> {
  *
  * @complexity Time O(n), space O(n).
  */
-export function filterMediaByTab(media: AdminMedia[], tab: MediaTabId): AdminMedia[] {
+export function filterMediaByTab(media: AdminMedia[], tab: MediaContentTabId): AdminMedia[] {
   if (tab === "images") return media.filter((item) => item.contentType?.startsWith("image/") ?? false);
   if (tab === "videos") return media.filter((item) => item.contentType?.startsWith("video/") ?? false);
   return media;
+}
+
+/**
+ * The two "Order by" choices the admin Media grid's dropdown (`Media.tsx`'s `MediaOrderControl`)
+ * offers — owner-directed (2026-09-11): "have a sort by to see our most recent images", plus an
+ * Alphabetical option as a visible control she can change, not a fixed default. See
+ * `use-media.hooks.ts`'s `orderBy` state for where the selection lives and {@link sortMediaByOrder}
+ * below for how each one is computed.
+ *
+ * Deliberately just these two, not a general field/direction sort framework: the dispatch that
+ * added this scoped it to "at minimum Created + Alphabetical … do not build a general sorting
+ * framework," and a closed two-entry list (rather than a `{ field, direction }` pair a caller could
+ * combine into four variants) is what that reads as. "Created" always means newest-first and
+ * "Alphabetical" always means A–Z — an oldest-first or Z–A option would need a real direction
+ * axis, which is exactly the framework this was told not to build.
+ */
+export type MediaOrderBy = "created" | "alphabetical";
+
+/** Option list for `Media.tsx`'s `<select>` — `label` is an i18n key straight into `MEDIA_DICT`
+ *  (this codebase's copy-string-is-its-own-key convention), not a value transformed at render
+ *  time. Exported as the single source of the two order ids so the dropdown and
+ *  {@link sortMediaByOrder} can never drift apart on which ones exist. */
+export const MEDIA_ORDER_OPTIONS: readonly { id: MediaOrderBy; label: string }[] = [
+  { id: "created", label: "Created (newest first)" },
+  { id: "alphabetical", label: "Alphabetical (A–Z)" },
+];
+
+/** Plain ascending string compare (`-1`/`0`/`1`) for an `id` tiebreak — a named helper rather than
+ *  a nested ternary inline, so both comparators below read as one ordered statement each. */
+function compareAscending(a: string, b: string): number {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
+}
+
+/**
+ * Orders the already-fully-fetched (unpaginated) media array for display — the client-side
+ * counterpart to `SqliteMediaRepo.list()`'s own hardcoded newest-first `orderBy`
+ * (`apps/website/src/platform/db/sqlite/media-repo.sqlite.ts`). See `use-media.hooks.ts`'s header
+ * for why this control lives entirely on the client rather than threaded through the
+ * `GET .../media` request as a query param: the grid has no pagination, so the full workspace
+ * library is already in memory by the time an operator touches this control, and this function
+ * re-derives BOTH orderings itself — rather than trusting `"created"` to already arrive pre-sorted
+ * from the server — so it is the one place that decides display order regardless of what order the
+ * fetch happened to return, the same "client owns how an already-fetched list displays" precedent
+ * {@link filterMediaByTab} above already establishes for the type tabs.
+ *
+ * `"created"`: newest first by `createdAt`, tie-broken by `id` descending for a deterministic
+ * order on an exact-timestamp collision — mirrors the SQL adapter's own `orderBy(desc(createdAt),
+ * desc(id))` compound sort (see that file's doc for why the tiebreak exists), so a page load and a
+ * same-tick batch upload agree on order even though this function never reads the DB's own
+ * tiebreak directly.
+ *
+ * `"alphabetical"`: case-insensitive by `title` (`toLocaleLowerCase()` before `localeCompare`, so
+ * "apple" and "Apple" interleave the way a human alphabetizing a shelf would, not split apart by
+ * byte case), trimmed first so incidental leading/trailing whitespace cannot shift a title's
+ * position. Tie-broken by `id` ascending. An EMPTY title sorts first: `AdminMedia.title` has no
+ * non-empty invariant enforced anywhere in `uploadMedia`/`updateMediaMetadata` (an operator can
+ * clear it to `""` through `EditMediaPanel`), and `"".localeCompare(anything non-empty)` is
+ * already `<= 0`, so no special-case branch is needed for it.
+ *
+ * @complexity Time O(n log n) in `media.length` (one sort), space O(n) for the shallow copy —
+ * never mutates the caller's array, since `Media.tsx` still needs `media` itself unsorted for
+ * `hasUntypedMedia`.
+ */
+export function sortMediaByOrder(media: AdminMedia[], orderBy: MediaOrderBy): AdminMedia[] {
+  const sorted = [...media];
+  if (orderBy === "alphabetical") {
+    sorted.sort((a, b) => {
+      const byTitle = a.title.trim().toLocaleLowerCase().localeCompare(b.title.trim().toLocaleLowerCase());
+      return byTitle !== 0 ? byTitle : compareAscending(a.id, b.id);
+    });
+    return sorted;
+  }
+  sorted.sort((a, b) => {
+    if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? 1 : -1;
+    return compareAscending(b.id, a.id);
+  });
+  return sorted;
 }
 
 /**

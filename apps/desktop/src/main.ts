@@ -10,15 +10,15 @@
  * Jini's own `examples/reference-desktop` (`src/main.ts:1-7`) and Tovu-Runner
  * (`src/main/main.ts:16`) — the shape below follows both rather than inventing a third.
  *
- * **This window loads the project-supervisor renderer (`src/renderer/**`), not Studio.** That is a
+ * **This window loads the project-supervisor renderer (`src/renderer/**`), not Vibecoding.** That is a
  * deliberate reversal of this file's first version, which pointed the one window straight at
- * Studio's dev server behind a single shared daemon. Studio is no longer a top-level destination:
- * it is reached only inside a project, as one of that project's three views
+ * Vibecoding's dev server behind a single shared daemon. Vibecoding is no longer a top-level destination:
+ * it is reached only inside a project, alongside that project's Admin
  * (`project-contracts.ts`'s `ProjectUrls`). `daemon-discovery.ts` and `daemon-supervisor.ts` still
  * hold reusable single-daemon-discovery primitives (`discoverLiveDaemon` is reused directly by
  * `project-process.ts`'s per-project readiness probe) but this file no longer calls
  * `attachOrStartDaemon` itself — there is no more single shared daemon for the top-level window to
- * attach to or spawn. `studio-target.ts` is similarly now unused from this file; both are left in
+ * attach to or spawn. `vibecoding-target.ts` is similarly now unused from this file; both are left in
  * place as candidate cleanup rather than deleted as part of this change (flagged, not decided here).
  *
  * **The project supervisor** — `project-registry.ts` (durable, keyed project state),
@@ -166,7 +166,7 @@ interface RendererTarget {
   readonly isFile: boolean;
 }
 
-/** Continues the `x73` port sequence this repo already uses (studio `:5273`, admin `:5373`, the
+/** Continues the `x73` port sequence this repo already uses (vibecoding `:5273`, admin `:5373`, the
  *  daemon `:5473`) — `apps/desktop/vite.config.ts`'s own header records the same reasoning. */
 const DEFAULT_RENDERER_DEV_URL = 'http://localhost:5573';
 
@@ -176,7 +176,7 @@ const DEFAULT_RENDERER_DEV_URL = 'http://localhost:5573';
  * Packaged (`app.isPackaged`): the Vite-built `dist-renderer/index.html`, produced by
  * `pnpm --filter @zana/desktop run build:renderer` (`vite.config.ts`'s `base: './'` is what lets it
  * load with no server behind it). Otherwise: `ZANA_DESKTOP_UI_URL`, or the renderer's own dev
- * server default — mirroring `studio-target.ts`'s `resolveStudioTarget` override pattern for the
+ * server default — mirroring `vibecoding-target.ts`'s `resolveVibecodingTarget` override pattern for the
  * same reason: Vite's `strictPort: false` means a second instance of this app's dev server can land
  * on a different port, and that is not discoverable from outside Vite.
  *
@@ -284,6 +284,35 @@ function createBrowserWindow(options: Parameters<ElectronDesktopHostSurfaces['cr
   window.webContents.on('will-navigate', (event, url) => {
     if (isAllowedNavigationTarget(url, rendererTarget)) return;
     event.preventDefault();
+  });
+  // A `<webview>` tag lets the renderer request guest preferences. Reassert the boundary in the
+  // main process before every guest attaches so neither Admin nor model-written app content can
+  // obtain Node, a preload bridge, or a relaxed browser sandbox through markup.
+  window.webContents.on('will-attach-webview', (_event, webPreferences) => {
+    delete webPreferences.preload;
+    webPreferences.nodeIntegration = false;
+    webPreferences.contextIsolation = true;
+    webPreferences.sandbox = true;
+    webPreferences.webSecurity = true;
+    webPreferences.allowRunningInsecureContent = false;
+  });
+  window.webContents.on('did-attach-webview', (_event, contents) => {
+    const openLoopbackExternally = (url: string) => {
+      if (isOpenableExternalUrl(url)) void shell.openExternal(url);
+    };
+    contents.setWindowOpenHandler(({ url }) => {
+      openLoopbackExternally(url);
+      return { action: 'deny' };
+    });
+    contents.on('will-navigate', (event, url) => {
+      try {
+        if (new URL(url).origin === new URL(contents.getURL()).origin) return;
+      } catch {
+        // An invalid or non-URL target is never a valid in-guest navigation.
+      }
+      event.preventDefault();
+      openLoopbackExternally(url);
+    });
   });
   mainWindow = window;
   window.on('closed', () => {

@@ -1,4 +1,4 @@
-import { forwardRef, useRef, type RefObject } from "react";
+import { forwardRef, useRef } from "react";
 import { agentHandle } from "@jini-ai/agentic";
 
 import { useAdminLocale } from "../../hooks/use-admin-locale.hooks";
@@ -6,16 +6,13 @@ import { formatTimestamp } from "../../lib/format-timestamp";
 import { pickPlural } from "../../lib/template-i18n";
 import type { Translate } from "../../lib/dictionary-translator";
 import { removeDialogBody, removeDialogLastRowNote, removeDialogTitle } from "./security-i18n";
-import { useAddCustomCredentialDialog } from "./hooks/use-add-custom-credential-dialog.hooks";
 import {
   ACCESS_TOKEN_CATEGORIES,
   accessTokenProviderMatchesQuery,
   accessTokenReplaceReadyToSave,
   accessTokenRowProviderInfo,
   accessTokenRowReadyToSave,
-  customCredentialReadyToSave,
   invalidAdditionalHostsEntries,
-  isValidHttpUrl,
   providerGroupHandleLabel,
   tokenRowHandleLabel,
   type AccessTokenCategoryId,
@@ -36,6 +33,7 @@ import type {
 import { useWiredOtherCredentials } from "./hooks/use-other-credentials.hooks";
 import type { OtherCredentialsController } from "./hooks/use-other-credentials.hooks";
 import { OtherCredentialsSection } from "./OtherCredentialsSection";
+import { useRemoveConfirmDialog, useAddCustomCredentialDialog } from "./AccessTokensTab.hooks";
 
 /**
  * @file The Access Tokens tab — `Security.tsx`'s one tab and this feature's actual content. One
@@ -301,6 +299,14 @@ function NotConnectedRow({ ref, label, onConnect, t: translate }: { ref: AccessT
           type="button"
           className="access-tokens-row-summary-expand"
           onClick={onConnect}
+          // `aria-label`, not just the visible "Connect" text: every not-yet-connected provider on
+          // this page renders this exact same bare word, so with two or more not-connected rows on
+          // screen at once (the common case — most installs have not connected every one of the
+          // seven providers), `getByRole("button", { name: "Connect" })` — or an agent resolving by
+          // accessible name — cannot tell GitHub's row from GitLab's. `label` here is already the
+          // provider's own display label (e.g. "GitHub Pages"), so this starts with the exact
+          // visible word (WCAG 2.5.3 Label in Name).
+          aria-label={`${translate("Connect")} ${label}`}
           // Handle built from `ref.kind`/`ref.providerId` (already lowercase, hyphen-safe — every
           // `AccessTokenProviderRef` in this app comes straight off `ACCESS_TOKEN_PROVIDERS`), never
           // from `label` — `agentHandle()` rejects any handle that isn't lowercase words joined by
@@ -351,7 +357,14 @@ function TokenRow({ state, controller, groupRowCount, t: translate }: { state: A
 
 /** The `isDefault` indicator + `Make default` link — only shown once a provider has 2+ saved
  *  tokens (`rules.ts`'s own doc on why a lone row has nothing to choose between). Split out purely
- *  for the complexity gate. */
+ *  for the complexity gate.
+ *
+ * This button lives inside `TokenRow`'s own `<summary>`, a descendant of the native disclosure
+ * toggle, so its click would otherwise ALSO open/close the enclosing `<details>` (the browser runs
+ * `<summary>`'s toggle as the click event's default action regardless of which descendant was
+ * actually clicked, unless that default action is cancelled) — `preventDefault`/`stopPropagation`
+ * in the handler below is what keeps a "Make default" click from also expanding the row, same
+ * pattern as `deployment/StaticSiteTab.tsx`'s `CredentialVerifyAction`. */
 function TokenRowDefaultIndicator({ state, showDefaultUi, controller, t: translate }: { state: AccessTokenExistingRowState; showDefaultUi: boolean; controller: AccessTokensController; t: Translate }) {
   if (!showDefaultUi) return null;
   if (state.row.isDefault) return <span className="status status-neutral">{translate("Default")}</span>;
@@ -359,7 +372,17 @@ function TokenRowDefaultIndicator({ state, showDefaultUi, controller, t: transla
     <button
       type="button"
       className="link-button"
-      onClick={() => void controller.makeDefault(state.row)}
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        void controller.makeDefault(state.row);
+      }}
+      // `aria-label`, not just the visible "Make default" text: this button renders once per
+      // non-default row in a provider group that has 2+ saved tokens (the ONLY case it renders at
+      // all — this function's own guard above), so with 3+ saved tokens for one provider, multiple
+      // identically-labeled "Make default" buttons are on screen simultaneously. `state.name` is
+      // this row's own operator-chosen display name, already unique enough to pick one out.
+      aria-label={`${translate("Make default")} — ${state.name}`}
       {...agentHandle(`security-access-tokens-default-${state.row.id}`, { role: "button", label: `Make ${state.name} the default token` })}
     >
       {translate("Make default")}
@@ -437,7 +460,14 @@ function TokenInputFields({
             read as a login surface and the first text-like field (the search box) got the site's
             saved username. Fixing the search box's own attribute could not work: the search box was
             the symptom, these fields are the trigger. */}
-        <input id={`${idPrefix}-token`} type="password" autoComplete="new-password" value={token} onChange={(e) => onTokenChange(e.target.value)} />
+        <input
+          id={`${idPrefix}-token`}
+          type="password"
+          autoComplete="new-password"
+          value={token}
+          onChange={(e) => onTokenChange(e.target.value)}
+          {...agentHandle(`${idPrefix}-token`, { role: "field", label: "This token's secret value — stored encrypted, never shown again once saved" })}
+        />
         <p className="field-hint">
           {connected ? translate("Leave blank to keep the current token.") : translate("Stored encrypted on the server. Once saved, Tovu never displays it again.")}
         </p>
@@ -448,7 +478,12 @@ function TokenInputFields({
           </summary>
           <p className="field-hint">
             {translate(info.scopeGuidanceKey)}{" "}
-            <a href={info.tokenPageUrl} target="_blank" rel="noreferrer">
+            <a
+              href={info.tokenPageUrl}
+              target="_blank"
+              rel="noreferrer"
+              {...agentHandle(`${idPrefix}-token-page`, { role: "link", label: `Open ${info.label}'s own page for creating a personal access token` })}
+            >
               {translate("Create a token")}
             </a>
           </p>
@@ -459,7 +494,13 @@ function TokenInputFields({
           <label className="field-label" htmlFor={`${idPrefix}-account`}>
             {translate("Account ID")}
           </label>
-          <input id={`${idPrefix}-account`} type="text" value={accountId} onChange={(e) => onAccountIdChange(e.target.value)} />
+          <input
+            id={`${idPrefix}-account`}
+            type="text"
+            value={accountId}
+            onChange={(e) => onAccountIdChange(e.target.value)}
+            {...agentHandle(`${idPrefix}-account`, { role: "field", label: "This provider's account id" })}
+          />
           <p className="field-hint">{translate("Shown on your Cloudflare dashboard's own sidebar — Cloudflare cannot resolve a project without it.")}</p>
         </div>
       ) : null}
@@ -468,7 +509,13 @@ function TokenInputFields({
           <label className="field-label" htmlFor={`${idPrefix}-username`}>
             {translate("Username")}
           </label>
-          <input id={`${idPrefix}-username`} type="text" value={username} onChange={(e) => onUsernameChange(e.target.value)} />
+          <input
+            id={`${idPrefix}-username`}
+            type="text"
+            value={username}
+            onChange={(e) => onUsernameChange(e.target.value)}
+            {...agentHandle(`${idPrefix}-username`, { role: "field", label: "The username this token authenticates against, when this provider needs one" })}
+          />
           <p className="field-hint">
             {info.kind === "custom"
               ? translate("Optional — only needed if this provider authenticates a token against a username.")
@@ -522,11 +569,28 @@ function ExistingTokenFields({
           type="button"
           disabled={!readyToSave || state.saving}
           onClick={() => void controller.replaceToken(state.row)}
+          // `aria-label`, not just the visible "Save"/"Saving…" text: a provider group can hold
+          // several saved tokens (`AddAnotherButton` above), each opened via its own `<details>`
+          // (unlike `RowMenu`'s exclusive-open items, more than one can be expanded at once) — with
+          // two rows open, both show an identical bare "Save" button. `state.name` is this row's own
+          // display name, already visible in its `<summary>` heading, so it disambiguates the same
+          // way a sighted reader already can. Mirrors the visible text's own saving/idle split so the
+          // accessible name never says "Save" while the button reads "Saving…" (WCAG 2.5.3).
+          aria-label={`${state.saving ? translate("Saving…") : translate("Save")} — ${state.name}`}
           {...agentHandle(`security-access-tokens-save-${state.row.id}`, { role: "button", label: `Save this ${info.label} token` })}
         >
           {state.saving ? translate("Saving…") : translate("Save")}
         </button>
-        <button type="button" className="btn-danger" onClick={onRemoveClick}>
+        <button
+          type="button"
+          className="btn-danger"
+          onClick={onRemoveClick}
+          // Same multi-row-open ambiguity as Save above, on this page's one destructive action —
+          // see `rules.ts`'s `restoreButtonAccessibleName` (`recovery/rules.ts`) for the identical
+          // reasoning applied to a different screen's own always-visible destructive control.
+          aria-label={`${translate("Remove from Tovu")} — ${state.name}`}
+          {...agentHandle(`security-access-tokens-remove-${state.row.id}`, { role: "button", label: `Open the confirm dialog to remove this ${info.label} token from Tovu` })}
+        >
           {translate("Remove from Tovu")}
         </button>
         {state.error ? (
@@ -564,11 +628,23 @@ function AddTokenForm({ info, state, controller, t: translate }: { info: AccessT
           type="button"
           disabled={!readyToSave || state.saving}
           onClick={() => void controller.createToken(ref)}
+          // `aria-label`: more than one provider's "Add" form can be open at once (each provider
+          // group owns its own independent `addForm.visible`), and every one of them renders this
+          // same bare "Save"/"Saving…" text — `info.label` is the one thing that tells them apart
+          // here (there is no operator-chosen name yet to use, unlike `ExistingTokenFields`' own
+          // fix above, since this token has not been saved).
+          aria-label={`${state.saving ? translate("Saving…") : translate("Save")} — ${info.label}`}
           {...agentHandle(`security-access-tokens-create-${info.kind}-${info.providerId}`, { role: "button", label: `Save this ${info.label} token` })}
         >
           {state.saving ? translate("Saving…") : translate("Save")}
         </button>
-        <button type="button" className="link-button" onClick={() => controller.closeAddForm(ref)}>
+        <button
+          type="button"
+          className="link-button"
+          onClick={() => controller.closeAddForm(ref)}
+          aria-label={`${translate("Cancel")} adding this ${info.label} token`}
+          {...agentHandle(`security-access-tokens-cancel-${info.kind}-${info.providerId}`, { role: "button", label: "Close this add-token form without saving" })}
+        >
           {translate("Cancel")}
         </button>
         {state.error ? (
@@ -597,29 +673,39 @@ function AddTokenForm({ info, state, controller, t: translate }: { info: AccessT
 const RemoveConfirmDialog = forwardRef<HTMLDialogElement, { row: AccessTokenRow; info: AccessTokenProviderInfo; controller: AccessTokensController; isLastForProvider: boolean; t: Translate }>(
   function RemoveConfirmDialog({ row, info, controller, isLastForProvider, t: translate }, ref) {
     const locale = useAdminLocale();
-    function close() {
-      (ref as RefObject<HTMLDialogElement>).current?.close();
-    }
-    function confirm() {
-      close();
-      void controller.removeToken(row);
-    }
+    const { close, confirm } = useRemoveConfirmDialog(ref, row, controller);
+    // `aria-labelledby`, not left implicit: a native `<dialog>` has no accessible name of its own
+    // from an `<h2>` sitting inside it — that link has to be stated, the same way the shared
+    // `ConfirmDialog` (`@jini-ai/admin/react`) already does via its own `titleId`. Without it, every
+    // one of this page's per-row remove dialogs reads to an accessibility tree as an unnamed
+    // "dialog", indistinguishable from any other open dialog on the page. Scoped by `row.id` (not a
+    // static id) because one `RemoveConfirmDialog` is mounted per token row, all in the DOM at once.
+    const titleId = `security-access-tokens-remove-title-${row.id}`;
     return (
-      <dialog ref={ref} className="confirm-dialog">
-        <h2>{removeDialogTitle(locale, row.name)}</h2>
+      <dialog ref={ref} className="confirm-dialog" aria-labelledby={titleId}>
+        <h2 id={titleId}>{removeDialogTitle(locale, row.name)}</h2>
         <p className="confirm-dialog-body">{removeDialogBody(locale, info.label, info.vendorLabel)}</p>
         <p>
           {/* `info.vendorLabel`, NOT `info.label` — this line says WHERE to revoke, and "GitHub
               Pages"/"Cloudflare Pages" are destinations with no revoke console of their own. See
               `rules.ts`'s `AccessTokenProviderInfo.vendorLabel` doc for the full reasoning; every
               other `info.label` on this page still names the destination on purpose. */}
-          <a href={info.tokenPageUrl} target="_blank" rel="noreferrer">
+          <a
+            href={info.tokenPageUrl}
+            target="_blank"
+            rel="noreferrer"
+            {...agentHandle(`security-access-tokens-revoke-page-${row.id}`, { role: "link", label: `Open ${info.vendorLabel} to revoke this token at the source` })}
+          >
             {translate("Revoke it on")} <span translate="no">{info.vendorLabel}</span> ↗
           </a>
         </p>
         {isLastForProvider ? <p className="confirm-dialog-body">{removeDialogLastRowNote(locale, info.label)}</p> : null}
         <div className="confirm-dialog-actions">
-          <button type="button" onClick={close}>
+          <button
+            type="button"
+            onClick={close}
+            {...agentHandle(`security-access-tokens-remove-cancel-${row.id}`, { role: "button", label: "Close this dialog without removing the token" })}
+          >
             {translate("Cancel")}
           </button>
           <button type="button" className="btn-danger" onClick={confirm}>
@@ -689,31 +775,20 @@ function AdditionalHostsField({ value, onChange, translate }: { value: string; o
  */
 const AddCustomCredentialDialog = forwardRef<HTMLDialogElement, { controller: AccessTokensController; t: Translate }>(
   function AddCustomCredentialDialog({ controller, t: translate }, ref) {
-    const { showToken, toggle: toggleShowToken, reset: resetShowToken } = useAddCustomCredentialDialog();
+    const { showToken, toggleShowToken, readyToSave, baseUrlInvalid, close, save } = useAddCustomCredentialDialog(ref, controller);
     const form = controller.customAddForm;
-    const readyToSave = customCredentialReadyToSave(form);
-    const baseUrlInvalid = form.baseUrl.trim() !== "" && !isValidHttpUrl(form.baseUrl.trim());
-
-    function close() {
-      (ref as RefObject<HTMLDialogElement>).current?.close();
-      controller.resetCustomAddForm();
-      resetShowToken();
-    }
-    async function save() {
-      const ok = await controller.createCustomCredential();
-      if (ok) {
-        (ref as RefObject<HTMLDialogElement>).current?.close();
-        resetShowToken();
-      }
-    }
+    // Same `aria-labelledby` fix as `RemoveConfirmDialog` above — one instance of this dialog per
+    // page, so a static id is fine (contrast the per-row `row.id`-scoped id there).
+    const titleId = "security-access-tokens-add-custom-title";
 
     return (
       <dialog
         ref={ref}
         className="confirm-dialog access-tokens-add-custom-dialog"
+        aria-labelledby={titleId}
         {...agentHandle("security-access-tokens-add-custom-dialog", { role: "region", label: "Add a custom provider not in the built-in list" })}
       >
-        <h2>{translate("Add custom provider")}</h2>
+        <h2 id={titleId}>{translate("Add custom provider")}</h2>
         <div className="field">
           <label className="field-label" htmlFor="security-add-custom-name">
             {translate("Name")}
@@ -809,7 +884,11 @@ const AddCustomCredentialDialog = forwardRef<HTMLDialogElement, { controller: Ac
           </p>
         ) : null}
         <div className="confirm-dialog-actions">
-          <button type="button" onClick={close}>
+          <button
+            type="button"
+            onClick={close}
+            {...agentHandle("security-access-tokens-add-custom-cancel", { role: "button", label: "Close this dialog without saving a custom provider" })}
+          >
             {translate("Cancel")}
           </button>
           <button

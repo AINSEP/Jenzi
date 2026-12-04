@@ -21,12 +21,13 @@ import { fileURLToPath } from 'node:url';
 
 import { allocatePort } from '@jini-ai/sidecar';
 import { createLocalNodeDaemon } from '@jini-ai/server';
+import { createAdminRoutes, registerAdminUpgradeProxy } from './admin-routes.ts';
 import { createSandboxRoutes } from './sandbox-routes.ts';
 import { createLocalSandboxProvider } from './sandbox/index.ts';
-import { createStudioRoutes } from './studio-routes.ts';
+import { createVibecodingRoutes } from './vibecoding-routes.ts';
 import {
   applyOriginAllowList, hardenedDaemonSurface, installStrictApiAuth, provisionApiToken,
-  resolveTokenFile, STUDIO_DEV_ORIGINS,
+  resolveTokenFile, VIBECODING_DEV_ORIGINS,
 } from './security.ts';
 import type { ResolveRunInputContext, ResolvedRunInput } from '@jini-ai/daemon';
 
@@ -62,30 +63,30 @@ const SANDBOX_PROJECT_NAME = 'app';
 const appDir = process.env.ZANA_WORKSPACE_DIR ?? path.join(sandboxRootDir, SANDBOX_PROJECT_NAME);
 await mkdir(appDir, { recursive: true });
 
-// 5273 = studio, 5373 = admin, 5473 = server. `0` asks the OS for any free port.
+// 5273 = vibecoding, 5373 = admin, 5473 = server. `0` asks the OS for any free port.
 const port = Number(process.env.PORT ?? 5473);
 
-// This project's own dedicated Studio dev-server port — allocated here, before the daemon
+// This project's own dedicated Vibecoding dev-server port — allocated here, before the daemon
 // composes, because it has to be in the origin allow-list below and that list is read once at
-// composition time (see the next comment). `studio-routes.ts`'s header has the full reasoning for
-// why every project gets its own Studio instance rather than sharing the standalone `:5273` one.
-const studioPortAllocation = await allocatePort({ host: '127.0.0.1', label: 'zana-studio' });
-const studioPort = studioPortAllocation.port;
+// composition time (see the next comment). `vibecoding-routes.ts`'s header has the full reasoning for
+// why every project gets its own Vibecoding instance rather than sharing the standalone `:5273` one.
+const vibecodingPortAllocation = await allocatePort({ host: '127.0.0.1', label: 'zana-vibecoding' });
+const vibecodingPort = vibecodingPortAllocation.port;
 
 // Browser origins allowed to reach `/api`, and the API gate's token. Both must be set BEFORE
 // `createLocalNodeDaemon`: the origin guard reads its list once at composition time, so a later
 // write is never seen. The full rationale — including why the allow-list is exact origins and not
 // the wider `JINI_WEB_PORT` — lives in `security.ts` beside the code, deliberately in one place
-// rather than duplicated here where the two would drift. `studioPort`'s two loopback spellings join
-// the default `STUDIO_DEV_ORIGINS` (the standalone `:5273` instance) rather than replacing them —
-// both are real Studio origins that may call this daemon's `/api`.
+// rather than duplicated here where the two would drift. `vibecodingPort`'s two loopback spellings join
+// the default `VIBECODING_DEV_ORIGINS` (the standalone `:5273` instance) rather than replacing them —
+// both are real Vibecoding origins that may call this daemon's `/api`.
 const allowedOrigins = applyOriginAllowList(
   { env: process.env },
   {
     origins: [
-      ...STUDIO_DEV_ORIGINS,
-      `http://localhost:${studioPort}`,
-      `http://127.0.0.1:${studioPort}`,
+      ...VIBECODING_DEV_ORIGINS,
+      `http://localhost:${vibecodingPort}`,
+      `http://127.0.0.1:${vibecodingPort}`,
     ],
   },
 );
@@ -140,7 +141,7 @@ function optionalString(value: unknown): string | undefined {
  * host-owned *permanently*" — there is no kernel-level fallback to lean on instead).
  *
  * Read fresh on every call rather than once at startup: `previewUrl` can flip from `null` to a
- * real URL between one chat turn and the next as the Studio boots the sandbox, and a stale
+ * real URL between one chat turn and the next as the Vibecoding boots the sandbox, and a stale
  * `null` baked in at daemon startup would keep telling the agent to spin up its own server long
  * after a real one existed.
  * @returns A short paragraph to prepend to the run's prompt, ending in a blank line.
@@ -154,13 +155,13 @@ function buildPreviewContext(): string {
       'No sandbox preview is currently running for this project, so there is nothing yet to ' +
       "check a visual change against. Don't start a separate dev server to verify your own work " +
       "— if a rendered check matters here, that means boot the project's real preview first (the " +
-      'Studio does this via POST /api/sandbox/boot) and use that URL. If you cannot verify a ' +
+      'Vibecoding does this via POST /api/sandbox/boot) and use that URL. If you cannot verify a ' +
       "visual change this way, say so plainly rather than reporting success.\n\n"
     );
   }
   return (
     `The dev server for this project is already running at ${url} — that is the exact server ` +
-    "the Studio's Preview pane embeds. Verify any visual or UI change against that URL " +
+    "the Vibecoding's Preview pane embeds. Verify any visual or UI change against that URL " +
     "specifically. Don't start a second dev server on another port to check your own work: a " +
     "check against a different server can pass while the user's Preview pane shows something " +
     'else, which is worse than reporting no check at all.\n\n'
@@ -174,7 +175,7 @@ function buildPreviewContext(): string {
  * idempotencyKey}` and nothing else (`http-kit`'s `runs.ts` `parseRunCreate`), so the prompt has to
  * ride inside it. That is not a workaround — it is the same envelope Tovu's own admin transport
  * uses (`buildLocalCliContextRef` -> `JSON.stringify`), and http-kit treats the field as opaque by
- * design. `apps/studio/src/data/chatTransport.ts` is the encoder for this decoder; the two are one
+ * design. `apps/vibecoding/src/data/chatTransport.ts` is the encoder for this decoder; the two are one
  * contract and must change together.
  *
  * @param context - `runId`, the raw `contextRef` string, and the picked `agentId`.
@@ -230,13 +231,15 @@ const sandboxes = createLocalSandboxProvider({
   projectName: SANDBOX_PROJECT_NAME,
 });
 const sandboxRoutes = createSandboxRoutes({ provider: sandboxes });
-// `apps/studio` sits two directories up from this file (`src/main.ts` -> `apps/server` -> `apps` ->
-// `apps/studio`), resolved from `import.meta.url` rather than `process.cwd()` so this is correct
+// `apps/vibecoding` sits two directories up from this file (`src/main.ts` -> `apps/server` -> `apps` ->
+// `apps/vibecoding`), resolved from `import.meta.url` rather than `process.cwd()` so this is correct
 // regardless of the directory the daemon happened to be launched from
 // (`apps/desktop/src/project-process.ts` spawns it with `cwd: <repoRoot>/apps/server`, but nothing
 // here should depend on that staying true).
-const studioDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'studio');
-const studioRoutes = createStudioRoutes({ daemonPort: port, studioPort, studioDir });
+const vibecodingDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'vibecoding');
+const vibecodingRoutes = createVibecodingRoutes({ daemonPort: port, vibecodingPort, vibecodingDir });
+const adminDevUrl = process.env.ZANA_ADMIN_DEV_URL?.trim();
+const adminRoutes = adminDevUrl ? createAdminRoutes({ devUrl: adminDevUrl }) : null;
 
 const daemon = await createLocalNodeDaemon({
   dataDir, packs: [], port, resolveRunInput,
@@ -245,16 +248,24 @@ const daemon = await createLocalNodeDaemon({
   // The preset's documented seam for product routes — "Incubating capabilities register their
   // routes here instead of becoming downward dependencies of this locked host preset"
   // (`create-local-node-daemon.ts:112-114`). This file does not grow an Express app of its own.
-  // `studioRoutes` before `sandboxRoutes`: both extensions mount onto the same Express app in this
+  // `vibecodingRoutes` before `sandboxRoutes`: both extensions mount onto the same Express app in this
   // array's order, and `sandboxRoutes.extension`'s own catch-all is a path-less `app.use` that
-  // matches everything — registered first, it would answer `/studio` itself (proxying it to the
-  // site) before `studioRoutes`'s `GET /studio` handler ever ran.
-  httpExtensions: [studioRoutes.extension, sandboxRoutes.extension],
+  // matches everything — registered first, it would answer `/vibecoding` itself (proxying it to the
+  // site) before `vibecodingRoutes`'s `GET /vibecoding` handler ever ran.
+  httpExtensions: [
+    vibecodingRoutes.extension,
+    ...(adminRoutes === null ? [] : [adminRoutes.extension]),
+    sandboxRoutes.extension,
+  ],
   // Runs after the HTTP listener has closed. Without it, `daemon.stop()` returns while the
-  // sandbox's `npm run dev` child process — and now Studio's own — keeps running and holding its
+  // sandbox's `npm run dev` child process — and now Vibecoding's own — keeps running and holding its
   // port.
-  onShutdown: () => Promise.all([sandboxRoutes.stop(), studioRoutes.stop()]).then(() => undefined),
+  onShutdown: () => Promise.all([sandboxRoutes.stop(), vibecodingRoutes.stop()]).then(() => undefined),
 });
+
+if (adminRoutes !== null && adminDevUrl) {
+  registerAdminUpgradeProxy(daemon.server, adminDevUrl);
+}
 
 /**
  * The daemon's own bearer gate does not bite a loopback caller: the preset hardcodes
@@ -275,7 +286,8 @@ console.log(`[zana-server] active features (${daemon.activeFeatures.length}): ${
 console.log(`[zana-server] api gate ON (token from ${apiToken.source}${apiToken.tokenFile === null ? '' : `, ${apiToken.tokenFile}`})`);
 console.log(`[zana-server] allowed origins ${allowedOrigins}`);
 console.log(`[zana-server] sandbox rootDir ${sandboxRootDir} (routes under /api/sandbox)`);
-console.log(`[zana-server] studio dev server reserved on 127.0.0.1:${studioPort}, boots lazily on first /studio hit`);
+console.log(`[zana-server] vibecoding dev server reserved on 127.0.0.1:${vibecodingPort}, boots lazily on first /vibecoding hit`);
+console.log(`[zana-server] admin ${adminRoutes === null ? 'not attached (ZANA_ADMIN_DEV_URL is unset)' : `proxied from ${adminRoutes.origin}`}`);
 
 let stopping = false;
 const stop = async (signal: string): Promise<void> => {

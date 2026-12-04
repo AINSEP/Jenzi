@@ -7,35 +7,93 @@
  * was that both stay available. `settings-raw/` was later deleted once `/settings` was judged to
  * cover the same rows on its own; this file no longer has a raw-ledger sibling.
  *
- * 13 tabs mounted: Execution mode, Instructions, Notifications, Privacy,
- * Dialog appearance, Language, MCP server, Media providers, Connectors,
- * Memory, External MCP, Skills, About. The shell is generic over its tab
- * array, so adding more is appending entries to `tabs` below — not
- * restructuring this file. Each ledger-backed tab owns one `useSettingsSlice`
- * instance (its own load, debounce, save chain and diff base); the page
- * chrome renders `mergeSaveStates` over all of them. The last five of the 13
- * (Media providers, Connectors, Memory, External MCP, Skills) have no Tovu
- * backend at all and so own no slice. All five mount their real `@jini-ai/ui`
- * component behind the same `settings-ui-inert-wrap`/`inert` pattern Privacy's
- * telemetry toggles use below, fed an empty/fresh fake port so nothing
- * fabricated is shown. Memory and External MCP had no ready-made `*Tab`
- * export upstream as of the previous pass over this file — `MemorySettingsPanel`
- * (composing `MemoryList`/`MemoryHowPanel` with a new header) was built for
- * that pass; see `packages/ui/src/features/memory/react/components/MemorySettingsPanel.tsx`
- * in Jini for its own doc comment. External MCP originally mounted Jini's own
- * `ExternalMcpTab` the same way, but that component takes a single static
- * `fieldSpecs` prop with no way to react to what the operator is currently
- * typing — fine while every server was `stdio`-only, not once a server's real
- * shape depends on a live transport/auth-mode choice (`stdio`/`streamable_http`,
- * `none`/`static_env`/`oauth`). It is now `./ExternalMcpSettingsPanel.tsx`, a
- * Tovu-owned recomposition of the SAME lower-level `@jini-ai/ui` pieces
- * `ExternalMcpTab` itself is built from — see that file's own doc comment for
- * the full reasoning.
+ * 10 tabs mounted: Execution mode, Instructions, Notifications, Privacy,
+ * Dialog appearance, Language, Memory, Skills, Workspace, About. The shell is
+ * generic over its tab array, so adding more is appending entries to `tabs`
+ * below — not restructuring this file. Each ledger-backed tab owns one
+ * `useSettingsSlice` instance (its own load, debounce, save chain and diff
+ * base); the page chrome renders `mergeSaveStates` over all of them. Memory
+ * and Skills have no Tovu backend at all and so own no slice; both mount
+ * their real `@jini-ai/ui` component behind the same
+ * `settings-ui-inert-wrap`/`inert` pattern Privacy's telemetry toggles use
+ * below, fed an empty/fresh fake port so nothing fabricated is shown. Memory
+ * had no ready-made `*Tab` export upstream as of an earlier pass over this
+ * file — `MemorySettingsPanel` (composing `MemoryList`/`MemoryHowPanel` with a
+ * new header) was built for it; see
+ * `packages/ui/src/features/memory/react/components/MemorySettingsPanel.tsx`
+ * in Jini for its own doc comment.
  *
- * Both render modes are exercised here on purpose. `SettingsDialogShell`
- * treats `onClose` as the modal/inline switch (omit it and the shell renders
- * inline with no close affordance), so the page view and the modal view are
- * the same component with one prop different.
+ * ## Four tabs LEFT this file on 2026-09-10 (owner-approved nav restructure)
+ *
+ * MCP server, Media providers, Connectors and External MCP are no longer here.
+ * They were never "settings" in the sense the nine above are — three of them
+ * configure an outside service with a credential, and the fourth exposes this
+ * install to an MCP client — so they moved out to top-level nav rows instead
+ * of tabs an operator had to know to look for behind Settings. Where they
+ * landed moved again the same day (second pass, also owner-approved) — this
+ * comment describes the CURRENT, final destination:
+ *
+ * - MCP server  -> `features/providers/Providers.tsx`, "MCP Server" tab (moved there from its own
+ *                  short-lived `features/integrations/DeveloperApi.tsx` page, now deleted — see
+ *                  `panels.tsx`'s comment on the `providers`/`integrations` panels for why).
+ * - Connectors  -> `features/providers/Providers.tsx`, "Composio" tab (relabelled to the vendor's
+ *                  own name; "Connectors" told an operator nothing about what they were setting up).
+ * - External MCP -> `features/providers/Providers.tsx`, "External MCP" tab.
+ * - Media providers -> DELETED outright from here, not moved. It was an `inert` mount over
+ *   `createFakeMediaProvidersPort()` under a note reading "Tovu doesn't have a media-provider
+ *   backend yet" — a claim that stopped being true once the REAL, persisted Media providers tab
+ *   existed. That real tab passed through `features/providers/Providers.tsx` briefly (first pass)
+ *   before landing on `features/media/Media.tsx`'s own "External Providers" tab (second pass, where
+ *   it lives now) — backed by `media-providers-port.ts` -> `api.getMediaProviders()` and the
+ *   `media_provider_credentials` table throughout. Keeping a second, non-functional copy of a
+ *   shipped screen would have been the more confusing outcome, and `features/security/rules.ts`
+ *   deep-links the media-provider credential store to the real one.
+ *
+ * `providers`, now labelled "Integrations", is one row under the "Add-Ons" nav group — renamed back
+ * from "Integrations" the same day (the group's OWN name and its `providers` row's name briefly
+ * collided once the row absorbed the retired `integrations` panel's tabs — see `panels.tsx`'s own
+ * group comment for the full rename history).
+ *
+ * `ExternalMcpSettingsPanel.tsx`, `ComposioKeyField.tsx`, `connectors-port.ts` and their
+ * rules/i18n/hook files still physically live in THIS folder — see
+ * `features/providers/hooks/use-providers.hooks.ts` for why moving that file set is a deliberate
+ * follow-up rather than part of the restructure.
+ *
+ * ## One tab ARRIVED here the same day: Workspace
+ *
+ * `"workspace"`, mounting `features/workspace/Workspace.tsx` verbatim (SPEC-044) — the opposite
+ * direction of the moves above, and a different feature folder entirely, not one being absorbed.
+ * `Workspace.tsx` used to be its own top-level `/admin/workspace` route+nav row; SPEC-044 shipped it
+ * that way because placement (standalone entry vs Settings tab) was its own recorded open question,
+ * OQ-04, deliberately left for later since either answer satisfies every REQ/AC unchanged. The owner
+ * has now resolved OQ-04: tab. `panels.tsx`'s own comment on the retired `workspace` panel has the
+ * redirect/nav-row mechanics; this file only owns the mount.
+ *
+ * The screen itself kept its state, fetch, save, and error handling exactly as they already worked —
+ * `rules.ts`, `workspace-i18n.ts`, and its hooks are untouched, self-contained via its own
+ * `useWiredWorkspace()` (not one of this file's `useSettingsSlice` mounts below — Workspace talks to
+ * `/api/admin/v1/workspaces/:id` directly, a different ledger entirely from the `core.*` namespace
+ * every other tab here reads). The tab's own label/title/subtitle reuse `workspace-i18n.ts`'s
+ * existing `"Workspace"` / description strings (already translated across all 21 admin locales)
+ * rather than re-translating the same words into a second dictionary.
+ *
+ * `Workspace.tsx` gained exactly one addition for this mount: `showPageHeader={false}` below. Every
+ * other tab's `panel` here is a bare widget with no header of its own, because `SettingsDialogShell`
+ * already renders one from this tab's `title`/`subtitle` fields — `Workspace.tsx` renders its OWN
+ * `.page-header` too (kicker, title, description) when used at its standalone route, so mounting it
+ * verbatim here first shipped with a doubled "Workspace" heading (the shell's chrome, then
+ * `Workspace.tsx`'s own underneath it) before this prop existed. See `WorkspaceProps.showPageHeader`
+ * for the full reasoning, including why this suppresses the whole header block rather than only the
+ * `<h1>` the way `ExternalMcpSettingsPanel.tsx`'s own `showTitle` does for the same class of problem
+ * on the Providers screen.
+ *
+ * This screen mounts `SettingsDialogShell` exactly once, inline (`onClose`
+ * omitted — `SettingsDialogShell` treats that prop as its modal/inline
+ * switch, and omitting it renders inline with no close affordance). A second,
+ * modal mount used to sit beside it, opened by an "Open as dialog" button in
+ * this page's own chrome; the owner never wanted that overlay, so it and the
+ * button that opened it were removed 2026-09-19 (`s.modalOpen`/
+ * `s.setModalOpen` went with them — see `use-settings-ui.hooks.ts`'s header).
  *
  * State, effects, and API/port setup live in `hooks/use-settings-ui.hooks.ts` (the six
  * `useSettingsSlice` mounts, the fake ports/dependencies, and the merged save status) and
@@ -47,13 +105,10 @@
 
 import {
   AppearanceTab,
-  ConnectorsBrowser,
   ExecutionTab,
   I18nProvider,
   InstructionsTab,
-  IntegrationsTab,
   LanguageTab,
-  MediaProvidersTab,
   MemorySettingsPanel,
   NotificationsTab,
   PrivacyTab,
@@ -61,7 +116,6 @@ import {
   SettingsDialogShell,
   SkillsTab,
   type ExecutionConfig,
-  type MediaProviderOption,
   type MemoryConfigFlagKey,
   type MemoryEntrySummary,
   type MemoryExtractionRecord,
@@ -71,19 +125,20 @@ import {
   type SettingsDialogTab,
 } from "@jini-ai/ui";
 import "@jini-ai/ui/settings-dialog.css";
-import { ExternalMcpSettingsPanel } from "./ExternalMcpSettingsPanel";
 import { ADMIN_LOCALES, DEFAULT_INSTRUCTIONS, type AppearanceConfig } from "../../lib/settings-tabs";
 import { navigate } from "../../lib/router";
-import { describeSaveStatus, resolveByokConfig, resolveDialogDataTheme } from "./rules";
+import { Workspace } from "../workspace";
+import { t as tWorkspace } from "../workspace/workspace-i18n";
+import { describeSaveStatus, resolveByokConfig } from "./rules";
 import { useWiredSettingsLocaleSync } from "./hooks/use-settings-locale-sync.hooks";
 import { useSettingsUi, type SettingsUiController } from "./hooks/use-settings-ui.hooks";
 import type { Translate } from "../../lib/dictionary-translator";
-import { ComposioKeyField } from "./ComposioKeyField";
-import { connectorsDependencies } from "./connectors-port";
 import { useWiredAdminExecutionCredential } from "../../hooks/use-admin-execution-credential.hooks";
 import { AdminByokKeyFooter, AdminByokMigrationPrompt, AdminByokSettingsFooter } from "../../components/AdminByokKeyPanel";
 import { TOVU_ADMIN_VERSION } from "../../lib/app-version";
+import { createProbeErrorDescriber } from "../../lib/stored-credential-endpoint";
 import { t as tCapability } from "./settings-capabilities-i18n";
+import { t as tSettingsExecution } from "./settings-execution-i18n";
 import { SETTINGS_DIALOG_DICTIONARIES as CMS_SETTINGS_DIALOG_DICTIONARIES } from "@jini-ai/cms/settings";
 
 /** Shared 16px icon frame, so a tab's glyph can be written as bare path data. */
@@ -94,12 +149,6 @@ function TabIcon({ children }: { children: React.ReactNode }) {
     </svg>
   );
 }
-
-/** Stable empty catalog for the inert-wrapped `MediaProvidersTab` mount below
- *  — Tovu genuinely has zero configured providers, so an empty array is the
- *  honest state, not a stand-in for missing data. Module-level so it's the
- *  same array reference across renders. */
-const EMPTY_MEDIA_PROVIDER_CATALOG: readonly MediaProviderOption[] = [];
 
 /** Stable empty set for the inert-wrapped `SkillsTab` mount below — the tab
  *  is unusable inside its `inert` wrapper, so this never actually gets
@@ -268,6 +317,10 @@ export function SettingsUi(props: SettingsUiProps) {
   /** The 8 "no backend yet" capability-status notes below — see `settings-capabilities-i18n.ts`'s
    *  header for why these live in Tovu's own dictionary rather than `SETTINGS_DIALOG_DICTIONARIES`. */
   const tCap = (key: string): string => tCapability(settingsLocale, key);
+  /** The Execution tab's own copy — the two stored-key asks (`lib/stored-credential-endpoint.ts`'s copy
+   *  constants), the `AdminByokKeyFooter` status lines, and the Local CLI scope label — none of which
+   *  either settings-dialog dictionary behind `t` carries. See `settings-execution-i18n.ts`'s header. */
+  const tExecution = (key: string): string => tSettingsExecution(settingsLocale, key);
 
   // Called unconditionally, ahead of the loading gate below (rules of hooks) — `resolveByokConfig`
   // falls back to `DEFAULT_EXECUTION_CONFIG.byok` while `s.execution.value` is still `null`, which
@@ -314,7 +367,7 @@ export function SettingsUi(props: SettingsUiProps) {
             // machine. For a deployed CMS those are different computers, so the
             // component's own default ("on this machine") would be a false claim
             // about whose CLIs these are.
-            localCliScopeLabel="Detected on the Tovu server, not on your own computer."
+            localCliScopeLabel={tExecution("Detected on the Tovu server, not on your own computer.")}
             // The admin's own BYOK credential is encrypted server-side and write-only
             // (2026-08-05) — these four keep the shared `ByokProviderForm` honest about
             // that: an empty key field is not a missing value when one is already stored,
@@ -322,11 +375,17 @@ export function SettingsUi(props: SettingsUiProps) {
             // controls that can persist anything. They write DISJOINT patches — the key
             // footer writes the key, the form footer writes protocol/base URL/model/max
             // tokens — so neither can claim the other's work. See
-            // `hooks/use-admin-execution-credential.hooks.ts`.
+            // `hooks/use-admin-execution-credential.hooks.ts`. The next two match
+            // `AiAssistant.tsx`'s `AdminExecutionMode` mount: `canDiscoverModels` keeps a provider
+            // switch from probing with a key saved for another endpoint, and `describeProbeError`
+            // words the server's endpoint-pin refusals in plain language.
             apiKeyStoredExternally={adminCredential.apiKeyStoredExternally}
             apiKeyPlaceholder={adminCredential.apiKeyPlaceholder}
-            apiKeyFooter={<AdminByokKeyFooter controller={adminCredential} />}
-            formFooter={<AdminByokSettingsFooter controller={adminCredential} />}
+            canDiscoverModels={adminCredential.canDiscoverModels}
+            describeProbeError={createProbeErrorDescriber(tExecution)}
+            apiKeyFooter={<AdminByokKeyFooter controller={adminCredential} t={tExecution} />}
+            formFooter={<AdminByokSettingsFooter controller={adminCredential} t={tExecution} />}
+            agentHandle="settings-execution"
           />
         </>
       ),
@@ -349,6 +408,7 @@ export function SettingsUi(props: SettingsUiProps) {
           // `''`; the slice is typed on the stored shape, which is a string.
           onChange={(next) => s.instructions.onChange(next ?? DEFAULT_INSTRUCTIONS)}
           description="Extra instructions applied to every conversation in this workspace, in addition to any per-request instructions."
+          agentHandle="settings-instructions"
         />
       ),
     },
@@ -373,6 +433,7 @@ export function SettingsUi(props: SettingsUiProps) {
           onChange={(patch) =>
             s.notifications.onChange({ ...(s.notifications.value as NotificationsPreferences), ...patch })
           }
+          agentHandle="settings-notifications"
         />
       ),
     },
@@ -418,7 +479,7 @@ export function SettingsUi(props: SettingsUiProps) {
             )}
           </p>
           <div className="settings-ui-inert-control" inert>
-            <PrivacyTab state={s.privacy.value as PrivacyConsentState} onChange={s.privacy.onChange} />
+            <PrivacyTab state={s.privacy.value as PrivacyConsentState} onChange={s.privacy.onChange} agentHandle="settings-privacy" />
           </div>
         </div>
       ),
@@ -449,9 +510,14 @@ export function SettingsUi(props: SettingsUiProps) {
           // OFF deliberately. The tab's default writes the picked theme onto
           // `document.documentElement`, which would re-theme the ENTIRE admin
           // — every other section included — from a control that says it
-          // configures this dialog. We scope it to the section wrapper below
-          // via `data-theme` instead.
+          // configures this dialog. Nothing applies the picked theme anywhere
+          // now: the section wrapper's `data-theme` is pinned to light (owner
+          // decision, 2026-09-06 — see the comment above `return`), so Dark and
+          // System here save but render nothing different. Deliberately left
+          // in place rather than hidden; what becomes of the two options is
+          // the owner's call.
           livePreview={false}
+          agentHandle="settings-appearance"
         />
       ),
     },
@@ -476,109 +542,8 @@ export function SettingsUi(props: SettingsUiProps) {
           locales={ADMIN_LOCALES}
           selectedLocale={s.language.value as string}
           onSelectLocale={s.language.onChange}
+          agentHandle="settings-language"
         />
-      ),
-    },
-    {
-      id: "mcp",
-      label: t("MCP server"),
-      title: t("MCP server"),
-      // The component defaults to an in-memory fake port, so this renders and
-      // is explorable with no backend at all. Wiring a real McpIntegrationsPort
-      // to Tovu's daemon is its own piece of work.
-      subtitle: t("Connect an MCP client. Showing sample output — not yet wired to a live server."),
-      icon: (
-        <TabIcon>
-          <path d="M4 6.5h10M4 11.5h10" />
-          <circle cx="6.5" cy="6.5" r="1.5" />
-          <circle cx="11.5" cy="11.5" r="1.5" />
-        </TabIcon>
-      ),
-      panel: <IntegrationsTab serverName="tovu" />,
-    },
-    {
-      id: "media-providers",
-      label: t("Media providers"),
-      title: t("Media providers"),
-      subtitle: t("API keys for image, video, and audio generation."),
-      icon: (
-        <TabIcon>
-          <path d="M3 4.5h12v9H3z" />
-          <circle cx="7" cy="8" r="1.4" />
-          <path d="M4 12l3.5-3 2 2 2.5-3 3 4" />
-        </TabIcon>
-      ),
-      /**
-       * No Tovu backend, but a real `*Tab` export exists — mirrors the
-       * Privacy tab's `inert`-wrap pattern (see that panel's comment below)
-       * rather than `ComingSoonPanel`: `MediaProvidersTab` renders and is
-       * genuinely explorable, just genuinely unusable. `catalog` is the
-       * empty, stable `EMPTY_MEDIA_PROVIDER_CATALOG` — Tovu really has zero
-       * configured providers, so the tab's own "No media providers
-       * configured yet." empty state is the honest state, not a stand-in.
-       */
-      panel: (
-        <div className="settings-ui-inert-wrap">
-          <p className="settings-ui-inert-note" role="note">
-            {tCap(
-              "Tovu doesn't have a media-provider backend yet. The control below is shown for reference and disabled until one exists.",
-            )}
-          </p>
-          <div className="settings-ui-inert-control" inert>
-            <MediaProvidersTab port={s.mediaProvidersPort} catalog={EMPTY_MEDIA_PROVIDER_CATALOG} />
-          </div>
-        </div>
-      ),
-    },
-    {
-      id: "connectors",
-      label: t("Connectors"),
-      title: t("Connectors"),
-      subtitle: t("Third-party accounts and APIs via Composio."),
-      icon: (
-        <TabIcon>
-          <path d="M4 5h10M4 9h10M4 13h10" />
-          <circle cx="7" cy="5" r="1.4" />
-          <circle cx="11" cy="9" r="1.4" />
-          <circle cx="6" cy="13" r="1.4" />
-        </TabIcon>
-      ),
-      /**
-       * LIVE, no longer `inert`. `dependencies` is Tovu's real `ConnectorsPort`
-       * (`connectors-port.ts`) over the `/connectors` admin routes, so the grid
-       * shows the provider's real 181-entry Composio catalog rather than the
-       * empty in-memory fake this tab used to fall back to.
-       *
-       * `unlocked` tracks whether a Composio API key is actually saved, so it
-       * is still Tovu's real state — just a state the operator can now change,
-       * via the `ComposioKeyField` above (the input OD had in its own page
-       * chrome and this component has never shipped).
-       *
-       * Connect/disconnect are fully wired: authorizing opens Composio's
-       * consent page in a popup and finishes at Tovu's own public callback
-       * route, which `postMessage`s this window (see `connectors-port.ts`).
-       * While still locked, `ConnectorGrid` masks the grid and disables every
-       * card, so those actions are unreachable until a key exists rather than
-       * merely failing.
-       *
-       * `ctaHref` points at Composio's real site (`app.composio.dev`, per
-       * `packages/ui/source-map.md`'s provenance note for this component).
-       */
-      panel: (
-        <>
-          <ComposioKeyField composio={s.composio} />
-          <ConnectorsBrowser
-            unlocked={s.composio.unlocked}
-            dependencies={connectorsDependencies}
-            catalogRefreshKey={s.composio.catalogRefreshKey}
-            gate={{
-              title: "Add your Composio API key to continue",
-              body: "Paste your key above to load available integrations.",
-              ctaLabel: "Get API Key",
-              ctaHref: "https://app.composio.dev",
-            }}
-          />
-        </>
       ),
     },
     {
@@ -615,6 +580,7 @@ export function SettingsUi(props: SettingsUiProps) {
               onToggleEnabled={() => {}}
               topTab={s.memoryTopTab}
               onTopTabChange={s.setMemoryTopTab}
+              agentHandle="settings-memory"
               savedMemory={{
                 entries: EMPTY_MEMORY_ENTRIES,
                 filtered: EMPTY_MEMORY_ENTRIES,
@@ -641,46 +607,6 @@ export function SettingsUi(props: SettingsUiProps) {
             />
           </div>
         </div>
-      ),
-    },
-    {
-      id: "external-mcp",
-      label: t("External MCP"),
-      title: t("External MCP"),
-      subtitle: t("Add MCP tools from external services."),
-      icon: (
-        <TabIcon>
-          <path d="M6 3v4M12 3v4M4.5 7h9v2a4.5 4.5 0 0 1-9 0z" />
-          <path d="M9 13.5V16" />
-        </TabIcon>
-      ),
-      /**
-       * Tovu as MCP *client* — distinct from the "MCP server" tab above, where
-       * Tovu is the one being connected TO. Live since the `external_mcp_servers`
-       * store landed; this was previously an `inert` reference mount.
-       *
-       * `ExternalMcpSettingsPanel` (Tovu's own, `./ExternalMcpSettingsPanel.tsx`)
-       * computes its own field specs reactively from the transport/auth-mode the
-       * operator is currently choosing — see that file's own doc comment. See
-       * also `use-external-mcp.hooks.ts` for why the port carries an allowlist
-       * field at all (`mcp-federation/trust.ts` R2's default-deny means a saved
-       * server with none contributes zero tools).
-       *
-       * `saveStatusLabel` deliberately carries the restart notice instead of
-       * "All changes saved": a saved row is persisted but NOT live, because the
-       * admitted tool set is frozen at connect (R5). Telling an operator their
-       * change is saved, when the running assistant still cannot see the server,
-       * would be true and useless.
-       */
-      panel: (
-        <ExternalMcpSettingsPanel
-          dependencies={s.externalMcp.dependencies}
-          saveStatusLabel={
-            s.externalMcp.restartRequired
-              ? tCap("Saved — restart Tovu to connect")
-              : tCap("Changes apply when Tovu restarts")
-          }
-        />
       ),
     },
     {
@@ -715,10 +641,61 @@ export function SettingsUi(props: SettingsUiProps) {
               port={s.skillsPort}
               disabledSkillIds={EMPTY_DISABLED_SKILL_IDS}
               onToggleEnabled={() => {}}
+              agentHandle="settings-skills"
             />
           </div>
         </div>
       ),
+    },
+    {
+      // SPEC-044's OQ-04, resolved 2026-09-10 (owner call): folded in from a standalone top-level
+      // nav row — see this file's own header (the "One tab ARRIVED here" section) and
+      // `panels.tsx`'s comment on the retired `workspace` panel for the full history and the
+      // `/admin/workspace` -> `/admin/settings?tab=workspace` redirect that keeps old links
+      // working.
+      //
+      // Placed last, immediately before About: every other tab here configures how the ASSISTANT
+      // behaves or how this OPERATOR experiences the dialog (execution, instructions,
+      // notifications, privacy, appearance, language, memory, skills) — this one is the only tab
+      // that is about the INSTALL's own identity, closer in kind to About's version/runtime facts
+      // than to any operator preference above it. Not inserted earlier in that run (e.g. ahead of
+      // Language) for the same reason: nothing about Workspace configures another tab's behavior,
+      // so there is no ordering dependency forcing it earlier, only this one thematic affinity to
+      // the tab already at the end.
+      //
+      // Label/title/subtitle reuse `workspace-i18n.ts`'s own `t(locale, key)` translator
+      // (`tWorkspace`) rather than re-translating the same three strings into
+      // `settings-capabilities-i18n.ts`: `"Workspace"` and its identity-summary subtitle are
+      // already translated there, across the same 21 admin locales `admin-nav-i18n.ts` covers, from
+      // when this screen's own `<h1>`/`<p className="page-description">` used them as a standalone
+      // page. Two dictionaries carrying the same three English source strings would drift the
+      // moment either changed.
+      id: "workspace",
+      label: tWorkspace(settingsLocale, "Workspace"),
+      title: tWorkspace(settingsLocale, "Workspace"),
+      subtitle: tWorkspace(settingsLocale, "This site's identity — its name, URL slug, and creation date."),
+      // Unchanged from the retired nav row's own icon — a card/panel with a header bar, read as
+      // "this install's own identity card", distinct from every `TabIcon` glyph around it.
+      icon: (
+        <TabIcon>
+          <rect x="2.5" y="2.5" width="13" height="13" rx="2" />
+          <path d="M2.5 7h13" />
+        </TabIcon>
+      ),
+      // `useWorkspaceHook` unset — production callers get the real `useWiredWorkspace()`
+      // (`WorkspaceProps.useWorkspaceHook`'s own default), the same as every other mount of this
+      // component. Self-contained: it manages its own fetch/save/error state and does not read from
+      // or write into `s` (`SettingsUiController`) — see this file's header for why it isn't one of
+      // the `useSettingsSlice` tabs.
+      //
+      // `showPageHeader={false}`: this tab's own `title`/`subtitle` above ARE `Workspace.tsx`'s
+      // kicker-free header content (same "Workspace" title, same identity-summary sentence, by
+      // construction — both come from the one `tWorkspace(...)` call above), so
+      // `SettingsDialogShell` already renders that content once, in its own chrome, before this
+      // panel mounts at all. See `WorkspaceProps.showPageHeader`'s own doc for why the fix is a
+      // prop rather than a CSS rule, and why it drops the whole header block rather than only the
+      // title.
+      panel: <Workspace showPageHeader={false} />,
     },
     {
       id: "about",
@@ -770,6 +747,12 @@ export function SettingsUi(props: SettingsUiProps) {
    * in a banner above it, so the page is exactly what it looks like: the admin
    * sidebar, the settings sidebar, and the panel — no third strip of header
    * competing with the shell's own title.
+   *
+   * This used to also carry an "Open as dialog" button that mounted a second,
+   * modal `SettingsDialogShell` over this same page (removed 2026-09-19 —
+   * owner's call: the modal overlay was never wanted, only the inline page
+   * is). `s.modalOpen`/`s.setModalOpen` went with it — see
+   * `use-settings-ui.hooks.ts`'s header.
    */
   const saveStatus = (
     <span
@@ -780,43 +763,32 @@ export function SettingsUi(props: SettingsUiProps) {
     </span>
   );
 
-  /** Page chrome carries the "open as dialog" affordance; the dialog itself
-   *  obviously must not offer to open itself, so it gets the status alone. */
-  const pageChrome = (
-    <>
-      {saveStatus}
-      <button type="button" className="settings-ui-dialog-btn" onClick={() => s.setModalOpen(true)}>
-        {t("Open as dialog")}
-      </button>
-    </>
-  );
-
-  /**
-   * Follows the operator's stored `core.appearance.theme` choice, scoped to
-   * this section only.
+  /*
+   * `data-theme="light"` on the wrapper below is PINNED — the owner's call,
+   * 2026-09-06: "take dark mode off the Settings page entirely; Settings
+   * renders light, like every other admin screen." This page has no
+   * appearance of its own any more, so its chrome can come off too
+   * (`styles/settings.css`, "Take Settings out of the card") and the surface
+   * sits flush in the admin column with every other screen.
    *
-   * `settings-dialog.css` resolves its `--jini-*` tokens from a `data-theme`
-   * attribute on ANY ancestor, falling back to `@media (prefers-color-scheme)`
-   * when none is set — see `rules.ts`'s `resolveDialogDataTheme` for the
-   * `"system"` → `undefined` mapping this relies on.
+   * History, because this attribute has flipped twice and the next reader
+   * deserves to know it was deliberate each time: it was first a literal
+   * `"light"` (a workaround for `core.appearance.theme` getting stuck on
+   * `"system"` on installs that predated the source default); then, once
+   * `reconcileDefinitionDefault` fixed the stuck default upstream, it followed
+   * the stored choice through `resolveDialogDataTheme` — picking Dark or
+   * System genuinely rendered a dark panel inside the light admin. That
+   * per-panel theming is what the owner has now removed, and the resolver
+   * went with it.
    *
-   * This used to be pinned to a literal `"light"` unconditionally, because the
-   * stored default for `core.appearance.theme` could get stuck on `"system"`
-   * on any install that booted before the source default became `"light"` —
-   * `ensureSettingDefinitions` used to skip definitions that already existed,
-   * so a source-side default fix could never reach an existing database. Fixed
-   * upstream in `reconcileDefinitionDefault` (see `ensure-definitions.ts`):
-   * `content.db` now reconciles a drifted core-owned default at boot instead
-   * of leaving it stuck. The control is real again — picking dark or system
-   * now actually changes what renders here, not just what's stored.
-   *
-   * Note this only themes the settings panel itself, not the rest of the
-   * Tovu admin shell (which stays light-only) — picking "dark" or "system" on
-   * a dark OS renders a dark settings panel inside an otherwise-light admin.
-   * That is the intended scope of a "Dialog appearance" control, not a bug.
+   * CONSEQUENCE, stated rather than hidden: the "Dialog appearance" tab's
+   * Dark and System options still SAVE (`s.appearance.onChange` is untouched
+   * and the value round-trips to the store) but no longer change anything on
+   * this page (the modal overlay they used to also affect is gone — see the
+   * "Top-right chrome" comment above `saveStatus`). What to do with those two
+   * options — disable, remove, or hold for an admin-wide dark mode — is the
+   * owner's separate decision; nothing here pre-empts it.
    */
-  const dialogDataTheme = resolveDialogDataTheme((s.appearance.value as AppearanceConfig).theme);
-
   return (
     /**
      * `initialLocale` is safe to read straight from the slice here: this
@@ -842,33 +814,30 @@ export function SettingsUi(props: SettingsUiProps) {
       syncDocumentAttributes={false}
     >
       <SettingsLocaleSync locale={s.language.value as string} />
-      <div className="settings-ui-section" data-theme={dialogDataTheme}>
+      {/* `settings-page` is THIS screen's own hook for `styles/settings.css` — five screens share
+          `settings-ui-section` (Agent Plugins, Authentication, AI Assistant, the placeholder tabs,
+          and this one), so anything meant for the Settings page alone must not select on the
+          shared class. `data-theme` is pinned — see the comment above `return`. */}
+      <div className="settings-ui-section settings-page" data-theme="light">
         {s.loadError ? (
           <p className="settings-ui-load-error" role="alert">
             Could not load saved settings ({s.loadError}). Showing defaults — edits will still save.
           </p>
         ) : null}
 
-        {/* Page mode: `presentation="inline"` renders the shell in the admin's own
-            content column — two sidebars (admin, then settings) and the panel. */}
+        {/* Inline is the only render mode now: two sidebars (admin, then
+            settings) and the panel, in the admin's own content column. The
+            modal render this page used to also mount on `s.modalOpen` is
+            gone — see the "Top-right chrome" comment above `saveStatus`. */}
         <SettingsDialogShell
           tabs={tabs}
           presentation="inline"
           className="jini-tabbed-dialog--inline"
           fullscreenEnabled={false}
-          chromeExtra={pageChrome}
+          chromeExtra={saveStatus}
           activeTabId={requestedTabId}
           onActiveTabIdChange={handleTabChange}
         />
-
-        {/* Modal mode: same component, same tabs, one different prop. */}
-        {s.modalOpen ? (
-          <SettingsDialogShell
-            tabs={tabs}
-            onClose={() => s.setModalOpen(false)}
-            chromeExtra={saveStatus}
-          />
-        ) : null}
       </div>
     </I18nProvider>
   );

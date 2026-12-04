@@ -1,19 +1,22 @@
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 import type { AdminMedia } from "../../lib/api";
 import { RowMenu, ConfirmDialog } from "@jini-ai/admin/react";
+import { I18nProvider, MediaProvidersTab, SETTINGS_DIALOG_DICTIONARIES } from "@jini-ai/ui";
+import "@jini-ai/ui/settings-dialog.css";
 import { agentHandle } from "@jini-ai/agentic";
-import { MediaProvidersTab } from "@jini-ai/ui";
 
 import { buildAgentListHandles } from "../../lib/agent-list-handles";
-import { MEDIA_PROVIDER_CATALOG, PINNED_MEDIA_PROVIDER_IDS } from "./media-provider-catalog";
-import { mediaProvidersPort } from "./media-providers-port";
-import "@jini-ai/ui/settings-dialog.css";
-import { filterMediaByTab, hasUntypedMedia, mediaRowMenuItems } from "./rules";
+import { filterMediaByTab, hasUntypedMedia, mediaRowMenuItems, sortMediaByOrder, MEDIA_ORDER_OPTIONS, type MediaOrderBy } from "./rules";
 import { useWiredMedia, type MediaController } from "./hooks/use-media.hooks";
 import { useWiredMediaPreview } from "./hooks/use-media-preview.hooks";
-import { useWiredEditMediaPanel } from "./hooks/use-edit-media-panel.hooks";
+import { useWiredEditMediaPanel, type EditMediaPanelController } from "./hooks/use-edit-media-panel.hooks";
+import { useEditMediaModal } from "./hooks/use-edit-media-modal.hooks";
 import { useMediaLightbox } from "./hooks/use-media-lightbox.hooks";
-import { useMediaTabs, MEDIA_TABS, type MediaTabId } from "./hooks/use-media-tabs.hooks";
+import { useMediaTabs, type MediaContentTabId, type MediaTabId, type MediaTabsController } from "./hooks/use-media-tabs.hooks";
+import { MEDIA_PROVIDER_CATALOG, PINNED_MEDIA_PROVIDER_IDS } from "./media-provider-catalog";
+import { mediaProvidersPort } from "./media-providers-port";
+import { TabBar } from "../../components/TabBar";
+import { resolveMediaTabChange, resolveMediaTabs } from "./Media.hooks";
 
 /**
  * @file Media admin screen — list + upload + trash/purge ladder, wiring the `media` backend into
@@ -61,7 +64,17 @@ import { useMediaTabs, MEDIA_TABS, type MediaTabId } from "./hooks/use-media-tab
  * this screen is a card grid, not a table) is the `api.updateMedia` metadata-edit affordance:
  * title/alt/caption/credit, sending only the fields the user actually changed (partial-patch,
  * matching `updateMediaMetadata`'s own optional-field contract) rather than the whole draft object.
- * Unchanged by this rewrite — only its wrapping markup moved.
+ *
+ * MODAL (2026-09-07, owner ask): `EditMediaPanel` used to render inline as a full-width `.card`
+ * above the grid, pushing every card down while open. It now renders inside `EditMediaModal`, a
+ * single shared `<dialog>` (same "one instance, toggle its `item` prop" shape as `MediaLightbox`/
+ * `ConfirmDialog` below — see `use-edit-media-modal.hooks.ts`'s own header) reachable from either
+ * the row's existing `RowMenu` "Edit metadata" action OR a new eye-icon button on the card itself
+ * (`MediaPreview`'s `onEdit`, mirroring its existing `onExpand` corner button). Both entry points
+ * call the SAME `toggleEditing(item)` from `use-media.hooks.ts` — there is only ever one edit UI,
+ * just two doors into it. `key={item.id}` still lives on `EditMediaPanel` itself (not the dialog),
+ * preserving the 2026-08-12 audit fix documented at that `key`'s own call site below: the dialog box
+ * stays mounted across an edit-target switch, but its form content still remounts and reseeds.
  *
  * Row actions moved into a `RowMenu` (one More menu per card, per MSG-05) instead of always-visible
  * buttons — Edit metadata, and Trash or Delete permanently depending on `status`. The
@@ -90,6 +103,18 @@ function PlaceholderIcon() {
     <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
       <path d="M5 2h6l3 3v11H5V2z" strokeLinejoin="round" />
       <path d="M11 2v3h3" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** "Edit metadata" glyph for the card's own eye-icon trigger (owner's chosen affordance for
+ *  reaching `EditMediaModal` — see this file's header) — an open-eye shape, same stroke style as
+ *  this file's other icons. */
+function EyeIcon() {
+  return (
+    <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden="true">
+      <path d="M1.5 9S4.5 3.5 9 3.5 16.5 9 16.5 9 13.5 14.5 9 14.5 1.5 9 1.5 9Z" strokeLinejoin="round" />
+      <circle cx="9" cy="9" r="2.25" />
     </svg>
   );
 }
@@ -140,6 +165,13 @@ interface MediaPreviewProps {
    *  in `Media()` — see `Taxonomy.tsx`'s `NewTermForm.agentBase` for why a per-instance search
    *  cannot dedupe across siblings. */
   agentExpandHandle?: string;
+  /** Opens `EditMediaModal` for this card's item — the eye-icon trigger (owner ask, 2026-09-07).
+   *  `undefined` for the same reason `onExpand` is: the lightbox's own reuse of this component
+   *  omits it, since editing metadata from inside the enlarged view isn't part of this ask. */
+  onEdit?: () => void;
+  /** This card's own eye-button handle — same "passed down, not derived here" reasoning as
+   *  `agentExpandHandle`. */
+  agentEditHandle?: string;
   /**
    * Dependency injection seam for tests — the same convention `Posts.tsx`'s `usePostsHook` uses.
    * Defaulted to the real (wired) hook, so production callers pass nothing and behave exactly as
@@ -171,6 +203,23 @@ function MediaPreview(props: MediaPreviewProps) {
   const { useMediaPreviewHook = useWiredMediaPreview, t } = props;
   const { stage, src, altText, handleImageError, handleVideoError } = useMediaPreviewHook(props.item);
 
+  // Computed ahead of the stage branches (unlike `expandButton` below, which the `"unsupported"`
+  // branch never needed) — editing an asset's metadata is meaningful regardless of whether its
+  // bytes can be previewed, so this renders in all three stages, not just image/video.
+  const editButton = props.onEdit ? (
+    <button
+      type="button"
+      className="media-card-edit"
+      aria-label={`Edit "${props.item.title}"`}
+      onClick={props.onEdit}
+      {...(props.agentEditHandle
+        ? agentHandle(props.agentEditHandle, { role: "button", label: "Open the edit form for this asset as a modal" })
+        : {})}
+    >
+      <EyeIcon />
+    </button>
+  ) : null;
+
   if (stage === "unsupported") {
     // Not a bare icon: a non-previewable asset (most often the server's own defused HTML/SVG
     // response — `application/octet-stream` + `Content-Disposition: attachment`, deliberately
@@ -185,6 +234,7 @@ function MediaPreview(props: MediaPreviewProps) {
         <a className="media-card-placeholder-link" href={src} target="_blank" rel="noreferrer">
           {t("Download original")}
         </a>
+        {editButton}
       </div>
     );
   }
@@ -214,6 +264,7 @@ function MediaPreview(props: MediaPreviewProps) {
           aria-label={altText}
           onError={handleVideoError}
         />
+        {editButton}
         {expandButton}
       </>
     );
@@ -228,6 +279,7 @@ function MediaPreview(props: MediaPreviewProps) {
         loading="lazy"
         onError={handleImageError}
       />
+      {editButton}
       {expandButton}
     </>
   );
@@ -244,23 +296,31 @@ interface EditMediaPanelProps {
   useEditMediaPanelHook?: typeof useWiredEditMediaPanel;
   /** Translator closure — see `Media()`'s own `t`. */
   t: (key: string) => string;
+  /** Applied to this panel's own `<h2>` so `EditMediaModal`'s wrapping `<dialog>` can point its
+   *  `aria-labelledby` at a real heading. Optional so this component still renders a valid (if
+   *  unlabeled-by-id) heading if ever mounted standalone, e.g. in a unit test. */
+  titleId?: string;
 }
 
-/** Inline edit panel for one media item's title/alt/caption/credit (REQ-01). No longer a table
- *  row (this screen is a card grid) — rendered as its own full-width `.card` above the grid so an
- *  in-progress edit is never squeezed into one grid cell's width, and expanding it never reflows
- *  its siblings' cells. */
+/** The metadata edit form for one media item's title/alt/caption/credit (REQ-01) plus the
+ *  quick-and-dirty sizing/class/HTML-attributes overrides. Presented inside `EditMediaModal`'s `<dialog>` (owner
+ *  ask, 2026-09-07 — see this file's header for why this moved off the grid) rather than rendering
+ *  its own card chrome: the dialog itself supplies the surface/border/shadow (`media.css`'s
+ *  `.media-edit-dialog`), so this component's own root is a plain content wrapper. */
 function EditMediaPanel(props: EditMediaPanelProps) {
-  const { item, onSaved, onCancel, useEditMediaPanelHook = useWiredEditMediaPanel, t } = props;
+  const { item, onSaved, onCancel, useEditMediaPanelHook = useWiredEditMediaPanel, t, titleId } = props;
   const {
     draft,
     setTitle,
+    setSlug,
     setAlt,
     setCaption,
     setCredit,
     setWidth,
     setHeight,
     setCssClass,
+    setHtmlAttributes,
+    htmlAttributesError,
     saving,
     error,
     hashCopied,
@@ -273,14 +333,14 @@ function EditMediaPanel(props: EditMediaPanelProps) {
 
   return (
     <div
-      className="card media-edit-panel"
+      className="media-edit-modal-body"
       {...agentHandle("media-edit-panel", {
         role: "region",
-        label: "Edit media metadata — title, alt text, caption, credit, size and CSS class",
+        label: "Edit media metadata — title, alt text, caption, credit, size, CSS class and HTML attributes",
       })}
     >
       <div className="editor-header">
-        <h2>
+        <h2 id={titleId}>
           {t("Editing")} "{item.title}"
         </h2>
       </div>
@@ -312,6 +372,25 @@ function EditMediaPanel(props: EditMediaPanelProps) {
             />
           </div>
         </div>
+        {/* Slug (2026-09-07, owner-directed): a SEPARATE field from Title, own row — auto-derived
+            from Title at upload, then edited deliberately here. Renaming Title above never changes
+            this value (see `AdminMedia.slug`'s own doc); a duplicate slug is rejected server-side
+            (409) and surfaces through the same `error` banner every other save failure uses, rather
+            than a client-side pre-check duplicating the server's own uniqueness rule. */}
+        <div className="field">
+          <label className="field-label" htmlFor={`media-edit-slug-${item.id}`}>
+            {t("Slug")}
+          </label>
+          <input
+            id={`media-edit-slug-${item.id}`}
+            value={draft.slug}
+            onChange={(e) => setSlug(e.target.value)}
+            {...agentHandle("media-edit-slug", {
+              role: "field",
+              label: "This asset's unique lookup slug — separate from Title, must be unique in this workspace",
+            })}
+          />
+        </div>
         <div className="field-row">
           <div className="field">
             <label className="field-label" htmlFor={`media-edit-caption-${item.id}`}>
@@ -336,103 +415,45 @@ function EditMediaPanel(props: EditMediaPanelProps) {
             />
           </div>
         </div>
-        {/* Quick-and-dirty public-render sizing fields (owner-directed skip-the-ADR fix — images
-            inserted into post bodies were rendering at full native pixel width with no way to
-            control size). Both optional, pixel-size numeric inputs: leaving either (or both) blank
-            means "render at native/as-is size" — the public renderer omits the attribute entirely
-            rather than defaulting to a computed value. Own row directly under Caption/Credit, per
-            owner's explicit placement instruction. */}
-        <div className="field-row">
-          <div className="field">
-            <label className="field-label" htmlFor={`media-edit-width-${item.id}`}>
-              {t("Width (px)")}
-            </label>
-            <input
-              id={`media-edit-width-${item.id}`}
-              type="number"
-              min={1}
-              placeholder="native"
-              value={draft.width ?? ""}
-              onChange={(e) => setWidth(e.target.value)}
-              {...agentHandle("media-edit-width", {
-                role: "field",
-                label: "Render width in pixels for this asset in post bodies — blank means native size",
-              })}
-            />
-          </div>
-          <div className="field">
-            <label className="field-label" htmlFor={`media-edit-height-${item.id}`}>
-              {t("Height (px)")}
-            </label>
-            <input
-              id={`media-edit-height-${item.id}`}
-              type="number"
-              min={1}
-              placeholder="native"
-              value={draft.height ?? ""}
-              onChange={(e) => setHeight(e.target.value)}
-              {...agentHandle("media-edit-height", {
-                role: "field",
-                label: "Render height in pixels for this asset in post bodies — blank means native size",
-              })}
-            />
-          </div>
-        </div>
-        <div className="field">
-          <label className="field-label" htmlFor={`media-edit-css-class-${item.id}`}>
-            {t("CSS class (optional)")}
-          </label>
-          <input
-            id={`media-edit-css-class-${item.id}`}
-            value={draft.cssClass ?? ""}
-            onChange={(e) => setCssClass(e.target.value)}
-            {...agentHandle("media-edit-css-class", { role: "field", label: "Optional CSS class applied to this asset in post bodies" })}
-          />
-        </div>
+        <MediaEditRenderOverrideFields
+          item={item}
+          draft={draft}
+          setWidth={setWidth}
+          setHeight={setHeight}
+          setCssClass={setCssClass}
+          setHtmlAttributes={setHtmlAttributes}
+          htmlAttributesError={htmlAttributesError}
+          t={t}
+        />
         {/* User report: "where is the location of the asset? I dont see the location data" — there
             was no answer to that anywhere in this panel. Same read-only+Copy shape as the sha256
             row below (this component's own established idiom for "show it, let it be copied, it
             isn't something you type into"), but a clickable `<a>` instead of `<code>` since this
             value is a real, followable URL, not an opaque identifier. */}
-        <div className="field">
-          <span className="field-label">{t("File URL")}</span>
-          <div className="field-readonly-row">
-            <a
-              className="field-mono field-readonly"
-              href={originalUrl}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {originalUrl}
-            </a>
-            <button
-              type="button"
-              className="btn-ghost"
-              onClick={copyUrl}
-              {...agentHandle("media-edit-copy-url", { role: "button", label: "Copy this asset's file URL to the clipboard" })}
-            >
-              {urlCopied ? t("Copied") : t("Copy")}
-            </button>
-          </div>
-        </div>
+        <MediaEditCopyRow
+          label={t("File URL")}
+          copied={urlCopied}
+          onCopy={copyUrl}
+          copyButtonHandle={agentHandle("media-edit-copy-url", { role: "button", label: "Copy this asset's file URL to the clipboard" })}
+          t={t}
+        >
+          <a className="field-mono field-readonly" href={originalUrl} target="_blank" rel="noreferrer">
+            {originalUrl}
+          </a>
+        </MediaEditCopyRow>
         {/* Integrity/dedupe metadata, demoted out of the main view — genuinely useful when
             chasing a duplicate upload or verifying a file, noise the rest of the time. Read-only:
             this is a content hash, not something an operator edits. Monospace per the OD idiom
             for values that are code/identifiers, not prose. */}
-        <div className="field">
-          <span className="field-label">{t("sha256")}</span>
-          <div className="field-readonly-row">
-            <code className="field-mono field-readonly">{item.sha256}</code>
-            <button
-              type="button"
-              className="btn-ghost"
-              onClick={copyHash}
-              {...agentHandle("media-edit-copy-hash", { role: "button", label: "Copy this asset's sha256 hash to the clipboard" })}
-            >
-              {hashCopied ? t("Copied") : t("Copy")}
-            </button>
-          </div>
-        </div>
+        <MediaEditCopyRow
+          label={t("sha256")}
+          copied={hashCopied}
+          onCopy={copyHash}
+          copyButtonHandle={agentHandle("media-edit-copy-hash", { role: "button", label: "Copy this asset's sha256 hash to the clipboard" })}
+          t={t}
+        >
+          <code className="field-mono field-readonly">{item.sha256}</code>
+        </MediaEditCopyRow>
         <span className="editor-actions">
           <button
             type="button"
@@ -459,6 +480,175 @@ function EditMediaPanel(props: EditMediaPanelProps) {
         </span>
       ) : null}
     </div>
+  );
+}
+
+/** {@link EditMediaPanel}'s public-render override fields: width/height, CSS class and HTML
+ *  attributes. A top-level component so the panel's own branch count stays under the complexity
+ *  ceiling — these fields' `??` and ternary reads were half of it. */
+function MediaEditRenderOverrideFields(
+  props: Pick<EditMediaPanelController, "draft" | "setWidth" | "setHeight" | "setCssClass" | "setHtmlAttributes" | "htmlAttributesError"> & {
+    item: AdminMedia;
+    t: (key: string) => string;
+  }
+) {
+  const { item, draft, setWidth, setHeight, setCssClass, setHtmlAttributes, htmlAttributesError, t } = props;
+  return (
+    <>
+      {/* Quick-and-dirty public-render sizing fields (owner-directed skip-the-ADR fix — images
+          inserted into post bodies were rendering at full native pixel width with no way to
+          control size). Both optional, pixel-size numeric inputs: leaving either (or both) blank
+          means "render at native/as-is size" — the public renderer omits the attribute entirely
+          rather than defaulting to a computed value. Own row directly under Caption/Credit, per
+          owner's explicit placement instruction. */}
+      <div className="field-row">
+        <div className="field">
+          <label className="field-label" htmlFor={`media-edit-width-${item.id}`}>
+            {t("Width (px)")}
+          </label>
+          <input
+            id={`media-edit-width-${item.id}`}
+            type="number"
+            min={1}
+            placeholder="native"
+            value={draft.width ?? ""}
+            onChange={(e) => setWidth(e.target.value)}
+            {...agentHandle("media-edit-width", {
+              role: "field",
+              label: "Render width in pixels for this asset in post bodies — blank means native size",
+            })}
+          />
+        </div>
+        <div className="field">
+          <label className="field-label" htmlFor={`media-edit-height-${item.id}`}>
+            {t("Height (px)")}
+          </label>
+          <input
+            id={`media-edit-height-${item.id}`}
+            type="number"
+            min={1}
+            placeholder="native"
+            value={draft.height ?? ""}
+            onChange={(e) => setHeight(e.target.value)}
+            {...agentHandle("media-edit-height", {
+              role: "field",
+              label: "Render height in pixels for this asset in post bodies — blank means native size",
+            })}
+          />
+        </div>
+      </div>
+      <div className="field">
+        <label className="field-label" htmlFor={`media-edit-css-class-${item.id}`}>
+          {t("CSS class (optional)")}
+        </label>
+        <input
+          id={`media-edit-css-class-${item.id}`}
+          value={draft.cssClass ?? ""}
+          onChange={(e) => setCssClass(e.target.value)}
+          {...agentHandle("media-edit-css-class", { role: "field", label: "Optional CSS class applied to this asset in post bodies" })}
+        />
+      </div>
+      {/* HTML attributes (2026-09-07, owner-directed — animations, custom WebMCP hooks on the
+          emitted tag). `htmlAttributesError` below is a LIVE, as-you-type hint only — it must
+          never disable Save (see `use-edit-media-panel.hooks.ts`'s own header for the regression
+          this rule prevents, `a7cce060`): an invalid value here still lets every other field save,
+          and the server's own 400 (already enforced independently, not just by this hint) surfaces
+          through the `error` banner below exactly like a malformed slug already does. */}
+      <div className="field">
+        <label className="field-label" htmlFor={`media-edit-html-attributes-${item.id}`}>
+          {t("HTML attributes (optional)")}
+        </label>
+        <input
+          id={`media-edit-html-attributes-${item.id}`}
+          value={draft.htmlAttributes ?? ""}
+          onChange={(e) => setHtmlAttributes(e.target.value)}
+          aria-invalid={htmlAttributesError ? true : undefined}
+          {...agentHandle("media-edit-html-attributes", {
+            role: "field",
+            label: "Optional HTML attributes applied to this asset's rendered tag on the public site",
+          })}
+        />
+        {htmlAttributesError ? <p className="field-error">{htmlAttributesError}</p> : null}
+      </div>
+    </>
+  );
+}
+
+/** A read-only value plus its Copy button — {@link EditMediaPanel}'s File URL and sha256 rows share
+ *  this shape. `copyButtonHandle` is the button's `agentHandle(...)` spread, built at the call site so
+ *  each handle id stays a literal in `EditMediaPanel`. */
+function MediaEditCopyRow(props: {
+  label: string;
+  copied: boolean;
+  onCopy: () => void;
+  copyButtonHandle: ReturnType<typeof agentHandle>;
+  t: (key: string) => string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="field">
+      <span className="field-label">{props.label}</span>
+      <div className="field-readonly-row">
+        {props.children}
+        <button type="button" className="btn-ghost" onClick={props.onCopy} {...props.copyButtonHandle}>
+          {props.copied ? props.t("Copied") : props.t("Copy")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Stable id for `EditMediaModal`'s own accessible name — a static constant, not a generated one,
+ *  since exactly one instance is ever mounted at a time (see this component's own doc comment,
+ *  same reasoning `ThemePageDetailsModal.tsx`'s `TITLE_ID` documents for its own single instance). */
+const EDIT_MEDIA_MODAL_TITLE_ID = "media-edit-modal-title";
+
+interface EditMediaModalProps {
+  /** The item currently being edited, or `null` while closed — mirrors
+   *  `ThemePageDetailsModalProps.row`'s null-is-closed convention. */
+  item: AdminMedia | null;
+  onSaved: () => void;
+  onCancel: () => void;
+  /**
+   * Dependency injection seam for tests — the same convention `Posts.tsx`'s `usePostsHook` uses.
+   * Defaulted to the real hook, so production callers pass nothing and behave exactly as before.
+   */
+  useEditMediaModalHook?: typeof useEditMediaModal;
+  /** Translator closure — see `Media()`'s own `t`; forwarded to the `EditMediaPanel` this wraps. */
+  t: (key: string) => string;
+}
+
+/**
+ * Single shared `<dialog>` wrapping `EditMediaPanel` — owner ask (2026-09-07): reach the metadata
+ * edit form from an eye icon on the card, as a modal, instead of an inline panel pushing the grid
+ * down. Same "controlled, never conditionally unmounted" shape as `MediaLightbox`/`ConfirmDialog`
+ * (`MediaLibraryPanel` below renders exactly one `<EditMediaModal>`, toggling only its `item` prop),
+ * and the same native-`<dialog>` foundation/lifecycle as `ThemePageDetailsModal.tsx` — see
+ * `use-edit-media-modal.hooks.ts`'s own header for why that lifecycle hook is a local copy rather
+ * than a shared import.
+ *
+ * `EditMediaPanel` itself still gets `key={item.id}` here, not on the `<dialog>` — the dialog BOX
+ * stays mounted across an edit-target switch (so its own open/close transition is never disturbed
+ * by which item is inside it), but the form content must still remount and reseed its draft from
+ * the new item, preserving the 2026-08-12 audit fix (`MediaLibraryPanel`'s own comment on this same
+ * `key` has the full incident writeup).
+ */
+function EditMediaModal({ item, onSaved, onCancel, useEditMediaModalHook = useEditMediaModal, t }: EditMediaModalProps) {
+  const { dialogRef, handleNativeCancel, handleBackdropClick } = useEditMediaModalHook(item !== null, onCancel);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="media-edit-dialog"
+      aria-labelledby={item ? EDIT_MEDIA_MODAL_TITLE_ID : undefined}
+      onCancel={handleNativeCancel}
+      onClick={handleBackdropClick}
+      {...agentHandle("media-edit-dialog", { role: "region", label: "Edit this asset's metadata, presented as a modal" })}
+    >
+      {item ? (
+        <EditMediaPanel key={item.id} item={item} onSaved={onSaved} onCancel={onCancel} t={t} titleId={EDIT_MEDIA_MODAL_TITLE_ID} />
+      ) : null}
+    </dialog>
   );
 }
 
@@ -572,7 +762,17 @@ function MediaLightbox(props: MediaLightboxProps) {
 
 /** The upload row — file picker, alt-text draft, and the Upload button. Extracted out of `Media`
  *  because its "Uploading…"/"Upload" label ternary was one of that component's independent
- *  branches; as a top-level function it's scored in its own scope instead. */
+ *  branches; as a top-level function it's scored in its own scope instead.
+ *
+ *  Neither the file picker nor the alt-text field has a visible `<label>` (this toolbar was built
+ *  compact, one row, no stacked labels) and the alt-text field's `placeholder` alone is not an
+ *  accessible name — a placeholder is erased from the accessibility tree the moment it has a
+ *  value, and a bare `<input type="file">` has none at all. Both had only this file's own
+ *  `agentHandle(..., { label })`, which is a `data-agent-label` attribute invisible to a real
+ *  screen reader or a generic browser agent's accessibility tree (only Tovu's own `data-agent-*`
+ *  convention reads it) — so both get an explicit `aria-label` too, reusing the same `t()` key
+ *  already shown as the alt field's placeholder rather than inventing a second string for the
+ *  same field. */
 function MediaToolbar({
   fileInputRef,
   altDraft,
@@ -597,13 +797,26 @@ function MediaToolbar({
         ref={fileInputRef}
         className="file-input"
         type="file"
-        accept="image/jpeg,image/png,image/webp,image/gif"
-        {...agentHandle("media-upload-file", { role: "field", label: "The file to upload — image/jpeg, png, webp or gif" })}
+        // Hand-copied, not imported — same "kept in sync manually with the server's real ceiling"
+        // pattern as `FILE_HANDLER_ALLOWED_MIME_TYPES` (`apps/admin/src/features/posts/hooks/
+        // use-post-editor.hooks.ts`) and `IMPORTABLE_CONTENT_TYPES` (`apps/website/src/features/
+        // media-import/fetch-image.ts`): mirrors `DEFAULT_ALLOWED_MIME_TYPES`
+        // (`@jini-ai/cms/media`'s `media-service.ts`), which has accepted `video/mp4`/`video/webm`
+        // since 2026-08-24 — this attribute drifted out of sync with that until 2026-09-07 (see the
+        // regression test pinning this exact set). Advisory only: `port.uploadMedia` still enforces
+        // the real allowlist server-side regardless of what this lets past the file picker.
+        accept="image/jpeg,image/png,image/webp,image/gif,image/avif,video/mp4,video/webm"
+        aria-label={t("File to upload")}
+        {...agentHandle("media-upload-file", {
+          role: "field",
+          label: "The file to upload — image/jpeg, png, webp, gif, avif, mp4 or webm",
+        })}
       />
       <input
         value={altDraft}
         onChange={(e) => setAltDraft(e.target.value)}
         placeholder={t("Alt text (optional)")}
+        aria-label={t("Alt text (optional)")}
         {...agentHandle("media-upload-alt", { role: "field", label: "Alt text for the file being uploaded" })}
       />
       <button
@@ -613,6 +826,41 @@ function MediaToolbar({
       >
         {uploading ? t("Uploading…") : t("Upload")}
       </button>
+    </div>
+  );
+}
+
+/**
+ * The "Order by" dropdown (owner-directed, 2026-09-11) — a plain `<select>`, matching this
+ * screen's existing "no new form-control primitive for one field" bar (`MediaToolbar`'s own inputs
+ * are plain too). Options come from `MEDIA_ORDER_OPTIONS` (`rules.ts`) so this component and
+ * `sortMediaByOrder` can never disagree about which order ids exist. A real `<label htmlFor>`
+ * rather than only an `agentHandle`, for the same reason `MediaToolbar`'s own fields get one
+ * (see that component's header comment): a bare `<select>` needs an accessible name for a screen
+ * reader or a generic browser agent, and `data-agent-label` is invisible to both.
+ */
+function MediaOrderControl({
+  orderBy,
+  setOrderBy,
+  t,
+}: {
+  orderBy: MediaOrderBy;
+  setOrderBy: (value: MediaOrderBy) => void;
+  t: (key: string) => string;
+}) {
+  return (
+    <div
+      className="media-order-control"
+      {...agentHandle("media-order-by", { role: "field", label: "Order the media grid by Created or Alphabetical" })}
+    >
+      <label htmlFor="media-order-by-select">{t("Order by")}</label>
+      <select id="media-order-by-select" value={orderBy} onChange={(e) => setOrderBy(e.target.value as MediaOrderBy)}>
+        {MEDIA_ORDER_OPTIONS.map((option) => (
+          <option key={option.id} value={option.id}>
+            {t(option.label)}
+          </option>
+        ))}
+      </select>
     </div>
   );
 }
@@ -649,6 +897,7 @@ function MediaPurgeDialog({
       pending={pendingPurge !== null && rowSavingId === pendingPurge.id}
       onConfirm={onConfirm}
       onCancel={onCancel}
+      agentHandle="media-purge"
     />
   );
 }
@@ -688,8 +937,7 @@ function resolveMediaTabsHook(useMediaTabsHook: typeof useMediaTabs | undefined)
  * same reason `MediaToolbar`/`MediaPurgeDialog` above already are: `visibleMedia.length === 0`'s
  * nested tab-kind ternary was one of that component's own independent branches (and, per
  * `sonarjs/no-nested-conditional`, a nested ternary in its own right); scored here in its own scope
- * instead. Never rendered for the `media-providers` tab, so `activeTab` excludes it here even
- * though `Media`'s own `activeTab` is the full `MediaTabId`.
+ * instead.
  */
 function MediaGridOrEmpty({
   activeTab,
@@ -703,7 +951,7 @@ function MediaGridOrEmpty({
   onTrash,
   onRequestPurge,
 }: {
-  activeTab: Exclude<MediaTabId, "media-providers">;
+  activeTab: MediaContentTabId;
   visibleMedia: AdminMedia[];
   mediaExpandHandles: string[];
   editingId: string | null;
@@ -737,6 +985,8 @@ function MediaGridOrEmpty({
               item={item}
               onExpand={() => onExpand(index)}
               agentExpandHandle={`${mediaExpandHandles[index]}-expand`}
+              onEdit={() => onToggleEdit(item)}
+              agentEditHandle={`${mediaExpandHandles[index]}-edit`}
               t={t}
             />
           </div>
@@ -763,9 +1013,7 @@ function MediaGridOrEmpty({
  * Everything the "all"/"images"/"videos" tabs render — split out of `Media` for the same
  * "independent branches scored in their own scope" reasoning as `MediaToolbar`/`MediaPurgeDialog`/
  * `MediaGridOrEmpty` above: the error notice, edit-panel, and untyped-note ternaries were three
- * more of that component's own branches. Never rendered for the `media-providers` tab (see
- * `Media`'s own render below), so `activeTab` excludes it here for the same reason
- * `MediaGridOrEmpty` does.
+ * more of that component's own branches.
  *
  * Takes `Media`'s own controller spread rather than 20 individual props (`{...controller}` at the
  * call site below) — `media` is overridden with the already-null-checked value, since `Media` has
@@ -774,7 +1022,7 @@ function MediaGridOrEmpty({
 function MediaLibraryPanel(
   props: Omit<MediaController, "media"> & {
     media: AdminMedia[];
-    activeTab: Exclude<MediaTabId, "media-providers">;
+    activeTab: MediaContentTabId;
     visibleMedia: AdminMedia[];
     mediaExpandHandles: string[];
   },
@@ -802,6 +1050,8 @@ function MediaLibraryPanel(
     purge,
     lightboxIndex,
     setLightboxIndex,
+    orderBy,
+    setOrderBy,
     t,
     locale,
   } = props;
@@ -818,26 +1068,22 @@ function MediaLibraryPanel(
         t={t}
       />
 
-      {/* `key` (2026-08-12 audit round 2, blocker F1 — domain 4, writing to the wrong record).
-          Without it this panel is a single reused instance: `toggleEditing` goes from item A's id
-          straight to item B's id (`setEditingId((id) => id === item.id ? null : item.id)` — it only
-          passes through `null` when you re-click the SAME row, and `mediaRowMenuItems` leaves every
-          other row's "Edit metadata" enabled while one is open), so React re-renders rather than
-          remounting. `useEditMediaPanel` seeds `draft` in a `useState` initializer, which runs once
-          per mount and never re-reads `item` — so `draft` stayed bound to A while `item` became B,
-          and `save()` PATCHed B's id with A's title/alt/caption/credit/dimensions. Two ordinary
-          clicks, no race, no adversarial input, and zero test coverage.
+      <MediaOrderControl orderBy={orderBy} setOrderBy={setOrderBy} t={t} />
+
+      {/* `key` on `EditMediaPanel` INSIDE `EditMediaModal` (2026-08-12 audit round 2, blocker F1 —
+          domain 4, writing to the wrong record; the modal wrapper added 2026-09-07 does not change
+          this). Without it this panel is a single reused instance: `toggleEditing` goes from item
+          A's id straight to item B's id (`setEditingId((id) => id === item.id ? null : item.id)` —
+          it only passes through `null` when you re-click the SAME row, and `mediaRowMenuItems`
+          leaves every other row's "Edit metadata" enabled while one is open), so React re-renders
+          rather than remounting. `useEditMediaPanel` seeds `draft` in a `useState` initializer,
+          which runs once per mount and never re-reads `item` — so `draft` stayed bound to A while
+          `item` became B, and `save()` PATCHed B's id with A's title/alt/caption/credit/dimensions.
+          Two ordinary clicks, no race, no adversarial input, and zero test coverage.
           This surface was wrongly recorded as already covered by the `panels.tsx` `key=` sweep —
-          it is not router-driven, so that sweep never reached it. */}
-      {editingItem ? (
-        <EditMediaPanel
-          key={editingItem.id}
-          item={editingItem}
-          onSaved={onMetadataSaved}
-          onCancel={() => setEditingId(null)}
-          t={t}
-        />
-      ) : null}
+          it is not router-driven, so that sweep never reached it. See `EditMediaModal`'s own doc
+          comment for why the `key` lives on `EditMediaPanel`, not on the `<dialog>` around it. */}
+      <EditMediaModal item={editingItem} onSaved={onMetadataSaved} onCancel={() => setEditingId(null)} t={t} />
 
       {activeTab !== "all" && hasUntypedMedia(media) ? <UntypedMediaNote t={t} /> : null}
 
@@ -881,12 +1127,13 @@ function MediaLibraryPanel(
  * The empty state for a tab whose filter matched nothing — distinct from the All tab's "No media
  * uploaded yet.", which would be a lie on a filtered tab holding a library full of other types.
  *
- * The Videos copy names the real reason that tab is normally empty: the upload allowlist
- * (`DEFAULT_ALLOWED_MIME_TYPES` in `@jini-ai/cms`'s `media-service.ts`) accepts `image/jpeg`,
- * `image/png`, `image/webp` and `image/gif` and nothing else, so a real `.mp4` picked in the file
- * input is rejected with a 400 before it ever reaches the library. Widening that allowlist is an
- * upload-policy change in another package, out of scope for wiring up a filter — so this says so
- * rather than leaving an operator to conclude their videos were lost.
+ * NOTE (2026-09-07, fixed): this comment used to explain why the Videos tab was normally empty —
+ * first "the server allowlist rejects video" (false since 2026-08-24), then, after that was
+ * corrected, "this screen's own file-input `accept` filter lists only the image types" (Agent H's
+ * finding, `MediaToolbar`'s `accept` above — that gap was real and is now fixed too). With both the
+ * server ceiling AND this screen's own file picker accepting `video/mp4`/`video/webm`, a video is a
+ * completely ordinary upload now — the Videos tab's copy below matches the Images tab's own
+ * "appears here once you add them" phrasing instead of claiming videos aren't supported.
  */
 function MediaTypeEmptyState({ kind, t }: { kind: "images" | "videos"; t: (key: string) => string }) {
   return (
@@ -896,7 +1143,7 @@ function MediaTypeEmptyState({ kind, t }: { kind: "images" | "videos"; t: (key: 
         <p className="page-description">
           {kind === "images"
             ? t("Uploaded images appear here once you add them.")
-            : t("Only image uploads are supported right now.")}
+            : t("Uploaded videos appear here once you add them.")}
         </p>
       </div>
     </div>
@@ -910,6 +1157,91 @@ function UntypedMediaNote({ t }: { t: (key: string) => string }) {
     <div className="notice">
       {t("Some items have no detected type and aren't shown in this tab.")}{" "}
       {t("You can find them on the All tab.")}
+    </div>
+  );
+}
+
+/**
+ * The "External Providers" tab body — credentials for outside media generation services (API
+ * keys for image/video/audio-generation vendors), extracted the same way `MediaToolbar`/
+ * `MediaGridOrEmpty` above are: an independent branch of `Media`'s own render, scored in its own
+ * scope.
+ *
+ * Landed here 2026-09-10 (owner call, second pass) after one day on
+ * `features/providers/Providers.tsx` as its "Media" tab — see that file's own header for the full
+ * move history, and `media-provider-catalog.ts`/`media-providers-port.ts` (both moved into this
+ * feature alongside it) for why the catalog is keyed off the generation engine's own spellings, not
+ * `@jini-ai/ui`'s sample one.
+ *
+ * `I18nProvider` is load-bearing here, not decoration — same trap `Providers.tsx`'s own header
+ * documents in full: `MediaProvidersTab` resolves its own copy through `@jini-ai/ui`'s `useT()`,
+ * which silently falls through to raw English keys with no ancestor provider, in every non-English
+ * locale, with no error anywhere. `data-theme="light"` on the inner wrapper is the same
+ * `media-providers-panel` class `styles.css`'s "Media providers tab: neutralize Jini's warm 'paper'
+ * tokens" section targets — kept byte-for-byte through both moves so that CSS keeps applying
+ * unmoved.
+ */
+function ExternalProvidersPanel({ locale }: { locale: string }) {
+  return (
+    <I18nProvider
+      initialLocale={locale}
+      dictionaries={SETTINGS_DIALOG_DICTIONARIES}
+      fallbackLocale="en"
+      syncDocumentAttributes={false}
+    >
+      <div className="media-providers-panel" data-theme="light">
+        <MediaProvidersTab port={mediaProvidersPort} catalog={MEDIA_PROVIDER_CATALOG} pinnedProviderIds={PINNED_MEDIA_PROVIDER_IDS} />
+      </div>
+    </I18nProvider>
+  );
+}
+
+/**
+ * The page header and tab bar every `Media` tab shares — extracted so `Media`'s own early return
+ * on the External Providers tab (see that function's own comment) does not have to duplicate this
+ * markup between two `return` statements. `children` is whichever tab body is active: either
+ * `MediaLibraryPanel`'s grid or `ExternalProvidersPanel`.
+ */
+function MediaPageShell({
+  t,
+  activeTab,
+  setActiveTab,
+  children,
+}: {
+  t: (key: string) => string;
+  activeTab: MediaTabId;
+  setActiveTab: MediaTabsController["setActiveTab"];
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="page">
+      <div
+        className="page-header"
+        {...agentHandle("media-header", { role: "region", label: "Media header — page title" })}
+      >
+        <div className="page-header-text">
+          <p className="page-kicker">{t("Content")}</p>
+          <h1 className="page-title">{t("Media")}</h1>
+          <p className="page-description">{t("Upload and manage image and video assets used across the site.")}</p>
+        </div>
+      </div>
+
+      {/* Tab bar (OD-parity pass, 2026-08-08), `?tab=` deep-linked — see `use-media-tabs.hooks.ts`
+          for the URL-sync convention. Drawn by the shared `components/TabBar` since 2026-09-06
+          (owner: "give the tabs icons … every other tab row in this admin already pairs an icon
+          with its label — match that"): the same underline-and-icon primitive Roles, Source
+          Control, Database, Sites, Themes and Pages use, replacing the pill row this screen used
+          to draw itself (`media.css`'s retired `.media-tabs`). Tabs, ids, order, the translated
+          labels and every per-tab agent handle are unchanged — `Media.hooks.tsx`'s
+          `resolveMediaTabs` builds them from the same `MEDIA_TABS` list.
+          "External Providers" JOINED this screen 2026-09-10 (owner-approved nav restructure, second
+          pass) — it spent one day as the "Media" tab on `features/providers/Providers.tsx` before
+          landing here for good; see that file's own header for the full move history. It is the
+          fourth, LAST tab — "all"/"images"/"videos" are the three content-filter tabs an operator
+          reaches for far more often, and read as one group with this one set apart. */}
+      <TabBar ariaLabel="Media" tabs={resolveMediaTabs(t)} activeId={activeTab} onChange={resolveMediaTabChange(setActiveTab)} />
+
+      {children}
     </div>
   );
 }
@@ -931,10 +1263,24 @@ export function Media(props: MediaProps) {
   if (error && !media) return <div className="notice error">{error}</div>;
   if (!media) return <div className="notice">Loading media…</div>;
 
-  // Computed after the two early returns so `media` is already narrowed to non-null. Not memoized:
-  // a single filter over a media library is cheap next to the render it feeds, and a `useMemo`
-  // here cannot be hoisted above the early returns without changing hook order.
-  const visibleMedia = filterMediaByTab(media, activeTab);
+  // External Providers renders no grid, no filter, and has no concept of the grid's "empty" state —
+  // an early return here (rather than a ternary further down) is what lets `MediaContentTabId`
+  // narrow `activeTab` for the REST of this function, so `filterMediaByTab`/`MediaLibraryPanel`
+  // below can declare that narrower type directly instead of re-widening to the full tab set (see
+  // `MediaContentTabId`'s own doc comment in `use-media-tabs.hooks.ts`).
+  if (activeTab === "external-providers") {
+    return (
+      <MediaPageShell t={t} activeTab={activeTab} setActiveTab={setActiveTab}>
+        <ExternalProvidersPanel locale={controller.locale} />
+      </MediaPageShell>
+    );
+  }
+
+  // Computed after every early return so `media` is non-null and `activeTab` is narrowed to
+  // `MediaContentTabId`. Not memoized: a single filter over a media library is cheap next to the
+  // render it feeds, and a `useMemo` here cannot be hoisted above the early returns without
+  // changing hook order.
+  const visibleMedia = sortMediaByOrder(filterMediaByTab(media, activeTab), controller.orderBy);
   // Asset ids are stable and unique, so they disambiguate one card's expand button from another's —
   // same reasoning as every other list on this workstream.
   const mediaExpandHandles = buildAgentListHandles(
@@ -943,70 +1289,17 @@ export function Media(props: MediaProps) {
   );
 
   return (
-    <div className="page">
-      <div
-        className="page-header"
-        {...agentHandle("media-header", { role: "region", label: "Media header — page title" })}
-      >
-        <div className="page-header-text">
-          <p className="page-kicker">{t("Content")}</p>
-          <h1 className="page-title">{t("Media")}</h1>
-          <p className="page-description">{t("Upload and manage image and video assets used across the site.")}</p>
-        </div>
-      </div>
-
-      {/* OD-parity tab bar (owner instruction, 2026-08-08), `?tab=` deep-linked — see
-          `use-media-tabs.hooks.ts` for the URL-sync convention. "Media providers" mounts
-          `@jini-ai/ui`'s component against Tovu's own backend: credentials persist per workspace
-          in `media_provider_credentials` and survive a reload. Both the port and the catalog are
-          module-level constants, so neither needs a `useRef` to stay stable across renders. */}
-      <div className="media-tabs" role="tablist" aria-label="Media">
-        {MEDIA_TABS.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            className="media-tab"
-            aria-selected={activeTab === tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            {...agentHandle(`media-tab-${tab.id}`, { role: "button", label: `Switch to the ${tab.label} tab` })}
-          >
-            {t(tab.label)}
-          </button>
-        ))}
-      </div>
-
-      {activeTab === "media-providers" ? (
-        // `data-theme="light"` is REQUIRED, not cosmetic — same trap `AiAssistant.tsx` and
-        // `PlaceholderTabs.tsx` already document at their own mounts of `@jini-ai/ui/settings-
-        // dialog.css` content: with no `data-theme` ancestor, the stylesheet falls through to its
-        // `@media (prefers-color-scheme: dark)` variant, so this tab renders dark on any OS/browser
-        // set to dark mode while the rest of the (light-only) admin shell stays light. This screen
-        // has no appearance control of its own, so pin to light rather than leave it themable.
-        //
-        // `media-providers-panel` is the hook `styles.css`'s "Media providers tab" section
-        // overrides `--jini-bg-panel`/`--jini-bg-elevated` on — see that comment for why (owner
-        // report: the cards and their fields sat on a warm cream tone, not this admin's own
-        // neutral white). The class exists purely to out-specify Jini's own bare
-        // `[data-theme='light']` token rule regardless of stylesheet load order; it carries no
-        // rules of its own.
-        <div className="media-providers-panel" data-theme="light">
-          <MediaProvidersTab port={mediaProvidersPort} catalog={MEDIA_PROVIDER_CATALOG} pinnedProviderIds={PINNED_MEDIA_PROVIDER_IDS} />
-        </div>
-      ) : (
-        // "all", "images" and "videos" all render the SAME grid, differing only in which items
-        // reach it — one code path, so a card looks and behaves identically whichever tab it is
-        // viewed from, and the lightbox/edit/row-menu wiring below cannot drift per tab.
-        // `activeTab` is narrowed here (TS control flow) to exclude "media-providers", matching
-        // `MediaLibraryPanel`'s own prop type.
-        <MediaLibraryPanel
-          {...controller}
-          media={media}
-          activeTab={activeTab}
-          visibleMedia={visibleMedia}
-          mediaExpandHandles={mediaExpandHandles}
-        />
-      )}
-    </div>
+    <MediaPageShell t={t} activeTab={activeTab} setActiveTab={setActiveTab}>
+      {/* "all", "images" and "videos" all render the SAME grid, differing only in which items reach
+          it — one code path, so a card looks and behaves identically whichever tab it is viewed
+          from, and the lightbox/edit/row-menu wiring below cannot drift per tab. */}
+      <MediaLibraryPanel
+        {...controller}
+        media={media}
+        activeTab={activeTab}
+        visibleMedia={visibleMedia}
+        mediaExpandHandles={mediaExpandHandles}
+      />
+    </MediaPageShell>
   );
 }

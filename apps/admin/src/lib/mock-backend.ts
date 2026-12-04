@@ -29,6 +29,9 @@
 // `WORKSPACE_ID` assignment would run).
 const WS = "workspace-local";
 
+/** Lets upstream UI features avoid long-lived streams that this in-memory transport cannot serve. */
+export const IS_ZANA_MOCK_BACKEND = true;
+
 // ---------------------------------------------------------------------------
 // Small helpers
 // ---------------------------------------------------------------------------
@@ -166,6 +169,15 @@ const contentStore = makeStore([
     version: 2,
   },
 ]);
+
+function findContent(idOrSlug: string): any | null {
+  return contentStore.list().find((row) => row.id === idOrSlug || row.slug === idOrSlug) ?? null;
+}
+
+function patchContent(idOrSlug: string, patch: Record<string, unknown>): any | null {
+  const row = findContent(idOrSlug);
+  return row ? contentStore.patch(row.id, patch) : null;
+}
 
 const presentation = {
   workspaceId: WS,
@@ -467,16 +479,19 @@ const routes: Route[] = [
   { method: "POST", pattern: "/auth/logout", handle: () => ({ ok: true }) },
   { method: "GET", pattern: "/auth/me", handle: () => ({ user: currentUser, effectivePermissions: ["*"] }) },
 
-  // --- Content (Dashboard recent activity + Seo entry picker only; no Posts/Pages panel ships) ---
+  // --- Content ---
   { method: "GET", pattern: `${W}/posts`, handle: () => ({ posts: contentStore.list().filter((c) => c.kind === "post").map((post) => ({ post })) }) },
   { method: "POST", pattern: `${W}/posts`, handle: (_p, body) => ({ post: contentStore.put({ id: nextId("content"), workspaceId: WS, kind: "post", title: body?.title ?? "Untitled", slug: (body?.title ?? "untitled").toLowerCase().replace(/\s+/g, "-"), bodyJson: {}, status: "draft", updatedAt: nowIso(), version: 1 } as any) }) },
-  { method: "GET", pattern: `${W}/posts/:id`, handle: (p) => ({ post: contentStore.get(p.id) }) },
-  { method: "PUT", pattern: `${W}/posts/:id`, handle: (p, body) => ({ post: contentStore.patch(p.id, { ...body, updatedAt: nowIso() }) }) },
+  { method: "GET", pattern: `${W}/posts/:id/autosave`, handle: () => ({ autosave: null }) },
+  { method: "PUT", pattern: `${W}/posts/:id/autosave`, handle: () => ({ applied: true }) },
+  { method: "DELETE", pattern: `${W}/posts/:id/autosave`, handle: () => ({ ok: true }) },
+  { method: "GET", pattern: `${W}/posts/:id`, handle: (p) => ({ post: findContent(p.id) }) },
+  { method: "PUT", pattern: `${W}/posts/:id`, handle: (p, body) => ({ post: patchContent(p.id, { ...body, updatedAt: nowIso() }) }) },
   { method: "DELETE", pattern: `${W}/posts/:id`, handle: (p) => ({ post: contentStore.remove(p.id) }) },
   { method: "GET", pattern: `${W}/pages`, handle: () => ({ posts: contentStore.list().filter((c) => c.kind === "page").map((post) => ({ post })) }) },
   { method: "POST", pattern: `${W}/pages`, handle: (_p, body) => ({ post: contentStore.put({ id: nextId("content"), workspaceId: WS, kind: "page", title: body?.title ?? "Untitled", slug: (body?.title ?? "untitled").toLowerCase().replace(/\s+/g, "-"), bodyJson: {}, bodyFormat: "html", bodyHtml: "", status: "draft", updatedAt: nowIso(), version: 1 } as any) }) },
-  { method: "GET", pattern: `${W}/pages/:id`, handle: (p) => ({ post: contentStore.get(p.id) }) },
-  { method: "PUT", pattern: `${W}/pages/:id/html`, handle: (p, body) => ({ post: contentStore.patch(p.id, { bodyHtml: body?.html, updatedAt: nowIso() }) }) },
+  { method: "GET", pattern: `${W}/pages/:id`, handle: (p) => ({ post: findContent(p.id) }) },
+  { method: "PUT", pattern: `${W}/pages/:id/html`, handle: (p, body) => ({ post: patchContent(p.id, { bodyHtml: body?.html, updatedAt: nowIso() }) }) },
   { method: "DELETE", pattern: `${W}/pages/:id`, handle: (p) => ({ post: contentStore.remove(p.id) }) },
 
   // --- Presentation / Themes ---
@@ -800,9 +815,40 @@ export async function mockRequest<T>(path: string, init?: RequestInit, onOk?: (r
 const realFetch = window.fetch.bind(window);
 window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+  const pathname = new URL(url, window.location.origin).pathname;
   if (url === "/readyz" || url.endsWith("/readyz")) {
     return Promise.resolve(
       new Response(JSON.stringify({ ready: true }), { status: 200, headers: { "Content-Type": "application/json" } })
+    );
+  }
+  if (pathname === "/api/agents" || pathname === "/api/agents/rescan") {
+    return Promise.resolve(
+      new Response(JSON.stringify({ agents: [] }), { status: 200, headers: { "Content-Type": "application/json" } })
+    );
+  }
+  if (pathname === "/api/assistant/chats") {
+    const method = init?.method?.toUpperCase() ?? "GET";
+    const body = method === "POST"
+      ? { conversation: { id: nextId("chat"), title: null, titleSource: "fallback", messageCount: 0, createdAt: Date.now(), updatedAt: Date.now() } }
+      : { conversations: [] };
+    return Promise.resolve(
+      new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } })
+    );
+  }
+  if (pathname.startsWith("/api/assistant/chats/")) {
+    const body = pathname.endsWith("/messages") ? { messages: [] } : { ok: true };
+    return Promise.resolve(
+      new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } })
+    );
+  }
+  if (pathname.startsWith("/theme-assets/")) {
+    const isJson = pathname.endsWith(".json");
+    const body = isJson ? "{}" : "<!doctype html><html><head></head><body><main>{{ content }}</main></body></html>";
+    return Promise.resolve(
+      new Response(body, {
+        status: 200,
+        headers: { "Content-Type": isJson ? "application/json" : "text/html; charset=utf-8" },
+      })
     );
   }
   return realFetch(input, init);

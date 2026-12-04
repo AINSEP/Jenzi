@@ -6,7 +6,7 @@ import { useDismissibleDropdown } from '../hooks/useDismissibleDropdown';
  * or really) starting, plus its kebab menu's open/dismiss state. Both are thin wrappers over shared
  * hooks (`../hooks/useElapsedSeconds.ts`, `../hooks/useDismissibleDropdown.ts`) — this file exists
  * only so `ProjectCard.tsx` stays a pure render, per this codebase's feature-slicing convention (see
- * `apps/studio/src/components/Workbench.hooks.ts`'s header).
+ * `apps/vibecoding/src/components/Workbench.hooks.ts`'s header).
  */
 export function usePendingElapsed(isStarting: boolean): number {
   return useElapsedSeconds(isStarting);

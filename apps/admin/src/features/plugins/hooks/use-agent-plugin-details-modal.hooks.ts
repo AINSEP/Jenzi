@@ -1,67 +1,49 @@
-import { useState } from "react";
-
-import {
-  findBundledAgentPluginSourceFile,
-  getBundledAgentPluginSourceFiles,
-  type BundledAgentPluginSourceFile,
-} from "../agent-plugin-source-catalog";
+import { useAdminLocale } from "@/hooks/use-admin-locale.hooks";
+import type { Translate } from "@/lib/dictionary-translator";
+import { t as translate } from "../plugins-i18n";
+import { defaultAgentPluginsPort } from "./agent-plugins-dependencies.hooks";
+import type { AgentPluginsPort } from "./agent-plugins-port.hooks";
+import { usePluginPackageFiles, type PluginPackageFilesController } from "./use-plugin-package-files.hooks";
 
 /**
- * @file `AgentPluginDetailsModal`'s file-tree selection state, split out of the component per the
- * `use-<thing>.hooks.ts` convention `use-plugins.hooks.ts` uses for this same feature.
+ * @file `AgentPluginDetailsModal`'s data: one `AGENT_PLUGIN_FILES` read for the inspected plugin,
+ * mapped onto the shared viewer's rows, plus which file is selected.
  *
- * No `-port.hooks.ts`/`-dependencies.hooks.ts` pair: `getBundledAgentPluginSourceFiles`/
- * `findBundledAgentPluginSourceFile` are pure, compile-time-closed lookups over the allowlist in
- * `agent-plugin-source-catalog.ts` (see that file's own header — no path/loading adapter, no IO,
- * selecting a row can never become an arbitrary file read), the same "pure, no host boundary"
- * category `describeApiError` sits in for `use-plugins.hooks.ts`. There is nothing to inject a
- * fake for.
- */
-
-export interface AgentPluginDetailsModalController {
-  /** The plugin's full catalogued file list — `[]` for an unrecognized plugin id. */
-  files: readonly BundledAgentPluginSourceFile[];
-  /** The currently selected file, or `null` only when `files` itself is empty. */
-  selectedFile: BundledAgentPluginSourceFile | null;
-  /** Selects a file by its `relativePath` — an unrecognized path leaves the current selection in
-   *  place, since `selectedFile`'s own fallback chain never resolves to `null` while `files` has
-   *  entries. */
-  selectFile: (relativePath: string) => void;
-}
-
-/**
- * Owns which of a bundled plugin's source files is showing in the modal's content pane.
+ * REWRITTEN 2026-09-13: this hook used to read `agent-plugin-source-catalog.ts`, a compile-time list
+ * that knew only the plugins someone had hand-added — `supabase` and `tovuize-site` had no entry, so
+ * their eye button opened an empty viewer. It now reads the installed package from the server and
+ * delegates to the Plugins screen's own `usePluginPackageFiles`, so every installed plugin (switched
+ * on or off) shows its real files, and the stale-read and selection handling exist once.
  *
- * @param pluginId - The plugin whose bundled files to list — see
- *   {@link getBundledAgentPluginSourceFiles}'s own closed lookup.
- * @returns `files`, the currently `selectedFile`, and `selectFile` to change it.
- * @complexity Time/space: O(n) in the plugin's file count per lookup — a fixed, compile-time-small
- *   list (the `ui-ux-design` plugin catalogues 44 files), not a caller-controlled collection.
+ * `useX(dependencies)` / `useWiredX()` pair: a test composes {@link useAgentPluginDetailsModal} with
+ * `createFakeAgentPluginsPort`.
  */
-export function useAgentPluginDetailsModal(pluginId: string): AgentPluginDetailsModalController {
-  const files = getBundledAgentPluginSourceFiles(pluginId);
-  const [selectedPath, setSelectedPath] = useState(files[0]?.relativePath ?? "");
-  const selectedFile = findBundledAgentPluginSourceFile(files, selectedPath) ?? files[0] ?? null;
 
-  return { files, selectedFile, selectFile: setSelectedPath };
-}
+/** What `AgentPluginDetailsModal` renders from. `status`/`listNotice` are optional so a rendering
+ *  test's fake can supply just a file list; absent reads as nothing to report. */
+export type AgentPluginDetailsModalController = Pick<PluginPackageFilesController, "files" | "selectedFile" | "selectFile"> &
+  Partial<Pick<PluginPackageFilesController, "status" | "listNotice">>;
 
-/** `.md` files read better wrapped (prose); `plugin.json`/`.ts` sources usually read better
- *  unwrapped (structure). Only the wrap-toggle's *default* per file — see
- *  {@link useAgentPluginFileContent}. Moved here from `AgentPluginDetailsModal.tsx` alongside its
- *  one caller (feature-slicing pass). */
-function isMarkdownPath(path: string): boolean {
-  return path.toLowerCase().endsWith(".md");
+export interface AgentPluginDetailsModalDependencies {
+  readonly pluginId: string;
+  readonly port: Pick<AgentPluginsPort, "getAgentPluginFiles">;
+  readonly t: Translate;
 }
 
 /**
- * Zana port note (feature-slicing pass): `AgentPluginDetailsModal.tsx`'s `AgentPluginFileContent`
- * sub-component owned its own `wrap` toggle inline before this move — extracted verbatim, still
- * keyed by `relativePath` in the caller (`key={file.relativePath}`), so switching the selected file
- * still remounts this and resets `wrap` to the extension-based default rather than carrying a
- * manual toggle across files.
+ * Loads one installed Agent Plugin's package files once per `pluginId`.
+ *
+ * @complexity One GET per `pluginId`; O(files) per render (capped server-side at 200) — see
+ * {@link usePluginPackageFiles}.
  */
-export function useAgentPluginFileContent(relativePath: string) {
-  const [wrap, setWrap] = useState(() => isMarkdownPath(relativePath));
-  return { wrap, toggleWrap: () => setWrap((prev) => !prev) };
+export function useAgentPluginDetailsModal({ pluginId, port, t }: AgentPluginDetailsModalDependencies): PluginPackageFilesController {
+  return usePluginPackageFiles({ pluginId, port: { getPluginFiles: (id) => port.getAgentPluginFiles(id) }, t });
+}
+
+/** Binds the real `/api/.../agent-plugins/:id/files` client and a `plugins-i18n.ts` translator for
+ *  the current admin locale. */
+export function useWiredAgentPluginDetailsModal(pluginId: string): PluginPackageFilesController {
+  const locale = useAdminLocale();
+  const t = (key: string): string => translate(locale, key);
+  return useAgentPluginDetailsModal({ pluginId, port: defaultAgentPluginsPort, t });
 }

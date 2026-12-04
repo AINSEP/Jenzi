@@ -27,10 +27,10 @@ describe('isReservedDaemonPath', () => {
     expect(isReservedDaemonPath('/ADMIN')).toBe(true);
   });
 
-  it('no longer reserves /studio — studio-routes.ts answers it with a real route now', () => {
-    expect(isReservedDaemonPath('/studio')).toBe(false);
-    expect(isReservedDaemonPath('/studio/foo/bar')).toBe(false);
-    expect(isReservedDaemonPath('/Studio/Settings')).toBe(false);
+  it('no longer reserves /vibecoding — vibecoding-routes.ts answers it with a real route now', () => {
+    expect(isReservedDaemonPath('/vibecoding')).toBe(false);
+    expect(isReservedDaemonPath('/vibecoding/foo/bar')).toBe(false);
+    expect(isReservedDaemonPath('/Vibecoding/Settings')).toBe(false);
   });
 
   it('collapses repeated slashes before comparing', () => {
@@ -41,7 +41,7 @@ describe('isReservedDaemonPath', () => {
   it('does not treat a longer sibling name as a match — the adversarial case a naive ' +
     'string-prefix check would get wrong', () => {
     expect(isReservedDaemonPath('/administrator')).toBe(false);
-    expect(isReservedDaemonPath('/studios')).toBe(false);
+    expect(isReservedDaemonPath('/vibecodings')).toBe(false);
   });
 
   it('leaves the site root and unrelated paths unreserved', () => {
