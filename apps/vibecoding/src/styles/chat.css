@@ -1,5 +1,5 @@
 /**
- * Zana Vibecoding's skin for `@jini-ai/chat/react`'s `<ChatPane>`.
+ * Jenzi Vibecoding's skin for `@jini-ai/chat/react`'s `<ChatPane>`.
  *
  * `ChatPane` ships its OWN complete default theme (`CHAT_PANE_STYLES`, injected as an inline
  * `<style data-jini-chat-pane-styles>` by the component itself on every mount) rather than
@@ -7,7 +7,7 @@
  * presentational pieces (`Composer`/`MessageList`/etc. used directly), not to the batteries-
  * included `<ChatPane>` composed here. That theme reads every color/spacing decision through a
  * small set of `--jini-chat-*` custom properties declared once on `.jini-chat-pane` itself, so
- * re-theming the whole pane to match Zana's palette (Tovu admin's light theme, as of 2026-09-05) is
+ * re-theming the whole pane to match Jenzi's palette (Tovu admin's light theme, as of 2026-09-05) is
  * one override block, not a rule-by-rule rebuild — every descendant rule that reads e.g.
  * `var(--jini-chat-border)` picks up the new value automatically via ordinary CSS custom-property
  * inheritance, light or dark, with no changes needed in this file when `app.css`'s tokens move.
@@ -151,7 +151,7 @@
  * genuinely zero injected CSS (verified against its source, `@jini-ai/chat/react`'s
  * `ConversationList.tsx` — no `<style>` tag anywhere in it), so without these rules the switcher
  * renders as unstyled block elements with no panel surface of its own. Built from the same
- * `--jini-chat-*` custom properties the shell above already remaps to Zana's palette, so this
+ * `--jini-chat-*` custom properties the shell above already remaps to Jenzi's palette, so this
  * inherits whatever that palette currently is rather than pinning its own colors — mirrors Tovu
  * admin's `assistant.css`, which hits and documents this exact gap first.
  */

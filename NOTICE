@@ -1,4 +1,4 @@
-Zana
+Jenzi
 Copyright 2026 Leona Burime
 
 This product is licensed under the Apache License, Version 2.0. The full licence
@@ -8,7 +8,7 @@ text is in the LICENSE file at the root of this repository.
 UPSTREAM PROVENANCE
 --------------------------------------------------------------------------------
 
-Zana takes its product shape from Tovu (a CMS/website product: public site,
+Jenzi takes its product shape from Tovu (a CMS/website product: public site,
 per-site admin, content model) and wires it to Jini (a reusable engine for
 running coding agents) through Jini's published adapter packages. Both upstream
 projects are licensed Apache License, Version 2.0:
@@ -21,7 +21,7 @@ projects are licensed Apache License, Version 2.0:
 Ported / derived code in this repository:
 
   apps/admin/  -- ported from Tovu's admin. Retains Tovu's structure and much of
-                  its source, adapted to Zana's own data layer where the
+                  its source, adapted to Jenzi's own data layer where the
                   in-source comments note a port.
   apps/admin/, apps/vibecoding/, apps/server/
                -- depend on `@jini-ai/*` packages (agent runtime, protocol, UI,

@@ -1,5 +1,5 @@
 /**
- * @file Zana Vibecoding's shell/workbench component styles — reads tokens, never sets them.
+ * @file Jenzi Vibecoding's shell/workbench component styles — reads tokens, never sets them.
  *
  * Every color/radius/font/shadow value used below is a `var(--...)` reference into the token
  * contract declared in `../tokens.css`; the active theme's real values come from whichever

@@ -1,6 +1,6 @@
 /**
  * @file One-shot migration: adopts the pre-supervisor "Half Six" espresso-window sandbox
- * (`apps/server/.zana-data/sandboxes/app` — a real vibe-coded app a user built through Zana
+ * (`apps/server/.jenzi-data/sandboxes/app` — a real vibe-coded app a user built through Jenzi
  * Vibecoding before `project-supervisor.ts` existed) as a real supervised project, so it shows up
  * in the projects grid and starts/stops like any other site.
  *
@@ -32,6 +32,9 @@ import { fileURLToPath } from 'node:url';
 
 import { openCredentialVault } from '../dist/credential-vault.js';
 import type { VaultCrypto } from '../dist/credential-vault.js';
+import {
+  rebaseProjectDirectories, resolveDesktopDataDir, resolveExistingServerDataDir,
+} from '../dist/data-directories.js';
 import { openProjectRegistry, resolveRegistryFile } from '../dist/project-registry.js';
 import { createStorageDrivers } from '../dist/project-storage.js';
 import { createProjectSupervisor } from '../dist/project-supervisor.js';
@@ -41,17 +44,16 @@ const PROJECT_NAME = 'half-six';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..', '..', '..');
 
-/** Mirrors `main.ts`'s own private `resolveEnvPath` exactly, so this script resolves the same
- *  `sites/` and desktop-data directories the real app would rather than assuming its own paths. */
+/** Resolves the sites root the same way as `main.ts`. */
 function resolveEnvPath(envVar: string, fallback: string): string {
   const configured = (process.env[envVar] ?? '').trim();
   return configured.length > 0 ? path.resolve(configured) : path.resolve(fallback);
 }
 
-const sitesRoot = resolveEnvPath('ZANA_SITES_DIR', path.join(repoRoot, 'sites'));
-const desktopDataDir = resolveEnvPath('ZANA_DESKTOP_DATA_DIR', path.join(repoRoot, '.zana-desktop-data'));
+const sitesRoot = resolveEnvPath('JENZI_SITES_DIR', path.join(repoRoot, 'sites'));
+const desktopDataDir = resolveDesktopDataDir(repoRoot);
 
-const SOURCE_SANDBOX_DIR = path.join(repoRoot, 'apps', 'server', '.zana-data', 'sandboxes', 'app');
+const SOURCE_SANDBOX_DIR = path.join(resolveExistingServerDataDir(repoRoot), 'sandboxes', 'app');
 
 /** Debris an earlier agent session left inside the source sandbox — never part of the generated
  *  app and never wanted in the new project's copy. `node_modules` is excluded for the ordinary
@@ -106,6 +108,7 @@ async function main(): Promise<void> {
   const registry = await openProjectRegistry({
     registryFile: resolveRegistryFile({ dataDir: desktopDataDir }),
   });
+  await rebaseProjectDirectories(registry, repoRoot, sitesRoot);
   const supervisor = createProjectSupervisor({ registry, sitesRoot, repoRoot, storageDrivers });
 
   const existing = registry.list().find((row) => row.name === PROJECT_NAME);

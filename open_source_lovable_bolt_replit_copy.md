@@ -1204,7 +1204,7 @@ Needed parts:
 
 ### Why this matters
 
-For a Lovable/Zana/Tovu-like platform, generated apps need an admin panel by default.
+For a Lovable/Jenzi/Tovu-like platform, generated apps need an admin panel by default.
 
 Useful default admin features:
 
@@ -1356,7 +1356,7 @@ Useful if building “Tovu desktop + local server binary.”
 - **Agent:** OpenHands/Cline/Aider/OpenCode
 - **Analytics/logs:** PostHog/Sentry/Grafana/Loki
 
-### D. Tovu/Zana-style open-source app OS
+### D. Tovu/Jenzi-style open-source app OS
 
 - **Core:** TypeScript app platform
 - **App shell:** Next.js/Vite React

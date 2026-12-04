@@ -34,7 +34,7 @@ const reservedPorts = new Set<number>();
  * @overallScore 100/100
  */
 export async function allocateProjectPort(): Promise<number> {
-  const allocation = await allocatePort({ host: '127.0.0.1', label: 'zana-project', reserved: reservedPorts });
+  const allocation = await allocatePort({ host: '127.0.0.1', label: 'jenzi-project', reserved: reservedPorts });
   return allocation.port;
 }
 
@@ -55,7 +55,7 @@ export async function allocateProjectPort(): Promise<number> {
  */
 export async function isPortFree(port: number): Promise<boolean> {
   try {
-    await allocatePort({ host: '127.0.0.1', label: 'zana-project-probe', port, reserved: new Set() });
+    await allocatePort({ host: '127.0.0.1', label: 'jenzi-project-probe', port, reserved: new Set() });
     return true;
   } catch {
     return false;

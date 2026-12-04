@@ -11,6 +11,7 @@ import {
 } from '../data/mock';
 import { PROPOSE_EDITS_MACROS } from '../data/vibecodingDocument';
 import { createDaemonChatTransport } from '../data/chatTransport';
+import { readChatStorage } from '../data/chatStorage';
 import { daemonFetch } from '../data/daemonFetch';
 
 /**
@@ -107,8 +108,7 @@ function useRuntimeAccess(): ChatPaneRuntimeAccess {
  *  `../desktopShell.ts`), and each project's daemon — and, in the packaged app, the assets that
  *  serve Vibecoding itself — runs on its own port (`apps/desktop/src/project-ports.ts`), so the browser
  *  origin already IS the per-project boundary this key rides on. */
-// Keep the original storage key so existing conversations survive the section rename.
-const CHAT_HISTORY_STORAGE_KEY = 'zana.studio.chat-history.v1';
+const CHAT_HISTORY_STORAGE_KEY = 'jenzi.studio.chat-history.v1';
 
 /** How long to wait after the last change before writing to storage — the same "commit on settle,
  *  not on every tick" rule `../App.hooks.ts` applies to the dragged chat width, adapted for
@@ -140,7 +140,7 @@ function readStoredChatHistory(): StoredChatHistory | null {
     // Private browsing, a blocked-cookies profile and a screenshot/thumbnail context all throw on
     // access itself rather than returning null, so the try must wrap the read, not just the parse —
     // same reasoning as `../App.hooks.ts`'s `readStoredChatWidth`.
-    const raw = window.localStorage.getItem(CHAT_HISTORY_STORAGE_KEY);
+    const raw = readChatStorage(CHAT_HISTORY_STORAGE_KEY);
     if (raw === null) return null;
     const parsed = JSON.parse(raw) as Partial<StoredChatHistory> | null;
     if (

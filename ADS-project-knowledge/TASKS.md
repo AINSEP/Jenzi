@@ -1,4 +1,4 @@
-# Zana — task list
+# Jenzi — task list
 
 Working list, kept current by the coordinator session. Committed so it survives
 any session ending. Last updated: 2026-09-05.
@@ -204,13 +204,13 @@ tools at all.
 
 ## Next
 
-- [ ] **Make Zana all pnpm** *(approved)*. Blocked only on the tree being quiet. Requires the `link:` protocol, not plain deps: **`@jini-ai/server` and `@jini-ai/vibecoding` are not published to npm**, so a registry install cannot resolve. Delete `apps/{admin,studio}/package-lock.json`, align the `pnpm@9.0.0` pin with the installed 10.33.2, one root install
+- [ ] **Make Jenzi all pnpm** *(approved)*. Blocked only on the tree being quiet. Requires the `link:` protocol, not plain deps: **`@jini-ai/server` and `@jini-ai/vibecoding` are not published to npm**, so a registry install cannot resolve. Delete `apps/{admin,studio}/package-lock.json`, align the `pnpm@9.0.0` pin with the installed 10.33.2, one root install
 - [ ] **Gemini re-run** — a report was produced without working web search; re-run and see whether that's still broken. *Which report is not yet identified — ask Leona*
 - [x] **Mount the sandbox provider** — DONE (`dfef8e0`). `apps/server/src/sandbox-routes.ts` via `httpExtensions`, deliberately outside `src/sandbox/`. Five routes behind the bearer gate. Cold boot ~18s (real `npm install` + Vite), warm ~14ms. Sandbox files survive a restart
 - [x] **Sandbox loose ends** — DONE (`dfef8e0`). All 107 server tests now pass, `security.test.ts` among them — it had never once run
 - [x] **Read Tovu-Runner's provisioner** — DONE. `reports/20-tovu-runner-app-registry-prior-art.md` quotes `reconcile()` and the registry schema in full, so the source is no longer needed for this. (Mined under stale urgency — the entry had since been corrected to say Tovu-Runner is not being deleted soon. Cheap, read-only, and still the design input for the app registry.)
-- [ ] **App registry — preview persistence.** The port is `boot()` and nothing else: no id, no lookup. Files now survive a restart (fixed `projectName`); the running app still does not. Design input landed in `reports/20-tovu-runner-app-registry-prior-art.md`, which forces two corrections: prior art exists in **both** Tovu-Runner (the policy — argv-proof gating, four-outcome reconcile) **and** `@jini-ai/sidecar` (the primitives, already a Zana dep), so §7.2's "no prior art" is wrong on both halves. And **Zana cannot make the argv identity proof today** — the port travels via `env.PORT` and the app id is the child's cwd, neither of which appears in `ps -o command=`. Two fixes and a recommendation in §6.4
-- [ ] **Jini change: forward `security` from `createLocalNodeDaemon`.** One field plus one ternary in `create-local-node-daemon.ts:309-316`, which currently hardcodes `mode: 'jini-local'`. `sidecar-strict` already exists, has no loopback exemption, and carries 8 tests — it is simply unreachable from the preset. Landing it lets Zana delete `installStrictApiAuth` entirely
+- [ ] **App registry — preview persistence.** The port is `boot()` and nothing else: no id, no lookup. Files now survive a restart (fixed `projectName`); the running app still does not. Design input landed in `reports/20-tovu-runner-app-registry-prior-art.md`, which forces two corrections: prior art exists in **both** Tovu-Runner (the policy — argv-proof gating, four-outcome reconcile) **and** `@jini-ai/sidecar` (the primitives, already a Jenzi dep), so §7.2's "no prior art" is wrong on both halves. And **Jenzi cannot make the argv identity proof today** — the port travels via `env.PORT` and the app id is the child's cwd, neither of which appears in `ps -o command=`. Two fixes and a recommendation in §6.4
+- [ ] **Jini change: forward `security` from `createLocalNodeDaemon`.** One field plus one ternary in `create-local-node-daemon.ts:309-316`, which currently hardcodes `mode: 'jini-local'`. `sidecar-strict` already exists, has no loopback exemption, and carries 8 tests — it is simply unreachable from the preset. Landing it lets Jenzi delete `installStrictApiAuth` entirely
 - [x] **Use one pinned Node runtime for sandboxes** — DONE (`dfef8e0`). `sandbox/runtime.ts` resolves `ZANA_SANDBOX_NODE_BIN`/`ZANA_SANDBOX_NPM_CLI` and falls back to PATH; `apps/desktop/src/sandbox-runtime.ts` decides the path, so the driver never learns Electron exists. npm@11.19.0 vendored and run on Electron's Node, since Electron ships Node and no npm.
   **What makes the pin real:** the pinned bin dir leads PATH. Pinning only the direct child pins almost nothing — `npm run dev` reaches `node_modules/.bin/vite`, whose `#!/usr/bin/env node` walks straight back out to the user's Node one level down. Verified with system Node removed from PATH entirely: install exited 0 and the preview answered 200 on v24.20.0.
   **Caveat — the pin only engages through the desktop shell.** Running the server standalone (`pnpm dev`) still gets the PATH Node: confirmed live, Studio's terminal reported v24.2.0, not the pinned v24.20.0. That is the documented fallback, but it means dev and desktop run different Node majors.
@@ -225,7 +225,7 @@ tools at all.
 - [ ] **Stage 5b** — N apps, keyed, surviving a restart
 - [ ] **Stage 6** — deploy
 - [ ] **Vue and Angular templates.** Neutrality verified: one `SandboxFile[]` constant plus a dev command each. Template's `dev` script must bind `$PORT`. Both drivers hardcode `npm`, blocking pnpm/yarn-only templates
-- [ ] **Make the Zana Terminal real.** *(folded into `workbench-wiring`)* `Workbench.tsx:79` `TerminalTabs` is a static mockup of bolt.diy's — `TERMINAL_LINES` is a constant, the buttons do nothing. The daemon has a `terminal` feature and the sandbox can run commands
+- [ ] **Make the Jenzi Terminal real.** *(folded into `workbench-wiring`)* `Workbench.tsx:79` `TerminalTabs` is a static mockup of bolt.diy's — `TERMINAL_LINES` is a constant, the buttons do nothing. The daemon has a `terminal` feature and the sandbox can run commands
 
 ---
 

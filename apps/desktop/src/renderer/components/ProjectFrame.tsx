@@ -34,7 +34,7 @@ export function ProjectFrame({ project, view, url, hidden, onNavigation, onGuest
       <webview
         ref={webviewRef}
         src={url}
-        partition={`zana-project-${project.id}-${view}`}
+        partition={`jenzi-project-${project.id}-${view}`}
         allowpopups
         className="project-frame__webview"
       />

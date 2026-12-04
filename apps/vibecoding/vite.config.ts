@@ -9,7 +9,7 @@ import react from '@vitejs/plugin-react';
  *
  * `JINI_API_TOKEN` wins so an operator-run daemon works without a file. Otherwise this resolves the
  * token file the same way `apps/server/src/security.ts`'s `resolveTokenFile` does —
- * `ZANA_API_TOKEN_FILE`, else `~/.zana/api-token` (mode 0600).
+ * `JENZI_API_TOKEN_FILE`, else `~/.jenzi/api-token` (mode 0600).
  *
  * It is NOT `<dataDir>/api-token`, which is where this used to look. Agent runs execute at
  * `<dataDir>/workspace` with permissions bypassed, so a token beside it is one `../` from
@@ -22,16 +22,22 @@ import react from '@vitejs/plugin-react';
 function readDaemonToken(): string | null {
   const fromEnv = (process.env.JINI_API_TOKEN ?? '').trim();
   if (fromEnv.length > 0) return fromEnv;
-  const override = (process.env.ZANA_API_TOKEN_FILE ?? '').trim();
-  const file = path.resolve(
-    override.length > 0 ? override : path.join(os.homedir(), '.zana', 'api-token'),
-  );
+  const override = (process.env.JENZI_API_TOKEN_FILE ?? '').trim();
+  const home = os.homedir();
+  const file = path.resolve(override || path.join(home, '.jenzi', 'api-token'));
+  let token: string;
   try {
-    const token = fs.readFileSync(file, 'utf8').trim();
-    return token.length > 0 ? token : null;
-  } catch {
-    return null;
+    token = fs.readFileSync(file, 'utf8').trim();
+  } catch (error) {
+    if (override || (error as NodeJS.ErrnoException).code !== 'ENOENT') return null;
+    // The proxy can start before the daemon has copied the existing token to its new path.
+    try {
+      token = fs.readFileSync(path.join(home, '.zana', 'api-token'), 'utf8').trim();
+    } catch {
+      return null;
+    }
   }
+  return token || null;
 }
 
 export default defineConfig({
@@ -48,10 +54,10 @@ export default defineConfig({
     fs: { allow: [__dirname, path.resolve(__dirname, '../../../Jini')] },
     // Vibecoding talks to `apps/server`'s daemon (Stage 2 of `12-server-reuse-plan.md` §6).
     // Proxied rather than fetched cross-origin so the browser sends same-origin requests and
-    // the daemon's origin guard stays on; `ZANA_SERVER_URL` retargets it without a code edit.
+    // the daemon's origin guard stays on; `JENZI_SERVER_URL` retargets it without a code edit.
     proxy: {
       '/api': {
-        target: process.env.ZANA_SERVER_URL ?? 'http://127.0.0.1:5473',
+        target: process.env.JENZI_SERVER_URL ?? 'http://127.0.0.1:5473',
         changeOrigin: true,
         // The daemon is gated by a bearer token (`apps/server/src/security.ts`), so the proxy has
         // to present one. It is attached HERE, in the dev server, rather than shipped to the

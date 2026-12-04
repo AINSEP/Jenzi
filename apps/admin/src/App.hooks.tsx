@@ -12,7 +12,7 @@ import {
 import { publishScreenshotCaptured, subscribeToScreenshotCaptured } from "./lib/agent-screenshot-bus";
 import { installInternalLinkInterceptor, navigate } from "./lib/router";
 import { WORKSPACE_ID, api, onUnauthenticated, type AdminUser } from "./lib/api";
-import { IS_ZANA_MOCK_BACKEND } from "./lib/mock-backend";
+import { IS_JENZI_MOCK_BACKEND } from "./lib/mock-backend";
 import { subscribeToSettingsChanges } from "./lib/settings-events";
 import { publishSettingsRefresh } from "./lib/settings-refresh-bus";
 import { publishAssistantDockState, subscribeToAssistantDockRequests } from "./lib/assistant-dock-bus";
@@ -795,7 +795,7 @@ export function useAgentPageBridge(): UseAgentPageBridge {
   const agentPages = useMemo(() => buildAdminAgentPages(), []);
 
   useEffect(() => {
-    if (!contentEl || IS_ZANA_MOCK_BACKEND) return;
+    if (!contentEl || IS_JENZI_MOCK_BACKEND) return;
 
     const bridge = createFrontendSessionBridge({
       pageDriver: createDomPageDriver({ root: contentEl, pages: agentPages }),

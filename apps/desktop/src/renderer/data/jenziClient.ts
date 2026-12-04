@@ -1,45 +1,45 @@
-import type { CreateProjectInput, Project, ZanaApi } from '../types';
+import type { CreateProjectInput, Project, JenziApi } from '../types';
 
 /**
- * @file The renderer's only door into `window.zana` — every component calls through here, never the
+ * @file The renderer's only door into `window.jenzi` — every component calls through here, never the
  * global directly, so "the bridge is missing" is handled in one place instead of at every call site.
  *
  * Everything below assumes nothing about the main-process half of this contract being finished: it
- * degrades to a stated error the instant `window.zana` is undefined, rather than throwing a raw
+ * degrades to a stated error the instant `window.jenzi` is undefined, rather than throwing a raw
  * "Cannot read properties of undefined" a caller would have to decode.
  */
 
-/** A `window.zana` call that did not produce a usable result — either the bridge itself is absent,
+/** A `window.jenzi` call that did not produce a usable result — either the bridge itself is absent,
  *  or the call it reached rejected. `op` names which contract method failed (e.g.
  *  `"projects.start"`), for a caller that wants to react to more than the message. */
-export class ZanaBridgeError extends Error {
+export class JenziBridgeError extends Error {
   readonly op: string;
   constructor(op: string, detail: string) {
     super(detail);
-    this.name = 'ZanaBridgeError';
+    this.name = 'JenziBridgeError';
     this.op = op;
   }
 }
 
 const BRIDGE_MISSING_DETAIL =
-  "The Zana desktop bridge isn't available — this view only works inside the Zana desktop app.";
+  "The Jenzi desktop bridge isn't available — this view only works inside the Jenzi desktop app.";
 
 /**
- * Runs one `window.zana` call, turning both "the bridge is missing" and "the call rejected" into a
- * {@link ZanaBridgeError}.
+ * Runs one `window.jenzi` call, turning both "the bridge is missing" and "the call rejected" into a
+ * {@link JenziBridgeError}.
  * @param op - Contract method name, for the error's `op` and for anyone reading a stack trace.
  * @param fn - The call itself, given the live bridge.
- * @throws {@link ZanaBridgeError}.
+ * @throws {@link JenziBridgeError}.
  * @complexity O(1) plus whatever `fn` costs.
  * @overallScore 100/100
  */
-async function call<T>(op: string, fn: (api: ZanaApi) => Promise<T>): Promise<T> {
-  const api = window.zana;
-  if (!api) throw new ZanaBridgeError(op, BRIDGE_MISSING_DETAIL);
+async function call<T>(op: string, fn: (api: JenziApi) => Promise<T>): Promise<T> {
+  const api = window.jenzi;
+  if (!api) throw new JenziBridgeError(op, BRIDGE_MISSING_DETAIL);
   try {
     return await fn(api);
   } catch (cause) {
-    throw new ZanaBridgeError(op, cause instanceof Error ? cause.message : String(cause));
+    throw new JenziBridgeError(op, cause instanceof Error ? cause.message : String(cause));
   }
 }
 
@@ -66,12 +66,12 @@ export const openExternal = (url: string): Promise<void> => call('shell.openExte
  * @overallScore 100/100
  */
 export function subscribeToProjects(onProjects: (projects: Project[]) => void): () => void {
-  const api = window.zana;
+  const api = window.jenzi;
   if (!api) return () => {};
   return api.projects.onChange(onProjects);
 }
 
 /** @returns The sentence to show for any error this module's functions can throw. */
-export function describeZanaError(error: unknown): string {
+export function describeJenziError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

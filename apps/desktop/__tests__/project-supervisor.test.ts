@@ -37,8 +37,8 @@ async function makeSupervisor(): Promise<{
   sitesRoot: string;
   cleanup: () => Promise<void>;
 }> {
-  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'zana-supervisor-data-'));
-  const sitesRoot = await mkdtemp(path.join(os.tmpdir(), 'zana-supervisor-sites-'));
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'jenzi-supervisor-data-'));
+  const sitesRoot = await mkdtemp(path.join(os.tmpdir(), 'jenzi-supervisor-sites-'));
   const registry = await openProjectRegistry({ registryFile: resolveRegistryFile({ dataDir }) });
   const vault = await openCredentialVault({
     vaultFile: path.join(dataDir, 'vault', 'credential-vault.json'),
@@ -63,7 +63,7 @@ function baseRow(overrides: Partial<ProjectRow>): ProjectRow {
   return {
     id: 'row-1',
     name: 'Test Project',
-    projectDir: '/tmp/zana-does-not-need-to-exist',
+    projectDir: '/tmp/jenzi-does-not-need-to-exist',
     port: 1,
     desiredState: 'running',
     status: 'running',

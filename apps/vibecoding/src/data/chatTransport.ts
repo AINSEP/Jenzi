@@ -13,7 +13,7 @@ import { daemonFetch, daemonStream } from './daemonFetch';
  *
  * Adapted from Jini's own reference host (`Jini/examples/reference-web/src/daemon-transport.ts`)
  * rather than from Tovu's `apps/admin/src/lib/assistant-transport.ts`: Tovu's is 800 lines carrying
- * a BYOK path, an AG-UI canary path, attachment claims and agent-plugin refs, none of which Zana
+ * a BYOK path, an AG-UI canary path, attachment claims and agent-plugin refs, none of which Jenzi
  * has. The reference is the same four calls against the same routes with none of that. Two
  * deliberate divergences from it are marked below ({@link toChatRunStatus} and the JSON
  * `contextRef`).
@@ -41,7 +41,7 @@ import { daemonFetch, daemonStream } from './daemonFetch';
 /** Fields `ChatPane`'s `runContext` prop supplies per turn — the composer's live model and
  *  reasoning-effort picks. Read by name rather than spread, so a future `runContext` key can never
  *  silently shadow `prompt` in the encoded envelope. */
-interface ZanaRunContext {
+interface JenziRunContext {
   model?: unknown;
   reasoning?: unknown;
 }
@@ -93,7 +93,7 @@ function composeRunPrompt(history: readonly ChatMessage[], agentId: string): str
  * accepts.
  *
  * Plain JSON, diverging from the reference host's base64 `playground:<...>` encoding: both ends of
- * this envelope are Zana's (`apps/server/src/main.ts`'s `resolveRunInput` is the decoder), the
+ * this envelope are Jenzi's (`apps/server/src/main.ts`'s `resolveRunInput` is the decoder), the
  * value is a JSON request body rather than a URL segment so it needs no transport-safe alphabet,
  * and base64 would make every run's prompt unreadable in devtools and server logs for no gain.
  * Matches what Tovu's own admin transport sends.
@@ -103,7 +103,7 @@ function composeRunPrompt(history: readonly ChatMessage[], agentId: string): str
  * @complexity O(n) in prompt length.
  * @overallScore 100/100
  */
-function encodeRunContext(prompt: string, context: ZanaRunContext): string {
+function encodeRunContext(prompt: string, context: JenziRunContext): string {
   const model = typeof context.model === 'string' && context.model.length > 0 ? context.model : undefined;
   const reasoning =
     typeof context.reasoning === 'string' && context.reasoning.length > 0 ? context.reasoning : undefined;
@@ -318,7 +318,7 @@ async function streamRun(runId: string, handlers: RunHandlers, signal?: AbortSig
 }
 
 /**
- * Builds the `ChatTransport` `<ChatPane>` uses to run agents on Zana's daemon.
+ * Builds the `ChatTransport` `<ChatPane>` uses to run agents on Jenzi's daemon.
  *
  * Stateless and dependency-free — every method addresses the daemon by route, so there is nothing
  * to configure and nothing to keep in sync between calls. `startRun` returns as soon as the run
@@ -344,7 +344,7 @@ export function createDaemonChatTransport(): ChatTransport {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
-            contextRef: encodeRunContext(prompt, (input.context ?? {}) as ZanaRunContext),
+            contextRef: encodeRunContext(prompt, (input.context ?? {}) as JenziRunContext),
             agentId,
           }),
           signal: input.signal,
@@ -382,7 +382,7 @@ export function createDaemonChatTransport(): ChatTransport {
         {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ reason: 'Canceled from Zana Vibecoding' }),
+          body: JSON.stringify({ reason: 'Canceled from Jenzi Vibecoding' }),
         },
         { timeoutMs: FETCH_TIMEOUT_MS.QUICK },
       );

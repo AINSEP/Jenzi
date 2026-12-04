@@ -8,7 +8,7 @@
  * so every destructive action (SIGTERM, SIGKILL, a directory removal) must re-prove identity from
  * the process's own argv before acting — not just once, at the first read.
  *
- * **The identity invariant, decided here.** Zana's sandboxed sites pass their port via `env.PORT`
+ * **The identity invariant, decided here.** Jenzi's sandboxed sites pass their port via `env.PORT`
  * and identify themselves only by their spawning cwd — and neither an env var nor a cwd appears in
  * `ps -o command=`, which `ADS-project-knowledge/reports/21-multi-site-architecture.md` §8 names as
  * a blocker for exactly this kind of supervisor. That blocker is about `apps/server`'s *own*
@@ -19,7 +19,7 @@
  * parses no CLI arguments at all, so two trailing flags are inert to it and visible to nothing but
  * `ps`.
  *
- * **The chosen form:** `--zana-project-id=<uuid>` and `--zana-project-port=<port>`. The id is
+ * **The chosen form:** `--jenzi-project-id=<uuid>` and `--jenzi-project-port=<port>`. The id is
  * globally unique by construction (a fresh UUID per project, `project-supervisor.ts`'s `create`)
  * and the port corroborates it — the same two-part shape Tovu-Runner's own proof used (its install
  * dir, which embedded a uuid, plus `--port <n>`), adapted to a launch command this module fully
@@ -34,8 +34,12 @@ import { execFileSync } from 'node:child_process';
 
 /** Argv token prefixes. Exported so `project-process.ts`'s spawn call and this module's proof stay
  *  textually tied to one definition rather than two copies of the same string. */
-export const PROJECT_ID_ARG_PREFIX = '--zana-project-id=';
-export const PROJECT_PORT_ARG_PREFIX = '--zana-project-port=';
+export const PROJECT_ID_ARG_PREFIX = '--jenzi-project-id=';
+export const PROJECT_PORT_ARG_PREFIX = '--jenzi-project-port=';
+
+// A daemon launched before the upgrade can still own a migrated project's port and files.
+const LEGACY_PROJECT_ID_ARG_PREFIX = '--zana-project-id=';
+const LEGACY_PROJECT_PORT_ARG_PREFIX = '--zana-project-port=';
 
 /**
  * The two argv tokens a project's daemon is launched with, in order.
@@ -93,9 +97,13 @@ export function isProjectProcess(
 ): boolean {
   const command = readProcessCommand(pid);
   if (command === undefined) return false;
+  const args = new Set(command.split(/\s+/));
   return (
-    command.includes(`${PROJECT_ID_ARG_PREFIX}${project.id}`) &&
-    command.includes(`${PROJECT_PORT_ARG_PREFIX}${project.port}`)
+    args.has(`${PROJECT_ID_ARG_PREFIX}${project.id}`) &&
+    args.has(`${PROJECT_PORT_ARG_PREFIX}${project.port}`)
+  ) || (
+    args.has(`${LEGACY_PROJECT_ID_ARG_PREFIX}${project.id}`) &&
+    args.has(`${LEGACY_PROJECT_PORT_ARG_PREFIX}${project.port}`)
   );
 }
 

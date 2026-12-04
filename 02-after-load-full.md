@@ -2,7 +2,7 @@
   - banner [ref=f1e4]:
     - generic [ref=f1e5]:
       - button "Hide chat panel" [pressed] [ref=f1e6] [cursor=pointer]
-      - generic [ref=f1e9]: zana.studio
+      - generic [ref=f1e9]: jenzi.studio
     - generic [ref=f1e10]:
       - generic [ref=f1e11]: Glassmorphic Landing Page
       - button "Rename project" [ref=f1e12] [cursor=pointer]
@@ -103,7 +103,7 @@
                   - generic [ref=f1e222]: "added 284 packages, and audited 285 packages in 9s run `npm fund` for details > vite-react-typescript-starter@0.0.0 dev > vite VITE v6.0.7 ready in 412 ms ➜ Local: http://localhost:5173/ ➜ Network: use --host to expose"
             - button "Copy message" [ref=f1e224] [cursor=pointer]
         - generic [ref=f1e232]:
-          - textbox "How can Zana help you today?" [ref=f1e233]
+          - textbox "How can Jenzi help you today?" [ref=f1e233]
           - generic [ref=f1e234]:
             - button "Add context" [ref=f1e236] [cursor=pointer]:
               - generic [aria-hidden] [ref=f1e237]: 

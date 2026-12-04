@@ -9,9 +9,9 @@
  * Concretely, and not as a disclaimer — this is the list a reviewer should check a hosted
  * deployment against before assuming any of it got fixed:
  *
- *  - **Same uid.** Generated code can read and write anything this user can: `~/.ssh`, the Zana
- *    checkout itself, the daemon's own SQLite event log under `.zana-data`.
- *  - **Same network namespace.** It can reach `127.0.0.1:5473` — the Zana daemon — plus the LAN
+ *  - **Same uid.** Generated code can read and write anything this user can: `~/.ssh`, the Jenzi
+ *    checkout itself, the daemon's own SQLite event log under `.jenzi-data`.
+ *  - **Same network namespace.** It can reach `127.0.0.1:5473` — the Jenzi daemon — plus the LAN
  *    and the internet. The daemon's origin guard is not an authentication boundary against a
  *    process running on the same host.
  *  - **No resource limits.** No CPU, memory, disk or process-count cap. A generated app can fill
@@ -55,7 +55,7 @@ const DEFAULT_PREVIEW_CHECK_TIMEOUT_MS = 3_000;
 /**
  * Environment variables forwarded to sandboxed processes.
  *
- * An allowlist, not `process.env`. The server's own environment holds the credentials Zana runs
+ * An allowlist, not `process.env`. The server's own environment holds the credentials Jenzi runs
  * on — model API keys above all — and handing them to model-authored code is a real exposure that
  * costs one constant to avoid. This is not isolation (see the file header); it is declining to
  * make the unisolated case worse than it has to be. `HOME` is what npm needs for its cache; the

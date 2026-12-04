@@ -1,7 +1,7 @@
 /**
  * @module apps/server/src/sandbox
  *
- * Zana's adoption of `@jini-ai/sandbox`'s `SandboxProviderPort` — Stage 5a of
+ * Jenzi's adoption of `@jini-ai/sandbox`'s `SandboxProviderPort` — Stage 5a of
  * `12-server-reuse-plan.md` §6.
  *
  * One line mounts it:
@@ -17,7 +17,7 @@
  *
  * The one thing a host may want to hand in is `runtime` — which Node and which npm generated apps
  * run on. Omitted, it is resolved from the environment (a pin if one was set, `PATH` otherwise), so
- * `pnpm --filter @zana/server dev` needs no ceremony. The desktop shell sets the pin because it
+ * `pnpm --filter @jenzi/server dev` needs no ceremony. The desktop shell sets the pin because it
  * ships a Node of its own; see `runtime.ts` for why this directory never names what that is.
  *
  * There is deliberately no HTTP surface here. Stage 5a is "implement the port with a local

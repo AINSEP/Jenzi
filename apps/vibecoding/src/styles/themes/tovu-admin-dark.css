@@ -4,7 +4,7 @@
  * Verbatim oklch values from `Tovu/apps/admin/src/styles.css`'s `:root[data-theme="dark"]` block
  * (lines 154-207 as read 2026-09-05) — a real, fully-designed Tovu theme, just not the one their
  * app ships by default (see `tovu-admin.css`'s header). The active theme is that light one; this
- * file exists so the dark branch isn't lost, and so a future "switch Zana to dark" ask is a
+ * file exists so the dark branch isn't lost, and so a future "switch Jenzi to dark" ask is a
  * one-line import change in `main.tsx`, not a re-derivation.
  *
  * Every name here must already exist in `../tokens.css` — this file only supplies real values for

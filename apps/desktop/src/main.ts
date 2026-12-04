@@ -1,12 +1,12 @@
 /**
  * @module main
  *
- * Zana's Electron main process — the assembly point, and deliberately nothing else.
+ * Jenzi's Electron main process — the assembly point, and deliberately nothing else.
  *
  * Every shell mechanic (single-instance lock, window tracking, protocol handling, sidecar launch,
  * shell operations) comes from `@jini-ai/desktop-host/electron`, which takes the real Electron
  * modules as injected structural surfaces and carries no `electron` dependency of its own
- * (`create-electron-desktop-host.ts:19-32`). Zana is the third consumer of that package, after
+ * (`create-electron-desktop-host.ts:19-32`). Jenzi is the third consumer of that package, after
  * Jini's own `examples/reference-desktop` (`src/main.ts:1-7`) and Tovu-Runner
  * (`src/main/main.ts:16`) — the shape below follows both rather than inventing a third.
  *
@@ -30,12 +30,13 @@
  * `sandbox-runtime.ts` (which Node generated apps run on) is still used, pinned once here and
  * merged into every project's spawn environment.
  *
- * `preload.ts` exposes the supervisor via `contextBridge` (`window.zana.projects.*`,
- * `window.zana.shell.openExternal`), and `registerProjectIpc` below wires each channel to a real
+ * `preload.ts` exposes the supervisor via `contextBridge` (`window.jenzi.projects.*`,
+ * `window.jenzi.shell.openExternal`), and `registerProjectIpc` below wires each channel to a real
  * handler. The exposed surface is still deliberately narrow — five project verbs, a change feed,
  * and one origin-checked `openExternal` — not a general IPC free-for-all.
  */
 import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron';
+import { existsSync, writeFileSync } from 'node:fs';
 import { access } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -43,6 +44,9 @@ import { fileURLToPath } from 'node:url';
 import { createElectronDesktopHost, type ElectronDesktopHostSurfaces } from '@jini-ai/desktop-host/electron';
 
 import { openCredentialVault } from './credential-vault.js';
+import {
+  LEGACY_DESKTOP_NAME, migrateDataDirectory, rebaseProjectDirectories, resolveDesktopDataDir,
+} from './data-directories.js';
 import { electronVaultCrypto } from './electron-crypto.js';
 import {
   PROJECT_IPC_CHANNELS,
@@ -55,7 +59,7 @@ import { createProjectSupervisor, type ProjectSupervisor } from './project-super
 import { prepareSandboxRuntime } from './sandbox-runtime.js';
 
 /**
- * The Zana checkout root, from this file's own location — `apps/desktop/dist/main.js`, so three up.
+ * The Jenzi checkout root, from this file's own location — `apps/desktop/dist/main.js`, so three up.
  *
  * `import.meta.url` and never `process.cwd()`: a double-clicked macOS bundle has cwd `/`, and
  * `12-server-reuse-plan.md` §8 point 2 names this as the trap Tovu already paid for. Everything
@@ -69,9 +73,9 @@ const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 /**
  * Where a project's own directory lives — `<sitesRoot>/<id>`, one per project, each holding that
- * project's `ZANA_DATA_DIR` (its sandboxed app, its own `daemon.json`, its own logs).
+ * project's `JENZI_DATA_DIR` (its sandboxed app, its own `daemon.json`, its own logs).
  *
- * `ZANA_SITES_DIR` mirrors `21-multi-site-architecture.md` §4's recommendation: one env var, the
+ * `JENZI_SITES_DIR` mirrors `21-multi-site-architecture.md` §4's recommendation: one env var, the
  * container-volume knob, rather than a family of per-subpath overrides. Repo-root-relative by
  * default, never `process.cwd()`-relative — a double-clicked bundle's cwd is not this checkout.
  *
@@ -79,15 +83,32 @@ const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
  * directory must never be committed into this repo. `sites/` is gitignored at the repo root; see
  * that file's comment for why.
  */
-const sitesRoot = resolveEnvPath('ZANA_SITES_DIR', path.join(repoRoot, 'sites'));
+const sitesRoot = resolveEnvPath('JENZI_SITES_DIR', path.join(repoRoot, 'sites'));
 
-/**
- * Where THIS supervisor's own bookkeeping lives — the project registry file, the credential vault,
- * and the sandbox runtime's Node/npm pin. Deliberately separate from any individual project's
- * directory under `sitesRoot` (customer code, never this app's own state, and never where a
- * credential may live — see `credential-vault.ts`'s `assertVaultOutsideSites`).
- */
-const desktopDataDir = resolveEnvPath('ZANA_DESKTOP_DATA_DIR', path.join(repoRoot, '.zana-desktop-data'));
+const desktopName = app.getName();
+if (!app.commandLine.hasSwitch('user-data-dir')) {
+  // Resolve the default ourselves because Electron's userData getter creates the directory.
+  const appDataDir = app.getPath('appData');
+  const profileDir = path.join(appDataDir, desktopName);
+  const legacyProfileDir = path.join(appDataDir, LEGACY_DESKTOP_NAME);
+  const legacyKeyMarker = '.legacy-safe-storage';
+  const usesNamedStorageKey = process.platform === 'darwin' || process.platform === 'linux';
+  if (usesNamedStorageKey && !existsSync(profileDir) && existsSync(legacyProfileDir)) {
+    // Move the marker with the profile so a restart cannot lose the encryption identity.
+    try {
+      writeFileSync(path.join(legacyProfileDir, legacyKeyMarker), '', { flag: 'a', mode: 0o600 });
+    } catch (error) {
+      if (!existsSync(path.join(profileDir, legacyKeyMarker))) throw error;
+    }
+  }
+  migrateDataDirectory(profileDir, legacyProfileDir);
+  if (usesNamedStorageKey && existsSync(path.join(profileDir, legacyKeyMarker))) {
+    // Electron snapshots the name for safeStorage during startup. Keep that key
+    // for upgraded profiles so the existing encrypted vault can still be opened.
+    app.setPath('userData', profileDir);
+    app.setName(LEGACY_DESKTOP_NAME);
+  }
+}
 
 /** Resolves an absolute path from an environment variable, or `path.resolve`s the fallback when
  *  the variable is unset or blank. @complexity O(1). @overallScore 100/100 */
@@ -174,8 +195,8 @@ const DEFAULT_RENDERER_DEV_URL = 'http://localhost:5573';
  * Resolves where the project-supervisor renderer is served from.
  *
  * Packaged (`app.isPackaged`): the Vite-built `dist-renderer/index.html`, produced by
- * `pnpm --filter @zana/desktop run build:renderer` (`vite.config.ts`'s `base: './'` is what lets it
- * load with no server behind it). Otherwise: `ZANA_DESKTOP_UI_URL`, or the renderer's own dev
+ * `pnpm --filter @jenzi/desktop run build:renderer` (`vite.config.ts`'s `base: './'` is what lets it
+ * load with no server behind it). Otherwise: `JENZI_DESKTOP_UI_URL`, or the renderer's own dev
  * server default — mirroring `vibecoding-target.ts`'s `resolveVibecodingTarget` override pattern for the
  * same reason: Vite's `strictPort: false` means a second instance of this app's dev server can land
  * on a different port, and that is not discoverable from outside Vite.
@@ -189,7 +210,7 @@ function resolveRendererTarget(): RendererTarget {
     const indexPath = path.join(appRoot, 'dist-renderer', 'index.html');
     return { url: `file://${indexPath}`, isFile: true };
   }
-  const configured = (process.env.ZANA_DESKTOP_UI_URL ?? '').trim();
+  const configured = (process.env.JENZI_DESKTOP_UI_URL ?? '').trim();
   return { url: configured.length > 0 ? configured : DEFAULT_RENDERER_DEV_URL, isFile: false };
 }
 
@@ -256,7 +277,7 @@ let mainWindow: BrowserWindow | null = null;
 function createBrowserWindow(options: Parameters<ElectronDesktopHostSurfaces['createBrowserWindow']>[0]): BrowserWindow {
   const window = new BrowserWindow({
     ...options,
-    title: 'Zana',
+    title: 'Jenzi',
     minWidth: 900,
     minHeight: 640,
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
@@ -274,8 +295,8 @@ function createBrowserWindow(options: Parameters<ElectronDesktopHostSurfaces['cr
       webviewTag: true,
       // `.cjs`, and built by `vite.preload.config.ts` rather than emitted by `tsc`: this package is
       // `"type": "module"`, and Electron cannot load an ESM preload into a `sandbox: true` renderer.
-      // It fails silently — no error on either side, `window.zana` simply never appears, and the
-      // renderer shows `zanaClient.ts`'s bridge-missing state from inside the desktop app. See that
+      // It fails silently — no error on either side, `window.jenzi` simply never appears, and the
+      // renderer shows `jenziClient.ts`'s bridge-missing state from inside the desktop app. See that
       // config's file doc for the whole constraint.
       preload: path.join(path.dirname(fileURLToPath(import.meta.url)), 'preload.cjs'),
     },
@@ -339,6 +360,8 @@ const host = createElectronDesktopHost({
  * app, exactly as it would be for Tovu-Runner's `<webview>`.
  */
 async function boot(): Promise<void> {
+  // Supervisor state is separate from customer projects under sitesRoot.
+  const desktopDataDir = resolveDesktopDataDir(repoRoot);
   // Which Node generated apps run on, decided here because this is the process that knows it ships
   // one. `process.execPath` is the Electron binary; `sandbox-runtime.ts` turns it into something a
   // sandbox can spawn as `node`, and each project's daemon receives it as two environment variables
@@ -348,7 +371,7 @@ async function boot(): Promise<void> {
     appRoot,
     electronBin: process.execPath,
   });
-  console.log(`[zana-desktop] ${sandboxRuntime.summary}`);
+  console.log(`[jenzi-desktop] ${sandboxRuntime.summary}`);
 
   // Initialized once, on whichever `boot()` call is first to run (macOS can call this again via
   // `activate` after every window closes) — never re-initialized, since a second registry load
@@ -364,6 +387,7 @@ async function boot(): Promise<void> {
     const registry = await openProjectRegistry({
       registryFile: resolveRegistryFile({ dataDir: desktopDataDir }),
     });
+    await rebaseProjectDirectories(registry, repoRoot, sitesRoot);
     supervisor = createProjectSupervisor({
       registry,
       sitesRoot,
@@ -382,13 +406,13 @@ async function boot(): Promise<void> {
 
   if (!(await isRendererReachable(rendererTarget))) {
     throw new Error(
-      `Zana's renderer is not reachable at ${rendererTarget.url}. ` +
+      `Jenzi's renderer is not reachable at ${rendererTarget.url}. ` +
         (app.isPackaged
-          ? 'The packaged build is missing dist-renderer/index.html — run `pnpm --filter @zana/desktop run build:renderer`.'
-          : 'Start it with `pnpm --filter @zana/desktop run dev:renderer`, then relaunch.'),
+          ? 'The packaged build is missing dist-renderer/index.html — run `pnpm --filter @jenzi/desktop run build:renderer`.'
+          : 'Start it with `pnpm --filter @jenzi/desktop run dev:renderer`, then relaunch.'),
     );
   }
-  console.log(`[zana-desktop] renderer ${rendererTarget.url}`);
+  console.log(`[jenzi-desktop] renderer ${rendererTarget.url}`);
 
   await host.ports.windowLifecycle.createWindow({
     url: rendererTarget.url,
@@ -410,11 +434,12 @@ async function openOrFocusWindow(): Promise<void> {
 // exit — the pattern `examples/reference-desktop/src/main.ts:70` uses.
 if (host.ports.singleInstance.claim(() => host.ports.windowLifecycle.showMainWindow())) {
   app.whenReady().then(() => {
+    app.setName(desktopName);
     boot().catch((error: unknown) => {
       // A failed boot is fatal and is shown, not logged into a window nobody opened: at this point
       // there is nothing to render.
       const message = error instanceof Error ? error.message : String(error);
-      dialog.showErrorBox('Zana could not start', message);
+      dialog.showErrorBox('Jenzi could not start', message);
       app.quit();
     });
   }, () => undefined);

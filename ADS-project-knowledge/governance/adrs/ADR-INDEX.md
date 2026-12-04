@@ -1,4 +1,4 @@
-# ADR Index — Zana
+# ADR Index — Jenzi
 
 Governance ADRs: cross-cutting rules that constrain files outside any single feature. Agents
 whose target files match a `Scope glob` below must read that ADR before editing.

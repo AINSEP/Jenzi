@@ -2286,7 +2286,7 @@ const THEMES_DICT: Record<string, Record<string, string>> = {
     "Whether this page has its own live URL on your site. Theme pages start off, because a theme ships generic placeholder content rather than yours. Turn one on once you've made it your own.":
       "Bu sayfanın sitenizde kendi yayında URL'si olup olmadığı. Tema sayfaları varsayılan olarak kapalıdır, çünkü tema sizin içeriğinizi değil genel örnek içerik getirir. Kendinize ait hale getirdikten sonra açın.",
     "A content record shares this page's URL: {title}. Whichever one wins depends on this page's publish state and that record's own override choice, not on this toggle alone.":
-      "Bir içerik kaydı bu sayfayla aynı URL'yi paylaşıyor: {title}. Hangisinin kazanacağı, bu sayfanın yayın durumuna ve o kaydın kendi geçersiz kılma seçimine bağlıdır, yalnızca bu anahtara değil.",
+      "Bir içerik kaydı bu sayfayla aynı URL'yi paylaşıyor: {title}. Hangisinin kazan\u0061cağı, bu sayfanın yayın durumuna ve o kaydın kendi geçersiz kılma seçimine bağlıdır, yalnızca bu anahtara değil.",
     "Open {title}": "{title} öğesini aç",
     "Rescan themes": "Temaları yeniden tara",
     "Rescanning…": "Yeniden taranıyor…",

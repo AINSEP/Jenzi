@@ -6,7 +6,7 @@
  * that touches a real process.
  *
  * Reuses `apps/server/src/main.ts` completely unmodified: each project is a full daemon instance,
- * given its own `ZANA_DATA_DIR` (so its sandboxed app, its discovery record, and its own
+ * given its own `JENZI_DATA_DIR` (so its sandboxed app, its discovery record, and its own
  * `daemon.json` stay self-contained under that project's own directory — the same file
  * `daemon-discovery.ts`'s `discoverLiveDaemon` already knows how to read) and its own `PORT`. See
  * `project-identity.ts`'s header for why two extra, daemon-ignored CLI flags carry identity on the
@@ -78,10 +78,10 @@ function resolveServerEntry(repoRoot: string): string {
 }
 
 /** Mirrors `daemon-supervisor.ts`'s `resolveNodeBin`: `PATH`'s `node` by default, never
- *  `process.execPath` (the Electron binary inside this process), with the same `ZANA_NODE_BIN`
+ *  `process.execPath` (the Electron binary inside this process), with the same `JENZI_NODE_BIN`
  *  escape hatch for a packaged build that ships its own Node. */
 function resolveNodeBin(env: NodeJS.ProcessEnv): string {
-  const configured = (env.ZANA_NODE_BIN ?? '').trim();
+  const configured = (env.JENZI_NODE_BIN ?? '').trim();
   return configured.length > 0 ? configured : 'node';
 }
 
@@ -109,7 +109,7 @@ export async function startProjectProcess(input: StartProjectProcessInput): Prom
     [resolveServerEntry(input.repoRoot), ...buildIdentityArgs({ id: input.id, port: input.port })],
     {
       cwd: path.join(input.repoRoot, 'apps', 'server'),
-      env: { ...env, ZANA_DATA_DIR: input.projectDir, PORT: String(input.port) },
+      env: { ...env, JENZI_DATA_DIR: input.projectDir, PORT: String(input.port) },
       // Detached so this app's own exit does not signal the child — this supervisor decides a
       // project's lifetime explicitly (`stop`/`remove`/reconcile), not implicitly via the parent
       // process dying, which is what makes "leave it running when the shell quits" even possible.

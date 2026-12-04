@@ -1,6 +1,6 @@
 /**
  * @file The "dummy app" for the ports-and-adapters spike: a tiny in-memory Recipes app, standing
- * in for something a user vibecoded in Zana Studio. Two entities, one relation (`Recipe.authorId`
+ * in for something a user vibecoded in Jenzi Studio. Two entities, one relation (`Recipe.authorId`
  * -> `Author.id`) — deliberately, to test whether that relation can be expressed through any
  * `@jini-ai/admin/core` port. See `authors-port.adapter.ts`'s file header for the answer on the
  * `Author` half; `Recipe` has no adapter at all (see that same header for why).

@@ -2,7 +2,7 @@
  * A drift detector, not a snapshot.
  *
  * `local-template.ts`'s header makes two claims about Jini's `DEFAULT_VITE_REACT_TEMPLATE` that
- * justify Zana carrying its own copy at all — that it sets `hmr: false`, and that it ships
+ * justify Jenzi carrying its own copy at all — that it sets `hmr: false`, and that it ships
  * `vite --host`. Both are read out of Jini's real source here rather than trusted, because a
  * comment asserting something about another repo's file is exactly the kind of claim that goes
  * stale silently. The parity assertions do the other half: if Jini changes a file this template

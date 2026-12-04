@@ -13,8 +13,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
  * 1. **`.cjs`, not `.js`.** This package is `"type": "module"`, so a `.js` file is ESM — and Electron
  *    cannot load an ESM preload into a renderer with `sandbox: true` (`src/main.ts`'s
  *    `createBrowserWindow`). It fails SILENTLY: no main-process error, no renderer error, the
- *    preload simply never runs and `window.zana` is never defined. The renderer's only symptom is
- *    `zanaClient.ts`'s bridge-missing state — "this view only works inside the Zana desktop app" —
+ *    preload simply never runs and `window.jenzi` is never defined. The renderer's only symptom is
+ *    `jenziClient.ts`'s bridge-missing state — "this view only works inside the Jenzi desktop app" —
  *    shown from inside the desktop app, which reads as the window being broken rather than the
  *    preload being unloadable. The `.cjs` extension is what opts this one file back out of the
  *    package's ESM default.

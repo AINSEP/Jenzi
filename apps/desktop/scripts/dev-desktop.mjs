@@ -8,10 +8,10 @@ const desktopDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '.
 const repoRoot = path.resolve(desktopDir, '..', '..');
 const pnpmCommand = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
 const defaultRendererUrl = 'http://localhost:5573';
-const configuredRendererUrl = process.env.ZANA_DESKTOP_UI_URL?.trim();
+const configuredRendererUrl = process.env.JENZI_DESKTOP_UI_URL?.trim();
 const rendererUrl = configuredRendererUrl || defaultRendererUrl;
 const defaultAdminUrl = 'http://localhost:5373';
-const configuredAdminUrl = process.env.ZANA_ADMIN_DEV_URL?.trim();
+const configuredAdminUrl = process.env.JENZI_ADMIN_DEV_URL?.trim();
 const adminUrl = configuredAdminUrl || defaultAdminUrl;
 
 let rendererProcess;
@@ -80,15 +80,15 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 }
 
 try {
-  console.log('[zana-desktop] building main process and preload');
+  console.log('[jenzi-desktop] building main process and preload');
   await waitForExit(spawnCommand(['run', 'build']), 'Desktop build');
 
   if (configuredRendererUrl) {
-    console.log(`[zana-desktop] using configured renderer at ${rendererUrl}`);
-  } else if (await isExpectedPage(rendererUrl, '<title>Zana</title>')) {
-    console.log(`[zana-desktop] reusing renderer already running at ${rendererUrl}`);
+    console.log(`[jenzi-desktop] using configured renderer at ${rendererUrl}`);
+  } else if (await isExpectedPage(rendererUrl, '<title>Jenzi</title>')) {
+    console.log(`[jenzi-desktop] reusing renderer already running at ${rendererUrl}`);
   } else {
-    console.log(`[zana-desktop] starting renderer at ${rendererUrl}`);
+    console.log(`[jenzi-desktop] starting renderer at ${rendererUrl}`);
     rendererProcess = spawnCommand([
       'run',
       'dev:renderer',
@@ -101,27 +101,27 @@ try {
   }
 
   if (configuredAdminUrl) {
-    console.log(`[zana-desktop] using configured Admin at ${adminUrl}`);
-  } else if (await isExpectedPage(`${adminUrl}/admin/`, '<title>Zana Admin</title>')) {
-    console.log(`[zana-desktop] reusing Admin already running at ${adminUrl}`);
+    console.log(`[jenzi-desktop] using configured Admin at ${adminUrl}`);
+  } else if (await isExpectedPage(`${adminUrl}/admin/`, '<title>Jenzi Admin</title>')) {
+    console.log(`[jenzi-desktop] reusing Admin already running at ${adminUrl}`);
   } else {
-    console.log(`[zana-desktop] starting Admin at ${adminUrl}`);
+    console.log(`[jenzi-desktop] starting Admin at ${adminUrl}`);
     adminProcess = spawnCommand(
-      ['--filter', '@zana/admin', 'dev', '--host', 'localhost', '--port', '5373', '--strictPort'],
+      ['--filter', '@jenzi/admin', 'dev', '--host', 'localhost', '--port', '5373', '--strictPort'],
       { cwd: repoRoot },
     );
   }
 
   await Promise.all([
-    waitForUrl('Desktop renderer', rendererUrl, rendererProcess, '<title>Zana</title>'),
-    waitForUrl('Admin', `${adminUrl.replace(/\/$/, '')}/admin/`, adminProcess, '<title>Zana Admin</title>'),
+    waitForUrl('Desktop renderer', rendererUrl, rendererProcess, '<title>Jenzi</title>'),
+    waitForUrl('Admin', `${adminUrl.replace(/\/$/, '')}/admin/`, adminProcess, '<title>Jenzi Admin</title>'),
   ]);
-  console.log('[zana-desktop] opening Electron');
+  console.log('[jenzi-desktop] opening Electron');
   electronProcess = spawnCommand(['run', 'start'], {
     env: {
       ...process.env,
-      ZANA_DESKTOP_UI_URL: rendererUrl,
-      ZANA_ADMIN_DEV_URL: adminUrl,
+      JENZI_DESKTOP_UI_URL: rendererUrl,
+      JENZI_ADMIN_DEV_URL: adminUrl,
     },
   });
   const watchedProcesses = [waitForExit(electronProcess, 'Electron')];
@@ -141,7 +141,7 @@ try {
   }
   await Promise.race(watchedProcesses);
 } catch (error) {
-  console.error(`[zana-desktop] ${error instanceof Error ? error.message : String(error)}`);
+  console.error(`[jenzi-desktop] ${error instanceof Error ? error.message : String(error)}`);
   process.exitCode = 1;
 } finally {
   stop();

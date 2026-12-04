@@ -32,10 +32,10 @@ describe('Admin project proxy contract', () => {
     expect(stripHopByHopHeaders({
       connection: 'keep-alive',
       'content-type': 'text/html',
-      'x-zana-test': 'yes',
+      'x-jenzi-test': 'yes',
     })).toEqual({
       'content-type': 'text/html',
-      'x-zana-test': 'yes',
+      'x-jenzi-test': 'yes',
     });
   });
 

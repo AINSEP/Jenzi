@@ -14,7 +14,7 @@ import {
 } from "../rules";
 
 /**
- * Zana port note (feature-slicing pass): all of `ExternalMcpSettingsPanel.tsx`'s own state and
+ * Jenzi port note (feature-slicing pass): all of `ExternalMcpSettingsPanel.tsx`'s own state and
  * effects — the add-form open/closed toggle, the transport/auth-mode "smart default" guesses, and
  * the two effects that keep them in sync — lived directly in that component before this move.
  * Extracted verbatim (no behavior change) so the panel's own `.tsx` is a thin render layer and this

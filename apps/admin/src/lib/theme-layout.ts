@@ -1,5 +1,5 @@
 /**
- * Zana port note: copied verbatim from Tovu's `apps/website/src/features/theme/theme-layout.ts`
+ * Jenzi port note: copied verbatim from Tovu's `apps/website/src/features/theme/theme-layout.ts`
  * (imported there via the `@tovu/theme-layout` alias — see `vite.config.ts`/`tsconfig.json`).
  * Deliberately unmodified: the module is pure (no `node:fs`/`node:path`), has no Tovu-specific
  * branding or types, and is exactly the kind of generic resolver that belongs in a shared package

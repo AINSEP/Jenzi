@@ -8,7 +8,7 @@
  * from disk rather than trusting the in-memory `ProjectRegistry.list()`, since "does this survive
  * being written to a real file" is exactly the question a mocked registry could never answer.
  *
- * Uses scratch `ZANA_SITES_DIR` / `ZANA_DESKTOP_DATA_DIR` env vars, resolved the same way `main.ts`
+ * Uses scratch `JENZI_SITES_DIR` / `JENZI_DESKTOP_DATA_DIR` env vars, resolved the same way `main.ts`
  * resolves them, so this test exercises the same env-var wiring the real app boots with rather than
  * bypassing it by constructing tempdirs directly.
  */
@@ -65,18 +65,18 @@ describe('project lifecycle (real apps/server daemon, end to end)', () => {
   let vibecodingPort: number;
 
   beforeAll(async () => {
-    scratchBase = await mkdtemp(path.join(os.tmpdir(), 'zana-project-lifecycle-'));
-    process.env.ZANA_SITES_DIR = path.join(scratchBase, 'sites');
-    process.env.ZANA_DESKTOP_DATA_DIR = path.join(scratchBase, 'desktop-data');
-    sitesRoot = resolveEnvPath('ZANA_SITES_DIR', '');
-    desktopDataDir = resolveEnvPath('ZANA_DESKTOP_DATA_DIR', '');
+    scratchBase = await mkdtemp(path.join(os.tmpdir(), 'jenzi-project-lifecycle-'));
+    process.env.JENZI_SITES_DIR = path.join(scratchBase, 'sites');
+    process.env.JENZI_DESKTOP_DATA_DIR = path.join(scratchBase, 'desktop-data');
+    sitesRoot = resolveEnvPath('JENZI_SITES_DIR', '');
+    desktopDataDir = resolveEnvPath('JENZI_DESKTOP_DATA_DIR', '');
     registryFile = resolveRegistryFile({ dataDir: desktopDataDir });
     supervisorA = await buildSupervisor();
   });
 
   afterAll(async () => {
-    delete process.env.ZANA_SITES_DIR;
-    delete process.env.ZANA_DESKTOP_DATA_DIR;
+    delete process.env.JENZI_SITES_DIR;
+    delete process.env.JENZI_DESKTOP_DATA_DIR;
     await rm(scratchBase, { recursive: true, force: true });
   });
 
@@ -95,7 +95,7 @@ describe('project lifecycle (real apps/server daemon, end to end)', () => {
 
     expect((await stat(projectDir)).isDirectory()).toBe(true);
     // Nothing to provision for `sqlite` (project-storage.ts's driver does nothing at provision
-    // time) — the directory exists but is empty until `start()` gives `apps/server` a `ZANA_DATA_DIR`
+    // time) — the directory exists but is empty until `start()` gives `apps/server` a `JENZI_DATA_DIR`
     // to write into.
     await expect(readdir(projectDir)).resolves.toEqual([]);
   });
@@ -113,7 +113,7 @@ describe('project lifecycle (real apps/server daemon, end to end)', () => {
       // The argv proof, not merely "a pid exists" — see project-identity.ts's header.
       expect(isProjectProcess(firstPid, { id: projectId, port: projectPort })).toBe(true);
 
-      // apps/server's own runtime state now lives under the project's directory (its ZANA_DATA_DIR).
+      // apps/server's own runtime state now lives under the project's directory (its JENZI_DATA_DIR).
       const dirAfterStart = await readdir(projectDir);
       expect(dirAfterStart).toContain('daemon.json');
       expect(dirAfterStart).toContain('logs');
@@ -144,7 +144,7 @@ describe('project lifecycle (real apps/server daemon, end to end)', () => {
       expect(vibecodingPort).not.toBe(projectPort);
       const page = await fetch(target);
       expect(page.status).toBe(200);
-      expect(await page.text()).toContain('<title>Zana Vibecoding</title>');
+      expect(await page.text()).toContain('<title>Jenzi Vibecoding</title>');
 
       // The browser gets authenticated daemon access only through this UI's server-side proxy.
       const direct = await fetch(`http://127.0.0.1:${projectPort}/api/agents`);

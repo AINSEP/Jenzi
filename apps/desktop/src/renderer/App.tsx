@@ -9,9 +9,9 @@ import { AssistantDock } from './components/AssistantDock';
 import { useProjectSupervisor } from './App.hooks';
 
 /**
- * Zana's desktop project-supervisor shell — see `./App.hooks.ts` for everything behind it.
+ * Jenzi's desktop project-supervisor shell — see `./App.hooks.ts` for everything behind it.
  *
- * If `window.zana` never answers `list()` at all (the bridge is missing, or the main-process half
+ * If `window.jenzi` never answers `list()` at all (the bridge is missing, or the main-process half
  * of this build has not landed yet), this renders a dedicated error screen instead of an empty or
  * broken grid — the honest-degrade rule this whole build was built under.
  */
@@ -32,7 +32,7 @@ export function App() {
     );
   }
 
-  // Read by `styles/app.css`'s `.zana-shell--assistant-open .chat-fab` rule so the FAB's default
+  // Read by `styles/app.css`'s `.jenzi-shell--assistant-open .chat-fab` rule so the FAB's default
   // (undragged) resting spot clears the open dock — see `App.hooks.ts`'s doc on why this is a
   // measured pixel value, not a guess, and `AssistantDock.tsx`'s doc on why a CSS custom property
   // rather than a `ChatFab` prop is the mechanism: Jini's `ChatFab` (unlike Tovu's own fork) takes
@@ -41,11 +41,11 @@ export function App() {
 
   return (
     <div
-      className={`zana-shell${s.expanded ? ' zana-shell--expanded' : ''}${s.assistantOpen ? ' zana-shell--assistant-open' : ''}`}
+      className={`jenzi-shell${s.expanded ? ' jenzi-shell--expanded' : ''}${s.assistantOpen ? ' jenzi-shell--assistant-open' : ''}`}
       style={shellStyle}
     >
       {!s.expanded && (
-        <div className="zana-shell__chrome">
+        <div className="jenzi-shell__chrome">
           <PillToolbar
             onRefresh={s.refresh}
             refreshing={s.refreshing}
@@ -68,7 +68,7 @@ export function App() {
           <button type="button" onClick={s.dismissActionError} aria-label="Dismiss">×</button>
         </div>
       )}
-      <div className="zana-shell__content" hidden={s.activeTabId !== 'all' || s.expanded}>
+      <div className="jenzi-shell__content" hidden={s.activeTabId !== 'all' || s.expanded}>
         <ProjectsGrid
           projects={s.projects}
           startingIds={s.startingIds}
@@ -85,7 +85,7 @@ export function App() {
           for a half-filled form to survive a trip away from it, and this keeps a fresh mount as the
           simplest way to guarantee that (the token field's own DOM node included). */}
       {s.activeTabId === 'new' && !s.expanded && (
-        <div className="zana-shell__content">
+        <div className="jenzi-shell__content">
           <CreateProjectForm onCreate={s.createAndOpenProject} />
         </div>
       )}

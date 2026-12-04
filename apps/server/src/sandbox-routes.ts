@@ -241,7 +241,7 @@ function classifyError(error: unknown): { status: number; code: string; message:
  *  state to close over — can report a proxy failure the same way every other route here does. */
 function fail(res: JsonResponse, error: unknown): void {
   const { status, code, message } = classifyError(error);
-  if (status >= 500) console.error('[zana-server] sandbox route failed', error);
+  if (status >= 500) console.error('[jenzi-server] sandbox route failed', error);
   sendError(res, status, code, message);
 }
 
@@ -406,11 +406,11 @@ async function bootSandbox(
   try {
     const existing = await session.listFiles();
     if (existing.length === 0) {
-      console.log('[zana-server] sandbox: empty project — mounting the starter template');
+      console.log('[jenzi-server] sandbox: empty project — mounting the starter template');
       await session.mountFiles(LOCAL_VITE_REACT_TEMPLATE);
     }
 
-    console.log('[zana-server] sandbox: npm install');
+    console.log('[jenzi-server] sandbox: npm install');
     const install = await session.installDependencies();
     if (install.exitCode !== 0) {
       throw new SandboxOperationError(
@@ -421,7 +421,7 @@ async function bootSandbox(
 
     await session.startProcess('npm', ['run', 'dev']);
     const previewUrl = await waitForPreview(session);
-    console.log(`[zana-server] sandbox: preview ready at ${previewUrl}`);
+    console.log(`[jenzi-server] sandbox: preview ready at ${previewUrl}`);
     return { session, previewUrl };
   } catch (error) {
     // A session that never reached a preview still owns a filesystem watcher and possibly a

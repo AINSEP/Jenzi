@@ -8,14 +8,14 @@ import type { Project } from '../types';
 /**
  * One project tile in the "All" grid.
  *
- * The meta line the design called for ("SQLite · Zana 1.0.0") described the *format* of a muted
+ * The meta line the design called for ("SQLite · Jenzi 1.0.0") described the *format* of a muted
  * fact line, not a literal string to hardcode: the {@link Project} contract carries no database- or
  * stack-version field, and nothing available here can confirm every generated project is
  * SQLite-backed (the daemon's own event log is, per `apps/server/src/sandbox/local-provider.ts`,
  * but that says nothing about a generated project's own data layer, and "generated apps wire to
  * Jini adapters" leaves room for more than one). Showing that string anyway would be exactly the
  * "mock that looks real" this build was told is the worst outcome. What IS real and available: this
- * app's own version (`__ZANA_APP_VERSION__`, injected by `../vite.config.ts` from this package's
+ * app's own version (`__JENZI_APP_VERSION__`, injected by `../vite.config.ts` from this package's
  * own `package.json`) and the project's real `createdAt` — so the meta line reports those instead.
  *
  * Rendered as a `<div role="button">`, not a `<button>`: it needs a real nested `<button>` for the
@@ -130,7 +130,7 @@ export function ProjectCard({ project, starting, busy, onActivate, onToggleRunni
           {actionLabel}
         </button>
         <div className="project-card__meta">
-          Created {formatRelativeTime(project.createdAt)} · Zana v{__ZANA_APP_VERSION__}
+          Created {formatRelativeTime(project.createdAt)} · Jenzi v{__JENZI_APP_VERSION__}
         </div>
       </div>
     </div>

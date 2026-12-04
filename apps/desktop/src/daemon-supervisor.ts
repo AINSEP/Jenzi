@@ -5,7 +5,7 @@
  *
  * **Attach wins, always.** The precedence is not a tuning knob — it is the requirement that the
  * website and the desktop app be testable at the same time, expressed as code. If the shell spawned
- * unconditionally, launching the desktop app while `pnpm --filter @zana/server dev` was running
+ * unconditionally, launching the desktop app while `pnpm --filter @jenzi/server dev` was running
  * would produce a second daemon on the same `dataDir`, which means two processes opening the same
  * sqlite files and two writers racing for one `daemon.json` record. Attaching instead makes the
  * desktop app a second *client* of the running daemon, exactly as the browser is.
@@ -31,6 +31,7 @@ import path from 'node:path';
 import type { SidecarHandle, SidecarLauncherPort } from '@jini-ai/desktop-host';
 
 import { discoverLiveDaemon, probeDaemonHealth, readApiToken } from './daemon-discovery.js';
+import { resolveDefaultServerDataDir, resolveExistingServerDataDir } from './data-directories.js';
 import type { LiveDaemon } from './daemon-discovery.js';
 
 /**
@@ -59,7 +60,7 @@ export interface DaemonAttachment {
 
 export interface AttachOrStartDeps {
   readonly dataDir: string;
-  /** Zana checkout root, resolved from `import.meta.url` — never `process.cwd()`. */
+  /** Jenzi checkout root, resolved from `import.meta.url` — never `process.cwd()`. */
   readonly repoRoot: string;
   /** `createNodeSidecarLauncher()` in production; a fake in tests. */
   readonly launcher: SidecarLauncherPort;
@@ -78,16 +79,16 @@ export interface AttachOrStartDeps {
  * `node` from `PATH` by default, and specifically **not** `process.execPath`: inside Electron's main
  * process that is the Electron binary, and spawning it would boot a second copy of this app rather
  * than the server. Defaulting to `PATH` also ties the desktop flow to the same interpreter
- * `pnpm --filter @zana/server dev` already uses, so a machine where the web flow works is a machine
+ * `pnpm --filter @jenzi/server dev` already uses, so a machine where the web flow works is a machine
  * where this works — including the Node version needed for `apps/server`'s untranspiled
- * `src/main.ts`, which `@zana/server`'s own `dev` script runs with no flags and therefore requires
+ * `src/main.ts`, which `@jenzi/server`'s own `dev` script runs with no flags and therefore requires
  * a Node with type-stripping on by default.
  *
- * `ZANA_NODE_BIN` is the escape hatch, and the packaging answer: a bundled app ships its own Node
+ * `JENZI_NODE_BIN` is the escape hatch, and the packaging answer: a bundled app ships its own Node
  * (or re-executes `process.execPath` with `ELECTRON_RUN_AS_NODE=1`) and points this at it.
  */
 function resolveNodeBin(env: NodeJS.ProcessEnv): string {
-  const configured = (env.ZANA_NODE_BIN ?? '').trim();
+  const configured = (env.JENZI_NODE_BIN ?? '').trim();
   return configured.length > 0 ? configured : 'node';
 }
 
@@ -100,7 +101,7 @@ function resolveServerEntry(repoRoot: string): string {
  * Attaches to a live daemon, or starts one and waits for it to become live.
  *
  * Precedence, highest first:
- * 1. **`ZANA_DAEMON_URL`** — attach to exactly that, and never spawn. An operator naming a daemon
+ * 1. **`JENZI_DAEMON_URL`** — attach to exactly that, and never spawn. An operator naming a daemon
  *    has said which one they mean; falling back to spawning a different one would silently ignore
  *    them. Unreachable is therefore an error here, where everywhere else it means "spawn instead".
  * 2. **A live discovery record** — attach. This is the case that makes web and desktop run in
@@ -109,28 +110,31 @@ function resolveServerEntry(repoRoot: string): string {
  *
  * @param deps - See {@link AttachOrStartDeps}.
  * @returns The attachment, with `owned` recording which branch was taken.
- * @throws If `ZANA_DAEMON_URL` names a daemon that does not answer, or if a spawned daemon fails to
+ * @throws If `JENZI_DAEMON_URL` names a daemon that does not answer, or if a spawned daemon fails to
  *  become ready within {@link READY_TIMEOUT_MS} (the sidecar launcher's own error names the log
  *  file, which is where the reason will be).
  */
 export async function attachOrStartDaemon(deps: AttachOrStartDeps): Promise<DaemonAttachment> {
   const env = deps.env ?? process.env;
 
-  const explicit = (env.ZANA_DAEMON_URL ?? '').trim();
+  const explicit = (env.JENZI_DAEMON_URL ?? '').trim();
   if (explicit.length > 0) {
     const token = readApiToken();
     if (!(await probeDaemonHealth({ url: explicit, token }))) {
-      throw new Error(`ZANA_DAEMON_URL is set to ${explicit} but nothing there answered GET /api/health`);
+      throw new Error(`JENZI_DAEMON_URL is set to ${explicit} but nothing there answered GET /api/health`);
     }
     return { url: explicit, owned: false, pid: undefined, stop: async () => {} };
   }
 
-  const existing = await discoverLiveDaemon({ dataDir: deps.dataDir });
+  const defaultDataDir = resolveDefaultServerDataDir(deps.repoRoot);
+  const usesDefaultDataDir = !(env.JENZI_DATA_DIR ?? '').trim() && deps.dataDir === defaultDataDir;
+  const discoveryDir = usesDefaultDataDir ? resolveExistingServerDataDir(deps.repoRoot) : deps.dataDir;
+  const existing = await discoverLiveDaemon({ dataDir: discoveryDir });
   if (existing !== null) {
     return { url: existing.url, owned: false, pid: existing.record.pid, stop: async () => {} };
   }
 
-  return await startDaemon(deps, env);
+  return await startDaemon(deps, env, usesDefaultDataDir);
 }
 
 /**
@@ -141,17 +145,19 @@ export async function attachOrStartDaemon(deps: AttachOrStartDeps): Promise<Daem
  * about what "up" means. It also means readiness implies the discovery record exists, which is what
  * a *later* shell (or the CLI) will read.
  */
-async function startDaemon(deps: AttachOrStartDeps, env: NodeJS.ProcessEnv): Promise<DaemonAttachment> {
+async function startDaemon(
+  deps: AttachOrStartDeps, env: NodeJS.ProcessEnv, usesDefaultDataDir: boolean,
+): Promise<DaemonAttachment> {
   const handle: SidecarHandle = await deps.launcher.launch({
     command: resolveNodeBin(env),
     args: [resolveServerEntry(deps.repoRoot)],
     // `cwd` is stated rather than inherited: the server's own `dataDir` default resolves against
-    // `process.cwd()` (`apps/server/src/main.ts:25`), and the shell's cwd is wherever the OS
-    // launched it from. `ZANA_DATA_DIR` below makes this belt-and-braces, and both are cheap.
+    // `process.cwd()`, and the shell's cwd is wherever the OS
+    // launched it from. Leave the default unset so the server can migrate its previous directory.
     cwd: path.join(deps.repoRoot, 'apps', 'server'),
     env: {
       ...env,
-      ZANA_DATA_DIR: deps.dataDir,
+      JENZI_DATA_DIR: usesDefaultDataDir ? undefined : deps.dataDir,
       // Set here, into a child this process owns — never by editing the server's own list.
       JINI_ALLOWED_ORIGINS: deps.allowedOrigins,
     },

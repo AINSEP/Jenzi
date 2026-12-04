@@ -1,7 +1,7 @@
 /**
  * @module project-registry
  *
- * Durable, keyed store of every project this Zana desktop app supervises — the JSON-file
+ * Durable, keyed store of every project this Jenzi desktop app supervises — the JSON-file
  * equivalent of Tovu-Runner's `runner_projects` table
  * (`20-tovu-runner-app-registry-prior-art.md` §1), adapted because this process has no database:
  * one JSON file, written atomically via `@jini-ai/sidecar`'s `writeJsonFile` (temp-file-rename, so

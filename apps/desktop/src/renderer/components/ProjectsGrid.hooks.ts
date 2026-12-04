@@ -6,7 +6,7 @@ import type { Project } from '../types';
  * out of the component per this codebase's feature-slicing convention (see `ProjectCard.hooks.ts`'s
  * header). Both take their mutation as an injected async callback (`onDelete`/`onRename`, always
  * `../App.hooks.ts`'s `removeProject`/`renameProject` in practice) rather than reaching for
- * `window.zana` directly — the same shape `../App.hooks.ts` already uses for `createAndOpenProject`,
+ * `window.jenzi` directly — the same shape `../App.hooks.ts` already uses for `createAndOpenProject`,
  * so a failure surfaces as this modal's own inline error instead of the app-wide `actionError` banner
  * a background action would use.
  */

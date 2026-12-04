@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import {
-  createProject, describeZanaError, listProjects, openExternal as bridgeOpenExternal,
+  createProject, describeJenziError, listProjects, openExternal as bridgeOpenExternal,
   removeProject as bridgeRemoveProject, renameProject as bridgeRenameProject,
   startProject, stopProject, subscribeToProjects,
-} from './data/zanaClient';
+} from './data/jenziClient';
 import type { CreateProjectInput, Project } from './types';
 
 /**
@@ -12,7 +12,7 @@ import type { CreateProjectInput, Project } from './types';
  * `useCallback` it needs lives here.
  *
  * This is the supervisor's whole client-side brain: the live project list (pushed via
- * `window.zana.projects.onChange`, never polled), which tabs are open, and the handful of
+ * `window.jenzi.projects.onChange`, never polled), which tabs are open, and the handful of
  * optimistic flags that make a project's start/stop feel immediate before the daemon's own push
  * confirms it.
  */
@@ -110,7 +110,7 @@ export function useProjectSupervisor(): UseProjectSupervisorResult {
       })
       .catch((error: unknown) => {
         if (!isMounted.current) return;
-        const message = describeZanaError(error);
+        const message = describeJenziError(error);
         if (hasLoadedOnce.current) setActionError(message); else setBridgeError(message);
       })
       .finally(() => { if (isMounted.current) setRefreshing(false); });
@@ -128,7 +128,7 @@ export function useProjectSupervisor(): UseProjectSupervisorResult {
    * ORed together wherever the UI reads "is this booting" (`ProjectCard.tsx`, `ProjectView.tsx`).
    * @param id - The project's id.
    * @param action - Which contract call to make.
-   * @complexity O(1) plus one round trip through `window.zana.projects.{start,stop}`.
+   * @complexity O(1) plus one round trip through `window.jenzi.projects.{start,stop}`.
    * @overallScore 100/100
    */
   const runAction = useCallback((id: string, action: 'start' | 'stop') => {
@@ -136,7 +136,7 @@ export function useProjectSupervisor(): UseProjectSupervisorResult {
     if (action === 'start') setStartingIds((prev) => new Set(prev).add(id));
     const call = action === 'start' ? startProject : stopProject;
     call(id)
-      .catch((error: unknown) => { if (isMounted.current) setActionError(describeZanaError(error)); })
+      .catch((error: unknown) => { if (isMounted.current) setActionError(describeJenziError(error)); })
       .finally(() => {
         if (!isMounted.current) return;
         setBusyIds((prev) => without(prev, id));
@@ -223,15 +223,15 @@ export function useProjectSupervisor(): UseProjectSupervisorResult {
   }, [expanded]);
 
   const openExternal = useCallback((url: string) => {
-    bridgeOpenExternal(url).catch((error: unknown) => setActionError(describeZanaError(error)));
+    bridgeOpenExternal(url).catch((error: unknown) => setActionError(describeJenziError(error)));
   }, []);
 
   // --- Assistant ChatFab/dock ------------------------------------------------------------------
   // Ports Tovu's own `useChatDockLayout` (`Tovu/apps/admin/src/App.hooks.tsx`) down to what this
-  // shell actually needs: Zana's supervisor is a fixed desktop window, never a responsive mobile
+  // shell actually needs: Jenzi's supervisor is a fixed desktop window, never a responsive mobile
   // sheet, so there is no `isSheetMode`/`sheetHeightPx` axis to carry — only the desktop-docked
   // half (`dockWidthPx`, right-edge clearance) applies. `resolveChatFabClearance`'s two-axis
-  // branch collapses to the one Zana needs.
+  // branch collapses to the one Jenzi needs.
   const [assistantOpen, setAssistantOpen] = useState(false);
   const assistantDockRef = useRef<HTMLElement | null>(null);
   const [assistantDockWidthPx, setAssistantDockWidthPx] = useState(0);

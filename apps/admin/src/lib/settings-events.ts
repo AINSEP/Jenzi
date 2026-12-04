@@ -22,7 +22,7 @@
  * streaming.
  */
 import { publishSettingsRefresh } from "./settings-refresh-bus";
-import { IS_ZANA_MOCK_BACKEND } from "./mock-backend";
+import { IS_JENZI_MOCK_BACKEND } from "./mock-backend";
 
 /** Frame payload. Namespace names only — the server never sends values (see `change-feed.ts`). */
 interface SettingsChangedFrame {
@@ -46,7 +46,7 @@ function eventsUrl(workspaceId: string): string {
  * @complexity O(1).
  */
 export function subscribeToSettingsChanges(workspaceId: string): () => void {
-  if (IS_ZANA_MOCK_BACKEND) return () => {};
+  if (IS_JENZI_MOCK_BACKEND) return () => {};
   let source: EventSource;
   try {
     source = new EventSource(eventsUrl(workspaceId), { withCredentials: true });

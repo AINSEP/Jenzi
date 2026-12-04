@@ -1,5 +1,5 @@
 /**
- * @file The one real artifact `@jini-ai/vibecoding/react` actually drives in Zana Vibecoding: a
+ * @file The one real artifact `@jini-ai/vibecoding/react` actually drives in Jenzi Vibecoding: a
  * single, self-contained HTML document with a handful of `data-agent-element`-tagged regions
  * (`@jini-ai/vibecoding/html`'s tagged-region `EditTarget` — the only `EditTarget` this package
  * ships an implementation for today; see its README). Everything else in `../data/mock.ts` (the
@@ -66,7 +66,7 @@ export const INITIAL_DOCUMENT_HTML = `<!doctype html>
     <div class="plan"><h3>Scale</h3><div class="price">$99</div><p>For everything after that.</p></div>
   </section>
   <footer class="footer" data-agent-element="footer" data-agent-role="region" data-agent-label="Footer">
-    &copy; Aurora. Built with Zana Vibecoding.
+    &copy; Aurora. Built with Jenzi Vibecoding.
   </footer>
 </div>
 </body>

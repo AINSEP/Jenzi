@@ -51,7 +51,7 @@ let rootDir: string;
 let session: LocalSandboxSession;
 
 beforeEach(async () => {
-  rootDir = await mkdtemp(path.join(tmpdir(), 'zana-sandbox-'));
+  rootDir = await mkdtemp(path.join(tmpdir(), 'jenzi-sandbox-'));
   session = await createLocalSandboxProvider({ rootDir }).boot();
 });
 
@@ -149,15 +149,15 @@ describe('commands', () => {
   });
 
   it('does not pass the server environment through to sandboxed code', async () => {
-    process.env.ZANA_TEST_FAKE_SECRET = 'sk-should-not-leak';
+    process.env.JENZI_TEST_FAKE_SECRET = 'sk-should-not-leak';
     try {
       const result = await session.runCommand('node', [
         '-e',
-        'process.stdout.write(String(process.env.ZANA_TEST_FAKE_SECRET))',
+        'process.stdout.write(String(process.env.JENZI_TEST_FAKE_SECRET))',
       ]);
       expect(result.stdout).toBe('undefined');
     } finally {
-      delete process.env.ZANA_TEST_FAKE_SECRET;
+      delete process.env.JENZI_TEST_FAKE_SECRET;
     }
   });
 
@@ -168,7 +168,7 @@ describe('commands', () => {
 
   it('rejects a missing program as unavailable, not unknown', async () => {
     await expect(
-      session.runCommand('zana-definitely-not-a-real-binary', []),
+      session.runCommand('jenzi-definitely-not-a-real-binary', []),
     ).rejects.toMatchObject({ category: 'unavailable' });
   });
 });

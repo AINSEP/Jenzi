@@ -25,7 +25,7 @@
 
 /* Preview's fullscreen mode fills the Vibecoding viewport rather than asking the browser
    Fullscreen API to take over the monitor. Inside Desktop this covers the chat and workspace
-   chrome while leaving Zana's project and window controls available. */
+   chrome while leaving Jenzi's project and window controls available. */
 .wb.wb--preview-fullscreen {
   position: fixed;
   inset: 0;
