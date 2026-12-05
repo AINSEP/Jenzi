@@ -31,7 +31,7 @@ Jini `packages/sandbox/src/core/ports.ts:215-245`.
 (125–165); Zana `apps/server/src/sandbox/local-session.ts` (export/structure grep); Zana
 `apps/studio/src/data/sandboxClient.ts` (route-path grep); report `20-tovu-runner-app-registry-prior-art.md`
 (§1, §6.4–6.7); `.local-artifacts/zana-gap-analysis-2026-09-04/12-server-reuse-plan.md`
-(§7.2, Stages 4–6); `ADS-project-knowledge/TASKS.md`.
+(§7.2, Stages 4–6); `ADS-memory/TASKS.md`.
 
 **Not read:** Tovu's `init-site.ts` / `read-site-dir.ts` / `boot-site-dir.ts` internals (their
 contract is quoted by their callers, which was enough); Tovu's admin `Sites.tsx` rendering; Zana's
@@ -732,7 +732,7 @@ two browser tabs can hold two sites without fighting over one stored value.
 `apps/admin/src/{lib/api.ts,panels.tsx,entity-registry.ts,features/sites/rules.ts,dummy-recipes-app/entity-ports.ts}`,
 `apps/studio/src/data/sandboxClient.ts`; Jini `packages/sandbox/src/core/ports.ts`,
 `packages/sandbox/src/e2b/provider.ts`; reports `20-tovu-runner-app-registry-prior-art.md`,
-`.local-artifacts/zana-gap-analysis-2026-09-04/12-server-reuse-plan.md`; `ADS-project-knowledge/TASKS.md`.
+`.local-artifacts/zana-gap-analysis-2026-09-04/12-server-reuse-plan.md`; `ADS-memory/TASKS.md`.
 
 **Output summary:** `sites/<id>/{site.json,app/,data/,logs/}` at the repo root, gitignored, with each
 `app/` its own git repo. One admin shell, never one per site. Site selection moves from the process
@@ -750,6 +750,6 @@ migration, each stage shippable.
 **Suggested next assignee:** Coordinator, to put Q1–Q5 to the owner. Then Programmer for Stage M1,
 which is small, self-contained, and unblocked by every open question above.
 
-**Constitution check:** not run — `ADS-project-knowledge/governance/constitution.md` was not read for
+**Constitution check:** not run — `ADS-memory/governance/constitution.md` was not read for
 this task, and this is a design report rather than a pipeline ADR. If this is promoted to an ADR, the
 Article-by-article gate is still owed.

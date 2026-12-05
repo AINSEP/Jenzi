@@ -29,8 +29,8 @@ project-supervisor.ts` (lines 82–260ish: `create`, `start`, `stop`, `remove`, 
 `apps/desktop/src/renderer/components/CreateProjectDialog.tsx` and `.hooks.ts`; grep-verified wiring
 in `apps/desktop/src/main.ts`, `apps/desktop/src/preload.ts`, `apps/desktop/src/renderer/
 App.hooks.ts` (`createAndOpenProject`); `apps/server/src/security.ts` (in full, for the token-storage
-invariant); `ADS-project-knowledge/reports/20-tovu-runner-app-registry-prior-art.md` and
-`21-multi-site-architecture.md` (in full); `ADS-project-knowledge/TASKS.md` (tail).
+invariant); `ADS-memory/reports/20-tovu-runner-app-registry-prior-art.md` and
+`21-multi-site-architecture.md` (in full); `ADS-memory/TASKS.md` (tail).
 
 **Not read:** Tovu-Runner's `ProjectGrid.tsx` (the list view, not the onboarding form — out of
 scope), `fleet-chat-*` (unrelated), `tovu-cli.ts`'s Node-discovery apparatus (already ruled

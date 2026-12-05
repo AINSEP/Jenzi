@@ -20,7 +20,7 @@ over your generated data. That gap is the product.
 Zana/apps/{studio,admin,daemon}
 Zana/packages/{core,db,ai}      # superseded by Jini's kernel; retiring is Leona's call
 Zana/AI-Dev-Shop/               # framework, read-only during feature work
-Zana/ADS-project-knowledge/     # reports, memory, artifacts
+Zana/ADS-memory/     # reports, memory, artifacts
 ```
 Zana is **not a git repo**. Nothing is committed anywhere.
 

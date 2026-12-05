@@ -40,7 +40,7 @@ export type StorageKind = 'sqlite' | 'supabase';
 /**
  * A project's database choice at creation time. `sqlite` is zero-configuration and the default —
  * see `components/CreateProjectForm.tsx`'s doc for why the form never shows a token field for it.
- * Only these two exist; per `ADS-project-knowledge/reports/23-onboarding-flow-spec.md` §6, a
+ * Only these two exist; per `ADS-memory/reports/23-onboarding-flow-spec.md` §6, a
  * third ("custom") option in Tovu-Runner's own onboarding flow is UI-complete but a permanent
  * backend dead end — Jenzi does not repeat that shape, and does not show a disabled placeholder for
  * a provider that does not exist yet either.

@@ -98,7 +98,7 @@ script carries `--passWithNoTests` so the empty suite reports honestly instead o
 
 ## 8. Related
 
-- `ADS-project-knowledge/.local-artifacts/zana-gap-analysis-2026-09-04/12-server-reuse-plan.md` §5, §6 Stage 0 — the measurement and the plan
+- `ADS-memory/.local-artifacts/zana-gap-analysis-2026-09-04/12-server-reuse-plan.md` §5, §6 Stage 0 — the measurement and the plan
 - `.../05-integration-architecture.md` §1 — the prior, independent verdict on the same question
 - `Jini/packages/server/src/feature.ts` — the adopted vocabulary
 - `apps/server/src/main.ts` — the replacement for `apps/daemon`
