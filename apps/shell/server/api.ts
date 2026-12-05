@@ -4,7 +4,7 @@ import { ToolInputError } from '@jini-ai/core';
 import type { AgentEvent } from '@jini-ai/chat/core';
 import { createSseStream } from '@jini-ai/core/contracts/server';
 import { sendWebResponse } from '@jini-ai/http-kit/node-bridge';
-import { engineNames, type AgentReply, type EngineId, type EngineSelection } from '../src/shared/contracts.ts';
+import { appIdPattern, engineNames, type AgentReply, type EngineId, type EngineSelection } from '../src/shared/contracts.ts';
 import { createAgentRuntime } from './agent.ts';
 import { createChatAttachments } from './chat-attachments.ts';
 import { reporter, routeHost } from './daemon-http.ts';
@@ -37,7 +37,10 @@ function json(response: ServerResponse, status: number, value: unknown) {
 
 /** Host browser actions and the PTY routes on the same loopback origin. */
 export function createApi({ dataDir, origin }: { dataDir: string; origin: string }) {
-  const projects = createProjectTools(dataDir, origin);
+  const previewListeners = new Map<() => void, string>();
+  const projects = createProjectTools(dataDir, origin, (id) => {
+    for (const [notify, appId] of previewListeners) if (appId === id) notify();
+  });
   const agents = createAgentRuntime(dataDir, projects);
   const attachments = createChatAttachments(dataDir, origin);
   const terminals = createWorkspaceTerminal({ origin, projectRoot: projects.root });
@@ -45,6 +48,27 @@ export function createApi({ dataDir, origin }: { dataDir: string; origin: string
   const pending = new Set<Promise<void>>();
   const { scheduler } = routeHost(() => Number(new URL(origin).port));
   const activeRuns = new Set<string>();
+
+  function streamPreviewChanges(request: IncomingMessage, response: ServerResponse) {
+    if (shutdown.signal.aborted) return json(response, 503, { error: 'Jenzi is shutting down.' });
+    const id = new URL(request.url ?? '/', origin).searchParams.get('app');
+    if (!id || !appIdPattern.test(id)) return json(response, 400, { error: 'Invalid app ID.' });
+    if (previewListeners.size >= 24) return json(response, 503, { error: 'Too many open preview views.' });
+    const controller = new AbortController();
+    response.once('close', () => controller.abort());
+    const signal = AbortSignal.any([controller.signal, shutdown.signal]);
+    const stream = createSseStream<{ kind: string; opaqueCursor: string }>({ scheduler }, {
+      signal, maxQueuedEvents: 8, formatEvent: () => 'data: changed\n\n',
+      onClose: () => previewListeners.delete(notify),
+    });
+    const notify = () => stream.send({ event: { kind: 'changed', opaqueCursor: '' } });
+    previewListeners.set(notify, id);
+    const task = sendWebResponse({ response: stream.response, res: response });
+    pending.add(task);
+    void task.catch(() => controller.abort()).finally(() => pending.delete(task));
+    // Initial connection and reconnects both reconcile the view with the latest saved revision.
+    notify();
+  }
 
   async function reply(input: Record<string, unknown>, requestSignal: AbortSignal, onEvent: (event: AgentEvent) => void): Promise<AgentReply> {
     const selection = engineSelection(input.selection);
@@ -106,14 +130,19 @@ export function createApi({ dataDir, origin }: { dataDir: string; origin: string
 
   function handle(request: IncomingMessage, response: ServerResponse, next: () => void) {
     const isTool = request.url === '/api/tools/call';
+    const isPreview = request.url?.startsWith('/api/preview/changes?');
     const isTerminal = /^\/api\/terminals(?:[/?]|$)/.test(request.url ?? '');
     const isAttachment = /^\/api\/attachments(?:\?|$)/.test(request.url ?? '');
-    if (!isTool && !isTerminal && !isAttachment) return next();
+    if (!isTool && !isPreview && !isTerminal && !isAttachment) return next();
     const fromShell = request.headers.origin === origin ||
-      (isTerminal && request.method === 'GET' && request.headers['sec-fetch-site'] === 'same-origin');
+      ((isPreview || isTerminal) && request.method === 'GET' && request.headers['sec-fetch-site'] === 'same-origin');
     if (request.headers.host !== new URL(origin).host || !fromShell) {
       json(response, 403, { error: 'This action requires the local Jenzi shell.' });
       return;
+    }
+    if (isPreview) {
+      if (request.method !== 'GET') return json(response, 405, { error: 'Expected GET.' });
+      return streamPreviewChanges(request, response);
     }
     if (isTerminal) {
       void terminals.handle({ incoming: request, out: response }, { origin });
@@ -160,7 +189,7 @@ export function createApi({ dataDir, origin }: { dataDir: string; origin: string
     void task.finally(() => pending.delete(task));
   }
 
-  return { handle, async close() {
+  return { handle, readApp: projects.readApp, async close() {
     shutdown.abort();
     await Promise.allSettled([terminals.close(), agents.dispose(), projects.close(), ...pending]);
     await attachments.close();

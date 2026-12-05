@@ -83,9 +83,20 @@ function platform(value: unknown): AppPlatform | undefined {
 }
 
 /** The same project action entry point handles the shell and the scoped CLI tool server. */
-export function createProjectTools(dataDir: string, shellOrigin: string) {
+export function createProjectTools(dataDir: string, shellOrigin: string, onSaved: (id: string) => void) {
   const expo = createExpoPreview(dataDir, shellOrigin);
   const projects = createProjects(dataDir, expo);
+
+  async function save(input: Record<string, unknown>, signal: AbortSignal, editorSave = false) {
+    const id = string(input.id, 36);
+    const patch = sourceFiles(editorSave ? [{ path: input.path, content: input.content }] : fileEntries(input.files));
+    const workspace = await projects.update({
+      id, expectedRevision: revision(input.revision), patch,
+      requestedPlatform: editorSave ? undefined : platform(input.platform), signal, editorSave,
+    });
+    if (workspace.changes.length) onSaved(id);
+    return workspace;
+  }
 
   async function dispatch(tool: unknown, input: Record<string, unknown>, signal: AbortSignal) {
     signal.throwIfAborted();
@@ -97,12 +108,12 @@ export function createProjectTools(dataDir: string, shellOrigin: string) {
         return projects.create(name, platform(input.platform) ?? 'react');
       }
       case 'workspace.read': return projects.read(string(input.id, 36), { signal });
+      case 'workspace.read_source': return projects.readSource(string(input.id, 36));
+      case 'workspace.preview': return projects.readPreview(string(input.id, 36), { force: input.force === true });
+      case 'workspace.save_file': return save(input, signal, true);
       case 'workspace.build':
       case 'workspace.refresh_preview': return projects.read(string(input.id, 36), { requireBuild: true, signal });
-      case 'workspace.write_files': return projects.update({
-        id: string(input.id, 36), expectedRevision: revision(input.revision), patch: sourceFiles(fileEntries(input.files)),
-        requestedPlatform: platform(input.platform), signal,
-      });
+      case 'workspace.write_files': return save(input, signal);
       case 'workspace.offline_todo': {
         const id = string(input.id, 36);
         const current = await projects.read(id, { signal });
@@ -137,7 +148,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string) {
         if (!Object.hasOwn(output.files, path)) throw new BadRequest('File not found in this project.');
         return { path, content: output.files[path] };
       }
-      return { platform: output.platform, files: Object.keys(output.files), built: Boolean(output.preview || output.expoPreviewUrl),
+      return { platform: output.platform, files: Object.keys(output.files), built: !output.previewError && Boolean(output.preview || output.expoPreviewUrl),
         changed: output.changes.map(({ path }) => path) };
     } finally {
       scope.busy = false;
@@ -168,5 +179,5 @@ export function createProjectTools(dataDir: string, shellOrigin: string) {
     });
   }
 
-  return { dispatch, registrations, read: projects.read, root: projects.root, close: expo.close };
+  return { dispatch, registrations, read: projects.read, readApp: projects.summary, root: projects.root, close: projects.close };
 }

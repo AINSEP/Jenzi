@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { access, mkdir, mkdtemp, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { stripControlSequences } from '@jini-ai/core/text';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import { withFileLock } from '@jini-ai/platform/fs';
 import { preview as serveStatic, type PreviewServer } from 'vite';
@@ -56,7 +57,7 @@ export function createExpoPreview(dataDir: string, shellOrigin: string) {
       try {
         return await serveStatic({
           configFile: false, root: work, publicDir: false, appType: 'mpa', build: { outDir: exportsDir },
-          preview: { host, port, strictPort: true, cors: { origin: '*' },
+          preview: { host, port, strictPort: true, cors: false,
             headers: { 'Content-Security-Policy': csp, 'X-Content-Type-Options': 'nosniff' } },
         });
       } catch (error) {
@@ -104,7 +105,14 @@ export function createExpoPreview(dataDir: string, shellOrigin: string) {
         CI: '1', EXPO_OFFLINE: '1', EXPO_NO_DOTENV: '1', EXPO_NO_TELEMETRY: '1',
       } });
       signal.throwIfAborted();
-      if (!result.ok) throw new Error('Expo web export failed. ' + (result.stderr.trim() || result.stdout.trim() || result.error?.message || '').slice(-1800));
+      if (!result.ok) {
+        const lines = stripControlSequences({ text: `${result.stderr}\n${result.stdout}` }).split('\n');
+        const diagnostic = lines.find((line) => /\bSyntaxError:|Unable to resolve|\bTransformError:/.test(line))
+          ?? lines.find((line) => /\bError:/.test(line)) ?? result.error?.message;
+        // Expo prints a long stack after the source diagnostic. Show the useful line without the staging path.
+        const detail = diagnostic?.trim().replaceAll(stage + '/', '').replaceAll(sdk + '/', '').slice(0, 700);
+        throw new Error(detail ? `Expo web export failed. ${detail}` : 'Expo web export failed.');
+      }
       await mkdir(dirname(destination), { recursive: true });
       await rename(join(stage, 'dist'), destination);
     } finally {

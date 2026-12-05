@@ -4,12 +4,11 @@ import { join } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
 import { createGuardedFileReader, createNodeGuardedReaderFilesystem, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { openFileTreeProject, type FileChange, type FileTreeProject, type ProjectFilesystemPort, type RevisionToken } from '@jini-ai/vibecoding/node';
-import type { AppPlatform, AppSummary, Files, WorkspaceSnapshot } from '../src/shared/contracts.ts';
+import { appIdPattern, type AppPlatform, type AppSummary, type Files, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { createExpoPreview } from './expo-preview.ts';
 import { renderPreview } from './preview.ts';
 import { appFiles, expoAppFiles } from './starter.ts';
 
-const idPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 export const maxSourceBytes = 64_000;
 export const maxProjectFiles = 48;
 export function isSourcePath(path: string) {
@@ -27,8 +26,12 @@ async function readFiles(project: FileTreeProject): Promise<Files> {
 
 /** Compose Jini's project API with local app metadata and its in-memory preview compiler. */
 export function createProjects(dataDir: string, expo: ReturnType<typeof createExpoPreview>) {
+  const builds = new Map<string, { revisionId?: string; lastGood: PreviewView['artifact']; result?: PreviewView;
+    pending?: Promise<PreviewView> }>();
+  const lifecycle = new AbortController();
+
   function location(id: string) {
-    if (!idPattern.test(id)) throw new Error('Invalid app ID.');
+    if (!appIdPattern.test(id)) throw new Error('Invalid app ID.');
     return join(dataDir, id);
   }
 
@@ -45,7 +48,7 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     const entries = await readdir(dataDir, { withFileTypes: true });
     const apps: AppSummary[] = [];
     for (const entry of entries) {
-      if (!entry.isDirectory() || !idPattern.test(entry.name)) continue;
+      if (!entry.isDirectory() || !appIdPattern.test(entry.name)) continue;
       try {
         apps.push(await summary(entry.name));
       } catch (error) {
@@ -85,26 +88,81 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     return { preview: null, expoPreviewUrl: await expo.render(id, files, signal) };
   }
 
-  function read(id: string, { requireBuild = false, signal = new AbortController().signal } = {}): Promise<WorkspaceSnapshot> {
+  function readSource(id: string): Promise<WorkspaceSource> {
     return withProject(id, async (project) => {
-      const revision = await project.getRevision();
-      const files = await readFiles(project);
-      const { platform } = await summary(id);
-      try {
-        return { revision, files, platform, ...await preview(id, platform, files, signal), changes: [] };
-      } catch (error) {
-        if (requireBuild) throw error;
-        return { revision, files, platform, preview: null, changes: [], previewError: (error as Error).message };
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const revision = await project.getRevision();
+        const files = await readFiles(project);
+        const { platform } = await summary(id);
+        if ((await project.getRevision()).revisionId === revision.revisionId) {
+          return { revision, files, platform, changes: [] };
+        }
       }
+      throw new Error('The app changed while reading files. Try again.');
     });
   }
 
-  function update({ id, expectedRevision, patch, requestedPlatform, signal }: {
-    id: string; expectedRevision: RevisionToken; patch: Files; requestedPlatform?: AppPlatform; signal: AbortSignal;
+  function buildEntry(id: string) {
+    const entry = builds.get(id) ?? { lastGood: null };
+    builds.delete(id);
+    builds.set(id, entry);
+    // One result and one last good artifact per recent app. Active builds finish before eviction.
+    for (const [oldId, older] of builds) {
+      if (builds.size <= 8) break;
+      if (oldId !== id && !older.pending) builds.delete(oldId);
+    }
+    return entry;
+  }
+
+  function rememberBuild(id: string, revisionId: string, output: { preview: string | null; expoPreviewUrl?: string }) {
+    const entry = buildEntry(id);
+    const key = randomUUID();
+    entry.lastGood = output.expoPreviewUrl ? { key, expoUrl: output.expoPreviewUrl }
+      : output.preview ? { key, html: output.preview } : null;
+    entry.revisionId = revisionId;
+    return (entry.result = { artifact: entry.lastGood });
+  }
+
+  /** Both windows share one in-flight build per app. A failed revision never replaces the artifact. */
+  async function readPreview(id: string, { force = false } = {}): Promise<PreviewView> {
+    const entry = buildEntry(id);
+    if (entry.pending) {
+      await entry.pending;
+      return readPreview(id);
+    }
+    entry.pending = (async () => {
+      const { files, platform, revision } = await readSource(id);
+      if (!force && entry.revisionId === revision.revisionId && entry.result) return entry.result;
+      try {
+        return rememberBuild(id, revision.revisionId, await preview(id, platform, files, lifecycle.signal));
+      } catch (error) {
+        entry.revisionId = revision.revisionId;
+        return (entry.result = { artifact: entry.lastGood, error: (error as Error).message });
+      }
+    })();
+    try { return await entry.pending; }
+    finally { entry.pending = undefined; }
+  }
+
+  async function read(id: string, { requireBuild = false, signal = lifecycle.signal } = {}): Promise<WorkspaceSnapshot> {
+    const source = await readSource(id);
+    const view = await readPreview(id, { force: requireBuild });
+    signal.throwIfAborted();
+    if (requireBuild && view.error) throw new ToolInputError({ message: view.error });
+    const artifact = view.artifact;
+    return { ...source, preview: artifact && 'html' in artifact ? artifact.html : null,
+      expoPreviewUrl: artifact && 'expoUrl' in artifact ? artifact.expoUrl : undefined, previewError: view.error };
+  }
+
+  function update({ id, expectedRevision, patch, requestedPlatform, signal, editorSave }: {
+    id: string; expectedRevision: RevisionToken; patch: Files; requestedPlatform?: AppPlatform; signal: AbortSignal; editorSave?: boolean;
   }): Promise<WorkspaceSnapshot> {
     return withProject(id, async (project) => {
       signal.throwIfAborted();
       const previous = await readFiles(project);
+      if (editorSave && Object.keys(patch).some((path) => !Object.hasOwn(previous, path))) {
+        throw new ToolInputError({ message: 'Open an existing source file to save it.' });
+      }
       const hasFiles = Boolean(Object.keys(previous).length);
       const current = await summary(id);
       if (requestedPlatform && requestedPlatform !== current.platform && (hasFiles || current.platform === 'expo')) {
@@ -122,12 +180,17 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
       const operations: FileChange[] = changes.map(({ path, before, after }) => before === null
         ? { op: 'create', relativePath: path, content: after }
         : { op: 'replace', id: path, content: after });
-      const projectPreview = await preview(id, platform, files, signal);
+      // Agent batches remain build-gated. The editor saves first so a broken draft remains editable.
+      const projectPreview = editorSave ? { preview: null } : await preview(id, platform, files, signal);
       const result = await project.applyTurn({ expectedRevision, changes: operations }, { signal });
       if (result.status === 'rejected') throw new Error(result.diagnostics.map(({ message }) => message).join('\n'));
+      if (!editorSave && !builds.get(id)?.pending) rememberBuild(id, result.revision.revisionId, projectPreview);
       return { files, platform, ...projectPreview, changes, revision: result.revision };
     });
   }
 
-  return { list, create, read, update, root };
+  return { list, summary, create, read, readSource, readPreview, update, root, close: () => {
+    lifecycle.abort();
+    return expo.close();
+  } };
 }

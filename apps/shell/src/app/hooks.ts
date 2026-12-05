@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useAdminTheme, type AdminShellSessionController, type AdminThemePreferenceStorePort } from '@jini-ai/admin/react/shell';
 import { createAdminShellNavigation } from '@jini-ai/admin/browser/shell-navigation';
 import { useApps } from '../features/apps';
@@ -17,6 +17,23 @@ const localSession: AdminShellSessionController = {
 };
 
 export function useLocalSession() { return localSession; }
+
+const dockOpenKey = 'jenzi-shell-dock-open';
+
+/** Restore the dock on this shell's origin without depending on storage availability. */
+export function useDockOpen(forceOpen: boolean) {
+  const [open, setOpen] = useState(() => {
+    if (forceOpen) return true;
+    try { return localStorage.getItem(dockOpenKey) === 'true'; }
+    catch { return false; }
+  });
+  const update = useCallback((next: boolean) => {
+    setOpen(next);
+    try { localStorage.setItem(dockOpenKey, String(next)); }
+    catch { /* The current window still reflects the action. */ }
+  }, []);
+  return [open, update] as const;
+}
 
 export function useShell() {
   const route = useSyncExternalStore(subscribe, readRoute);
@@ -40,15 +57,17 @@ export const themeEnvironment = {
   matchMedia: (query: string) => window.matchMedia(query),
 };
 
+export function readShellScheme() {
+  try {
+    const value = localStorage.getItem('jenzi-shell-color-scheme');
+    return value === 'light' || value === 'dark' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 export const themePreferenceStore: AdminThemePreferenceStorePort = {
-  read() {
-    try {
-      const value = localStorage.getItem('jenzi-shell-color-scheme');
-      return value === 'light' || value === 'dark' ? value : null;
-    } catch {
-      return null;
-    }
-  },
+  read: readShellScheme,
   write({ preference }) {
     try {
       localStorage.setItem('jenzi-shell-color-scheme', preference);
