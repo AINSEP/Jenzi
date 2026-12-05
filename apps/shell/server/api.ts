@@ -4,7 +4,7 @@ import { ToolInputError } from '@jini-ai/core';
 import type { AgentEvent } from '@jini-ai/chat/core';
 import { createSseStream } from '@jini-ai/core/contracts/server';
 import { sendWebResponse } from '@jini-ai/http-kit/node-bridge';
-import { appIdPattern, engineNames, type AgentReply, type EngineId, type EngineSelection } from '../src/shared/contracts.ts';
+import { appIdPattern, changedFiles, engineNames, type AgentReply, type EngineId, type EngineSelection } from '../src/shared/contracts.ts';
 import { createAgentRuntime } from './agent.ts';
 import { createChatAttachments } from './chat-attachments.ts';
 import { reporter, routeHost } from './daemon-http.ts';
@@ -39,12 +39,14 @@ function json(response: ServerResponse, status: number, value: unknown) {
 export function createApi({ dataDir, repoRoot, origin }: { dataDir: string; repoRoot: string; origin: string }) {
   type PreviewConnection = {
     id: string; lease: ReturnType<ReturnType<typeof createProjectTools>['openPreviewView']>;
+    stopWatching: () => void;
     notify?: () => void; disconnect?: () => void; expiry?: NodeJS.Timeout;
   };
   const previewViews = new Map<string, PreviewConnection>();
-  const projects = createProjectTools(dataDir, origin, (id) => {
+  const notifyWorkspace = (id: string) => {
     for (const view of previewViews.values()) if (view.id === id) view.notify?.();
-  });
+  };
+  const projects = createProjectTools(dataDir, origin, notifyWorkspace);
   const agents = createAgentRuntime(dataDir, repoRoot, projects);
   const attachments = createChatAttachments(dataDir, origin);
   const terminals = createWorkspaceTerminal({ origin, projectRoot: projects.root });
@@ -63,7 +65,7 @@ export function createApi({ dataDir, repoRoot, origin }: { dataDir: string; repo
     if (view && view.id !== id) return json(response, 400, { error: 'Invalid preview view.' });
     if (!view) {
       if (previewViews.size >= 24) return json(response, 503, { error: 'Too many open preview views.' });
-      view = { id, lease: projects.openPreviewView() };
+      view = { id, lease: projects.openPreviewView(), stopWatching: projects.watchSource(id) };
       previewViews.set(viewId, view);
     }
     const connection = view;
@@ -81,6 +83,7 @@ export function createApi({ dataDir, repoRoot, origin }: { dataDir: string; repo
         // EventSource reconnects with the same view ID. Do not unpin its still-visible iframe.
         connection.expiry = setTimeout(() => {
           previewViews.delete(viewId);
+          connection.stopWatching();
           void connection.lease.close().catch((error: unknown) => {
             reporter.record({ error, step: 'Release Expo preview pin', operation: 'jenzi.preview' });
           });
@@ -132,24 +135,42 @@ export function createApi({ dataDir, repoRoot, origin }: { dataDir: string; repo
     const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(180_000)]);
     const scope: AgentToolScope = { replyLength };
     const attachmentRunId = randomUUID();
+    let baseline: Awaited<ReturnType<typeof projects.readSource>> | undefined;
+    let result: AgentReply = { text: '' };
     try {
-      if (id) scope.workspace = { id, snapshot: await projects.readSource(id, signal) };
+      if (id) {
+        baseline = await projects.readSource(id, signal);
+        scope.workspace = { id, snapshot: baseline };
+      }
       const upload = await attachments.claim(input.attachmentRefs, attachmentRunId, signal);
       const text = await agents.run({ selection, prompt: prompt + (upload?.notice ?? ''),
         message: message === undefined ? undefined : message + (upload?.notice ?? ''),
         attachments: upload?.fields, conversationId, previousReplyId, replyId, receivedAt, scope, signal, onEvent });
-      return { text, workspace: scope.workspace?.updated };
+      result = { text, workspace: scope.workspace?.updated };
     } catch (error) {
       const message = signal.reason?.name === 'TimeoutError' ? 'The engine did not finish within three minutes.'
         : error instanceof Error ? error.message : 'The engine failed.';
       if (!requestSignal.aborted) reporter.record({ error, step: 'Run engine', operation: 'jenzi.chat' });
-      return { text: '', error: message, workspace: scope.workspace?.updated };
+      result = { text: '', error: message, workspace: scope.workspace?.updated };
     } finally {
+      // Capture the last native write even if the view watcher is still debouncing or no view is open.
+      if (id && baseline && scope.cwd && !shutdown.signal.aborted) {
+        try {
+          const source = await projects.readSource(id, AbortSignal.any([shutdown.signal, AbortSignal.timeout(2_000)]));
+          if (source.revision.generation !== baseline.revision.generation) {
+            result.workspace = { ...source, changes: changedFiles(baseline.files, source.files) };
+            notifyWorkspace(id);
+          }
+        } catch (error) {
+          reporter.record({ error, step: 'Capture final app edits', operation: 'jenzi.chat' });
+        }
+      }
       activeRuns.delete(runKey);
       if (input.attachmentRefs !== undefined) await attachments.cleanup(attachmentRunId).catch((error: unknown) => {
         reporter.record({ error, step: 'Release chat attachments', operation: 'jenzi.chat' });
       });
     }
+    return result;
   }
 
   async function streamReply(input: Record<string, unknown>, response: ServerResponse, signal: AbortSignal, receivedAt: number) {

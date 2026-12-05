@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { AgentReply, Invoke, WorkspaceSource } from '../../shared/contracts';
+import { changedFiles, type AgentReply, type Invoke, type WorkspaceSource } from '../../shared/contracts';
 import { usePreviewChanges } from './preview.hooks';
 
 export const tabs = ['Code', 'Diff', 'Preview'] as const;
@@ -26,8 +26,10 @@ export function useWorkspace({ id, invoke }: { id: string; invoke: Invoke }) {
   const applySnapshot = useCallback((next: WorkspaceSource) => {
     setSnapshot((previous) => {
       if (previous && previous.revision.generation > next.revision.generation) return previous;
-      return previous?.revision.revisionId === next.revision.revisionId && !next.changes.length
-        ? { ...next, changes: previous.changes } : next;
+      if (!previous || next.changes.length) return next;
+      const changes = previous.revision.generation === next.revision.generation
+        ? previous.changes : changedFiles(previous.files, next.files);
+      return { ...next, changes };
     });
   }, []);
 

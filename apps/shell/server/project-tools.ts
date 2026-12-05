@@ -1,6 +1,7 @@
 import { ToolInputError, type ToolRegistration } from '@jini-ai/core';
 import { findCapabilityInputError, type CapabilityDef, type CapabilityInputSchema } from '@jini-ai/core/contracts/capabilities';
 import { appPlatforms, type AppPlatform, type Files, type Operations, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { needsApproval, type ToolEffect } from '../src/shared/engine-policy.ts';
 import { createExpoPreview } from './expo-preview.ts';
 import { createProjects, isSourcePath, maxProjectFiles, maxSourceBytes } from './projects.ts';
 import { offlineTodoFiles } from './starter.ts';
@@ -35,6 +36,11 @@ const capabilities = {
 } satisfies Record<string, { description: string; risk: CapabilityDef['risk'] } & Omit<CapabilityInputSchema, 'type'>>;
 
 type ProjectTool = keyof typeof capabilities;
+// The host classifies effects. A write's ability to change local state does not make it consequential.
+const effects: Record<ProjectTool, readonly ToolEffect[]> = {
+  'apps.create': ['write'], 'workspace.read': ['read'], 'workspace.write_files': ['write'],
+  'workspace.build': ['write'], 'workspace.refresh_preview': ['write'],
+};
 
 export function engineToolCatalog(workspace: boolean) {
   return (Object.keys(capabilities) as ProjectTool[])
@@ -48,7 +54,7 @@ export function engineToolCatalog(workspace: boolean) {
 }
 
 export type WorkspaceScope = { id: string; snapshot: WorkspaceSource; updated?: WorkspaceSnapshot };
-export type AgentToolScope = { workspace?: WorkspaceScope; resumeSessionId?: string | null; onToolActivity?: () => void; replyLength?: 'short' | 'detailed' };
+export type AgentToolScope = { workspace?: WorkspaceScope; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; replyLength?: 'short' | 'detailed' };
 
 function fileEntries(value: unknown): unknown[] {
   return Array.isArray(value) ? value : Object.entries(object(value)).map(([path, content]) => ({ path, content }));
@@ -147,12 +153,13 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (!workspace) return dispatch(tool, args, signal);
     const scopedInput = { ...input, id: workspace.id, revision: workspace.snapshot.revision };
     if (tool === 'workspace.read') {
-      const output = await dispatch('workspace.read', { id: workspace.id }, signal);
+      const output = await projects.readSource(workspace.id, signal);
       if (typeof args.path === 'string') {
         const path = args.path;
         if (!Object.hasOwn(output.files, path)) throw new BadRequest('File not found in this project.');
         return { path, content: output.files[path] };
       }
+      workspace.snapshot = output;
       return { platform: output.platform, files: Object.keys(output.files) };
     }
     if (tool === 'workspace.write_files') {
@@ -177,7 +184,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       };
       return {
         descriptor: { id: tool, description: capability.description, inputSchema: capability.inputSchema,
-          readOnly: capability.risk === 'read', timeoutMs: tool.startsWith('workspace.') ? 150_000 : 30_000 },
+          readOnly: capability.risk === 'read', requiresConfirmation: needsApproval(effects[tool]),
+          timeoutMs: tool.startsWith('workspace.') ? 150_000 : 30_000 },
         policy: { authorize: ({ principal, run }) => principal.id === principalId && scoped(run.id) ? 'allow' : 'deny' },
         handler: async ({ run, input, signal }) => {
           const scope = scoped(run.id);
@@ -194,5 +202,6 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     });
   }
 
-  return { dispatch, registrations, openPreviewView: expo.openView, readSource: projects.readSource, readApp: projects.summary, root: projects.root, close: projects.close };
+  return { dispatch, registrations, openPreviewView: expo.openView, readSource: projects.readSource,
+    watchSource: projects.watchSource, readApp: projects.summary, root: projects.root, close: projects.close };
 }

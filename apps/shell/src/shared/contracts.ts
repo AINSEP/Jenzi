@@ -10,8 +10,15 @@ export type WorkspaceSource = {
   files: Files;
   platform: AppPlatform;
   revision: RevisionToken;
-  changes: { path: string; before: string | null; after: string }[];
+  changes: { path: string; before: string | null; after: string | null }[];
 };
+
+/** Compare bounded project snapshots, including native creates, edits and removals. */
+export function changedFiles(before: Files, after: Files): WorkspaceSource['changes'] {
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])].sort().flatMap((path) =>
+    before[path] === after[path] ? [] : [{ path, before: before[path] ?? null, after: after[path] ?? null }]);
+}
+
 export type WorkspaceSnapshot = WorkspaceSource & {
   preview: string | null;
   expoPreviewUrl?: string;
@@ -21,7 +28,7 @@ export type PreviewView = { artifact: PreviewArtifact | null; error?: string; le
 export const engineNames = { claude: 'Claude Code', codex: 'Codex', antigravity: 'agy' } as const;
 export type EngineId = keyof typeof engineNames;
 export type EngineSelection = { agentId: EngineId; model?: string; reasoning?: string };
-export type AgentReply = { text: string; workspace?: WorkspaceSnapshot; error?: string };
+export type AgentReply = { text: string; workspace?: WorkspaceSource; error?: string };
 export type AgentInventory = {
   id: EngineId; name: string; available: boolean; authStatus?: 'ok' | 'missing' | 'unknown';
   models?: { id: string; label: string }[];

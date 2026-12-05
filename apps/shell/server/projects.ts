@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { addAbortListener } from 'node:events';
+import { watch, type FSWatcher } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
 import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
 import { createGuardedFileReader, createNodeGuardedReaderFilesystem, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
-import { openFileTreeProject, type FileChange, type FileTreeProject, type ProjectFilesystemPort, type RevisionToken } from '@jini-ai/vibecoding/node';
+import { openFileTreeProject, ProjectError, type FileChange, type FileTreeProject, type ProjectFilesystemPort, type RevisionToken } from '@jini-ai/vibecoding/node';
 import { appIdPattern, type AppPlatform, type AppSummary, type Files, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { createExpoPreview } from './expo-preview.ts';
+import { reporter } from './daemon-http.ts';
 import { renderPreview } from './preview.ts';
 import { appFiles, expoAppFiles } from './starter.ts';
 
@@ -51,6 +53,8 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
   const builds = new Map<string, BuildEntry>();
   const writes = new Map<string, Promise<WorkspaceSnapshot>>();
   const committing = new Map<string, Pick<WorkspaceSource, 'files' | 'platform'>>();
+  const watched = new Map<string, { users: number; stop: () => void }>();
+  const captures = new Set<Promise<void>>();
   const lifecycle = new AbortController();
 
   function location(id: string) {
@@ -142,9 +146,9 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
   }
 
   /** Read source without creating a journal. Once it exists, use Jini's revision lock. */
-  async function readWorkspace(id: string, signal: AbortSignal) {
+  async function readWorkspace(id: string, signal: AbortSignal, revisioned = false) {
     signal.throwIfAborted();
-    const before = committing.get(id);
+    const before = revisioned ? undefined : committing.get(id);
     if (before) return before;
     const history = join(location(id), 'history');
     const hasJournal = () => lstat(history).then(() => true, (error: NodeJS.ErrnoException) => {
@@ -165,19 +169,99 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     return { preview: null, reservation: await expo.render(id, files, signal) };
   }
 
-  function readSource(id: string, signal = lifecycle.signal): Promise<WorkspaceSource> {
-    return withProject(id, async (project) => {
-      for (let attempt = 0; attempt < 3; attempt++) {
-        signal.throwIfAborted();
-        const revision = await project.getRevision();
-        const source = await readWorkspace(id, signal);
-        const after = await project.capture();
-        if (after.generation === revision.generation && after.revisionId === revision.revisionId) {
-          return { ...source, revision, changes: [] };
-        }
+  async function readSource(id: string, signal = lifecycle.signal): Promise<WorkspaceSource> {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      signal.throwIfAborted();
+      try {
+        const snapshot = await withProject(id, async (project) => {
+          const revision = await project.getRevision();
+          const source = await readWorkspace(id, signal, true);
+          const after = await project.capture();
+          if (after.generation === revision.generation && after.revisionId === revision.revisionId) {
+            return { ...source, revision, changes: [] };
+          }
+        });
+        if (snapshot) return snapshot;
+      } catch (error) {
+        if (!(error instanceof ProjectError && error.code === 'CONFLICT')) throw error;
       }
-      throw new Error('The app changed while reading files. Try again.');
-    });
+    }
+    throw new Error('The app changed while reading files. Try again.');
+  }
+
+  /** Coalesce native notifications. Poll the Jini revision only if the OS watcher is unavailable. */
+  function watchSource(id: string) {
+    let entry = watched.get(id);
+    if (!entry) {
+      const controller = new AbortController();
+      const signal = AbortSignal.any([controller.signal, lifecycle.signal]);
+      let timer: NodeJS.Timeout | undefined;
+      let watcher: FSWatcher | undefined;
+      let polling = false;
+      let dirty = true;
+      let capturing = false;
+      let generation: number | undefined;
+      let captureFailed = false;
+      const report = (error: unknown) => {
+        if (!signal.aborted) reporter.record({ error, step: 'Capture edits from disk', operation: 'jenzi.workspace' });
+      };
+      function schedule() {
+        if (signal.aborted || timer || capturing || (!dirty && !polling)) return;
+        timer = globalThis.setTimeout(() => {
+          timer = undefined;
+          dirty = false;
+          capturing = true;
+          // Opening the Jini project captures external source changes without rewriting them.
+          const task = withProject(id, (project) => project.getRevision()).then((next) => {
+            const changed = next.generation !== generation || captureFailed;
+            generation = next.generation;
+            captureFailed = false;
+            if (changed && !signal.aborted) onChanged(id);
+          }).catch((error: unknown) => {
+            if (!captureFailed) {
+              report(error);
+              if (!signal.aborted) onChanged(id);
+            }
+            captureFailed = true;
+          }).finally(() => {
+            captures.delete(task);
+            capturing = false;
+            schedule();
+          });
+          captures.add(task);
+        }, polling ? 750 : 120).unref();
+      }
+      function fallBack(error: unknown) {
+        if (signal.aborted || polling) return;
+        report(error);
+        watcher?.close();
+        polling = true;
+        schedule();
+      }
+      void root(id).then((path) => {
+        if (signal.aborted) return;
+        try {
+          watcher = watch(path, { recursive: true, persistent: false, signal }, (event, name) => {
+            const relativePath = name?.split(sep).join('/');
+            if (relativePath && !sourcePolicy({ relativePath }) && !(event === 'rename' &&
+              /^src(?:\/[\w-]+)*$/.test(relativePath))) return;
+            dirty = true;
+            schedule();
+          });
+          watcher.on('error', fallBack);
+          schedule();
+        } catch (error) { fallBack(error); }
+      }).catch(report);
+      entry = { users: 0, stop: () => { controller.abort(); clearTimeout(timer); } };
+      watched.set(id, entry);
+    }
+    entry.users++;
+    const current = entry;
+    return () => {
+      if (--current.users !== 0) return;
+      current.stop();
+      watched.delete(id);
+    };
   }
 
   function buildEntry(id: string) {
@@ -318,7 +402,9 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
 
   return { list, summary, create, readWorkspace, readSource, readPreview, update, root, async close() {
     lifecycle.abort();
-    await Promise.allSettled([...writes.values(), ...[...builds.values()].flatMap((entry) => entry.pending ? [entry.pending.view] : [])]);
+    for (const entry of watched.values()) entry.stop();
+    watched.clear();
+    await Promise.allSettled([...captures, ...writes.values(), ...[...builds.values()].flatMap((entry) => entry.pending ? [entry.pending.view] : [])]);
     await expo.close();
-  } };
+  }, watchSource };
 }
