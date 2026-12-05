@@ -29,8 +29,9 @@
 }
 .admin-chat-dock {
   position: relative;
-  display: flex; min-width: 0; min-height: 0; overflow: hidden;
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg);
+  isolation: isolate; display: flex; flex: 0 0 380px; width: 380px;
+  min-width: 0; min-height: 0; overflow: hidden;
+  background: var(--surface); border-inline-start: 1px solid var(--border);
 }
 .admin-chat-dock .jini-chat-pane {
   --jini-chat-bg: var(--jini-theme-chat-panel);
@@ -49,12 +50,11 @@
 .admin-chat-dock .jini-chat-pane .jini-message-list { flex: 1 1 0; height: auto; min-height: 0; overflow-y: auto; padding-bottom: 8px; }
 .admin-chat-dock .jini-chat-pane :is(.jini-chat-pane__header, .jini-chat-pane__controls) { flex: 0 0 auto; }
 .admin-chat-dock .jini-chat-pane .jini-chat-pane__header {
-  gap: var(--space-2); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--jini-theme-chat-border);
+  gap: 6px; min-height: 52px; padding: 8px 52px 8px 12px; border-bottom: 1px solid var(--jini-theme-chat-border);
 }
 .admin-chat-dock .jini-chat-pane .jini-chat-pane__title {
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
-  overflow: hidden; white-space: normal; overflow-wrap: anywhere;
-  font: 700 var(--text-md)/1.25 var(--font-display); margin: 0;
+  overflow: hidden; white-space: nowrap;
+  font: 600 var(--text-sm)/1.25 var(--font-ui); margin: 0;
 }
 .admin-chat-dock .jini-chat-pane .jini-chat-pane__heading { min-width: 0; flex: 1 1 auto; }
 .admin-chat-dock .jini-chat-pane .jini-chat-pane__eyebrow { display: none; }
@@ -62,15 +62,139 @@
 
 .admin-chat-dock .jini-chat-pane .jini-composer-input { font-family: var(--font-ui); font-size: var(--text-base); }
 .admin-chat-dock .jini-chat-pane .jini-composer-input::placeholder { color: var(--jini-theme-chat-muted); opacity: 1; }
-.workspace-chat .jini-chat-pane .jini-chat-pane__new-thread { min-height: 32px; padding: 6px 9px; white-space: nowrap; }
-
-/* Center the greeting within the empty transcript in either placement. */
-.chat-page { height: 100%; min-height: 390px; max-width: 62rem; margin-inline: auto; }
-.chat-welcome {
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  min-height: 100%; padding: var(--space-5); text-align: center;
+.admin-chat-dock[hidden] { display: none; }
+.admin-chat-dock:focus { outline: none; }
+.jenzi-assistant-pill {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
+  padding: 6px 10px; border-radius: var(--r-pill);
+  background: var(--surface-2); color: var(--fg);
 }
-.chat-welcome .app-icon { width: 42px; height: 42px; }
-.chat-welcome h2 { margin: var(--space-3) 0 var(--space-1); font: 700 var(--text-xl)/1.2 var(--font-display); }
-.chat-welcome p { margin: 0; max-width: 31ch; color: var(--jini-theme-chat-muted); }
-.workspace-chat .chat-welcome h2 { font-size: var(--text-lg); }
+.jenzi-assistant-pill > span { overflow: hidden; text-overflow: ellipsis; }
+.jenzi-dock-actions { display: flex; gap: 6px; position: absolute; inset-block-start: 11px; inset-inline-end: 13px; }
+.jenzi-dock-expand { display: none !important; }
+.cms-chat-action { border: 0; background: transparent; font-family: inherit; text-align: start; }
+.dashboard-chat-action { font: inherit; text-align: start; cursor: pointer; color: inherit; }
+.admin-chat-dock-drop > .jini-chat-pane { width: 100%; }
+
+:root { --admin-chat-fab-size: 56px; --admin-chat-fab-z: 55; }
+.chat-fab {
+  position: fixed;
+  width: var(--admin-chat-fab-size);
+  height: var(--admin-chat-fab-size);
+  border-radius: var(--r-pill);
+  border: 1px solid transparent;
+  background: var(--primary);
+  color: var(--primary-ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+  z-index: var(--admin-chat-fab-z);
+  /* MSG-09: required for Pointer Events dragging to work on touch — without this, a touchstart
+     on the FAB starts the browser's own page-scroll gesture instead of (or racing) the drag. */
+  touch-action: none;
+  transition: opacity 0.14s, right 0.2s ease, bottom 0.2s ease;
+}
+.chat-fab.chat-fab-dock-open { display: none; }
+
+.jini-assistant-empty-state { padding: var(--space-4); color: var(--muted); font-size: var(--text-sm); }
+.jini-assistant-empty-state p { margin: 0; }
+.assistant-agent-auth-warning { margin: 0 0 6px; padding: 6px 10px; border-radius: var(--r-sm); font-size: 12px; color: var(--danger); background: var(--danger-bg); }
+
+.jini-dock-settings-menu { min-width: 11rem; overflow: hidden auto; overscroll-behavior: contain; }
+/* The popup is a flex column; once it is height-capped and scrolls, rows must not shrink (the 1px
+   separators would collapse to nothing). */
+.jini-dock-settings-menu > * { flex-shrink: 0; }
+.jini-dock-settings-menu-row { display: flex; align-items: center; }
+.jini-dock-settings-menu-row > .jini-row-menu-item { flex: 1; min-width: 0; }
+.jini-dock-settings-menu-row > .info-tip { flex: none; margin-inline: 0 0.35rem; }
+/* A radio group's one ⓘ (`groupOptionTooltips`) follows its heading's text. */
+.jini-dock-settings-menu-heading-row { display: flex; align-items: center; }
+.jini-dock-settings-menu-heading-row > .jini-dock-settings-menu-heading { padding-right: 0; }
+.jini-dock-settings-menu-heading-row > .info-tip { flex: none; margin: 0.075rem 0 0 0.3rem; }
+.jini-dock-settings-menu-heading {
+  padding: 0.35rem 0.65rem 0.2rem;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--muted);
+}
+/* Tool calls / Agent plugins: the Chat settings dialog's segmented pill, inset to the rows' text. */
+.jini-dock-settings-menu-choice { display: flex; padding: 0.15rem 0.65rem 0.35rem; }
+.jini-dock-settings-menu-separator { height: 1px; margin: var(--space-1) 0; background: var(--border); }
+.jini-dock-settings-menu .jini-row-menu-item { display: flex; align-items: center; gap: 0.4rem; white-space: nowrap; }
+.jini-dock-settings-menu .jini-row-menu-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.jini-dock-settings-menu-check { flex: 0 0 14px; display: inline-flex; visibility: hidden; color: var(--fg); }
+.jini-dock-settings-menu .jini-row-menu-item[aria-checked="true"] .jini-dock-settings-menu-check { visibility: visible; }
+.jini-dock-settings-menu .jini-row-menu-item[aria-checked="true"] { color: var(--fg); }
+.jini-dock-settings-menu-notice {
+  max-width: 14rem;
+  margin: var(--space-1) 0 0;
+  padding: 0.35rem 0.65rem;
+  font-size: var(--text-xs);
+  color: var(--danger);
+}
+
+.jini-assistant-dock-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.jini-assistant-dock-icon-button:hover {
+  background: var(--surface-2);
+  color: var(--fg);
+}
+
+.jini-assistant-dock-icon-button[aria-expanded="true"] {
+  border-color: var(--accent-text);
+  color: var(--accent-text);
+}
+
+
+.jini-dock-settings-menu.jini-row-menu-popup {
+  display: flex; flex-direction: column; width: max-content; padding: 5px;
+  background: var(--surface); color: var(--fg);
+  border: 1px solid var(--border); border-radius: var(--r-md);
+  box-shadow: var(--shadow-md); z-index: 70;
+}
+.jini-dock-settings-menu .jini-row-menu-item {
+  width: 100%; padding: 6px 9px; border: 0; border-radius: var(--r-sm);
+  font: inherit; text-align: start; background: transparent; color: var(--fg-2); cursor: pointer;
+}
+.jini-dock-settings-menu .jini-row-menu-item:hover { background: var(--surface-2); }
+.jini-dock-settings-menu {
+  --jini-chat-settings-bg: var(--surface);
+  --jini-chat-settings-fg: var(--fg);
+  --jini-chat-settings-muted: var(--muted);
+  --jini-chat-settings-border: var(--border);
+  --jini-chat-settings-subtle: var(--surface-2);
+  --jini-chat-settings-selected-bg: var(--surface);
+  --jini-chat-settings-selected-text: var(--selected-text);
+}
+@media (max-width: 640px) {
+  .admin-chat-dock {
+    position: fixed; inset: auto 0 0; z-index: 55; flex: none; width: 100%; height: 58dvh;
+    border: 1px solid var(--border); border-radius: 14px 14px 0 0;
+    box-shadow: var(--shadow-md); transition: height 0.2s ease;
+  }
+  .admin-chat-dock.is-expanded { height: 92dvh; }
+  .jini-admin-layout:has(.admin-chat-dock:not([hidden])) .jini-admin-content::after {
+    content: ''; display: block; block-size: 58dvh; pointer-events: none;
+  }
+  .jini-admin-layout:has(.admin-chat-dock.is-expanded:not([hidden])) .jini-admin-content::after { block-size: 92dvh; }
+  .jenzi-dock-expand { display: inline-flex !important; }
+  .admin-chat-dock .jini-chat-pane .jini-chat-pane__header { padding-inline-end: 88px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-chat-dock, .chat-fab { transition: none; }
+}

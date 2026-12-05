@@ -85,6 +85,8 @@ export function createExpoPreview(dataDir: string, shellOrigin: string) {
   async function build(files: Files, base: string, destination: string, signal: AbortSignal) {
     signal.throwIfAborted();
     await install(signal);
+    const cacheTemp = join(work, 'tmp');
+    await mkdir(cacheTemp, { recursive: true });
     const stage = await mkdtemp(join(sdk, 'build-'));
     try {
       const config = JSON.parse(expoAppFiles['app.json']);
@@ -98,7 +100,8 @@ export function createExpoPreview(dataDir: string, shellOrigin: string) {
       const result = await execFileBuffered(process.execPath, [
         join(sdk, 'node_modules', 'expo', 'bin', 'cli'), 'export', '--platform', 'web', '--max-workers', '2',
       ], { cwd: stage, signal, timeout: 55_000, env: {
-        PATH: process.env.PATH, ...lifecycle, CI: '1', EXPO_OFFLINE: '1', EXPO_NO_DOTENV: '1', EXPO_NO_TELEMETRY: '1',
+        PATH: process.env.PATH, TMPDIR: cacheTemp, ...lifecycle,
+        CI: '1', EXPO_OFFLINE: '1', EXPO_NO_DOTENV: '1', EXPO_NO_TELEMETRY: '1',
       } });
       signal.throwIfAborted();
       if (!result.ok) throw new Error('Expo web export failed. ' + (result.stderr.trim() || result.stdout.trim() || result.error?.message || '').slice(-1800));

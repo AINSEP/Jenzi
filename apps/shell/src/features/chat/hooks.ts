@@ -1,20 +1,42 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import type { UseAssistantChats } from '@jini-ai/admin/shell/hooks/use-assistant-chats.hooks';
 import { decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
 import { createBrowserSessionStore } from '@jini-ai/chat/browser/session-store';
-import { buildTranscript, type ChatMessage } from '@jini-ai/chat/core';
+import { buildTranscript, persistableMessages, type AgentEvent, type ChatMessage } from '@jini-ai/chat/core';
 import type { ChatPaneAgentSelection } from '@jini-ai/chat/react';
 import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/transports/fetch-sse';
-import { engineNames, type AgentInventory, type AgentReply, type Invoke, type WorkspaceSnapshot } from '../../shared/contracts';
+import { invoke } from '../../shared/api';
+import { engineNames, type AgentReply, type WorkspaceSnapshot } from '../../shared/contracts';
 
-const storageKey = 'jenzi-engine-selection';
+const selectionKey = 'jenzi-engine-selection';
 
-function readSelection(): ChatPaneAgentSelection {
-  try {
-    const stored = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
-    if (stored && Object.hasOwn(engineNames, stored.agentId)) return stored;
-  } catch { /* The picker can work without persisted settings. */ }
-  return { agentId: 'claude' };
+export function readLocal<T>(key: string, fallback: T): T {
+  try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback; }
+  catch { return fallback; }
 }
+
+export function writeLocal(key: string, value: unknown) {
+  try { localStorage.setItem(key, JSON.stringify(value)); return true; }
+  catch { return false; }
+}
+
+export function useEngineSelection() {
+  const [selection, setSelection] = useState<ChatPaneAgentSelection>(() => {
+    const stored = readLocal<ChatPaneAgentSelection>(selectionKey, { agentId: 'claude' });
+    return Object.hasOwn(engineNames, stored.agentId) ? stored : { agentId: 'claude' };
+  });
+  const onSelectionChange = useCallback((next: ChatPaneAgentSelection) => {
+    setSelection(next);
+    writeLocal(selectionKey, next);
+  }, []);
+  return { localCliSelection: selection, handleLocalCliSelectionChange: onSelectionChange };
+}
+
+export const runtimeAccess = {
+  listAgents: () => invoke('agent.inventory', {}),
+  rescanAgents: () => invoke('agent.inventory', { rescan: true }),
+  daemonOnline: async () => true,
+};
 
 function validateMessage({ value }: { value: unknown }): boolean {
   if (!value || typeof value !== 'object') return false;
@@ -23,60 +45,84 @@ function validateMessage({ value }: { value: unknown }): boolean {
     && (message.role === 'user' || message.role === 'assistant');
 }
 
-/** Bind Jini's picker, scoped transcript, and SSE transport to the shell. */
-export function useAgentChat({ invoke, appId, onReply, onSettled }: {
-  invoke: Invoke; appId?: string; onReply?: (reply: AgentReply) => void; onSettled?: () => void;
+function transcriptStore(scope: string) {
+  return createBrowserSessionStore({
+    storage: localStorage, transcriptKey: `jenzi-chat:${scope}`, maxMessages: 60, maxBytes: 350_000, validateMessage,
+  });
+}
+
+/** Keep the existing per-app transcript and replace its thread identity on New chat. */
+export function useScopedThread(appId?: string): UseAssistantChats {
+  const scope = appId ?? 'agent';
+  const key = `jenzi-thread:${scope}`;
+  const store = useMemo(() => transcriptStore(scope), [scope]);
+  const [thread, setThread] = useState(() => {
+    const id = readLocal<string>(key, '') || crypto.randomUUID();
+    const messages = store.load({}).messages.map((message) =>
+      message.runStatus === 'running' || message.runStatus === 'queued' ? { ...message, runStatus: 'canceled' as const } : message);
+    return { id, messages };
+  });
+  const activeId = useRef(thread.id);
+  const saved = useRef(thread.messages);
+  const persist = useCallback((messages: ChatMessage[]) => {
+    if (activeId.current !== thread.id) return;
+    const settled = persistableMessages({ messages }, { includePendingUser: true });
+    const legacy = new Set(thread.messages.filter((message) => message.role === 'assistant' && !message.runStatus).map(({ id }) => id));
+    const keep = legacy.size ? new Set(settled) : null;
+    const persistable = keep ? messages.filter((message) => legacy.has(message.id) || keep.has(message)) : settled;
+    if (persistable.length === saved.current.length && persistable.every((message, index) => message === saved.current[index])) return;
+    saved.current = persistable;
+    writeLocal(key, thread.id);
+    store.save({ state: { open: true, messages: persistable } });
+  }, [key, store, thread]);
+  const create = useCallback(async () => {
+    const id = crypto.randomUUID();
+    activeId.current = id;
+    saved.current = [];
+    store.save({ state: { open: true, messages: [] } });
+    writeLocal(key, id);
+    setThread({ id, messages: [] });
+  }, [key, store]);
+  const ensureConversationId = useCallback(async () => {
+    writeLocal(key, thread.id);
+    return thread.id;
+  }, [key, thread.id]);
+  return useMemo(() => ({
+    conversations: [], activeId: thread.id, paneKey: thread.id, initialMessages: thread.messages,
+    create, select: () => {}, remove: create, rename: async () => {},
+    onMessagesChange: ({ messages }) => persist(messages),
+    ensureConversationId, persistUserTurn: async () => {},
+  }), [thread, create, persist, ensureConversationId]);
+}
+
+/** Bind scoped turns and workspace refreshes to Jini's fetch SSE transport. */
+export function useScopedTransport({ appId, threadId, replyLength, onReply, onSettled }: {
+  appId?: string; threadId: string | null; replyLength: string;
+  onReply?: (reply: AgentReply) => void; onSettled?: () => void;
 }) {
-  const [agents, setAgents] = useState<AgentInventory[]>([]);
-  const [selection, setSelection] = useState(readSelection);
-  const [scanning, setScanning] = useState(true);
-  const [inventoryError, setInventoryError] = useState('');
-  const [scan, setScan] = useState(0);
-  const historyStore = useMemo(() => createBrowserSessionStore({
-    storage: localStorage, transcriptKey: `jenzi-chat:${appId ?? 'agent'}`,
-    maxMessages: 60, maxBytes: 350_000, validateMessage,
-  }), [appId]);
-  const [initialMessages] = useState(() => historyStore.load({}).messages.map((message) =>
-    message.runStatus === 'running' || message.runStatus === 'queued' ? { ...message, runStatus: 'canceled' as const } : message));
-  const onMessagesChange = useCallback((messages: ChatMessage[]) => {
-    historyStore.save({ state: { open: true, messages } });
-  }, [historyStore]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setScanning(true);
-    setInventoryError('');
-    void invoke('agent.inventory', { rescan: scan > 0 }, controller.signal).then((result) => {
-      if (!controller.signal.aborted) setAgents(result);
-    }).catch((error: Error) => {
-      if (!controller.signal.aborted) setInventoryError(error.message);
-    }).finally(() => { if (!controller.signal.aborted) setScanning(false); });
-    return () => controller.abort();
-  }, [invoke, scan]);
-
-  const onSelectionChange = useCallback((next: ChatPaneAgentSelection) => {
-    setSelection(next);
-    try { localStorage.setItem(storageKey, JSON.stringify(next)); }
-    catch { /* The selection still applies to this pane. */ }
-  }, []);
-
-  const transport = useMemo(() => createFetchSseTransport({
+  return useMemo(() => createFetchSseTransport({
     endpoint: '/api/tools/call', agentId: 'jenzi',
     fetch: (url, request) => fetch(url, request), ids: () => crypto.randomUUID(),
     decode: decodeSseStream, maxHistoryMessages: 0, maxHistoryMessageChars: 0,
-    requestBuilder({ input }) {
+    requestBuilder({ input, message }) {
       if (!input.agentId || !Object.hasOwn(engineNames, input.agentId)) throw new Error('Choose an available engine.');
-      const history = input.history.filter((message) => message.role === 'user'
-        || (message.content && message.runStatus !== 'failed' && message.runStatus !== 'canceled')).slice(-12);
-      const prompt = buildTranscript({ history }, { maxMessageChars: 1600 });
+      let lastUserIndex = input.history.length - 1;
+      while (lastUserIndex >= 0 && input.history[lastUserIndex]?.role !== 'user') lastUserIndex--;
+      const history = input.history.slice(0, lastUserIndex).filter((item) => item.role === 'user'
+        || (item.content && item.runStatus !== 'failed' && item.runStatus !== 'canceled')).slice(-12);
+      const context = buildTranscript({ history }, { maxMessageChars: 1600 });
+      const prompt = context && context.length + message.length + 20 <= 60_000
+        ? `${context}\n\nCurrent request:\n${message}` : message;
       return {
         method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
         body: JSON.stringify({ tool: 'agent.reply', input: {
-          id: appId, prompt, selection: { agentId: input.agentId, model: input.context?.model, reasoning: input.context?.reasoning },
+          id: appId, threadId, prompt, message, replyLength, attachmentRefs: input.attachments?.map(({ path }) => path),
+          selection: { agentId: input.agentId, model: input.context?.model, reasoning: input.context?.reasoning },
         } }),
       };
     },
     frameMapper({ frame }) {
+      if (frame.event === 'agent') return { event: JSON.parse(frame.data) as AgentEvent };
       if (frame.event === 'workspace') {
         onReply?.({ text: '', workspace: JSON.parse(frame.data) as WorkspaceSnapshot });
         return {};
@@ -85,8 +131,6 @@ export function useAgentChat({ invoke, appId, onReply, onSettled }: {
     },
     copy: { noUserMessage: 'Enter a message.', missingBody: 'The agent response was empty.',
       requestFailed: ({ status }) => `The agent request failed (${status}).` },
-  }, { onLifecycle: ({ phase }) => { if (phase === 'aborted') onSettled?.(); } }), [appId, onReply, onSettled]);
-
-  return { transport, agents, selection, onSelectionChange, scanning, inventoryError, initialMessages, onMessagesChange,
-    rescan: () => setScan((count) => count + 1) };
+  }, { onLifecycle: ({ phase }) => { if (phase === 'aborted' || !appId && phase === 'settled') onSettled?.(); } }),
+  [appId, threadId, replyLength, onReply, onSettled]);
 }

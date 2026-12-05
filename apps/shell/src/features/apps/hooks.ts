@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { AppPlatform, AppSummary, Invoke } from '../../shared/contracts';
 
 export function useApps({ invoke, openApp, route }: { invoke: Invoke; openApp: (id: string) => void; route: string }) {
+  const [refreshCount, setRefreshCount] = useState(0);
+  const refresh = useCallback(() => setRefreshCount((count) => count + 1), []);
   const [apps, setApps] = useState<AppSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
@@ -16,7 +18,7 @@ export function useApps({ invoke, openApp, route }: { invoke: Invoke; openApp: (
       if (!controller.signal.aborted) setError(failure.message);
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [invoke, route]);
+  }, [invoke, route, refreshCount]);
 
   async function create() {
     if (!name.trim() || creating) return;
@@ -35,5 +37,5 @@ export function useApps({ invoke, openApp, route }: { invoke: Invoke; openApp: (
       setCreating(false);
     }
   }
-  return { apps, loading, creating, showForm, setShowForm, name, setName, platform, setPlatform, error, create };
+  return { apps, loading, creating, showForm, setShowForm, name, setName, platform, setPlatform, error, create, refresh };
 }

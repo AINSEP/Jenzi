@@ -1,4 +1,4 @@
-import { useMemo, useRef, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
 import { buildSrcDoc } from '@jini-ai/ui/renderers';
 import { TabBar } from '@jini-ai/ui/tab-strip';
@@ -100,11 +100,19 @@ export function ExpoPreviewPage({ id, name, useWorkspaceHook }: { id: string; na
   </section>;
 }
 
-export function Workspace({ id, name, chat, useWorkspaceHook }: {
+export function Workspace({ id, name, agentUpdate, useWorkspaceHook }: {
   id: string;
-  name: string; chat: (onReply: Model['onReply'], onSettled: Model['onSettled']) => ReactNode; useWorkspaceHook: () => Model;
+  name: string; agentUpdate?: { reply?: Parameters<Model['onReply']>[0] }; useWorkspaceHook: () => Model;
 }) {
   const model = useWorkspaceHook();
+  const { onReply, onSettled } = model;
+  const appliedUpdate = useRef(agentUpdate);
+  useEffect(() => {
+    if (!agentUpdate || appliedUpdate.current === agentUpdate) return;
+    appliedUpdate.current = agentUpdate;
+    if (agentUpdate.reply) onReply(agentUpdate.reply);
+    else onSettled();
+  }, [agentUpdate, onReply, onSettled]);
   const html = model.snapshot?.preview;
   const preview = useMemo(() => html ? buildSrcDoc({ html }, {
     csp: "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'",
@@ -115,31 +123,28 @@ export function Workspace({ id, name, chat, useWorkspaceHook }: {
         <a className="text-link" href="/apps">Apps</a>
         <RemixIcon name="arrow-right-s-line" size={15} /><h1>{name}</h1>
       </header>
-      <div className="workspace-grid">
-        {chat(model.onReply, model.onSettled)}
-        <section className="workbench" aria-label="Workbench">
-          <TabBar tabs={workbenchTabs} activeId={model.tab} ariaLabel="Workbench views"
-            onChange={(id) => { const tab = tabs.find((tab) => tab === id); if (tab) model.setTab(tab); }} />
-          {model.error && <p role="alert" className="page-error workbench-error">{model.error}</p>}
-          <div className="workbench-body" role="tabpanel" aria-label="Code" hidden={model.tab !== 'Code'}><Code model={model} /></div>
-          <div className="workbench-body" role="tabpanel" aria-label="Diff" hidden={model.tab !== 'Diff'}><Diff model={model} /></div>
-          <div className="workbench-body" role="tabpanel" aria-label="Preview" hidden={model.tab !== 'Preview'}>
-            {model.snapshot?.expoPreviewUrl ? <ExpoPhone key={model.previewKey} url={model.snapshot.expoPreviewUrl} />
-              : preview ? <iframe key={model.previewKey} title="React app preview" srcDoc={preview} sandbox="allow-scripts" referrerPolicy="no-referrer" />
-                : <PaneEmpty icon="window-line">{model.snapshot?.previewError ?? 'Build an app to see a preview.'}</PaneEmpty>}
-          </div>
-          <div className="workspace-actions">
-            {model.snapshot?.platform === 'react' && !Object.keys(model.snapshot.files).length
-              ? <Button variant="ghost" disabled={model.busy} onPress={() => void model.runProjectAction('workspace.offline_todo')}>Use offline todo starter</Button>
-              : <>
-                <Button variant="ghost" disabled={model.busy || !model.snapshot} onPress={() => void model.runProjectAction('workspace.build')}>Run build</Button>
-                <Button variant="ghost" disabled={model.busy || !model.snapshot} onPress={() => void model.runProjectAction('workspace.refresh_preview')}>Refresh preview</Button>
-              </>}
-            {model.buildStatus && <span role="status" className="build-status">{model.buildStatus}</span>}
-          </div>
-          <WorkspaceTerminal appId={id} />
-        </section>
-      </div>
+      <section className="workbench" aria-label="Workbench">
+        <TabBar tabs={workbenchTabs} activeId={model.tab} ariaLabel="Workbench views"
+          onChange={(id) => { const tab = tabs.find((tab) => tab === id); if (tab) model.setTab(tab); }} />
+        {model.error && <p role="alert" className="page-error workbench-error">{model.error}</p>}
+        <div className="workbench-body" role="tabpanel" aria-label="Code" hidden={model.tab !== 'Code'}><Code model={model} /></div>
+        <div className="workbench-body" role="tabpanel" aria-label="Diff" hidden={model.tab !== 'Diff'}><Diff model={model} /></div>
+        <div className="workbench-body" role="tabpanel" aria-label="Preview" hidden={model.tab !== 'Preview'}>
+          {model.snapshot?.expoPreviewUrl ? <ExpoPhone key={model.previewKey} url={model.snapshot.expoPreviewUrl} />
+            : preview ? <iframe key={model.previewKey} title="React app preview" srcDoc={preview} sandbox="allow-scripts" referrerPolicy="no-referrer" />
+              : <PaneEmpty icon="window-line">{model.snapshot?.previewError ?? 'Build an app to see a preview.'}</PaneEmpty>}
+        </div>
+        <div className="workspace-actions">
+          {model.snapshot?.platform === 'react' && !Object.keys(model.snapshot.files).length
+            ? <Button variant="ghost" disabled={model.busy} onPress={() => void model.runProjectAction('workspace.offline_todo')}>Use offline todo starter</Button>
+            : <>
+              <Button variant="ghost" disabled={model.busy || !model.snapshot} onPress={() => void model.runProjectAction('workspace.build')}>Run build</Button>
+              <Button variant="ghost" disabled={model.busy || !model.snapshot} onPress={() => void model.runProjectAction('workspace.refresh_preview')}>Refresh preview</Button>
+            </>}
+          {model.buildStatus && <span role="status" className="build-status">{model.buildStatus}</span>}
+        </div>
+        <WorkspaceTerminal appId={id} />
+      </section>
     </section>
   );
 }

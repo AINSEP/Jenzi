@@ -1,9 +1,22 @@
 # Jenzi — task list
 
 Working list, kept current by the coordinator session. Committed so it survives
-any session ending. Last updated: 2026-09-05.
+any session ending. Last updated: 2026-12-04.
 
 Ports: studio `:5273` · admin `:5373` · server `:5473`.
+
+---
+
+## Session 2026-12-04: visible shell (branch `jenzi/visible-shell`)
+
+New `apps/shell` (Tovu-style, on Jini 0.7.5): `pnpm desktop` / `pnpm browser` (:5410). Codex builds, and the Coordinator verifies with real engines outside Codex's sandbox. Briefs and reports are in `ADS-memory/.local-artifacts/codex-jobs/`.
+
+- Done: `3c46148` rename + hooks · `677c921` shell + React agent loop · `0920f18` Expo preview + fixes.
+- Done: Tovu Assistant dock on the RIGHT plus 5 chat fixes, verified with real engines (Claude Expo hello + follow-up with session resume; New chat; Codex React).
+- Small follow-ups: the dock starts closed after reload; Escape after picking a runtime closes the whole dock; Codex shows a "Check Messages" tool returning 404 (source unknown, not Jenzi's server); Codex React turn took 2m11s.
+- **Needs Leona:** sign in to Higgsfield (`/mcp` → higgsfield). Then generate the logo: J whose hook becomes a hammer, hard hat askew off the left. Leona sees it first.
+- Next, after the logo is approved: use it as the Mac dock icon (replacing Electron's atom) and as the sidebar brand mark next to "Jenzi" (replacing the `</>` tile).
+- Next: restructure per the Tovu/OM debate (features/ packages, apps/agent, tool-first, CI gates); a `react-engineering` Jini plugin with a public Orc-BASH write-up; the theme system (Classic + Glass + a dark "Obsidian" theme from Leona's reference images).
 
 ---
 
