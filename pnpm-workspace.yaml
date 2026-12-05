@@ -1,5 +1,5 @@
 # Jenzi owns no first-party packages. `packages/{core,db,ai}` were retired on 2026-09-05
-# (see ADS-project-knowledge/governance/adrs/ADR-0001-rigid-core-flexible-edges.md); shared
+# (see ADS-memory/governance/adrs/ADR-0001-rigid-core-flexible-edges.md); shared
 # code lives in Jini and reaches each app as `@jini-ai/*` symlinks under its own
 # node_modules (apps/server/setup-links.sh), not through this workspace.
 #

@@ -31,7 +31,7 @@
 Pipeline per repo (see memory `reference-repo-analysis-workflow` / `other_repos/README.md`):
 1. `index_repository` via codebase-memory MCP (moderate mode).
 2. Graph-query the key surfaces (admin/extensibility/access/AI), validate against source.
-3. Write `ADS-project-knowledge/reference/<repo>-learnings.md` ("what to steal for Jenzi").
+3. Write `ADS-memory/reference/<repo>-learnings.md` ("what to steal for Jenzi").
 4. Update `other_repos/README.md` → "Last analyzed".
 
 ### Pending — AI-app references (new)
@@ -57,13 +57,13 @@ research checklist). Currently using codebase-memory-mcp.
 - [ ] Trial top pick on one repo in `other_repos/` (e.g. directus); compare retrieval quality + token cost.
 
 ## Themes — articles to write (so AI can build bespoke on-brand pages)
-Full checklist drafted: `ADS-project-knowledge/reference/theme-authoring-articles.md`.
+Full checklist drafted: `ADS-memory/reference/theme-authoring-articles.md`.
 - [ ] Write the **design-system articles first** (tokens, primitives, theming) — critical foundation.
 - [ ] Then nav/chrome, auth (social + passkey + password), marketing pages, app shell, system pages.
 - [ ] **Decide:** single opinionated default theme vs. multi-theme token contract from the start.
 
 ## Creation studio ("Create" hub) — extension ecosystem
-Vision + full creatable taxonomy: `ADS-project-knowledge/reference/creatable-artifacts.md`.
+Vision + full creatable taxonomy: `ADS-memory/reference/creatable-artifacts.md`.
 - [ ] Design the **unified manifest + contract** (one base, per-kind extension; Directus-style).
 - [ ] Spec the "Create" hub UX (navbar entry → studio → scaffold/preview/sandbox-test/publish).
 - [ ] Decide creatable-kind priority for v1 (likely: theme, page, resource, action, plugin-bundle).

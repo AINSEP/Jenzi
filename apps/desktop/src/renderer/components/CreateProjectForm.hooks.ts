@@ -4,7 +4,7 @@ import type { CreateProjectInput, StorageKind } from '../types';
 
 /**
  * @file `CreateProjectForm.tsx`'s own form state — name, storage choice, and the two Supabase
- * fields it reveals. Per `ADS-project-knowledge/reports/23-onboarding-flow-spec.md` §7-8, which
+ * fields it reveals. Per `ADS-memory/reports/23-onboarding-flow-spec.md` §7-8, which
  * reverse-engineered Tovu-Runner's own onboarding form for this exact shape; ported here unchanged
  * from this file's former name, `CreateProjectDialog.hooks.ts`, when the "New Website" tab stopped
  * opening this form as a modal and started being it (`../App.tsx`) — only {@link submit}'s own

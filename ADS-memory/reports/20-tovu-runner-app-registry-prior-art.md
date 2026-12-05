@@ -21,7 +21,7 @@
 `local-session.ts`, `child-process.ts`, `index.ts`;
 `apps/server/node_modules/@jini-ai/sidecar/dist/{index,daemon-registry}.d.ts`;
 `apps/server/node_modules/@jini-ai/sqlite/dist/db/connection/connection.js`;
-`ADS-project-knowledge/.local-artifacts/zana-gap-analysis-2026-09-04/12-server-reuse-plan.md`
+`ADS-memory/.local-artifacts/zana-gap-analysis-2026-09-04/12-server-reuse-plan.md`
 (sections 5b, 7.2, and the bucket-(d) claim).
 
 **Note:** `local-provider.ts` and `local-session.ts` were modified by a concurrent agent during
@@ -1026,7 +1026,7 @@ pre-split web/CMS tree (`web/src/{core,features,admin-shell,headless,...}`, plus
 `vue/` variants) with no `src/main`, no Electron main process, no provisioner, and no process
 supervision of any kind. A repo-wide grep for `reconcile|project-provisioner|isProjectSidecar`
 across the archive returns two hits, both prose in
-`ADS-project-knowledge/specs/001-admin-command-gateway/{spec-manifest.md,feature.spec.md}` —
+`ADS-memory/specs/001-admin-command-gateway/{spec-manifest.md,feature.spec.md}` —
 unrelated to process reconciliation.
 
 **The live repo is the only source, and this document is now its only record.**

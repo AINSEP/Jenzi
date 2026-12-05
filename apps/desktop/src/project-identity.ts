@@ -3,14 +3,14 @@
  *
  * The argv-based proof that a pid is genuinely THIS project's daemon — never merely "a process
  * with that number exists". Grounded in
- * `ADS-project-knowledge/reports/20-tovu-runner-app-registry-prior-art.md` §3.3/§4: a registry
+ * `ADS-memory/reports/20-tovu-runner-app-registry-prior-art.md` §3.3/§4: a registry
  * row's `lastPid` is a hint, and pids are recycled by the OS within seconds of a process exiting,
  * so every destructive action (SIGTERM, SIGKILL, a directory removal) must re-prove identity from
  * the process's own argv before acting — not just once, at the first read.
  *
  * **The identity invariant, decided here.** Jenzi's sandboxed sites pass their port via `env.PORT`
  * and identify themselves only by their spawning cwd — and neither an env var nor a cwd appears in
- * `ps -o command=`, which `ADS-project-knowledge/reports/21-multi-site-architecture.md` §8 names as
+ * `ps -o command=`, which `ADS-memory/reports/21-multi-site-architecture.md` §8 names as
  * a blocker for exactly this kind of supervisor. That blocker is about `apps/server`'s *own*
  * sandbox driver, which this module does not touch. It does not apply to what this supervisor
  * spawns: a full `apps/server` daemon per project, launched by `project-process.ts`, which fully
