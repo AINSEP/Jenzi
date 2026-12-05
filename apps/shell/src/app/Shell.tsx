@@ -2,17 +2,19 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Sidebar, useSidebar, type SidebarNavProps } from '@jini-ai/admin/react';
 import { AdminShell, type AdminShellLabels, type AdminShellPanel, type AdminShellSidebarArgs } from '@jini-ai/admin/react/shell';
 import { ChatFab } from '@jini-ai/admin/shell/components/ChatFab/ChatFab';
+import { isEscapeOwnedByInnerLayer } from '@jini-ai/admin/shell/lib/escape-owned-by-inner-layer';
+import { orFallbackSync } from '@jini-ai/core/errors/idioms';
 import { RemixIcon } from '@jini-ai/ui';
 import { defaultAdminTheme } from '@jini-ai/ui/theme';
 import { IconButton } from '@jini-ai/ui-kit/react';
 import { AppRows, AppsPage } from '../features/apps';
 import { AssistantDock } from '../features/chat';
 import { DockKit } from '../features/chat/kit';
-import { ExpoPreviewPage, Workspace, useWorkspace } from '../features/workspace';
+import { ExpoPreviewPage, Workspace, usePreviewWindow, useWorkspace } from '../features/workspace';
 import { PageHeader } from '../shared/PageHeader';
 import { invoke } from '../shared/api';
 import type { AgentReply } from '../shared/contracts';
-import { navigation, themeEnvironment, themePreferenceStore, useLocalSession, useShell, useShellTheme } from './hooks';
+import { navigation, themeEnvironment, themePreferenceStore, useDockOpen, useLocalSession, useShell, useShellTheme } from './hooks';
 
 const labels: AdminShellLabels = {
   navigation: 'Jenzi navigation', openNavigation: 'Open navigation', closeNavigation: 'Close navigation',
@@ -22,8 +24,12 @@ const labels: AdminShellLabels = {
 const vibeGroup = 'Vibe coding';
 const workspaceScope = { id: 'local' };
 const navIcons: Readonly<Record<string, string>> = {
-  apps: 'apps-2-line', workspace: 'code-box-line', templates: 'layout-grid-line',
+  apps: 'apps-2-line', workspace: 'code-box-line',
   expo: 'smartphone-line', dashboard: 'dashboard-line', 'agent-chat': 'chat-3-line',
+};
+const visibleLayers = {
+  querySelector: (selector: string) =>
+    [...document.querySelectorAll(selector)].find((node) => node.getClientRects().length > 0) ?? null,
 };
 
 /** Use the shared sidebar's active and rail behavior with Jini's RemixIcon renderer. */
@@ -50,8 +56,7 @@ function ShellSidebar({ sidebarProps, setDrawerOpen, nav, appearance, openChat }
       <span className="brand-mark" aria-hidden="true"><RemixIcon name="code-s-slash-line" size={17} /></span>
       <span>Jenzi</span>
     </a>
-    <SidebarItems groups={nav.slice(0, 1)} openChat={openChat} />
-    <SidebarItems groups={nav.slice(1)} openChat={() => { setDrawerOpen(false); openChat(); }} />
+    <SidebarItems groups={nav} openChat={() => { setDrawerOpen(false); openChat(); }} />
     <Sidebar.RailToggle expandLabel={labels.expandSidebar} collapseLabel={labels.collapseSidebar} />
     <Sidebar.Footer>
       {appearance && <IconButton label={themeLabel} variant="ghost" className="theme-button"
@@ -94,7 +99,8 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   const { apps, activeApp, pathname } = useShellHook();
   const workspaceApp = pathname === '/workspace' ? activeApp : undefined;
   const workspaceId = workspaceApp?.id;
-  const [chatOpen, setChatOpen] = useState(pathname === '/agent-chat');
+  const previewWindow = usePreviewWindow();
+  const [chatOpen, setChatOpen] = useDockOpen(pathname === '/agent-chat');
   const [expanded, setExpanded] = useState(false);
   const [workspaceReply, setWorkspaceReply] = useState<{ id: string; reply?: AgentReply }>();
   const dockRef = useRef<HTMLElement>(null);
@@ -102,23 +108,34 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   const openChat = useCallback(() => {
     setChatOpen(true);
     if (!dockRef.current?.hidden) dockRef.current?.focus();
-  }, []);
+  }, [setChatOpen]);
   const closeChat = useCallback(() => {
     setChatOpen(false);
     requestAnimationFrame(() => fabRef.current?.focus());
-  }, []);
+  }, [setChatOpen]);
   useEffect(() => {
     if (pathname === '/agent-chat') openChat();
   }, [openChat, pathname]);
   useEffect(() => {
     if (!chatOpen) return;
     dockRef.current?.focus();
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented &&
-        !document.querySelector('.jini-dock-settings-menu, .jini-runtime-popover, [role="dialog"][aria-modal="true"]')) closeChat();
+    // Record ownership before a document-level picker listener closes its non-modal portal.
+    const owned = new WeakSet<KeyboardEvent>();
+    const recordOwner = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && (visibleLayers.querySelector('.jini-runtime-popover, .jini-dock-settings-menu') ||
+        isEscapeOwnedByInnerLayer({ key: event.key, defaultPrevented: event.defaultPrevented, root: visibleLayers, orFallbackSync }))) {
+        owned.add(event);
+      }
     };
-    window.addEventListener('keydown', escape);
-    return () => window.removeEventListener('keydown', escape);
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !owned.has(event)) closeChat();
+    };
+    document.addEventListener('keydown', recordOwner, true);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('keydown', recordOwner, true);
+      document.removeEventListener('keydown', escape);
+    };
   }, [chatOpen, closeChat]);
   const onReply = useCallback((reply: AgentReply) => {
     if (workspaceId) setWorkspaceReply({ id: workspaceId, reply });
@@ -134,7 +151,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
     { id: 'apps', description: 'List apps', nav: { label: 'Apps', group: vibeGroup },
       render: () => <AppsPage useAppsHook={() => apps} /> },
     { id: 'workspace', description: 'Build apps', nav: { label: 'Workspace', group: vibeGroup }, render: () => activeApp
-      ? <Workspace key={activeApp.id} id={activeApp.id} name={activeApp.name}
+      ? <Workspace key={activeApp.id} app={activeApp} previewWindow={previewWindow}
           useWorkspaceHook={() => useWorkspace({ id: activeApp.id, invoke })}
           agentUpdate={workspaceReply?.id === activeApp.id ? workspaceReply : undefined}
         />
@@ -144,16 +161,16 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
             {!apps.loading && <a className="text-link" href="/apps">Go to Apps <RemixIcon name="arrow-right-line" size={16} /></a>}
           </div>
         </section> },
-    { id: 'templates', description: 'Templates', nav: { label: 'Templates', group: vibeGroup },
+    { id: 'templates', description: 'Templates',
       render: () => <section className="jini-page"><PageHeader title="Templates" /></section> },
     { id: 'expo', description: 'React Native / Expo preview', nav: { label: 'React Native / Expo preview', group: vibeGroup },
       render: () => expoApp
-        ? <ExpoPreviewPage key={expoApp.id} id={expoApp.id} name={expoApp.name} useWorkspaceHook={() => useWorkspace({ id: expoApp.id, invoke })} />
+        ? <ExpoPreviewPage key={expoApp.id} id={expoApp.id} name={expoApp.name} />
         : <section className="jini-page"><PageHeader title="React Native / Expo preview" />
             {apps.loading ? <p role="status">Loading apps…</p> : <a className="text-link" href="/apps">Create an Expo app in Apps</a>}
           </section> },
-    { id: 'dashboard', description: 'Dashboard', nav: { label: 'Dashboard', group: 'Jenzi' }, render: dashboard },
-    { id: 'agent-chat', description: 'Chat with the Jenzi agent', nav: { label: 'Agent chat', group: 'Jenzi' },
+    { id: 'dashboard', description: 'Dashboard', nav: { label: 'Dashboard', order: 0 }, render: dashboard },
+    { id: 'agent-chat', description: 'Chat with the Jenzi agent', nav: { label: 'Agent chat', order: 1 },
       render: dashboard },
   ];
   return <AdminShell title="Jenzi" apiBase="/api" workspace={workspaceScope} adminBase=""

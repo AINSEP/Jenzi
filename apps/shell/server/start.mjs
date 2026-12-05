@@ -18,9 +18,11 @@ export async function startShell({ defaultDataDir = join(homedir(), '.jenzi', 'w
     root,
     cacheDir: resolve(dataDir, '.vite'),
     esbuild: { jsx: 'automatic' },
-    server: { host, port, strictPort: true, hmr: false, fs: { allow: [root, resolve(root, '../../node_modules')], deny: ['**/.env*', '**/.git/**', '**/ADS-memory/**', '**/.claude/**'] } },
+    server: { host, port, strictPort: true, hmr: false, cors: false,
+      fs: { allow: [root, resolve(root, '../../node_modules')],
+        deny: ['**/.env*', '*.{crt,pem}', '**/.git/**', '**/ADS-memory/**', '**/.claude/**'] } },
     plugins: [{ name: 'jenzi-local-tools', configureServer(vite) { vite.middlewares.use(api.handle); } }],
   });
   try { await server.listen(); } catch (error) { await Promise.all([api.close(), server.close()]); throw error; }
-  return { url, close: async () => { await api.close(); await server.close(); } };
+  return { url, readApp: api.readApp, close: async () => { await Promise.all([api.close(), server.close()]); } };
 }

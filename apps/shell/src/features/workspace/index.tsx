@@ -1,14 +1,19 @@
-import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useEffect, useRef } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
-import { buildSrcDoc } from '@jini-ai/ui/renderers';
 import { TabBar } from '@jini-ai/ui/tab-strip';
-import { Button } from '@jini-ai/ui-kit/react';
+import { Button, IconButton } from '@jini-ai/ui-kit/react';
 import { PageHeader } from '../../shared/PageHeader';
 import { workspacePath } from '../../shared/paths';
+import type { AppSummary } from '../../shared/contracts';
 import { tabs, type useWorkspace } from './hooks';
+import { useLivePreview, usePreviewChanges } from './preview.hooks';
+import { PaneEmpty, PreviewError, PreviewFrame, PreviewStatus } from './preview';
+import type { usePreviewWindow } from './preview-window.hooks';
 import { WorkspaceTerminal } from './terminal';
 
 export { useWorkspace } from './hooks';
+export { LivePreviewEntry } from './preview';
+export { usePreviewWindow } from './preview-window.hooks';
 type Model = ReturnType<typeof useWorkspace>;
 type View = typeof tabs[number];
 
@@ -66,10 +71,6 @@ function Code({ model }: { model: Model }) {
   );
 }
 
-function PaneEmpty({ icon, children }: { icon: string; children: ReactNode }) {
-  return <div className="panel-empty"><RemixIcon name={icon} size={23} /><p>{children}</p></div>;
-}
-
 function Diff({ model }: { model: Model }) {
   const changes = model.snapshot?.changes ?? [];
   if (!changes.length) return <PaneEmpty icon="git-merge-line">No changes in this session.</PaneEmpty>;
@@ -82,46 +83,48 @@ function Diff({ model }: { model: Model }) {
   </section>)}</div>;
 }
 
-function ExpoPhone({ url }: { url: string }) {
-  return <div className="expo-preview">
-    <div className="expo-phone">
-      <iframe title="React Native / Expo preview" src={url} sandbox="allow-scripts" referrerPolicy="no-referrer" />
-    </div>
-  </div>;
-}
-
-export function ExpoPreviewPage({ id, name, useWorkspaceHook }: { id: string; name: string; useWorkspaceHook: () => Model }) {
-  const { snapshot, error } = useWorkspaceHook();
+export function ExpoPreviewPage({ id, name }: { id: string; name: string }) {
+  const preview = useLivePreview(id, usePreviewChanges(id));
   return <section className="jini-page expo-page">
     <PageHeader title="React Native / Expo preview" description={name}
-      actions={<a className="text-link" href={workspacePath(id)}>Open workspace</a>} />
-    {snapshot?.expoPreviewUrl ? <ExpoPhone url={snapshot.expoPreviewUrl} />
-      : <PaneEmpty icon="smartphone-line">{error || snapshot?.previewError || (snapshot ? 'Build the Expo app in its workspace to see a preview.' : 'Loading preview…')}</PaneEmpty>}
+      actions={<><PreviewStatus updating={preview.updating} /><a className="text-link" href={workspacePath(id)}>Open workspace</a></>} />
+    <PreviewError error={preview.error} />
+    <PreviewFrame {...preview} empty="Build the Expo app in its workspace to see a preview." />
   </section>;
 }
 
-export function Workspace({ id, name, agentUpdate, useWorkspaceHook }: {
-  id: string;
-  name: string; agentUpdate?: { reply?: Parameters<Model['onReply']>[0] }; useWorkspaceHook: () => Model;
+const popoutLabel = 'Open preview in its own window';
+
+export function Workspace({ app, agentUpdate, previewWindow, useWorkspaceHook }: {
+  app: AppSummary; agentUpdate?: { reply?: Parameters<Model['onReply']>[0] };
+  previewWindow: ReturnType<typeof usePreviewWindow>; useWorkspaceHook: () => Model;
 }) {
   const model = useWorkspaceHook();
-  const { onReply, onSettled } = model;
+  const { onReply, setTab } = model;
+  const preview = useLivePreview(app.id, model.previewRevision);
+  const poppedOut = previewWindow.appId === app.id;
+  const wasPoppedOut = useRef(poppedOut);
+  const popoutButton = useRef<HTMLButtonElement>(null);
   const appliedUpdate = useRef(agentUpdate);
+  const build = () => { model.clearStatus(); setTab('Preview'); preview.refresh(); };
   useEffect(() => {
     if (!agentUpdate || appliedUpdate.current === agentUpdate) return;
     appliedUpdate.current = agentUpdate;
     if (agentUpdate.reply) onReply(agentUpdate.reply);
-    else onSettled();
-  }, [agentUpdate, onReply, onSettled]);
-  const html = model.snapshot?.preview;
-  const preview = useMemo(() => html ? buildSrcDoc({ html }, {
-    csp: "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'",
-  }) : null, [html]);
+  }, [agentUpdate, onReply]);
+  useEffect(() => {
+    const returning = wasPoppedOut.current && !poppedOut;
+    wasPoppedOut.current = poppedOut;
+    if (!returning) return;
+    setTab('Preview');
+    const frame = requestAnimationFrame(() => popoutButton.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [poppedOut, setTab]);
   return (
     <section className="workspace-page">
       <header className="workspace-heading">
         <a className="text-link" href="/apps">Apps</a>
-        <RemixIcon name="arrow-right-s-line" size={15} /><h1>{name}</h1>
+        <RemixIcon name="arrow-right-s-line" size={15} /><h1>{app.name}</h1>
       </header>
       <section className="workbench" aria-label="Workbench">
         <TabBar tabs={workbenchTabs} activeId={model.tab} ariaLabel="Workbench views"
@@ -129,21 +132,32 @@ export function Workspace({ id, name, agentUpdate, useWorkspaceHook }: {
         {model.error && <p role="alert" className="page-error workbench-error">{model.error}</p>}
         <div className="workbench-body" role="tabpanel" aria-label="Code" hidden={model.tab !== 'Code'}><Code model={model} /></div>
         <div className="workbench-body" role="tabpanel" aria-label="Diff" hidden={model.tab !== 'Diff'}><Diff model={model} /></div>
-        <div className="workbench-body" role="tabpanel" aria-label="Preview" hidden={model.tab !== 'Preview'}>
-          {model.snapshot?.expoPreviewUrl ? <ExpoPhone key={model.previewKey} url={model.snapshot.expoPreviewUrl} />
-            : preview ? <iframe key={model.previewKey} title="React app preview" srcDoc={preview} sandbox="allow-scripts" referrerPolicy="no-referrer" />
-              : <PaneEmpty icon="window-line">{model.snapshot?.previewError ?? 'Build an app to see a preview.'}</PaneEmpty>}
+        <div className="workbench-body preview-pane" role="tabpanel" aria-label="Preview" hidden={model.tab !== 'Preview'}>
+          <header className="preview-toolbar">
+            <PreviewStatus updating={preview.updating} />
+            {!poppedOut && <IconButton ref={popoutButton} label={popoutLabel} variant="ghost"
+              className="jini-tooltip" attrs={{ 'data-tooltip': popoutLabel, 'data-tooltip-placement': 'left' }}
+              onPress={() => void previewWindow.open({ ...app, platform: model.snapshot?.platform ?? app.platform })}>
+              <RemixIcon name="external-link-line" size={18} />
+            </IconButton>}
+          </header>
+          <PreviewError error={previewWindow.error || preview.error} />
+          {poppedOut ? <PaneEmpty icon="external-link-line">
+            <p>Preview is open in its own window.</p>
+            <Button variant="secondary" onPress={() => void previewWindow.bringBack()}>Bring preview back</Button>
+          </PaneEmpty> : <PreviewFrame {...preview} empty="Build an app to see a preview." />}
         </div>
         <div className="workspace-actions">
           {model.snapshot?.platform === 'react' && !Object.keys(model.snapshot.files).length
-            ? <Button variant="ghost" disabled={model.busy} onPress={() => void model.runProjectAction('workspace.offline_todo')}>Use offline todo starter</Button>
+            ? <Button variant="ghost" disabled={model.busy} onPress={() => void model.loadStarter()}>Use offline todo starter</Button>
             : <>
-              <Button variant="ghost" disabled={model.busy || !model.snapshot} onPress={() => void model.runProjectAction('workspace.build')}>Run build</Button>
-              <Button variant="ghost" disabled={model.busy || !model.snapshot} onPress={() => void model.runProjectAction('workspace.refresh_preview')}>Refresh preview</Button>
+              <Button variant="ghost" disabled={preview.updating || !model.snapshot} onPress={build}>Run build</Button>
+              <Button variant="ghost" disabled={preview.updating || !model.snapshot} onPress={build}>Refresh preview</Button>
             </>}
-          {model.buildStatus && <span role="status" className="build-status">{model.buildStatus}</span>}
+          {(model.tab !== 'Preview' && preview.updating) || model.buildStatus
+            ? <span role="status" className="build-status">{model.tab !== 'Preview' && preview.updating ? 'Updating…' : model.buildStatus}</span> : null}
         </div>
-        <WorkspaceTerminal appId={id} />
+        <WorkspaceTerminal appId={app.id} />
       </section>
     </section>
   );

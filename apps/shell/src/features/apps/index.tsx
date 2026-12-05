@@ -1,14 +1,42 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useId, useRef } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
 import { SiteCard } from '@jini-ai/ui/site-card';
-import { Button, Select, TextField } from '@jini-ai/ui-kit/react';
-import { appPlatforms } from '../../shared/contracts';
+import { Button, TextField } from '@jini-ai/ui-kit/react';
+import { appPlatforms, type AppPlatform } from '../../shared/contracts';
 import { PageHeader } from '../../shared/PageHeader';
 import { workspacePath } from '../../shared/paths';
 import type { useApps } from './hooks';
 
 export { useApps } from './hooks';
-const platformOptions = Object.entries(appPlatforms).map(([value, label]) => ({ value, label }));
+const platformOptions = [
+  { value: 'react', label: 'React (web)', icon: 'computer-line', description: 'Build a web app that runs in a browser.' },
+  { value: 'expo', label: 'React Native (Expo)', icon: 'smartphone-line', description: 'Build a mobile app for iOS and Android.' },
+] as const;
+
+/** Tovu's site-creation radio-card pattern, with the whole card as the label. */
+function PlatformPicker({ value, onChange, disabled }: {
+  value: AppPlatform; onChange: (platform: AppPlatform) => void; disabled: boolean;
+}) {
+  const id = useId();
+  return <fieldset className="app-platforms new-app-section" disabled={disabled}>
+    <legend id={id}>Platform</legend>
+    <div className="app-platform-options" role="radiogroup" aria-labelledby={id}>
+      {platformOptions.map(({ value: platform, label, icon, description }) => {
+        const optionId = `${id}-${platform}`;
+        return <label className="app-platform-option" key={platform}>
+          <span className="app-icon" aria-hidden="true"><RemixIcon name={icon} size={18} /></span>
+          <span className="app-platform-copy">
+            <strong id={optionId}>{label}</strong>
+            <small id={`${optionId}-description`}>{description}</small>
+          </span>
+          <input type="radio" name={id} value={platform} checked={value === platform}
+            aria-labelledby={optionId} aria-describedby={`${optionId}-description`}
+            onChange={() => onChange(platform)} />
+        </label>;
+      })}
+    </div>
+  </fieldset>;
+}
 
 export function AppRows({ apps }: { apps: ReturnType<typeof useApps>['apps'] }) {
   return <ul className="app-list">
@@ -33,18 +61,25 @@ export function AppsPage({ useAppsHook }: { useAppsHook: () => ReturnType<typeof
       <PageHeader title="Apps" description="Open a project or start a new React or Expo app."
         actions={<Button ref={createButton} variant="primary" onPress={() => model.setShowForm(true)}
           disabled={model.showForm}><RemixIcon name="add-line" size={17} /> New app</Button>} />
-      {model.showForm && <form className="dash-panel new-app" onSubmit={(event) => { event.preventDefault(); void model.create(); }}>
-        <TextField label="App name" required placeholder="My app" value={model.name}
-          ref={prepareNameField}
-          onValueChange={({ value }) => model.setName(value)} />
-        <Select label="Platform" value={model.platform} options={platformOptions}
-          onValueChange={({ value }) => { if (value === 'react' || value === 'expo') model.setPlatform(value); }} />
-        <div className="new-app-actions">
-          <Button variant="secondary" onPress={() => { model.setShowForm(false); requestAnimationFrame(() => createButton.current?.focus()); }}>Cancel</Button>
-          <Button variant="primary" type="submit" disabled={model.creating}>{model.creating ? 'Creating…' : 'Create app'}</Button>
+      {model.showForm && <form className="dash-panel new-app" aria-label="New app"
+        onSubmit={(event) => { event.preventDefault(); void model.create(); }}>
+        <div className="new-app-section">
+          <h2>App details</h2>
+          <TextField label="App name" required placeholder="My app" value={model.name}
+            disabled={model.creating} ref={prepareNameField}
+            onValueChange={({ value }) => model.setName(value)} />
+          {model.error && <p role="alert" className="page-error">{model.error}</p>}
         </div>
+        <PlatformPicker value={model.platform} onChange={model.setPlatform} disabled={model.creating} />
+        <footer className="new-app-actions">
+          <Button variant="secondary" disabled={model.creating}
+            onPress={() => { model.setShowForm(false); requestAnimationFrame(() => createButton.current?.focus()); }}>Cancel</Button>
+          <Button variant="primary" type="submit" disabled={model.creating || !model.name.trim()}>
+            {model.creating ? 'Creating…' : 'Create app'}
+          </Button>
+        </footer>
       </form>}
-      {model.error && <p role="alert" className="page-error">{model.error}</p>}
+      {model.error && !model.showForm && <p role="alert" className="page-error">{model.error}</p>}
       {model.loading ? <p role="status">Loading apps…</p> : model.apps.length ? (
         <ul className="app-grid" aria-label="Your apps">
           {model.apps.map((app) => <li key={app.id}>

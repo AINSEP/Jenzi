@@ -1,24 +1,28 @@
-import { useCallback, useEffect, useState } from 'react';
-import type { AgentReply, Invoke, WorkspaceSnapshot } from '../../shared/contracts';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { AgentReply, Invoke, WorkspaceSource } from '../../shared/contracts';
+import { usePreviewChanges } from './preview.hooks';
 
 export const tabs = ['Code', 'Diff', 'Preview'] as const;
 type Tab = typeof tabs[number];
-type Draft = { content: string; revision: WorkspaceSnapshot['revision'] };
-type ProjectAction = 'workspace.build' | 'workspace.refresh_preview' | 'workspace.offline_todo';
+type Draft = { content: string; revision: WorkspaceSource['revision'] };
 
 export function useWorkspace({ id, invoke }: { id: string; invoke: Invoke }) {
-  const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null);
+  const [snapshot, setSnapshot] = useState<WorkspaceSource | null>(null);
   const [tab, setTab] = useState<Tab>('Code');
   const [selectedPath, setPath] = useState<string>();
   const [draft, editDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [previewKey, setPreviewKey] = useState(0);
   const [error, setError] = useState('');
   const [buildStatus, setBuildStatus] = useState('');
-  const path = selectedPath ?? (snapshot?.platform === 'expo' ? 'src/App.tsx' : 'src/App.jsx');
+  const previewRevision = usePreviewChanges(id);
+  const readOnce = useRef(false);
+  const preferredPath = snapshot?.platform === 'expo' ? 'src/App.tsx' : 'src/App.jsx';
+  const files = snapshot?.files ?? {};
+  const path = selectedPath ?? (Object.hasOwn(files, preferredPath) ? preferredPath
+    : Object.keys(files).find((path) => path.startsWith('src/')) ?? preferredPath);
 
-  const applySnapshot = useCallback((next: WorkspaceSnapshot) => {
+  const applySnapshot = useCallback((next: WorkspaceSource) => {
     setSnapshot((previous) => {
       if (previous && previous.revision.generation > next.revision.generation) return previous;
       return previous?.revision.revisionId === next.revision.revisionId && !next.changes.length
@@ -28,27 +32,22 @@ export function useWorkspace({ id, invoke }: { id: string; invoke: Invoke }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    void invoke('workspace.read', { id }, controller.signal).then((workspace) => {
+    void invoke('workspace.read_source', { id }, controller.signal).then((workspace) => {
       if (controller.signal.aborted) return;
       applySnapshot(workspace);
-      if (workspace.preview || workspace.expoPreviewUrl) setTab('Preview');
+      if (!readOnce.current && Object.keys(workspace.files).length) setTab('Preview');
+      readOnce.current = true;
     }).catch((failure: Error) => { if (!controller.signal.aborted) setError(failure.message); });
     return () => controller.abort();
-  }, [applySnapshot, id, invoke]);
+  }, [applySnapshot, id, invoke, previewRevision]);
 
   const onReply = useCallback(({ workspace }: AgentReply) => {
     if (!workspace) return;
     applySnapshot(workspace);
-    if (workspace.preview || workspace.expoPreviewUrl) {
-      setTab((current) => current === 'Diff' ? current : 'Preview');
-      setPreviewKey((current) => current + 1);
+    if (workspace.changes.length) {
+      setBuildStatus(`Updated ${workspace.changes.length} file(s).`);
     }
-    if (workspace.changes.length) setBuildStatus(`Updated ${workspace.changes.length} file(s). Preview ready.`);
   }, [applySnapshot]);
-
-  const onSettled = useCallback(() => {
-    void invoke('workspace.read', { id }).then(applySnapshot).catch(() => {});
-  }, [applySnapshot, id, invoke]);
 
   function select(nextPath: string) {
     if (draft !== null && draft.content !== snapshot?.files[path]) {
@@ -69,10 +68,10 @@ export function useWorkspace({ id, invoke }: { id: string; invoke: Invoke }) {
     setSaving(true);
     setError('');
     try {
-      const workspace = await invoke('workspace.write_files', { id, files: { [path]: draft.content }, revision: draft.revision });
+      const workspace = await invoke('workspace.save_file', { id, path, content: draft.content, revision: draft.revision });
       applySnapshot(workspace);
       editDraft(null);
-      setBuildStatus(`Saved ${path}. Preview ready.`);
+      setBuildStatus(`Saved ${path}.`);
     } catch (failure) {
       setError((failure as Error).message);
     } finally {
@@ -80,19 +79,15 @@ export function useWorkspace({ id, invoke }: { id: string; invoke: Invoke }) {
     }
   }
 
-  async function runProjectAction(action: ProjectAction) {
+  async function loadStarter() {
     if (busy) return;
     setBusy(true);
     setBuildStatus('');
     setError('');
     try {
-      const workspace = await invoke(action, { id });
-      if (action === 'workspace.offline_todo') onReply({ text: '', workspace });
-      else {
-        applySnapshot(workspace);
-        if (action === 'workspace.refresh_preview') setPreviewKey((current) => current + 1);
-        setBuildStatus(workspace.preview || workspace.expoPreviewUrl ? 'Preview built successfully.' : 'Generate an app before building.');
-      }
+      const workspace = await invoke('workspace.offline_todo', { id });
+      onReply({ text: '', workspace });
+      setTab('Preview');
     } catch (failure) {
       setError((failure as Error).message);
     } finally {
@@ -101,5 +96,5 @@ export function useWorkspace({ id, invoke }: { id: string; invoke: Invoke }) {
   }
 
   return { snapshot, tab, setTab, path, select, draft: draft?.content ?? null, setDraft, saving, save, error,
-    buildStatus, runProjectAction, busy, previewKey, onReply, onSettled };
+    buildStatus, clearStatus: () => setBuildStatus(''), loadStarter, busy, previewRevision, onReply };
 }
