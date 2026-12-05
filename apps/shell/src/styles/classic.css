@@ -1,0 +1,95 @@
+/* Source: Tovu/apps/admin/src/admin-themes/classic/admin.css — shell palette and type scale. */
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+
+:root {
+  color-scheme: light;
+  --bg: #fff;
+  --surface: var(--bg);
+  --surface-2: oklch(96.6% 0.006 250);
+  --surface-3: oklch(94% 0.008 250);
+  --fg: oklch(24% 0.022 262);
+  --fg-2: oklch(34% 0.02 262);
+  --muted: oklch(53% 0.016 258);
+  --faint: oklch(66% 0.012 258);
+  --border: oklch(91.5% 0.007 255);
+  --border-strong: oklch(86% 0.010 255);
+  --accent-text: oklch(26% 0.006 260);
+  --accent-dim: oklch(22% 0.006 260 / 0.07);
+  --primary: oklch(55.29% 0.1129 43.4);
+  --primary-ink: oklch(99% 0 0);
+  --primary-dim: oklch(55.29% 0.1129 43.4 / 0.10);
+  --focus-ring: var(--primary);
+  --selected-ring: var(--primary);
+  --selected-text: var(--primary);
+  --selected-text-on-tint: color-mix(in oklab, var(--selected-text) 88%, var(--fg));
+  --ok: oklch(48% 0.12 150);
+  --ok-bg: oklch(93% 0.05 150);
+  --danger: oklch(52% 0.19 25);
+  --danger-bg: oklch(95% 0.04 25);
+
+  --font-display: 'Space Grotesk', system-ui, sans-serif;
+  --font-ui: 'DM Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
+  --r-sm: 7px;
+  --r-md: 11px;
+  --r-lg: 16px;
+  --shadow-sm: 0 1px 2px rgba(20,28,45,0.05), 0 1px 3px rgba(20,28,45,0.05);
+  --shadow-md: 0 4px 14px rgba(20,28,45,0.07), 0 2px 5px rgba(20,28,45,0.05);
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-7: 2rem;
+  --space-8: 2.5rem;
+  --text-2xs: 0.6875rem;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.875rem;
+  --text-md: 0.95rem;
+  --text-lg: 1.05rem;
+  --text-xl: 1.65rem;
+
+  --jini-theme-light-primary: var(--primary);
+  --jini-theme-dark-primary: var(--primary);
+  --jini-theme-app-bg: var(--bg);
+  --jini-theme-panel-bg: var(--surface);
+  --jini-theme-panel-border: var(--border);
+  --jini-theme-panel-shadow: var(--shadow-sm);
+  --jini-theme-control-bg: var(--surface);
+  --jini-theme-control-border: var(--border-strong);
+  --jini-theme-overlay-bg: oklch(0% 0 0 / 0.45);
+  --jini-theme-border-width: 1px;
+}
+
+:root[data-color-scheme="dark"] {
+  color-scheme: dark;
+  --bg: #171717;
+  --surface-2: oklch(22% 0 none);
+  --surface-3: oklch(26% 0 none);
+  --fg: oklch(96% 0.004 250);
+  --fg-2: oklch(86% 0.006 250);
+  --muted: oklch(70% 0.012 250);
+  --faint: oklch(56% 0.012 250);
+  --border: oklch(100% 0 0 / 0.11);
+  --border-strong: oklch(100% 0 0 / 0.18);
+  --accent-text: oklch(97% 0 0);
+  --accent-dim: oklch(100% 0 0 / 0.10);
+  --primary: oklch(56% 0.10 44);
+  --primary-dim: oklch(56% 0.10 44 / 0.16);
+  --selected-text: oklch(64% 0.095 45);
+  --ok: oklch(74% 0.14 150);
+  --ok-bg: oklch(45% 0.08 150 / 0.24);
+  --danger: oklch(74% 0.16 25);
+  --danger-bg: oklch(50% 0.12 25 / 0.22);
+
+  --jini-theme-dark-bg: var(--bg);
+  --jini-theme-dark-surface: var(--surface);
+  --jini-theme-dark-text: var(--fg);
+  --jini-theme-dark-muted: var(--muted);
+  --jini-theme-dark-border: var(--border);
+  --jini-theme-dark-primary-ink: var(--primary-ink);
+  --jini-theme-dark-danger: var(--danger);
+  --jini-theme-dark-success: var(--ok);
+}
