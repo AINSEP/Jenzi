@@ -17,7 +17,7 @@ export type WorkspaceSnapshot = WorkspaceSource & {
   expoPreviewUrl?: string;
 };
 export type PreviewArtifact = { key: string } & ({ html: string } | { expoUrl: string });
-export type PreviewView = { artifact: PreviewArtifact | null; error?: string };
+export type PreviewView = { artifact: PreviewArtifact | null; error?: string; leaseVersion?: number };
 export const engineNames = { claude: 'Claude Code', codex: 'Codex', antigravity: 'agy' } as const;
 export type EngineId = keyof typeof engineNames;
 export type EngineSelection = { agentId: EngineId; model?: string; reasoning?: string };
@@ -32,13 +32,14 @@ export type Operations = {
   'workspace.read': { input: { id: string }; output: Pick<WorkspaceSource, 'files' | 'platform'> };
   'workspace.read_source': { input: { id: string }; output: WorkspaceSource };
   'workspace.save_file': { input: { id: string; path: string; content: string; revision: RevisionToken }; output: WorkspaceSource };
-  'workspace.preview': { input: { id: string }; output: PreviewView };
+  'workspace.preview': { input: { id: string; viewId?: string }; output: PreviewView };
+  'workspace.preview_shown': { input: { id: string; viewId: string; leaseVersion: number }; output: object };
   'workspace.write_files': { input: { id: string; files: Files | FileWrite[]; revision: RevisionToken; platform?: AppPlatform }; output: WorkspaceSnapshot };
   'workspace.build': { input: { id: string }; output: PreviewView };
   'workspace.refresh_preview': { input: { id: string }; output: PreviewView };
   'workspace.offline_todo': { input: { id: string }; output: WorkspaceSnapshot };
   'agent.inventory': { input: { rescan?: boolean }; output: AgentInventory[] };
-  'agent.reply': { input: { id?: string; selection: EngineSelection; prompt: string }; output: AgentReply };
+  'agent.reply': { input: { id?: string; selection: EngineSelection; prompt: string; threadId?: string; message?: string; previousReplyId?: string; replyId?: string }; output: AgentReply };
 };
 export type Invoke = <K extends keyof Operations>(
   tool: K, input: Operations[K]['input'], signal?: AbortSignal,

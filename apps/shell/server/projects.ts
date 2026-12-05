@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { addAbortListener } from 'node:events';
+import { setTimeout } from 'node:timers/promises';
 import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
@@ -11,7 +13,9 @@ import { appFiles, expoAppFiles } from './starter.ts';
 
 export const maxSourceBytes = 64_000;
 export const maxProjectFiles = 48;
+const reservedSourceSegment = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
 export function isSourcePath(path: string) {
+  if (path.split('/').some((segment) => reservedSourceSegment.test(segment))) return false;
   return path.length <= 150 && /^src\/(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:jsx?|tsx?|css|json)$/.test(path);
 }
 const filesystem: ProjectFilesystemPort = {
@@ -28,10 +32,23 @@ async function readFiles(project: FileTreeProject): Promise<Files> {
   return Object.fromEntries(await Promise.all(parts.map(async ({ id }) => [id, await project.target.readPart({ id })])));
 }
 
-/** Compose Jini's project API with local app metadata and its in-memory preview compiler. */
-export function createProjects(dataDir: string, expo: ReturnType<typeof createExpoPreview>) {
-  const builds = new Map<string, { revisionId?: string; lastGood: PreviewView['artifact']; result?: PreviewView;
-    pending?: { view: Promise<PreviewView>; forced: boolean } }>();
+type PendingBuild = { view: Promise<PreviewView>; forced: boolean; abort: AbortController; waiters: number };
+type BuildEntry = { revisionId?: string; lastGood: PreviewView['artifact']; result?: PreviewView; pending?: PendingBuild };
+type BuiltPreview = { preview: string | null; reservation?: Awaited<ReturnType<ReturnType<typeof createExpoPreview>['render']>> };
+const sourceDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+/** Cancel one caller's wait without cancelling work another view still needs. */
+async function waitForWork<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  signal.throwIfAborted();
+  let stop: ReturnType<typeof addAbortListener> | undefined;
+  const canceled = new Promise<never>((_, reject) => { stop = addAbortListener(signal, () => reject(signal.reason)); });
+  try { return await Promise.race([work, canceled]); }
+  finally { stop?.[Symbol.dispose](); }
+}
+
+/** Compose Jini's project API with local app metadata and the preview compilers. */
+export function createProjects(dataDir: string, expo: ReturnType<typeof createExpoPreview>, onChanged: (id: string) => void) {
+  const builds = new Map<string, BuildEntry>();
   const writes = new Map<string, Promise<WorkspaceSnapshot>>();
   const committing = new Map<string, Pick<WorkspaceSource, 'files' | 'platform'>>();
   const lifecycle = new AbortController();
@@ -87,17 +104,13 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     try { return await use(project); } finally { await project.close(); }
   }
 
-  /** Read only the source tree, without opening Jini's write-capable revision journal. */
-  async function readWorkspace(id: string, signal: AbortSignal) {
+  async function scanSource(id: string, signal: AbortSignal) {
     const filesDir = join(location(id), 'files');
     const { platform } = await summary(id);
     const directory = await lstat(filesDir).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
     });
     signal.throwIfAborted();
-    const before = committing.get(id);
-    if (before) return before;
-    // Read synchronously so an in-process commit cannot begin between listing and reading.
     if (!directory) return { files: {} as Files, platform };
     if (!directory.isDirectory()) throw new ToolInputError({ message: 'Invalid workspace source directory.' });
     const reader = filesystem.createReader({ rootPath: filesDir,
@@ -110,24 +123,57 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     if (listing.truncated || paths.length > maxProjectFiles) {
       throw new ToolInputError({ message: 'The workspace exceeds its source tree limits.' });
     }
-    const files = Object.fromEntries(paths.map((relativePath) => [relativePath, reader.read({ relativePath }).content]));
+    const spellings = new Map<string, string>();
+    const files: Files = {};
+    for (const relativePath of paths) {
+      signal.throwIfAborted();
+      const parts = relativePath.split('/');
+      for (let depth = 1; depth <= parts.length; depth++) {
+        const prefix = parts.slice(0, depth).join('/');
+        const folded = prefix.toLowerCase();
+        if (spellings.has(folded) && spellings.get(folded) !== prefix) throw new Error('Conflicting workspace path: ' + relativePath);
+        spellings.set(folded, prefix);
+      }
+      const bytes = await reader.readBytes({ relativePath, maxBytes: maxSourceBytes });
+      try { files[relativePath] = sourceDecoder.decode(bytes); }
+      catch { throw new Error('Workspace source is not valid UTF-8: ' + relativePath); }
+    }
     return { files, platform: Object.hasOwn(files, 'app.json') ? 'expo' as const : platform };
   }
 
-  async function preview(id: string, platform: AppPlatform, files: Files, signal: AbortSignal) {
-    if (platform === 'react') return { preview: await renderPreview(files) };
-    if (!Object.keys(files).length) return { preview: null };
-    return { preview: null, expoPreviewUrl: await expo.render(id, files, signal) };
+  /** Read source without creating a journal. Once it exists, use Jini's revision lock. */
+  async function readWorkspace(id: string, signal: AbortSignal) {
+    signal.throwIfAborted();
+    const before = committing.get(id);
+    if (before) return before;
+    const history = join(location(id), 'history');
+    const hasJournal = () => lstat(history).then(() => true, (error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+      return false;
+    });
+    if (!await hasJournal()) {
+      const source = await scanSource(id, signal);
+      if (!await hasJournal()) return source;
+    }
+    return withFileLock({ lockPath: join(history, 'project.lock'), run: () => scanSource(id, signal) },
+      { staleMs: Infinity, sleep: ({ durationMs }) => setTimeout(durationMs, undefined, { signal }) });
   }
 
-  function readSource(id: string): Promise<WorkspaceSource> {
+  async function preview(id: string, platform: AppPlatform, files: Files, signal: AbortSignal): Promise<BuiltPreview> {
+    if (platform === 'react') return { preview: await renderPreview(files) };
+    if (!Object.keys(files).length) return { preview: null };
+    return { preview: null, reservation: await expo.render(id, files, signal) };
+  }
+
+  function readSource(id: string, signal = lifecycle.signal): Promise<WorkspaceSource> {
     return withProject(id, async (project) => {
       for (let attempt = 0; attempt < 3; attempt++) {
+        signal.throwIfAborted();
         const revision = await project.getRevision();
-        const files = await readFiles(project);
-        const { platform } = await summary(id);
-        if ((await project.getRevision()).revisionId === revision.revisionId) {
-          return { revision, files, platform, changes: [] };
+        const source = await readWorkspace(id, signal);
+        const after = await project.capture();
+        if (after.generation === revision.generation && after.revisionId === revision.revisionId) {
+          return { ...source, revision, changes: [] };
         }
       }
       throw new Error('The app changed while reading files. Try again.');
@@ -146,45 +192,73 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     return entry;
   }
 
-  function rememberBuild(id: string, revisionId: string, output: { preview: string | null; expoPreviewUrl?: string }) {
+  async function rememberBuild(id: string, revision: RevisionToken, output: BuiltPreview) {
     const entry = buildEntry(id);
     const key = randomUUID();
-    entry.lastGood = output.expoPreviewUrl ? { key, expoUrl: output.expoPreviewUrl }
-      : output.preview ? { key, html: output.preview } : null;
-    entry.revisionId = revisionId;
-    return (entry.result = { artifact: entry.lastGood });
+    const before = entry.lastGood;
+    if (output.reservation && !await output.reservation.activate(revision)) {
+      const newer = await expo.lastGood(id);
+      entry.lastGood = newer ? { key: newer.key, expoUrl: newer.url } : null;
+      entry.revisionId = newer?.revision.revisionId;
+    } else {
+      entry.lastGood = output.reservation ? { key, expoUrl: output.reservation.url }
+        : output.preview ? { key, html: output.preview } : null;
+      entry.revisionId = revision.revisionId;
+    }
+    entry.result = { artifact: entry.lastGood };
+    if (before || entry.lastGood) onChanged(id);
+    return entry.result;
   }
 
-  /** Both windows share one in-flight build per app. A failed revision never replaces the artifact. */
-  async function readPreview(id: string, { force = false } = {}): Promise<PreviewView> {
-    const entry = buildEntry(id);
-    if (entry.pending) {
-      if (!force || entry.pending.forced) return entry.pending.view;
-      await entry.pending.view;
-      return readPreview(id, { force });
+  async function generatePreview(id: string, entry: BuildEntry, force: boolean, signal: AbortSignal) {
+    if (!entry.lastGood) {
+      const good = await expo.lastGood(id);
+      if (good) entry.lastGood = { key: good.key, expoUrl: good.url };
     }
-    const writing = writes.get(id);
-    if (writing) {
-      await writing.catch(() => {});
-      return readPreview(id, { force });
-    }
-    const view = (async () => {
-      const { files, platform, revision } = await readSource(id);
-      if (entry.lastGood && 'expoUrl' in entry.lastGood && !await expo.hasExport(entry.lastGood.expoUrl)) {
-        entry.lastGood = null;
-        entry.result = undefined;
-      }
+    let output: BuiltPreview | undefined;
+    try {
+      const { files, platform, revision } = await readSource(id, signal);
       if (!force && entry.revisionId === revision.revisionId && entry.result) return entry.result;
       try {
-        return rememberBuild(id, revision.revisionId, await preview(id, platform, files, lifecycle.signal));
+        output = await preview(id, platform, files, signal);
+        signal.throwIfAborted();
+        return await rememberBuild(id, revision, output);
       } catch (error) {
+        signal.throwIfAborted();
         entry.revisionId = revision.revisionId;
-        return (entry.result = { artifact: entry.lastGood, error: (error as Error).message });
+        throw error;
       }
+    } catch (error) {
+      await output?.reservation?.release();
+      signal.throwIfAborted();
+      return (entry.result = { artifact: entry.lastGood, error: (error as Error).message });
+    }
+  }
+
+  /** Both windows share a build. Cancel it only after its last waiter leaves. */
+  async function readPreview(id: string, { force = false, signal = lifecycle.signal } = {}): Promise<PreviewView> {
+    signal.throwIfAborted();
+    location(id);
+    const entry = buildEntry(id);
+    const active = entry.pending;
+    if (active && (active.abort.signal.aborted || (force && !active.forced))) {
+      await waitForWork(active.view.catch(() => {}), signal);
+      return readPreview(id, { force, signal });
+    }
+    const writing = writes.get(id);
+    if (writing && !active) {
+      await waitForWork(writing.catch(() => {}), signal);
+      return readPreview(id, { force, signal });
+    }
+    const pending = active ?? (() => {
+      const abort = new AbortController();
+      const workSignal = AbortSignal.any([abort.signal, lifecycle.signal]);
+      const view = generatePreview(id, entry, force, workSignal).finally(() => { entry.pending = undefined; });
+      return (entry.pending = { view, forced: force, abort, waiters: 0 });
     })();
-    entry.pending = { view, forced: force };
-    try { return await view; }
-    finally { entry.pending = undefined; }
+    pending.waiters++;
+    try { return await waitForWork(pending.view, signal); }
+    finally { if (--pending.waiters === 0 && entry.pending === pending) pending.abort.abort(); }
   }
 
   async function update({ id, expectedRevision, patch, requestedPlatform, signal, editorSave }: {
@@ -194,7 +268,7 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     const building = builds.get(id)?.pending?.view;
     const writing = (async () => {
       // Reserve the write before waiting so no new build starts on this app's old revision.
-      await building?.catch(() => {});
+      if (building) await waitForWork(building.catch(() => {}), signal);
       return withProject(id, async (project) => {
         signal.throwIfAborted();
         const currentRevision = await project.getRevision();
@@ -223,12 +297,18 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
           ? { op: 'create', relativePath: path, content: after }
           : { op: 'replace', id: path, content: after });
         // Agent batches remain build-gated. The editor saves first so a broken draft remains editable.
-        const projectPreview = editorSave ? { preview: null } : await preview(id, platform, files, signal);
-        committing.set(id, { files: previous, platform: current.platform });
-        const result = await project.applyTurn({ expectedRevision, changes: operations }, { signal }).finally(() => committing.delete(id));
-        if (result.status === 'rejected') throw new Error(result.diagnostics.map(({ message }) => message).join('\n'));
-        if (!editorSave) rememberBuild(id, result.revision.revisionId, projectPreview);
-        return { files, platform, ...projectPreview, changes, revision: result.revision };
+        const projectPreview: BuiltPreview = editorSave ? { preview: null } : await preview(id, platform, files, signal);
+        try {
+          committing.set(id, { files: previous, platform: current.platform });
+          const result = await project.applyTurn({ expectedRevision, changes: operations }, { signal }).finally(() => committing.delete(id));
+          if (result.status === 'rejected') throw new Error(result.diagnostics.map(({ message }) => message).join('\n'));
+          if (!editorSave) await rememberBuild(id, result.revision, projectPreview);
+          const { preview: html, reservation } = projectPreview;
+          return { files, platform, preview: html, expoPreviewUrl: reservation?.url, changes, revision: result.revision };
+        } catch (error) {
+          await projectPreview.reservation?.release();
+          throw error;
+        }
       });
     })();
     writes.set(id, writing);
@@ -236,8 +316,9 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     finally { writes.delete(id); }
   }
 
-  return { list, summary, create, readWorkspace, readSource, readPreview, update, root, close: () => {
+  return { list, summary, create, readWorkspace, readSource, readPreview, update, root, async close() {
     lifecycle.abort();
-    return expo.close();
+    await Promise.allSettled([...writes.values(), ...[...builds.values()].flatMap((entry) => entry.pending ? [entry.pending.view] : [])]);
+    await expo.close();
   } };
 }

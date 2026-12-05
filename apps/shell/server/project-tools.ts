@@ -48,7 +48,7 @@ export function engineToolCatalog(workspace: boolean) {
 }
 
 export type WorkspaceScope = { id: string; snapshot: WorkspaceSource; updated?: WorkspaceSnapshot };
-export type AgentToolScope = { workspace?: WorkspaceScope; resumeSessionId?: string | null; replyLength?: 'short' | 'detailed' };
+export type AgentToolScope = { workspace?: WorkspaceScope; resumeSessionId?: string | null; onToolActivity?: () => void; replyLength?: 'short' | 'detailed' };
 
 function fileEntries(value: unknown): unknown[] {
   return Array.isArray(value) ? value : Object.entries(object(value)).map(([path, content]) => ({ path, content }));
@@ -85,7 +85,7 @@ function platform(value: unknown): AppPlatform | undefined {
 /** The same project action entry point handles the shell and the scoped CLI tool server. */
 export function createProjectTools(dataDir: string, shellOrigin: string, onChanged: (id: string) => void) {
   const expo = createExpoPreview(dataDir, shellOrigin);
-  const projects = createProjects(dataDir, expo);
+  const projects = createProjects(dataDir, expo, onChanged);
 
   async function save(input: Record<string, unknown>, signal: AbortSignal, editorSave = false) {
     const id = string(input.id, 36);
@@ -94,7 +94,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       id, expectedRevision: revision(input.revision), patch,
       requestedPlatform: editorSave ? undefined : platform(input.platform), signal, editorSave,
     });
-    if (workspace.changes.length) onChanged(id);
+    if (editorSave && workspace.changes.length) onChanged(id);
     return workspace;
   }
 
@@ -110,16 +110,18 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         return projects.create(name, platform(input.platform) ?? 'react');
       }
       case 'workspace.read': return projects.readWorkspace(string(input.id, 36), signal);
-      case 'workspace.read_source': return projects.readSource(string(input.id, 36));
-      case 'workspace.preview': return projects.readPreview(string(input.id, 36));
+      case 'workspace.read_source': return projects.readSource(string(input.id, 36), signal);
+      case 'workspace.preview': return projects.readPreview(string(input.id, 36), { signal });
       case 'workspace.save_file': return save(input, signal, true);
       case 'workspace.build':
       case 'workspace.refresh_preview': {
         const id = string(input.id, 36);
-        const view = await projects.readPreview(id, { force: true });
-        onChanged(id);
+        const view = await projects.readPreview(id, { force: true, signal });
         signal.throwIfAborted();
-        if (view.error) throw new ToolInputError({ message: view.error });
+        if (view.error) {
+          onChanged(id);
+          throw new ToolInputError({ message: view.error });
+        }
         return view;
       }
       case 'workspace.write_files': return save(input, signal);
@@ -180,6 +182,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         handler: async ({ run, input, signal }) => {
           const scope = scoped(run.id);
           if (!scope) throw new BadRequest('Tool unavailable in this chat.');
+          scope.onToolActivity?.();
           try {
             return await callFromAgent(tool, object(input), scope, signal);
           } catch (error) {
@@ -191,5 +194,5 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     });
   }
 
-  return { dispatch, registrations, readSource: projects.readSource, readApp: projects.summary, root: projects.root, close: projects.close };
+  return { dispatch, registrations, openPreviewView: expo.openView, readSource: projects.readSource, readApp: projects.summary, root: projects.root, close: projects.close };
 }

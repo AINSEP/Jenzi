@@ -1,5 +1,6 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, mkdir, realpath } from 'node:fs/promises';
+import { lstat, mkdir, readFile, realpath, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +15,7 @@ import { createAssistantHost, type ApprovedAttachments, type AssistantHost, type
 import { selectRunHistoryPrompt } from '@jini-ai/daemon/run-start-decisions';
 import { createJsonConversationStore } from '@jini-ai/daemon/host/store/json';
 import { createNodeCredentialCrypto } from '@jini-ai/daemon/run-credentials';
-import { extractSessionRefFromEndEvent, resolveResumeSessionField, shouldClearSessionOnFailedResume } from '@jini-ai/daemon/session-coordination';
+import { extractSessionRefFromEndEvent, resolveResumeSessionField } from '@jini-ai/daemon/session-coordination';
 import { createAtomicWriterPort, createFileLockPort } from '@jini-ai/node-adapters/fs';
 import { createProcessControlPort, nodeCommandShell, nodeSpawnPort } from '@jini-ai/node-adapters/process';
 import { backupOriginalOnce, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
@@ -22,7 +23,7 @@ import { createDurableJsonFile, createNodeDurableJsonPorts } from '@jini-ai/plat
 import { listProcessSnapshots, stopProcesses, waitForProcessExit } from '@jini-ai/platform/process';
 import { buildToolCatalogQuery, createMemoryCatalogStoreFactory } from '@jini-ai/registry/tool-catalog-builder';
 import { engineNames, type AgentInventory, type EngineId, type EngineSelection } from '../src/shared/contracts.ts';
-import { createClaudeSessions } from './claude-sessions.ts';
+import { createAgentSessions, sessionKey } from './agent-sessions.ts';
 import { assistantBridge, reporter, versions } from './daemon-http.ts';
 import { engineToolCatalog, type AgentToolScope, type createProjectTools } from './project-tools.ts';
 
@@ -64,6 +65,8 @@ function toolCatalog(registry: Pick<ToolRegistry, 'list'>) {
 
 type Host = AssistantHost<AgentToolScope>;
 type HostBindings = AssistantHostRequired<AgentToolScope, undefined, ChatMessage>;
+type AttemptTiming = { mode: 'fresh' | 'resume'; runId?: string; spawnAt?: number; mcpReadyAt?: number; firstTextAt?: number; completionAt?: number };
+
 
 /** Keep the CLI's instruction discovery outside the repo, regardless of the profile's state path. */
 export async function ensureAgentWorkDir(dataDir: string, repoRoot: string) {
@@ -95,7 +98,9 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
   delete env.CLAUDE_CODE_ENTRYPOINT;
   const runtime = createNativeAgentRuntime({ env });
   const stateDir = join(dataDir, 'agent');
-  const sessions = createClaudeSessions(stateDir);
+  const sessions = createAgentSessions(stateDir);
+  const receipts = join(stateDir, 'mcp-ready');
+  const attemptTiming = new AsyncLocalStorage<AttemptTiming>();
   const agentRuntime = createAgentRuntimeBindings({ runtime: {
     ...runtime,
     getAgentDef(required) {
@@ -118,10 +123,10 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
   let host: Promise<Host> | undefined;
 
   async function startHost(workDir: string) {
-    await mkdir(stateDir, { recursive: true });
+    await mkdir(receipts, { recursive: true, mode: 0o700 });
     const file = createDurableJsonFile({ ...createNodeDurableJsonPorts({}), filePath: join(stateDir, 'conversations.json'),
       notices: { prefix: '[Jenzi]', lockTimeout: () => 'Jenzi conversation storage is busy.' } });
-    const serveScript = fileURLToPath(new URL('./bin/serve.js', import.meta.resolve('@jini-ai/mcp')));
+    const serveScript = fileURLToPath(new URL('./mcp-observer.mjs', import.meta.url));
     const bindings: HostBindings = {
       app: assistantBridge,
       identity: { principal: operator, contextRef: 'jenzi-chat', auditWorkspaceId: 'jenzi' },
@@ -130,7 +135,13 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
         eventLog: createInMemoryEventLog({}), lifecycleOptions: { maxTerminalRuns: 24, dropEventsOnEviction: true },
         hostEnv: runtime.hostEnv, agentRuntime,
         runtime: {
-          spawn: nodeSpawnPort, commandShell: nodeCommandShell({ env: runtime.hostEnv }),
+          spawn: (input, options) => {
+            const timing = attemptTiming.getStore();
+            const child = nodeSpawnPort(input, options);
+            if (timing) child.once('spawn', () => { timing.spawnAt ??= Date.now(); });
+            return child;
+          },
+          commandShell: nodeCommandShell({ env: runtime.hostEnv }),
           processes: createProcessControlPort({ functions: { listProcessSnapshots, stopProcesses, waitForProcessExit } }),
           fileLock: createFileLockPort({ withFileLock }),
           writer: createAtomicWriterPort({ writeFileAtomicAsync, writeJsonFileAtomicAsync, backupOriginalOnce }),
@@ -149,7 +160,7 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
       conversations: createJsonConversationStore({ file, now: Date.now, newId: randomUUID }),
       credentials: createNodeCredentialCrypto({}),
       mcp: {
-        launch: { command: process.execPath, args: [serveScript],
+        launch: { command: process.execPath, args: [serveScript, receipts],
           env: process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {} },
         prepare() {},
       },
@@ -195,23 +206,42 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
     }]);
   }
 
-  async function run({ selection, prompt, message, conversationId, scope, signal, onEvent, attachments }: {
-    selection: EngineSelection; prompt: string; message?: string; conversationId?: string; scope: AgentToolScope;
-    signal: AbortSignal; onEvent: (event: AgentEvent) => void;
-    attachments?: ApprovedAttachments;
-  }) {
-    const workDir = await ensureAgentWorkDir(dataDir, repoRoot);
-    const daemon = await (host ??= startHost(workDir).catch((error: unknown) => { host = undefined; throw error; }));
+  /** Use Tovu's concrete-model projection, with the verified Sonnet ID as Claude's fallback. */
+  async function launchSelection(selection: EngineSelection): Promise<EngineSelection> {
+    if (selection.model && selection.model !== 'default') return selection;
+    const { agentId } = selection;
+    if (agentId === 'antigravity') return selection;
+    const def = runtime.getAgentDef({ id: agentId });
+    if (!def) return selection;
+    const { catalog, defaultModelResolution } = await runtime.probeAgentModels({ def });
+    if (defaultModelResolution?.status === 'resolved') return { ...selection, model: defaultModelResolution.id };
+    if (agentId !== 'claude') return selection;
+    const choices = catalog?.models.filter(({ identityKind }) => identityKind === 'concrete') ?? [];
+    const sonnet = 'claude-sonnet-5-5';
+    return { ...selection, model: choices.find(({ id }) => id === sonnet)?.id ?? choices[0]?.id ?? sonnet };
+  }
+
+  type Turn = {
+    selection: EngineSelection; prompt: string; message?: string; conversationId?: string;
+    previousReplyId?: string; replyId?: string; receivedAt: number; scope: AgentToolScope;
+    signal: AbortSignal; onEvent: (event: AgentEvent) => void; attachments?: ApprovedAttachments;
+  };
+
+  async function attempt(turn: Turn, daemon: Host, timing: AttemptTiming, resumeSessionId: string | null) {
+    const { selection: { agentId, model, reasoning }, conversationId, scope, signal, attachments, onEvent } = turn;
     signal.throwIfAborted();
-    const { agentId, model, reasoning } = selection;
-    const sessionKey = agentId === 'claude' && conversationId && message ? conversationId : null;
-    const attemptedResumeSessionId = sessionKey ? sessions.get(sessionKey, model ?? '') : null;
-    if (conversationId && !attemptedResumeSessionId) sessions.update(conversationId);
-    scope.resumeSessionId = attemptedResumeSessionId;
-    const runPrompt = selectRunHistoryPrompt({ prompt: message ?? prompt, coldStartContext: prompt,
-      resumeSessionId: attemptedResumeSessionId ?? undefined, carriesOwnMemory: true });
-    const { runId } = await daemon.startTurn({ agentId, prompt: runPrompt },
-      { scope, model, reasoning, conversationId, attachments });
+    const runPrompt = selectRunHistoryPrompt({ prompt: turn.message ?? turn.prompt, coldStartContext: turn.prompt,
+      resumeSessionId: resumeSessionId ?? undefined, carriesOwnMemory: true });
+    const currentScope = scope.workspace
+      ? `Current Jenzi scope: ${scope.workspace.snapshot.platform} workspace ${scope.workspace.id}. Use its workspace tools.`
+      : 'Current Jenzi scope: app lobby. Only app creation is available.';
+    const prompt = resumeSessionId
+      ? `${currentScope} ${scope.replyLength ? replyGuidance[scope.replyLength] : ''}\n\n${runPrompt}` : runPrompt;
+    let activity = false;
+    const { runId } = await attemptTiming.run(timing, () => daemon.startTurn({ agentId, prompt },
+      { scope: { ...scope, resumeSessionId, onToolActivity: () => { activity = true; } },
+        model, reasoning, conversationId, attachments }));
+    timing.runId = runId;
     let cancellation: Promise<unknown> | undefined;
     const cancel = () => { cancellation ??= daemon.lifecycle.cancel({ runId }).catch((error: unknown) => {
       reporter.record({ error, step: 'Cancel turn', operation: 'jenzi.chat' });
@@ -223,52 +253,96 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
     let stderr = '';
     let afterTool = false;
     let sessionRef: string | undefined;
-    let clearSession = false;
     try {
       const stream = await daemon.lifecycle.stream({ runId, onEvent: (event) => {
         const { kind, payload } = event;
         if (kind === 'end') {
           sessionRef = extractSessionRefFromEndEvent({ event });
-          clearSession = shouldClearSessionOnFailedResume({ event, attemptedResumeSessionId });
+          timing.completionAt = event.ts;
         }
-        if (kind === 'agent' && (payload.type === 'tool_use' || payload.type === 'tool_result')) afterTool = true;
+        if (kind === 'agent' && ['tool_use', 'tool_result', 'tool_input_delta', 'a2ui', 'mcp-ui'].includes(payload.type)) {
+          activity = true;
+          afterTool = true;
+        }
         if (kind === 'agent' && payload.type === 'text_delta' && payload.delta) {
+          timing.firstTextAt ??= event.ts;
           const delta = joinAssistantDelta(text, payload.delta, afterTool).slice(0, 64_000 - text.length);
           afterTool = false;
           text += delta;
           if (delta) onEvent({ kind: 'text', text: delta });
         } else if (kind === 'agent' && ['tool_use', 'tool_result', 'thinking_delta', 'usage'].includes(payload.type)) {
-          const activity = translateRunAgentPayload({ payload });
-          if (activity) onEvent(activity);
+          const translated = translateRunAgentPayload({ payload });
+          if (translated) onEvent(translated);
         }
         if (kind === 'error' && payload.message) failure = payload.message;
         if (kind === 'stderr') stderr = (stderr + payload.chunk).slice(-4000);
       } });
       try {
         const status = await daemon.lifecycle.waitForTerminal({ runId }, { signal });
-        if (status.state !== 'succeeded' || !text.trim()) {
-          const cliError = stderr.split('\n').reverse().find((line) => /^Error:|Operation not permitted|Not logged in/i.test(line.trim()));
-          const detail = redactSecrets({ input: cliError && (!failure || /^Agent exited/.test(failure)) ? cliError : failure || stderr.trim() })
-            .replace(/https?:\/\/[^\s"'<>]+/g, '[redacted URL]').trim().slice(0, 700);
-          throw new Error(`${engineNames[agentId]}: ${detail || status.detail || `No reply (${status.state}).`}`);
+        signal.throwIfAborted();
+        if (status.state === 'succeeded' && text.trim()) return { text, sessionRef };
+        // DoItForMe only retries a failed resume that neither confirmed its ID nor did any work.
+        if (resumeSessionId && status.state === 'failed' && sessionRef !== resumeSessionId && !text && !activity) {
+          return { retry: true } as const;
         }
-        return text;
+        const cliError = stderr.split('\n').reverse().find((line) => /^Error:|Operation not permitted|Not logged in/i.test(line.trim()));
+        const detail = redactSecrets({ input: cliError && (!failure || /^Agent exited/.test(failure)) ? cliError : failure || stderr.trim() })
+          .replace(/https?:\/\/[^\s"'<>]+/g, '[redacted URL]').trim().slice(0, 700);
+        throw new Error(`${engineNames[agentId]}: ${detail || status.detail || `No reply (${status.state}).`}`);
       } finally {
-        if (signal.aborted) {
-          await cancellation;
-          await daemon.lifecycle.waitForTerminal({ runId }, { signal: AbortSignal.timeout(5_000) }).catch(() => {});
-        }
         if (stream.kind === 'ok') stream.unsubscribe();
-        if (sessionKey && (sessionRef || clearSession)) {
-          try {
-            sessions.update(sessionKey, sessionRef ? { conversationId: sessionKey, model: model ?? '', sessionId: sessionRef } : undefined);
-          } catch (error) {
-            reporter.record({ error, step: 'Save Claude session', operation: 'jenzi.chat' });
-          }
-        }
       }
     } finally {
       signal.removeEventListener('abort', cancel);
+      if (signal.aborted) {
+        await cancellation;
+        await daemon.lifecycle.waitForTerminal({ runId }, { signal: AbortSignal.timeout(5_000) }).catch(() => {});
+      }
+      timing.completionAt ??= Date.now();
+      const receipt = join(receipts, runId);
+      const raw = await readFile(receipt, 'utf8').catch(() => '');
+      if (/^\d+$/.test(raw)) timing.mcpReadyAt = Number(raw);
+      await rm(receipt, { force: true }).catch(() => {});
+    }
+  }
+
+  async function run(turn: Turn) {
+    const { conversationId, previousReplyId, replyId, scope, signal, receivedAt } = turn;
+    const timings: AttemptTiming[] = [];
+    let binding: ReturnType<typeof sessions.begin>['binding'] | undefined;
+    let completedSessionId: string | undefined;
+    try {
+      const workDir = await ensureAgentWorkDir(dataDir, repoRoot);
+      const daemon = await (host ??= startHost(workDir).catch((error: unknown) => { host = undefined; throw error; }));
+      signal.throwIfAborted();
+      const selection = await launchSelection(turn.selection);
+      signal.throwIfAborted();
+      const tools = engineToolCatalog(Boolean(scope.workspace));
+      const toolScope = createHash('sha256').update(JSON.stringify([scope.workspace?.snapshot.platform, tools])).digest('hex');
+      const session = conversationId ? sessions.begin({ conversationId, key: sessionKey(selection, toolScope),
+        previousReplyId: turn.message && replyId ? previousReplyId : undefined }) : undefined;
+      binding = session?.binding;
+      const runAttempt = (resume: string | null) => {
+        const timing: AttemptTiming = { mode: resume ? 'resume' : 'fresh' };
+        timings.push(timing);
+        return attempt({ ...turn, selection }, daemon, timing, resume);
+      };
+      let result = await runAttempt(session?.resumeSessionId ?? null);
+      if (result.retry) result = await runAttempt(null);
+      if (!result.text) throw new Error('The engine did not return a reply.');
+      completedSessionId = result.sessionRef;
+      return result.text;
+    } finally {
+      if (binding) {
+        try { sessions.finish({ binding, replyId, sessionId: completedSessionId }); }
+        catch (error) { reporter.record({ error, step: 'Save engine session', operation: 'jenzi.chat' }); }
+      }
+      const sinceRequest = (at?: number) => at === undefined ? null : at - receivedAt;
+      console.info('[Jenzi] Turn timing', JSON.stringify({ engine: turn.selection.agentId, completionMs: sinceRequest(Date.now()),
+        attempts: timings.map(({ mode, runId, spawnAt, mcpReadyAt, firstTextAt, completionAt }) => ({
+          mode, runId, spawnMs: sinceRequest(spawnAt), mcpReadyMs: sinceRequest(mcpReadyAt),
+          firstTextMs: sinceRequest(firstTextAt), completionMs: sinceRequest(completionAt),
+        })) }));
     }
   }
 

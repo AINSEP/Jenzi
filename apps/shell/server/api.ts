@@ -37,9 +37,13 @@ function json(response: ServerResponse, status: number, value: unknown) {
 
 /** Host browser actions and the PTY routes on the same loopback origin. */
 export function createApi({ dataDir, repoRoot, origin }: { dataDir: string; repoRoot: string; origin: string }) {
-  const previewListeners = new Map<() => void, string>();
+  type PreviewConnection = {
+    id: string; lease: ReturnType<ReturnType<typeof createProjectTools>['openPreviewView']>;
+    notify?: () => void; disconnect?: () => void; expiry?: NodeJS.Timeout;
+  };
+  const previewViews = new Map<string, PreviewConnection>();
   const projects = createProjectTools(dataDir, origin, (id) => {
-    for (const [notify, appId] of previewListeners) if (appId === id) notify();
+    for (const view of previewViews.values()) if (view.id === id) view.notify?.();
   });
   const agents = createAgentRuntime(dataDir, repoRoot, projects);
   const attachments = createChatAttachments(dataDir, origin);
@@ -51,26 +55,65 @@ export function createApi({ dataDir, repoRoot, origin }: { dataDir: string; repo
 
   function streamPreviewChanges(request: IncomingMessage, response: ServerResponse) {
     if (shutdown.signal.aborted) return json(response, 503, { error: 'Jenzi is shutting down.' });
-    const id = new URL(request.url ?? '/', origin).searchParams.get('app');
-    if (!id || !appIdPattern.test(id)) return json(response, 400, { error: 'Invalid app ID.' });
-    if (previewListeners.size >= 24) return json(response, 503, { error: 'Too many open preview views.' });
+    const params = new URL(request.url ?? '/', origin).searchParams;
+    const id = params.get('app');
+    const viewId = params.get('view') ?? randomUUID();
+    if (!id || !appIdPattern.test(id) || !appIdPattern.test(viewId)) return json(response, 400, { error: 'Invalid preview view.' });
+    let view = previewViews.get(viewId);
+    if (view && view.id !== id) return json(response, 400, { error: 'Invalid preview view.' });
+    if (!view) {
+      if (previewViews.size >= 24) return json(response, 503, { error: 'Too many open preview views.' });
+      view = { id, lease: projects.openPreviewView() };
+      previewViews.set(viewId, view);
+    }
+    const connection = view;
+    const disconnectPrevious = connection.disconnect;
+    clearTimeout(connection.expiry);
     const controller = new AbortController();
     response.once('close', () => controller.abort());
     const signal = AbortSignal.any([controller.signal, shutdown.signal]);
     const stream = createSseStream<{ kind: string; opaqueCursor: string }>({ scheduler }, {
       signal, maxQueuedEvents: 8, formatEvent: () => 'data: changed\n\n',
-      onClose: () => previewListeners.delete(notify),
+      onClose: () => {
+        if (connection.notify !== notify || shutdown.signal.aborted) return;
+        connection.notify = undefined;
+        connection.disconnect = undefined;
+        // EventSource reconnects with the same view ID. Do not unpin its still-visible iframe.
+        connection.expiry = setTimeout(() => {
+          previewViews.delete(viewId);
+          void connection.lease.close().catch((error: unknown) => {
+            reporter.record({ error, step: 'Release Expo preview pin', operation: 'jenzi.preview' });
+          });
+        }, 30_000).unref();
+      },
     });
     const notify = () => stream.send({ event: { kind: 'changed', opaqueCursor: '' } });
-    previewListeners.set(notify, id);
+    connection.notify = notify;
+    connection.disconnect = () => controller.abort();
+    disconnectPrevious?.();
     const task = sendWebResponse({ response: stream.response, res: response });
     pending.add(task);
     void task.catch(() => controller.abort()).finally(() => pending.delete(task));
-    // Initial connection and reconnects both reconcile the view with the latest saved revision.
     notify();
   }
 
-  async function reply(input: Record<string, unknown>, requestSignal: AbortSignal, onEvent: (event: AgentEvent) => void): Promise<AgentReply> {
+  async function previewAction(tool: string, input: Record<string, unknown>, signal: AbortSignal) {
+    const id = string(input.id, 36);
+    const view = previewViews.get(string(input.viewId, 36));
+    if (!view || view.id !== id) throw new BadRequest('Reconnect the preview view and try again.');
+    if (tool === 'workspace.preview_shown') {
+      const version = input.leaseVersion;
+      if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) throw new BadRequest('Invalid preview version.');
+      await view.lease.shown(version, signal);
+      return {};
+    }
+    const preview = await projects.dispatch('workspace.preview', { id }, signal);
+    const url = preview.artifact && 'expoUrl' in preview.artifact ? preview.artifact.expoUrl : undefined;
+    const leaseVersion = await view.lease.offer(url, signal);
+    return { ...preview, leaseVersion };
+  }
+
+  async function reply(input: Record<string, unknown>, requestSignal: AbortSignal, onEvent: (event: AgentEvent) => void, receivedAt: number): Promise<AgentReply> {
     const selection = engineSelection(input.selection);
     const prompt = string(input.prompt, 60_000).trim();
     if (!prompt) throw new BadRequest('Enter a message.');
@@ -78,6 +121,8 @@ export function createApi({ dataDir, repoRoot, origin }: { dataDir: string; repo
     const threadId = input.threadId === undefined ? undefined : string(input.threadId, 36);
     if (threadId !== undefined && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(threadId)) throw new BadRequest('Invalid chat thread.');
     const message = input.message === undefined ? undefined : string(input.message, 60_000);
+    const previousReplyId = input.previousReplyId === undefined ? undefined : string(input.previousReplyId, 128);
+    const replyId = input.replyId === undefined ? undefined : string(input.replyId, 128);
     const replyLength = input.replyLength === 'short' || input.replyLength === 'detailed' ? input.replyLength : undefined;
     const conversationId = threadId && `${id ?? 'jenzi'}/${threadId}`;
     const runKey = conversationId ?? randomUUID();
@@ -88,11 +133,11 @@ export function createApi({ dataDir, repoRoot, origin }: { dataDir: string; repo
     const scope: AgentToolScope = { replyLength };
     const attachmentRunId = randomUUID();
     try {
-      if (id) scope.workspace = { id, snapshot: await projects.readSource(id) };
+      if (id) scope.workspace = { id, snapshot: await projects.readSource(id, signal) };
       const upload = await attachments.claim(input.attachmentRefs, attachmentRunId, signal);
       const text = await agents.run({ selection, prompt: prompt + (upload?.notice ?? ''),
         message: message === undefined ? undefined : message + (upload?.notice ?? ''),
-        attachments: upload?.fields, conversationId, scope, signal, onEvent });
+        attachments: upload?.fields, conversationId, previousReplyId, replyId, receivedAt, scope, signal, onEvent });
       return { text, workspace: scope.workspace?.updated };
     } catch (error) {
       const message = signal.reason?.name === 'TimeoutError' ? 'The engine did not finish within three minutes.'
@@ -107,7 +152,7 @@ export function createApi({ dataDir, repoRoot, origin }: { dataDir: string; repo
     }
   }
 
-  async function streamReply(input: Record<string, unknown>, response: ServerResponse, signal: AbortSignal) {
+  async function streamReply(input: Record<string, unknown>, response: ServerResponse, signal: AbortSignal, receivedAt: number) {
     let cursor = 0;
     const stream = createSseStream<{ kind: string; opaqueCursor: string; data: unknown }>({ scheduler }, { signal, formatEvent: ({ event }) =>
       `id: ${event.opaqueCursor}\nevent: ${event.kind}\ndata: ${JSON.stringify(event.data)}\n\n` });
@@ -116,7 +161,7 @@ export function createApi({ dataDir, repoRoot, origin }: { dataDir: string; repo
     }
     const output = sendWebResponse({ response: stream.response, res: response });
     try {
-      const result = await reply(input, signal, (event) => send('agent', event));
+      const result = await reply(input, signal, (event) => send('agent', event), receivedAt);
       if (result.workspace) send('workspace', result.workspace);
       if (result.error) send('error', { message: result.error });
       else send('end', {});
@@ -129,6 +174,7 @@ export function createApi({ dataDir, repoRoot, origin }: { dataDir: string; repo
   }
 
   function handle(request: IncomingMessage, response: ServerResponse, next: () => void) {
+    const receivedAt = Date.now();
     const isTool = request.url === '/api/tools/call';
     const isPreview = request.url?.startsWith('/api/preview/changes?');
     const isTerminal = /^\/api\/terminals(?:[/?]|$)/.test(request.url ?? '');
@@ -171,11 +217,13 @@ export function createApi({ dataDir, repoRoot, origin }: { dataDir: string; repo
         const { tool, input: value } = object(await readJson(request));
         const input = object(value);
         if (tool === 'agent.reply' && request.headers.accept === 'text/event-stream') {
-          await streamReply(input, response, signal);
+          await streamReply(input, response, signal, receivedAt);
           return;
         }
         const result = tool === 'agent.inventory' ? await agents.inventory(input.rescan === true, signal)
-          : tool === 'agent.reply' ? await reply(input, signal, () => {}) : await projects.dispatch(tool, input, signal);
+          : tool === 'agent.reply' ? await reply(input, signal, () => {}, receivedAt)
+          : tool === 'workspace.preview_shown' || (tool === 'workspace.preview' && input.viewId !== undefined)
+            ? await previewAction(tool, input, signal) : await projects.dispatch(tool, input, signal);
         if (!response.destroyed) json(response, 200, result);
       } catch (error) {
         if (response.destroyed) return;
@@ -191,7 +239,9 @@ export function createApi({ dataDir, repoRoot, origin }: { dataDir: string; repo
 
   return { handle, readApp: projects.readApp, async close() {
     shutdown.abort();
-    await Promise.allSettled([terminals.close(), agents.dispose(), projects.close(), ...pending]);
-    await attachments.close();
+    for (const view of previewViews.values()) clearTimeout(view.expiry);
+    await Promise.allSettled([terminals.close(), agents.dispose(), ...pending]);
+    try { await projects.close(); }
+    finally { previewViews.clear(); await attachments.close(); }
   } };
 }
