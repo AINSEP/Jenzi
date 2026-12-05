@@ -1,6 +1,7 @@
 import type { ToolRegistration } from '@jini-ai/core';
 import { findCapabilityInputError, type CapabilityDef, type CapabilityInputSchema } from '@jini-ai/core/contracts/capabilities';
-import type { Files, WorkspaceSnapshot } from '../src/shared/contracts.ts';
+import { appPlatforms, type AppPlatform, type Files, type WorkspaceSnapshot } from '../src/shared/contracts.ts';
+import { createExpoPreview } from './expo-preview.ts';
 import { createProjects, isSourcePath, maxProjectFiles, maxSourceBytes } from './projects.ts';
 import { offlineTodoFiles } from './starter.ts';
 
@@ -16,11 +17,12 @@ export function string(value: unknown, max: number): string {
   return value;
 }
 
+const platformInput = { type: 'string', enum: Object.keys(appPlatforms) } as const;
 const capabilities = {
-  'apps.create': { description: 'Create an empty Jenzi React project by name.', risk: 'write', properties: { name: { type: 'string' } }, required: ['name'] },
+  'apps.create': { description: 'Create an empty Jenzi project. Set platform to expo for React Native; the default is react.', risk: 'write', properties: { name: { type: 'string' }, platform: platformInput }, required: ['name'] },
   'workspace.read': { description: 'List the current project files. Pass a path to read that file.', risk: 'read', properties: { path: { type: 'string' } } },
-  'workspace.write_files': { description: 'Save full source files as one revision. Pass a files object mapping src/ paths to complete file contents. Include src/main.jsx for a new project. The build must pass before the files are saved.', risk: 'write', properties: { files: { type: 'object', additionalProperties: { type: 'string' } } }, required: ['files'] },
-  'workspace.build': { description: 'Compile the current React project and return the build result.', risk: 'read', properties: {} },
+  'workspace.write_files': { description: 'Save full src/ files as one revision. In an empty workspace, platform selects react or expo. React needs src/main.jsx. Expo needs a default component in src/App.tsx and logic in src/hooks.ts. The build must pass before saving.', risk: 'write', properties: { files: { type: 'object', additionalProperties: { type: 'string' } }, platform: platformInput }, required: ['files'] },
+  'workspace.build': { description: 'Compile the current project and return the build result.', risk: 'read', properties: {} },
   'workspace.refresh_preview': { description: 'Rebuild Preview from the current files.', risk: 'read', properties: {} },
 } satisfies Record<string, { description: string; risk: CapabilityDef['risk'] } & Omit<CapabilityInputSchema, 'type'>>;
 
@@ -58,9 +60,15 @@ function revision(value: unknown) {
   return { generation, revisionId: string(revisionId, 100) };
 }
 
+function platform(value: unknown): AppPlatform | undefined {
+  if (value === undefined || value === 'react' || value === 'expo') return value;
+  throw new BadRequest('Choose React or React Native (Expo).');
+}
+
 /** The same project action entry point handles the shell and the scoped CLI tool server. */
-export function createProjectTools(dataDir: string) {
-  const projects = createProjects(dataDir);
+export function createProjectTools(dataDir: string, shellOrigin: string) {
+  const expo = createExpoPreview(dataDir, shellOrigin);
+  const projects = createProjects(dataDir, expo);
 
   async function dispatch(tool: unknown, input: Record<string, unknown>, signal: AbortSignal) {
     signal.throwIfAborted();
@@ -69,15 +77,19 @@ export function createProjectTools(dataDir: string) {
       case 'apps.create': {
         const name = string(input.name, 80).trim();
         if (!name) throw new BadRequest('Enter an app name.');
-        return projects.create(name);
+        return projects.create(name, platform(input.platform) ?? 'react');
       }
-      case 'workspace.read': return projects.read(string(input.id, 36));
+      case 'workspace.read': return projects.read(string(input.id, 36), { signal });
       case 'workspace.build':
-      case 'workspace.refresh_preview': return projects.read(string(input.id, 36), { requireBuild: true });
-      case 'workspace.write_files': return projects.update(string(input.id, 36), revision(input.revision), sourceFiles(input.files), signal);
+      case 'workspace.refresh_preview': return projects.read(string(input.id, 36), { requireBuild: true, signal });
+      case 'workspace.write_files': return projects.update({
+        id: string(input.id, 36), expectedRevision: revision(input.revision), patch: sourceFiles(input.files),
+        requestedPlatform: platform(input.platform), signal,
+      });
       case 'workspace.offline_todo': {
         const id = string(input.id, 36);
-        const current = await projects.read(id);
+        const current = await projects.read(id, { signal });
+        if (current.platform === 'expo') throw new BadRequest('The offline todo starter requires a React project.');
         if (Object.keys(current.files).length) throw new BadRequest('The offline starter requires an empty project.');
         return dispatch('workspace.write_files', { id, revision: current.revision, files: offlineTodoFiles() }, signal);
       }
@@ -106,7 +118,8 @@ export function createProjectTools(dataDir: string) {
         if (!Object.hasOwn(output.files, path)) throw new BadRequest('File not found in this project.');
         return { path, content: output.files[path] };
       }
-      return { files: Object.keys(output.files), built: Boolean(output.preview), changed: output.changes.map(({ path }) => path) };
+      return { platform: output.platform, files: Object.keys(output.files), built: Boolean(output.preview || output.expoPreviewUrl),
+        changed: output.changes.map(({ path }) => path) };
     } finally {
       scope.busy = false;
     }
@@ -120,7 +133,7 @@ export function createProjectTools(dataDir: string) {
       };
       return {
         descriptor: { id: tool, description: capability.description, inputSchema: capability.inputSchema,
-          readOnly: capability.risk === 'read', timeoutMs: 30_000 },
+          readOnly: capability.risk === 'read', timeoutMs: tool.startsWith('workspace.') ? 150_000 : 30_000 },
         policy: { authorize: ({ principal, run }) => principal.id === principalId && scoped(run.id) ? 'allow' : 'deny' },
         handler: async ({ run, input, signal }) => {
           const scope = scoped(run.id);
@@ -131,5 +144,5 @@ export function createProjectTools(dataDir: string) {
     });
   }
 
-  return { dispatch, registrations, read: projects.read, root: projects.root };
+  return { dispatch, registrations, read: projects.read, root: projects.root, close: expo.close };
 }

@@ -9,13 +9,14 @@ type ProjectAction = 'workspace.build' | 'workspace.refresh_preview' | 'workspac
 export function useWorkspace({ id, invoke }: { id: string; invoke: Invoke }) {
   const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null);
   const [tab, setTab] = useState<Tab>('Code');
-  const [path, setPath] = useState('src/App.jsx');
+  const [selectedPath, setPath] = useState<string>();
   const [draft, editDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [previewKey, setPreviewKey] = useState(0);
   const [error, setError] = useState('');
   const [buildStatus, setBuildStatus] = useState('');
+  const path = selectedPath ?? (snapshot?.platform === 'expo' ? 'src/App.tsx' : 'src/App.jsx');
 
   const applySnapshot = useCallback((next: WorkspaceSnapshot) => {
     setSnapshot((previous) => {
@@ -30,7 +31,7 @@ export function useWorkspace({ id, invoke }: { id: string; invoke: Invoke }) {
     void invoke('workspace.read', { id }, controller.signal).then((workspace) => {
       if (controller.signal.aborted) return;
       applySnapshot(workspace);
-      if (workspace.preview) setTab('Preview');
+      if (workspace.preview || workspace.expoPreviewUrl) setTab('Preview');
     }).catch((failure: Error) => { if (!controller.signal.aborted) setError(failure.message); });
     return () => controller.abort();
   }, [applySnapshot, id, invoke]);
@@ -38,7 +39,7 @@ export function useWorkspace({ id, invoke }: { id: string; invoke: Invoke }) {
   const onReply = useCallback(({ workspace }: AgentReply) => {
     if (!workspace) return;
     applySnapshot(workspace);
-    if (workspace.preview) {
+    if (workspace.preview || workspace.expoPreviewUrl) {
       setTab((current) => current === 'Diff' ? current : 'Preview');
       setPreviewKey((current) => current + 1);
     }
@@ -90,7 +91,7 @@ export function useWorkspace({ id, invoke }: { id: string; invoke: Invoke }) {
       else {
         applySnapshot(workspace);
         if (action === 'workspace.refresh_preview') setPreviewKey((current) => current + 1);
-        setBuildStatus(workspace.preview ? 'React preview built successfully.' : 'Generate an app before building.');
+        setBuildStatus(workspace.preview || workspace.expoPreviewUrl ? 'Preview built successfully.' : 'Generate an app before building.');
       }
     } catch (failure) {
       setError((failure as Error).message);
