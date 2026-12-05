@@ -47,11 +47,10 @@
   font-family: var(--font-ui);
 }
 .admin-chat-dock .jini-chat-pane__body { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow: hidden; }
-.jenzi-attachment-hint { margin: 0; color: var(--jini-chat-muted); font-size: 11px; line-height: 1.4; }
 .admin-chat-dock .jini-chat-pane .jini-message-list { flex: 1 1 0; height: auto; min-height: 0; overflow-y: auto; padding-bottom: 8px; }
 .admin-chat-dock .jini-chat-pane :is(.jini-chat-pane__header, .jini-chat-pane__controls) { flex: 0 0 auto; }
 .admin-chat-dock .jini-chat-pane .jini-chat-pane__header {
-  gap: 6px; min-height: 52px; padding: 8px 52px 8px 12px; border-bottom: 1px solid var(--jini-theme-chat-border);
+  position: relative; gap: 6px; min-height: 52px; padding: 8px 88px 8px 12px; border-bottom: 1px solid var(--jini-theme-chat-border);
 }
 .admin-chat-dock .jini-chat-pane .jini-chat-pane__title {
   overflow: hidden; white-space: nowrap;
@@ -70,9 +69,22 @@
   padding: 6px 10px; border-radius: var(--r-pill);
   background: var(--surface-2); color: var(--fg);
 }
-.jenzi-assistant-pill > span { overflow: hidden; text-overflow: ellipsis; }
+
+.jenzi-assistant-pill .jini-conv-title-button {
+  padding: 0; border: 0; background: transparent; font: inherit; color: inherit; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.jenzi-assistant-pill .jini-conv-title-button:disabled { cursor: default; }
+.jini-chat-pane__heading:has(.jini-conv-rename) { overflow: visible; }
+.jenzi-assistant-pill:has(.jini-conv-rename) { width: 100%; padding: 0; background: none; }
+.jini-conv-rename {
+  flex: 1; min-width: 0; padding: 5px 7px; border: 1px solid var(--accent-text);
+  border-radius: var(--r-sm); background: var(--surface); font: inherit; color: var(--fg);
+}
 .jenzi-dock-actions { display: flex; gap: 6px; position: absolute; inset-block-start: 11px; inset-inline-end: 13px; }
-.jenzi-dock-expand { display: none !important; }
+@media (min-width: 641px) {
+  .admin-chat-dock.is-expanded { flex-basis: min(680px, 62vw); width: min(680px, 62vw); }
+}
 .cms-chat-action { border: 0; background: transparent; font-family: inherit; text-align: start; }
 .dashboard-chat-action { font: inherit; text-align: start; cursor: pointer; color: inherit; }
 .admin-chat-dock-drop > .jini-chat-pane { width: 100%; }
@@ -136,6 +148,7 @@
   color: var(--danger);
 }
 
+.jini-conv-trigger,
 .jini-assistant-dock-icon-button {
   display: inline-flex;
   align-items: center;
@@ -151,11 +164,13 @@
   transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
 }
 
+.jini-conv-trigger:hover,
 .jini-assistant-dock-icon-button:hover {
   background: var(--surface-2);
   color: var(--fg);
 }
 
+.jini-conv-trigger-open,
 .jini-assistant-dock-icon-button[aria-expanded="true"] {
   border-color: var(--accent-text);
   color: var(--accent-text);
@@ -193,9 +208,66 @@
     content: ''; display: block; block-size: 58dvh; pointer-events: none;
   }
   .jini-admin-layout:has(.admin-chat-dock.is-expanded:not([hidden])) .jini-admin-content::after { block-size: 92dvh; }
-  .jenzi-dock-expand { display: inline-flex !important; }
-  .admin-chat-dock .jini-chat-pane .jini-chat-pane__header { padding-inline-end: 88px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .admin-chat-dock, .chat-fab { transition: none; }
 }
+
+/* Tovu's conversation list layout, using the Jenzi theme's surfaces and the full header as anchor. */
+.admin-chat-dock .jini-chat-pane__header .jini-conv { position: static; }
+.jini-conv-menu {
+  position: absolute; inset-block-start: calc(100% + 4px); inset-inline-end: 8px; z-index: 40;
+  width: max-content; min-width: min(260px, calc(100% - 16px)); max-width: min(340px, calc(100% - 16px));
+  display: flex; flex-direction: column; overflow: hidden; background: var(--surface); color: var(--fg);
+  border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-md);
+}
+.jini-conv-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 12px 14px; border-bottom: 1px solid var(--border);
+}
+.jini-conv-heading { display: inline-flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--faint); }
+.jini-conv-count, .jini-conv-empty { color: var(--muted); }
+.jini-conv-empty { padding: 8px; font-size: 13px; }
+.jini-conv-new {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px;
+  border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--surface-2);
+  color: var(--fg); font-size: 12px; cursor: pointer;
+}
+.jini-conv-search {
+  display: flex; align-items: center; gap: 8px; margin: 10px 12px; padding: 0 10px; color: var(--faint);
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+}
+.jini-conv-search:focus-within { border-color: var(--accent-text); }
+.jini-conv-search input { flex: 1; min-width: 0; padding: 7px 0; border: 0; outline: none; background: transparent; font: inherit; font-size: 13px; color: var(--fg); }
+.jini-conv-list { max-height: min(320px, 32dvh); overflow-y: auto; padding: 4px 8px 8px; }
+.jini-conv-item { display: flex; align-items: center; gap: 6px; padding: 2px 4px 2px 8px; border-radius: 8px; }
+.jini-conv-item:is(:hover, :focus-within, .jini-conv-item-active) { background: var(--surface-2); }
+.jini-conv-item-select {
+  display: flex; flex: 1; min-width: 0; align-items: baseline; justify-content: space-between; gap: 10px;
+  padding: 8px 0; border: 0; background: transparent; font: inherit; text-align: start; color: var(--fg); cursor: pointer;
+}
+.jini-conv-item-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.jini-conv-item-meta { flex: none; color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+.jini-conv-item :is(.jini-conv-item-delete, .jini-conv-item-rename) {
+  display: inline-flex; align-items: center; justify-content: center; flex: none; width: 22px; height: 22px;
+  padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer;
+}
+.jini-conv-item :is(.jini-conv-item-delete, .jini-conv-item-rename):hover { background: var(--surface); color: var(--fg); }
+.jini-conv-item .jini-conv-item-delete:hover { color: var(--danger); }
+
+/* Tovu's transient folder notice, kept out of the attachment policy hint. */
+.jini-folder-drop-notice { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; }
+.jini-folder-drop-notice__icon { display: inline-flex; color: var(--faint); }
+.jini-folder-drop-notice__label { flex: 1; min-width: 140px; overflow-wrap: anywhere; }
+.jini-folder-drop-notice--error, .jini-folder-drop-notice--error .jini-folder-drop-notice__icon { color: var(--danger); }
+.jini-folder-drop-notice__action {
+  border: 1px solid var(--border); background: var(--surface-2); color: var(--fg);
+  border-radius: var(--r-sm); padding: 4px 8px; font: inherit; cursor: pointer;
+}
+.jini-folder-drop-notice__dismiss {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px;
+  border: 0; background: transparent; color: var(--muted); cursor: pointer;
+}
+/* Unlike a chip, a notice is text and should wrap instead of horizontally scrolling out of view. */
+.admin-chat-dock .jini-composer-leading:has(> .jini-folder-drop-notice):not(:empty) { max-height: none; }
+.admin-chat-dock .jini-chat-pane .jini-composer-leading > .jini-folder-drop-notice { flex: 1 0 100%; min-width: 0; }

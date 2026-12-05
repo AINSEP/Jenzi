@@ -1,20 +1,19 @@
 import { AdminKitProvider, type AdminKit, type KitConversationListProps } from '@jini-ai/admin/react/kit';
-import { ChatSettingsSegmented, useFabPosition, useT } from '@jini-ai/chat/react';
-import { RemixIcon } from '@jini-ai/ui';
+import { ChatSettingsSegmented, ConversationList, defaultConversationListHooks, useFabPosition, useT } from '@jini-ai/chat/react';
+import { Icon, RemixIcon } from '@jini-ai/ui';
 import { InfoTip, infoTipBubbleStyle, useInfoTip } from '@jini-ai/ui/admin-widgets';
-import { useFocusTrap } from '@jini-ai/ui/panel-kit';
+import { useFocusTrap, useSerialWrites, useSettlementGeneration } from '@jini-ai/ui/panel-kit';
 import { Button, Dialog, IconButton, useConfirmController } from '@jini-ai/ui-kit/react';
 import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
 import type { ReactNode } from 'react';
 
 const dockKit = {
-  components: { Button, Dialog, IconButton, InfoTip, RemixIcon },
-  hooks: { useInfoTip, useConfirmController, useNativeDialog, useFocusTrap },
+  components: { Button, Dialog, Icon, IconButton, InfoTip, RemixIcon },
+  hooks: { useInfoTip, useConfirmController, useNativeDialog, useFocusTrap, useSerialWrites, useSettlementGeneration },
   chat: {
     ChatSettingsSegmented, useFabPosition, useT,
-    ConversationList: ({ onCreate, triggerLabel }: KitConversationListProps) =>
-      <button type="button" className="jini-assistant-dock-icon-button"
-        aria-label={triggerLabel} onClick={() => void onCreate()}><RemixIcon name="chat-new-line" size={16} /></button>,
+    ConversationList: ({ hooks: _hooks, ...props }: KitConversationListProps) =>
+      <ConversationList {...props} hooks={defaultConversationListHooks} />,
   },
   values: { infoTipBubbleStyle },
 } satisfies { [Key in keyof AdminKit]?: Partial<AdminKit[Key]> };

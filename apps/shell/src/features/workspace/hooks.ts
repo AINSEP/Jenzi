@@ -1,10 +1,42 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { changedFiles, type AgentReply, type Invoke, type WorkspaceSource } from '../../shared/contracts';
+import { changedFiles, type AgentReply, type AppSummary, type Invoke, type WorkspaceSource } from '../../shared/contracts';
 import { usePreviewChanges } from './preview.hooks';
 
 export const tabs = ['Code', 'Diff', 'Preview'] as const;
 type Tab = typeof tabs[number];
 type Draft = { content: string; revision: WorkspaceSource['revision'] };
+
+export function useAppNameEditor(app: AppSummary, renameApp: (id: string, name: string) => Promise<void>) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const focusEditor = useCallback((node: HTMLInputElement | null) => { node?.focus(); node?.select(); }, []);
+  function cancel() {
+    if (saving) return;
+    closeEditor();
+  }
+  function closeEditor() {
+    setDraft(null);
+    setError('');
+    requestAnimationFrame(() => trigger.current?.focus());
+  }
+  async function save() {
+    const name = draft?.trim();
+    if (!name || saving) return;
+    if (name === app.name) { closeEditor(); return; }
+    setSaving(true);
+    setError('');
+    try {
+      await renameApp(app.id, name);
+      closeEditor();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not rename the app.');
+    } finally { setSaving(false); }
+  }
+  return { draft, error, saving, trigger, focusEditor, cancel, save,
+    start: () => setDraft(app.name), change: (value: string) => setDraft(value.slice(0, 80)) };
+}
 
 export function useWorkspace({ id, invoke }: { id: string; invoke: Invoke }) {
   const [snapshot, setSnapshot] = useState<WorkspaceSource | null>(null);

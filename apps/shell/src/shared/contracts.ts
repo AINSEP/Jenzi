@@ -1,3 +1,5 @@
+import type { ChatMessage } from '@jini-ai/chat/core';
+import type { ChatConversation } from '@jini-ai/chat/store';
 import type { RevisionToken } from '@jini-ai/vibecoding/core';
 
 export type Files = Record<string, string>;
@@ -28,13 +30,24 @@ export type PreviewView = { artifact: PreviewArtifact | null; error?: string; le
 export const engineNames = { claude: 'Claude Code', codex: 'Codex', antigravity: 'agy' } as const;
 export type EngineId = keyof typeof engineNames;
 export type EngineSelection = { agentId: EngineId; model?: string; reasoning?: string };
-export type AgentReply = { text: string; workspace?: WorkspaceSource; error?: string };
+export type AgentReply = { text: string; workspace?: WorkspaceSource; app?: AppSummary; error?: string };
 export type AgentInventory = {
   id: EngineId; name: string; available: boolean; authStatus?: 'ok' | 'missing' | 'unknown';
   models?: { id: string; label: string }[];
 };
 export type Operations = {
   'apps.list': { input: Record<string, never>; output: AppSummary[] };
+  'apps.rename': { input: { id: string; name: string }; output: AppSummary };
+  'chat.list': { input: { appId?: string }; output: ChatConversation[] };
+  'chat.create': { input: { appId?: string }; output: ChatConversation };
+  'chat.messages': { input: { appId?: string; id: string }; output: ChatMessage[] };
+  'chat.rename': { input: { appId?: string; id: string; title: string }; output: object };
+  'chat.delete': { input: { appId?: string; id: string }; output: object };
+  'chat.save': { input: { appId?: string; id: string; message: ChatMessage }; output: object };
+  'chat.import': { input: { appId?: string; id?: string; messages: ChatMessage[] }; output: object };
+  'folders.probe': { input: Record<string, never>; output: object };
+  'folders.pick': { input: Record<string, never>; output: { path: string | null } };
+  'folders.validate': { input: { path: string }; output: { path: string } };
   'apps.create': { input: { name: string; platform?: AppPlatform }; output: AppSummary };
   'workspace.read': { input: { id: string }; output: Pick<WorkspaceSource, 'files' | 'platform'> };
   'workspace.read_source': { input: { id: string }; output: WorkspaceSource };
@@ -46,7 +59,7 @@ export type Operations = {
   'workspace.refresh_preview': { input: { id: string }; output: PreviewView };
   'workspace.offline_todo': { input: { id: string }; output: WorkspaceSnapshot };
   'agent.inventory': { input: { rescan?: boolean }; output: AgentInventory[] };
-  'agent.reply': { input: { id?: string; selection: EngineSelection; prompt: string; threadId?: string; message?: string; previousReplyId?: string; replyId?: string }; output: AgentReply };
+  'agent.reply': { input: { id?: string; selection: EngineSelection; prompt: string; threadId?: string; message?: string; previousReplyId?: string; replyId?: string; preferSubagents?: boolean; folders?: string[] }; output: AgentReply };
 };
 export type Invoke = <K extends keyof Operations>(
   tool: K, input: Operations[K]['input'], signal?: AbortSignal,

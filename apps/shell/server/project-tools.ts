@@ -1,6 +1,6 @@
 import { ToolInputError, type ToolRegistration } from '@jini-ai/core';
 import { findCapabilityInputError, type CapabilityDef, type CapabilityInputSchema } from '@jini-ai/core/contracts/capabilities';
-import { appPlatforms, type AppPlatform, type Files, type Operations, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { appPlatforms, type AppPlatform, type AppSummary, type Files, type Operations, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { needsApproval, type ToolEffect } from '../src/shared/engine-policy.ts';
 import { createExpoPreview } from './expo-preview.ts';
 import { createProjects, isSourcePath, maxProjectFiles, maxSourceBytes } from './projects.ts';
@@ -29,6 +29,7 @@ const filesInput = {
 } as const;
 const capabilities = {
   'apps.create': { description: 'Create an empty Jenzi project. Set platform to expo for React Native; the default is react.', risk: 'write', properties: { name: { type: 'string' }, platform: platformInput }, required: ['name'] },
+  'workspace.rename_app': { description: 'Rename the current Jenzi app. This updates its displayed name without moving or rebuilding the project.', risk: 'write', properties: { name: { type: 'string' } }, required: ['name'] },
   'workspace.read': { description: 'List the current project files. Pass a path to read that file.', risk: 'read', properties: { path: { type: 'string' } } },
   'workspace.write_files': { description: 'Save full src/ files as one revision. Send files as an array of {path, content}. Existing callers may also send a path-to-content object. In an empty workspace, platform selects react or expo. React needs src/main.jsx. Expo needs a default component in src/App.tsx and logic in src/hooks.ts. The build must pass before saving.', risk: 'write', properties: { files: filesInput, platform: platformInput }, required: ['files'] },
   'workspace.build': { description: 'Compile the current project and return the build result.', risk: 'write', properties: {} },
@@ -38,7 +39,7 @@ const capabilities = {
 type ProjectTool = keyof typeof capabilities;
 // The host classifies effects. A write's ability to change local state does not make it consequential.
 const effects: Record<ProjectTool, readonly ToolEffect[]> = {
-  'apps.create': ['write'], 'workspace.read': ['read'], 'workspace.write_files': ['write'],
+  'apps.create': ['write'], 'workspace.rename_app': ['write'], 'workspace.read': ['read'], 'workspace.write_files': ['write'],
   'workspace.build': ['write'], 'workspace.refresh_preview': ['write'],
 };
 
@@ -53,8 +54,8 @@ export function engineToolCatalog(workspace: boolean) {
     });
 }
 
-export type WorkspaceScope = { id: string; snapshot: WorkspaceSource; updated?: WorkspaceSnapshot };
-export type AgentToolScope = { workspace?: WorkspaceScope; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; replyLength?: 'short' | 'detailed' };
+export type WorkspaceScope = { id: string; snapshot: WorkspaceSource; updated?: WorkspaceSnapshot; renamedApp?: AppSummary };
+export type AgentToolScope = { workspace?: WorkspaceScope; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[] };
 
 function fileEntries(value: unknown): unknown[] {
   return Array.isArray(value) ? value : Object.entries(object(value)).map(([path, content]) => ({ path, content }));
@@ -115,6 +116,11 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         if (!name) throw new BadRequest('Enter an app name.');
         return projects.create(name, platform(input.platform) ?? 'react');
       }
+      case 'apps.rename': {
+        const name = string(input.name, 80).trim();
+        if (!name) throw new BadRequest('Enter an app name.');
+        return projects.rename(string(input.id, 36), name, signal);
+      }
       case 'workspace.read': return projects.readWorkspace(string(input.id, 36), signal);
       case 'workspace.read_source': return projects.readSource(string(input.id, 36), signal);
       case 'workspace.preview': return projects.readPreview(string(input.id, 36), { signal });
@@ -152,6 +158,11 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (error) throw new BadRequest(error);
     if (!workspace) return dispatch(tool, args, signal);
     const scopedInput = { ...input, id: workspace.id, revision: workspace.snapshot.revision };
+    if (tool === 'workspace.rename_app') {
+      const app = await dispatch('apps.rename', { id: workspace.id, name: string(args.name, 80) }, signal);
+      workspace.renamedApp = app;
+      return app;
+    }
     if (tool === 'workspace.read') {
       const output = await projects.readSource(workspace.id, signal);
       if (typeof args.path === 'string') {

@@ -93,6 +93,16 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     return app;
   }
 
+  async function rename(id: string, name: string, signal: AbortSignal) {
+    const filePath = join(location(id), 'app.json');
+    await withFileLock({ lockPath: filePath + '.lock', run: async () => {
+      signal.throwIfAborted();
+      const saved = JSON.parse(await readFile(filePath, 'utf8')) as AppSummary;
+      await writeJsonFileAtomicAsync({ filePath, data: { ...saved, name } });
+    } });
+    return summary(id);
+  }
+
   async function root(id: string) {
     const directory = location(id);
     await readFile(join(directory, 'app.json'), 'utf8');
@@ -400,7 +410,7 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     finally { writes.delete(id); }
   }
 
-  return { list, summary, create, readWorkspace, readSource, readPreview, update, root, async close() {
+  return { list, summary, create, rename, readWorkspace, readSource, readPreview, update, root, async close() {
     lifecycle.abort();
     for (const entry of watched.values()) entry.stop();
     watched.clear();

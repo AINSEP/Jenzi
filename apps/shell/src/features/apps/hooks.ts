@@ -37,5 +37,11 @@ export function useApps({ invoke, openApp, route }: { invoke: Invoke; openApp: (
       setCreating(false);
     }
   }
-  return { apps, loading, creating, showForm, setShowForm, name, setName, platform, setPlatform, error, create, refresh };
+  const rename = useCallback(async (id: string, name: string) => {
+    const renamed = await invoke('apps.rename', { id, name });
+    setApps((current) => current.map((app) => app.id === id ? renamed : app));
+    refresh();
+  }, [invoke, refresh]);
+
+  return { apps, loading, creating, showForm, setShowForm, name, setName, platform, setPlatform, error, create, rename, refresh };
 }

@@ -2,13 +2,12 @@ import { createContext, useContext, useMemo, useRef } from 'react';
 import { bindAssistantDockShell, type AssistantDockBinding } from '@jini-ai/admin/shell/components/AssistantDock/AssistantDock.binding';
 import { DockHeader } from '@jini-ai/admin/shell/components/AssistantDock/DockHeader';
 import { DockHeaderTip } from '@jini-ai/admin/shell/components/AssistantDock/DockHeaderTip';
-import { DockLeadingAccessory } from '@jini-ai/admin/shell/components/AssistantDock/DockLeadingAccessory';
 import { emptyComposerCapabilityProjection } from '@jini-ai/admin/screens/plugins/composer-capabilities';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
 import { interpolate } from '@jini-ai/core/text';
-import { isTerminalRunStatus, type ChatMessage } from '@jini-ai/chat/core';
+import { conversationTitleForDisplay, isTerminalRunStatus } from '@jini-ai/chat/core';
 import {
-  ChatSettingsDialog, JiniChatProvider, ChatSurfacesProvider, createDaemonAttachmentUploader,
+  ChatSettingsDialog, ConversationTitle, JiniChatProvider, ChatSurfacesProvider, createDaemonAttachmentUploader,
   createExtEventRendererRegistry, useChatSettingsDialog, useT, type ChatSurfaces,
 } from '@jini-ai/chat/react';
 import { ChatPane } from '@jini-ai/chat/react/chat-pane';
@@ -17,13 +16,12 @@ import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import '@jini-ai/chat/react/styles/chat-settings.css';
 import { attachmentHint, attachmentImageType, attachmentText, maxAttachmentBytes, maxBatchBytes, maxFiles, maxTextBytes } from '../../shared/attachment-policy';
 import type { AgentReply, AppSummary } from '../../shared/contracts';
-import { nativeLaunchOptions } from '../../shared/engine-policy';
-import { runtimeAccess, useEngineSelection, useScopedThread, useScopedTransport } from './hooks';
-import { useDockPreferences } from './preferences';
+import { launchOptions, nativeLaunchOptions, supportsMultiAgent } from '../../shared/engine-policy';
+import { runtimeAccess, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useScopedThread, useScopedTransport } from './hooks';
+import { isDesktop, nativeFolderPickerDeps, useScopedFolderDrop } from './folders';
 
 const noop = () => {};
 const nothing = () => null;
-const emptyMessages = async (): Promise<ChatMessage[]> => [];
 const registry = createExtEventRendererRegistry({});
 const capabilities = { composerCapabilities: emptyComposerCapabilityProjection() };
 const uploadToDaemon = createDaemonAttachmentUploader({ baseUrl: '' }, {
@@ -55,8 +53,6 @@ const localExecution: ExecutionConfig = {
   mode: 'local-cli', localCli: { agentId: 'claude' },
   byok: { model: '', apiKey: '', baseUrl: '', protocol: 'anthropic', providerId: null },
 };
-const noNativeFolder = { available: false, picking: false, pickFolder: noop };
-const closedDrop = { notice: null, dismiss: noop, retry: noop, handleDropCapture: noop, insertFolderPath: noop, showPathHint: noop };
 const permissionLabels = {
   shell: ['Shell', 'Run native commands.'], fileWrite: ['File edits', 'Create and edit files directly.'],
   userMcp: ['Personal MCP servers', 'Use the CLI’s configured MCP tools.'], subagents: ['Subagents', 'Delegate work on engines that support it.'],
@@ -64,14 +60,14 @@ const permissionLabels = {
   workflows: ['Workflows', 'Use the CLI’s native workflows.'], loginEnvironment: ['Login environment', 'Use the local CLI environment.'],
 } satisfies Record<keyof typeof nativeLaunchOptions.nativeCapabilities, [string, string]>;
 const fullPermissions = { enabled: true, canEdit: false, nativeToolPolicy: nativeLaunchOptions, onChange: noop,
-  unavailableReason: 'Jenzi runs local engines with full CLI access.', capabilities: Object.entries(nativeLaunchOptions.nativeCapabilities)
+  unavailableReason: 'Use Multi-agent in the dock settings to control subagents. Other local CLI permissions are fixed.', capabilities: Object.entries(nativeLaunchOptions.nativeCapabilities)
     .map(([key, enabled]) => {
       const [label, description] = permissionLabels[key as keyof typeof permissionLabels];
       return { key, enabled, label, description };
     }) };
 
 const DockHost = createContext<{
-  title: string; close: () => void; expand: () => void; expanded: boolean;
+  title: string; appId?: string; close: () => void; expand: () => void; expanded: boolean;
   chats: ReturnType<typeof useScopedThread>;
   preferences: ReturnType<typeof useDockPreferences>;
   engine: ReturnType<typeof useEngineSelection>;
@@ -84,8 +80,13 @@ function useDockHost() {
   return host;
 }
 
-function DockTitle({ displayTitle }: { displayTitle: string }) {
-  return <span className="jenzi-assistant-pill"><RemixIcon name="sparkling-2-line" size={14} /><span>{displayTitle}</span></span>;
+function DockTitle({ displayTitle, ...props }: Parameters<typeof ConversationTitle>[0]) {
+  const ref = useFullDockTitleTooltip(displayTitle);
+  const chars = Array.from(displayTitle);
+  const label = chars.length > 20 ? chars.slice(0, 19).join('') + '…' : displayTitle;
+  return <span ref={ref} className="jenzi-assistant-pill">
+    <ConversationTitle {...props} displayTitle={label} />
+  </span>;
 }
 
 // Jini supplies the dock, state lifecycle and pane. Jenzi binds local CLI and workspace effects.
@@ -96,18 +97,24 @@ const binding: AssistantDockBinding = {
       useDockRendererRegistry: () => ({ registry, mcpUiToolCaller: noop }),
       useAdminBrowserAgentSettings: () => ({ enabled: false }),
       useChrome: () => {
-        const { title } = useDockHost();
+        const { title, appId } = useDockHost();
         return { locale: 'en', chatI18n: { locale: 'en', t: (key, vars) => interpolate({ template: key, vars: vars ?? {} }) },
-          t: ({ key }) => key === 'Chats' ? 'New chat'
+          t: ({ key }) => key === 'Assistant' ? title
+            : key === 'Prefer subagents' ? 'Multi-agent'
             : key === 'Ask the assistant to do something…' ? 'Message Jenzi…'
-            : key === 'Hello! Ask me to help with your site.' ? (title === 'Jenzi assistant'
-              ? 'How can I help?' : 'What do you want to build?') : key };
+            : key === 'Hello! Ask me to help with your site.' ? (appId ? 'What do you want to build?' : 'How can I help?') : key };
       },
       useChatDisplayPreferences: () => useDockHost().preferences.display,
       useChatAgentPlugins: () => useDockHost().preferences.plugins,
       useAssistantRuntimePreferences: () => useDockHost().preferences.runtime,
       useChatSettingsDialog,
-      useDockAgentPermissions: ({ openSettings }) => ({ ...fullPermissions, onMoreSettings: openSettings }),
+      useDockAgentPermissions: ({ openSettings }) => {
+        const { engine, preferences } = useDockHost();
+        const nativeToolPolicy = launchOptions(preferences.runtime.preferences.preferSubagents, engine.localCliSelection.agentId);
+        return { ...fullPermissions, nativeToolPolicy, onMoreSettings: openSettings,
+          enabled: Object.values(nativeToolPolicy.nativeCapabilities).every(Boolean),
+          capabilities: fullPermissions.capabilities.map((row) => ({ ...row, enabled: nativeToolPolicy.nativeCapabilities[row.key as keyof typeof nativeToolPolicy.nativeCapabilities] })) };
+      },
       useExecutionConfig: () => {
         const { localCliSelection: { agentId, reasoning } } = useDockHost().engine;
         const executionConfig = useMemo(() => ({
@@ -136,8 +143,10 @@ const binding: AssistantDockBinding = {
       useComposerCapabilitiesSeam: () => capabilities,
       useDiscoverySelect: () => async () => {},
       useComposerVoiceInput: () => ({ composerHandle: useRef(null), insertTranscript: noop }),
-      useDropBridge: () => closedDrop,
-      useNativeFolderPicker: () => noNativeFolder,
+      useDropBridge: (input) => {
+        const { appId, chats } = useDockHost();
+        return useScopedFolderDrop((appId ?? 'agent') + ':' + chats.paneKey, input);
+      },
       useConversationRefreshSignal: () => undefined,
     },
     deps: {
@@ -151,31 +160,33 @@ const binding: AssistantDockBinding = {
         const agent = agents.find(({ id }) => id === agentId);
         return agent?.authStatus === 'missing' ? `Sign in to ${agent.label} to start a turn.` : null;
       },
-      nativeFolderPickerDeps: { probe: async () => {}, pick: async () => ({ path: null }), isDialogAlreadyOpen: () => false },
+      nativeFolderPickerDeps,
       MESSAGE_CHANGE_DEPS: { isTerminalRunStatus },
       publishMessages: noop,
-      resolveAssistantConversationTitle: ({ fallback }) => fallback,
-      defaultAssistantChatsPort: { loadMessages: emptyMessages },
+      resolveAssistantConversationTitle: ({ fallback, chats }) => {
+        const chat = chats.conversations.find(({ id }) => id === chats.activeId);
+        return chat && conversationTitleForDisplay({ title: chat.title, titleSource: chat.titleSource,
+          firstPrompt: chats.initialMessages.find(({ role }) => role === 'user')?.content }) || fallback;
+      },
+      defaultAssistantChatsPort: { loadMessages: async () => [] },
       lookupOwnedConversation: async () => false,
-      assistantTitleKey: 'Jenzi assistant',
+      assistantTitleKey: 'Assistant',
     },
   },
   pane: {
     kit: {
       JiniChatProvider, ChatSettingsDialog, ConversationTitle: DockTitle,
-      DockLeadingAccessory: (props) => <>
-        <DockLeadingAccessory {...props} />
-        <p className="jenzi-attachment-hint">{attachmentHint}</p>
-      </>,
       DockCleanupHeader: ({ chatCleanup: _cleanup, ChatCleanupSelectionActions: _actions, ...header }) => {
         const host = useDockHost();
         return <>
-          <DockHeader {...header} activeTitle={host.title} conversationTools={null} />
+          <DockHeader {...header} runtime={header.runtime && { ...header.runtime,
+            visible: { ...header.runtime.visible, preferSubagents: supportsMultiAgent(header.agentId) } }}
+            conversationTools={null} />
           <div className="jenzi-dock-actions">
             <button type="button" className="jini-assistant-dock-icon-button jenzi-dock-expand"
               aria-label={host.expanded ? 'Collapse assistant panel' : 'Expand assistant panel'}
               aria-expanded={host.expanded} onClick={host.expand}>
-              <RemixIcon name={host.expanded ? 'arrow-down-s-line' : 'arrow-up-s-line'} size={18} />
+              <RemixIcon name={host.expanded ? 'contract-left-right-line' : 'expand-left-right-line'} size={18} />
             </button>
             <DockHeaderTip label="Close assistant"><button type="button" className="jini-assistant-dock-icon-button"
               aria-label="Close assistant" onClick={host.close}><RemixIcon name="close-line" size={18} /></button></DockHeaderTip>
@@ -190,7 +201,11 @@ const binding: AssistantDockBinding = {
         listHooks: undefined, open: false, selectedIds: [], select: noop, togglePin: noop,
         visibleConversations: ({ conversations }) => conversations,
       }),
-      useWiredAssistantSubagentsSettings: () => ({ tooltipKey: null }),
+      useWiredAssistantSubagentsSettings: ({ mode, agentId }) => {
+        const { preferences } = useDockHost();
+        return { tooltipKey: mode === 'local-cli' && supportsMultiAgent(agentId)
+          && preferences.runtime.preferences.preferSubagents ? 'Multi-agent is on' : null };
+      },
     },
     deps: {
       createAdminTypedAnswerPoster: () => Object.assign(async () => 'not-pending' as const, { toolName: '' }),
@@ -199,8 +214,8 @@ const binding: AssistantDockBinding = {
       onSecretRedacted: noop,
       translateAiAssistant: ({ key }) => key,
       skillInstallConfirmationHost: {} as AssistantDockBinding['pane']['deps']['skillInstallConfirmationHost'],
-      voiceInputEnabled: false, isDesktopAdmin: () => false,
-      assistantTitleKey: 'Jenzi assistant',
+      voiceInputEnabled: false, isDesktopAdmin: isDesktop,
+      assistantTitleKey: 'Assistant',
       folderWindowNoteKey: 'Folder window opened on this computer',
       localCliDataAttribute: 'data-jenzi-local-cli',
     },
@@ -216,9 +231,10 @@ export function AssistantDock({ app, close, expand, expanded, onReply, onSettled
   const chats = useScopedThread(app?.id);
   const preferences = useDockPreferences();
   const engine = useEngineSelection();
-  const transport = useScopedTransport({ appId: app?.id, threadId: chats.activeId,
-    replyLength: preferences.runtime.preferences.replyLength, onReply, onSettled });
-  return <DockHost.Provider value={{ title: app?.name ?? 'Jenzi assistant', close, expand, expanded, chats, preferences, engine, transport }}>
+  const transport = useScopedTransport({ appId: app?.id, chats,
+    replyLength: preferences.runtime.preferences.replyLength, preferSubagents: preferences.runtime.preferences.preferSubagents,
+    onReply, onSettled });
+  return <DockHost.Provider value={{ title: app?.name ?? 'Assistant', appId: app?.id, close, expand, expanded, chats, preferences, engine, transport }}>
     <ChatSurfacesProvider surfaces={surfaces}>
       <BoundAssistantDock principalId="jenzi-operator" query={null} useConversationDeepLink={noop} />
     </ChatSurfacesProvider>
