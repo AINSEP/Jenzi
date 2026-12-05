@@ -287,3 +287,26 @@ tools at all.
 ## Done today
 
 apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wired · git init (3 commits' worth of previously untracked work) · Stage 1 server boots · Stage 2 agent picker reads the daemon · Stage 3 real runs and streaming · entity-port traps closed and the test blind spot removed · sandbox port adopted with a working local driver · chassis packages and `apps/daemon` retired · named Zana, Apache-2.0 licensed, Tovu/Jini attributed · security review · server-reuse design · origin allow-list narrowed · `before.json`/`after.json` deleted
+
+## Software-engineering plugin (2026-12-05)
+- [ ] ai-dev-shop-6e: spec check, reuse check, repeatable export script (Expo + React sub-skills, routing, Orc-BASH slot, sources.json, option (a) team-only markers) → Jini `packages/agent-plugins/software-engineering` on a branch. No npm publish without the owner.
+- [ ] Jenzi: load that plugin into the assistant (Claude, Codex, agy) and run React and Expo trials.
+- [ ] Jenzi: write a "how Jenzi works" plugin that links to the software-engineering Expo sub-skills.
+
+## Cross-page AI tests (owner request, relayed by doitforme-9b, 2026-12-05)
+- [ ] Audit existing Jenzi AI evals and E2E tests for gaps (Codex), then Codex writes complex multi-page tasks (assert tool calls, approvals, final state). Runs after the plugin job; run only the new tests, one at a time.
+
+## From the AI Dev Shop handover (2026-12-05)
+- [ ] Shared-core Orc-BASH skill (core behind injected ports + React web UI + Expo UI), shipped via AI Dev Shop's export_plugin.py. Not started.
+- [ ] Owner: commit AI-Dev-Shop's plugin work (don't commit its whole tree; unrelated edits are mixed in). Exporter code not yet reviewed line by line.
+- Saved export, evidence and brief: ADS-memory/.local-artifacts/codex-jobs/jini-se-plugin/
+
+## Owner screenshot feedback (2026-12-05)
+- [ ] Dock parity + app rename (Codex job jenzi-dock-parity).
+- [ ] Preview only allows React imports: support npm packages (shadcn/MUI etc.). Also missing: errors fed back to the agent, undo/versions, backend/data, export/deploy.
+- [ ] LATER: Tovu CMS (media, pages) with rendering; React parser for <div data-embed-config='...'> embeds.
+
+## Owner decisions (2026-12-05)
+- HANDOFF RULE: Claude subagents Sonnet only, never Opus or forks, through 2026-12-07. Include this in every handoff, and tell the successor to pass it on.
+- Jenzi agents ask before download, publish, send, spend or delete (goes in the "how Jenzi works" plugin). No access removed.
+- [ ] Codex plans (jenzi-plan-vibe) → owner approves → Codex builds.
