@@ -101,7 +101,7 @@ export function Workspace({ app, agentUpdate, previewWindow, useWorkspaceHook }:
 }) {
   const model = useWorkspaceHook();
   const { onReply, setTab } = model;
-  const preview = useLivePreview(app.id, model.previewRevision);
+  const preview = useLivePreview(app.id, model.previewConnection);
   const poppedOut = previewWindow.appId === app.id;
   const wasPoppedOut = useRef(poppedOut);
   const popoutButton = useRef<HTMLButtonElement>(null);

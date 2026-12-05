@@ -15,7 +15,8 @@ export function useWorkspace({ id, invoke }: { id: string; invoke: Invoke }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [buildStatus, setBuildStatus] = useState('');
-  const previewRevision = usePreviewChanges(id);
+  const previewConnection = usePreviewChanges(id);
+  const { revision: previewRevision } = previewConnection;
   const readOnce = useRef(false);
   const preferredPath = snapshot?.platform === 'expo' ? 'src/App.tsx' : 'src/App.jsx';
   const files = snapshot?.files ?? {};
@@ -113,5 +114,5 @@ export function useWorkspace({ id, invoke }: { id: string; invoke: Invoke }) {
   }
 
   return { snapshot, tab, setTab, path, select, draft: draft?.content ?? null, setDraft, saving, save, error,
-    buildStatus, runPreviewAction, loadStarter, busy, previewRevision, onReply };
+    buildStatus, runPreviewAction, loadStarter, busy, previewConnection, onReply };
 }

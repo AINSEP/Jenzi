@@ -1,0 +1,228 @@
+import { randomUUID } from 'node:crypto';
+import { access, mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
+import { withFileLock, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
+import { createNodeDurableJsonPorts } from '@jini-ai/platform/fs/durable-json';
+import type { RevisionToken } from '@jini-ai/vibecoding/core';
+import { appIdPattern } from '../src/shared/contracts.ts';
+
+export const maxExportCacheBytes = 64 * 1024 * 1024;
+const hashPattern = /^[a-f0-9]{24}$/;
+type GoodExport = { key: string; revision: RevisionToken };
+type Pins = {
+  lastGood: Record<string, GoodExport>;
+  leases: Record<string, { owner: string; pid: number; keys: string[] }>;
+};
+
+function missing(error: NodeJS.ErrnoException) {
+  if (error.code !== 'ENOENT') throw error;
+}
+
+export async function exists(path: string) {
+  try { await access(path); return true; }
+  catch (error) { missing(error as NodeJS.ErrnoException); return false; }
+}
+
+/** Count logical export bytes without following links. */
+export async function exportBytes(root: string): Promise<number> {
+  let bytes = 0;
+  for (const entry of await readdir(root, { withFileTypes: true })) {
+    const path = join(root, entry.name);
+    if (entry.isDirectory()) bytes += await exportBytes(path);
+    else if (entry.isFile()) bytes += (await stat(path)).size;
+  }
+  return bytes;
+}
+
+export function waitForExpoLock<T>({ lockPath, signal, run, timeoutMs }: {
+  lockPath: string; signal: AbortSignal; run: () => Promise<T>; timeoutMs?: number;
+}) {
+  signal.throwIfAborted();
+  return withFileLock({ lockPath, run: () => { signal.throwIfAborted(); return run(); } },
+    { createParent: true, timeoutMs, sleep: ({ durationMs }) => setTimeout(durationMs, undefined, { signal }) });
+}
+
+function keyFromUrl(url: string) {
+  const [, id, hash, filename, extra] = new URL(url).pathname.split('/');
+  if (!appIdPattern.test(id) || !hashPattern.test(hash) || filename !== 'index.html' || extra !== undefined) {
+    throw new Error('Invalid Expo preview URL.');
+  }
+  return id + '/' + hash;
+}
+
+/** Keep last-good and active view pins visible to every shell sharing this profile. */
+export function createExpoCache(work: string) {
+  const directory = join(work, 'exports');
+  const manifest = join(work, 'pins.json');
+  const owner = randomUUID();
+  const trash = join(work, 'evicted');
+  const lockPath = join(work, 'publish.lock');
+  const lock = <T>(signal: AbortSignal, run: () => Promise<T>) => waitForExpoLock({ lockPath, signal, run });
+  const { process: processIdentity } = createNodeDurableJsonPorts({});
+  const cleanupSignal = new AbortController().signal;
+
+  async function read(): Promise<Pins> {
+    const raw = await readFile(manifest, 'utf8').catch((error: NodeJS.ErrnoException) => { missing(error); return undefined; });
+    return raw === undefined ? { lastGood: {}, leases: {} } : JSON.parse(raw);
+  }
+
+  const write = (pins: Pins) => writeJsonFileAtomicAsync({ filePath: manifest, data: pins });
+
+  /** Select victims before deleting anything, so a pinned-capacity refusal leaves the cache intact. */
+  async function evictionPlan(pins: Pins, key: string, bytes: number) {
+    const id = key.split('/')[0];
+    const protectedKeys = new Set([...Object.values(pins.lastGood).map((record) => record.key),
+      ...Object.values(pins.leases).flatMap((lease) => lease.keys), key]);
+    const apps = await readdir(directory, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+      missing(error);
+      return [];
+    });
+    const candidates: { key: string; bytes: number; modified: number; sameApp: boolean }[] = [];
+    let total = bytes;
+    let previous = 0;
+    for (const app of apps) {
+      if (!app.isDirectory() || !appIdPattern.test(app.name)) continue;
+      for (const entry of await readdir(join(directory, app.name), { withFileTypes: true })) {
+        if (!entry.isDirectory() || !hashPattern.test(entry.name)) continue;
+        const existing = app.name + '/' + entry.name;
+        if (existing === key) continue;
+        const path = join(directory, existing);
+        const size = await exportBytes(path);
+        total += size;
+        const sameApp = app.name === id;
+        if (sameApp) previous++;
+        if (!protectedKeys.has(existing)) candidates.push({ key: existing, bytes: size, sameApp, modified: (await stat(path)).mtimeMs });
+      }
+    }
+    const victims: string[] = [];
+    for (const entry of candidates.sort((a, b) => a.modified - b.modified || a.key.localeCompare(b.key))) {
+      if (total <= maxExportCacheBytes && (!entry.sameApp || previous <= 1)) continue;
+      victims.push(entry.key);
+      total -= entry.bytes;
+      if (entry.sameApp) previous--;
+    }
+    if (total > maxExportCacheBytes) {
+      throw new Error('Expo preview cache is full. Open previews and last-good exports are pinned, leaving no room for this export.');
+    }
+    return victims;
+  }
+
+  function putLease(pins: Pins, slot: string, keys: string[]) {
+    if (keys.length) pins.leases[slot] = { owner, pid: process.pid, keys };
+    else delete pins.leases[slot];
+  }
+
+  /** Reserve an export before handing it to a source commit. No SDK work holds the publish lock. */
+  async function reserve(key: string, signal: AbortSignal, staged?: { path: string; bytes: number }) {
+    const moved: string[] = [];
+    const slot = randomUUID();
+    try {
+      return await lock(signal, async () => {
+        const destination = join(directory, key);
+        const complete = await exists(join(destination, 'index.html'));
+        if (!complete && !staged) return undefined;
+        const pins = await read();
+        if (!complete && staged) {
+          for (const [lease, record] of Object.entries(pins.leases)) {
+            if (!Number.isSafeInteger(record.pid) || record.pid < 1 || !processIdentity.isAlive({ pid: record.pid })) delete pins.leases[lease];
+          }
+          if (Object.values(pins.lastGood).some((record) => record.key === key)
+            || Object.values(pins.leases).some((record) => record.keys.includes(key))) {
+            throw new Error('The pinned Expo export is incomplete. Its files were not replaced.');
+          }
+          const victims = await evictionPlan(pins, key, staged.bytes);
+          signal.throwIfAborted();
+          await mkdir(dirname(destination), { recursive: true });
+          if (victims.length || await exists(destination)) await mkdir(trash, { recursive: true });
+          async function moveAside(path: string) {
+            const target = join(trash, randomUUID());
+            await rename(path, target);
+            moved.push(target);
+          }
+          if (await exists(destination)) await moveAside(destination);
+          await rename(staged.path, destination);
+          for (const victim of victims) await moveAside(join(directory, victim));
+        }
+        putLease(pins, slot, [key]);
+        await write(pins);
+        return {
+          key,
+          activate: (revision: RevisionToken) => lock(cleanupSignal, async () => {
+            const pins = await read();
+            const id = key.split('/')[0];
+            const previous = pins.lastGood[id];
+            const accepted = !previous || previous.revision.generation <= revision.generation;
+            if (accepted) pins.lastGood[id] = { key, revision };
+            putLease(pins, slot, []);
+            await write(pins);
+            return accepted;
+          }),
+          release: () => release(slot),
+        };
+      });
+    } finally {
+      await Promise.all(moved.map((path) => rm(path, { recursive: true, force: true }).catch((error) => {
+        console.warn('[Jenzi] Could not remove an evicted Expo export.', (error as NodeJS.ErrnoException).code);
+      })));
+    }
+  }
+
+  function release(slot: string) {
+    return lock(cleanupSignal, async () => {
+      const pins = await read();
+      if (!pins.leases[slot]) return;
+      putLease(pins, slot, []);
+      await write(pins);
+    });
+  }
+
+  /** A view holds the shown export plus offers not yet acknowledged by the renderer. */
+  function openView() {
+    const slot = randomUUID();
+    let version = 0;
+    let current = 0;
+    const offers = new Map<number, string | undefined>();
+    let closed = false;
+    return {
+      offer: (url: string | undefined, signal: AbortSignal) => lock(signal, async () => {
+        if (closed) throw new Error('The preview view closed.');
+        const key = url && keyFromUrl(url);
+        if (key && !await exists(join(directory, key, 'index.html'))) throw new Error('The Expo export changed. Refresh the preview.');
+        if (key) {
+          const pins = await read();
+          const keys = new Set([...offers.values()].filter((item): item is string => item !== undefined));
+          keys.add(key);
+          putLease(pins, slot, [...keys]);
+          await write(pins);
+        }
+        offers.set(++version, key);
+        return version;
+      }),
+      shown: (shown: number, signal: AbortSignal) => lock(signal, async () => {
+        if (closed || shown <= current || !offers.has(shown)) return;
+        const keys = new Set([...offers].filter(([sequence, key]) => sequence >= shown && key)
+          .map(([, key]) => key!));
+        const pins = await read();
+        if (keys.size || pins.leases[slot]) {
+          putLease(pins, slot, [...keys]);
+          await write(pins);
+        }
+        current = shown;
+        for (const sequence of offers.keys()) if (sequence < shown) offers.delete(sequence);
+      }),
+      async close() { closed = true; await release(slot); },
+    };
+  }
+
+  return { directory, reserve, openView, async lastGood(id: string) {
+    const good = (await read()).lastGood[id];
+    return good && await exists(join(directory, good.key, 'index.html')) ? good : undefined;
+  }, close: () => lock(cleanupSignal, async () => {
+    if (!await exists(manifest)) return;
+    const pins = await read();
+    const own = Object.entries(pins.leases).filter(([, record]) => record.owner === owner);
+    for (const [slot] of own) delete pins.leases[slot];
+    if (own.length) await write(pins);
+  }) };
+}

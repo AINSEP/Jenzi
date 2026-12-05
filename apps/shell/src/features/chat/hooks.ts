@@ -108,6 +108,8 @@ export function useScopedTransport({ appId, threadId, replyLength, onReply, onSe
       if (!input.agentId || !Object.hasOwn(engineNames, input.agentId)) throw new Error('Choose an available engine.');
       let lastUserIndex = input.history.length - 1;
       while (lastUserIndex >= 0 && input.history[lastUserIndex]?.role !== 'user') lastUserIndex--;
+      const previous = input.history[lastUserIndex - 1];
+      const previousReplyId = previous?.role === 'assistant' && previous.runStatus === 'succeeded' ? previous.id : undefined;
       const history = input.history.slice(0, lastUserIndex).filter((item) => item.role === 'user'
         || (item.content && item.runStatus !== 'failed' && item.runStatus !== 'canceled')).slice(-12);
       const context = buildTranscript({ history }, { maxMessageChars: 1600 });
@@ -116,7 +118,8 @@ export function useScopedTransport({ appId, threadId, replyLength, onReply, onSe
       return {
         method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
         body: JSON.stringify({ tool: 'agent.reply', input: {
-          id: appId, threadId, prompt, message, replyLength, attachmentRefs: input.attachments?.map(({ path }) => path),
+          id: appId, threadId, prompt, message, replyLength, previousReplyId, replyId: input.assistantMessageId,
+          attachmentRefs: input.attachments?.map(({ path }) => path),
           selection: { agentId: input.agentId, model: input.context?.model, reasoning: input.context?.reasoning },
         } }),
       };
