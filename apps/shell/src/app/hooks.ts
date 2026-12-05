@@ -20,7 +20,8 @@ export function useLocalSession() { return localSession; }
 
 export function useShell() {
   const route = useSyncExternalStore(subscribe, readRoute);
-  const apps = useApps({ invoke, openApp, route: route.split('?')[0] });
+  const pathname = new URL(route, window.location.origin).pathname.replace(/\/+$/, '') || '/';
+  const apps = useApps({ invoke, openApp, route: pathname });
   const query = new URL(route, window.location.origin).searchParams;
   const requestedId = query.get('app');
   const [lastId, setLastId] = useState(() => sessionStorage.getItem('jenzi-current-app'));
@@ -30,7 +31,7 @@ export function useShell() {
     sessionStorage.setItem('jenzi-current-app', requestedId);
     setLastId(requestedId);
   }, [activeApp?.id, requestedId]);
-  return { apps, activeApp };
+  return { apps, activeApp, pathname };
 }
 
 export const themeEnvironment = {

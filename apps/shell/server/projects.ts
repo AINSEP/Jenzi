@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { ToolInputError } from '@jini-ai/core';
 import { createGuardedFileReader, createNodeGuardedReaderFilesystem, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { openFileTreeProject, type FileChange, type FileTreeProject, type ProjectFilesystemPort, type RevisionToken } from '@jini-ai/vibecoding/node';
 import type { AppPlatform, AppSummary, Files, WorkspaceSnapshot } from '../src/shared/contracts.ts';
@@ -107,14 +108,14 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
       const hasFiles = Boolean(Object.keys(previous).length);
       const current = await summary(id);
       if (requestedPlatform && requestedPlatform !== current.platform && (hasFiles || current.platform === 'expo')) {
-        throw new Error('The app platform is already set.');
+        throw new ToolInputError({ message: `This project already targets ${current.platform}. Omit platform or keep its current value.` });
       }
       const platform = requestedPlatform ?? current.platform;
       const updates = hasFiles ? patch : { ...(platform === 'expo' ? expoAppFiles : appFiles), ...patch };
       const files = { ...previous, ...updates };
-      if (Object.keys(files).length > maxProjectFiles) throw new Error(`A project can contain up to ${maxProjectFiles} files.`);
+      if (Object.keys(files).length > maxProjectFiles) throw new ToolInputError({ message: `A project can contain up to ${maxProjectFiles} files.` });
       if (platform === 'expo' && (!Object.hasOwn(files, 'src/App.tsx') || !Object.hasOwn(files, 'src/hooks.ts'))) {
-        throw new Error('An Expo app needs src/App.tsx and src/hooks.ts.');
+        throw new ToolInputError({ message: 'An Expo app needs src/App.tsx and src/hooks.ts.' });
       }
       const changes = Object.entries(updates).filter(([path, after]) => previous[path] !== after)
         .map(([path, after]) => ({ path, before: previous[path] ?? null, after }));

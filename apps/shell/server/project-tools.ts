@@ -1,4 +1,4 @@
-import type { ToolRegistration } from '@jini-ai/core';
+import { ToolInputError, type ToolRegistration } from '@jini-ai/core';
 import { findCapabilityInputError, type CapabilityDef, type CapabilityInputSchema } from '@jini-ai/core/contracts/capabilities';
 import { appPlatforms, type AppPlatform, type Files, type WorkspaceSnapshot } from '../src/shared/contracts.ts';
 import { createExpoPreview } from './expo-preview.ts';
@@ -18,10 +18,18 @@ export function string(value: unknown, max: number): string {
 }
 
 const platformInput = { type: 'string', enum: Object.keys(appPlatforms) } as const;
+const filesInput = {
+  type: 'array',
+  description: 'Complete source files. Each entry has a src/ path and its full text content.',
+  minItems: 1,
+  maxItems: maxProjectFiles,
+  items: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } },
+    required: ['path', 'content'], additionalProperties: false },
+} as const;
 const capabilities = {
   'apps.create': { description: 'Create an empty Jenzi project. Set platform to expo for React Native; the default is react.', risk: 'write', properties: { name: { type: 'string' }, platform: platformInput }, required: ['name'] },
   'workspace.read': { description: 'List the current project files. Pass a path to read that file.', risk: 'read', properties: { path: { type: 'string' } } },
-  'workspace.write_files': { description: 'Save full src/ files as one revision. In an empty workspace, platform selects react or expo. React needs src/main.jsx. Expo needs a default component in src/App.tsx and logic in src/hooks.ts. The build must pass before saving.', risk: 'write', properties: { files: { type: 'object', additionalProperties: { type: 'string' } }, platform: platformInput }, required: ['files'] },
+  'workspace.write_files': { description: 'Save full src/ files as one revision. Send files as an array of {path, content}. Existing callers may also send a path-to-content object. In an empty workspace, platform selects react or expo. React needs src/main.jsx. Expo needs a default component in src/App.tsx and logic in src/hooks.ts. The build must pass before saving.', risk: 'write', properties: { files: filesInput, platform: platformInput }, required: ['files'] },
   'workspace.build': { description: 'Compile the current project and return the build result.', risk: 'read', properties: {} },
   'workspace.refresh_preview': { description: 'Rebuild Preview from the current files.', risk: 'read', properties: {} },
 } satisfies Record<string, { description: string; risk: CapabilityDef['risk'] } & Omit<CapabilityInputSchema, 'type'>>;
@@ -40,13 +48,22 @@ export function engineToolCatalog(workspace: boolean) {
 }
 
 export type WorkspaceScope = { id: string; snapshot: WorkspaceSnapshot; updated?: WorkspaceSnapshot };
-export type AgentToolScope = { workspace?: WorkspaceScope; busy: boolean };
+export type AgentToolScope = { workspace?: WorkspaceScope; busy: boolean; resumeSessionId?: string | null; replyLength?: 'short' | 'detailed' };
 
-function sourceFiles(value: unknown): Files {
-  const files = Object.entries(object(value));
+function fileEntries(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : Object.entries(object(value)).map(([path, content]) => ({ path, content }));
+}
+
+/** Validate the whole batch before the project can build or save any file. */
+function sourceFiles(files: unknown[]): Files {
   if (!files.length || files.length > maxProjectFiles) throw new BadRequest('Provide a non-empty batch of project files.');
-  return Object.fromEntries(files.map(([path, content]) => {
+  const paths = new Set<string>();
+  return Object.fromEntries(files.map((entry) => {
+    const { path, content, ...extra } = object(entry);
+    if (Object.keys(extra).length || typeof path !== 'string') throw new BadRequest('Each file must have a string path and content.');
     if (!isSourcePath(path)) throw new BadRequest(`Unsupported source path: ${path}`);
+    if (paths.has(path)) throw new BadRequest(`Send each path only once: ${path}`);
+    paths.add(path);
     if (typeof content !== 'string' || Buffer.byteLength(content) > maxSourceBytes) {
       throw new BadRequest(`Each source file can contain up to ${maxSourceBytes} bytes.`);
     }
@@ -83,7 +100,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string) {
       case 'workspace.build':
       case 'workspace.refresh_preview': return projects.read(string(input.id, 36), { requireBuild: true, signal });
       case 'workspace.write_files': return projects.update({
-        id: string(input.id, 36), expectedRevision: revision(input.revision), patch: sourceFiles(input.files),
+        id: string(input.id, 36), expectedRevision: revision(input.revision), patch: sourceFiles(fileEntries(input.files)),
         requestedPlatform: platform(input.platform), signal,
       });
       case 'workspace.offline_todo': {
@@ -101,13 +118,15 @@ export function createProjectTools(dataDir: string, shellOrigin: string) {
     const workspace = scope.workspace;
     const entry = engineToolCatalog(Boolean(workspace)).find((entry) => entry.tool === tool);
     if (!entry) throw new BadRequest('Tool unavailable in this chat.');
-    const error = findCapabilityInputError({ capability: entry.capability, input: args });
+    const input = tool === 'workspace.write_files' && args.files !== undefined
+      ? { ...args, files: fileEntries(args.files) } : args;
+    const error = findCapabilityInputError({ capability: entry.capability, input });
     if (error) throw new BadRequest(error);
     if (!workspace) return dispatch(tool, args, signal);
     if (scope.busy) throw new BadRequest('Wait for the previous workspace tool to finish. Write related files in one batch.');
     scope.busy = true;
     try {
-      const output = await dispatch(tool, { ...args, id: workspace.id, revision: workspace.snapshot.revision }, signal) as WorkspaceSnapshot;
+      const output = await dispatch(tool, { ...input, id: workspace.id, revision: workspace.snapshot.revision }, signal) as WorkspaceSnapshot;
       workspace.snapshot = output;
       if (tool !== 'workspace.read') {
         // Retain the latest edit across subsequent build, refresh and read calls.
@@ -138,7 +157,12 @@ export function createProjectTools(dataDir: string, shellOrigin: string) {
         handler: async ({ run, input, signal }) => {
           const scope = scoped(run.id);
           if (!scope) throw new BadRequest('Tool unavailable in this chat.');
-          return callFromAgent(tool, object(input), scope, signal);
+          try {
+            return await callFromAgent(tool, object(input), scope, signal);
+          } catch (error) {
+            if (error instanceof BadRequest) throw new ToolInputError({ message: error.message });
+            throw error;
+          }
         },
       };
     });

@@ -1,5 +1,5 @@
 /* Source: Tovu/apps/admin/src/styles.css — tab bar, section labels and Classic control tokens.
-   Jenzi composes the existing project editor and sandbox preview in a two-pane workspace. */
+   Jenzi composes the existing project editor and sandbox preview in the main column. */
 .jini-admin-content:has(> .workspace-page) { padding: var(--space-4); }
 .workspace-page { display: flex; flex-direction: column; gap: var(--space-3); height: 100%; min-height: 480px; }
 .workspace-heading { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1); color: var(--muted); }
@@ -7,12 +7,8 @@
   margin: 0; min-width: 0; overflow-wrap: anywhere;
   color: var(--fg); font: 700 var(--text-lg)/1.35 var(--font-display);
 }
-.workspace-grid {
-  flex: 1; display: grid; min-height: 0;
-  grid-template-columns: clamp(270px, 33%, 380px) minmax(0, 1fr); gap: var(--space-3);
-}
 .workbench {
-  display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
+  display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg);
 }
 .workbench .jini-ui-tab-bar {
@@ -103,9 +99,3 @@
 .terminal-prompt[hidden] { display: none; }
 .build-status { align-self: center; margin-inline-start: var(--space-2); color: var(--muted); font-size: var(--text-xs); }
 .terminal input::placeholder { color: var(--muted); }
-@container admin-content (max-width: 650px) {
-  .workspace-page { height: auto; }
-  .workspace-grid { grid-template-columns: 1fr; }
-  .workspace-chat { min-height: 360px; }
-  .workbench { height: max(490px, 70dvh); }
-}

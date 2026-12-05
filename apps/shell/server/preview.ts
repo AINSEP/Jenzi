@@ -1,4 +1,5 @@
-import { build } from 'esbuild';
+import { build, type BuildFailure } from 'esbuild';
+import { ToolInputError } from '@jini-ai/core';
 import { posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Files } from '../src/shared/contracts.ts';
@@ -37,6 +38,14 @@ export async function renderPreview(files: Files): Promise<string | null> {
         contents: files[path], loader: (path.endsWith('.js') ? 'jsx' : posix.extname(path).slice(1)) as 'jsx' | 'tsx' | 'ts' | 'css' | 'json',
       }));
     } }],
+  }).catch((error: BuildFailure) => {
+    const diagnostics = error.errors?.filter(({ location, pluginName }) =>
+      location?.namespace === 'workspace' || location?.file.startsWith('workspace:') || pluginName === 'workspace-files');
+    if (diagnostics?.length) {
+      throw new ToolInputError({ message: diagnostics.map(({ location, text }) =>
+        location ? `${location.file}:${location.line}: ${text}` : text).join('\n').slice(0, 2000) });
+    }
+    throw error;
   });
   const script = bundle.outputFiles.find(({ path }) => path.endsWith('.js'))?.text ?? '';
   const style = bundle.outputFiles.find(({ path }) => path.endsWith('.css'))?.text ?? '';
