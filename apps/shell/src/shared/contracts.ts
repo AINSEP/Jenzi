@@ -15,7 +15,6 @@ export type WorkspaceSource = {
 export type WorkspaceSnapshot = WorkspaceSource & {
   preview: string | null;
   expoPreviewUrl?: string;
-  previewError?: string;
 };
 export type PreviewArtifact = { key: string } & ({ html: string } | { expoUrl: string });
 export type PreviewView = { artifact: PreviewArtifact | null; error?: string };
@@ -30,13 +29,13 @@ export type AgentInventory = {
 export type Operations = {
   'apps.list': { input: Record<string, never>; output: AppSummary[] };
   'apps.create': { input: { name: string; platform?: AppPlatform }; output: AppSummary };
-  'workspace.read': { input: { id: string }; output: WorkspaceSnapshot };
+  'workspace.read': { input: { id: string }; output: Pick<WorkspaceSource, 'files' | 'platform'> };
   'workspace.read_source': { input: { id: string }; output: WorkspaceSource };
   'workspace.save_file': { input: { id: string; path: string; content: string; revision: RevisionToken }; output: WorkspaceSource };
-  'workspace.preview': { input: { id: string; force?: boolean }; output: PreviewView };
+  'workspace.preview': { input: { id: string }; output: PreviewView };
   'workspace.write_files': { input: { id: string; files: Files | FileWrite[]; revision: RevisionToken; platform?: AppPlatform }; output: WorkspaceSnapshot };
-  'workspace.build': { input: { id: string }; output: WorkspaceSnapshot };
-  'workspace.refresh_preview': { input: { id: string }; output: WorkspaceSnapshot };
+  'workspace.build': { input: { id: string }; output: PreviewView };
+  'workspace.refresh_preview': { input: { id: string }; output: PreviewView };
   'workspace.offline_todo': { input: { id: string }; output: WorkspaceSnapshot };
   'agent.inventory': { input: { rescan?: boolean }; output: AgentInventory[] };
   'agent.reply': { input: { id?: string; selection: EngineSelection; prompt: string }; output: AgentReply };

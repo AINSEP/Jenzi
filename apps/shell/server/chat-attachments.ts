@@ -1,20 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { hasGifSignature, hasJpegSignature, hasPngSignature, hasWebpSignature } from '@jini-ai/core/primitives';
 import { prepareMessageAttachments } from '@jini-ai/daemon';
 import { attachmentCleanupRoutes, attachmentUploadRoutes, createDiskAttachmentStore } from '@jini-ai/daemon/http';
 import { createNodeDispatcher } from '@jini-ai/http-kit/node-bridge';
+import { attachmentHint, attachmentImageType, attachmentText, maxAttachmentBytes, maxBatchBytes, maxFiles } from '../src/shared/attachment-policy.ts';
 import { reporter, routeHost } from './daemon-http.ts';
 import { BadRequest } from './project-tools.ts';
-
-const maxAttachmentBytes = 4_000_000;
-const maxBatchBytes = 12_000_000;
-const maxFiles = 6;
-const imageSignatures = [
-  ['image/png', hasPngSignature], ['image/jpeg', hasJpegSignature],
-  ['image/gif', hasGifSignature], ['image/webp', hasWebpSignature],
-] as const;
 
 /** Mount Jini's bounded upload routes beside the shell tools and claim only Jini-issued references. */
 export function createChatAttachments(dataDir: string, origin: string) {
@@ -50,17 +42,14 @@ export function createChatAttachments(dataDir: string, origin: string) {
       const textFiles: string[] = [];
       for (const { path, name } of claim.attachments) {
         const bytes = await readFile(path, { signal });
-        const mimeType = imageSignatures.find(([, matches]) => matches({ body: bytes }))?.[0];
+        const mimeType = attachmentImageType(bytes);
         if (mimeType) {
           images.set(path, { name, path, bytes, mimeType });
           continue;
         }
-        const unsupported = () => new BadRequest(`${name}: choose a PNG, JPEG, GIF, WebP, or UTF-8 text file up to 8 KB.`);
-        if (bytes.length > 8_000 || bytes.includes(0)) throw unsupported();
-        try {
-          const content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-          textFiles.push(JSON.stringify({ name, content }));
-        } catch { throw unsupported(); }
+        const content = attachmentText(bytes);
+        if (content === undefined) throw new BadRequest(`${name}: ${attachmentHint}`);
+        textFiles.push(JSON.stringify({ name, content }));
       }
       const prepared = await prepareMessageAttachments({
         refs: [...images.keys()],

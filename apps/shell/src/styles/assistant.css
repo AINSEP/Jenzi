@@ -47,6 +47,7 @@
   font-family: var(--font-ui);
 }
 .admin-chat-dock .jini-chat-pane__body { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow: hidden; }
+.jenzi-attachment-hint { margin: 0; color: var(--jini-chat-muted); font-size: 11px; line-height: 1.4; }
 .admin-chat-dock .jini-chat-pane .jini-message-list { flex: 1 1 0; height: auto; min-height: 0; overflow-y: auto; padding-bottom: 8px; }
 .admin-chat-dock .jini-chat-pane :is(.jini-chat-pane__header, .jini-chat-pane__controls) { flex: 0 0 auto; }
 .admin-chat-dock .jini-chat-pane .jini-chat-pane__header {

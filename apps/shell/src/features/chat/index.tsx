@@ -2,6 +2,7 @@ import { createContext, useContext, useMemo, useRef } from 'react';
 import { bindAssistantDockShell, type AssistantDockBinding } from '@jini-ai/admin/shell/components/AssistantDock/AssistantDock.binding';
 import { DockHeader } from '@jini-ai/admin/shell/components/AssistantDock/DockHeader';
 import { DockHeaderTip } from '@jini-ai/admin/shell/components/AssistantDock/DockHeaderTip';
+import { DockLeadingAccessory } from '@jini-ai/admin/shell/components/AssistantDock/DockLeadingAccessory';
 import { emptyComposerCapabilityProjection } from '@jini-ai/admin/screens/plugins/composer-capabilities';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
 import { interpolate } from '@jini-ai/core/text';
@@ -14,6 +15,7 @@ import { ChatPane } from '@jini-ai/chat/react/chat-pane';
 import { RemixIcon } from '@jini-ai/ui';
 import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import '@jini-ai/chat/react/styles/chat-settings.css';
+import { attachmentHint, attachmentImageType, attachmentText, maxAttachmentBytes, maxBatchBytes, maxFiles, maxTextBytes } from '../../shared/attachment-policy';
 import type { AgentReply, AppSummary } from '../../shared/contracts';
 import { runtimeAccess, useEngineSelection, useScopedThread, useScopedTransport } from './hooks';
 import { useDockPreferences } from './preferences';
@@ -23,9 +25,23 @@ const nothing = () => null;
 const emptyMessages = async (): Promise<ChatMessage[]> => [];
 const registry = createExtEventRendererRegistry({});
 const capabilities = { composerCapabilities: emptyComposerCapabilityProjection() };
-const upload = createDaemonAttachmentUploader({ baseUrl: '' }, {
-  maxAttachmentBytes: 4_000_000, maxAttachmentCount: 6, maxBatchBytes: 12_000_000,
+const uploadToDaemon = createDaemonAttachmentUploader({ baseUrl: '' }, {
+  maxAttachmentBytes, maxAttachmentCount: maxFiles, maxBatchBytes,
 });
+
+/** Reject an unusable selection before staging any of its files. */
+const upload: typeof uploadToDaemon = async (files, options) => {
+  if (files.length > maxFiles) throw new Error(attachmentHint);
+  for (const file of files) {
+    options?.signal?.throwIfAborted();
+    if (file.size > maxAttachmentBytes) throw new Error(`${file.name}: ${attachmentHint}`);
+    if (attachmentImageType(new Uint8Array(await file.slice(0, 12).arrayBuffer()))) continue;
+    if (file.size > maxTextBytes || attachmentText(new Uint8Array(await file.arrayBuffer())) === undefined) {
+      throw new Error(`${file.name}: ${attachmentHint}`);
+    }
+  }
+  return uploadToDaemon(files, options);
+};
 
 const surfaces = {
   mcpUi: { Host: nothing },
@@ -135,6 +151,10 @@ const binding: AssistantDockBinding = {
   pane: {
     kit: {
       JiniChatProvider, ChatSettingsDialog, ConversationTitle: DockTitle,
+      DockLeadingAccessory: (props) => <>
+        <DockLeadingAccessory {...props} />
+        <p className="jenzi-attachment-hint">{attachmentHint}</p>
+      </>,
       DockCleanupHeader: ({ chatCleanup: _cleanup, ChatCleanupSelectionActions: _actions, ...header }) => {
         const host = useDockHost();
         return <>

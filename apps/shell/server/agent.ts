@@ -1,9 +1,11 @@
-import { randomUUID } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import { lstat, mkdir, realpath } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAgentRuntimeBindings, createNativeAgentRuntime } from '@jini-ai/agent-runtime';
 import { redactSecrets, type Principal, type ToolRegistry } from '@jini-ai/core';
+import { pathContains } from '@jini-ai/core/primitives';
 import type { ChatMessage } from '@jini-ai/chat/core';
 import { translateRunAgentPayload } from '@jini-ai/chat/core/run-events';
 import type { AgentEvent } from '@jini-ai/core/contracts/site/chat-core';
@@ -63,14 +65,37 @@ function toolCatalog(registry: Pick<ToolRegistry, 'list'>) {
 type Host = AssistantHost<AgentToolScope>;
 type HostBindings = AssistantHostRequired<AgentToolScope, undefined, ChatMessage>;
 
+/** Keep the CLI's instruction discovery outside the repo, regardless of the profile's state path. */
+export async function ensureAgentWorkDir(dataDir: string, repoRoot: string) {
+  const [repo, home] = await Promise.all([realpath(repoRoot), realpath(homedir())]);
+  const profile = createHash('sha256').update(dataDir).digest('hex').slice(0, 24);
+  const directory = join(home, `.jenzi-agent-${profile}`);
+  const outsideRepo = (target: string) => !pathContains({ root: repo.normalize('NFC'), target: target.normalize('NFC') },
+    { separator: sep as '/' | '\\', caseSensitive: false });
+  if (!outsideRepo(directory)) throw new Error('Jenzi needs an agent working directory outside its repository.');
+  await mkdir(directory, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EEXIST') throw error;
+  });
+  const info = await lstat(directory);
+  if (!info.isDirectory()) {
+    throw new Error('Jenzi needs an agent working directory outside its repository (no symbolic links).');
+  }
+  if (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o077) !== 0)) {
+    throw new Error('The Jenzi agent working directory must be private and owned by the current user.');
+  }
+  const resolved = await realpath(directory);
+  if (!outsideRepo(resolved)) throw new Error('Jenzi needs an agent working directory outside its repository.');
+  return resolved;
+}
+
 /** Use the same native-runtime and assistant host composition as Tovu desktop. */
-export function createAgentRuntime(dataDir: string, projects: ReturnType<typeof createProjectTools>) {
+export function createAgentRuntime(dataDir: string, repoRoot: string, projects: ReturnType<typeof createProjectTools>) {
   const env = { ...process.env };
   delete env.CLAUDECODE;
   delete env.CLAUDE_CODE_ENTRYPOINT;
   const runtime = createNativeAgentRuntime({ env });
-  const workDir = join(dataDir, 'agent');
-  const sessions = createClaudeSessions(workDir);
+  const stateDir = join(dataDir, 'agent');
+  const sessions = createClaudeSessions(stateDir);
   const agentRuntime = createAgentRuntimeBindings({ runtime: {
     ...runtime,
     getAgentDef(required) {
@@ -92,15 +117,16 @@ export function createAgentRuntime(dataDir: string, projects: ReturnType<typeof 
   } });
   let host: Promise<Host> | undefined;
 
-  function startHost() {
-    const file = createDurableJsonFile({ ...createNodeDurableJsonPorts({}), filePath: join(workDir, 'conversations.json'),
+  async function startHost(workDir: string) {
+    await mkdir(stateDir, { recursive: true });
+    const file = createDurableJsonFile({ ...createNodeDurableJsonPorts({}), filePath: join(stateDir, 'conversations.json'),
       notices: { prefix: '[Jenzi]', lockTimeout: () => 'Jenzi conversation storage is busy.' } });
     const serveScript = fileURLToPath(new URL('./bin/serve.js', import.meta.resolve('@jini-ai/mcp')));
     const bindings: HostBindings = {
       app: assistantBridge,
       identity: { principal: operator, contextRef: 'jenzi-chat', auditWorkspaceId: 'jenzi' },
       run: {
-        workDir, ensureDirectory: async ({ path }) => { await mkdir(path, { recursive: true }); },
+        workDir, ensureDirectory: async () => { await ensureAgentWorkDir(dataDir, repoRoot); },
         eventLog: createInMemoryEventLog({}), lifecycleOptions: { maxTerminalRuns: 24, dropEventsOnEviction: true },
         hostEnv: runtime.hostEnv, agentRuntime,
         runtime: {
@@ -158,7 +184,7 @@ export function createAgentRuntime(dataDir: string, projects: ReturnType<typeof 
         },
       },
     };
-    return createAssistantHost(bindings).catch((error: unknown) => { host = undefined; throw error; });
+    return createAssistantHost(bindings);
   }
 
   async function inventory(rescan: boolean, signal: AbortSignal): Promise<AgentInventory[]> {
@@ -174,7 +200,8 @@ export function createAgentRuntime(dataDir: string, projects: ReturnType<typeof 
     signal: AbortSignal; onEvent: (event: AgentEvent) => void;
     attachments?: ApprovedAttachments;
   }) {
-    const daemon = await (host ??= startHost());
+    const workDir = await ensureAgentWorkDir(dataDir, repoRoot);
+    const daemon = await (host ??= startHost(workDir).catch((error: unknown) => { host = undefined; throw error; }));
     signal.throwIfAborted();
     const { agentId, model, reasoning } = selection;
     const sessionKey = agentId === 'claude' && conversationId && message ? conversationId : null;

@@ -18,6 +18,10 @@ const filesystem: ProjectFilesystemPort = {
   createReader: (input, options) => createGuardedFileReader({ ...input, filesystem: createNodeGuardedReaderFilesystem({}) }, options),
   withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync,
 };
+const sourcePolicy = ({ relativePath }: { relativePath: string }) => Object.hasOwn(appFiles, relativePath)
+  || Object.hasOwn(expoAppFiles, relativePath) || isSourcePath(relativePath);
+const ignoredSourceDirs = new Set(['node_modules', '.git', 'dist', 'build', 'out', 'coverage',
+  '.next', '.nuxt', '.angular', '.vite', '.cache', '.turbo']);
 
 async function readFiles(project: FileTreeProject): Promise<Files> {
   const parts = await project.target.listParts();
@@ -27,7 +31,9 @@ async function readFiles(project: FileTreeProject): Promise<Files> {
 /** Compose Jini's project API with local app metadata and its in-memory preview compiler. */
 export function createProjects(dataDir: string, expo: ReturnType<typeof createExpoPreview>) {
   const builds = new Map<string, { revisionId?: string; lastGood: PreviewView['artifact']; result?: PreviewView;
-    pending?: Promise<PreviewView> }>();
+    pending?: { view: Promise<PreviewView>; forced: boolean } }>();
+  const writes = new Map<string, Promise<WorkspaceSnapshot>>();
+  const committing = new Map<string, Pick<WorkspaceSource, 'files' | 'platform'>>();
   const lifecycle = new AbortController();
 
   function location(id: string) {
@@ -76,10 +82,36 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
 
   async function withProject<T>(id: string, use: (project: FileTreeProject) => Promise<T>): Promise<T> {
     const project = await openFileTreeProject({ filesystem, root: await root(id), stateDir: join(location(id), 'history'),
-      policy: { allows: ({ relativePath }) => Object.hasOwn(appFiles, relativePath)
-        || Object.hasOwn(expoAppFiles, relativePath) || isSourcePath(relativePath) },
+      policy: { allows: sourcePolicy },
     }, { limits: { maxFileBytes: maxSourceBytes, maxFiles: maxProjectFiles }, historyLimit: 10 });
     try { return await use(project); } finally { await project.close(); }
+  }
+
+  /** Read only the source tree, without opening Jini's write-capable revision journal. */
+  async function readWorkspace(id: string, signal: AbortSignal) {
+    const filesDir = join(location(id), 'files');
+    const { platform } = await summary(id);
+    const directory = await lstat(filesDir).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    signal.throwIfAborted();
+    const before = committing.get(id);
+    if (before) return before;
+    // Read synchronously so an in-process commit cannot begin between listing and reading.
+    if (!directory) return { files: {} as Files, platform };
+    if (!directory.isDirectory()) throw new ToolInputError({ message: 'Invalid workspace source directory.' });
+    const reader = filesystem.createReader({ rootPath: filesDir,
+      denyRules: { segments: ignoredSourceDirs, filenamePatterns: [/^\./] },
+      limits: { maxFileBytes: maxSourceBytes, binarySniffBytes: 1024, maxListedFiles: maxProjectFiles + 1,
+        maxWalkDepth: 32, maxWalkEntries: maxProjectFiles * 33 },
+    }, { excludedListingDirs: ignoredSourceDirs });
+    const listing = reader.list({});
+    const paths = listing.files.filter((relativePath) => sourcePolicy({ relativePath }));
+    if (listing.truncated || paths.length > maxProjectFiles) {
+      throw new ToolInputError({ message: 'The workspace exceeds its source tree limits.' });
+    }
+    const files = Object.fromEntries(paths.map((relativePath) => [relativePath, reader.read({ relativePath }).content]));
+    return { files, platform: Object.hasOwn(files, 'app.json') ? 'expo' as const : platform };
   }
 
   async function preview(id: string, platform: AppPlatform, files: Files, signal: AbortSignal) {
@@ -127,11 +159,21 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
   async function readPreview(id: string, { force = false } = {}): Promise<PreviewView> {
     const entry = buildEntry(id);
     if (entry.pending) {
-      await entry.pending;
-      return readPreview(id);
+      if (!force || entry.pending.forced) return entry.pending.view;
+      await entry.pending.view;
+      return readPreview(id, { force });
     }
-    entry.pending = (async () => {
+    const writing = writes.get(id);
+    if (writing) {
+      await writing.catch(() => {});
+      return readPreview(id, { force });
+    }
+    const view = (async () => {
       const { files, platform, revision } = await readSource(id);
+      if (entry.lastGood && 'expoUrl' in entry.lastGood && !await expo.hasExport(entry.lastGood.expoUrl)) {
+        entry.lastGood = null;
+        entry.result = undefined;
+      }
       if (!force && entry.revisionId === revision.revisionId && entry.result) return entry.result;
       try {
         return rememberBuild(id, revision.revisionId, await preview(id, platform, files, lifecycle.signal));
@@ -140,56 +182,61 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
         return (entry.result = { artifact: entry.lastGood, error: (error as Error).message });
       }
     })();
-    try { return await entry.pending; }
+    entry.pending = { view, forced: force };
+    try { return await view; }
     finally { entry.pending = undefined; }
   }
 
-  async function read(id: string, { requireBuild = false, signal = lifecycle.signal } = {}): Promise<WorkspaceSnapshot> {
-    const source = await readSource(id);
-    const view = await readPreview(id, { force: requireBuild });
-    signal.throwIfAborted();
-    if (requireBuild && view.error) throw new ToolInputError({ message: view.error });
-    const artifact = view.artifact;
-    return { ...source, preview: artifact && 'html' in artifact ? artifact.html : null,
-      expoPreviewUrl: artifact && 'expoUrl' in artifact ? artifact.expoUrl : undefined, previewError: view.error };
-  }
-
-  function update({ id, expectedRevision, patch, requestedPlatform, signal, editorSave }: {
+  async function update({ id, expectedRevision, patch, requestedPlatform, signal, editorSave }: {
     id: string; expectedRevision: RevisionToken; patch: Files; requestedPlatform?: AppPlatform; signal: AbortSignal; editorSave?: boolean;
   }): Promise<WorkspaceSnapshot> {
-    return withProject(id, async (project) => {
-      signal.throwIfAborted();
-      const previous = await readFiles(project);
-      if (editorSave && Object.keys(patch).some((path) => !Object.hasOwn(previous, path))) {
-        throw new ToolInputError({ message: 'Open an existing source file to save it.' });
-      }
-      const hasFiles = Boolean(Object.keys(previous).length);
-      const current = await summary(id);
-      if (requestedPlatform && requestedPlatform !== current.platform && (hasFiles || current.platform === 'expo')) {
-        throw new ToolInputError({ message: `This project already targets ${current.platform}. Omit platform or keep its current value.` });
-      }
-      const platform = requestedPlatform ?? current.platform;
-      const updates = hasFiles ? patch : { ...(platform === 'expo' ? expoAppFiles : appFiles), ...patch };
-      const files = { ...previous, ...updates };
-      if (Object.keys(files).length > maxProjectFiles) throw new ToolInputError({ message: `A project can contain up to ${maxProjectFiles} files.` });
-      if (platform === 'expo' && (!Object.hasOwn(files, 'src/App.tsx') || !Object.hasOwn(files, 'src/hooks.ts'))) {
-        throw new ToolInputError({ message: 'An Expo app needs src/App.tsx and src/hooks.ts.' });
-      }
-      const changes = Object.entries(updates).filter(([path, after]) => previous[path] !== after)
-        .map(([path, after]) => ({ path, before: previous[path] ?? null, after }));
-      const operations: FileChange[] = changes.map(({ path, before, after }) => before === null
-        ? { op: 'create', relativePath: path, content: after }
-        : { op: 'replace', id: path, content: after });
-      // Agent batches remain build-gated. The editor saves first so a broken draft remains editable.
-      const projectPreview = editorSave ? { preview: null } : await preview(id, platform, files, signal);
-      const result = await project.applyTurn({ expectedRevision, changes: operations }, { signal });
-      if (result.status === 'rejected') throw new Error(result.diagnostics.map(({ message }) => message).join('\n'));
-      if (!editorSave && !builds.get(id)?.pending) rememberBuild(id, result.revision.revisionId, projectPreview);
-      return { files, platform, ...projectPreview, changes, revision: result.revision };
-    });
+    if (writes.has(id)) throw new ToolInputError({ message: 'Wait for the current save to finish before writing again.' });
+    const building = builds.get(id)?.pending?.view;
+    const writing = (async () => {
+      // Reserve the write before waiting so no new build starts on this app's old revision.
+      await building?.catch(() => {});
+      return withProject(id, async (project) => {
+        signal.throwIfAborted();
+        const currentRevision = await project.getRevision();
+        if (expectedRevision.generation !== currentRevision.generation || expectedRevision.revisionId !== currentRevision.revisionId) {
+          throw new ToolInputError({ message: 'The project changed. Reload the workspace or start a new turn before saving.' });
+        }
+        const previous = await readFiles(project);
+        if (editorSave && Object.keys(patch).some((path) => !Object.hasOwn(previous, path))) {
+          throw new ToolInputError({ message: 'Open an existing source file to save it.' });
+        }
+        const hasFiles = Boolean(Object.keys(previous).length);
+        const current = await summary(id);
+        if (requestedPlatform && requestedPlatform !== current.platform && (hasFiles || current.platform === 'expo')) {
+          throw new ToolInputError({ message: `This project already targets ${current.platform}. Omit platform or keep its current value.` });
+        }
+        const platform = requestedPlatform ?? current.platform;
+        const updates = hasFiles ? patch : { ...(platform === 'expo' ? expoAppFiles : appFiles), ...patch };
+        const files = { ...previous, ...updates };
+        if (Object.keys(files).length > maxProjectFiles) throw new ToolInputError({ message: `A project can contain up to ${maxProjectFiles} files.` });
+        if (platform === 'expo' && (!Object.hasOwn(files, 'src/App.tsx') || !Object.hasOwn(files, 'src/hooks.ts'))) {
+          throw new ToolInputError({ message: 'An Expo app needs src/App.tsx and src/hooks.ts.' });
+        }
+        const changes = Object.entries(updates).filter(([path, after]) => previous[path] !== after)
+          .map(([path, after]) => ({ path, before: previous[path] ?? null, after }));
+        const operations: FileChange[] = changes.map(({ path, before, after }) => before === null
+          ? { op: 'create', relativePath: path, content: after }
+          : { op: 'replace', id: path, content: after });
+        // Agent batches remain build-gated. The editor saves first so a broken draft remains editable.
+        const projectPreview = editorSave ? { preview: null } : await preview(id, platform, files, signal);
+        committing.set(id, { files: previous, platform: current.platform });
+        const result = await project.applyTurn({ expectedRevision, changes: operations }, { signal }).finally(() => committing.delete(id));
+        if (result.status === 'rejected') throw new Error(result.diagnostics.map(({ message }) => message).join('\n'));
+        if (!editorSave) rememberBuild(id, result.revision.revisionId, projectPreview);
+        return { files, platform, ...projectPreview, changes, revision: result.revision };
+      });
+    })();
+    writes.set(id, writing);
+    try { return await writing; }
+    finally { writes.delete(id); }
   }
 
-  return { list, summary, create, read, readSource, readPreview, update, root, close: () => {
+  return { list, summary, create, readWorkspace, readSource, readPreview, update, root, close: () => {
     lifecycle.abort();
     return expo.close();
   } };
