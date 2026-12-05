@@ -21,15 +21,23 @@ import { engineToolCatalog, type AgentToolScope, type createProjectTools } from 
 
 export const operator: Principal = { id: 'jenzi-operator', roles: ['owner'] };
 const engineIds = Object.keys(engineNames) as EngineId[];
+export const claudeAllowedTools = ['mcp__jini__search_tools', 'mcp__jini__describe_tool', 'mcp__jini__execute_delegated_tool'] as const;
 const instructions = [
   'You are the Jenzi assistant. Find tools with the jini MCP search_tools, inspect their schema with describe_tool, and call them with execute_delegated_tool.',
   'Use the tools for project changes. Report what they confirm.',
 ].join(' ');
 const workspaceInstructions = [
-  'Use workspace.read to list or read the current project. For a new app, write complete React sources in one workspace.write_files call.',
-  'Include src/main.jsx mounting into #root. Use React and relative imports. JSX, TSX, JS, TS, JSON and CSS are supported.',
+  'Read and edit the current project with workspace.read and workspace.write_files. Write complete source files in one batch for a new app.',
+  'For an empty workspace, set platform to expo for an Expo or React Native request. For React web, include src/main.jsx mounting into #root.',
+  'In Expo, write src/App.tsx with a default component using React Native views and src/hooks.ts for shareable hooks and logic. Jenzi supplies the pinned Expo package and the entry point.',
+  'Keep application logic in src/hooks.ts and keep views focused on rendering. Use relative imports for local files. Keep the current platform on follow-up edits.',
   'Call workspace.build and workspace.refresh_preview. Fix any errors before reporting success. Preserve unrelated behavior on follow-up edits.',
 ].join(' ');
+
+/** Preserve streamed tokens and separate prose blocks interrupted by a tool call. */
+export function joinAssistantDelta(text: string, delta: string, afterTool: boolean) {
+  return afterTool && text && !/\s$/.test(text) && !/^\s/.test(delta) ? '\n\n' + delta : delta;
+}
 
 function toolCatalog(registry: Pick<ToolRegistry, 'list'>) {
   return buildToolCatalogQuery({
@@ -114,11 +122,14 @@ export function createAgentRuntime(dataDir: string, projects: ReturnType<typeof 
           allowPersonalMcpSetup: false,
           runOptions: {
             permissionMode: 'restricted',
+            ...(input.agentId === 'claude' ? { allowedTools: claudeAllowedTools } : {}),
             ...(input.agentId === 'antigravity' ? {} : {
               nativeToolAccess: false,
               nativeCapabilities: { userMcp: false, userSettings: false, web: false },
             }),
-            systemPromptOverlay: `${instructions} ${scope?.workspace ? workspaceInstructions : 'Use apps.create to create an empty project when asked.'}`,
+            systemPromptOverlay: `${instructions} ${scope?.workspace
+              ? `The current workspace targets ${scope.workspace.snapshot.platform}. ${workspaceInstructions}`
+              : 'Use apps.create to create an empty project when asked. Set platform to expo for an Expo or React Native app, then tell the user to open its workspace to build it.'}`,
           },
         }),
       },
@@ -159,10 +170,13 @@ export function createAgentRuntime(dataDir: string, projects: ReturnType<typeof 
     let text = '';
     let failure = '';
     let stderr = '';
+    let afterTool = false;
     try {
       const stream = await daemon.lifecycle.stream({ runId, onEvent: ({ kind, payload }) => {
-        if (kind === 'agent' && payload.type === 'text_delta') {
-          const delta = payload.delta.slice(0, 64_000 - text.length);
+        if (kind === 'agent' && (payload.type === 'tool_use' || payload.type === 'tool_result')) afterTool = true;
+        if (kind === 'agent' && payload.type === 'text_delta' && payload.delta) {
+          const delta = joinAssistantDelta(text, payload.delta, afterTool).slice(0, 64_000 - text.length);
+          afterTool = false;
           text += delta;
           if (delta) onText(delta);
         }

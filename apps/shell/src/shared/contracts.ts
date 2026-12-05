@@ -1,11 +1,15 @@
 import type { RevisionToken } from '@jini-ai/vibecoding/core';
 
 export type Files = Record<string, string>;
-export type AppSummary = { id: string; name: string; createdAt: string };
+export const appPlatforms = { react: 'React', expo: 'React Native (Expo)' } as const;
+export type AppPlatform = keyof typeof appPlatforms;
+export type AppSummary = { id: string; name: string; createdAt: string; platform: AppPlatform };
 export type WorkspaceSnapshot = {
   files: Files;
+  platform: AppPlatform;
   revision: RevisionToken;
   preview: string | null;
+  expoPreviewUrl?: string;
   previewError?: string;
   changes: { path: string; before: string | null; after: string }[];
 };
@@ -19,9 +23,9 @@ export type AgentInventory = {
 };
 export type Operations = {
   'apps.list': { input: Record<string, never>; output: AppSummary[] };
-  'apps.create': { input: { name: string }; output: AppSummary };
+  'apps.create': { input: { name: string; platform?: AppPlatform }; output: AppSummary };
   'workspace.read': { input: { id: string }; output: WorkspaceSnapshot };
-  'workspace.write_files': { input: { id: string; files: Files; revision: RevisionToken }; output: WorkspaceSnapshot };
+  'workspace.write_files': { input: { id: string; files: Files; revision: RevisionToken; platform?: AppPlatform }; output: WorkspaceSnapshot };
   'workspace.build': { input: { id: string }; output: WorkspaceSnapshot };
   'workspace.refresh_preview': { input: { id: string }; output: WorkspaceSnapshot };
   'workspace.offline_todo': { input: { id: string }; output: WorkspaceSnapshot };

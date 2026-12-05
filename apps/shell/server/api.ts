@@ -33,7 +33,7 @@ function json(response: ServerResponse, status: number, value: unknown) {
 
 /** Host browser actions and the PTY routes on the same loopback origin. */
 export function createApi({ dataDir, origin }: { dataDir: string; origin: string }) {
-  const projects = createProjectTools(dataDir);
+  const projects = createProjectTools(dataDir, origin);
   const agents = createAgentRuntime(dataDir, projects);
   const terminals = createWorkspaceTerminal({ origin, projectRoot: projects.root });
   const shutdown = new AbortController();
@@ -51,7 +51,7 @@ export function createApi({ dataDir, origin }: { dataDir: string; origin: string
     const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(180_000)]);
     const scope: AgentToolScope = { busy: false };
     try {
-      if (id) scope.workspace = { id, snapshot: await projects.read(id) };
+      if (id) scope.workspace = { id, snapshot: await projects.read(id, { signal }) };
       const text = await agents.run({ selection, prompt, scope, signal, onText });
       return { text, workspace: scope.workspace?.updated };
     } catch (error) {
@@ -131,6 +131,6 @@ export function createApi({ dataDir, origin }: { dataDir: string; origin: string
 
   return { handle, async close() {
     shutdown.abort();
-    await Promise.allSettled([terminals.close(), agents.dispose(), ...pending]);
+    await Promise.allSettled([terminals.close(), agents.dispose(), projects.close(), ...pending]);
   } };
 }

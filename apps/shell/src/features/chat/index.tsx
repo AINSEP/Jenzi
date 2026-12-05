@@ -27,7 +27,7 @@ export function AgentChat({ useChatHook, workspace = false }: {
           scanningAgents={scanning} onRescanAgents={rescan} workingDirectoryControlPlacement="none"
           runContext={({ selection }) => ({ model: selection.model, reasoning: selection.reasoning })}
           title={workspace ? 'Workspace agent' : 'Agent chat'}
-          placeholder={workspace ? 'Describe a React app…' : 'Message Jenzi…'}
+          placeholder={workspace ? 'Describe your app…' : 'Message Jenzi…'}
           emptyState={<div className="chat-welcome">
             <span className="app-icon primary-icon"><RemixIcon name={workspace ? 'code-s-slash-line' : 'chat-3-line'} size={21} /></span>
             <h2>{workspace ? 'What do you want to build?' : 'How can I help?'}</h2>

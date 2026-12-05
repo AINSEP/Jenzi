@@ -1,4 +1,5 @@
 import { app, BrowserWindow } from 'electron';
+import { join } from 'node:path';
 import { createAppWindow } from '@jini-ai/desktop-host/electron/windows';
 import { installAppWindowNavigationPolicy } from '@jini-ai/desktop-host/electron/navigation-policy';
 import { startShell } from './server/start.mjs';
@@ -8,7 +9,7 @@ if (process.env.JENZI_ELECTRON_PROFILE) app.setPath('userData', process.env.JENZ
 // Electron's ESM entry must finish evaluating before `ready` fires, so a top-level
 // `await app.whenReady()` deadlocks (verified on Electron 43.8.13). Start inside then().
 app.whenReady().then(async () => {
-const shell = await startShell();
+const shell = await startShell({ defaultDataDir: join(app.getPath('userData'), 'workspace') });
 
 function openWindow() {
   createAppWindow({ url: shell.url, title: 'Jenzi', preloadPath: '', ports: {

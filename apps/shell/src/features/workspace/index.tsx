@@ -3,6 +3,8 @@ import { RemixIcon } from '@jini-ai/ui';
 import { buildSrcDoc } from '@jini-ai/ui/renderers';
 import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button } from '@jini-ai/ui-kit/react';
+import { PageHeader } from '../../shared/PageHeader';
+import { workspacePath } from '../../shared/paths';
 import { tabs, type useWorkspace } from './hooks';
 import { WorkspaceTerminal } from './terminal';
 
@@ -80,6 +82,24 @@ function Diff({ model }: { model: Model }) {
   </section>)}</div>;
 }
 
+function ExpoPhone({ url }: { url: string }) {
+  return <div className="expo-preview">
+    <div className="expo-phone">
+      <iframe title="React Native / Expo preview" src={url} sandbox="allow-scripts" referrerPolicy="no-referrer" />
+    </div>
+  </div>;
+}
+
+export function ExpoPreviewPage({ id, name, useWorkspaceHook }: { id: string; name: string; useWorkspaceHook: () => Model }) {
+  const { snapshot, error } = useWorkspaceHook();
+  return <section className="jini-page expo-page">
+    <PageHeader title="React Native / Expo preview" description={name}
+      actions={<a className="text-link" href={workspacePath(id)}>Open workspace</a>} />
+    {snapshot?.expoPreviewUrl ? <ExpoPhone url={snapshot.expoPreviewUrl} />
+      : <PaneEmpty icon="smartphone-line">{error || snapshot?.previewError || (snapshot ? 'Build the Expo app in its workspace to see a preview.' : 'Loading preview…')}</PaneEmpty>}
+  </section>;
+}
+
 export function Workspace({ id, name, chat, useWorkspaceHook }: {
   id: string;
   name: string; chat: (onReply: Model['onReply'], onSettled: Model['onSettled']) => ReactNode; useWorkspaceHook: () => Model;
@@ -104,11 +124,12 @@ export function Workspace({ id, name, chat, useWorkspaceHook }: {
           <div className="workbench-body" role="tabpanel" aria-label="Code" hidden={model.tab !== 'Code'}><Code model={model} /></div>
           <div className="workbench-body" role="tabpanel" aria-label="Diff" hidden={model.tab !== 'Diff'}><Diff model={model} /></div>
           <div className="workbench-body" role="tabpanel" aria-label="Preview" hidden={model.tab !== 'Preview'}>
-            {preview ? <iframe key={model.previewKey} title="React app preview" srcDoc={preview} sandbox="allow-scripts" referrerPolicy="no-referrer" />
-              : <PaneEmpty icon="window-line">{model.snapshot?.previewError ?? 'Build an app to see a preview.'}</PaneEmpty>}
+            {model.snapshot?.expoPreviewUrl ? <ExpoPhone key={model.previewKey} url={model.snapshot.expoPreviewUrl} />
+              : preview ? <iframe key={model.previewKey} title="React app preview" srcDoc={preview} sandbox="allow-scripts" referrerPolicy="no-referrer" />
+                : <PaneEmpty icon="window-line">{model.snapshot?.previewError ?? 'Build an app to see a preview.'}</PaneEmpty>}
           </div>
           <div className="workspace-actions">
-            {model.snapshot && !Object.keys(model.snapshot.files).length
+            {model.snapshot?.platform === 'react' && !Object.keys(model.snapshot.files).length
               ? <Button variant="ghost" disabled={model.busy} onPress={() => void model.runProjectAction('workspace.offline_todo')}>Use offline todo starter</Button>
               : <>
                 <Button variant="ghost" disabled={model.busy || !model.snapshot} onPress={() => void model.runProjectAction('workspace.build')}>Run build</Button>

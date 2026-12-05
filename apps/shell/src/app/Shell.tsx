@@ -5,7 +5,7 @@ import { defaultAdminTheme } from '@jini-ai/ui/theme';
 import { IconButton } from '@jini-ai/ui-kit/react';
 import { AppRows, AppsPage } from '../features/apps';
 import { AgentChat, useAgentChat } from '../features/chat';
-import { Workspace, useWorkspace } from '../features/workspace';
+import { ExpoPreviewPage, Workspace, useWorkspace } from '../features/workspace';
 import { PageHeader } from '../shared/PageHeader';
 import { invoke } from '../shared/api';
 import { navigation, themeEnvironment, themePreferenceStore, useLocalSession, useShell, useShellTheme } from './hooks';
@@ -57,11 +57,11 @@ function ShellSidebar({ sidebarProps, setDrawerOpen, nav, appearance }: AdminShe
 
 function Dashboard({ apps }: { apps: ReturnType<typeof useShell>['apps'] }) {
   return <section className="jini-page overview-page">
-    <PageHeader title="Dashboard" description="Build and preview React apps in your local workspace." />
+    <PageHeader title="Dashboard" description="Build and preview React and Expo apps in your local workspace." />
     <div className="dashboard-actions">
       <a className="dash-panel dashboard-action" href="/apps">
         <span className="app-icon primary-icon"><RemixIcon name="code-s-slash-line" size={20} /></span>
-        <span><strong>Vibe coding</strong><small>Create or reopen a React app.</small></span>
+        <span><strong>Vibe coding</strong><small>Create or reopen an app.</small></span>
         <RemixIcon name="arrow-right-line" className="row-arrow" size={16} />
       </a>
       <a className="dash-panel dashboard-action" href="/agent-chat">
@@ -85,10 +85,11 @@ function Dashboard({ apps }: { apps: ReturnType<typeof useShell>['apps'] }) {
 
 export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useShell } = {}) {
   const { apps, activeApp } = useShellHook();
+  const expoApp = activeApp?.platform === 'expo' ? activeApp : apps.apps.find(({ platform }) => platform === 'expo');
   const panels: AdminShellPanel[] = [
-    { id: 'apps', description: 'List React apps', nav: { label: 'Apps', group: vibeGroup },
+    { id: 'apps', description: 'List apps', nav: { label: 'Apps', group: vibeGroup },
       render: () => <AppsPage useAppsHook={() => apps} /> },
-    { id: 'workspace', description: 'Build React apps', nav: { label: 'Workspace', group: vibeGroup }, render: () => activeApp
+    { id: 'workspace', description: 'Build apps', nav: { label: 'Workspace', group: vibeGroup }, render: () => activeApp
       ? <Workspace key={activeApp.id} id={activeApp.id} name={activeApp.name}
           useWorkspaceHook={() => useWorkspace({ id: activeApp.id, invoke })}
           chat={(onReply, onSettled) => <AgentChat workspace useChatHook={() => useAgentChat({ invoke, appId: activeApp.id, onReply, onSettled })} />}
@@ -102,7 +103,11 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
     { id: 'templates', description: 'Templates', nav: { label: 'Templates', group: vibeGroup },
       render: () => <section className="jini-page"><PageHeader title="Templates" /></section> },
     { id: 'expo', description: 'React Native / Expo preview', nav: { label: 'React Native / Expo preview', group: vibeGroup },
-      render: () => <section className="jini-page"><PageHeader title="React Native / Expo preview" description="Coming soon." /></section> },
+      render: () => expoApp
+        ? <ExpoPreviewPage key={expoApp.id} id={expoApp.id} name={expoApp.name} useWorkspaceHook={() => useWorkspace({ id: expoApp.id, invoke })} />
+        : <section className="jini-page"><PageHeader title="React Native / Expo preview" />
+            {apps.loading ? <p role="status">Loading apps…</p> : <a className="text-link" href="/apps">Create an Expo app in Apps</a>}
+          </section> },
     { id: 'dashboard', description: 'Dashboard', nav: { label: 'Dashboard', group: 'Jenzi' }, render: () => <Dashboard apps={apps} /> },
     { id: 'agent-chat', description: 'Chat with the Jenzi agent', nav: { label: 'Agent chat', group: 'Jenzi' },
       render: () => <AgentChat key="agent-chat" useChatHook={() => useAgentChat({ invoke })} /> },
