@@ -106,7 +106,6 @@ export function Workspace({ app, agentUpdate, previewWindow, useWorkspaceHook }:
   const wasPoppedOut = useRef(poppedOut);
   const popoutButton = useRef<HTMLButtonElement>(null);
   const appliedUpdate = useRef(agentUpdate);
-  const build = () => { model.clearStatus(); setTab('Preview'); preview.refresh(); };
   useEffect(() => {
     if (!agentUpdate || appliedUpdate.current === agentUpdate) return;
     appliedUpdate.current = agentUpdate;
@@ -151,8 +150,10 @@ export function Workspace({ app, agentUpdate, previewWindow, useWorkspaceHook }:
           {model.snapshot?.platform === 'react' && !Object.keys(model.snapshot.files).length
             ? <Button variant="ghost" disabled={model.busy} onPress={() => void model.loadStarter()}>Use offline todo starter</Button>
             : <>
-              <Button variant="ghost" disabled={preview.updating || !model.snapshot} onPress={build}>Run build</Button>
-              <Button variant="ghost" disabled={preview.updating || !model.snapshot} onPress={build}>Refresh preview</Button>
+              <Button variant="ghost" disabled={model.busy || preview.updating || !model.snapshot}
+                onPress={() => void model.runPreviewAction('workspace.build')}>Run build</Button>
+              <Button variant="ghost" disabled={model.busy || preview.updating || !model.snapshot}
+                onPress={() => void model.runPreviewAction('workspace.refresh_preview')}>Refresh preview</Button>
             </>}
           {(model.tab !== 'Preview' && preview.updating) || model.buildStatus
             ? <span role="status" className="build-status">{model.tab !== 'Preview' && preview.updating ? 'Updating…' : model.buildStatus}</span> : null}

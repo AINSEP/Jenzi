@@ -95,6 +95,23 @@ export function useWorkspace({ id, invoke }: { id: string; invoke: Invoke }) {
     }
   }
 
+  async function runPreviewAction(tool: 'workspace.build' | 'workspace.refresh_preview') {
+    if (busy) return;
+    setBusy(true);
+    setTab('Preview');
+    setBuildStatus(tool === 'workspace.build' ? 'Building…' : 'Refreshing…');
+    setError('');
+    try {
+      const { artifact } = await invoke(tool, { id });
+      setBuildStatus(artifact ? (tool === 'workspace.build' ? 'Build complete.' : 'Preview refreshed.') : 'No files to preview yet.');
+    } catch (failure) {
+      setBuildStatus('');
+      setError((failure as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return { snapshot, tab, setTab, path, select, draft: draft?.content ?? null, setDraft, saving, save, error,
-    buildStatus, clearStatus: () => setBuildStatus(''), loadStarter, busy, previewRevision, onReply };
+    buildStatus, runPreviewAction, loadStarter, busy, previewRevision, onReply };
 }

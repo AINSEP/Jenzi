@@ -5,11 +5,13 @@ import { stripControlSequences } from '@jini-ai/core/text';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import { withFileLock } from '@jini-ai/platform/fs';
 import { preview as serveStatic, type PreviewServer } from 'vite';
-import type { Files } from '../src/shared/contracts.ts';
+import { appIdPattern, type Files } from '../src/shared/contracts.ts';
 import { expoAppFiles, expoDependencies } from './starter.ts';
 
 const host = '127.0.0.1';
 const previewPorts = [5413, 5414, 5415, 5416, 5417, 5418, 5419];
+const maxExportCacheBytes = 64 * 1024 * 1024;
+const exportHashPattern = /^[a-f0-9]{24}$/;
 const metroConfig = [
   "const { getDefaultConfig } = require('expo/metro-config');",
   "const { dirname, resolve, sep } = require('node:path');",
@@ -38,6 +40,17 @@ async function exists(path: string) {
   }
 }
 
+/** Count logical bytes in a static export without following directory or file links. */
+async function exportBytes(root: string): Promise<number> {
+  let bytes = 0;
+  for (const entry of await readdir(root, { withFileTypes: true })) {
+    const path = join(root, entry.name);
+    if (entry.isDirectory()) bytes += await exportBytes(path);
+    else if (entry.isFile()) bytes += (await stat(path)).size;
+  }
+  return bytes;
+}
+
 /** Export trusted scaffolding and project source through Expo, then serve the static output on loopback. */
 export function createExpoPreview(dataDir: string, shellOrigin: string) {
   const work = join(dataDir, 'expo');
@@ -46,6 +59,36 @@ export function createExpoPreview(dataDir: string, shellOrigin: string) {
   const shutdown = new AbortController();
   const lifecycle = process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {};
   let listener: Promise<PreviewServer> | undefined;
+
+  /** Trim all apps under the shared build lock, leaving room for the incoming export. */
+  async function pruneExports(appDir: string, keep: string, incomingBytes: number) {
+    const apps = await readdir(exportsDir, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+      return [];
+    });
+    const exports: { app: string; path: string; modified: number; bytes: number }[] = [];
+    let total = incomingBytes;
+    for (const app of apps) {
+      if (!app.isDirectory() || !appIdPattern.test(app.name)) continue;
+      const directory = join(exportsDir, app.name);
+      for (const entry of await readdir(directory, { withFileTypes: true })) {
+        if (!entry.isDirectory() || !exportHashPattern.test(entry.name)) continue;
+        const path = join(directory, entry.name);
+        const bytes = await exportBytes(path);
+        total += bytes;
+        exports.push({ app: directory, path, bytes, modified: (await stat(path)).mtimeMs });
+      }
+    }
+    exports.sort((a, b) => a.modified - b.modified || a.path.localeCompare(b.path));
+    let previous = exports.filter((entry) => entry.app === appDir && entry.path !== keep).length;
+    for (const entry of exports) {
+      if (entry.path === keep) continue;
+      if (total <= maxExportCacheBytes && (entry.app !== appDir || previous <= 1)) continue;
+      await rm(entry.path, { recursive: true, force: true });
+      total -= entry.bytes;
+      if (entry.app === appDir) previous--;
+    }
+  }
 
   async function listen() {
     for (const port of previewPorts) {
@@ -113,8 +156,12 @@ export function createExpoPreview(dataDir: string, shellOrigin: string) {
         const detail = diagnostic?.trim().replaceAll(stage + '/', '').replaceAll(sdk + '/', '').slice(0, 700);
         throw new Error(detail ? `Expo web export failed. ${detail}` : 'Expo web export failed.');
       }
+      const distribution = join(stage, 'dist');
+      const bytes = await exportBytes(distribution);
+      if (bytes > maxExportCacheBytes) throw new Error('The Expo export exceeds the 64 MiB preview cache budget.');
+      await pruneExports(dirname(destination), destination, bytes);
       await mkdir(dirname(destination), { recursive: true });
-      await rename(join(stage, 'dist'), destination);
+      await rename(distribution, destination);
     } finally {
       await rm(stage, { recursive: true, force: true });
     }
@@ -128,28 +175,29 @@ export function createExpoPreview(dataDir: string, shellOrigin: string) {
     const destination = join(appExports, hash);
     const index = join(destination, 'index.html');
     const base = '/' + id + '/' + hash;
-    if (!(await exists(index))) {
-      await withFileLock({ lockPath: join(work, 'build.lock'), run: async () => {
-        if (await exists(index)) return;
-        await build(source, base, destination, signal);
-        const older = (await readdir(appExports)).filter((entry) => /^[a-f0-9]{24}$/.test(entry) && entry !== hash);
-        // Keep the preceding export available while open frames load its assets.
-        if (older.length > 1) {
-          const candidates = await Promise.all(older.map(async (entry) => {
-            const path = join(appExports, entry);
-            return { path, modified: (await stat(path)).mtimeMs };
-          }));
-          candidates.sort((a, b) => b.modified - a.modified);
-          await Promise.all(candidates.slice(1).map(({ path }) => rm(path, { recursive: true, force: true })));
-        }
-      } }, { createParent: true, timeoutMs: 15_000 });
-    }
+    await withFileLock({ lockPath: join(work, 'build.lock'), run: async () => {
+      signal.throwIfAborted();
+      if (await exists(index)) {
+        if (await exportBytes(destination) <= maxExportCacheBytes) return pruneExports(appExports, destination, 0);
+        await rm(destination, { recursive: true, force: true });
+      } else {
+        // An incomplete export cannot be served or replaced by rename.
+        await rm(destination, { recursive: true, force: true });
+      }
+      await build(source, base, destination, signal);
+    } }, { createParent: true, timeoutMs: 15_000 });
     signal.throwIfAborted();
     const server = await (listener ??= listen().catch((error: unknown) => { listener = undefined; throw error; }));
     return new URL(base + '/index.html', server.resolvedUrls!.local[0]).href;
   }
 
-  return { render, async close() {
+  async function hasExport(url: string) {
+    const [, id, hash, file] = new URL(url).pathname.split('/');
+    return file === 'index.html' && appIdPattern.test(id) && exportHashPattern.test(hash)
+      && await exists(join(exportsDir, id, hash, file));
+  }
+
+  return { render, hasExport, async close() {
     shutdown.abort();
     if (listener) await (await listener).close();
   } };

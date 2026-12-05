@@ -1,6 +1,6 @@
 import { ToolInputError, type ToolRegistration } from '@jini-ai/core';
 import { findCapabilityInputError, type CapabilityDef, type CapabilityInputSchema } from '@jini-ai/core/contracts/capabilities';
-import { appPlatforms, type AppPlatform, type Files, type WorkspaceSnapshot } from '../src/shared/contracts.ts';
+import { appPlatforms, type AppPlatform, type Files, type Operations, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { createExpoPreview } from './expo-preview.ts';
 import { createProjects, isSourcePath, maxProjectFiles, maxSourceBytes } from './projects.ts';
 import { offlineTodoFiles } from './starter.ts';
@@ -30,8 +30,8 @@ const capabilities = {
   'apps.create': { description: 'Create an empty Jenzi project. Set platform to expo for React Native; the default is react.', risk: 'write', properties: { name: { type: 'string' }, platform: platformInput }, required: ['name'] },
   'workspace.read': { description: 'List the current project files. Pass a path to read that file.', risk: 'read', properties: { path: { type: 'string' } } },
   'workspace.write_files': { description: 'Save full src/ files as one revision. Send files as an array of {path, content}. Existing callers may also send a path-to-content object. In an empty workspace, platform selects react or expo. React needs src/main.jsx. Expo needs a default component in src/App.tsx and logic in src/hooks.ts. The build must pass before saving.', risk: 'write', properties: { files: filesInput, platform: platformInput }, required: ['files'] },
-  'workspace.build': { description: 'Compile the current project and return the build result.', risk: 'read', properties: {} },
-  'workspace.refresh_preview': { description: 'Rebuild Preview from the current files.', risk: 'read', properties: {} },
+  'workspace.build': { description: 'Compile the current project and return the build result.', risk: 'write', properties: {} },
+  'workspace.refresh_preview': { description: 'Rebuild Preview from the current files and notify open previews.', risk: 'write', properties: {} },
 } satisfies Record<string, { description: string; risk: CapabilityDef['risk'] } & Omit<CapabilityInputSchema, 'type'>>;
 
 type ProjectTool = keyof typeof capabilities;
@@ -47,8 +47,8 @@ export function engineToolCatalog(workspace: boolean) {
     });
 }
 
-export type WorkspaceScope = { id: string; snapshot: WorkspaceSnapshot; updated?: WorkspaceSnapshot };
-export type AgentToolScope = { workspace?: WorkspaceScope; busy: boolean; resumeSessionId?: string | null; replyLength?: 'short' | 'detailed' };
+export type WorkspaceScope = { id: string; snapshot: WorkspaceSource; updated?: WorkspaceSnapshot };
+export type AgentToolScope = { workspace?: WorkspaceScope; resumeSessionId?: string | null; replyLength?: 'short' | 'detailed' };
 
 function fileEntries(value: unknown): unknown[] {
   return Array.isArray(value) ? value : Object.entries(object(value)).map(([path, content]) => ({ path, content }));
@@ -83,7 +83,7 @@ function platform(value: unknown): AppPlatform | undefined {
 }
 
 /** The same project action entry point handles the shell and the scoped CLI tool server. */
-export function createProjectTools(dataDir: string, shellOrigin: string, onSaved: (id: string) => void) {
+export function createProjectTools(dataDir: string, shellOrigin: string, onChanged: (id: string) => void) {
   const expo = createExpoPreview(dataDir, shellOrigin);
   const projects = createProjects(dataDir, expo);
 
@@ -94,10 +94,12 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onSaved
       id, expectedRevision: revision(input.revision), patch,
       requestedPlatform: editorSave ? undefined : platform(input.platform), signal, editorSave,
     });
-    if (workspace.changes.length) onSaved(id);
+    if (workspace.changes.length) onChanged(id);
     return workspace;
   }
 
+  function dispatch<K extends keyof Operations>(tool: K, input: Operations[K]['input'], signal: AbortSignal): Promise<Operations[K]['output']>;
+  function dispatch(tool: unknown, input: Record<string, unknown>, signal: AbortSignal): Promise<unknown>;
   async function dispatch(tool: unknown, input: Record<string, unknown>, signal: AbortSignal) {
     signal.throwIfAborted();
     switch (tool) {
@@ -107,16 +109,23 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onSaved
         if (!name) throw new BadRequest('Enter an app name.');
         return projects.create(name, platform(input.platform) ?? 'react');
       }
-      case 'workspace.read': return projects.read(string(input.id, 36), { signal });
+      case 'workspace.read': return projects.readWorkspace(string(input.id, 36), signal);
       case 'workspace.read_source': return projects.readSource(string(input.id, 36));
-      case 'workspace.preview': return projects.readPreview(string(input.id, 36), { force: input.force === true });
+      case 'workspace.preview': return projects.readPreview(string(input.id, 36));
       case 'workspace.save_file': return save(input, signal, true);
       case 'workspace.build':
-      case 'workspace.refresh_preview': return projects.read(string(input.id, 36), { requireBuild: true, signal });
+      case 'workspace.refresh_preview': {
+        const id = string(input.id, 36);
+        const view = await projects.readPreview(id, { force: true });
+        onChanged(id);
+        signal.throwIfAborted();
+        if (view.error) throw new ToolInputError({ message: view.error });
+        return view;
+      }
       case 'workspace.write_files': return save(input, signal);
       case 'workspace.offline_todo': {
         const id = string(input.id, 36);
-        const current = await projects.read(id, { signal });
+        const current = await projects.readSource(id);
         if (current.platform === 'expo') throw new BadRequest('The offline todo starter requires a React project.');
         if (Object.keys(current.files).length) throw new BadRequest('The offline starter requires an empty project.');
         return dispatch('workspace.write_files', { id, revision: current.revision, files: offlineTodoFiles() }, signal);
@@ -134,25 +143,28 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onSaved
     const error = findCapabilityInputError({ capability: entry.capability, input });
     if (error) throw new BadRequest(error);
     if (!workspace) return dispatch(tool, args, signal);
-    if (scope.busy) throw new BadRequest('Wait for the previous workspace tool to finish. Write related files in one batch.');
-    scope.busy = true;
-    try {
-      const output = await dispatch(tool, { ...input, id: workspace.id, revision: workspace.snapshot.revision }, signal) as WorkspaceSnapshot;
-      workspace.snapshot = output;
-      if (tool !== 'workspace.read') {
-        // Retain the latest edit across subsequent build, refresh and read calls.
-        workspace.updated = { ...output, changes: output.changes.length ? output.changes : workspace.updated?.changes ?? [] };
-      }
-      const path = args.path;
-      if (typeof path === 'string') {
+    const scopedInput = { ...input, id: workspace.id, revision: workspace.snapshot.revision };
+    if (tool === 'workspace.read') {
+      const output = await dispatch('workspace.read', { id: workspace.id }, signal);
+      if (typeof args.path === 'string') {
+        const path = args.path;
         if (!Object.hasOwn(output.files, path)) throw new BadRequest('File not found in this project.');
         return { path, content: output.files[path] };
       }
-      return { platform: output.platform, files: Object.keys(output.files), built: !output.previewError && Boolean(output.preview || output.expoPreviewUrl),
-        changed: output.changes.map(({ path }) => path) };
-    } finally {
-      scope.busy = false;
+      return { platform: output.platform, files: Object.keys(output.files) };
     }
+    if (tool === 'workspace.write_files') {
+      const output = await dispatch(tool, scopedInput, signal) as WorkspaceSnapshot;
+      workspace.snapshot = output;
+      if (output.changes.length) workspace.updated = output;
+      return { platform: output.platform, files: Object.keys(output.files), built: Boolean(output.preview || output.expoPreviewUrl),
+        changed: output.changes.map(({ path }) => path) };
+    }
+    if (tool === 'workspace.build' || tool === 'workspace.refresh_preview') {
+      const view = await dispatch(tool, { id: workspace.id }, signal);
+      return { built: Boolean(view.artifact) };
+    }
+    throw new BadRequest('Tool unavailable in this chat.');
   }
 
   function registrations(scopeOf: (input: { runId: string }) => AgentToolScope | null, principalId: string): ToolRegistration[] {
@@ -179,5 +191,5 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onSaved
     });
   }
 
-  return { dispatch, registrations, read: projects.read, readApp: projects.summary, root: projects.root, close: projects.close };
+  return { dispatch, registrations, readSource: projects.readSource, readApp: projects.summary, root: projects.root, close: projects.close };
 }

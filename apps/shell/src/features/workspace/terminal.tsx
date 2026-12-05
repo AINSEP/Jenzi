@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { stripControlSequences } from '@jini-ai/core/text';
 import { RemixIcon } from '@jini-ai/ui';
 import { Button } from '@jini-ai/ui-kit/react';
 
@@ -38,7 +39,7 @@ export function WorkspaceTerminal({ appId }: { appId: string }) {
     stream.addEventListener('data', (event: MessageEvent<string>) => {
       const frame = JSON.parse(event.data) as { data: { data: string } };
       // The input is line-oriented, so hide ANSI cursor commands in the text log.
-      const text = frame.data.data.replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]/g, '');
+      const text = stripControlSequences({ text: frame.data.data });
       setOutput((previous) => (previous + text).slice(-32_000));
     });
     stream.addEventListener('exit', () => {

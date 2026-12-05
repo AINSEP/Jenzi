@@ -36,12 +36,12 @@ function json(response: ServerResponse, status: number, value: unknown) {
 }
 
 /** Host browser actions and the PTY routes on the same loopback origin. */
-export function createApi({ dataDir, origin }: { dataDir: string; origin: string }) {
+export function createApi({ dataDir, repoRoot, origin }: { dataDir: string; repoRoot: string; origin: string }) {
   const previewListeners = new Map<() => void, string>();
   const projects = createProjectTools(dataDir, origin, (id) => {
     for (const [notify, appId] of previewListeners) if (appId === id) notify();
   });
-  const agents = createAgentRuntime(dataDir, projects);
+  const agents = createAgentRuntime(dataDir, repoRoot, projects);
   const attachments = createChatAttachments(dataDir, origin);
   const terminals = createWorkspaceTerminal({ origin, projectRoot: projects.root });
   const shutdown = new AbortController();
@@ -85,10 +85,10 @@ export function createApi({ dataDir, origin }: { dataDir: string; origin: string
     if (activeRuns.size >= 4) throw new BadRequest('Four chat runs are active. Wait for one to finish.');
     activeRuns.add(runKey);
     const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(180_000)]);
-    const scope: AgentToolScope = { busy: false, replyLength };
+    const scope: AgentToolScope = { replyLength };
     const attachmentRunId = randomUUID();
     try {
-      if (id) scope.workspace = { id, snapshot: await projects.read(id, { signal }) };
+      if (id) scope.workspace = { id, snapshot: await projects.readSource(id) };
       const upload = await attachments.claim(input.attachmentRefs, attachmentRunId, signal);
       const text = await agents.run({ selection, prompt: prompt + (upload?.notice ?? ''),
         message: message === undefined ? undefined : message + (upload?.notice ?? ''),

@@ -5,6 +5,7 @@ import { createServer } from 'vite';
 import { createApi } from './api.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
+const repoRoot = resolve(root, '../..');
 
 export async function startShell({ defaultDataDir = join(homedir(), '.jenzi', 'workspace') } = {}) {
   const host = '127.0.0.1';
@@ -12,7 +13,7 @@ export async function startShell({ defaultDataDir = join(homedir(), '.jenzi', 'w
   if (!Number.isInteger(port) || port < 5410 || port > 5419) throw new Error('JENZI_PORT must be between 5410 and 5419.');
   const url = `http://${host}:${port}`;
   const dataDir = resolve(process.env.JENZI_SHELL_DATA_DIR || defaultDataDir);
-  const api = createApi({ dataDir, origin: url });
+  const api = createApi({ dataDir, repoRoot, origin: url });
   const server = await createServer({
     configFile: false,
     root,
