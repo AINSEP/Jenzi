@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 // Expose only the preview actions, never the generic IPC transport.
 contextBridge.exposeInMainWorld('jenziPreview', Object.freeze({
@@ -11,4 +11,9 @@ contextBridge.exposeInMainWorld('jenziPreview', Object.freeze({
     ipcRenderer.on('jenzi:preview:closed', listener);
     return () => ipcRenderer.removeListener('jenzi:preview:closed', listener);
   },
+}));
+
+// Jini's folder drop hook can only recover a native OS path in the desktop shell.
+contextBridge.exposeInMainWorld('jenziFiles', Object.freeze({
+  getPathForFile: (file) => webUtils.getPathForFile(file),
 }));

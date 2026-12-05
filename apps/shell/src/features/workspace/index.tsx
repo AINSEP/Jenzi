@@ -1,11 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
 import { TabBar } from '@jini-ai/ui/tab-strip';
-import { Button, IconButton } from '@jini-ai/ui-kit/react';
+import { Button, IconButton, TextField } from '@jini-ai/ui-kit/react';
 import { PageHeader } from '../../shared/PageHeader';
 import { workspacePath } from '../../shared/paths';
 import type { AppSummary } from '../../shared/contracts';
-import { tabs, type useWorkspace } from './hooks';
+import { tabs, useAppNameEditor, type useWorkspace } from './hooks';
 import { useLivePreview, usePreviewChanges } from './preview.hooks';
 import { PaneEmpty, PreviewError, PreviewFrame, PreviewStatus } from './preview';
 import type { usePreviewWindow } from './preview-window.hooks';
@@ -95,9 +95,30 @@ export function ExpoPreviewPage({ id, name }: { id: string; name: string }) {
 
 const popoutLabel = 'Open preview in its own window';
 
-export function Workspace({ app, agentUpdate, previewWindow, useWorkspaceHook }: {
+function AppName({ app, renameApp }: { app: AppSummary; renameApp: (id: string, name: string) => Promise<void> }) {
+  const { draft, error, saving, trigger, focusEditor, start, change, cancel, save } = useAppNameEditor(app, renameApp);
+
+  return draft === null ? <h1>
+    <button className="workspace-app-name" type="button" ref={trigger} title="Rename app" onClick={start}>{app.name}</button>
+  </h1> : <form className="workspace-rename" onSubmit={(event) => {
+    event.preventDefault();
+    void save();
+  }} onKeyDown={(event) => {
+    if (event.key !== 'Escape' || saving) return;
+    event.preventDefault();
+    event.stopPropagation();
+    cancel();
+  }}>
+    <TextField label="Rename app" ref={focusEditor}
+      value={draft} onValueChange={({ value }) => change(value)} disabled={saving} />
+    <Button variant="secondary" type="submit" disabled={saving || !draft.trim()}>Save</Button>
+    {error && <span className="page-error" role="alert">{error}</span>}
+  </form>;
+}
+
+export function Workspace({ app, agentUpdate, previewWindow, renameApp, useWorkspaceHook }: {
   app: AppSummary; agentUpdate?: { reply?: Parameters<Model['onReply']>[0] };
-  previewWindow: ReturnType<typeof usePreviewWindow>; useWorkspaceHook: () => Model;
+  previewWindow: ReturnType<typeof usePreviewWindow>; renameApp: (id: string, name: string) => Promise<void>; useWorkspaceHook: () => Model;
 }) {
   const model = useWorkspaceHook();
   const { onReply, setTab } = model;
@@ -123,7 +144,7 @@ export function Workspace({ app, agentUpdate, previewWindow, useWorkspaceHook }:
     <section className="workspace-page">
       <header className="workspace-heading">
         <a className="text-link" href="/apps">Apps</a>
-        <RemixIcon name="arrow-right-s-line" size={15} /><h1>{app.name}</h1>
+        <RemixIcon name="arrow-right-s-line" size={15} /><AppName app={app} renameApp={renameApp} />
       </header>
       <section className="workbench" aria-label="Workbench">
         <TabBar tabs={workbenchTabs} activeId={model.tab} ariaLabel="Workbench views"

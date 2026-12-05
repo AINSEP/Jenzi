@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAppWindow } from '@jini-ai/desktop-host/electron/windows';
@@ -95,7 +95,15 @@ if (process.env.JENZI_ELECTRON_PROFILE) app.setPath('userData', process.env.JENZ
 // Electron's ESM entry must finish evaluating before `ready` fires, so a top-level
 // `await app.whenReady()` deadlocks (verified on Electron 43.8.13). Start inside then().
 app.whenReady().then(async () => {
-  const shell = await startShell({ defaultDataDir: join(app.getPath('userData'), 'workspace') });
+  const shell = await startShell({
+    defaultDataDir: join(app.getPath('userData'), 'workspace'),
+    folderPicker: { available: true, async pick() {
+      const owner = BrowserWindow.getAllWindows().find((window) => URL.parse(window.webContents.getURL())?.pathname !== livePreviewRoute);
+      const options = /** @type {import('electron').OpenDialogOptions} */ ({ title: 'Choose a folder', properties: ['openDirectory'] });
+      const result = await (owner ? dialog.showOpenDialog(owner, options) : dialog.showOpenDialog(options));
+      return result.canceled ? null : result.filePaths[0] ?? null;
+    } },
+  });
   const openShellWindow = bindPreviewWindows(shell);
   openShellWindow();
   console.log(`Jenzi desktop is running at ${shell.url} (PID ${process.pid})`);

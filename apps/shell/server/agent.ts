@@ -24,7 +24,7 @@ import { createDurableJsonFile, createNodeDurableJsonPorts } from '@jini-ai/plat
 import { listProcessSnapshots, stopProcesses, waitForProcessExit } from '@jini-ai/platform/process';
 import { buildToolCatalogQuery, createMemoryCatalogStoreFactory } from '@jini-ai/registry/tool-catalog-builder';
 import { engineNames, type AgentInventory, type EngineId, type EngineSelection } from '../src/shared/contracts.ts';
-import { nativeLaunchOptions } from '../src/shared/engine-policy.ts';
+import { launchOptions, nativeLaunchOptions } from '../src/shared/engine-policy.ts';
 import { createAgentSessions, sessionKey } from './agent-sessions.ts';
 import { bindCodexSessionStore } from './codex-session-store.ts';
 import { assistantBridge, reporter, versions } from './daemon-http.ts';
@@ -38,7 +38,7 @@ const instructions = [
   'Only spending money, posting or publishing, sending, and deleting require owner approval. Get approval before carrying out any of those actions, including through native tools. Ordinary local edits do not require approval.',
 ].join(' ');
 const workspaceInstructions = [
-  'Your working directory is the app project. Edit its files directly or use workspace.read and workspace.write_files. If you mix both, list the workspace with workspace.read before writing with the typed tool.',
+  'Your working directory is the app project. Use workspace.rename_app to rename the current app. Edit its files directly or use workspace.read and workspace.write_files. If you mix both, list the workspace with workspace.read before writing with the typed tool.',
   'For an empty workspace, set platform to expo through workspace.write_files if switching from React to Expo. For React web, include src/main.jsx mounting into #root.',
   'In Expo, write src/App.tsx with a default component using React Native views and src/hooks.ts for shareable hooks and logic. Jenzi supplies the pinned Expo package and entry point for Preview.',
   'Keep application logic in src/hooks.ts and keep views focused on rendering. Use relative imports for local files. Keep the current platform on follow-up edits.',
@@ -163,7 +163,7 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
           allowPersonalMcpSetup: nativeLaunchOptions.nativeCapabilities.userMcp,
           runOptions: {
             ...resolveResumeSessionField({ storedSessionId: scope?.resumeSessionId ?? null }),
-            ...nativeLaunchOptions,
+            ...launchOptions(scope?.preferSubagents, input.agentId),
             systemPromptOverlay: `${instructions} ${scope?.workspace
               ? `The current workspace targets ${scope.workspace.snapshot.platform}. ${workspaceInstructions}`
               : 'Use apps.create to create an empty project when asked. Set platform to expo for an Expo or React Native app, then tell the user to open its workspace to build it.'} ${scope?.replyLength ? replyGuidance[scope.replyLength] : ''}`,
@@ -308,7 +308,7 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
       const selection = await launchSelection(turn.selection);
       signal.throwIfAborted();
       const tools = engineToolCatalog(Boolean(scope.workspace));
-      const toolScope = createHash('sha256').update(JSON.stringify([scope.cwd, scope.workspace?.snapshot.platform, tools, nativeLaunchOptions])).digest('hex');
+      const toolScope = createHash('sha256').update(JSON.stringify([scope.cwd, scope.workspace?.snapshot.platform, tools, launchOptions(scope.preferSubagents, selection.agentId), ...(scope.folders?.length ? [scope.folders] : [])])).digest('hex');
       const session = conversationId ? sessions.begin({ conversationId, key: sessionKey(selection, toolScope),
         previousReplyId: turn.message && replyId ? previousReplyId : undefined }) : undefined;
       binding = session?.binding;

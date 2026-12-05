@@ -2,18 +2,22 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
+import { createNativeFolderPicker } from '@jini-ai/cms/fs-files/native-folder-picker';
 import { createApi } from './api.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const repoRoot = resolve(root, '../..');
 
-export async function startShell({ defaultDataDir = join(homedir(), '.jenzi', 'workspace') } = {}) {
+export async function startShell({
+  defaultDataDir = join(homedir(), '.jenzi', 'workspace'),
+  folderPicker = createNativeFolderPicker({ platform: process.platform, env: process.env }),
+} = {}) {
   const host = '127.0.0.1';
   const port = Number(process.env.JENZI_PORT ?? 5410);
   if (!Number.isInteger(port) || port < 5410 || port > 5419) throw new Error('JENZI_PORT must be between 5410 and 5419.');
   const url = `http://${host}:${port}`;
   const dataDir = resolve(process.env.JENZI_SHELL_DATA_DIR || defaultDataDir);
-  const api = createApi({ dataDir, repoRoot, origin: url });
+  const api = createApi({ dataDir, repoRoot, origin: url, folderPicker });
   const server = await createServer({
     configFile: false,
     root,

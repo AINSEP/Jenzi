@@ -1,0 +1,58 @@
+#!/usr/bin/env node
+// Deterministic Claude-compatible fixture. Jenzi still launches its real Jini engine and MCP host.
+import { appendFileSync, readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+
+const args = process.argv.slice(2);
+if (args.includes('--version')) { console.log('2.1.100 (Claude Code)'); process.exit(); }
+if (args.includes('--help')) { console.log('--add-dir --model --effort --mcp-config'); process.exit(); }
+if (args[0] === 'auth') { console.log(JSON.stringify({ loggedIn: true })); process.exit(); }
+if (!args.includes('--output-format')) process.exit();
+const stdin = createInterface({ input: process.stdin });
+const line = await new Promise(resolve => stdin.once('line', resolve));
+stdin.close();
+process.stdin.pause();
+const prompt = JSON.stringify(JSON.parse(line).message);
+const resume = args.includes('--resume') ? args[args.indexOf('--resume') + 1] : null;
+const session = resume ?? randomUUID();
+const record = (row) => appendFileSync('__LAUNCH_LOG__', JSON.stringify(row) + '\n');
+record({ args, prompt, resume, session, cwd: process.cwd() });
+const emit = (payload) => console.log(JSON.stringify(payload));
+emit({ type: 'system', subtype: 'init', session_id: session });
+if (prompt.includes('Fixture call rename tool')) {
+  try {
+    const configArg = args[args.indexOf('--mcp-config') + 1];
+    const config = JSON.parse(configArg.startsWith('{') ? configArg : readFileSync(configArg, 'utf8'));
+    const server = Object.values(config.mcpServers).find(x => x.args?.some(arg => arg.endsWith('mcp-observer.mjs')));
+    const mcp = spawn(server.command, server.args, { env: { ...process.env, ...server.env }, stdio: ['pipe', 'pipe', 'ignore'] });
+    try {
+      const responses = createInterface({ input: mcp.stdout });
+      const inbox = new Map();
+      responses.on('line', (line) => { const message = JSON.parse(line); inbox.get(message.id)?.(message); });
+      const request = (id, method, params) => new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(method + ' timed out')), 2500);
+        inbox.set(id, message => { clearTimeout(timer); resolve(message.result ?? message.error); });
+        mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+      });
+      await request(1, 'initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'dock-fixture', version: '1' } });
+      mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
+      const list = await request(2, 'tools/list', {});
+      const tool = list.tools.find(x => x.name === 'execute_delegated_tool');
+      if (!tool) throw new Error(JSON.stringify(list));
+      const fields = tool.inputSchema.properties;
+      const params = Object.fromEntries(Object.keys(fields).flatMap(key =>
+        /^(tool|toolId|toolName|tool_id|name)$/.test(key) ? [[key, 'workspace.rename_app']]
+          : /^(args|arguments|input|tool_input|toolInput)$/.test(key) ? [[key, { name: 'Renamed by agent tool' }]] : []));
+      const result = await request(3, 'tools/call', { name: tool.name, arguments: params });
+      record({ renameToolResult: result });
+    } finally { mcp.kill(); }
+  } catch (error) { record({ renameToolResult: { isError: true, message: error.message } }); }
+}
+const answer = prompt.includes('Fixture long reply') ? 'Fixture long response: ' + 'x'.repeat(70_000) : 'Fixture engine replied.';
+emit({ type: 'assistant', session_id: session, message: {
+  id: randomUUID(), role: 'assistant', model: 'claude-sonnet-fixture', stop_reason: 'end_turn',
+  content: [{ type: 'text', text: answer }], usage: { input_tokens: 1, output_tokens: 1 },
+} });
+emit({ type: 'result', subtype: 'success', is_error: false, session_id: session, result: answer });

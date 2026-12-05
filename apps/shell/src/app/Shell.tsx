@@ -122,7 +122,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
     // Record ownership before a document-level picker listener closes its non-modal portal.
     const owned = new WeakSet<KeyboardEvent>();
     const recordOwner = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && (visibleLayers.querySelector('.jini-runtime-popover, .jini-dock-settings-menu') ||
+      if (event.key === 'Escape' && (visibleLayers.querySelector('.jini-runtime-popover, .jini-dock-settings-menu, .jini-conv-menu, .jini-conv-rename') ||
         isEscapeOwnedByInnerLayer({ key: event.key, defaultPrevented: event.defaultPrevented, root: visibleLayers, orFallbackSync }))) {
         owned.add(event);
       }
@@ -137,10 +137,11 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
       document.removeEventListener('keydown', escape);
     };
   }, [chatOpen, closeChat]);
-  const onReply = useCallback((reply: AgentReply) => {
-    if (workspaceId) setWorkspaceReply({ id: workspaceId, reply });
-  }, [workspaceId]);
   const { refresh } = apps;
+  const onReply = useCallback((reply: AgentReply) => {
+    if (reply.app) refresh();
+    if (workspaceId && reply.workspace) setWorkspaceReply({ id: workspaceId, reply });
+  }, [workspaceId, refresh]);
   const onSettled = useCallback(() => {
     if (workspaceId) setWorkspaceReply({ id: workspaceId });
     else refresh();
@@ -151,7 +152,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
     { id: 'apps', description: 'List apps', nav: { label: 'Apps', group: vibeGroup },
       render: () => <AppsPage useAppsHook={() => apps} /> },
     { id: 'workspace', description: 'Build apps', nav: { label: 'Workspace', group: vibeGroup }, render: () => activeApp
-      ? <Workspace key={activeApp.id} app={activeApp} previewWindow={previewWindow}
+      ? <Workspace key={activeApp.id} app={activeApp} previewWindow={previewWindow} renameApp={apps.rename}
           useWorkspaceHook={() => useWorkspace({ id: activeApp.id, invoke })}
           agentUpdate={workspaceReply?.id === activeApp.id ? workspaceReply : undefined}
         />

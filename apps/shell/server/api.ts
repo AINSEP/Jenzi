@@ -1,11 +1,14 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { ToolInputError } from '@jini-ai/core';
+import type { NativeFolderPicker } from '@jini-ai/cms/fs-files/native-folder-picker';
 import type { AgentEvent } from '@jini-ai/chat/core';
 import { createSseStream } from '@jini-ai/core/contracts/server';
 import { sendWebResponse } from '@jini-ai/http-kit/node-bridge';
 import { appIdPattern, changedFiles, engineNames, type AgentReply, type EngineId, type EngineSelection } from '../src/shared/contracts.ts';
 import { createAgentRuntime } from './agent.ts';
+import { createChatHistory } from './chat-history.ts';
+import { attachedFolders, bindFolders, FolderPickerBusy } from './folders.ts';
 import { createChatAttachments } from './chat-attachments.ts';
 import { reporter, routeHost } from './daemon-http.ts';
 import { BadRequest, createProjectTools, object, string, type AgentToolScope } from './project-tools.ts';
@@ -36,7 +39,7 @@ function json(response: ServerResponse, status: number, value: unknown) {
 }
 
 /** Host browser actions and the PTY routes on the same loopback origin. */
-export function createApi({ dataDir, repoRoot, origin }: { dataDir: string; repoRoot: string; origin: string }) {
+export function createApi({ dataDir, repoRoot, origin, folderPicker }: { dataDir: string; repoRoot: string; origin: string; folderPicker: NativeFolderPicker }) {
   type PreviewConnection = {
     id: string; lease: ReturnType<ReturnType<typeof createProjectTools>['openPreviewView']>;
     stopWatching: () => void;
@@ -47,6 +50,8 @@ export function createApi({ dataDir, repoRoot, origin }: { dataDir: string; repo
     for (const view of previewViews.values()) if (view.id === id) view.notify?.();
   };
   const projects = createProjectTools(dataDir, origin, notifyWorkspace);
+  const history = createChatHistory(dataDir, projects.readApp);
+  const folders = bindFolders(folderPicker);
   const agents = createAgentRuntime(dataDir, repoRoot, projects);
   const attachments = createChatAttachments(dataDir, origin);
   const terminals = createWorkspaceTerminal({ origin, projectRoot: projects.root });
@@ -133,7 +138,7 @@ export function createApi({ dataDir, repoRoot, origin }: { dataDir: string; repo
     if (activeRuns.size >= 4) throw new BadRequest('Four chat runs are active. Wait for one to finish.');
     activeRuns.add(runKey);
     const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(180_000)]);
-    const scope: AgentToolScope = { replyLength };
+    const scope: AgentToolScope = { replyLength, preferSubagents: input.preferSubagents !== false };
     const attachmentRunId = randomUUID();
     let baseline: Awaited<ReturnType<typeof projects.readSource>> | undefined;
     let result: AgentReply = { text: '' };
@@ -142,16 +147,20 @@ export function createApi({ dataDir, repoRoot, origin }: { dataDir: string; repo
         baseline = await projects.readSource(id, signal);
         scope.workspace = { id, snapshot: baseline };
       }
+      const paths = await attachedFolders(input.folders);
+      scope.folders = paths;
       const upload = await attachments.claim(input.attachmentRefs, attachmentRunId, signal);
-      const text = await agents.run({ selection, prompt: prompt + (upload?.notice ?? ''),
-        message: message === undefined ? undefined : message + (upload?.notice ?? ''),
-        attachments: upload?.fields, conversationId, previousReplyId, replyId, receivedAt, scope, signal, onEvent });
-      result = { text, workspace: scope.workspace?.updated };
+      const folderNote = paths.length ? '\n\nFolders attached by the user (local paths): ' + JSON.stringify(paths) : '';
+      const note = (upload?.notice ?? '') + folderNote;
+      const approved = paths.length ? { ...upload?.fields, extraAllowedDirs: paths } : upload?.fields;
+      const text = await agents.run({ selection, prompt: prompt + note, message: message === undefined ? undefined : message + note,
+        attachments: approved, conversationId, previousReplyId, replyId, receivedAt, scope, signal, onEvent });
+      result = { text, workspace: scope.workspace?.updated, app: scope.workspace?.renamedApp };
     } catch (error) {
       const message = signal.reason?.name === 'TimeoutError' ? 'The engine did not finish within three minutes.'
         : error instanceof Error ? error.message : 'The engine failed.';
       if (!requestSignal.aborted) reporter.record({ error, step: 'Run engine', operation: 'jenzi.chat' });
-      result = { text: '', error: message, workspace: scope.workspace?.updated };
+      result = { text: '', error: message, workspace: scope.workspace?.updated, app: scope.workspace?.renamedApp };
     } finally {
       // Capture the last native write even if the view watcher is still debouncing or no view is open.
       if (id && baseline && scope.cwd && !shutdown.signal.aborted) {
@@ -184,6 +193,7 @@ export function createApi({ dataDir, repoRoot, origin }: { dataDir: string; repo
     try {
       const result = await reply(input, signal, (event) => send('agent', event), receivedAt);
       if (result.workspace) send('workspace', result.workspace);
+      if (result.app) send('app', result.app);
       if (result.error) send('error', { message: result.error });
       else send('end', {});
     } catch (error) {
@@ -243,13 +253,15 @@ export function createApi({ dataDir, repoRoot, origin }: { dataDir: string; repo
         }
         const result = tool === 'agent.inventory' ? await agents.inventory(input.rescan === true, signal)
           : tool === 'agent.reply' ? await reply(input, signal, () => {}, receivedAt)
+          : typeof tool === 'string' && tool.startsWith('chat.') ? await history.dispatch(tool, input)
+          : typeof tool === 'string' && tool.startsWith('folders.') ? await folders(tool, input)
           : tool === 'workspace.preview_shown' || (tool === 'workspace.preview' && input.viewId !== undefined)
             ? await previewAction(tool, input, signal) : await projects.dispatch(tool, input, signal);
         if (!response.destroyed) json(response, 200, result);
       } catch (error) {
         if (response.destroyed) return;
         if (response.headersSent) { response.destroy(); return; }
-        const status = error instanceof BadRequest || error instanceof ToolInputError ? 400 : 422;
+        const status = error instanceof FolderPickerBusy ? 409 : error instanceof BadRequest || error instanceof ToolInputError ? 400 : 422;
         if (status === 422) reporter.record({ error, step: 'Execute action', operation: 'jenzi.tools' });
         json(response, status, { error: error instanceof Error ? error.message : 'The action failed.' });
       }
@@ -263,6 +275,6 @@ export function createApi({ dataDir, repoRoot, origin }: { dataDir: string; repo
     for (const view of previewViews.values()) clearTimeout(view.expiry);
     await Promise.allSettled([terminals.close(), agents.dispose(), ...pending]);
     try { await projects.close(); }
-    finally { previewViews.clear(); await attachments.close(); }
+    finally { previewViews.clear(); history.close(); await attachments.close(); }
   } };
 }
