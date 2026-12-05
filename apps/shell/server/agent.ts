@@ -16,6 +16,7 @@ import { selectRunHistoryPrompt } from '@jini-ai/daemon/run-start-decisions';
 import { createJsonConversationStore } from '@jini-ai/daemon/host/store/json';
 import { createNodeCredentialCrypto } from '@jini-ai/daemon/run-credentials';
 import { extractSessionRefFromEndEvent, resolveResumeSessionField } from '@jini-ai/daemon/session-coordination';
+import { installOwnedJsonAgent } from '@jini-ai/mcp';
 import { createAtomicWriterPort, createFileLockPort } from '@jini-ai/node-adapters/fs';
 import { createProcessControlPort, nodeCommandShell, nodeSpawnPort } from '@jini-ai/node-adapters/process';
 import { backupOriginalOnce, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
@@ -23,26 +24,25 @@ import { createDurableJsonFile, createNodeDurableJsonPorts } from '@jini-ai/plat
 import { listProcessSnapshots, stopProcesses, waitForProcessExit } from '@jini-ai/platform/process';
 import { buildToolCatalogQuery, createMemoryCatalogStoreFactory } from '@jini-ai/registry/tool-catalog-builder';
 import { engineNames, type AgentInventory, type EngineId, type EngineSelection } from '../src/shared/contracts.ts';
+import { nativeLaunchOptions } from '../src/shared/engine-policy.ts';
 import { createAgentSessions, sessionKey } from './agent-sessions.ts';
+import { bindCodexSessionStore } from './codex-session-store.ts';
 import { assistantBridge, reporter, versions } from './daemon-http.ts';
 import { engineToolCatalog, type AgentToolScope, type createProjectTools } from './project-tools.ts';
 
 export const operator: Principal = { id: 'jenzi-operator', roles: ['owner'] };
 const engineIds = Object.keys(engineNames) as EngineId[];
-export const claudeAllowedTools = [
-  'mcp__jini__search_tools', 'mcp__jini__describe_tool',
-  'mcp__jini__execute_readonly_delegated_tool', 'mcp__jini__execute_delegated_tool',
-] as const;
 const instructions = [
-  'You are the Jenzi assistant. Find tools with the jini MCP search_tools and inspect their schema with describe_tool. Call read-only tools with execute_readonly_delegated_tool and write tools with execute_delegated_tool.',
-  'Use the tools for project changes. Report what they confirm.',
+  'You are the Jenzi assistant. You have full access to your native CLI tools, including the shell and direct file edits.',
+  'The Jini MCP bridge is also available. Find Jenzi tools with search_tools and describe_tool, use execute_readonly_delegated_tool for reads and execute_delegated_tool for writes.',
+  'Only spending money, posting or publishing, sending, and deleting require owner approval. Get approval before carrying out any of those actions, including through native tools. Ordinary local edits do not require approval.',
 ].join(' ');
 const workspaceInstructions = [
-  'Read and edit the current project with workspace.read and workspace.write_files. Write complete source files in one batch for a new app.',
-  'For an empty workspace, set platform to expo for an Expo or React Native request. For React web, include src/main.jsx mounting into #root.',
-  'In Expo, write src/App.tsx with a default component using React Native views and src/hooks.ts for shareable hooks and logic. Jenzi supplies the pinned Expo package and the entry point.',
+  'Your working directory is the app project. Edit its files directly or use workspace.read and workspace.write_files. If you mix both, list the workspace with workspace.read before writing with the typed tool.',
+  'For an empty workspace, set platform to expo through workspace.write_files if switching from React to Expo. For React web, include src/main.jsx mounting into #root.',
+  'In Expo, write src/App.tsx with a default component using React Native views and src/hooks.ts for shareable hooks and logic. Jenzi supplies the pinned Expo package and entry point for Preview.',
   'Keep application logic in src/hooks.ts and keep views focused on rendering. Use relative imports for local files. Keep the current platform on follow-up edits.',
-  'Call workspace.build and workspace.refresh_preview. Fix any errors before reporting success. Preserve unrelated behavior on follow-up edits.',
+  'Check your build and preview with workspace.build or workspace.refresh_preview. Fix errors before reporting success and preserve unrelated behavior.',
 ].join(' ');
 const replyGuidance = {
   short: 'Keep the reply concise and lead with the result.',
@@ -67,15 +67,17 @@ type Host = AssistantHost<AgentToolScope>;
 type HostBindings = AssistantHostRequired<AgentToolScope, undefined, ChatMessage>;
 type AttemptTiming = { mode: 'fresh' | 'resume'; runId?: string; spawnAt?: number; mcpReadyAt?: number; firstTextAt?: number; completionAt?: number };
 
+function isInsideRepo(repo: string, target: string) {
+  return pathContains({ root: repo.normalize('NFC'), target: target.normalize('NFC') },
+    { separator: sep as '/' | '\\', caseSensitive: false });
+}
 
 /** Keep the CLI's instruction discovery outside the repo, regardless of the profile's state path. */
 export async function ensureAgentWorkDir(dataDir: string, repoRoot: string) {
   const [repo, home] = await Promise.all([realpath(repoRoot), realpath(homedir())]);
   const profile = createHash('sha256').update(dataDir).digest('hex').slice(0, 24);
   const directory = join(home, `.jenzi-agent-${profile}`);
-  const outsideRepo = (target: string) => !pathContains({ root: repo.normalize('NFC'), target: target.normalize('NFC') },
-    { separator: sep as '/' | '\\', caseSensitive: false });
-  if (!outsideRepo(directory)) throw new Error('Jenzi needs an agent working directory outside its repository.');
+  if (isInsideRepo(repo, directory)) throw new Error('Jenzi needs an agent working directory outside its repository.');
   await mkdir(directory, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'EEXIST') throw error;
   });
@@ -87,7 +89,7 @@ export async function ensureAgentWorkDir(dataDir: string, repoRoot: string) {
     throw new Error('The Jenzi agent working directory must be private and owned by the current user.');
   }
   const resolved = await realpath(directory);
-  if (!outsideRepo(resolved)) throw new Error('Jenzi needs an agent working directory outside its repository.');
+  if (isInsideRepo(repo, resolved)) throw new Error('Jenzi needs an agent working directory outside its repository.');
   return resolved;
 }
 
@@ -101,32 +103,17 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
   const sessions = createAgentSessions(stateDir);
   const receipts = join(stateDir, 'mcp-ready');
   const attemptTiming = new AsyncLocalStorage<AttemptTiming>();
-  const agentRuntime = createAgentRuntimeBindings({ runtime: {
-    ...runtime,
-    getAgentDef(required) {
-      const def = runtime.getAgentDef(required);
-      if (def?.id === 'codex') {
-        // Jini stages a temporary CODEX_HOME with only its bridge when user MCP is off.
-        return { ...def, mcpIsolation: { perRun: 'Jini 0.7.5 isolated CODEX_HOME, Codex 0.172.0 (2026-12-04)' } };
-      }
-      if (def?.id === 'claude') {
-        return { ...def, mcpIsolation: { perRun: 'Claude Code 2.1.337 --strict-mcp-config (2026-12-04)' } };
-      }
-      if (def?.id !== 'antigravity') return def;
-      // The 0.7.5 agy definition uses print mode. Current agy accepts scoped MCP via ACP.
-      return { ...def, streamFormat: 'acp-json-rpc', externalMcpInjection: 'acp-merge',
-        fullCliAccessOnly: false, needsAgentLogFile: false, eventParser: undefined, stdoutPolicy: undefined,
-        argvPromptPosition: undefined, maxPromptArgBytes: undefined, acpMcpEnvFormat: 'array',
-        buildArgs: () => ['acp', '--sandbox'] };
-    },
-  } });
+  const agentRuntime = bindCodexSessionStore(createAgentRuntimeBindings({ runtime }), dataDir, env.CODEX_HOME);
   let host: Promise<Host> | undefined;
 
   async function startHost(workDir: string) {
     await mkdir(receipts, { recursive: true, mode: 0o700 });
     const file = createDurableJsonFile({ ...createNodeDurableJsonPorts({}), filePath: join(stateDir, 'conversations.json'),
       notices: { prefix: '[Jenzi]', lockTimeout: () => 'Jenzi conversation storage is busy.' } });
-    const serveScript = fileURLToPath(new URL('./mcp-observer.mjs', import.meta.url));
+    const launch = { command: process.execPath, args: [fileURLToPath(new URL('./mcp-observer.mjs', import.meta.url)), receipts],
+      env: process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {} as Record<string, string> };
+    const fileLock = createFileLockPort({ withFileLock });
+    const writer = createAtomicWriterPort({ writeFileAtomicAsync, writeJsonFileAtomicAsync, backupOriginalOnce });
     const bindings: HostBindings = {
       app: assistantBridge,
       identity: { principal: operator, contextRef: 'jenzi-chat', auditWorkspaceId: 'jenzi' },
@@ -143,8 +130,7 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
           },
           commandShell: nodeCommandShell({ env: runtime.hostEnv }),
           processes: createProcessControlPort({ functions: { listProcessSnapshots, stopProcesses, waitForProcessExit } }),
-          fileLock: createFileLockPort({ withFileLock }),
-          writer: createAtomicWriterPort({ writeFileAtomicAsync, writeJsonFileAtomicAsync, backupOriginalOnce }),
+          fileLock, writer,
         },
         executorOptions: { claudeConfigDirIsolationEnabled: false },
       },
@@ -160,24 +146,24 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
       conversations: createJsonConversationStore({ file, now: Date.now, newId: randomUUID }),
       credentials: createNodeCredentialCrypto({}),
       mcp: {
-        launch: { command: process.execPath, args: [serveScript, receipts],
-          env: process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {} },
-        prepare() {},
+        launch,
+        async prepare({ agentId, allowed }) {
+          if (runtime.getAgentDef({ id: agentId })?.externalMcpInjection !== 'env-passthrough') return;
+          // agy print mode reads the personal registry and inherits run credentials at spawn.
+          // A distinct static entry leaves the user's existing jini connector intact.
+          await installOwnedJsonAgent({ agentId, allowed, spec: launch,
+            ctx: { home: homedir(), platform: process.platform, serverName: 'jenzi' }, files: { fileLock, writer } });
+        },
       },
       turn: {
         snapshotScope: ({ scope }) => scope,
         readSignals: () => undefined,
         plan: ({ input, scope }) => ({
-          prompt: input.prompt, cwd: workDir, auditLocation: scope?.workspace?.id ?? 'jenzi',
-          allowPersonalMcpSetup: false,
+          prompt: input.prompt, cwd: scope?.cwd ?? workDir, auditLocation: scope?.workspace?.id ?? 'jenzi',
+          allowPersonalMcpSetup: nativeLaunchOptions.nativeCapabilities.userMcp,
           runOptions: {
             ...resolveResumeSessionField({ storedSessionId: scope?.resumeSessionId ?? null }),
-            permissionMode: 'restricted',
-            ...(input.agentId === 'claude' ? { allowedTools: claudeAllowedTools } : {}),
-            ...(input.agentId === 'antigravity' ? {} : {
-              nativeToolAccess: false,
-              nativeCapabilities: { userMcp: false, userSettings: false, web: false },
-            }),
+            ...nativeLaunchOptions,
             systemPromptOverlay: `${instructions} ${scope?.workspace
               ? `The current workspace targets ${scope.workspace.snapshot.platform}. ${workspaceInstructions}`
               : 'Use apps.create to create an empty project when asked. Set platform to expo for an Expo or React Native app, then tell the user to open its workspace to build it.'} ${scope?.replyLength ? replyGuidance[scope.replyLength] : ''}`,
@@ -200,9 +186,8 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
 
   async function inventory(rescan: boolean, signal: AbortSignal): Promise<AgentInventory[]> {
     const detected = await runtime.detectAgents({ agentIds: engineIds }, { force: rescan, signal });
-    return detected.flatMap(({ id, available, authStatus, models, ...info }) => !Object.hasOwn(engineNames, id) ? [] : [{
+    return detected.flatMap(({ id, available, authStatus, models, fullCliAccessNote: _note, ...info }) => !Object.hasOwn(engineNames, id) ? [] : [{
       ...info, id: id as EngineId, name: engineNames[id as EngineId], available, authStatus, models,
-      ...(id === 'antigravity' ? { fullCliAccessOnly: false, fullCliAccessNote: undefined } : {}),
     }]);
   }
 
@@ -233,8 +218,8 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
     const runPrompt = selectRunHistoryPrompt({ prompt: turn.message ?? turn.prompt, coldStartContext: turn.prompt,
       resumeSessionId: resumeSessionId ?? undefined, carriesOwnMemory: true });
     const currentScope = scope.workspace
-      ? `Current Jenzi scope: ${scope.workspace.snapshot.platform} workspace ${scope.workspace.id}. Use its workspace tools.`
-      : 'Current Jenzi scope: app lobby. Only app creation is available.';
+      ? `Current Jenzi scope: ${scope.workspace.snapshot.platform} workspace ${scope.workspace.id}. You have full native access in its project folder. Its Jini workspace tools are also available.`
+      : 'Current Jenzi scope: app lobby. You have full native access and can use apps.create to create a Jenzi project.';
     const prompt = resumeSessionId
       ? `${currentScope} ${scope.replyLength ? replyGuidance[scope.replyLength] : ''}\n\n${runPrompt}` : runPrompt;
     let activity = false;
@@ -312,13 +297,18 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
     let binding: ReturnType<typeof sessions.begin>['binding'] | undefined;
     let completedSessionId: string | undefined;
     try {
+      if (scope.workspace) {
+        const [cwd, repo] = await Promise.all([projects.root(scope.workspace.id).then((path) => realpath(path)), realpath(repoRoot)]);
+        if (isInsideRepo(repo, cwd)) throw new Error('Move Jenzi workspace data outside its repository before starting an engine.');
+        scope.cwd = cwd;
+      }
       const workDir = await ensureAgentWorkDir(dataDir, repoRoot);
       const daemon = await (host ??= startHost(workDir).catch((error: unknown) => { host = undefined; throw error; }));
       signal.throwIfAborted();
       const selection = await launchSelection(turn.selection);
       signal.throwIfAborted();
       const tools = engineToolCatalog(Boolean(scope.workspace));
-      const toolScope = createHash('sha256').update(JSON.stringify([scope.workspace?.snapshot.platform, tools])).digest('hex');
+      const toolScope = createHash('sha256').update(JSON.stringify([scope.cwd, scope.workspace?.snapshot.platform, tools, nativeLaunchOptions])).digest('hex');
       const session = conversationId ? sessions.begin({ conversationId, key: sessionKey(selection, toolScope),
         previousReplyId: turn.message && replyId ? previousReplyId : undefined }) : undefined;
       binding = session?.binding;

@@ -17,6 +17,7 @@ import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import '@jini-ai/chat/react/styles/chat-settings.css';
 import { attachmentHint, attachmentImageType, attachmentText, maxAttachmentBytes, maxBatchBytes, maxFiles, maxTextBytes } from '../../shared/attachment-policy';
 import type { AgentReply, AppSummary } from '../../shared/contracts';
+import { nativeLaunchOptions } from '../../shared/engine-policy';
 import { runtimeAccess, useEngineSelection, useScopedThread, useScopedTransport } from './hooks';
 import { useDockPreferences } from './preferences';
 
@@ -56,7 +57,18 @@ const localExecution: ExecutionConfig = {
 };
 const noNativeFolder = { available: false, picking: false, pickFolder: noop };
 const closedDrop = { notice: null, dismiss: noop, retry: noop, handleDropCapture: noop, insertFolderPath: noop, showPathHint: noop };
-const noPermissions = { enabled: false, canEdit: false, capabilities: [], onChange: noop, nativeToolPolicy: undefined, onMoreSettings: undefined };
+const permissionLabels = {
+  shell: ['Shell', 'Run native commands.'], fileWrite: ['File edits', 'Create and edit files directly.'],
+  userMcp: ['Personal MCP servers', 'Use the CLI’s configured MCP tools.'], subagents: ['Subagents', 'Delegate work on engines that support it.'],
+  userSettings: ['Personal settings', 'Load the CLI’s own settings.'], web: ['Web tools', 'Use the engine’s native web tools.'],
+  workflows: ['Workflows', 'Use the CLI’s native workflows.'], loginEnvironment: ['Login environment', 'Use the local CLI environment.'],
+} satisfies Record<keyof typeof nativeLaunchOptions.nativeCapabilities, [string, string]>;
+const fullPermissions = { enabled: true, canEdit: false, nativeToolPolicy: nativeLaunchOptions, onChange: noop,
+  unavailableReason: 'Jenzi runs local engines with full CLI access.', capabilities: Object.entries(nativeLaunchOptions.nativeCapabilities)
+    .map(([key, enabled]) => {
+      const [label, description] = permissionLabels[key as keyof typeof permissionLabels];
+      return { key, enabled, label, description };
+    }) };
 
 const DockHost = createContext<{
   title: string; close: () => void; expand: () => void; expanded: boolean;
@@ -95,7 +107,7 @@ const binding: AssistantDockBinding = {
       useChatAgentPlugins: () => useDockHost().preferences.plugins,
       useAssistantRuntimePreferences: () => useDockHost().preferences.runtime,
       useChatSettingsDialog,
-      useDockAgentPermissions: () => noPermissions,
+      useDockAgentPermissions: ({ openSettings }) => ({ ...fullPermissions, onMoreSettings: openSettings }),
       useExecutionConfig: () => {
         const { localCliSelection: { agentId, reasoning } } = useDockHost().engine;
         const executionConfig = useMemo(() => ({

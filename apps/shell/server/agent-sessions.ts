@@ -5,9 +5,12 @@ import type { EngineSelection } from '../src/shared/contracts.ts';
 
 type Binding = { conversationId: string; key: string; attempt: string; replyId?: string; sessionId?: string };
 
-/** Match the exact launch selection and tool exposure, never just the engine or workspace. */
+/** Match the launch selection, tool exposure and native store, never just the engine or workspace. */
 export function sessionKey({ agentId, model, reasoning }: EngineSelection, toolScope: string) {
-  return JSON.stringify([agentId, model ?? '', reasoning && reasoning !== 'default' ? reasoning : '', toolScope]);
+  const key = [agentId, model ?? '', reasoning && reasoning !== 'default' ? reasoning : '', toolScope];
+  // Pre-migration Codex IDs live in the owner's home. A key mismatch uses the saved transcript.
+  if (agentId === 'codex') key.push('jenzi-codex-state-v1');
+  return JSON.stringify(key);
 }
 
 /** A turn consumes the previous completed binding. Only this attempt can install its successor. */

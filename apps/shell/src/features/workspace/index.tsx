@@ -75,10 +75,10 @@ function Diff({ model }: { model: Model }) {
   const changes = model.snapshot?.changes ?? [];
   if (!changes.length) return <PaneEmpty icon="git-merge-line">No changes in this session.</PaneEmpty>;
   return <div className="diff-pane">{changes.map(({ path, before, after }) => <section key={path}>
-    <h2>{path} <span>{before === null ? 'Added' : 'Modified'}</span></h2>
+    <h2>{path} <span>{before === null ? 'Added' : after === null ? 'Removed' : 'Modified'}</span></h2>
     <div className="diff-files">
       {before !== null && <div><div className="diff-caption diff-before">Before</div><pre>{before}</pre></div>}
-      <div><div className="diff-caption diff-after">After</div><pre>{after}</pre></div>
+      {after !== null && <div><div className="diff-caption diff-after">After</div><pre>{after}</pre></div>}
     </div>
   </section>)}</div>;
 }
