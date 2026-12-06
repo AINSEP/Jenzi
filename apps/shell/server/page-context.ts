@@ -1,5 +1,5 @@
 import { appIdPattern } from '../src/shared/contracts.ts';
-import { shellPage, workbenchTab, workbenchTabId, type PageContext } from '../src/shared/shell-pages.ts';
+import { isAppPage, shellPage, workbenchTab, workbenchTabId, type PageContext } from '../src/shared/shell-pages.ts';
 
 const id = (value: unknown) => typeof value === 'string' && appIdPattern.test(value) ? value : undefined;
 const file = (value: unknown) => typeof value === 'string' && /^[\w./-]{1,150}$/.test(value) ? value : undefined;
@@ -12,14 +12,14 @@ export function turnPageContext(value: unknown): PageContext | null {
   if (typeof input.route !== 'string' || input.route.length > 1000) return null;
   const path = input.route.split('?')[0];
   if (!/^\/(?!\/)[\w/-]*$/.test(path)) return null;
+  const page = shellPage(path);
   const query = new URLSearchParams(input.route.slice(path.length));
   const clean = new URLSearchParams();
   for (const [key, normalize] of Object.entries({ app: id, board: id, screen: id, task, tab: workbenchTab, file })) {
     const parsed = normalize(query.get(key));
-    if (parsed !== undefined) clean.set(key, key === 'tab' ? parsed.toLowerCase() : parsed);
+    if (isAppPage(page) && parsed !== undefined) clean.set(key, key === 'tab' ? parsed.toLowerCase() : parsed);
   }
-  const page = shellPage(path);
-  const context: PageContext = { page, route: path + (clean.size ? '?' + clean : ''), appId: id(input.appId) };
+  const context: PageContext = { page, route: path + (clean.size ? '?' + clean : ''), appId: isAppPage(page) ? id(input.appId) : undefined };
   if (page === 'workspace') {
     const tab = workbenchTab(input.tab);
     if (tab) context.tab = workbenchTabId(tab);

@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client';
-import { TooltipLayer } from '@jini-ai/ui';
+import { I18nProvider, TooltipLayer } from '@jini-ai/ui';
 import { applyAdminTheme, defaultAdminTheme, resolveColorScheme } from '@jini-ai/ui/theme';
 import { UiKitProvider } from '@jini-ai/ui/react-kit';
 import { createKit, KitProvider, SecretInput, useOverlayContainer, useSecretReveal } from '@jini-ai/ui-kit/react';
@@ -15,6 +15,8 @@ import '../styles/pages.css';
 import '../styles/assistant.css';
 import '../styles/workspace.css';
 import { Shell } from './Shell';
+import { dictionaries } from '../features/settings/i18n';
+import { initialLocale, localePersistence } from '../features/settings/hooks';
 import { readShellScheme, themeEnvironment } from './hooks';
 import { LivePreviewEntry } from '../features/workspace';
 import { livePreviewRoute } from '../shared/paths';
@@ -38,6 +40,8 @@ if (isPreview) {
   document.documentElement.dataset.colorScheme = scheme;
 }
 createRoot(root).render(<KitProvider kit={kit}><UiKitProvider kit={uiKit}>
-  {isPreview ? <LivePreviewEntry id={location.searchParams.get('app') ?? ''} /> : <Shell />}
+  {isPreview ? <LivePreviewEntry id={location.searchParams.get('app') ?? ''} /> : <I18nProvider dictionaries={dictionaries} initialLocale={initialLocale()} persistence={localePersistence}>
+    <Shell />
+  </I18nProvider>}
   <TooltipLayer />
 </UiKitProvider></KitProvider>);

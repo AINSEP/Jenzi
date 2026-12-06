@@ -178,9 +178,9 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
           const allowed = new Set<string>([...engineToolCatalog(Boolean(scope?.workspace)).map(({ tool }) => tool), ...guidance.toolIds, ...Object.values(browserGate)]);
           return toolCatalog({ list: () => registry.list({}).filter(({ id }) => allowed.has(id)) });
         },
-        executorOptions: { delegate: { onConfirm: ({ run, tool, input }) => {
+        executorOptions: { delegate: { onConfirm: async ({ run, tool, input }) => {
           const scope = runScope?.({ runId: run.id });
-          const card = scope?.onConfirm && projects.confirmation(tool.id, input);
+          const card = scope?.onConfirm && await projects.confirmation(tool.id, input, AbortSignal.timeout(10_000));
           return card && scope?.onConfirm ? scope.onConfirm(card) : 'deny';
         } } }, auditListDescription: 'List recorded Jenzi tool gaps.',
       },

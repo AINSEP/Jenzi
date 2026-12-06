@@ -154,6 +154,7 @@ export function createExpoCache(work: string) {
           key,
           activate: (revision: RevisionToken) => lock(cleanupSignal, async () => {
             const pins = await read();
+            if (!pins.leases[slot]?.keys.includes(key)) return false;
             const id = key.split('/')[0];
             const previous = pins.lastGood[id];
             const accepted = !previous || previous.revision.generation <= revision.generation;
@@ -181,6 +182,25 @@ export function createExpoCache(work: string) {
     });
   }
 
+  /** Revoke an app's published exports, including pins held by still-connected views. */
+  function removeApp(id: string) {
+    if (!appIdPattern.test(id)) throw new Error('Invalid app ID.');
+    return lock(cleanupSignal, async () => {
+      const pins = await read();
+      let changed = Object.hasOwn(pins.lastGood, id);
+      delete pins.lastGood[id];
+      for (const [slot, lease] of Object.entries(pins.leases)) {
+        const keys = lease.keys.filter(key => !key.startsWith(id + '/'));
+        if (keys.length === lease.keys.length) continue;
+        changed = true;
+        if (keys.length) lease.keys = keys;
+        else delete pins.leases[slot];
+      }
+      await rm(join(directory, id), { recursive: true, force: true });
+      if (changed) await write(pins);
+    });
+  }
+
   /** A view holds the shown export plus offers not yet acknowledged by the renderer. */
   function openView() {
     const slot = randomUUID();
@@ -195,7 +215,7 @@ export function createExpoCache(work: string) {
         if (key && !await exists(join(directory, key, 'index.html'))) throw new Error('The Expo export changed. Refresh the preview.');
         if (key) {
           const pins = await read();
-          const keys = new Set([...offers.values()].filter((item): item is string => item !== undefined));
+          const keys = new Set(pins.leases[slot]?.keys);
           keys.add(key);
           putLease(pins, slot, [...keys]);
           await write(pins);
@@ -205,11 +225,12 @@ export function createExpoCache(work: string) {
       }),
       shown: (shown: number, signal: AbortSignal) => lock(signal, async () => {
         if (closed || shown <= current || !offers.has(shown)) return;
-        const keys = new Set([...offers].filter(([sequence, key]) => sequence >= shown && key)
-          .map(([, key]) => key!));
         const pins = await read();
-        if (keys.size || pins.leases[slot]) {
-          putLease(pins, slot, [...keys]);
+        const lease = pins.leases[slot];
+        if (lease) {
+          // A delayed acknowledgment can narrow its existing lease, never restore a revoked pin.
+          const retained = new Set([...offers].filter(([sequence]) => sequence >= shown).map(([, key]) => key));
+          putLease(pins, slot, lease.keys.filter(key => retained.has(key)));
           await write(pins);
         }
         current = shown;
@@ -219,7 +240,7 @@ export function createExpoCache(work: string) {
     };
   }
 
-  return { directory, reserve, openView, async lastGood(id: string) {
+  return { directory, reserve, openView, removeApp, async lastGood(id: string) {
     const good = (await read()).lastGood[id];
     return good && await exists(join(directory, good.key, 'index.html')) ? good : undefined;
   }, close: () => lock(cleanupSignal, async () => {

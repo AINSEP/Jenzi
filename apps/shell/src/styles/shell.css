@@ -16,7 +16,7 @@ body {
   padding: var(--space-7) var(--space-8);
   container: admin-content / inline-size;
 }
-.jini-admin-topbar, .jini-admin-sidebar-backdrop { display: none; }
+.jini-admin-sidebar-backdrop { display: none; }
 .jini-admin-skip-link {
   position: absolute; z-index: 60; top: var(--space-2); left: var(--space-2);
   padding: var(--space-2) var(--space-3); color: var(--fg); background: var(--surface);
@@ -92,11 +92,6 @@ body {
   .cms-nav.is-rail .cms-rail-toggle svg { transform: rotate(180deg); }
 }
 @media (max-width: 900px) {
-  .jini-admin-topbar {
-    display: flex; align-items: center; gap: var(--space-3); flex: 0 0 52px;
-    padding-inline: var(--space-4); border-bottom: 1px solid var(--border); background: var(--surface);
-  }
-  .jini-admin-topbar-title { font: 700 var(--text-lg)/1 var(--font-display); }
   .jini-admin-sidebar-backdrop {
     display: block; position: fixed; inset: 0; z-index: 45;
     border: 0; background: var(--jini-theme-overlay-bg);
@@ -113,3 +108,20 @@ body {
   }
   .jini-admin-content { padding: var(--space-5) var(--space-4); }
 }
+
+/* DoItForMe ShellChrome page-bar arrangement on Tovu's existing AdminShell surface. */
+.jini-admin-topbar {
+  display: flex; align-items: center; flex: none; gap: var(--space-1);
+  padding: var(--space-0-5, 2px) var(--space-2); background: var(--surface);
+  border-block-end: 1px solid var(--border);
+}
+.jini-admin-topbar-title { display: none; }
+.jenzi-page-bar { display: flex; flex: 1; justify-content: space-between; min-width: 0; }
+.jenzi-page-history, .jenzi-page-actions { display: flex; align-items: center; gap: var(--space-0-5, 2px); }
+.jini-admin-topbar .jenzi-page-button {
+  display: grid; place-items: center; width: 32px; height: 32px; padding: 0;
+  background: transparent; color: var(--muted); border: 0; border-radius: var(--r-sm);
+}
+.jini-admin-topbar .jenzi-page-button:is(:hover, [aria-pressed="true"]):not(:disabled) { background: var(--surface-2); color: var(--fg); }
+.jini-admin-topbar .jenzi-page-button:disabled { opacity: .4; cursor: default; }
+@media (min-width: 901px) { .jini-admin-topbar .jini-admin-topbar-toggle { display: none; } }

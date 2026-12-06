@@ -325,11 +325,11 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
       stream.send({ event: { kind, data, opaqueCursor: String(++cursor) } });
     }
     const output = sendWebResponse({ response: stream.response, res: response });
-    let landing: Extract<WindowEvent, { type: 'navigate' }> | undefined;
+    let landing: Extract<WindowEvent, { type: 'navigate' | 'history' }> | undefined;
     try {
       const result = await reply(input, signal, (event) => send('agent', event), receivedAt,
         input.windowEvents === true && input.windowId ? (event) => {
-          if (event.type === 'navigate') landing = event;
+          if (event.type === 'navigate' || event.type === 'history') landing = event;
           else send('window', event);
         } : undefined);
       if (result.workspace) send('workspace', result.workspace);
@@ -470,6 +470,14 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
         }
         if (tool === 'workspace.preview_errors' && request.headers['sec-fetch-site'] !== 'same-origin') {
           return json(response, 403, { error: 'Preview reports must come from the local shell.' });
+        }
+        if (tool === 'design.view.read' || tool === 'design.view.open') {
+          if (request.headers['sec-fetch-site'] !== 'same-origin') return json(response, 403, { error: 'Open the board in the local Design view.' });
+          const id = designId(input.id, 'app');
+          const result = tool === 'design.view.read' ? await projects.design.readView(id)
+            : await projects.design.openView(id, input.boardId, signal);
+          if (!response.destroyed) json(response, 200, result);
+          return;
         }
         const result = tool === 'agent.inventory' ? await agents.inventory(input.rescan === true, signal)
           : tool === 'agent.reply' ? await reply(input, signal, () => {}, receivedAt)

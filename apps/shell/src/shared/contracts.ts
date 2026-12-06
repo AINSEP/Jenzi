@@ -1,3 +1,4 @@
+import type { AdminTrashPageDto, AdminTrashPurgeReportDto, AdminTrashRestoreReportDto } from '@jini-ai/core/contracts/site/cms-trash';
 import type { ReversibleChange } from './reverse-changes.ts';
 import type { DesignOperations } from './design.ts';
 import type { ChatMessage } from '@jini-ai/chat/core';
@@ -59,6 +60,7 @@ export type EngineId = keyof typeof engineNames;
 export type EngineSelection = { agentId: EngineId; model?: string; reasoning?: string };
 export const phonePreviewOperation = 'workspace.phone_preview';
 export type WindowEvent = { type: 'navigate'; route: string; actor?: 'agent' }
+  | { type: 'history'; direction: 'back' | 'forward'; actor: 'agent' }
   | { type: 'confirmation'; token: string; html?: string };
 export type PhonePreviewStatus = 'pending' | 'ready' | 'stopped' | 'sdk-required';
 export type AgentReply = { text: string; workspace?: WorkspaceSource; app?: AppSummary; error?: string };
@@ -67,7 +69,15 @@ export type AgentInventory = {
   needsSetup?: true;
   models?: { id: string; label: string }[];
 };
+export type SecretMetadata = { id: string; name: string; appId?: string };
 export type Operations = DesignOperations & {
+  'apps.delete': { input: { id: string }; output: object };
+  'secrets.list': { input: Record<string, never>; output: SecretMetadata[] };
+  'secrets.save': { input: { id?: string; name?: string; appId?: string; value: string }; output: SecretMetadata };
+  'secrets.delete': { input: { id: string }; output: object };
+  'trash.list': { input: { cursor?: string }; output: AdminTrashPageDto };
+  'trash.restore': { input: { items: { entityType: string; entityId: string }[] }; output: AdminTrashRestoreReportDto };
+  'trash.purge': { input: { ids: string[] }; output: AdminTrashPurgeReportDto };
   'apps.list': { input: Record<string, never>; output: AppSummary[] };
   'apps.rename': { input: { id: string; name: string }; output: AppSummary };
   'chat.list': { input: { appId?: string }; output: ChatConversation[] };

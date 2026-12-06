@@ -1,7 +1,7 @@
 import { useCallback, useId, useRef } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
 import { SiteCard } from '@jini-ai/ui/site-card';
-import { Button, TextField } from '@jini-ai/ui-kit/react';
+import { Button, IconButton, TextField } from '@jini-ai/ui-kit/react';
 import { appPlatforms, type AppPlatform } from '../../shared/contracts';
 import { PageHeader } from '../../shared/PageHeader';
 import { workspacePath } from '../../shared/paths';
@@ -87,6 +87,12 @@ export function AppsPage({ useAppsHook }: { useAppsHook: () => ReturnType<typeof
             <a className="app-card-link" href={workspacePath(app.id)} aria-label={app.name}>
               <SiteCard name={app.name} details={appPlatforms[app.platform]} />
             </a>
+            <div className="jini-site-card__actions">
+              <IconButton label="Move app to Trash" variant="ghost" disabled={!!model.deleting}
+                onPress={() => void model.moveToTrash(app.id)}>
+                <RemixIcon name="delete-bin-line" size={16} />
+              </IconButton>
+            </div>
           </li>)}
         </ul>
       ) : <section className="dash-panel empty-state">

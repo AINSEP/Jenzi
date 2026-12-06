@@ -130,7 +130,11 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     assert.equal(row.rosterError, undefined, row.rosterError);
     return row.roster;
   }
-  return { url: shell.url, profile, isolated, call, page, turn, send, probe };
+  async function restartShell() {
+    await shell.close();
+    shell = await startShell();
+  }
+  return { url: shell.url, profile, isolated, call, page, turn, send, probe, restartShell };
 }
 
 function parseEvents(text) {

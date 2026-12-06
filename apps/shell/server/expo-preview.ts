@@ -144,7 +144,15 @@ export function createExpoPreview(dataDir: string, shellOrigin: string, portPlan
     return 'http://' + host + ':' + port + '/' + key + '/index.html';
   }
 
-  return { render, linked, phone, installed, installApproved, openView: cache.openView, async lastGood(id: string) {
+  async function removeApp(id: string, permanent: boolean) {
+    try { await phone.stop(id); }
+    finally {
+      linked.revoke(id, permanent);
+      await cache.removeApp(id);
+    }
+  }
+
+  return { render, linked, phone, installed, installApproved, openView: cache.openView, removeApp, async lastGood(id: string) {
     const good = await cache.lastGood(id);
     return good && { ...good, url: await exportUrl(good.key) };
   }, async close() {

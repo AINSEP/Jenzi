@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { trashRecord } from '../trash-record.ts';
 import { reverseChanges } from '../../src/shared/reverse-changes.ts';
 import { designPath, frames, referenceSize, type Frame, type Screen, type SketchMark } from '../../src/shared/design.ts';
 import { designAssets } from './assets.ts';
@@ -20,6 +21,7 @@ export const designCapabilities = {
   'design.board.list': { description: 'List Design boards for this workspace.', risk: 'read', properties: {} },
   'design.board.create': { description: 'Create an empty Design board for this workspace.', risk: 'write', properties: title, required: ['title'] },
   'design.board.add_sample': { description: 'Create a new Design board with twelve editable black-and-white mobile screens in three styles. Returns the board ID and route. Does not open or replace any board.', risk: 'write', properties: {} },
+  'design.board.remove': { description: 'Move a Design board, including its screens, to Trash.', risk: 'write', properties: board, required: boardRequired },
   'design.board.open': { description: 'Read a Design board and return its contents and route without moving the window. Use apps.open to open the board or select a screen.', risk: 'read',
     properties: { ...board, navigate: { type: 'boolean', description: 'Legacy input, ignored.' } }, required: boardRequired },
   'design.screen.add': { description: 'Add an editable HTML screen at canvas coordinates. Frames are phone, tablet or desktop.', risk: 'write', properties: { ...board, ...fields }, required: ['boardId', 'title', 'frame', 'html'] },
@@ -124,12 +126,14 @@ export function createDesignTools(dataDir: string) {
         // A concurrent owner edit must not become part of the agent's turn.
         // Keep the tool's final version as the inverse precondition in that case.
         const current = new Map(board.screens.map(screen => [screen.id, screen]));
-        const final = changes.map(change => {
+        const retained = new Set([...current.keys(), ...board.removed.map(screen => screen.id)]);
+        const final = changes.filter(change => retained.has(change.screenId)).map(change => {
           const after = current.get(change.screenId) ?? null;
           return { ...change, after: serialized(after) === serialized(change.after) ? after : change.after };
         });
+        if (!final.length) return;
         board.turns = [{ turnId: turn.turnId, at: turn.at, changes: final }, ...(board.turns ?? [])].slice(0, 10);
-      });
+      }, { preserveUpdatedAt: true });
     }
   }
 
@@ -171,6 +175,7 @@ export function createDesignTools(dataDir: string) {
     const { boardId, screenId } = input;
     switch (tool) {
       case 'design.board.list': return store.list(id);
+      case 'design.board.remove': return store.trashBoard(id, boardId, turn ? 'agent' : 'owner', signal);
       case 'design.board.create': return store.create(id, name(input.title));
       case 'design.board.add_sample': {
         const sample = await loadSampleBoard(signal);
@@ -225,6 +230,7 @@ export function createDesignTools(dataDir: string) {
         if (tool === 'design.screen.remove') {
           board.screens.splice(index, 1);
           board.removed.push(screen);
+          (board.removedTrash ??= {})[screen.id] = trashRecord('Screen', screen.id, screen.title, turn ? 'agent' : 'owner');
           return screen;
         }
         if (tool === 'design.screen.duplicate') {
@@ -252,17 +258,19 @@ export function createDesignTools(dataDir: string) {
             if (index === undefined) board.screens.push(screen);
             else board.screens[index] = screen;
             tombstones.delete(screenId);
+            if (board.removedTrash) delete board.removedTrash[screenId];
           }
           const remove = new Set(inverse.needsDelete);
           board.screens = board.screens.filter(screen => {
             if (!remove.has(screen.id)) return true;
             tombstones.set(screen.id, screen);
+            (board.removedTrash ??= {})[screen.id] = trashRecord('Screen', screen.id, screen.title, turn ? 'agent' : 'owner');
             return false;
           });
           board.removed = [...tombstones.values()];
           target.undone = true;
           outcome = { revision: board.revision + 1, conflicts: [] };
-        }, board => {
+        }, { expected: board => {
           const record = board.turns?.find(item => item.turnId === turnId && !item.undone);
           if (!record) invalid('This turn is not available to undo.');
           target = record;
@@ -275,7 +283,7 @@ export function createDesignTools(dataDir: string) {
           if (!conflicts.length) return true;
           outcome = { revision: board.revision, conflicts };
           return false;
-        });
+        } });
         return outcome;
       }
       case 'design.sketch.add': return store.change(id, boardId, signal, (board) => {
@@ -290,5 +298,5 @@ export function createDesignTools(dataDir: string) {
       default: return invalid('Unknown Design action.');
     }
   }
-  return { dispatch, readForAgent, assets, captures, beginTurn, finishTurn };
+  return { dispatch, readForAgent, assets, captures, beginTurn, finishTurn, listTrash: store.listTrash, settleTrash: store.settleTrash, readView: store.readView, openView: store.openView };
 }

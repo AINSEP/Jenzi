@@ -1,3 +1,5 @@
+import { publishContentRefresh } from '@jini-ai/admin/shell/lib/content-refresh-bus';
+import { stepPageHistory } from '../../app/history.hooks';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CHAT_DISPLAY_KEYS, readChatDisplayPreferences } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
 import { PREFER_SUBAGENTS_KEY, REPLY_LENGTH_KEY, readAssistantRuntimePreferences } from '@jini-ai/admin/shell/components/AssistantDock/assistant-runtime-preferences';
@@ -7,6 +9,7 @@ import { decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
 import { createBrowserSessionStore } from '@jini-ai/chat/browser/session-store';
 import { buildTranscript, type AgentEvent, type ChatMessage, type ChatTransport } from '@jini-ai/chat/core';
 import { createAssistantChatsClient, createLastConversationStore, type ChatPaneAgentSelection } from '@jini-ai/chat/react';
+import { useChatPane, type UseChatPaneOptions } from '@jini-ai/chat/react/chat-pane';
 import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/transports/fetch-sse';
 import { navigation } from '../../app/hooks';
 import { readPageContext } from '../../app/page-context';
@@ -14,6 +17,26 @@ import { ApiError, invoke, shellWindowId } from '../../shared/api';
 import { appIdPattern, engineNames, type AgentReply, type AppSummary, type WindowEvent, type WorkspaceSnapshot } from '../../shared/contracts';
 
 const selectionKey = 'jenzi-engine-selection';
+const newChatDrafts = new Map<string, string>();
+
+/** Jini already caches saved conversations. Keep drafts that don't have a conversation ID yet
+ * in this window, where they can survive the shell replacing the dock on a scope change. */
+export function useScopedChatPane(appId: string | undefined, options: UseChatPaneOptions) {
+  const scope = appId ?? 'agent';
+  const startedWithoutId = useRef(options.conversationId == null);
+  const pane = useChatPane({ ...options, initialDraft: options.conversationId == null
+    ? newChatDrafts.get(scope) ?? options.initialDraft : options.initialDraft });
+  const { draft } = pane.composer;
+  useLayoutEffect(() => {
+    if (options.conversationId != null) {
+      // A first send gives this same pane a real conversation. Its old draft must not reappear.
+      if (startedWithoutId.current) newChatDrafts.delete(scope);
+      startedWithoutId.current = false;
+    } else if (draft) newChatDrafts.set(scope, draft);
+    else newChatDrafts.delete(scope);
+  }, [scope, options.conversationId, draft]);
+  return pane;
+}
 
 export function readLocal<T>(key: string, fallback: T): T {
   try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback; }
@@ -192,7 +215,7 @@ export function useScopedTransport({ appId, chats, replyLength, preferSubagents,
       fetch: (url, request) => fetch(url, request), ids: () => crypto.randomUUID(),
       async *decode({ source }) {
         // A navigation may replace the dock. Let Jini settle this reply before applying it.
-        let landing: Extract<WindowEvent, { type: 'navigate' }> | undefined;
+        let landing: Extract<WindowEvent, { type: 'navigate' | 'history' }> | undefined;
         const confirmations = new Set<string>();
         let complete = false;
         try {
@@ -203,7 +226,7 @@ export function useScopedTransport({ appId, chats, replyLength, preferSubagents,
                 if (event.html) confirmations.add(event.token);
                 else confirmations.delete(event.token);
                 onConfirmation(event);
-              } else if (event.type === 'navigate') landing = event;
+              } else if (event.type === 'navigate' || event.type === 'history') landing = event;
             }
             else {
               if (frame.event === 'end') complete = true;
@@ -212,7 +235,11 @@ export function useScopedTransport({ appId, chats, replyLength, preferSubagents,
           }
         } finally {
           for (const token of confirmations) onConfirmation({ type: 'confirmation', token });
-          if (complete && landing) navigation.navigate({ base: '', routePath: landing.route });
+          if (complete) {
+            publishContentRefresh({ resources: ['trash', 'secrets'] });
+            if (landing?.type === 'navigate') navigation.navigate({ base: '', routePath: landing.route });
+            else if (landing?.type === 'history') stepPageHistory(landing.direction);
+          }
         }
       },
       maxHistoryMessages: 0, maxHistoryMessageChars: 0,

@@ -7,19 +7,36 @@
   display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap;
   gap: var(--space-3) var(--space-6); padding: var(--space-3) var(--space-4);
 }
-.design-toolbar-context, .design-toolbar form {
+.design-toolbar-context, .design-new-board {
   display: flex; align-items: end; gap: var(--space-3); flex: 1 1 20rem; min-width: 0;
 }
-.design-toolbar form { max-width: 24rem; }
-.design-toolbar .jini-field { flex: 1; min-width: 0; }
-.design-toolbar .jini-btn { min-height: 40px; flex: none; }
+.design-toolbar .design-new-board { max-width: 24rem; }
+.design-toolbar .jini-field, .design-new-board .jini-field { flex: 1; min-width: 0; }
+.design-toolbar .jini-btn, .design-empty-actions .jini-btn { min-height: 40px; flex: none; }
 .design-page select.jini-input { appearance: auto; }
-.design-empty p { margin: 0; }
-.design-empty p + button { margin-block-start: var(--space-3); }
+.design-empty-actions {
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: end;
+  gap: var(--space-3); margin-block-start: var(--space-3); text-align: start;
+}
+
+.design-boards {
+  list-style: none; margin: 0; padding: 2px 2px var(--space-2); overflow-x: auto;
+  display: flex; gap: var(--space-3);
+}
+.design-boards li { display: flex; flex: 0 0 clamp(11rem, 26%, 16rem); min-width: 0; }
+.design-board-card {
+  display: grid; align-content: start; gap: var(--space-1); width: 100%;
+  padding: var(--space-2) var(--space-3); text-decoration: none; overflow-wrap: anywhere;
+  color: var(--muted); font-size: var(--text-xs);
+}
+.design-board-card strong { color: var(--fg); font-size: var(--text-sm); }
+.design-board-card:hover { background: var(--surface-2); }
+.design-board-card[aria-current] { border-color: var(--focus-ring); background: var(--surface-2); }
+.design-board-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 .design-workbench {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(17rem, 19rem);
-  gap: var(--space-4); min-height: 580px; height: calc(100dvh - 230px);
+  gap: var(--space-4); min-height: 580px; height: calc(100dvh - 330px);
 }
 .design-canvas, .design-canvas .sketch-editor, .design-canvas .sketch-canvas-wrap {
   height: 100%; position: relative; min-width: 0; min-height: 0;
@@ -27,6 +44,11 @@
 .design-canvas .design-fit {
   position: absolute; z-index: 4; inset-block-start: var(--space-3); inset-inline-end: var(--space-3);
 }
+.design-cards {
+  position: absolute; inset: 0; z-index: 2; overflow: clip; pointer-events: none;
+}
+.design-card-layer { position: absolute; inset: 0; transform-origin: top left; }
+.design-card-position { position: absolute; }
 .design-canvas .excalidraw-link { display: none; }
 
 .design-inspector { overflow: auto; min-width: 0; }
@@ -82,7 +104,7 @@
 .design-image img { display: block; object-fit: contain; }
 
 @container admin-content (max-width: 760px) {
-  .design-toolbar form { max-width: none; }
+  .design-toolbar .design-new-board { max-width: none; }
   .design-toolbar-context { flex-wrap: wrap; }
   .design-toolbar-context .jini-field { min-width: 7rem; }
   .design-workbench { grid-template-columns: minmax(0, 1fr); grid-template-rows: 510px auto; height: auto; }

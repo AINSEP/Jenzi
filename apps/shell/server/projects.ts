@@ -514,7 +514,28 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     return result;
   }
 
-  return { list, summary, create, rename, readWorkspace, readSource, readPreview, update, root, addPackage,
+  async function withAppRemoval<T>({ id, permanent }: { id: string; permanent: boolean }, action: () => Promise<T>) {
+    if (writes.has(id) || builds.get(id)?.pending) throw new ToolInputError({ message: 'Wait for the current app work to finish.' });
+    const working = Promise.resolve().then(async () => {
+      // A purged item is already inactive. Keep its Trash record if preview cleanup fails.
+      if (permanent) await expo.removeApp(id, true);
+      const result = await action();
+      watched.get(id)?.stop();
+      watched.delete(id);
+      builds.delete(id);
+      lastBuilds.delete(id);
+      try {
+        // After the move, no new phone session can prepare source for this project.
+        if (!permanent) await expo.removeApp(id, false);
+      } finally { onChanged(id); }
+      return result;
+    });
+    writes.set(id, working);
+    try { return await working; }
+    finally { writes.delete(id); }
+  }
+
+  return { list, summary, create, withAppRemoval, rename, readWorkspace, readSource, readPreview, update, root, addPackage,
     beginTurn: (id: string, snapshot: WorkspaceSource, cwd: string) => turns.begin(id, snapshot, cwd, () =>
       sourcePaths(sourceReader(cwd), snapshot.platform), path =>
       sourcePolicy({ relativePath: path, platform: snapshot.platform })

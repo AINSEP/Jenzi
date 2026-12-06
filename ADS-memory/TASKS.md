@@ -357,8 +357,13 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
 - [x] Undo + packages (Job 2) 339796b; cross-check jenzi-verify-job2 running
 - [x] Gap guard (parity map + test), OM-style; 'gap' exemption removed in 339796b
 - [ ] Live chat tool-gap pass with real models (subscriptions only)
-- [ ] (owner 2026-12-06) Merge jenzi/visible-shell to main once the 3b864ed fixes land; restart the owner's window (CDP 9420) to show the new app
-- [ ] (owner 2026-12-06) Premium black-and-white sample mobile designs in Design (job jenzi-sample-designs: Editorial Mono, Quiet Luxury, Technical Mono); owner to pick a direction for Jenzi/starter theme
+- [x] (owner 2026-12-06) Merge jenzi/visible-shell to main (PR #1, PR #2 merged) once the 3b864ed fixes land; restart the owner's window (CDP 9420) to show the new app
+- [x] (owner 2026-12-06) Premium black-and-white sample mobile designs in Design (job jenzi-sample-designs: Editorial Mono, Quiet Luxury, Technical Mono); owner to pick a direction for Jenzi/starter theme
+- [ ] (owner 2026-12-06) Design forgets the open board when navigating back (job jenzi-fix-design-board-memory)
+- [ ] (owner 2026-12-06) Back/forward + top bar, grouped sidebar, Settings (language), Secrets, Trash on Jini 0.7.5 screens (job jenzi-build-shell-nav-settings)
+- [ ] (owner 2026-12-06) Drag-to-reorder sidebar: Jini is adding it in 0.7.8 (tovu-93); paused in Jenzi
+- [ ] Owner decision 15:20 (via tovu-93): stay on Jini 0.7.5 until 0.7.8; no agentic yet. Jini lifts turn-changes, ainsep-tools/bridge, port picker, dependencies, sample boards: don't move those files; wait for tovu's Host migration list
+- [ ] Proposal (doitforme-9b, 2026-12-06): restructure Jenzi to one workspace package per feature (features/<f> with exports . / ./adapters / ./tools / ./react / ./testing; packages/* engines; apps/shell = composition), as OM and DIFM do. Refs: DoItForMe/development/gemini-feature-packages-2026-12-06.md, refactor-master-plan-2026-12-06.md. Needs owner yes; do it after the Jini 0.7.8 migration so files Jini lifts aren't moved twice.
 - [ ] Open Marketing: Google Calendar plugin, nav split, Playground indent (handed to OM, waiting on owner there)
 - [ ] Owner to decide: iPhone or Android for phone preview; publish @jini-ai/agent-plugins to npm; push Jini 60f23252c; restart window to get CDP 9420
 - [ ] Later: app-to-app MCP federation, CDP token security, real database/login/deploy path, logo
