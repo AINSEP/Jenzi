@@ -322,7 +322,7 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
 - [ ] Then: self-fixing errors, undo, data/logins, download/GitHub/publish.
 - [ ] npm publish of Jini agent-plugins 0.7.6: NOT confirmed; branch pushed to public GitHub only.
 
-## Screen-layout canvas (owner, 2026-12-06) - LATER
+## Screen-layout canvas (owner, 2026-12-06) - NOW HIGH PRIORITY, in a new "Design" nav section
 - Reuse Jini `@jini-ai/ui/sketch-editor` (Excalidraw-based). Reference (read-only): DoItForMe apps/desktop/src/renderer/pages/design/ (BoardCanvas, ScreenFrame, screen-store) and main/design/{tools,export}.ts. App-only code there: reimplement for Jenzi, don't copy private files (DIFM development/jini-playbook-*).
 - Idea: screens as frames beside the code, agent places/edits screens, export screens as React/Expo components feeding the linked app.
 
@@ -339,3 +339,5 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
 - Started 2026-12-06: Codex jenzi-tool-gaps (agent tries ~10 real tasks, logs gaps) and jenzi-ainsep (AINSEP companion for in-app agents + opt-in AINSEP Chrome test lane).
 - LATER: app-to-app talk (Jenzi <-> Open Marketing / DoItForMe). Each app already has an MCP server; wire Jini's @jini-ai/mcp/federation so one app's agent can call another's tools (ask-first rules carry over).
 - Tool-gap report (2026-12-06, codex-jobs/jenzi-tool-gaps-report.md). Fixed: stale build error after repair. Open, ranked: (1) fixed preview ports block a 2nd instance [Codex jenzi-ports running]; (2) linked board backend can't take new fields; (3) no way to add a package Preview can use; (4) agent can't read the live preview's errors; (5) no undo/restore; (6) phone QR not an agent tool; (7) theme switch not an agent tool; (8) agent can't list/open apps. Live chat pass with real model turns still to run after (1).
+- 0f0252f (2026-12-06): gap 1 fixed (JENZI_PORT_RANGE) + AINSEP for in-app agents and opt-in JENZI_E2E_BROWSER=ainsep test lane. Running: jenzi-plan-gaps-design (Codex PLAN for gaps 2-8, a gap guard, Design canvas; then Opus reviewer trims over-engineering, then Codex builds) and jenzi-dummy-apps (Codex builds 4 dummy apps through Jenzi's chat to find all gaps; doubles as 0f0252f cross-check).
+- Gap guard input: Open Marketing's approach (codex-jobs/om-tool-gap-answer.md): route/tool parity registry with typed exemptions, CI gate, slice gate, capability map, AI tests graded on saved state.
