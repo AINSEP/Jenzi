@@ -344,18 +344,18 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
 - Gap guard input: Open Marketing's approach (codex-jobs/om-tool-gap-answer.md): route/tool parity registry with typed exemptions, CI gate, slice gate, capability map, AI tests graded on saved state.
 
 ## Owner asks, running list (2026-12-06; keep updated, owner asked for an internal list)
-- [ ] Design section with canvas (Job 3; Excalidraw approved; agent writes real screens, no converter)
-- [ ] Remove phone-sized Expo web pane + React Native sidebar page; QR on top
-- [ ] Load ui-ux-design plugin for agents; restyle the starter ("AI slop")
-- [ ] Agent ends each turn on the page showing the result, item selected + navigation/form evals (owner via DIFM; job jenzi-show-the-result queued after Design)
+- [x] Design section with canvas (caeb197)
+- [x] Remove phone-sized Expo web pane + React Native sidebar page; QR on top (97c2c14)
+- [x] Load ui-ux-design plugin for agents; restyle the starter (caeb197, 533fecc, contrast ea66c13)
+- [x] Agent ends each turn on the page showing the result, item selected + evals (50262c5). Cross-check fixes running (jenzi-fix-recent-findings): agy discovery before approval, browser-tool trigger misses, Phone show ignores "stay here"
 - [x] Design section + its cross-check fixes, dummy-app fixes, Job 1 cross-check fixes, agy approval card (caeb197)
 - [ ] Antigravity: card + scripted turn-1 tool call pass (caeb197); live subscription turn waits on owner approving the card (writes ~/.gemini)
-- [ ] Owner yes/no: install @jini-ai/agentic; delete old apps/admin, server, desktop, vibecoding
-- [ ] Three new web starter designs for the owner to pick (job jenzi-starter-designs, after the plugin lands)
-- [ ] Fix dummy-app gaps: lost data, 3-min cutoff, dead form buttons, engine leak, tiny inputs
+- [ ] Owner yes/no: move all @jini-ai packages 0.7.5 -> 0.7.7 (published, per Tovu) and install @jini-ai/agentic 0.7.7 with it; after running jobs finish; delete old apps/admin, server, desktop, vibecoding
+- [ ] Owner to pick the default starter design: Original, Ledger (recommended), Console, Pinboard (533fecc)
+- [x] Fix dummy-app gaps: lost data, 3-min cutoff, dead form buttons, engine leak, tiny inputs (caeb197)
 - [x] Agent actions (Job 1) a49b52f. Cross-check: fix job jenzi-fix-job1-findings queued (token in error text, wrong-window errors, rejected write shows last success, Start not in parity map, port-tied test). Findings 1-2 (native agent can start share / read phone token) accepted: agents have full access by owner policy.
-- [ ] Undo + packages (Job 2)
-- [ ] Gap guard (parity map + test), OM-style
+- [x] Undo + packages (Job 2) 339796b; cross-check jenzi-verify-job2 running
+- [x] Gap guard (parity map + test), OM-style; 'gap' exemption removed in 339796b
 - [ ] Live chat tool-gap pass with real models (subscriptions only)
 - [ ] Open Marketing: Google Calendar plugin, nav split, Playground indent (handed to OM, waiting on owner there)
 - [ ] Owner to decide: iPhone or Android for phone preview; publish @jini-ai/agent-plugins to npm; push Jini 60f23252c; restart window to get CDP 9420
