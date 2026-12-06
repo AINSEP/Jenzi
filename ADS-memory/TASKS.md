@@ -325,3 +325,8 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
 ## Screen-layout canvas (owner, 2026-12-06) - LATER
 - Reuse Jini `@jini-ai/ui/sketch-editor` (Excalidraw-based). Reference (read-only): DoItForMe apps/desktop/src/renderer/pages/design/ (BoardCanvas, ScreenFrame, screen-store) and main/design/{tools,export}.ts. App-only code there: reimplement for Jenzi, don't copy private files (DIFM development/jini-playbook-*).
 - Idea: screens as frames beside the code, agent places/edits screens, export screens as React/Expo components feeding the linked app.
+
+## Tomorrow morning (owner asleep, 2026-12-06): screen canvas, copied from DoItForMe, via Codex
+- [ ] Copy DIFM's Design Studio approach into Jenzi (reuse Jini sketch-editor). Ask DIFM what it is missing (asked; answer pending).
+- [ ] Image-to-screen: agent reads UI PNG/JPEG screenshots on the canvas and builds the real screens (web + Expo) from them.
+- [ ] Also waiting on owner: iPhone or Android (phone QR; iPhone needs Expo account sign-in), "publish to npm", "push Jini" (observability skill).
