@@ -514,7 +514,22 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     return result;
   }
 
-  return { list, summary, create, rename, readWorkspace, readSource, readPreview, update, root, addPackage,
+  async function withIdleProject<T>(id: string, action: () => Promise<T>) {
+    if (writes.has(id) || builds.get(id)?.pending) throw new ToolInputError({ message: 'Wait for the current app work to finish.' });
+    const working = Promise.resolve().then(action);
+    writes.set(id, working);
+    try {
+      const result = await working;
+      watched.get(id)?.stop();
+      watched.delete(id);
+      builds.delete(id);
+      lastBuilds.delete(id);
+      onChanged(id);
+      return result;
+    } finally { writes.delete(id); }
+  }
+
+  return { list, summary, create, withIdleProject, rename, readWorkspace, readSource, readPreview, update, root, addPackage,
     beginTurn: (id: string, snapshot: WorkspaceSource, cwd: string) => turns.begin(id, snapshot, cwd, () =>
       sourcePaths(sourceReader(cwd), snapshot.platform), path =>
       sourcePolicy({ relativePath: path, platform: snapshot.platform })

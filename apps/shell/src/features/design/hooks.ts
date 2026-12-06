@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { usePageDetails } from '../../app/page-context';
 import { captureScreen, measureScreen } from './capture';
 import { invoke } from '../../shared/api';
-import { designPath, maxReferenceBytes, referencePath, type DesignBoard, type DesignOperations, type Frame, type Screen } from '../../shared/design';
+import { designPath, maxReferenceBytes, referencePath, type BoardSummary, type DesignBoard, type Frame, type Screen } from '../../shared/design';
 
 const message = (error: unknown) => error instanceof Error ? error.message : 'The Design action failed.';
 
@@ -10,14 +10,21 @@ export function useDesign({ id, route, boardId, screenId, navigate, replaceRoute
   id?: string; route: string; boardId?: string; screenId?: string; navigate: (path: string) => void;
   replaceRoute: (path: string) => void; openDraft: (id: string, text: string) => void;
 }) {
-  const [data, setData] = useState<{ id: string; list: DesignBoardSummary[]; board?: DesignBoard }>();
+  const [data, setData] = useState<{ id: string; list: BoardSummary[]; board?: DesignBoard }>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const loaded = useRef<DesignBoard | undefined>(undefined);
+  const loaded = useRef<{ appId: string; board: DesignBoard }>(undefined);
+  const activePoll = useRef<AbortSignal>(undefined);
   const [selection, select] = useState('');
-  const list = data?.id === id ? data?.list ?? [] : [];
-  const board = data?.id === id && data?.board?.id === boardId ? data?.board : undefined;
+  const appData = data?.id === id ? data : undefined;
+  const list = appData?.list ?? [];
+  const hasBoard = list.some(item => item.id === boardId);
+  const board = hasBoard && appData?.board?.id === boardId ? appData?.board : undefined;
+  const empty = appData !== undefined && !list.length;
+  const missingBoard = !!boardId && appData !== undefined && !hasBoard;
+  const opening = !!id && !board && !error && (!appData || (boardId ? hasBoard : !!list.length));
+  const pendingScreenId = boardId ? undefined : screenId;
   const screen = board?.screens.find(item => item.id === (screenId ?? selection)) ?? board?.screens[0];
   usePageDetails(route, { appId: id, boardId: board?.id, screenId: screen?.id,
     selection: screen ? { type: 'screen', id: screen.id } : board ? { type: 'board', id: board.id } : undefined });
@@ -27,25 +34,41 @@ export function useDesign({ id, route, boardId, screenId, navigate, replaceRoute
     if (id && boardId && screenId && next !== screenId) replaceRoute(designPath(id, boardId, next || undefined));
   }
 
-  const refresh = useCallback(async (signal?: AbortSignal) => {
-    if (!id) return;
-    const nextList = await invoke('design.board.list', { id }, signal);
+  const refresh = useCallback(async (signal: AbortSignal, visit?: { entering: boolean }) => {
+    if (!id || signal.aborted) return;
+    const nextList = (await invoke('design.board.list', { id }, signal))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    if (signal.aborted) return;
+    setData(current => signal.aborted ? current : { id, list: nextList, board: current?.id === id ? current.board : undefined });
+    if (!boardId) {
+      // Refreshes after actions do not navigate. The current route owns default selection.
+      if (visit && nextList.length) {
+        const { lastBoardId } = await invoke('design.view.read', { id }, signal);
+        const next = nextList.find(item => item.id === lastBoardId) ?? nextList[0];
+        if (!signal.aborted) replaceRoute(designPath(id, next.id, pendingScreenId));
+      }
+      return;
+    }
     const summary = nextList.find(item => item.id === boardId);
-    setData(current => signal?.aborted ? current : { id, list: nextList, board: current?.id === id ? current.board : undefined });
+    const previous = () => loaded.current?.appId === id && loaded.current.board.id === boardId ? loaded.current.board : undefined;
     // Functional set below also keeps a slow request from replacing a newer revision.
-    if (!summary || !boardId || loaded.current?.id === boardId && loaded.current.revision >= summary.revision) return;
-    const next = await invoke('design.board.open', { id, boardId }, signal);
-    if (signal?.aborted) return;
-    if (loaded.current?.id !== boardId || loaded.current.revision < next.revision) loaded.current = next;
-    setData(current => signal?.aborted || current?.id !== id || (current.board?.id === boardId && current.board.revision >= next.revision)
+    if (!summary || (!visit?.entering && (previous()?.revision ?? 0) >= summary.revision)) return;
+    const next = visit?.entering ? await invoke('design.view.open', { id, boardId }, signal)
+      : await invoke('design.board.open', { id, boardId }, signal);
+    if (signal.aborted) return;
+    if (visit) visit.entering = false;
+    if ((previous()?.revision ?? 0) < next.revision) loaded.current = { appId: id, board: next };
+    setData(current => signal.aborted || current?.id !== id || (current.board?.id === boardId && current.board.revision >= next.revision)
       ? current : { ...current, board: next });
-  }, [id, boardId]);
+  }, [id, boardId, pendingScreenId, replaceRoute]);
 
   useEffect(() => {
     const controller = new AbortController();
+    activePoll.current = controller.signal;
+    const visit = { entering: true };
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
-      try { await refresh(controller.signal); }
+      try { await refresh(controller.signal, visit); }
       catch (error) { if (!controller.signal.aborted) setError(message(error)); }
       if (!controller.signal.aborted) timer = setTimeout(poll, 1500);
     };
@@ -55,11 +78,15 @@ export function useDesign({ id, route, boardId, screenId, navigate, replaceRoute
   }, [refresh]);
 
   async function perform(action: () => Promise<unknown>) {
+    const signal = activePoll.current;
     setError('');
     setNotice('');
     setBusy(true);
-    try { await action(); await refresh(); }
-    catch (error) { setError(message(error)); await refresh().catch(() => {}); }
+    try { await action(); if (signal) await refresh(signal); }
+    catch (error) {
+      if (!signal?.aborted) setError(message(error));
+      if (signal) await refresh(signal).catch(() => {});
+    }
     finally { setBusy(false); }
   }
 
@@ -72,6 +99,15 @@ export function useDesign({ id, route, boardId, screenId, navigate, replaceRoute
       const next = await invoke('design.board.create', { id, title });
       form.reset();
       navigate(designPath(id, next.id));
+    });
+  }
+
+  function removeBoard() {
+    if (!id || !board || busy) return;
+    void perform(async () => {
+      await invoke('design.board.remove', { id, boardId: board.id });
+      replaceRoute(designPath(id));
+      setNotice('Board moved to Trash.');
     });
   }
 
@@ -147,9 +183,8 @@ export function useDesign({ id, route, boardId, screenId, navigate, replaceRoute
       x: Number(fields.get('x')), y: Number(fields.get('y')) }));
   }
 
-  return { board, list, error, notice, busy, screen, setSelection, createBoard, addSampleBoard, saveScreen, editScreen, addMark, upload, undoTurn, buildInApp };
+  return { board, list, empty, missingBoard, opening, error, notice, busy, screen, setSelection, createBoard, addSampleBoard, removeBoard, saveScreen, editScreen, addMark, upload, undoTurn, buildInApp };
 }
-type DesignBoardSummary = DesignOperations['design.board.list']['output'][number];
 
 function useBoardRenderer(id: string | undefined, boardId: string | undefined, screens: Screen[] | undefined) {
   const measured = useRef(new Map<string, { revision: number; html: string; frame: Frame }>());

@@ -33,7 +33,7 @@ export async function startShell({
     optimizeDeps: { include: ['@jini-ai/ui/sketch-editor', '@excalidraw/excalidraw'] },
     server: { host, port: shellPort, strictPort: true, hmr: false, cors: false,
       fs: { allow: [root, resolve(root, '../../node_modules')],
-        deny: ['**/.env*', '*.{crt,pem}', '**/.git/**', '**/ADS-memory/**', '**/.claude/**'] } },
+        deny: ['**/.env*', '**/secrets.json*', '**/.jenzi-secrets-key*', '**/.trash-apps/**', '*.{crt,pem}', '**/.git/**', '**/ADS-memory/**', '**/.claude/**'] } },
     plugins: [{ name: 'jenzi-local-tools', configureServer(vite) { vite.middlewares.use(api.handle); } }],
   }));
   try { await server.listen(); }

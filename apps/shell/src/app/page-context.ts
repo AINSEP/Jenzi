@@ -1,5 +1,5 @@
 import { useLayoutEffect } from 'react';
-import { shellPage, type PageContext } from '../shared/shell-pages';
+import { isAppPage, shellPage, type PageContext } from '../shared/shell-pages';
 
 // One route snapshot per renderer. Only the mounted page can publish its actual selection.
 let active: { route: string; details: Partial<Omit<PageContext, 'route' | 'page'>> } | undefined;
@@ -18,6 +18,6 @@ export function readPageContext(): PageContext {
   const route = path + search;
   const page = shellPage(path);
   const details = active?.route === route ? active.details : undefined;
-  const appId = new URLSearchParams(search).get('app') ?? undefined;
+  const appId = isAppPage(page) ? new URLSearchParams(search).get('app') ?? undefined : undefined;
   return { route, page, appId, ...details };
 }

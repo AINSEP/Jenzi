@@ -1,12 +1,18 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useAdminTheme, type AdminShellSessionController, type AdminThemePreferenceStorePort } from '@jini-ai/admin/react/shell';
-import { createAdminShellNavigation } from '@jini-ai/admin/browser/shell-navigation';
+import { requestAssistantPrompt } from '@jini-ai/admin/shell/lib/assistant-prompt-bus';
+import { isEscapeOwnedByInnerLayer } from '@jini-ai/admin/shell/lib/escape-owned-by-inner-layer';
+import { orFallbackSync } from '@jini-ai/core/errors/idioms';
+import { useT } from '@jini-ai/ui';
+import type { AgentReply, AppSummary } from '../shared/contracts';
+import { navigation } from './history.hooks';
 import { useApps } from '../features/apps';
 import { applyAdminTheme, defaultAdminTheme, resolveColorScheme } from '@jini-ai/ui/theme';
 import { invoke } from '../shared/api';
 import { workspacePath } from '../shared/paths';
+import { pagePaths } from '../shared/shell-pages';
 
-export const navigation = createAdminShellNavigation({ location: window.location, window, document });
+export { navigation } from './history.hooks';
 const base = '';
 const subscribe = (onChange: () => void) => navigation.subscribe({ base, onChange });
 const readRoute = () => navigation.readRoute({ base });
@@ -57,10 +63,10 @@ export const themeEnvironment = {
   matchMedia: (query: string) => window.matchMedia(query),
 };
 
-export function readShellScheme() {
+export function readShellScheme(): 'light' | 'dark' | 'system' | null {
   try {
     const value = localStorage.getItem('jenzi-shell-color-scheme');
-    return value === 'light' || value === 'dark' ? value : null;
+    return value === 'light' || value === 'dark' || value === 'system' ? value : null;
   } catch {
     return null;
   }
@@ -81,3 +87,86 @@ const themeKit = { applyAdminTheme, defaultAdminTheme, resolveColorScheme };
 
 export const useShellTheme: typeof useAdminTheme = (scope, options) =>
   useAdminTheme(scope, { ...options, useThemeKit: () => themeKit });
+
+export function useShellScheme() {
+  const [scheme, setScheme] = useState(() => readShellScheme() ?? 'system');
+  return { scheme, setScheme: (preference: typeof scheme) => {
+    themePreferenceStore.write({ userId: 'local', workspace: { id: 'local' }, preference });
+    setScheme(preference);
+  } };
+}
+
+export function useTranslatedNav() {
+  const t = useT();
+  return useCallback<NonNullable<import('@jini-ai/admin/react/shell').AdminShellHostProps['translateNav']>>(({ groups }) =>
+    groups.map(({ label, items }) => ({ label: label && t(label), items: items.map(item => ({ ...item, label: t(item.label) })) })), [t]);
+}
+
+const visibleLayers = {
+  querySelector: (selector: string) =>
+    [...document.querySelectorAll(selector)].find((node) => node.getClientRects().length > 0) ?? null,
+};
+const administrationPaths = new Set<string>([pagePaths.settings, pagePaths.secrets, pagePaths.trash]);
+
+export function useShellDock(pathname: string, workspaceApp: AppSummary | undefined, refresh: () => void) {
+  // Settings, Secrets and Trash are interruptions, not a switch to another project's chat.
+  const [lastProject, setLastProject] = useState(workspaceApp);
+  const administration = administrationPaths.has(pathname);
+  const dockApp = workspaceApp ?? (administration ? lastProject : undefined);
+  const workspaceId = dockApp?.id;
+  useEffect(() => {
+    if (workspaceApp || !administration) setLastProject(workspaceApp);
+  }, [workspaceApp, administration]);
+  const [chatOpen, setChatOpen] = useDockOpen(pathname === '/agent-chat');
+  const [expanded, setExpanded] = useState(false);
+  const [workspaceReply, setWorkspaceReply] = useState<{ id: string; reply?: AgentReply }>();
+  const dockRef = useRef<HTMLElement>(null);
+  const fabRef = useRef<HTMLButtonElement>(null);
+  const openChat = useCallback(() => {
+    setChatOpen(true);
+    if (!dockRef.current?.hidden) dockRef.current?.focus();
+  }, [setChatOpen]);
+  const closeChat = useCallback(() => {
+    setChatOpen(false);
+    requestAnimationFrame(() => fabRef.current?.focus());
+  }, [setChatOpen]);
+  useEffect(() => {
+    if (pathname === '/agent-chat') openChat();
+  }, [openChat, pathname]);
+  useEffect(() => {
+    if (!chatOpen) return;
+    dockRef.current?.focus();
+    // Record ownership before a document-level picker listener closes its non-modal portal.
+    const owned = new WeakSet<KeyboardEvent>();
+    const recordOwner = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && (visibleLayers.querySelector('.jini-runtime-popover, .jini-dock-settings-menu, .jini-conv-menu, .jini-conv-rename') ||
+        isEscapeOwnedByInnerLayer({ key: event.key, defaultPrevented: event.defaultPrevented, root: visibleLayers, orFallbackSync }))) {
+        owned.add(event);
+      }
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !owned.has(event)) closeChat();
+    };
+    document.addEventListener('keydown', recordOwner, true);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('keydown', recordOwner, true);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [chatOpen, closeChat]);
+  const onReply = useCallback((reply: AgentReply) => {
+    if (reply.app) refresh();
+    if (workspaceId && reply.workspace) setWorkspaceReply({ id: workspaceId, reply });
+  }, [workspaceId, refresh]);
+  const onSettled = useCallback(() => {
+    if (workspaceId) setWorkspaceReply({ id: workspaceId });
+    else refresh();
+  }, [workspaceId, refresh]);
+  const openDesignDraft = useCallback((id: string, text: string) => {
+    openApp(id);
+    openChat();
+    requestAssistantPrompt({ text });
+  }, [openChat]);
+  return { dockApp, chatOpen, openChat, closeChat, expanded, toggleExpanded: () => setExpanded(current => !current),
+    workspaceReply, dockRef, fabRef, onReply, onSettled, openDesignDraft };
+}

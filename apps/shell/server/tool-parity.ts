@@ -3,6 +3,7 @@ import { phonePreviewOperation, type Operations } from '../src/shared/contracts.
 export type ExemptKind = 'owner-approval' | 'owner-chat' | 'owner-setting' | 'owner-input' | 'ui-layout' | 'transport';
 export type UiOnlyControl =
   | 'shell.theme' | 'shell.pop_out' | 'shell.sidebar' | 'apps.open' | 'shell.page_context'
+  | 'shell.open_page' | 'shell.back' | 'shell.forward'
   | 'workspace.select_tab' | 'workspace.select_file' | 'board.task.select' | 'design.screen.select'
   | 'board.theme' | 'board.add' | 'board.toggle' | 'workspace.phone_panel'
   | 'design.screen.build' | 'design.canvas.view' | 'design.image.upload' | 'design.image.read' | 'design.screen.capture'
@@ -14,6 +15,17 @@ const chat = { exempt: 'owner-chat', reason: 'Manages the owner’s conversation
 const transport = { exempt: 'transport', reason: 'Internal shell transport.' } as const;
 
 export const parity = {
+  'shell.open_page': { tool: 'shell.open_page' },
+  'shell.back': { tool: 'shell.back' },
+  'shell.forward': { tool: 'shell.forward' },
+  'apps.delete': { tool: 'apps.delete' },
+  'secrets.list': { tool: 'secrets.list' },
+  'secrets.save': { exempt: 'owner-input', reason: 'A saved secret value is owner input only and must not enter a model prompt.' },
+  'secrets.delete': { tool: 'secrets.delete' },
+  'trash.list': { tool: 'trash.list' },
+  'trash.restore': { tool: 'trash.restore' },
+  'trash.purge': { tool: 'trash.purge' },
+  'design.board.remove': { tool: 'design.board.remove' },
   'apps.list': { tool: 'apps.list' },
   'apps.open': { tool: 'apps.open' },
   'shell.page_context': { tool: 'shell.page_context' },
@@ -69,6 +81,8 @@ export const parity = {
   'design.board.create': { tool: 'design.board.create' },
   'design.board.add_sample': { tool: 'design.board.add_sample' },
   'design.board.open': { tool: 'design.board.open' },
+  'design.view.read': transport,
+  'design.view.open': transport,
   'design.screen.add': { tool: 'design.screen.add' },
   'design.screen.update': { tool: 'design.screen.update' },
   'design.screen.duplicate': { tool: 'design.screen.duplicate' },
