@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { createAppWindow } from '@jini-ai/desktop-host/electron/windows';
 import { installAppWindowNavigationPolicy } from '@jini-ai/desktop-host/electron/navigation-policy';
@@ -8,6 +9,39 @@ import { appIdPattern } from './src/shared/contracts.ts';
 import { livePreviewPath, livePreviewRoute } from './src/shared/paths.ts';
 
 const preloadPath = fileURLToPath(new URL('./preview-preload.cjs', import.meta.url));
+
+function configureCdp() {
+  const portSwitch = 'remote-debugging-port';
+  const port = process.env.JENZI_CDP_PORT ?? (app.commandLine.getSwitchValue(portSwitch) || '9420');
+  app.commandLine.removeSwitch('remote-debugging-pipe');
+  if (port === 'off') {
+    app.commandLine.removeSwitch(portSwitch);
+    return;
+  }
+  // Electron's TCP DevTools listener binds to 127.0.0.1, not a configurable address.
+  if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) >= 65535) {
+    throw new Error('JENZI_CDP_PORT must be a port number from 1 to 65534 or off.');
+  }
+  app.commandLine.appendSwitch(portSwitch, String(Number(port)));
+  return `http://127.0.0.1:${Number(port)}`;
+}
+
+/** @param {string} url @param {string} targetId */
+async function confirmCdp(url, targetId) {
+  // Electron can continue after a bind failure. A response alone could belong to another app.
+  const deadline = Date.now() + 3_000;
+  do {
+    try {
+      const response = await fetch(`${url}/json/list`, { redirect: 'error', signal: AbortSignal.timeout(500) });
+      const targets = response.ok ? await response.json() : undefined;
+      if (Array.isArray(targets) && targets.some(target => target?.id === targetId)) return;
+    } catch {
+      // The DevTools thread may still be starting.
+    }
+    await sleep(100);
+  } while (Date.now() < deadline);
+  throw new Error(`Could not start CDP at ${url}. The port may already be in use. Set JENZI_CDP_PORT to a free port or off.`);
+}
 
 /** Use the same window factory and navigation boundary for the shell and its preview. */
 /** @param {{url: string, title: string, width?: number, height?: number, minWidth?: number, minHeight?: number}} options */
@@ -87,14 +121,16 @@ function bindPreviewWindows(shell) {
       owner = undefined;
       preview?.window.close();
     });
+    return window;
   };
 }
 
-app.setName('Jenzi');
-if (process.env.JENZI_ELECTRON_PROFILE) app.setPath('userData', process.env.JENZI_ELECTRON_PROFILE);
-// Electron's ESM entry must finish evaluating before `ready` fires, so a top-level
-// `await app.whenReady()` deadlocks (verified on Electron 43.8.13). Start inside then().
-app.whenReady().then(async () => {
+async function startDesktop() {
+  app.setName('Jenzi');
+  if (process.env.JENZI_ELECTRON_PROFILE) app.setPath('userData', process.env.JENZI_ELECTRON_PROFILE);
+  const cdpURL = configureCdp();
+  // Electron's ESM entry must finish evaluating before `ready` fires. Do not await this at top level.
+  await app.whenReady();
   const shell = await startShell({
     defaultDataDir: join(app.getPath('userData'), 'workspace'),
     folderPicker: { available: true, async pick() {
@@ -105,8 +141,16 @@ app.whenReady().then(async () => {
     } },
   });
   const openShellWindow = bindPreviewWindows(shell);
-  openShellWindow();
-  console.log(`Jenzi desktop is running at ${shell.url} (PID ${process.pid})`);
+  const window = openShellWindow();
+  if (cdpURL) {
+    try {
+      await confirmCdp(cdpURL, window.webContents.getOrCreateDevToolsTargetId());
+    } catch (error) {
+      await shell.close();
+      throw error;
+    }
+  }
+  console.log(`Jenzi desktop is running at ${shell.url} (PID ${process.pid}, CDP ${cdpURL ?? 'off'})`);
   app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) openShellWindow(); });
   app.on('window-all-closed', () => app.quit());
   for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => app.quit());
@@ -114,7 +158,9 @@ app.whenReady().then(async () => {
     event.preventDefault();
     void shell.close().finally(() => app.quit());
   });
-}).catch((error) => {
-  console.error('Jenzi desktop failed to start:', error);
+}
+
+void startDesktop().catch((error) => {
+  console.error(`Jenzi desktop failed to start: ${error instanceof Error ? error.message : error}`);
   app.exit(1);
 });
