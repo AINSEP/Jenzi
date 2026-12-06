@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { startShell } from '../server/start.mjs';
-import { expoDependencies } from '../server/starter.ts';
 
 const state = `
 const key = 'fixture-data';
@@ -38,20 +36,8 @@ function App() {
 }
 createRoot(document.getElementById('root')).render(<App/>);
 `;
-const expo = `
-import {useState} from 'react';
-import {View,Text,TextInput,Pressable} from 'react-native';
-${state}
-export default function App() {
-  const a = useNotes();
-  return <View><Text accessibilityRole="header">Notes preview</Text><TextInput accessibilityLabel="Item" value={a.label} onChangeText={a.setLabel}/>
-    <Pressable accessibilityRole="button" onPress={a.add}><Text>Add item</Text></Pressable>
-    <Pressable accessibilityRole="button" onPress={a.toggle}><Text>Switch theme</Text></Pressable>
-    <Text>{a.data.dark ? 'Dark theme' : 'Light theme'}</Text>{a.data.items.map(item=><Text key={item}>{item}</Text>)}</View>;
-}
-`;
 
-async function fixture(t, needsExpo) {
+async function fixture(t) {
   const scratch = await mkdtemp(join(tmpdir(), 'jenzi-preview-storage-'));
   const data = join(scratch, 'workspace');
   const browserDir = join(scratch, 'browser');
@@ -61,14 +47,6 @@ async function fixture(t, needsExpo) {
     try { await context?.close(); await shell?.close(); }
     finally { await rm(scratch, { recursive: true, force: true }); }
   });
-  if (needsExpo) {
-    const sdk = join(data, 'expo', 'sdk-' + expoDependencies.expo);
-    await mkdir(sdk, { recursive: true });
-    const modules = process.env.JENZI_TEST_EXPO_MODULES
-      ?? fileURLToPath(new URL('../../../examples/linked-task-list/node_modules', import.meta.url));
-    await symlink(modules, join(sdk, 'node_modules'), 'dir');
-    await writeFile(join(sdk, '.installed'), '');
-  }
   const start = () => startShell({ defaultDataDir: data, port });
   const launch = () => chromium.launchPersistentContext(browserDir, { executablePath: process.env.JENZI_E2E_CHROMIUM });
   shell = await start();
@@ -100,40 +78,35 @@ async function fixture(t, needsExpo) {
   };
 }
 
-for (const [platform, path, source, title] of [
-  ['react', 'src/main.jsx', react, 'React app preview'],
-  ['expo', 'src/App.tsx', expo, 'Expo web preview'],
-]) {
-  test(`${platform} Preview keeps an item and setting on reload and reopen, isolated from a second project`, { timeout: 120_000 }, async t => {
-    const f = await fixture(t, platform === 'expo');
-    const files = { [path]: source, ...(platform === 'expo' ? { 'src/hooks.ts': 'export {};' } : {}) };
-    const id = await f.create('First notes ' + platform, platform, files);
-    const preview = page => page.frameLocator(`iframe[title="${title}"]`);
-    const url = app => f.url + '/live-preview?app=' + app;
-    let page = await f.page();
-    const item = 'Note ' + id;
-    await page.goto(url(id));
-    await preview(page).getByRole('textbox', { name: 'Item' }).fill(item);
-    await preview(page).getByRole('button', { name: 'Add item' }).click();
-    await preview(page).getByRole('button', { name: 'Switch theme' }).click();
-    await preview(page).getByText(item, { exact: true }).waitFor();
-    await preview(page).getByText('Dark theme', { exact: true }).waitFor();
+test('React Preview keeps an item and setting on reload and reopen, isolated from a second project', { timeout: 120_000 }, async t => {
+  const f = await fixture(t);
+  const files = { 'src/main.jsx': react };
+  const id = await f.create('First notes', 'react', files);
+  const preview = page => page.frameLocator('iframe[title="React app preview"]');
+  const url = app => f.url + '/live-preview?app=' + app;
+  let page = await f.page();
+  const item = 'Note ' + id;
+  await page.goto(url(id));
+  await preview(page).getByRole('textbox', { name: 'Item' }).fill(item);
+  await preview(page).getByRole('button', { name: 'Add item' }).click();
+  await preview(page).getByRole('button', { name: 'Switch theme' }).click();
+  await preview(page).getByText(item, { exact: true }).waitFor();
+  await preview(page).getByText('Dark theme', { exact: true }).waitFor();
 
-    async function savedIn(page, stage) {
-      await preview(page).getByRole('heading', { name: 'Notes preview' }).waitFor();
-      assert.equal(await preview(page).getByText(item, { exact: true }).count(), 1, `${platform}: item disappears after ${stage}`);
-      assert.equal(await preview(page).getByText('Dark theme', { exact: true }).count(), 1, `${platform}: theme disappears after ${stage}`);
-    }
-    await page.reload();
-    await savedIn(page, 'reload');
-    await f.reopen();
-    page = await f.page();
-    await page.goto(url(id));
-    await savedIn(page, 'closing and reopening the shell and browser');
+  async function savedIn(page, stage) {
+    await preview(page).getByRole('heading', { name: 'Notes preview' }).waitFor();
+    assert.equal(await preview(page).getByText(item, { exact: true }).count(), 1, `item disappears after ${stage}`);
+    assert.equal(await preview(page).getByText('Dark theme', { exact: true }).count(), 1, `theme disappears after ${stage}`);
+  }
+  await page.reload();
+  await savedIn(page, 'reload');
+  await f.reopen();
+  page = await f.page();
+  await page.goto(url(id));
+  await savedIn(page, 'closing and reopening the shell and browser');
 
-    const other = await f.create('Second notes ' + platform, platform, files);
-    await page.goto(url(other));
-    await preview(page).getByText('Light theme', { exact: true }).waitFor();
-    assert.equal(await preview(page).getByText(item, { exact: true }).count(), 0, 'Another project can read the first project’s item');
-  });
-}
+  const other = await f.create('Second notes', 'react', files);
+  await page.goto(url(other));
+  await preview(page).getByText('Light theme', { exact: true }).waitFor();
+  assert.equal(await preview(page).getByText(item, { exact: true }).count(), 0, 'Another project can read the first project’s item');
+});

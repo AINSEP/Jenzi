@@ -4,11 +4,9 @@ import { useCallback, useEffect, useRef } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
 import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button, IconButton, TextField } from '@jini-ai/ui-kit/react';
-import { PageHeader } from '../../shared/PageHeader';
-import { workspacePath } from '../../shared/paths';
 import { isEditableSourcePath, type AppSummary } from '../../shared/contracts';
 import { tabs, useAppNameEditor, type useWorkspace } from './hooks';
-import { useLivePreview, usePreviewChanges } from './preview.hooks';
+import { useLivePreview } from './preview.hooks';
 import { ExpoDownloadApproval, PaneEmpty, PreviewError, PreviewFrame, PreviewStatus } from './preview';
 import type { usePreviewWindow } from './preview-window.hooks';
 import { WorkspaceTerminal } from './terminal';
@@ -85,18 +83,6 @@ function Diff({ model }: { model: Model }) {
   </section>)}</div>;
 }
 
-export function ExpoPreviewPage({ id, name }: { id: string; name: string }) {
-  const preview = useLivePreview(id, usePreviewChanges(id));
-  return <section className="jini-page expo-page">
-    <PageHeader title="React Native / Expo preview" description={name}
-      actions={<><PreviewStatus updating={preview.updating} /><a className="text-link" href={workspacePath(id)}>Open workspace</a></>} />
-    <PreviewError error={preview.error} />
-    {preview.needsExpoSdk && <ExpoDownloadApproval key={id} id={id} />}
-    <PhonePreview key={id} id={id} needsExpoSdk={preview.needsExpoSdk} />
-    <PreviewFrame {...preview} empty="Build the Expo app in its workspace to see a preview." />
-  </section>;
-}
-
 const popoutLabel = 'Open preview in its own window';
 
 function AppName({ app, renameApp }: { app: AppSummary; renameApp: (id: string, name: string) => Promise<void> }) {
@@ -129,7 +115,7 @@ export function Workspace({ app, agentUpdate, previewWindow, renameApp, useWorks
   const showPreview = useCallback(() => setTab('Preview'), [setTab]);
   const phonePrompted = usePhonePreviewPrompt(app.id, model.tab === 'Preview', showPreview);
   const poppedOut = previewWindow.appId === app.id;
-  const preview = useLivePreview(app.id, model.previewConnection, model.tab === 'Preview' && !poppedOut);
+  const preview = useLivePreview(app.id, model.previewConnection, model.tab === 'Preview' && !poppedOut && app.platform !== 'expo');
   const wasPoppedOut = useRef(poppedOut);
   const popoutButton = useRef<HTMLButtonElement>(null);
   const appliedUpdate = useRef(agentUpdate);
@@ -170,11 +156,12 @@ export function Workspace({ app, agentUpdate, previewWindow, renameApp, useWorks
           <PreviewError error={previewWindow.error || preview.error} />
           {model.tab === 'Preview' && !poppedOut && preview.needsExpoSdk && <ExpoDownloadApproval key={app.id} id={app.id} />}
           {model.tab === 'Preview' && (!poppedOut || phonePrompted) && (app.platform === 'expo' || app.platform === 'linked') &&
-            <PhonePreview key={app.id} id={app.id} needsExpoSdk={preview.needsExpoSdk} prompted={phonePrompted} />}
+            <PhonePreview key={app.id} id={app.id} standalone={app.platform === 'expo'}
+              needsExpoSdk={preview.needsExpoSdk} prompted={phonePrompted} />}
           {poppedOut ? <PaneEmpty icon="external-link-line">
             <p>Preview is open in its own window.</p>
             <Button variant="secondary" onPress={() => void previewWindow.bringBack()}>Bring preview back</Button>
-          </PaneEmpty> : <PreviewFrame {...preview} empty="Build an app to see a preview." />}
+          </PaneEmpty> : app.platform !== 'expo' && <PreviewFrame {...preview} empty="Build an app to see a preview." />}
         </div>
         <div className="workspace-actions">
           {model.snapshot?.platform === 'react' && !Object.keys(model.snapshot.files).length

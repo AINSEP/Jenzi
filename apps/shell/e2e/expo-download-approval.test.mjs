@@ -62,10 +62,17 @@ test('cold Expo preview never starts npm until the owner confirms the download c
 
   await page.reload();
   await approve.click();
-  await page.frameLocator('iframe[title="Expo web preview"]').getByRole('heading', { name: 'Offline Expo fixture' }).waitFor({ timeout: 15_000 });
+  const show = page.locator('button:enabled').filter({ hasText: 'Show phone preview' });
+  await show.waitFor({ timeout: 15_000 });
   assert.equal((await runs()).length, 1, 'One approval must run npm exactly once');
   assert.equal((await call('workspace.build', { id })).status, 200);
+  const { body: warm } = await call('workspace.preview', { id });
+  assert.ok(warm.artifact?.expoUrl, warm.error);
+  assert.match(await (await fetch(warm.artifact.expoUrl)).text(), /Offline Expo fixture/);
+  const warmPreview = page.waitForResponse(response => response.url().endsWith('/api/tools/call')
+    && response.request().postDataJSON()?.tool === 'workspace.preview');
   await page.reload();
-  await page.frameLocator('iframe[title="Expo web preview"]').getByRole('heading', { name: 'Offline Expo fixture' }).waitFor({ timeout: 15_000 });
+  assert.ok((await (await warmPreview).json()).artifact?.expoUrl);
+  await show.waitFor({ timeout: 15_000 });
   assert.equal((await runs()).length, 1, 'Warm builds must not download or ask again');
 });

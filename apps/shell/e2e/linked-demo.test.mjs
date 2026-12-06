@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { startShell } from '../server/start.mjs';
+import { openExpoWebExport } from './expo-web-export.fixture.mjs';
 
 const visible = (locator, timeout = 12_000) => locator.waitFor({ state: 'visible', timeout });
 
@@ -43,7 +44,8 @@ test('one linked revision syncs tasks and looks, shares a rule, and retains the 
   if (screenshots) await mkdir(screenshots, { recursive: true });
   const shot = (file) => screenshots && page.screenshot({ path: join(screenshots, file) });
   const web = page.frameLocator('iframe[title="React web preview"]');
-  const phone = page.frameLocator('iframe[title="Expo web preview"]');
+  const exportPage = await page.context().newPage();
+  let phone = await openExpoWebExport(exportPage, shell.url, ready.artifact.expoUrl);
   const title = 'Small steps.';
   const seeded = 'Write the launch brief';
   await page.goto(shell.url + '/live-preview?app=' + id);
@@ -57,7 +59,7 @@ test('one linked revision syncs tasks and looks, shares a rule, and retains the 
   assert.equal(await revision.getAttribute('data-revision'), source.revision.revisionId);
   await shot('01-linked-board.png');
 
-  const phoneFrame = page.locator('iframe[title="Expo web preview"]');
+  const phoneFrame = exportPage.locator('iframe[title="Expo web export"]');
   const narrowPhoneMetrics = [];
   for (const width of [320, 363, 390]) {
     await phoneFrame.evaluate((iframe, width) => { iframe.style.width = width + 'px'; }, width);
@@ -126,6 +128,9 @@ test('one linked revision syncs tasks and looks, shares a rule, and retains the 
   const logic = source.files[path].replace('maxTitleLength = 100', 'maxTitleLength = 17');
   const edited = await call('workspace.write_files', { id, revision: source.revision, files: { [path]: logic } });
   assert.notEqual(edited.revision.revisionId, source.revision.revisionId);
+  const rebuilt = await call('workspace.preview', { id });
+  assert.equal(rebuilt.artifact?.revision, edited.revision.revisionId, rebuilt.error);
+  phone = await openExpoWebExport(exportPage, shell.url, rebuilt.artifact.expoUrl);
   for (const surface of [web, phone]) {
     await visible(surface.locator('input[maxlength="17"]'));
     await visible(surface.getByRole('checkbox', { name: task, checked: true }));
@@ -137,7 +142,7 @@ test('one linked revision syncs tasks and looks, shares a rule, and retains the 
   await visible(workspace.getByRole('heading', { name: 'Fieldnotes', level: 1 }));
   await workspace.getByRole('tab', { name: 'Preview' }).click();
   await visible(workspace.frameLocator('iframe[title="React web preview"]').getByRole('heading', { name: /Small steps/ }));
-  await visible(workspace.frameLocator('iframe[title="Expo web preview"]').getByRole('heading', { name: /Small steps/ }));
+  await visible(workspace.getByRole('button', { name: 'Open on a real phone' }));
   assert.equal(await workspace.locator('.linked-preview').getAttribute('data-revision'), current);
   if (screenshots) await workspace.screenshot({ path: join(screenshots, '05-linked-in-workspace.png') });
 
@@ -149,6 +154,9 @@ test('one linked revision syncs tasks and looks, shares a rule, and retains the 
   await visible(workspace.getByRole('alert').filter({ hasText: /Expo build failed/ }), 20_000);
   assert.equal(await workspace.locator('.linked-preview').getAttribute('data-revision'), current);
   await visible(web.getByRole('heading', { name: new RegExp(title) }));
+  const lastGood = await call('workspace.preview', { id });
+  assert.equal(lastGood.artifact?.expoUrl, rebuilt.artifact.expoUrl);
+  phone = await openExpoWebExport(exportPage, shell.url, lastGood.artifact.expoUrl);
   await visible(phone.getByRole('heading', { name: /Small steps/ }));
   await shot('04-last-good-pair.png');
 
@@ -158,7 +166,7 @@ test('one linked revision syncs tasks and looks, shares a rule, and retains the 
   assert.ok(old.artifact?.html?.includes('Todo list'));
 });
 
-test('paired previews stay readable when the assistant narrows a desktop workspace', { timeout: 100_000 }, async t => {
+test('the web preview stays readable when the assistant narrows a desktop workspace', { timeout: 100_000 }, async t => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-linked-width-'));
   process.env.JENZI_PORT = '5411';
   let shell, browser;
@@ -180,10 +188,12 @@ test('paired previews stay readable when the assistant narrows a desktop workspa
   await visible(dock);
   await page.getByRole('tab', { name: 'Preview' }).click();
   const web = page.locator('iframe[title="React web preview"]');
-  const phone = page.locator('iframe[title="Expo web preview"]');
+  const phone = page.getByRole('region', { name: 'Real phone preview' });
   await visible(web, 60_000);
   await visible(phone, 60_000);
-  const [webBox, phoneBox] = await Promise.all([web.boundingBox(), phone.boundingBox()]);
+  const [webBox, phoneBox, previewBox] = await Promise.all([web.boundingBox(), phone.boundingBox(),
+    page.getByRole('tabpanel', { name: 'Preview' }).boundingBox()]);
   assert.ok(webBox.width >= 300, `The assistant squeezed the React preview to ${Math.round(webBox.width)}px`);
-  assert.ok(phoneBox.y >= webBox.y + webBox.height, 'Both previews should stack when the workbench is too narrow for two readable columns');
+  assert.ok(webBox.width >= previewBox.width - 24, 'React takes the available workbench width');
+  assert.ok(webBox.y >= phoneBox.y + phoneBox.height, 'The phone controls stay above the web app');
 });

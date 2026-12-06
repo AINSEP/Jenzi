@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
+import { openExpoWebExport } from './expo-web-export.fixture.mjs';
 
 test('agent switches the running Board to Soft pastel without a source change', { timeout: 155_000 }, async t => {
-  const { call, page, turn } = await actionFixture(t);
+  const { url, call, page, turn } = await actionFixture(t);
   const { id } = await call('apps.create', { name: 'Board actions', platform: 'linked' });
   const before = await call('workspace.read_source', { id });
   const tab = await page('/live-preview?app=' + id);
   const web = tab.frameLocator('iframe[title="React web preview"]');
-  const phone = tab.frameLocator('iframe[title="Expo web preview"]');
   await web.locator('main[data-look="glass"]').waitFor({ timeout: 80_000 });
-  await phone.getByRole('button', { name: 'Soft pastel' }).waitFor({ timeout: 20_000 });
   const { artifact } = await call('workspace.preview', { id });
+  const phone = await openExpoWebExport(await tab.context().newPage(), url, artifact.expoUrl);
+  await phone.getByRole('button', { name: 'Soft pastel' }).waitFor({ timeout: 20_000 });
   const endpoint = /^EXPO_PUBLIC_BOARD_API=(\S+) /.exec(artifact.nativeCommand)[1] + '/board';
   const read = { toolId: 'workspace.board', input: {} };
   const theme = { toolId: 'workspace.board', input: { command: { type: 'theme', id: 'pastel' } } };

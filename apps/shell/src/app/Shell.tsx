@@ -11,7 +11,7 @@ import { IconButton } from '@jini-ai/ui-kit/react';
 import { AppRows, AppsPage } from '../features/apps';
 import { AssistantDock } from '../features/chat';
 import { DockKit } from '../features/chat/kit';
-import { ExpoPreviewPage, Workspace, usePreviewWindow, useWorkspace } from '../features/workspace';
+import { Workspace, usePreviewWindow, useWorkspace } from '../features/workspace';
 import { PageHeader } from '../shared/PageHeader';
 import { workspacePath } from '../shared/paths';
 import { invoke } from '../shared/api';
@@ -29,7 +29,7 @@ const vibeGroup = 'Vibe coding';
 const workspaceScope = { id: 'local' };
 const navIcons: Readonly<Record<string, string>> = {
   design: 'palette-line', apps: 'apps-2-line', workspace: 'code-box-line',
-  expo: 'smartphone-line', dashboard: 'dashboard-line', 'agent-chat': 'chat-3-line',
+  dashboard: 'dashboard-line', 'agent-chat': 'chat-3-line',
 };
 const visibleLayers = {
   querySelector: (selector: string) =>
@@ -155,7 +155,6 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
     if (workspaceId) setWorkspaceReply({ id: workspaceId });
     else refresh();
   }, [workspaceId, refresh]);
-  const expoApp = activeApp?.platform === 'expo' ? activeApp : apps.apps.find(({ platform }) => platform === 'expo');
   const dashboard = () => <Dashboard apps={apps} openChat={openChat} />;
   const panels: AdminShellPanel[] = [
     { id: 'apps', description: 'List apps', nav: { label: 'Apps', group: vibeGroup },
@@ -177,12 +176,6 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
         navigate={openRoute} openDraft={openDesignDraft} /></Suspense> },
     { id: 'templates', description: 'Templates',
       render: () => <section className="jini-page"><PageHeader title="Templates" /></section> },
-    { id: 'expo', description: 'React Native / Expo preview', nav: { label: 'React Native / Expo preview', group: vibeGroup },
-      render: () => expoApp
-        ? <ExpoPreviewPage key={expoApp.id} id={expoApp.id} name={expoApp.name} />
-        : <section className="jini-page"><PageHeader title="React Native / Expo preview" />
-            {apps.loading ? <p role="status">Loading apps…</p> : <a className="text-link" href="/apps">Create an Expo app in Apps</a>}
-          </section> },
     { id: 'dashboard', description: 'Dashboard', nav: { label: 'Dashboard', order: 0 }, render: dashboard },
     { id: 'agent-chat', description: 'Chat with the Jenzi agent', nav: { label: 'Agent chat', order: 1 },
       render: dashboard },

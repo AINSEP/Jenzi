@@ -9,6 +9,7 @@ import { startShell } from '../server/start.mjs';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
 const openLabel = 'Open on a real phone';
+const showLabel = 'Show phone preview';
 const closeLabel = 'Stop phone preview';
 const nativeHeaders = (platform) => ({
   'expo-platform': platform, 'expo-protocol-version': '0', accept: 'application/expo+json, application/json',
@@ -161,7 +162,7 @@ test('phone QR shares one linked app over LAN and revokes it on close, then open
   await workspace.getByRole('tab', { name: 'Preview' }).click();
   const approval = workspace.frameLocator('iframe[title="Expo download approval"]');
   await approval.getByRole('button', { name: 'Download once' }).waitFor();
-  assert.equal(await workspace.getByRole('button', { name: openLabel }).isDisabled(), true);
+  assert.equal(await workspace.getByRole('button', { name: showLabel }).isDisabled(), true);
   const blocked = await workspace.evaluate(async (id) => {
     const response = await fetch('/api/tools/call', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ tool: 'workspace.phone_preview', input: { id } }) });
@@ -178,8 +179,7 @@ test('phone QR shares one linked app over LAN and revokes it on close, then open
   const warmWorkspace = await browser.newPage({ viewport: { width: 990, height: 970 } });
   await warmWorkspace.goto(shell.url + '/workspace?app=' + single.id);
   await warmWorkspace.getByRole('tab', { name: 'Preview' }).click();
-  await warmWorkspace.frameLocator('iframe[title="Expo web preview"]').getByText('Standalone Expo native proof').waitFor({ timeout: 60_000 });
-  await warmWorkspace.getByRole('button', { name: openLabel }).click();
+  await warmWorkspace.getByRole('button', { name: showLabel }).click({ timeout: 60_000 });
   const solo = await readQr(warmWorkspace);
   await shot(warmWorkspace, 'jenzi-phone-qr-standalone.png');
   await landing.goto(solo.href);

@@ -27,7 +27,7 @@ test('the selected browser creates a Web + Expo app and renders Preview', { time
   await page.click('button', 'Create app');
   await page.click('tab', 'Preview');
   await page.see('React web preview', 100_000);
-  await page.see('Expo web preview');
+  await page.see('Open on a real phone');
 
   const response = await fetch(`${shell.url}/api/tools/call`, { method: 'POST',
     headers: { origin: shell.url, 'content-type': 'application/json' },
