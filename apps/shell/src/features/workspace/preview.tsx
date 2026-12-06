@@ -6,6 +6,9 @@ import { invoke } from '../../shared/api';
 import { appIdPattern, type AppSummary } from '../../shared/contracts';
 import { workspacePath } from '../../shared/paths';
 import { useLivePreview, usePreviewChanges } from './preview.hooks';
+import { ExpoDownloadApproval } from './expo-approval';
+
+export { ExpoDownloadApproval };
 
 type Model = ReturnType<typeof useLivePreview>;
 
@@ -18,9 +21,31 @@ export function PreviewFrame({ artifact, updating, empty }: Pick<Model, 'artifac
   const srcDoc = useMemo(() => html ? buildSrcDoc({ html }, {
     csp: "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'",
   }) : null, [html]);
+  if (artifact && 'expoUrl' in artifact && artifact.webUrl) {
+    return <div className="preview-render linked-preview" data-revision={artifact.revision}>
+      <div className="linked-preview-info">
+        <span>Shared revision <code title={artifact.revision}>{artifact.revision?.slice(0, 10)}</code></span>
+        <details><summary>Open on simulator/device</summary>
+          <p>From the project’s Files directory, install the locked npm batch, then run this with an installed iOS simulator runtime. The preview must stay open to supply the local task API.</p>
+          <code>{artifact.nativeCommand}</code>
+        </details>
+      </div>
+      <div className="linked-preview-panes">
+        <section aria-label="React web preview" className="linked-pane linked-web">
+          <div className="linked-pane-label">React web preview</div>
+          <iframe key={artifact.key + '-web'} title="React web preview" src={artifact.webUrl} sandbox="allow-scripts" referrerPolicy="no-referrer"/>
+        </section>
+        <section aria-label="Expo web preview" className="linked-pane linked-phone">
+          <div className="linked-pane-label">Expo web preview</div>
+          <iframe key={artifact.key + '-phone'} title="Expo web preview" src={artifact.expoUrl} sandbox="allow-scripts" referrerPolicy="no-referrer"/>
+        </section>
+      </div>
+    </div>;
+  }
   return <div className="preview-render">
     {artifact && 'expoUrl' in artifact ? <div className="expo-preview">
-      <div className="expo-phone"><iframe key={artifact.key} title="React Native / Expo preview"
+      <div className="expo-preview-label">Expo web preview</div>
+      <div className="expo-phone"><iframe key={artifact.key} title="Expo web preview"
         src={artifact.expoUrl} sandbox="allow-scripts" referrerPolicy="no-referrer" /></div>
     </div> : artifact && srcDoc ? <iframe key={artifact.key} title="React app preview" srcDoc={srcDoc}
       sandbox="allow-scripts" referrerPolicy="no-referrer" />
@@ -59,6 +84,7 @@ function LivePreviewWindow({ app }: { app: AppSummary }) {
       </Button>
     </header>
     <PreviewError error={closeError || preview.error} />
+    {preview.needsExpoSdk && <ExpoDownloadApproval key={app.id} id={app.id} />}
     <PreviewFrame {...preview} empty="Build an app in Jenzi to see a preview." />
   </main>;
 }

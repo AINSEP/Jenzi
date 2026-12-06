@@ -3,29 +3,32 @@ import { addAbortListener } from 'node:events';
 import { watch, type FSWatcher } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
 import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
-import { join, sep } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
 import { createGuardedFileReader, createNodeGuardedReaderFilesystem, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { openFileTreeProject, ProjectError, type FileChange, type FileTreeProject, type ProjectFilesystemPort, type RevisionToken } from '@jini-ai/vibecoding/node';
-import { appIdPattern, type AppPlatform, type AppSummary, type Files, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
-import { createExpoPreview } from './expo-preview.ts';
+import { appIdPattern, isEditableSourcePath, type AppPlatform, type AppSummary, type Files, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { ExpoSetupRequired, type createExpoPreview } from './expo-preview.ts';
 import { reporter } from './daemon-http.ts';
 import { renderPreview } from './preview.ts';
 import { appFiles, expoAppFiles } from './starter.ts';
+import { isLinkedScaffold, isLinkedSourcePath, linkedStarterFiles } from './linked.ts';
 
 export const maxSourceBytes = 64_000;
 export const maxProjectFiles = 48;
-const reservedSourceSegment = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
-export function isSourcePath(path: string) {
-  if (path.split('/').some((segment) => reservedSourceSegment.test(segment))) return false;
-  return path.length <= 150 && /^src\/(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:jsx?|tsx?|css|json)$/.test(path);
-}
+const maxLockBytes = 384_000;
+export const isSourcePath = isEditableSourcePath;
 const filesystem: ProjectFilesystemPort = {
   createReader: (input, options) => createGuardedFileReader({ ...input, filesystem: createNodeGuardedReaderFilesystem({}) }, options),
   withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync,
 };
-const sourcePolicy = ({ relativePath }: { relativePath: string }) => Object.hasOwn(appFiles, relativePath)
-  || Object.hasOwn(expoAppFiles, relativePath) || isSourcePath(relativePath);
+const sourcePolicy = ({ relativePath, platform }: { relativePath: string; platform?: AppPlatform }) => {
+  const editable = isSourcePath(relativePath);
+  const linked = isLinkedScaffold(relativePath) || (editable && isLinkedSourcePath(relativePath));
+  const single = Object.hasOwn(appFiles, relativePath) || Object.hasOwn(expoAppFiles, relativePath)
+    || (editable && relativePath.startsWith('src/'));
+  return platform === undefined ? linked || single : platform === 'linked' ? linked : single;
+};
 const ignoredSourceDirs = new Set(['node_modules', '.git', 'dist', 'build', 'out', 'coverage',
   '.next', '.nuxt', '.angular', '.vite', '.cache', '.turbo']);
 
@@ -36,7 +39,9 @@ async function readFiles(project: FileTreeProject): Promise<Files> {
 
 type PendingBuild = { view: Promise<PreviewView>; forced: boolean; abort: AbortController; waiters: number };
 type BuildEntry = { revisionId?: string; lastGood: PreviewView['artifact']; result?: PreviewView; pending?: PendingBuild };
-type BuiltPreview = { preview: string | null; reservation?: Awaited<ReturnType<ReturnType<typeof createExpoPreview>['render']>> };
+type BuiltPreview = { preview: string | null; reservation?: Awaited<ReturnType<ReturnType<typeof createExpoPreview>['render']>> & {
+  webUrl?: string; api?: string;
+} };
 const sourceDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /** Cancel one caller's wait without cancelling work another view still needs. */
@@ -67,7 +72,7 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     const expoManifest = await lstat(join(location(id), 'files', 'app.json')).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
     });
-    return { ...app, platform: expoManifest?.isFile() ? 'expo' : app.platform ?? 'react' };
+    return { ...app, platform: app.platform === 'linked' ? 'linked' : expoManifest?.isFile() ? 'expo' : app.platform ?? 'react' };
   }
 
   async function list(): Promise<AppSummary[]> {
@@ -89,6 +94,14 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     const app = { id: randomUUID(), name, platform, createdAt: new Date().toISOString() };
     const directory = location(app.id);
     await mkdir(directory, { recursive: true });
+    if (platform === 'linked') {
+      const starter = await linkedStarterFiles();
+      await Promise.all(Object.entries(starter).map(async ([path, content]) => {
+        const target = join(directory, 'files', path);
+        await mkdir(dirname(target), { recursive: true });
+        await writeFile(target, content, { flag: 'wx' });
+      }));
+    }
     await writeFile(join(directory, 'app.json'), JSON.stringify(app), { flag: 'wx' });
     return app;
   }
@@ -112,9 +125,10 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
   }
 
   async function withProject<T>(id: string, use: (project: FileTreeProject) => Promise<T>): Promise<T> {
+    const { platform } = await summary(id);
     const project = await openFileTreeProject({ filesystem, root: await root(id), stateDir: join(location(id), 'history'),
-      policy: { allows: sourcePolicy },
-    }, { limits: { maxFileBytes: maxSourceBytes, maxFiles: maxProjectFiles }, historyLimit: 10 });
+      policy: { allows: ({ relativePath }) => sourcePolicy({ relativePath, platform }) },
+    }, { limits: { maxFileBytes: platform === 'linked' ? maxLockBytes : maxSourceBytes, maxFiles: maxProjectFiles }, historyLimit: 10 });
     try { return await use(project); } finally { await project.close(); }
   }
 
@@ -129,11 +143,11 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     if (!directory.isDirectory()) throw new ToolInputError({ message: 'Invalid workspace source directory.' });
     const reader = filesystem.createReader({ rootPath: filesDir,
       denyRules: { segments: ignoredSourceDirs, filenamePatterns: [/^\./] },
-      limits: { maxFileBytes: maxSourceBytes, binarySniffBytes: 1024, maxListedFiles: maxProjectFiles + 1,
+      limits: { maxFileBytes: maxLockBytes, binarySniffBytes: 1024, maxListedFiles: maxProjectFiles + 1,
         maxWalkDepth: 32, maxWalkEntries: maxProjectFiles * 33 },
     }, { excludedListingDirs: ignoredSourceDirs });
     const listing = reader.list({});
-    const paths = listing.files.filter((relativePath) => sourcePolicy({ relativePath }));
+    const paths = listing.files.filter((relativePath) => sourcePolicy({ relativePath, platform }));
     if (listing.truncated || paths.length > maxProjectFiles) {
       throw new ToolInputError({ message: 'The workspace exceeds its source tree limits.' });
     }
@@ -148,11 +162,11 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
         if (spellings.has(folded) && spellings.get(folded) !== prefix) throw new Error('Conflicting workspace path: ' + relativePath);
         spellings.set(folded, prefix);
       }
-      const bytes = await reader.readBytes({ relativePath, maxBytes: maxSourceBytes });
+      const bytes = await reader.readBytes({ relativePath, maxBytes: relativePath === 'package-lock.json' ? maxLockBytes : maxSourceBytes });
       try { files[relativePath] = sourceDecoder.decode(bytes); }
       catch { throw new Error('Workspace source is not valid UTF-8: ' + relativePath); }
     }
-    return { files, platform: Object.hasOwn(files, 'app.json') ? 'expo' as const : platform };
+    return { files, platform: platform === 'linked' ? platform : Object.hasOwn(files, 'app.json') ? 'expo' as const : platform };
   }
 
   /** Read source without creating a journal. Once it exists, use Jini's revision lock. */
@@ -174,6 +188,7 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
   }
 
   async function preview(id: string, platform: AppPlatform, files: Files, signal: AbortSignal): Promise<BuiltPreview> {
+    if (platform === 'linked') return { preview: null, reservation: await expo.linked.render(id, files, signal) };
     if (platform === 'react') return { preview: await renderPreview(files) };
     if (!Object.keys(files).length) return { preview: null };
     return { preview: null, reservation: await expo.render(id, files, signal) };
@@ -254,7 +269,7 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
           watcher = watch(path, { recursive: true, persistent: false, signal }, (event, name) => {
             const relativePath = name?.split(sep).join('/');
             if (relativePath && !sourcePolicy({ relativePath }) && !(event === 'rename' &&
-              /^src(?:\/[\w-]+)*$/.test(relativePath))) return;
+              /^(?:src|apps|packages)(?:\/[\w-]+)*$/.test(relativePath))) return;
             dirty = true;
             schedule();
           });
@@ -291,12 +306,17 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     const key = randomUUID();
     const before = entry.lastGood;
     if (output.reservation && !await output.reservation.activate(revision)) {
-      const newer = await expo.lastGood(id);
-      entry.lastGood = newer ? { key: newer.key, expoUrl: newer.url } : null;
-      entry.revisionId = newer?.revision.revisionId;
+      if (!output.reservation.webUrl) {
+        const newer = await expo.lastGood(id);
+        entry.lastGood = newer ? { key: newer.key, expoUrl: newer.url } : null;
+        entry.revisionId = newer?.revision.revisionId;
+      }
     } else {
-      entry.lastGood = output.reservation ? { key, expoUrl: output.reservation.url }
-        : output.preview ? { key, html: output.preview } : null;
+      const pair = output.reservation;
+      entry.lastGood = pair?.webUrl ? {
+        key, expoUrl: pair.url, webUrl: pair.webUrl, revision: revision.revisionId,
+        nativeCommand: 'EXPO_PUBLIC_BOARD_API=' + pair.api + ' npm run ios',
+      } : pair ? { key, expoUrl: pair.url } : output.preview ? { key, html: output.preview } : null;
       entry.revisionId = revision.revisionId;
     }
     entry.result = { artifact: entry.lastGood };
@@ -304,14 +324,15 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     return entry.result;
   }
 
-  async function generatePreview(id: string, entry: BuildEntry, force: boolean, signal: AbortSignal) {
-    if (!entry.lastGood) {
-      const good = await expo.lastGood(id);
-      if (good) entry.lastGood = { key: good.key, expoUrl: good.url };
-    }
+  async function generatePreview(id: string, entry: BuildEntry, force: boolean, signal: AbortSignal): Promise<PreviewView> {
     let output: BuiltPreview | undefined;
     try {
       const { files, platform, revision } = await readSource(id, signal);
+      if (!entry.lastGood && platform === 'expo') {
+        const good = await expo.lastGood(id);
+        if (good) entry.lastGood = { key: good.key, expoUrl: good.url };
+      }
+      if (platform === 'expo' && !await expo.installed()) throw new ExpoSetupRequired();
       if (!force && entry.revisionId === revision.revisionId && entry.result) return entry.result;
       try {
         output = await preview(id, platform, files, signal);
@@ -325,6 +346,7 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     } catch (error) {
       await output?.reservation?.release();
       signal.throwIfAborted();
+      if (error instanceof ExpoSetupRequired) return { artifact: entry.lastGood, error: error.message, needsExpoSdk: true };
       return (entry.result = { artifact: entry.lastGood, error: (error as Error).message });
     }
   }
@@ -375,10 +397,13 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
         }
         const hasFiles = Boolean(Object.keys(previous).length);
         const current = await summary(id);
-        if (requestedPlatform && requestedPlatform !== current.platform && (hasFiles || current.platform === 'expo')) {
+        if (requestedPlatform && requestedPlatform !== current.platform && (hasFiles || current.platform !== 'react' || requestedPlatform === 'linked')) {
           throw new ToolInputError({ message: `This project already targets ${current.platform}. Omit platform or keep its current value.` });
         }
         const platform = requestedPlatform ?? current.platform;
+        if (Object.keys(patch).some((path) => platform === 'linked' ? !isLinkedSourcePath(path) : !path.startsWith('src/'))) {
+          throw new ToolInputError({ message: 'The file is outside the editable source paths for this project.' });
+        }
         const updates = hasFiles ? patch : { ...(platform === 'expo' ? expoAppFiles : appFiles), ...patch };
         const files = { ...previous, ...updates };
         if (Object.keys(files).length > maxProjectFiles) throw new ToolInputError({ message: `A project can contain up to ${maxProjectFiles} files.` });
@@ -398,7 +423,7 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
           if (result.status === 'rejected') throw new Error(result.diagnostics.map(({ message }) => message).join('\n'));
           if (!editorSave) await rememberBuild(id, result.revision, projectPreview);
           const { preview: html, reservation } = projectPreview;
-          return { files, platform, preview: html, expoPreviewUrl: reservation?.url, changes, revision: result.revision };
+          return { files, platform, preview: html, expoPreviewUrl: reservation?.url, webPreviewUrl: reservation?.webUrl, changes, revision: result.revision };
         } catch (error) {
           await projectPreview.reservation?.release();
           throw error;

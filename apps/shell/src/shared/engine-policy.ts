@@ -14,8 +14,8 @@ export function launchOptions(preferSubagents: boolean | undefined, agentId: str
     : nativeLaunchOptions;
 }
 
-// OM's effect vocabulary: publishing is posting, destructive actions are deletions.
-export const approvalEffects = ['ad_spend', 'post', 'publish', 'send', 'destructive'] as const;
+// Keep existing aliases for callers that use the older effect vocabulary.
+export const approvalEffects = ['download', 'publish', 'send', 'spend', 'delete', 'ad_spend', 'post', 'destructive'] as const;
 export type ToolEffect = 'read' | 'write' | typeof approvalEffects[number];
 
 export function needsApproval(effects: readonly ToolEffect[]) {

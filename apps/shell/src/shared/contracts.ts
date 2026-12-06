@@ -4,7 +4,13 @@ import type { RevisionToken } from '@jini-ai/vibecoding/core';
 
 export type Files = Record<string, string>;
 export type FileWrite = { path: string; content: string };
-export const appPlatforms = { react: 'React', expo: 'React Native (Expo)' } as const;
+export const appPlatforms = { react: 'React', expo: 'React Native (Expo)', linked: 'Web + Expo' } as const;
+const sourcePath = /^(?:src\/|apps\/(?:web|mobile)\/src\/|packages\/core\/)(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:jsx?|tsx?|css|json)$/;
+export function isEditableSourcePath(path: string) {
+  return path.length <= 150 && sourcePath.test(path)
+    && !path.split('/').some((segment) => /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(segment));
+}
+
 export type AppPlatform = keyof typeof appPlatforms;
 export type AppSummary = { id: string; name: string; createdAt: string; platform: AppPlatform };
 export const appIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -24,9 +30,10 @@ export function changedFiles(before: Files, after: Files): WorkspaceSource['chan
 export type WorkspaceSnapshot = WorkspaceSource & {
   preview: string | null;
   expoPreviewUrl?: string;
+  webPreviewUrl?: string;
 };
-export type PreviewArtifact = { key: string } & ({ html: string } | { expoUrl: string });
-export type PreviewView = { artifact: PreviewArtifact | null; error?: string; leaseVersion?: number };
+export type PreviewArtifact = { key: string } & ({ html: string } | { expoUrl: string; webUrl?: string; revision?: string; nativeCommand?: string });
+export type PreviewView = { artifact: PreviewArtifact | null; error?: string; needsExpoSdk?: true; leaseVersion?: number };
 export const engineNames = { claude: 'Claude Code', codex: 'Codex', antigravity: 'agy' } as const;
 export type EngineId = keyof typeof engineNames;
 export type EngineSelection = { agentId: EngineId; model?: string; reasoning?: string };
@@ -54,6 +61,8 @@ export type Operations = {
   'workspace.save_file': { input: { id: string; path: string; content: string; revision: RevisionToken }; output: WorkspaceSource };
   'workspace.preview': { input: { id: string; viewId?: string }; output: PreviewView };
   'workspace.preview_shown': { input: { id: string; viewId: string; leaseVersion: number }; output: object };
+  'workspace.expo_offer': { input: { id: string }; output: { html?: string } };
+  'workspace.expo_answer': { input: { id: string; token: string; decision: 'download' | 'cancel' }; output: object };
   'workspace.write_files': { input: { id: string; files: Files | FileWrite[]; revision: RevisionToken; platform?: AppPlatform }; output: WorkspaceSnapshot };
   'workspace.build': { input: { id: string }; output: PreviewView };
   'workspace.refresh_preview': { input: { id: string }; output: PreviewView };

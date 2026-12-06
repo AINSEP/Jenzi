@@ -26,6 +26,7 @@ import { buildToolCatalogQuery, createMemoryCatalogStoreFactory } from '@jini-ai
 import { engineNames, type AgentInventory, type EngineId, type EngineSelection } from '../src/shared/contracts.ts';
 import { launchOptions, nativeLaunchOptions } from '../src/shared/engine-policy.ts';
 import { createAgentSessions, sessionKey } from './agent-sessions.ts';
+import { loadJenziGuidance, ownerApprovalInstruction } from './agent-guidance.ts';
 import { bindCodexSessionStore } from './codex-session-store.ts';
 import { assistantBridge, reporter, versions } from './daemon-http.ts';
 import { engineToolCatalog, type AgentToolScope, type createProjectTools } from './project-tools.ts';
@@ -35,7 +36,7 @@ const engineIds = Object.keys(engineNames) as EngineId[];
 const instructions = [
   'You are the Jenzi assistant. You have full access to your native CLI tools, including the shell and direct file edits.',
   'The Jini MCP bridge is also available. Find Jenzi tools with search_tools and describe_tool, use execute_readonly_delegated_tool for reads and execute_delegated_tool for writes.',
-  'Only spending money, posting or publishing, sending, and deleting require owner approval. Get approval before carrying out any of those actions, including through native tools. Ordinary local edits do not require approval.',
+  ownerApprovalInstruction,
 ].join(' ');
 const workspaceInstructions = [
   'Your working directory is the app project. Use workspace.rename_app to rename the current app. Edit its files directly or use workspace.read and workspace.write_files. If you mix both, list the workspace with workspace.read before writing with the typed tool.',
@@ -114,6 +115,10 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
       env: process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {} as Record<string, string> };
     const fileLock = createFileLockPort({ withFileLock });
     const writer = createAtomicWriterPort({ writeFileAtomicAsync, writeJsonFileAtomicAsync, backupOriginalOnce });
+    const guidance = await loadJenziGuidance({ dataDir, repoRoot, ownerId: operator.id }).catch(() => {
+      console.warn('[Jenzi] Local guidance is unavailable. Chat and workspace tools are still available.');
+      return { registrations: [], toolIds: [], prompt: '' };
+    });
     const bindings: HostBindings = {
       app: assistantBridge,
       identity: { principal: operator, contextRef: 'jenzi-chat', auditWorkspaceId: 'jenzi' },
@@ -135,10 +140,10 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
         executorOptions: { claudeConfigDirIsolationEnabled: false },
       },
       tools: {
-        build: ({ scopeOf }) => projects.registrations(scopeOf, operator.id),
+        build: ({ scopeOf }) => [...projects.registrations(scopeOf, operator.id), ...guidance.registrations],
         catalog: ({ registry }) => toolCatalog(registry),
         catalogFor: ({ scope, registry }) => {
-          const allowed = new Set<string>(engineToolCatalog(Boolean(scope?.workspace)).map(({ tool }) => tool));
+          const allowed = new Set<string>([...engineToolCatalog(Boolean(scope?.workspace)).map(({ tool }) => tool), ...guidance.toolIds]);
           return toolCatalog({ list: () => registry.list({}).filter(({ id }) => allowed.has(id)) });
         },
         executorOptions: {}, auditListDescription: 'List recorded Jenzi tool gaps.',
@@ -164,7 +169,7 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
           runOptions: {
             ...resolveResumeSessionField({ storedSessionId: scope?.resumeSessionId ?? null }),
             ...launchOptions(scope?.preferSubagents, input.agentId),
-            systemPromptOverlay: `${instructions} ${scope?.workspace
+            systemPromptOverlay: `${instructions} ${guidance.prompt} ${scope?.workspace
               ? `The current workspace targets ${scope.workspace.snapshot.platform}. ${workspaceInstructions}`
               : 'Use apps.create to create an empty project when asked. Set platform to expo for an Expo or React Native app, then tell the user to open its workspace to build it.'} ${scope?.replyLength ? replyGuidance[scope.replyLength] : ''}`,
           },

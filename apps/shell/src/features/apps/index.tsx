@@ -11,6 +11,7 @@ export { useApps } from './hooks';
 const platformOptions = [
   { value: 'react', label: 'React (web)', icon: 'computer-line', description: 'Build a web app that runs in a browser.' },
   { value: 'expo', label: 'React Native (Expo)', icon: 'smartphone-line', description: 'Build a mobile app for iOS and Android.' },
+  { value: 'linked', label: 'Web + Expo', icon: 'layout-2-line', description: 'Start with Fieldnotes, a shared task board for web and phone.' },
 ] as const;
 
 /** Tovu's site-creation radio-card pattern, with the whole card as the label. */

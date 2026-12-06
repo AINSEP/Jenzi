@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@jini-ai/admin": "0.7.5",
+    "@jini-ai/agent-plugins": "0.7.5",
     "@jini-ai/agent-runtime": "0.7.5",
     "@jini-ai/chat": "0.7.5",
     "@jini-ai/cms": "0.7.5",
@@ -38,6 +39,7 @@
     "@types/react": "19.2.2",
     "@types/react-dom": "19.2.2",
     "electron": "43.8.13",
+    "playwright": "1.61.1",
     "typescript": "5.9.3"
   }
 }

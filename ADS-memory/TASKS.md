@@ -310,3 +310,14 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
 - HANDOFF RULE: Claude subagents Sonnet only, never Opus or forks, through 2026-12-07. Include this in every handoff, and tell the successor to pass it on.
 - Jenzi agents ask before download, publish, send, spend or delete (goes in the "how Jenzi works" plugin). No access removed.
 - [ ] Codex plans (jenzi-plan-vibe) → owner approves → Codex builds.
+
+## Observability + error boundary in agent-built apps (owner, 2026-12-05)
+- [ ] Skill in the software-engineering plugin (author in AI Dev Shop, re-export): apps get error boundaries and vendor-neutral observability ports (Sentry, OpenTelemetry, PostHog), off by default; build on Jini's public ports (core/contracts/observability, core/errors, diagnostics/observability, provider-plugins).
+- Reference (PRIVATE, never copy wording to public repos): Tovu docs/ai-app-template.md section 1c (pointer from tovu-93).
+- Also include in the vibe-coding plan before approval.
+
+## Build started (owner, 2026-12-05)
+- [ ] Codex jenzi-build-demo: Expo render proof, linked web+Expo demo, dark-glass default + swappable looks.
+- [ ] Codex jenzi-build-plugin: load plugin into engines, how-Jenzi-works, observability skill.
+- [ ] Then: self-fixing errors, undo, data/logins, download/GitHub/publish.
+- [ ] npm publish of Jini agent-plugins 0.7.6: NOT confirmed; branch pushed to public GitHub only.

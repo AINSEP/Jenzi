@@ -21,17 +21,17 @@ export function string(value: unknown, max: number): string {
 const platformInput = { type: 'string', enum: Object.keys(appPlatforms) } as const;
 const filesInput = {
   type: 'array',
-  description: 'Complete source files. Each entry has a src/ path and its full text content.',
+  description: 'Complete source files. Each entry has a project source path and its full text content.',
   minItems: 1,
   maxItems: maxProjectFiles,
   items: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } },
     required: ['path', 'content'], additionalProperties: false },
 } as const;
 const capabilities = {
-  'apps.create': { description: 'Create an empty Jenzi project. Set platform to expo for React Native; the default is react.', risk: 'write', properties: { name: { type: 'string' }, platform: platformInput }, required: ['name'] },
+  'apps.create': { description: 'Create a Jenzi project. Use react for browser, expo for mobile, or linked for the paired Web + Expo task template.', risk: 'write', properties: { name: { type: 'string' }, platform: platformInput }, required: ['name'] },
   'workspace.rename_app': { description: 'Rename the current Jenzi app. This updates its displayed name without moving or rebuilding the project.', risk: 'write', properties: { name: { type: 'string' } }, required: ['name'] },
   'workspace.read': { description: 'List the current project files. Pass a path to read that file.', risk: 'read', properties: { path: { type: 'string' } } },
-  'workspace.write_files': { description: 'Save full src/ files as one revision. Send files as an array of {path, content}. Existing callers may also send a path-to-content object. In an empty workspace, platform selects react or expo. React needs src/main.jsx. Expo needs a default component in src/App.tsx and logic in src/hooks.ts. The build must pass before saving.', risk: 'write', properties: { files: filesInput, platform: platformInput }, required: ['files'] },
+  'workspace.write_files': { description: 'Save full source files as one revision. For linked apps, use apps/web/src, apps/mobile/src, and packages/core. Send files as an array of {path, content}. Existing callers may also send a path-to-content object. In an empty workspace, platform selects react or expo. React needs src/main.jsx. Expo needs a default component in src/App.tsx and logic in src/hooks.ts. The build must pass before saving.', risk: 'write', properties: { files: filesInput, platform: platformInput }, required: ['files'] },
   'workspace.build': { description: 'Compile the current project and return the build result.', risk: 'write', properties: {} },
   'workspace.refresh_preview': { description: 'Rebuild Preview from the current files and notify open previews.', risk: 'write', properties: {} },
 } satisfies Record<string, { description: string; risk: CapabilityDef['risk'] } & Omit<CapabilityInputSchema, 'type'>>;
@@ -85,8 +85,8 @@ function revision(value: unknown) {
 }
 
 function platform(value: unknown): AppPlatform | undefined {
-  if (value === undefined || value === 'react' || value === 'expo') return value;
-  throw new BadRequest('Choose React or React Native (Expo).');
+  if (value === undefined || value === 'react' || value === 'expo' || value === 'linked') return value;
+  throw new BadRequest('Choose React, React Native (Expo), or Web + Expo.');
 }
 
 /** The same project action entry point handles the shell and the scoped CLI tool server. */
@@ -140,7 +140,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       case 'workspace.offline_todo': {
         const id = string(input.id, 36);
         const current = await projects.readSource(id);
-        if (current.platform === 'expo') throw new BadRequest('The offline todo starter requires a React project.');
+        if (current.platform !== 'react') throw new BadRequest('The offline todo starter requires a React project.');
         if (Object.keys(current.files).length) throw new BadRequest('The offline starter requires an empty project.');
         return dispatch('workspace.write_files', { id, revision: current.revision, files: offlineTodoFiles() }, signal);
       }
@@ -214,5 +214,6 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   }
 
   return { dispatch, registrations, openPreviewView: expo.openView, readSource: projects.readSource,
+    expoInstalled: expo.installed, installApprovedExpo: expo.installApproved,
     watchSource: projects.watchSource, readApp: projects.summary, root: projects.root, close: projects.close };
 }

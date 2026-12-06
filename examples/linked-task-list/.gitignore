@@ -1,0 +1,6 @@
+.expo/
+node_modules/
+dist-phone/
+dist-web/
+ios/
+android/

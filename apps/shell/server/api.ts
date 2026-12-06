@@ -5,6 +5,7 @@ import type { NativeFolderPicker } from '@jini-ai/cms/fs-files/native-folder-pic
 import type { AgentEvent } from '@jini-ai/chat/core';
 import { createSseStream } from '@jini-ai/core/contracts/server';
 import { sendWebResponse } from '@jini-ai/http-kit/node-bridge';
+import { createConfirmationStore, renderConfirmationDocument } from '@jini-ai/ui/mcp-ui/surfaces';
 import { appIdPattern, changedFiles, engineNames, type AgentReply, type EngineId, type EngineSelection } from '../src/shared/contracts.ts';
 import { createAgentRuntime } from './agent.ts';
 import { createChatHistory } from './chat-history.ts';
@@ -12,6 +13,8 @@ import { attachedFolders, bindFolders, FolderPickerBusy } from './folders.ts';
 import { createChatAttachments } from './chat-attachments.ts';
 import { reporter, routeHost } from './daemon-http.ts';
 import { BadRequest, createProjectTools, object, string, type AgentToolScope } from './project-tools.ts';
+import { expoRegistry } from './expo-preview.ts';
+import { expoDependencies } from './starter.ts';
 import { createWorkspaceTerminal } from './terminal.ts';
 
 async function readJson(request: IncomingMessage): Promise<unknown> {
@@ -59,6 +62,38 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker }: { dataDir
   const pending = new Set<Promise<void>>();
   const { scheduler } = routeHost(() => Number(new URL(origin).port));
   const activeRuns = new Set<string>();
+  const sdkApprovals = createConfirmationStore();
+
+  async function expoSetup(tool: string, input: Record<string, unknown>, signal: AbortSignal) {
+    const id = string(input.id, 36);
+    if (!appIdPattern.test(id) || (await projects.readApp(id)).platform !== 'expo') throw new BadRequest('This is not an Expo workspace.');
+    const binding = { appId: id, action: 'install-expo-preview-sdk', version: expoDependencies.expo, registry: expoRegistry };
+    if (tool === 'workspace.expo_offer') {
+      if (await projects.expoInstalled()) return {};
+      const summary = 'Download Expo preview dependencies?';
+      const { token } = sdkApprovals.mint({ binding, summary });
+      return { html: renderConfirmationDocument({
+        title: summary,
+        description: 'Jenzi needs these packages to build an Expo web preview. This one-time setup is shared by Expo previews in this Jenzi profile. It does not change your project files.',
+        details: [{ label: 'SDK', value: `Expo SDK ${expoDependencies.expo}` }, { label: 'Source', value: expoRegistry },
+          { label: 'Packages', value: Object.entries(expoDependencies).map(([name, version]) => `${name}@${version}`).join(', ') },
+          { label: 'Cost', value: 'No package fee. npm resolves transitive dependencies and uses your network and disk.' }],
+        confirm: { label: 'Download once', toolName: 'workspace.expo_answer', params: { id, token, decision: 'download' } },
+        cancel: { label: 'Cancel', toolName: 'workspace.expo_answer', params: { id, token, decision: 'cancel' } },
+      }) };
+    }
+    if (input.decision !== 'download' && input.decision !== 'cancel') throw new BadRequest('Choose Download once or Cancel.');
+    signal.throwIfAborted();
+    if (!sdkApprovals.redeem({ token: string(input.token, 64), binding }).ok) {
+      throw new BadRequest('This download request expired or was already answered. Open a new approval card.');
+    }
+    if (input.decision === 'download') {
+      try { await projects.installApprovedExpo(signal); }
+      catch (error) { throw new ToolInputError({ message: (error as Error).message }); }
+      notifyWorkspace(id);
+    }
+    return {};
+  }
 
   function streamPreviewChanges(request: IncomingMessage, response: ServerResponse) {
     if (shutdown.signal.aborted) return json(response, 503, { error: 'Jenzi is shutting down.' });
@@ -247,6 +282,13 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker }: { dataDir
       try {
         const { tool, input: value } = object(await readJson(request));
         const input = object(value);
+        if (tool === 'workspace.expo_offer' || tool === 'workspace.expo_answer') {
+          // Neither delegated tools nor preview iframes can request or answer this owner-shell card.
+          if (request.headers['sec-fetch-site'] !== 'same-origin') return json(response, 403, { error: 'Use the local preview approval card.' });
+          const result = await expoSetup(tool, input, signal);
+          if (!response.destroyed) json(response, 200, result);
+          return;
+        }
         if (tool === 'agent.reply' && request.headers.accept === 'text/event-stream') {
           await streamReply(input, response, signal, receivedAt);
           return;
