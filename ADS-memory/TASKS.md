@@ -335,3 +335,6 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
 
 ## BUG (2026-12-06): agents cannot see or drive the Jenzi desktop window
 - `pnpm desktop` opens no automation (CDP) port, and the tool API only answers Jenzi's own window, so an agent can't screenshot, click or check the owner's window (had to fall back to Chrome via AINSEP). Fix in progress: Codex job jenzi-cdp-port (CDP on 127.0.0.1:9420 by default, test first). After it lands: restart the owner's window with it (ask first), then tell Tovu (owner-approved) so the AI app template covers it.
+- DECIDED (owner, 2026-12-06): plain loopback CDP port for now. LATER, security: any local program can drive a signed-in Jenzi window through it; consider a per-launch secret token (Tovu raised it, logged in its template 9a).
+- Started 2026-12-06: Codex jenzi-tool-gaps (agent tries ~10 real tasks, logs gaps) and jenzi-ainsep (AINSEP companion for in-app agents + opt-in AINSEP Chrome test lane).
+- LATER: app-to-app talk (Jenzi <-> Open Marketing / DoItForMe). Each app already has an MCP server; wire Jini's @jini-ai/mcp/federation so one app's agent can call another's tools (ask-first rules carry over).
