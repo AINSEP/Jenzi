@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
 import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button, IconButton, TextField } from '@jini-ai/ui-kit/react';
-import { isEditableSourcePath, type AppSummary } from '../../shared/contracts';
+import { isEditableSourcePath, unverifiedUndoTitle, unverifiedUndoDescription, type AppSummary } from '../../shared/contracts';
 import { tabs, useAppNameEditor, type useWorkspace } from './hooks';
 import { useLivePreview } from './preview.hooks';
 import { ExpoDownloadApproval, PaneEmpty, PreviewError, PreviewFrame, PreviewStatus } from './preview';
@@ -70,10 +70,30 @@ function Code({ model }: { model: Model }) {
   );
 }
 
+function UndoConfirmation({ model, offer }: { model: Model; offer: NonNullable<Model['undoOffer']> }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
+  return <dialog ref={dialog} className="jenzi-agy-approval" aria-label={unverifiedUndoTitle}
+    onCancel={event => { event.preventDefault(); model.cancelUndo(); }}>
+    <h2>{unverifiedUndoTitle}</h2>
+    <p>{unverifiedUndoDescription}</p>
+    <ul>{offer.paths.map(path => <li key={path}><code>{path}</code></li>)}</ul>
+    <div className="jenzi-agy-approval-actions">
+      <Button variant="secondary" agentHandle={false} onPress={model.cancelUndo}>Cancel</Button>
+      <Button agentHandle={false} onPress={() => void model.undoTurn(offer.turnId, offer.token)}>Undo these changes</Button>
+    </div>
+  </dialog>;
+}
+
 function Diff({ model }: { model: Model }) {
   const changes = model.snapshot?.changes ?? [];
   if (!changes.length && !model.turns.length && !model.turnStatus) return <PaneEmpty icon="git-merge-line">No changes in this session.</PaneEmpty>;
   return <div className="diff-pane">
+    {model.undoOffer && <UndoConfirmation model={model} offer={model.undoOffer} />}
     {!!model.turns.length && <section aria-label="Recent AI turns">
       <h2>Recent AI turns</h2>
       <ul>{model.turns.map(turn => <li key={turn.turnId}>

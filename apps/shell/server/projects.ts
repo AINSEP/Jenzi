@@ -36,6 +36,22 @@ const sourcePolicy = ({ relativePath, platform }: { relativePath: string; platfo
 const ignoredSourceDirs = new Set(['node_modules', '.git', 'dist', 'build', 'out', 'coverage',
   '.next', '.nuxt', '.angular', '.vite', '.cache', '.turbo']);
 
+function sourceReader(rootPath: string) {
+  return filesystem.createReader({ rootPath, denyRules: { segments: ignoredSourceDirs, filenamePatterns: [/^\./] },
+    limits: { maxFileBytes: maxLockBytes, binarySniffBytes: 1024, maxListedFiles: maxProjectFiles + 1,
+      maxWalkDepth: 32, maxWalkEntries: maxProjectFiles * 33 },
+  }, { excludedListingDirs: ignoredSourceDirs });
+}
+
+function sourcePaths(reader: ReturnType<typeof sourceReader>, platform: AppPlatform) {
+  const listing = reader.list({});
+  const paths = listing.files.filter(relativePath => sourcePolicy({ relativePath, platform }));
+  if (listing.truncated || paths.length > maxProjectFiles) {
+    throw new ToolInputError({ message: 'The workspace exceeds its source tree limits.' });
+  }
+  return paths;
+}
+
 async function readFiles(project: FileTreeProject): Promise<Files> {
   const parts = await project.target.listParts();
   return Object.fromEntries(await Promise.all(parts.map(async ({ id }) => [id, await project.target.readPart({ id })])));
@@ -149,16 +165,8 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     signal.throwIfAborted();
     if (!directory) return { files: {} as Files, platform };
     if (!directory.isDirectory()) throw new ToolInputError({ message: 'Invalid workspace source directory.' });
-    const reader = filesystem.createReader({ rootPath: filesDir,
-      denyRules: { segments: ignoredSourceDirs, filenamePatterns: [/^\./] },
-      limits: { maxFileBytes: maxLockBytes, binarySniffBytes: 1024, maxListedFiles: maxProjectFiles + 1,
-        maxWalkDepth: 32, maxWalkEntries: maxProjectFiles * 33 },
-    }, { excludedListingDirs: ignoredSourceDirs });
-    const listing = reader.list({});
-    const paths = listing.files.filter((relativePath) => sourcePolicy({ relativePath, platform }));
-    if (listing.truncated || paths.length > maxProjectFiles) {
-      throw new ToolInputError({ message: 'The workspace exceeds its source tree limits.' });
-    }
+    const reader = sourceReader(filesDir);
+    const paths = sourcePaths(reader, platform);
     const spellings = new Map<string, string>();
     const files: Files = {};
     for (const relativePath of paths) {
@@ -498,15 +506,17 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     return result;
   }
 
-  async function undoTurn(id: string, turnId: string, signal: AbortSignal, actor?: string) {
+  async function undoTurn(id: string, turnId: string, signal: AbortSignal, actor?: string,
+    approve?: (paths: string[]) => boolean) {
     const result = await turns.undo(id, turnId, signal, () => readSource(id, signal), (current, patch) =>
-      update({ id, expectedRevision: current.revision, patch, signal, turnId: actor, restoring: true }));
-    if (!result.conflicts.length) onChanged(id);
+      update({ id, expectedRevision: current.revision, patch, signal, turnId: actor, restoring: true }), approve);
+    if (!result.conflicts.length && !result.confirmationRequired) onChanged(id);
     return result;
   }
 
   return { list, summary, create, rename, readWorkspace, readSource, readPreview, update, root, addPackage,
-    beginTurn: (id: string, snapshot: WorkspaceSource, cwd: string) => turns.begin(id, snapshot, cwd, path =>
+    beginTurn: (id: string, snapshot: WorkspaceSource, cwd: string) => turns.begin(id, snapshot, cwd, () =>
+      sourcePaths(sourceReader(cwd), snapshot.platform), path =>
       sourcePolicy({ relativePath: path, platform: snapshot.platform })
         ? path === 'package-lock.json' ? maxLockBytes : maxSourceBytes
         : undefined),

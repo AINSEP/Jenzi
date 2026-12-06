@@ -136,7 +136,17 @@ test('native edit receipts drive Undo without taking ownership of later saves', 
       if (entry) {
         assert.equal(entry.untrackedNativeEdit, undefined);
         const undo = { toolId:'workspace.undo_turn', input:{turnId:entry.turnId} };
-        assert.deepEqual(toolOutput((await turn([undo],id)).results[0],undo.toolId).conflicts,[]);
+        if (engine === 'claude') {
+          assert.equal(entry.changes.find(change => change.path === file).unverified, undefined);
+          assert.deepEqual(toolOutput((await turn([undo],id)).results[0],undo.toolId).conflicts,[]);
+        } else {
+          const request = { id, ...undo.input };
+          const review = await call(undo.toolId, request);
+          assert.deepEqual(review.confirmationRequired, [file]);
+          assert.equal((await read()).files[file], patched, 'A path-only receipt must wait for owner approval');
+          const confirmed = await call(undo.toolId, { ...request, confirmationToken: review.confirmationToken });
+          assert.deepEqual(confirmed.conflicts, []);
+        }
       }
       const restored = await read();
       child.diagnostic(JSON.stringify({engine, nativeTool, uses, before:before.revision.generation, after:after.revision.generation,
@@ -162,7 +172,7 @@ test('native edit receipts drive Undo without taking ownership of later saves', 
     assert.equal(events.at(-1)?.kind, 'end', JSON.stringify(events));
     assert.equal((await read()).files[file], owner, 'The owner must save after the engine receipt');
     const [entry] = await history();
-    assert.deepEqual(entry?.changes, [{ path: file, before: initial, after: patched, interleaved: true }],
+    assert.deepEqual(entry?.changes, [{ path: file, before: initial, after: patched, unverified: true, interleaved: true }],
       'The turn must preserve the receipt bytes, not the later owner save');
     assert.deepEqual((await call('workspace.undo_turn', { id, turnId: entry.turnId })).conflicts, [file]);
     assert.equal((await read()).files[file], owner);

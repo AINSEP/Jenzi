@@ -58,6 +58,7 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
   const [buildStatus, setBuildStatus] = useState('');
   const [turns, setTurns] = useState<WorkspaceTurn[]>([]);
   const [undoing, setUndoing] = useState(false);
+  const [undoOffer, setUndoOffer] = useState<{ turnId: string; paths: string[]; token: string }>();
   const [turnStatus, setTurnStatus] = useState('');
   const [buildError, setBuildError] = useState<{ message: string; revisionId: string }>();
   const previewConnection = usePreviewChanges(id);
@@ -115,13 +116,19 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
     return () => controller.abort();
   }, [tab, id, invoke, previewRevision]);
 
-  async function undoTurn(turnId: string) {
+  async function undoTurn(turnId: string, confirmationToken?: string) {
     if (undoing) return;
     setUndoing(true);
     setError('');
     setTurnStatus('');
+    setUndoOffer(undefined);
     try {
-      const { workspace, conflicts, needsDelete } = await invoke('workspace.undo_turn', { id, turnId });
+      const { workspace, conflicts, needsDelete, confirmationRequired, confirmationToken: token } =
+        await invoke('workspace.undo_turn', { id, turnId, confirmationToken });
+      if (confirmationRequired && token) {
+        setUndoOffer({ turnId, paths: confirmationRequired, token });
+        return;
+      }
       if (conflicts.length) {
         setError('Nothing was undone. These files changed outside that AI turn: ' + conflicts.join(', '));
         return;
@@ -217,5 +224,6 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
 
   const currentBuildError = buildError?.revisionId === snapshot?.revision.revisionId ? buildError?.message : undefined;
   return { snapshot, tab, setTab, path, select, draft: draft?.content ?? null, setDraft, saving, save, error: error || currentBuildError || '',
-    buildStatus, runPreviewAction, loadStarter, busy, previewConnection, phonePrompted, onReply, turns, undoTurn, undoing, turnStatus };
+    buildStatus, runPreviewAction, loadStarter, busy, previewConnection, phonePrompted, onReply, turns, undoTurn, undoing, turnStatus,
+    undoOffer, cancelUndo: () => setUndoOffer(undefined) };
 }

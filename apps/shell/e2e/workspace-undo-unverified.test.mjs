@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict';
+import { readFile, stat, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { actionFixture, toolOutput } from './action-fixture.mjs';
+import { agent, file, initial, installNativeEdges, owner } from './fixtures/native-undo-edges.mjs';
+
+async function lane(t) {
+  const fx = await actionFixture(t, { sandbox: true, probeCodex: true });
+  await installNativeEdges(fx);
+  const { url, call, profile } = fx;
+  const { token } = await call('agent.agy_setup_offer', {});
+  await call('agent.agy_setup_answer', { token, decision: 'approve' });
+
+  async function create(engine, scenario, toolName, onToolUse) {
+    const { id } = await call('apps.create', { name: engine + ' ' + scenario, platform: 'react' });
+    const read = () => call('workspace.read_source', { id });
+    const history = () => call('workspace.turns', { id });
+    await call('workspace.write_files', { id, revision: (await read()).revision, files: {
+      'src/main.jsx': 'export {};', [file]: initial, ...(scenario === 'shell-overlap' ? { 'src/owner.js': initial } : {}),
+    } });
+    const raw = (tool, input, accept = 'application/json') => fetch(url + '/api/tools/call', {
+      method: 'POST', headers: { origin: url, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin', accept },
+      body: JSON.stringify({ tool, input: { id, ...input } }),
+    });
+    const prompt = 'Native edge ' + scenario;
+    const model = { claude: 'claude-sonnet-fixture', codex: 'gpt-6.1-sol' }[engine];
+    const response = await raw('agent.reply', { prompt, message: prompt,
+      selection: { agentId: engine, ...(model && { model }) }, preferSubagents: false }, 'text/event-stream');
+    const saved = join(profile, id, 'files', file);
+    let stream = '';
+    if (onToolUse) {
+      const decoder = new TextDecoder();
+      let observed = false;
+      for await (const chunk of response.body) {
+        stream += decoder.decode(chunk, { stream: true });
+        if (!observed && stream.includes('"name":"' + toolName + '"')) {
+          observed = true;
+          await onToolUse({ id, read, saved });
+        }
+      }
+      stream += decoder.decode();
+    } else stream = await response.text();
+    assert.equal(response.status, 200, stream);
+    assert.match(stream, /^event: end$/m);
+    assert.doesNotMatch(stream, /^event: error$/m);
+    assert.ok(stream.includes('"name":"' + toolName + '"'), stream);
+    return { id, read, history, saved, route: '/workspace?app=' + id, raw };
+  }
+  return { ...fx, create };
+}
+
+test('Undo never clobbers a save before a path-only receipt', { timeout: 150_000 }, async t => {
+  const { create, page, send } = await lane(t);
+  for (const [engine, toolName] of [['codex', 'apply_patch'], ['antigravity', 'Edit'], ['claude', 'Write']]) {
+    await t.test(engine, async () => {
+      const app = await create(engine, 'owner-before', toolName);
+      assert.equal(await readFile(app.saved, 'utf8'), owner);
+      const [entry] = await app.history();
+      assert.ok(entry);
+      const undoInput = { turnId: entry.turnId };
+      const unsafe = await app.raw('workspace.undo_turn', undoInput);
+      const body = await unsafe.json();
+      assert.equal(await readFile(app.saved, 'utf8'), owner,
+        'Undo clobbered the owner save made before the path-only success receipt');
+      if (engine === 'claude') {
+        assert.equal(entry.untrackedNativeEdit, true, 'Claude Write must still check declared contents');
+        assert.equal(unsafe.status, 400);
+        return;
+      }
+      assert.equal(unsafe.status, 200);
+      assert.deepEqual(body.confirmationRequired, [file]);
+      assert.deepEqual(entry.changes.map(({ path, unverified }) => [path, unverified]), [[file, true]]);
+      const before = await app.read();
+      const tab = await page(app.route + '&tab=diff');
+      const history = tab.getByRole('region', { name: 'Recent AI turns' });
+      const undo = history.getByRole('button', { name: 'Undo', exact: true });
+      await undo.click({ timeout: 15_000 });
+      const card = tab.getByRole('dialog', { name: 'Undo unverified changes?' });
+      await card.getByText(file, { exact: true }).waitFor({ timeout: 15_000 });
+      assert.deepEqual(await app.read(), before);
+      await card.getByRole('button', { name: 'Cancel', exact: true }).click();
+      assert.deepEqual(await app.read(), before);
+      assert.equal((await app.history())[0].undone, undefined);
+
+      // The chat gateway must offer the same decision, not silently run the inverse.
+      const step = { toolId: 'workspace.undo_turn', input: undoInput };
+      const review = send(tab, [step], 'Undo the latest AI turn');
+      const chat = tab.frameLocator('iframe[title="Confirm action"]');
+      await Promise.race([chat.getByText(file, { exact: true }).waitFor({ timeout: 20_000 }),
+        review.then(() => assert.fail('Chat Undo finished without a confirmation card'))]);
+      assert.deepEqual(await app.read(), before);
+      await chat.getByRole('button', { name: 'Deny', exact: true }).click();
+      assert.ok((await review).results[0].isError);
+      assert.deepEqual(await app.read(), before);
+
+      if (engine === 'codex') {
+        const approve = send(tab, [step], 'Undo after reviewing the files');
+        await chat.getByText(file, { exact: true }).waitFor({ timeout: 20_000 });
+        await chat.getByRole('button', { name: 'Allow once', exact: true }).click();
+        assert.deepEqual(toolOutput((await approve).results[0], step.toolId).conflicts, []);
+      } else {
+        await undo.click();
+        await card.getByRole('button', { name: 'Undo these changes', exact: true }).click();
+        await history.getByText('Undone', { exact: true }).waitFor({ timeout: 15_000 });
+      }
+      assert.equal((await app.read()).files[file], initial);
+    });
+  }
+});
+
+test('native Bash source changes stay in Recent AI turns as unverified', { timeout: 120_000 }, async t => {
+  const { create, page, call, profile } = await lane(t);
+  for (const engine of ['codex', 'antigravity', 'claude']) {
+    await t.test(engine, async () => {
+      const deletion = await create(engine, 'shell-delete', 'Bash');
+      await assert.rejects(stat(deletion.saved), { code: 'ENOENT' });
+      const [entry] = await deletion.history();
+      assert.ok(entry, 'Native Bash deletion changed source but no journal entry or cannot-undo marker was recorded');
+      assert.deepEqual(entry.changes, [{ path: file, before: initial, after: null, unverified: true }]);
+      const blocked = await deletion.raw('workspace.undo_turn', { turnId: entry.turnId });
+      assert.deepEqual((await blocked.json()).confirmationRequired, [file]);
+      await assert.rejects(stat(deletion.saved), { code: 'ENOENT' });
+      const tab = await page(deletion.route + '&tab=diff');
+      const recent = tab.getByRole('region', { name: 'Recent AI turns' });
+      await recent.getByRole('button', { name: 'Undo', exact: true }).click({ timeout: 15_000 });
+      await tab.getByRole('dialog', { name: 'Undo unverified changes?' })
+        .getByRole('button', { name: 'Undo these changes', exact: true }).click();
+      await recent.getByText('Undone', { exact: true }).waitFor({ timeout: 15_000 });
+      assert.equal((await deletion.read()).files[file], initial);
+      if (engine !== 'codex') return;
+      for (const scenario of ['shell-edit', 'shell-failed']) {
+        const edit = await create(engine, scenario, 'Bash');
+        const [{ turnId, changes }] = await edit.history();
+        assert.deepEqual(changes, [{ path: file, before: initial, after: agent, unverified: true }]);
+        await writeFile(edit.saved, owner);
+        const conflict = await edit.raw('workspace.undo_turn', { turnId });
+        assert.deepEqual((await conflict.json()).conflicts, [file]);
+        assert.equal(await readFile(edit.saved, 'utf8'), owner);
+      }
+      const read = await create(engine, 'shell-read', 'Bash');
+      assert.deepEqual(await read.history(), []);
+      const ownerPath = 'src/owner.js';
+      const overlap = await create(engine, 'shell-overlap', 'Bash', async ({ id, read, saved }) => {
+        for (const until = Date.now() + 5_000;;) {
+          try { await stat(saved); }
+          catch (error) { if (error.code !== 'ENOENT') throw error; break; }
+          assert.ok(Date.now() < until, 'The command did not delete its file');
+          await delay(25);
+        }
+        await call('workspace.save_file', { id, path: ownerPath, content: owner, revision: (await read()).revision });
+        await writeFile(join(dirname(profile), 'owner-saved'), '');
+      });
+      assert.equal((await overlap.read()).files[ownerPath], owner);
+      const [overlapped] = await overlap.history();
+      assert.ok(overlapped, 'An unrelated Jenzi save hid the Bash deletion before its completion receipt');
+      assert.deepEqual(overlapped.changes, [{ path: file, before: initial, after: null, unverified: true }]);
+    });
+  }
+});
