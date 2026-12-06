@@ -22,7 +22,7 @@ const design = {
   digest: '65cfc52fe83aba22f5806d8d07a0767e9958fd56da963875f5656e1e0891093f',
   allowPaths: ['plugin.json', 'skills', 'LICENSE', 'NOTICE'],
 } as const;
-const guide = { pluginId: 'how-jenzi-works', version: '1.3.0' } as const;
+const guide = { pluginId: 'how-jenzi-works', version: '1.4.0' } as const;
 const require = createRequire(import.meta.url);
 
 const navigation = {
@@ -32,7 +32,7 @@ const navigation = {
 };
 
 export const ownerApprovalInstruction = 'Ask the owner before you download, publish, send, spend, or delete, including with native tools. State the exact action, source or destination, scope, and expected cost if relevant. Wait for explicit approval of those details. If denied, unanswered, or the details change, do not act. Ordinary local edits and builds that do not need downloads may proceed.';
-export const resultLandingInstruction = 'When you finish visible work from chat or the dock, make apps.open your last tool call. Open the result in the calling window once, after saving and verifying, with the changed item selected. Use Preview for visual changes, Code with file for code edits, Design with boardId and screenId for a design screen, or Board with taskId for a linked task. A successful workspace.undo_turn already queues Diff. Do not send a second landing for that undo. Skip navigation when the owner asks to stay or the answer is chat-only. Only when apps.open queues the destination, tell the user where they landed, for example “Opened Code on src/App.tsx.” Use shell.page_context for the user’s starting page and typed Jenzi commands for fields. Do not click Jenzi’s UI.';
+export const resultLandingInstruction = 'When you finish visible work from chat or the dock, make apps.open your last tool call. This is the only tool that moves the calling window. Open the result once, after saving and verifying, with the changed item selected. Use Preview for visual changes, Code with file for code edits, Diff for a successful source undo, Phone for phone controls, Design with boardId and screenId for a design screen, or Board with taskId for a linked task. Skip navigation when the owner asks to stay or the answer is chat-only. Only when apps.open queues the destination, tell the user where they landed, for example “Opened Code on src/App.tsx.” Use shell.page_context for the user’s starting page and typed Jenzi commands for fields. Do not click Jenzi’s UI.';
 
 function frontmatterField({ markdown, key }: { markdown: string; key: string }) {
   const block = /^---\r?\n([\s\S]*?)\r?\n---/.exec(markdown)?.[1];

@@ -4,9 +4,8 @@ import { designId } from './design/store.ts';
 import { ToolInputError, ToolInputNormalizationError, type ToolRegistration } from '@jini-ai/core';
 import { findCapabilityInputError, type CapabilityDef, type CapabilityInputSchema } from '@jini-ai/core/contracts/capabilities';
 import { appIdPattern, appPlatforms, type AppPlatform, type AppSummary, type Files, type Operations, type PhonePreviewStatus, type PreviewObservation, type PreviewStatus, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
-import { livePreviewPath } from '../src/shared/paths.ts';
 import { designPath, type OpenBoard } from '../src/shared/design.ts';
-import { boardPath, workbenchTab, workbenchTabId, workspaceLandingPath, type PageContext } from '../src/shared/shell-pages.ts';
+import { boardPath, workbenchTab, workbenchTabId, workspaceLandingPath, workspacePhonePath, type PageContext } from '../src/shared/shell-pages.ts';
 import { needsApproval, type ToolEffect } from '../src/shared/engine-policy.ts';
 import { createExpoPreview } from './expo-preview.ts';
 import { InvalidBoardCommand, type LinkedPreviewListeners } from './linked.ts';
@@ -52,7 +51,7 @@ const capabilities = {
   'workspace.read': { description: 'List the current project files. Pass a path to read that file.', risk: 'read', properties: { path: { type: 'string' } } },
   'workspace.write_files': { description: 'Save full source files as one revision. For linked apps, use apps/web/src, apps/mobile/src, and packages/core. Send files as an array of {path, content}. Existing callers may also send a path-to-content object. In an empty workspace, platform selects react or expo. React needs src/main.jsx. Expo needs a default component in src/App.tsx and logic in src/hooks.ts. The build must pass before saving.', risk: 'write', properties: { files: filesInput, platform: platformInput }, required: ['files'] },
   'workspace.turns': { description: 'List up to ten recent AI turns with source changes, newest first, to find a turnId for undo.', risk: 'read', properties: {} },
-  'workspace.undo_turn': { description: 'Restore source edited in a recent AI turn in one build-gated revision. Reports conflicts without writing anything and returns created paths as needsDelete. A successful undo queues Diff in the calling window.', risk: 'write', properties: { turnId: { type: 'string' } }, required: ['turnId'] },
+  'workspace.undo_turn': { description: 'Restore source edited in a recent AI turn in one build-gated revision. Reports conflicts without writing anything and returns created paths as needsDelete. After a successful undo, use apps.open with tab Diff to show the result unless the owner asks to stay.', risk: 'write', properties: { turnId: { type: 'string' } }, required: ['turnId'] },
   'workspace.delete_files': { description: 'Delete specific editable source paths in one build-gated revision, only after owner approval. Use after undo only if the owner wants the created files removed.', risk: 'write', properties: { paths: pathsInput }, required: ['paths'] },
   'workspace.add_package': { description: 'Request owner approval to download one exact npm package for this React app’s Preview. Pass a registry package name and exact semver version. Does not edit app source. Expo and linked apps are not yet supported.',
     risk: 'write', properties: { name: { type: 'string' }, version: { type: 'string' } }, required: ['name', 'version'] },
@@ -60,7 +59,7 @@ const capabilities = {
     properties: { starter: { type: 'string', enum: ['offline-todo'] } }, required: ['starter'] },
   'workspace.board': { description: 'Read the current linked Board, or update it with a command such as {type:"theme",id:"pastel"}, {type:"add",title:"Task"}, or {type:"toggle",id:"task-id"}. Does not edit source.',
     risk: 'write', properties: { command: { type: 'object' } } },
-  'workspace.phone_qr': { description: 'Show the current Expo or linked app’s phone preview panel, check its status, or stop its LAN session. Only the owner can start sharing.',
+  'workspace.phone_qr': { description: 'Get the route and status of the current Expo or linked app’s phone preview panel (show), check its status, or stop its LAN session. Does not navigate. Use apps.open with tab Phone to show the panel. Only the owner can start sharing.',
     risk: 'write', properties: { action: { type: 'string', enum: ['show', 'status', 'stop'] } }, required: ['action'] },
   'workspace.preview_status': { description: 'Read the app’s last build and this window’s shown Preview revision and observed web runtime errors without rebuilding.',
     risk: 'read', properties: {} },
@@ -92,7 +91,15 @@ export const engineToolCatalog = (workspace: boolean) => toolIds.filter(tool => 
 
 export type WorkspaceScope = { id: string; snapshot: WorkspaceSource; updated?: WorkspaceSource; turnId?: string; renamedApp?: AppSummary };
 type Confirmation = { title: string; description: string; details: { label: string; value: string }[] };
-export type AgentToolScope = { workspace?: WorkspaceScope; designTurn?: DesignTurn; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onWindowEvent?: (event: WindowEvent) => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[] };
+export type AgentToolScope = { workspace?: WorkspaceScope; designTurn?: DesignTurn; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' }>) => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[] };
+
+/** Honor direct stay-put instructions even if the model still calls apps.open. */
+function asksToStay(message: string) {
+  const request = message.replace(/[’‘]/g, "'").replace(/"[^"\n]*"|“[^”\n]*”|`[^`]*`/g, ' ');
+  return /\b(?:do not|don't|never|without)\s+(?:navigate(?: away)?|switch(?:ing)? (?:tabs|pages|views|windows)|(?:leave|change) (?:this|the current) (?:tab|page|view|screen|window)|move me)\b/i.test(request)
+    || /(?<!do not )(?<!don't )(?<!never )\b(?:stay|remain)\s+(?:right\s+)?(?:here|(?:on|in)\s+(?:(?:this|the current|my current)\s+(?:tab|page|view|screen|window)|Code|Diff|Preview|Design|Board))\b/i.test(request)
+    || /\b(?:keep me here|keep (?:this|the current) (?:tab|page|view|screen|window) (?:open|selected))\b/i.test(request);
+}
 
 function fileEntries(value: unknown): unknown[] {
   return Array.isArray(value) ? value : Object.entries(object(value)).map(([path, content]) => ({ path, content }));
@@ -180,14 +187,14 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const file = args.file === undefined ? undefined : string(args.file, 150);
       if (file !== undefined && !Object.hasOwn((await projects.readSource(id, signal)).files, file)) throw new BadRequest('File not found in this project.');
       const landingTab = tab ?? (file ? 'Code' : undefined);
-      destination = { page: 'workspace', route: workspaceLandingPath(id, landingTab, file), appId: id,
+      destination = { page: 'workspace', route: tabName === 'phone' ? workspacePhonePath(id) : workspaceLandingPath(id, landingTab, file), appId: id,
         tab: landingTab && workbenchTabId(landingTab), file, selection: file ? { type: 'file', id: file } : undefined };
       item = file ?? item;
     }
     signal.throwIfAborted();
     const legacy = Object.keys(args).length === 1 && args.id !== undefined;
-    const queued = Boolean(scope.windowId && scope.onWindowEvent);
-    if (queued) scope.onWindowEvent?.({ type: 'navigate', route: destination.route, ...(legacy ? {} : { actor: 'agent' }) });
+    const queued = Boolean(scope.windowId && scope.onLanding && !asksToStay(scope.userMessage ?? ''));
+    if (queued) scope.onLanding?.({ type: 'navigate', route: destination.route, ...(legacy ? {} : { actor: 'agent' }) });
     return legacy ? { app, route: destination.route } : { app, ...destination, item, queued };
   }
 
@@ -289,11 +296,10 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       signal.throwIfAborted();
       const status: PhonePreviewStatus = installed ? expo.phone.status(id) : 'sdk-required';
       if (args.action === 'status') return { status };
-      scope.onWindowEvent?.({ type: 'show-phone-preview', id });
-      return { status: status === 'stopped' ? 'pending' : status, route: livePreviewPath(id) };
+      return { status: status === 'stopped' ? 'pending' : status, route: workspacePhonePath(id) };
     }
     if (tool === 'design.screen.read') return design.readForAgent(workspace.id, args, signal);
-    if (typeof tool === 'string' && isDesignTool(tool)) return design.dispatch(tool, workspace.id, args, signal, scope.onWindowEvent, scope.designTurn);
+    if (typeof tool === 'string' && isDesignTool(tool)) return design.dispatch(tool, workspace.id, args, signal, scope.designTurn);
     const scopedInput = { ...input, id: workspace.id, revision: workspace.snapshot.revision };
     if (tool === 'workspace.rename_app') {
       const app = await dispatch('apps.rename', { id: workspace.id, name: string(args.name, 80) }, signal);
@@ -320,9 +326,6 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       if (restored) {
         workspace.snapshot = restored;
         workspace.updated = restored;
-      }
-      if (!output.conflicts.length && scope.windowId) {
-        scope.onWindowEvent?.({ type: 'navigate', route: workspaceLandingPath(workspace.id, 'Diff'), actor: 'agent' });
       }
       return { ...output, revision: restored?.revision };
     }

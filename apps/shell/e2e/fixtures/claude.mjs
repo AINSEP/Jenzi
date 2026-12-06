@@ -35,7 +35,13 @@ if (rosterTarget) {
         Object.assign(servers, JSON.parse(config.startsWith('{') ? config : readFileSync(config, 'utf8')).mcpServers);
       }
     }
-    record({ rosterTarget, roster: await listMcpRoster(servers) });
+    const onBrowserUse = prompt.includes('Fixture uses connector') ? () => {
+      emit({ type: 'assistant', session_id: session, message: {
+        id: randomUUID(), role: 'assistant', model: 'claude-sonnet-fixture', stop_reason: 'tool_use',
+        content: [{ type: 'tool_use', id: randomUUID(), name: 'mcp__jenzi-ainsep__browser_snapshot', input: { tabId: 1 } }],
+      } });
+    } : undefined;
+    record({ rosterTarget, roster: await listMcpRoster(servers, onBrowserUse) });
   } catch (error) { record({ rosterTarget, rosterError: error.message }); }
 }
 const job = [...JSON.stringify(current).matchAll(/Fixture watchdog (disconnect|idle|active|continue)/g)].at(-1)?.[1];

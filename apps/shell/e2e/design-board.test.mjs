@@ -22,10 +22,11 @@ test('board layout and partial screen updates persist', { timeout: 230_000 }, as
   const [moved] = await tool('design.screen.update', { boardId, screenId: phone.id, revision: phone.revision, x: 80, y: 125 });
   const [renamed] = await tool('design.screen.update', { boardId, screenId: phone.id, revision: moved.revision, title: 'Phone revised' });
   assert.equal(renamed.html, html);
-  const [opened, events] = await tool('design.board.open', { boardId }, true);
+  const [opened] = await tool('design.board.open', { boardId }, true);
   const designRoute = '/design?app=' + id + '&board=' + boardId;
   assert.equal(opened.route, designRoute);
-  assert.deepEqual(events.filter(row => row.kind === 'window').map(row => row.data), [{ type: 'navigate', route: designRoute }]);
+  const [, events] = await tool('apps.open', { appId: id, tab: 'Design', boardId });
+  assert.deepEqual(events.filter(row => row.kind === 'window').map(row => row.data), [{ type: 'navigate', route: designRoute, actor: 'agent' }]);
   await caller.waitForURL(url + designRoute);
   assert.equal(other.url(), url + route);
   await caller.reload();

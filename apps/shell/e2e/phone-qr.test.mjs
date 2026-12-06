@@ -222,9 +222,10 @@ test('agent shows the QR panel, LAN starts only after the owner clicks Start, ag
   const show = action('show');
   const status = action('status');
   const stop = action('stop');
-  const { results: [shown], events } = await send(caller, [show]);
-  assert.deepEqual(toolOutput(shown, show.toolId), { status: 'pending', route: '/live-preview?app=' + id });
-  assert.deepEqual(events.filter(({ kind }) => kind === 'window').map(({ data }) => data), [{ type: 'show-phone-preview', id }]);
+  const phoneRoute = route + '&tab=preview&phone=1';
+  const { results: [shown], events } = await send(caller, [show, { toolId: 'apps.open', input: { appId: id, tab: 'Phone' } }]);
+  assert.deepEqual(toolOutput(shown, show.toolId), { status: 'pending', route: phoneRoute });
+  assert.deepEqual(events.filter(({ kind }) => kind === 'window').map(({ data }) => data), [{ type: 'navigate', route: phoneRoute, actor: 'agent' }]);
   const start = caller.getByRole('button', { name: 'Start phone preview', exact: true });
   await start.waitFor();
   assert.equal(await other.getByRole('button', { name: 'Start phone preview', exact: true }).count(), 0);
@@ -251,7 +252,7 @@ test('agent shows the QR panel, LAN starts only after the owner clicks Start, ag
   await caller.getByText(/Phone preview stopped/).waitFor();
   assert.equal(await caller.getByRole('img', { name: 'Phone preview QR code' }).count(), 0);
   const windowless = await turn([show], id);
-  assert.equal(toolOutput(windowless.results[0], show.toolId).route, '/live-preview?app=' + id);
+  assert.equal(toolOutput(windowless.results[0], show.toolId).route, phoneRoute);
   assert.equal(windowless.events.some(({ kind }) => kind === 'window'), false);
   assert.equal(starts, 1);
 });

@@ -48,8 +48,50 @@ export async function dependencyNames(directory: string) {
   return new Set(Object.entries(dependencies).filter(([name, version]) => validName(name) && validVersion(version)).map(([name]) => name));
 }
 
-/** npm never sees the workspace sources or the owner's npm config/cache. Publish
- * a complete install only after it succeeds, preserving the previous tree on failure. */
+function record(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+async function verifyPackageLock(staging: string, name: string, registry: string) {
+  const lock: unknown = await readFile(join(staging, 'package-lock.json'), 'utf8')
+    .then(text => JSON.parse(text)).catch(() => undefined);
+  if (!record(lock) || !record(lock.packages) || !Object.hasOwn(lock.packages, 'node_modules/' + name)) {
+    throw new ToolInputError({ message: 'npm did not write a preview package lockfile with a verifiable package tree.' });
+  }
+  const packages = lock.packages;
+  const approved = new URL(registry);
+  function check(path: string, entry: unknown, allowUnresolved = false) {
+    if (record(entry) && !entry.link) {
+      if (entry.resolved === undefined && allowUnresolved) return;
+      if (typeof entry.resolved === 'string' && /^https?:\/\//i.test(entry.resolved)) {
+        const url = URL.parse(entry.resolved);
+        // npm records HTTP(S) tarballs as URLs. Git resolutions use a git
+        // scheme, and links and local files do not have a registry origin.
+        if (url?.origin === approved.origin && !url.username && !url.password && !url.hash) return;
+      }
+    }
+    throw new ToolInputError({ message: 'Lockfile entry ' + JSON.stringify(path).slice(0, 240) +
+      ' must resolve to a tarball from the approved registry ' + approved.origin + '. Git, local paths, links and other registry hosts are not allowed.' });
+  }
+  for (const [path, entry] of Object.entries(packages)) {
+    const parent = path.lastIndexOf('/node_modules/');
+    // Bundles with no URL are already inside the parent package's tarball.
+    const bundled = record(entry) && entry.inBundle === true && parent > 0 && Object.hasOwn(packages, path.slice(0, parent));
+    check(path, entry, path === '' || bundled);
+  }
+  // v2 lockfiles also carry a legacy dependency tree. Verify its URLs too.
+  const legacy = record(lock.dependencies) ? Object.entries(lock.dependencies) : [];
+  while (legacy.length) {
+    const [path, entry] = legacy.pop()!;
+    check(path, entry, true);
+    if (record(entry) && record(entry.dependencies)) {
+      for (const child of Object.entries(entry.dependencies)) legacy.push(child);
+    }
+  }
+}
+
+/** Stage npm with app-local config/cache. Publish only a verified dependency
+ * tree, preserving the previous install on failure. */
 export function installPackage(app: string, { name, version }: ReturnType<typeof packagePin>, registry: string, signal: AbortSignal) {
   const live = join(app, 'deps');
   const staging = live + '.tmp';
@@ -78,6 +120,7 @@ export function installPackage(app: string, { name, version }: ReturnType<typeof
         const detail = result.code === 'ENOENT' ? 'Make npm available on PATH.' : redactSecrets({ input: result.stderr }).slice(-800);
         throw new ToolInputError({ message: 'Could not install the preview package. ' + detail });
       }
+      await verifyPackageLock(staging, name, registry);
       const saved = JSON.parse(await readFile(join(staging, 'package.json'), 'utf8'));
       const installed = JSON.parse(await readFile(join(staging, 'node_modules', name, 'package.json'), 'utf8'));
       if (saved.dependencies?.[name] !== version || installed.version !== version) {

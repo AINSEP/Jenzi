@@ -26,6 +26,8 @@ export function workspaceLandingPath(id: string, tab?: WorkbenchTab, file?: stri
   return workspacePath(id) + (query.size ? '&' + query : '');
 }
 
+export const workspacePhonePath = (id: string) => workspaceLandingPath(id, 'Preview') + '&phone=1';
+
 export function boardPath(id: string, taskId?: string) {
   return pagePaths.board + '?' + new URLSearchParams({ app: id, ...(taskId ? { task: taskId } : {}) });
 }

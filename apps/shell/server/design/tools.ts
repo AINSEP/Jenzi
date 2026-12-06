@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { reverseChanges } from '../../src/shared/reverse-changes.ts';
 import { designPath, frames, referenceSize, type Frame, type Screen, type SketchMark } from '../../src/shared/design.ts';
-import type { WindowEvent } from '../../src/shared/contracts.ts';
 import { designAssets } from './assets.ts';
 import { createCaptures } from './captures.ts';
 import { createBoardStore, designId, invalid, publicBoard, type ScreenChange } from './store.ts';
@@ -19,8 +18,8 @@ const versionRequired = [...screenRequired, 'revision'] as const;
 export const designCapabilities = {
   'design.board.list': { description: 'List Design boards for this workspace.', risk: 'read', properties: {} },
   'design.board.create': { description: 'Create an empty Design board for this workspace.', risk: 'write', properties: title, required: ['title'] },
-  'design.board.open': { description: 'Read a Design board and return its contents and route. Pass navigate:false to leave the calling window in place (use apps.open for the final landing). Omit navigate to keep the legacy board-only landing.', risk: 'read',
-    properties: { ...board, navigate: { type: 'boolean' } }, required: boardRequired },
+  'design.board.open': { description: 'Read a Design board and return its contents and route without moving the window. Use apps.open to open the board or select a screen.', risk: 'read',
+    properties: { ...board, navigate: { type: 'boolean', description: 'Legacy input, ignored.' } }, required: boardRequired },
   'design.screen.add': { description: 'Add an editable HTML screen at canvas coordinates. Frames are phone, tablet or desktop.', risk: 'write', properties: { ...board, ...fields }, required: ['boardId', 'title', 'frame', 'html'] },
   'design.screen.update': { description: 'Patch a screen using its current revision. Only supplied fields change.', risk: 'write', properties: { ...version, ...fields }, required: versionRequired },
   'design.screen.duplicate': { description: 'Duplicate a screen using its current revision.', risk: 'write', properties: version, required: versionRequired },
@@ -166,8 +165,7 @@ export function createDesignTools(dataDir: string) {
     return result;
   }
 
-  async function dispatch(tool: string, id: string, input: Record<string, unknown>, signal: AbortSignal,
-    onWindowEvent?: (event: WindowEvent) => void, turn?: DesignTurn) {
+  async function dispatch(tool: string, id: string, input: Record<string, unknown>, signal: AbortSignal, turn?: DesignTurn) {
     const { boardId, screenId } = input;
     switch (tool) {
       case 'design.board.list': return store.list(id);
@@ -175,7 +173,6 @@ export function createDesignTools(dataDir: string) {
       case 'design.board.open': {
         const board = publicBoard(await store.read(id, boardId));
         const route = designPath(id, board.id);
-        if (input.navigate !== false) onWindowEvent?.({ type: 'navigate', route });
         return { ...board, route };
       }
       case 'design.capture.poll': return captures.poll(id, designId(boardId, 'board'), designId(input.viewId, 'view'), input.busy === true);

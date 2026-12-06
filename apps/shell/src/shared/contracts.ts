@@ -48,17 +48,17 @@ export type PreviewBuildStatus = { revision: string | null; ok: boolean; error?:
 export type PreviewObservation = { shownRevision: string | null; runtimeErrors: PreviewRuntimeReport[]; observed: boolean };
 export type PreviewStatus = PreviewObservation & { lastBuild: PreviewBuildStatus | null };
 export type PreviewView = { artifact: PreviewArtifact | null; error?: string; needsExpoSdk?: true; leaseVersion?: number };
-export const engineNames = { claude: 'Claude Code', codex: 'Codex', antigravity: 'agy' } as const;
+export const engineNames = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' } as const;
 export type EngineId = keyof typeof engineNames;
 export type EngineSelection = { agentId: EngineId; model?: string; reasoning?: string };
-export const showPhonePreviewEvent = 'jenzi:show-phone-preview';
 export const phonePreviewOperation = 'workspace.phone_preview';
-export type WindowEvent = { type: 'navigate'; route: string; actor?: 'agent' } | { type: 'show-phone-preview'; id: string }
+export type WindowEvent = { type: 'navigate'; route: string; actor?: 'agent' }
   | { type: 'confirmation'; token: string; html?: string };
 export type PhonePreviewStatus = 'pending' | 'ready' | 'stopped' | 'sdk-required';
 export type AgentReply = { text: string; workspace?: WorkspaceSource; app?: AppSummary; error?: string };
 export type AgentInventory = {
   id: EngineId; name: string; available: boolean; authStatus?: 'ok' | 'missing' | 'unknown';
+  needsSetup?: true;
   models?: { id: string; label: string }[];
 };
 export type Operations = DesignOperations & {

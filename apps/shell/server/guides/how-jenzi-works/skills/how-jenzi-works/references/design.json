@@ -4,7 +4,7 @@
   "tools": {
     "design.board.list": "Find board IDs. Use the current page context when the owner already has a board open.",
     "design.board.create": "Save a named board.",
-    "design.board.open": "Pass navigate:false to read the board's screens and reference IDs without moving the window. An omitted flag keeps the legacy board-only landing. Finish with apps.open to select the final screen.",
+    "design.board.open": "Read the board's screens and reference IDs without moving the window. Finish with apps.open to select the final board or screen when needed.",
     "design.screen.add": "Add a phone, tablet or desktop frame at canvas coordinates. Use editable HTML and inline styles without scripts or remote resources.",
     "design.screen.read": "Read the HTML, position and revision, and a capture when available.",
     "design.screen.update": "Use the current revision and only changed fields.",

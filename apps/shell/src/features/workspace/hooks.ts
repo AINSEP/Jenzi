@@ -46,6 +46,7 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
   const query = new URLSearchParams(route?.split('?')[1]);
   const landingFile = query.get('file') ?? undefined;
   const landingTab = workbenchTab(query.get('tab')) ?? (landingFile ? 'Code' : undefined);
+  const phonePrompted = landingTab === 'Preview' && query.get('phone') === '1';
   // The result may open Diff from a panel where this workspace was not mounted.
   const [snapshot, setSnapshot] = useState<WorkspaceSource | null>(() => initialWorkspace ?? null);
   const [tab, showTab] = useState<Tab>(landingTab ?? 'Code');
@@ -216,5 +217,5 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
 
   const currentBuildError = buildError?.revisionId === snapshot?.revision.revisionId ? buildError?.message : undefined;
   return { snapshot, tab, setTab, path, select, draft: draft?.content ?? null, setDraft, saving, save, error: error || currentBuildError || '',
-    buildStatus, runPreviewAction, loadStarter, busy, previewConnection, onReply, turns, undoTurn, undoing, turnStatus };
+    buildStatus, runPreviewAction, loadStarter, busy, previewConnection, phonePrompted, onReply, turns, undoTurn, undoing, turnStatus };
 }

@@ -276,7 +276,7 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
       onTimeout: () => idle.abort(new Error('The engine made no progress for three minutes.')) });
     const signal = AbortSignal.any([requestSignal, idle.signal]);
     const onProgress = () => { if (!signal.aborted) watchdog.noteActivity({}); };
-    const scope: AgentToolScope = { replyLength, onWindowEvent, windowId, userMessage: message ?? prompt,
+    const scope: AgentToolScope = { replyLength, onLanding: onWindowEvent, windowId, userMessage: message ?? prompt,
       pageContext: windowId ? turnPageContext(input.pageContext) : null, preferSubagents: input.preferSubagents !== false };
     const attachmentRunId = randomUUID();
     if (windowId && onWindowEvent) scope.onConfirm = workspaceConfirmation(windowId, signal, onWindowEvent);
