@@ -83,7 +83,12 @@ export type Operations = DesignOperations & {
   'apps.create': { input: { name: string; platform?: AppPlatform }; output: AppSummary };
   'workspace.read': { input: { id: string }; output: Pick<WorkspaceSource, 'files' | 'platform'> };
   'workspace.turns': { input: { id: string }; output: WorkspaceTurn[] };
-  'workspace.undo_turn': { input: { id: string; turnId: string; confirmationToken?: string }; output: WorkspaceUndo };
+  'workspace.undo_turn': {
+    input: { id: string; turnId: string } & (
+      { confirmationToken?: string; decision?: never } | { confirmationToken: string; decision: 'cancel' }
+    );
+    output: WorkspaceUndo;
+  };
   'workspace.confirmation_answer': { input: { windowId: string; token: string; decision: 'approve' | 'deny' }; output: object };
   'workspace.read_source': { input: { id: string }; output: WorkspaceSource };
   'workspace.board': { input: { id: string }; output: Board };

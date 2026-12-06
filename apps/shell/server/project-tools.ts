@@ -1,9 +1,10 @@
+import { randomBytes } from 'node:crypto';
 import { createDesignTools, designCapabilities, type DesignTurn } from './design/tools.ts';
 import { packagePin, packageRegistry } from './dependencies.ts';
 import { designId } from './design/store.ts';
 import { ToolInputError, ToolInputNormalizationError, type ToolRegistration } from '@jini-ai/core';
 import { findCapabilityInputError, type CapabilityDef, type CapabilityInputSchema } from '@jini-ai/core/contracts/capabilities';
-import { createConfirmationStore } from '@jini-ai/ui/mcp-ui/surfaces';
+import { DEFAULT_CONFIRMATION_TTL_MS } from '@jini-ai/ui/mcp-ui/surfaces';
 import { appIdPattern, appPlatforms, unverifiedUndoTitle, unverifiedUndoDescription, type AppPlatform, type AppSummary, type Files, type Operations, type PhonePreviewStatus, type PreviewObservation, type PreviewStatus, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { designPath, type OpenBoard } from '../src/shared/design.ts';
 import { boardPath, workbenchTab, workbenchTabId, workspaceLandingPath, workspacePhonePath, type PageContext } from '../src/shared/shell-pages.ts';
@@ -139,9 +140,27 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   linkedPreview: LinkedPreviewListeners | undefined, previewObservation: (id: string, windowId?: string) => PreviewObservation) {
   const expo = createExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview);
   const projects = createProjects(dataDir, expo, onChanged);
-  const undoApprovals = createConfirmationStore();
+  const undoOffers = new Map<string, { id: string; turnId: string; paths: string[]; expiresAt: number }>();
   const design = createDesignTools(dataDir);
   const registry = process.env.JENZI_NPM_REGISTRY;
+
+  function offerUndo(id: string, turnId: string, paths: string[]) {
+    const now = Date.now();
+    for (const [token, offer] of undoOffers) if (offer.expiresAt <= now) undoOffers.delete(token);
+    const token = randomBytes(32).toString('base64url');
+    undoOffers.set(token, { id, turnId, paths, expiresAt: now + DEFAULT_CONFIRMATION_TTL_MS });
+    return token;
+  }
+
+  function takeUndoOffer(token: string, id: string, turnId: string) {
+    const offer = undoOffers.get(token);
+    if (offer && offer.id === id && offer.turnId === turnId) {
+      // Claim the answer before any async work, including the file conflict check.
+      undoOffers.delete(token);
+      if (offer.expiresAt > Date.now()) return offer;
+    }
+    throw new ToolInputError({ message: 'This Undo confirmation is no longer active. It was cancelled, already answered, or expired. Review the changes again.' });
+  }
 
   async function findApp(value: unknown) {
     if (typeof value !== 'string' || !appIdPattern.test(value)) throw new BadRequest('Invalid app ID.');
@@ -240,17 +259,19 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       case 'workspace.undo_turn': {
         const id = string(input.id, 36), turnId = designId(input.turnId, 'turn');
         const token = input.confirmationToken === undefined ? undefined : string(input.confirmationToken, 128);
-        const binding = (paths: string[]) => ({ id, turnId, paths: JSON.stringify(paths) });
-        const result = await projects.undoTurn(id, turnId, signal, undefined, token ? paths => {
-          if (!undoApprovals.redeem({ token, binding: binding(paths) }).ok) {
-            throw new ToolInputError({ message: 'This Undo confirmation has expired. Review the changes again.' });
+        if (input.decision !== undefined && (input.decision !== 'cancel' || token === undefined)) {
+          throw new BadRequest('Cancel requires the Undo confirmation token.');
+        }
+        const offer = token === undefined ? undefined : takeUndoOffer(token, id, turnId);
+        if (input.decision === 'cancel') return { conflicts: [], needsDelete: [] };
+        const result = await projects.undoTurn(id, turnId, signal, undefined, offer ? paths => {
+          if (paths.length !== offer.paths.length || paths.some((path, i) => path !== offer.paths[i])) {
+            throw new ToolInputError({ message: 'The files in this Undo confirmation have changed. Review the changes again.' });
           }
           return true;
         } : undefined);
         if (!result.confirmationRequired) return result;
-        return { ...result, confirmationToken: undoApprovals.mint({
-          binding: binding(result.confirmationRequired), summary: unverifiedUndoTitle,
-        }).token };
+        return { ...result, confirmationToken: offerUndo(id, turnId, result.confirmationRequired) };
       }
       case 'workspace.read_source': return projects.readSource(string(input.id, 36), signal);
       case 'workspace.board': {
