@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Sidebar, useSidebar, type SidebarNavProps } from '@jini-ai/admin/react';
 import { AdminShell, type AdminShellLabels, type AdminShellPanel, type AdminShellSidebarArgs } from '@jini-ai/admin/react/shell';
+import { requestAssistantPrompt } from '@jini-ai/admin/shell/lib/assistant-prompt-bus';
 import { ChatFab } from '@jini-ai/admin/shell/components/ChatFab/ChatFab';
 import { isEscapeOwnedByInnerLayer } from '@jini-ai/admin/shell/lib/escape-owned-by-inner-layer';
 import { orFallbackSync } from '@jini-ai/core/errors/idioms';
@@ -12,6 +13,7 @@ import { AssistantDock } from '../features/chat';
 import { DockKit } from '../features/chat/kit';
 import { ExpoPreviewPage, Workspace, usePreviewWindow, useWorkspace } from '../features/workspace';
 import { PageHeader } from '../shared/PageHeader';
+import { workspacePath } from '../shared/paths';
 import { invoke } from '../shared/api';
 import type { AgentReply } from '../shared/contracts';
 import { navigation, themeEnvironment, themePreferenceStore, useDockOpen, useLocalSession, useShell, useShellTheme } from './hooks';
@@ -21,10 +23,12 @@ const labels: AdminShellLabels = {
   skipToContent: 'Skip to content', loading: 'Loading Jenzi…', sessionError: 'Jenzi could not open',
   retry: 'Retry', expandSidebar: 'Expand sidebar', collapseSidebar: 'Collapse sidebar', soon: 'Coming soon',
 };
+const Design = lazy(() => import('../features/design'));
+const openRoute = (routePath: string) => navigation.navigate({ base: '', routePath });
 const vibeGroup = 'Vibe coding';
 const workspaceScope = { id: 'local' };
 const navIcons: Readonly<Record<string, string>> = {
-  apps: 'apps-2-line', workspace: 'code-box-line',
+  design: 'palette-line', apps: 'apps-2-line', workspace: 'code-box-line',
   expo: 'smartphone-line', dashboard: 'dashboard-line', 'agent-chat': 'chat-3-line',
 };
 const visibleLayers = {
@@ -97,7 +101,7 @@ function Dashboard({ apps, openChat }: { apps: ReturnType<typeof useShell>['apps
 
 export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useShell } = {}) {
   const { apps, activeApp, pathname } = useShellHook();
-  const workspaceApp = pathname === '/workspace' ? activeApp : undefined;
+  const workspaceApp = pathname === '/workspace' || pathname === '/design' ? activeApp : undefined;
   const workspaceId = workspaceApp?.id;
   const previewWindow = usePreviewWindow();
   const [chatOpen, setChatOpen] = useDockOpen(pathname === '/agent-chat');
@@ -109,6 +113,11 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
     setChatOpen(true);
     if (!dockRef.current?.hidden) dockRef.current?.focus();
   }, [setChatOpen]);
+  const openDesignDraft = useCallback((id: string, text: string) => {
+    openRoute(workspacePath(id));
+    openChat();
+    requestAssistantPrompt({ text });
+  }, [openChat]);
   const closeChat = useCallback(() => {
     setChatOpen(false);
     requestAnimationFrame(() => fabRef.current?.focus());
@@ -162,6 +171,10 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
             {!apps.loading && <a className="text-link" href="/apps">Go to Apps <RemixIcon name="arrow-right-line" size={16} /></a>}
           </div>
         </section> },
+    { id: 'design', description: 'Design app screens', nav: { label: 'Design', group: 'Design' },
+      render: () => <Suspense fallback={<p role="status">Opening Design…</p>}><Design
+        apps={apps.apps} id={activeApp?.id} boardId={new URLSearchParams(window.location.search).get('board') ?? undefined}
+        navigate={openRoute} openDraft={openDesignDraft} /></Suspense> },
     { id: 'templates', description: 'Templates',
       render: () => <section className="jini-page"><PageHeader title="Templates" /></section> },
     { id: 'expo', description: 'React Native / Expo preview', nav: { label: 'React Native / Expo preview', group: vibeGroup },

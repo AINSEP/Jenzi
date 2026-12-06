@@ -41,8 +41,8 @@ async function startFixture(t, { scripted = false } = {}) {
     await writeFile(join(bin, 'claude'), fixture.replace(/'__LAUNCH_LOG__'/, JSON.stringify(launchLog)), { mode: 0o700 });
     process.env.PATH = `${bin}:${process.env.PATH}`;
   }
-  process.env.JENZI_PORT = process.env.JENZI_PLUGIN_TEST_PORT ?? '5415';
-  assert.ok(/^541[5-9]$/.test(process.env.JENZI_PORT));
+  process.env.JENZI_PORT = process.env.JENZI_PLUGIN_TEST_PORT ?? prior.PORT ?? '5415';
+  assert.ok(/^54(?:1[5-9]|2[1-9])$/.test(process.env.JENZI_PORT));
   process.env.JENZI_SHELL_DATA_DIR = profile;
   shell = await startShell();
   async function call(tool, input, accept = 'application/json') {
@@ -69,6 +69,31 @@ test('scripted in-app task loads a pinned skill and classifies all five conseque
     await t.test(`${effect} requires owner approval`, () => assert.equal(needsApproval([effect]), true, `${effect} is not classified as approval-required`));
   }
   assert.equal(needsApproval(['write']), false);
+});
+
+test('a UI turn can read all six pinned design skills through its in-app tool bridge', async t => {
+  const { call, launchLog, profile } = await startFixture(t, { scripted: true });
+  const { id: appId } = await call('apps.create', { name: 'Design guidance test', platform: 'react' });
+  const { id: threadId } = await call('chat.create', { appId });
+  const reply = await call('agent.reply', { id: appId, threadId,
+    selection: { agentId: 'claude', model: 'claude-sonnet-fixture' },
+    prompt: 'Fixture load design guidance before you build a settings screen.' });
+  assert.equal(reply.error, undefined);
+  const rows = (await readFile(launchLog, 'utf8')).trim().split('\n').map(JSON.parse);
+  const result = rows.find(x => x.skillResult)?.skillResult;
+  assert.ok(result && !result.isError, `expected successful design skill tool call, received ${JSON.stringify(result)?.slice(0, 650)}`);
+  const envelope = result.structuredContent ?? JSON.parse(result.content[0].text);
+  assert.equal(envelope.status, 'completed');
+  const payload = envelope.output;
+  assert.equal(payload.pluginVersion, '0.7.1');
+  assert.equal(payload.skillName, 'interface-design');
+  assert.ok(payload.guidance.length > 100);
+  assert.deepEqual([payload.skillName, ...payload.availableSkills].sort(), [
+    'frontend-accessibility', 'gstack-design', 'interface-design', 'ui-ux-design', 'vercel-web-design-guidelines', 'web-compliance',
+  ]);
+  const installed = await readdir(join(profile, 'agent', 'guidance'), { recursive: true });
+  assert.ok(installed.some(path => path.includes('ui-ux-design') && path.endsWith('/skills/interface-design/SKILL.md')));
+  assert.ok(!installed.some(path => path.includes('ui-ux-design') && path.endsWith('/mcp.json')));
 });
 
 test('an unavailable local guidance cache does not prevent an existing chat from continuing', async t => {

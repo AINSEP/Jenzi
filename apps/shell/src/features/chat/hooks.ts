@@ -9,7 +9,7 @@ import { buildTranscript, type AgentEvent, type ChatMessage, type ChatTransport 
 import { createAssistantChatsClient, createLastConversationStore, type ChatPaneAgentSelection } from '@jini-ai/chat/react';
 import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/transports/fetch-sse';
 import { navigation } from '../../app/hooks';
-import { ApiError, invoke } from '../../shared/api';
+import { ApiError, invoke, shellWindowId } from '../../shared/api';
 import { appIdPattern, engineNames, showPhonePreviewEvent, type AgentReply, type AppSummary, type WindowEvent, type WorkspaceSnapshot } from '../../shared/contracts';
 
 const selectionKey = 'jenzi-engine-selection';
@@ -69,15 +69,18 @@ export function useFullDockTitleTooltip(fullTitle: string) {
   return ref;
 }
 
-export function useEngineSelection() {
+export function useEngineSelection(appId?: string) {
+  const key = selectionKey + ':' + (appId ?? 'lobby');
   const [selection, setSelection] = useState<ChatPaneAgentSelection>(() => {
-    const stored = readLocal<ChatPaneAgentSelection>(selectionKey, { agentId: 'claude' });
+    // Use the pre-scoping preference as a fixed default, never as a write target.
+    const legacy = readLocal<ChatPaneAgentSelection>(selectionKey, { agentId: 'claude' });
+    const stored = readLocal<ChatPaneAgentSelection>(key, legacy);
     return Object.hasOwn(engineNames, stored.agentId) ? stored : { agentId: 'claude' };
   });
   const onSelectionChange = useCallback((next: ChatPaneAgentSelection) => {
     setSelection(next);
-    writeLocal(selectionKey, next);
-  }, []);
+    writeLocal(key, next);
+  }, [key]);
   return { localCliSelection: selection, handleLocalCliSelectionChange: onSelectionChange };
 }
 
@@ -170,9 +173,9 @@ export function useScopedThread(appId?: string): UseAssistantChats {
 }
 
 /** Bind scoped turns and workspace refreshes to Jini's fetch SSE transport. */
-export function useScopedTransport({ appId, chats, replyLength, preferSubagents, onReply, onSettled }: {
+export function useScopedTransport({ appId, chats, replyLength, preferSubagents, onReply, onSettled, requestAgyApproval }: {
   appId?: string; chats: Pick<UseAssistantChats, 'ensureConversationId' | 'persistUserTurn'>; replyLength: string; preferSubagents: boolean;
-  onReply?: (reply: AgentReply) => void; onSettled?: () => void;
+  onReply?: (reply: AgentReply) => void; onSettled?: () => void; requestAgyApproval: (signal: AbortSignal) => Promise<void>;
 }) {
   const { ensureConversationId, persistUserTurn } = chats;
   return useMemo((): ChatTransport => {
@@ -213,7 +216,7 @@ export function useScopedTransport({ appId, chats, replyLength, preferSubagents,
         return {
           method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
           body: JSON.stringify({ tool: 'agent.reply', input: {
-            id: appId, windowEvents: true, threadId: input.conversationId ?? undefined, prompt, message, replyLength,
+            id: appId, windowId: shellWindowId(), windowEvents: true, threadId: input.conversationId ?? undefined, prompt, message, replyLength,
             preferSubagents, previousReplyId, replyId: input.assistantMessageId, folders: input.folders,
             attachmentRefs: input.attachments?.map(({ path }) => path),
             selection: { agentId: input.agentId, model: input.context?.model, reasoning: input.context?.reasoning },
@@ -237,6 +240,7 @@ export function useScopedTransport({ appId, chats, replyLength, preferSubagents,
     }, { onLifecycle: ({ phase }) => { if (phase === 'aborted' || !appId && phase === 'settled') onSettled?.(); } });
 
     return { ...transport, async startRun(input, handlers) {
+      if (input.agentId === 'antigravity') await requestAgyApproval(input.signal);
       const conversationId = input.conversationId ?? await ensureConversationId();
       input.signal.throwIfAborted();
       const user = input.history[input.history.map(({ role }) => role).lastIndexOf('user')];
@@ -246,5 +250,5 @@ export function useScopedTransport({ appId, chats, replyLength, preferSubagents,
       }
       return transport.startRun({ ...input, conversationId }, handlers);
     } };
-  }, [appId, ensureConversationId, persistUserTurn, replyLength, preferSubagents, onReply, onSettled]);
+  }, [appId, ensureConversationId, persistUserTurn, replyLength, preferSubagents, onReply, onSettled, requestAgyApproval]);
 }

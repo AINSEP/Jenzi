@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -20,7 +20,7 @@ const hint = /PNG, JPEG, GIF or WebP up to 4 MB/;
 let shell, browser;
 before(async () => {
   const port = Number(process.env.JENZI_PORT ?? '5418');
-  assert.ok(port >= 5411 && port <= 5419, 'Use an isolated test port.');
+  assert.ok((port >= 5411 && port <= 5419) || (port >= 5421 && port <= 5429), 'Use an isolated test port.');
   process.env.JENZI_PORT = String(port);
   process.env.JENZI_SHELL_DATA_DIR = join(scratch, 'profile');
   await mkdir(chosen);
@@ -30,7 +30,8 @@ before(async () => {
   await writeFile(join(bin, 'claude'), fixture.replace(/'__LAUNCH_LOG__'/, JSON.stringify(launches)), { mode: 0o700 });
   process.env.PATH = bin + ':' + process.env.PATH;
   if (out) await mkdir(out, { recursive: true });
-  shell = await startShell({ folderPicker: { available: true, pick: async () => chosen } });
+  const host = process.env.JENZI_DOCK_E2E_IPV6 ? '::1' : '127.0.0.1';
+  shell = await startShell({ host, folderPicker: { available: true, pick: async () => chosen } });
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
 });
 after(async () => {
@@ -38,6 +39,17 @@ after(async () => {
   await shell?.close();
   const profileHash = createHash('sha256').update(join(scratch, 'profile')).digest('hex').slice(0, 24);
   await rm(join(homedir(), '.jenzi-agent-' + profileHash), { recursive: true, force: true });
+  // The plugin lifecycle deliberately makes installed revisions read-only.
+  async function unlockGuidance(dir) {
+    const children = await readdir(dir, { withFileTypes: true }).catch(error => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (!children) return;
+    await chmod(dir, 0o700);
+    for (const child of children) if (child.isDirectory()) await unlockGuidance(join(dir, child.name));
+  }
+  await unlockGuidance(join(scratch, 'profile', 'agent', 'guidance'));
   await rm(scratch, { recursive: true, force: true });
 });
 
@@ -61,13 +73,14 @@ const newChat = async (page) => {
   await openChats(page);
   await page.getByTestId('conversation-new').click();
 };
-async function workspace(t, { name = 'Dock workspace', messages, viewport = { width: 1440, height: 900 } } = {}) {
+async function workspace(t, { name = 'Dock workspace', messages, viewport = { width: 1440, height: 900 },
+  sharedContext, setupPage } = {}) {
   const response = await call('apps.create', { name });
   assert.equal(response.status, 200);
   const { id } = await response.json();
   const legacyId = randomUUID();
-  const context = await browser.newContext({ viewport, reducedMotion: 'reduce' });
-  t.after(() => context.close());
+  const context = sharedContext ?? await browser.newContext({ viewport, reducedMotion: 'reduce' });
+  if (!sharedContext) t.after(() => context.close());
   if (messages) {
     const prep = await context.newPage();
     await prep.goto(shell.url);
@@ -78,6 +91,7 @@ async function workspace(t, { name = 'Dock workspace', messages, viewport = { wi
     await prep.close();
   }
   const page = await context.newPage();
+  await setupPage?.(page);
   await page.goto(shell.url + '/workspace?app=' + id);
   await visible(page.getByRole('heading', { level: 1, name, exact: true }));
   if (!await dock(page).isVisible()) await page.getByRole('button', { name: 'Agent chat', exact: true }).click();
@@ -92,14 +106,166 @@ async function send(page, message) {
   await dock(page).getByRole('button', { name: 'Send', exact: true }).click({ timeout: 12_000 });
   return (await request).postDataJSON().input;
 }
-async function until(read, predicate, label) {
-  for (let i = 0; i < 100; i++) {
+async function until(read, predicate, label, attempts = 100) {
+  for (let i = 0; i < attempts; i++) {
     const result = await read();
     if (predicate(result)) return result;
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   assert.fail(label);
 }
+
+const fixtureAgents = [
+  { id: 'claude', name: 'Claude Code', available: true, authStatus: 'ok', models: [{ id: 'claude-sonnet-fixture', label: 'Fixture Sonnet' }] },
+  { id: 'codex', name: 'Codex', available: true, authStatus: 'ok', models: [{ id: 'codex-fixture', label: 'Fixture Codex' }] },
+];
+function stubInventory(page) {
+  return page.route('**/api/tools/call', route => route.request().postDataJSON()?.tool === 'agent.inventory'
+    ? route.fulfill({ json: fixtureAgents }) : route.fallback());
+}
+
+test('the dock keeps tool-only builds active past three minutes, but ends idle, disconnected and stopped builds', { timeout: 285_000 }, async t => {
+  const active = await workspace(t, { name: 'Active checkpoints', setupPage: stubInventory });
+  const idle = await workspace(t, { name: 'Idle engine', setupPage: stubInventory });
+  const disconnected = await workspace(t, { name: 'Disconnected engine', setupPage: stubInventory });
+  const stop = page => dock(page).getByRole('button', { name: 'Stop run', exact: true });
+  const reply = page => page.waitForResponse(res => res.request().postDataJSON()?.tool === 'agent.reply', { timeout: 30_000 });
+  const first = Date.now();
+  const [activeResponse] = await Promise.all([reply(active.page), send(active.page, 'Fixture watchdog active')]);
+  await visible(stop(active.page));
+  await until(logRows, rows => rows.some(r => r.watchdog === 'first'), 'First checkpoint was never written', 350);
+  const [idleResponse] = await Promise.all([reply(idle.page), send(idle.page, 'Fixture watchdog idle')]);
+  const [failed] = await Promise.all([reply(disconnected.page), send(disconnected.page, 'Fixture watchdog disconnect')]);
+  assert.match(await failed.text(), /event: error/, 'An exited CLI did not end its turn');
+
+  const progress = dock(active.page).locator('.jini-chat-pane').getByText(/Write|src\/main\.jsx/).first();
+  await progress.waitFor({ state: 'visible', timeout: 12_000 });
+  const ended = activeResponse.text().then(body => ({ body }), error => ({ body: String(error) }));
+  let settled = false;
+  const second = (async () => {
+    while (!settled && Date.now() - first < 240_000) {
+      const row = (await logRows()).find(r => r.watchdog === 'second');
+      if (row) return { row };
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    return { body: 'Timed out waiting for the second checkpoint' };
+  })();
+  const result = await Promise.race([ended, second]);
+  settled = true;
+  assert.ok(result.row, 'Active turn ended before checkpoint two: ' + result.body?.slice(-600));
+  assert.ok(result.row.at - first > 180_000, 'Second checkpoint did not cross three minutes');
+  await stop(active.page).click({ timeout: 5000 });
+  await hidden(stop(active.page));
+  const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  await until(() => alive(result.row.pid), living => !living, 'Stop left the engine running');
+  assert.match(await idleResponse.text(), /event: error/, 'A genuinely idle engine did not time out');
+  assert.equal((await logRows()).some(row => row.watchdog === 'too-late'), false);
+  const saved = await (await call('workspace.read_source', { id: active.id })).json();
+  assert.ok(saved.files['src/main.jsx'] && saved.files['src/checkpoint.js'], 'Both checkpoints should be saved in the workspace');
+  // Reopen the saved workspace after Stop settles and its final native edits are captured.
+  await active.page.reload();
+  await visible(active.page.getByRole('heading', { name: 'Active checkpoints', level: 1 }));
+  await newChat(active.page);
+  const [followUp] = await Promise.all([reply(active.page), send(active.page, 'Fixture watchdog continue')]);
+  assert.ok(followUp.ok(), 'The dock did not accept the follow-up');
+  const rows = await until(logRows, rows => rows.some(row => row.watchdog === 'continued'), 'Follow-up did not run');
+  assert.equal(rows.find(row => row.watchdog === 'continued').hasBoth, true, 'Stopping the engine lost the saved checkpoints');
+  await hidden(stop(active.page));
+});
+
+test('a form built on a blank React workspace submits by click and Enter in the actual sandbox', { timeout: 65_000 }, async t => {
+  const { page, id } = await workspace(t, { name: 'Plain form', setupPage: stubInventory });
+  const source = `
+    import {useState} from 'react';
+    import {createRoot} from 'react-dom/client';
+    function Form() {
+      const [values,setValues] = useState(() => JSON.parse(localStorage.getItem('form') ?? '[]'));
+      const [draft,setDraft] = useState('');
+      const [invalid,setInvalid] = useState(false);
+      return <main><h1>Signup fixture</h1><form onSubmit={event => {
+        event.preventDefault();
+        const next = [...values,draft];
+        localStorage.setItem('form',JSON.stringify(next));
+        setValues(next); setDraft(''); setInvalid(false);
+      }}>
+        <label htmlFor="email">Email</label>
+        <input id="email" type="email" required value={draft} onChange={event => {setDraft(event.target.value);setInvalid(false);}}
+          onInvalid={() => setInvalid(true)} aria-invalid={invalid}/>
+        <button type="submit">Sign up</button>
+      </form><ul>{values.map(email=><li key={email}>{email}</li>)}</ul></main>;
+    }
+    createRoot(document.getElementById('root')).render(<Form/>);
+  `;
+  const steps = [
+    { toolId: 'workspace.read', input: {}, read: true, target: 'form-read' },
+    { toolId: 'workspace.write_files', input: { files: { 'src/main.jsx': source } }, target: 'form-write' },
+  ];
+  await send(page, 'Build a signup form with normal React submission and native email validation. Fixture tool calls '
+    + Buffer.from(JSON.stringify(steps)).toString('base64url'));
+  const rows = await until(logRows, rows => rows.some(row => row.target === 'form-write' || row.fixtureError),
+    'The scripted engine did not report a form write', 350);
+  const write = rows.find(row => row.target === 'form-write');
+  assert.ok(write && !write.result.isError, `The scripted engine did not write a form: ${JSON.stringify(write?.result ?? rows.find(row => row.fixtureError))}`);
+  const messages = [];
+  page.on('console', msg => { if (/form submission|sandbox|form-action/i.test(msg.text())) messages.push(msg.text()); });
+  await page.goto(shell.url + '/live-preview?app=' + id);
+  const preview = page.frameLocator('iframe[title="React app preview"]');
+  const email = preview.getByRole('textbox', { name: 'Email' });
+  const signup = preview.getByRole('button', { name: 'Sign up' });
+  await email.fill('click@example.test');
+  await signup.click();
+  const first = preview.getByRole('listitem').filter({ hasText: 'click@example.test' });
+  await first.waitFor({ state: 'visible', timeout: 2_000 }).catch(() =>
+    assert.fail('A normal React submit did not save the clicked signup. Browser: ' + messages.join(' | ')));
+  await email.fill('invalid-address');
+  await signup.click();
+  assert.equal(await email.getAttribute('aria-invalid'), 'true');
+  assert.equal(await preview.getByRole('listitem').count(), 1);
+  await email.fill('enter@example.test');
+  await email.press('Enter');
+  const second = preview.getByRole('listitem').filter({ hasText: 'enter@example.test' });
+  await visible(second);
+  assert.equal(await email.evaluate(() => {
+    try { return !!parent.document; } catch { return false; }
+  }), false, 'Allowing form events must not grant the frame access to the shell');
+  assert.match(await preview.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content'), /form-action 'none'/);
+  await page.reload();
+  await visible(first);
+  await visible(second);
+});
+
+test('changing a workspace engine does not change another workspace’s reloaded follow-up', { timeout: 55_000 }, async t => {
+  const sharedContext = await browser.newContext();
+  t.after(() => sharedContext.close());
+  const setupPage = async page => {
+    await stubInventory(page);
+    await page.route('**/api/tools/call', route => route.request().postDataJSON()?.tool === 'agent.reply'
+      ? route.fulfill({ contentType: 'text/event-stream', body: 'event: agent\ndata: {"kind":"text","text":"Fixture finished."}\n\nevent: end\ndata: {}\n\n' })
+      : route.fallback());
+  };
+  const a = await workspace(t, { name: 'Engine A', sharedContext, setupPage });
+  const b = await workspace(t, { name: 'Engine B', sharedContext, setupPage });
+  const picker = page => dock(page).getByRole('button', { name: 'Choose AI runtime' });
+  async function choose(page, name) {
+    await picker(page).click();
+    await page.getByRole('radio', { name }).click();
+    if (await picker(page).getAttribute('aria-expanded') === 'true') await picker(page).click();
+  }
+  await choose(a.page, /Claude Code/);
+  const first = await send(a.page, 'First task in A');
+  assert.equal(first.selection.agentId, 'claude');
+  await choose(b.page, /Codex/);
+  assert.equal((await send(b.page, 'First task in B')).selection.agentId, 'codex');
+  await a.page.reload();
+  await visible(a.page.getByRole('heading', { name: 'Engine A', level: 1 }));
+  const next = await send(a.page, 'Follow up in A after reloading');
+  assert.equal(next.selection.agentId, 'claude', 'A was silently switched to B’s engine');
+  assert.ok(first.threadId);
+  assert.equal(next.threadId, first.threadId);
+  await b.page.reload();
+  await visible(b.page.getByRole('heading', { name: 'Engine B', level: 1 }));
+  assert.equal((await send(b.page, 'Follow up in B after reloading')).selection.agentId, 'codex');
+});
 
 test('attachment limits are only shown on refusal', async (t) => {
   const { page } = await workspace(t);

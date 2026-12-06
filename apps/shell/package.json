@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@excalidraw/excalidraw": "0.18.1",
     "@jini-ai/admin": "0.7.5",
     "@jini-ai/agent-plugins": "0.7.5",
     "@jini-ai/agent-runtime": "0.7.5",
@@ -28,6 +29,7 @@
     "@jini-ai/ui-kit": "0.7.5",
     "@jini-ai/vibecoding": "0.7.5",
     "esbuild": "0.25.12",
+    "html2canvas-pro": "2.4.0",
     "node-pty": "1.1.0",
     "parse5": "7.3.0",
     "qrcode.react": "4.2.0",

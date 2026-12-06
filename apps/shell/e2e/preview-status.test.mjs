@@ -3,6 +3,106 @@ import { channel } from 'node:diagnostics_channel';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
+const inspect = { toolId: 'workspace.preview_status', input: {}, read: true };
+
+async function reactPreview(call, source) {
+  const { id } = await call('apps.create', { name: 'Preview status regression', platform: 'react' });
+  const { revision } = await call('workspace.read_source', { id });
+  const committed = await call('workspace.write_files', { id, revision, files: { 'src/main.jsx': source } });
+  return { id, committed, route: '/workspace?app=' + id };
+}
+
+function waitForPreviewAction(tab, tool, message) {
+  return tab.waitForResponse(response => {
+    if (response.status() !== 200 || !response.url().endsWith('/api/tools/call')) return false;
+    const request = response.request().postDataJSON();
+    return request?.tool === tool && (message ? request.input.report?.message.includes(message) : request.input.visible === true);
+  });
+}
+
+async function chatStatus(send, tab) {
+  return toolOutput((await send(tab, [inspect])).results[0], inspect.toolId);
+}
+
+test('Preview status redacts synthetic Expo Go links and phone bearers', { timeout: 145_000 }, async t => {
+  const { url, call, page, send } = await actionFixture(t);
+  const bearer = '0123456789abcdef'.repeat(3);
+  const link = `exp://192.0.2.50:5459/phone/${bearer}/manifest`;
+  const useful = 'Fixture Expo launch failed';
+  const { route } = await reactPreview(call, `throw new Error(${JSON.stringify(`${useful} (${link})`)});`);
+  const tab = await page();
+  const reported = waitForPreviewAction(tab, 'workspace.preview_errors', useful);
+  await tab.goto(url + route);
+  await reported;
+  const status = await chatStatus(send, tab);
+  const errors = JSON.stringify(status.runtimeErrors);
+  assert.ok(errors.includes(useful), 'Keep the useful Expo error text');
+  assert.ok(!errors.includes(link) && !errors.includes(bearer) && !errors.includes('exp://'),
+    'Expo launch link or synthetic phone bearer appeared in the tool result');
+});
+
+test('Preview status in wide-window chat omits the narrow-window error before and after close', { timeout: 145_000 }, async t => {
+  const { url, call, page, send } = await actionFixture(t);
+  const narrowError = 'Fixture narrow-window-only error';
+  const { route, committed } = await reactPreview(call, `
+    const narrow = innerWidth < 750;
+    document.getElementById('root').textContent = narrow ? 'Narrow frame' : 'Wide frame';
+    if (narrow) throw new Error(${JSON.stringify(narrowError)});
+  `);
+  const wide = await page();
+  await wide.setViewportSize({ width: 1800, height: 950 });
+  const wideShown = waitForPreviewAction(wide, 'workspace.preview_shown');
+  await wide.goto(url + route);
+  await wide.frameLocator('iframe[title="React app preview"]').getByText('Wide frame').waitFor();
+  await wideShown;
+
+  const narrow = await wide.context().newPage();
+  await narrow.setViewportSize({ width: 650, height: 950 });
+  const narrowReported = waitForPreviewAction(narrow, 'workspace.preview_errors', narrowError);
+  const narrowShown = waitForPreviewAction(narrow, 'workspace.preview_shown');
+  await narrow.goto(url + route);
+  await Promise.all([narrowReported, narrowShown]);
+  const beforeClose = await chatStatus(send, wide);
+  await narrow.close();
+  const afterClose = await chatStatus(send, wide);
+
+  for (const status of [beforeClose, afterClose]) {
+    assert.equal(status.shownRevision, committed.revision.revisionId);
+    assert.equal(status.observed, true);
+  }
+  const containsNarrowError = ({ runtimeErrors }) => runtimeErrors.some(({ message }) => message.includes(narrowError));
+  assert.deepEqual([containsNarrowError(beforeClose), containsNarrowError(afterClose)], [false, false],
+    'Wide-window chat received the narrow-only error [before close, after close]');
+});
+
+test('Preview status records a rejected agent write without replacing the good revision', { timeout: 145_000 }, async t => {
+  const { url, call, page, send } = await actionFixture(t);
+  const good = 'Last good agent-write frame';
+  const { id, route, committed } = await reactPreview(call,
+    `document.getElementById('root').textContent = ${JSON.stringify(good)};`);
+  const tab = await page();
+  const shown = waitForPreviewAction(tab, 'workspace.preview_shown');
+  await tab.goto(url + route);
+  const frame = tab.frameLocator('iframe[title="React app preview"]').getByText(good);
+  await frame.waitFor();
+  await shown;
+  const baseline = await chatStatus(send, tab);
+  assert.deepEqual(baseline.lastBuild, { revision: committed.revision.revisionId, ok: true });
+
+  const rejected = { toolId: 'workspace.write_files', input: { files: {
+    'src/main.jsx': 'import "./fixture-missing-agent-write";\n',
+  } } };
+  const { results: [write, readback] } = await send(tab, [rejected, inspect]);
+  const diagnostic = /Unsupported import: \.\/fixture-missing-agent-write/;
+  assert.match(JSON.stringify(write), diagnostic, 'The fixture write must be rejected by the compiler');
+  const status = toolOutput(readback, inspect.toolId);
+  assert.deepEqual((await call('workspace.read_source', { id })).revision, committed.revision);
+  assert.equal(status.shownRevision, committed.revision.revisionId);
+  await frame.waitFor();
+  assert.equal(status.lastBuild.ok, false, 'Preview status still reports the previous successful build');
+  assert.match(status.lastBuild.error, diagnostic);
+});
+
 test("agent reads the running Preview's runtime error without rebuilding", { timeout: 145_000 }, async t => {
   const { call, page, turn } = await actionFixture(t);
   const { id } = await call('apps.create', { name: 'Running Preview observation', platform: 'react' });
@@ -28,7 +128,6 @@ test("agent reads the running Preview's runtime error without rebuilding", { tim
   const before = await call('workspace.read_source', { id });
   const originalBuild = (await call('workspace.preview', { id })).artifact.key;
   const beforeRead = buildCount;
-  const inspect = { toolId: 'workspace.preview_status', input: {}, read: true };
   async function status(app = id) {
     return toolOutput((await turn([inspect], app)).results[0], inspect.toolId);
   }

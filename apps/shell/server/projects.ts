@@ -331,6 +331,12 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     return entry.result;
   }
 
+  function rememberBuildFailure(id: string, revision: string | null, error: unknown) {
+    if (error instanceof ExpoSetupRequired) return;
+    const message = error instanceof Error ? error.message : 'The build failed.';
+    lastBuilds.set(id, { revision, ok: false, error: redactSecrets({ input: message }).slice(0, 2000) });
+  }
+
   async function generatePreview(id: string, entry: BuildEntry, force: boolean, signal: AbortSignal): Promise<PreviewView> {
     let output: BuiltPreview | undefined;
     try {
@@ -348,10 +354,7 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
       } catch (error) {
         signal.throwIfAborted();
         entry.revisionId = revision.revisionId;
-        if (!(error instanceof ExpoSetupRequired)) {
-          const message = error instanceof Error ? error.message : 'The build failed.';
-          lastBuilds.set(id, { revision: revision.revisionId, ok: false, error: redactSecrets({ input: message }).slice(0, 2000) });
-        }
+        rememberBuildFailure(id, revision.revisionId, error);
         throw error;
       }
     } catch (error) {
@@ -427,7 +430,11 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
           ? { op: 'create', relativePath: path, content: after }
           : { op: 'replace', id: path, content: after });
         // Agent batches remain build-gated. The editor saves first so a broken draft remains editable.
-        const projectPreview: BuiltPreview = editorSave ? { preview: null } : await preview(id, platform, files, signal);
+        const projectPreview: BuiltPreview = editorSave ? { preview: null } : await preview(id, platform, files, signal).catch(error => {
+          signal.throwIfAborted();
+          rememberBuildFailure(id, null, error);
+          throw error;
+        });
         try {
           committing.set(id, { files: previous, platform: current.platform });
           const result = await project.applyTurn({ expectedRevision, changes: operations }, { signal }).finally(() => committing.delete(id));

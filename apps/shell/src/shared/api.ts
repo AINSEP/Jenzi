@@ -1,5 +1,8 @@
 import type { Invoke } from './contracts';
 
+let windowId: string | undefined;
+export const shellWindowId = () => (windowId ??= crypto.randomUUID());
+
 export class ApiError extends Error {
   readonly status: number;
   constructor(message: string, status: number) { super(message); this.status = status; }

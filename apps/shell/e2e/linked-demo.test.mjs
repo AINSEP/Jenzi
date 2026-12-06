@@ -38,6 +38,7 @@ test('one linked revision syncs tasks and looks, shares a rule, and retains the 
   const page = await browser.newPage({ viewport: { width: 1370, height: 926 }, reducedMotion: 'reduce' });
   const browserMessages = [];
   page.on('console', (message) => { if (message.type() === 'error') browserMessages.push(message.text()); });
+  page.on('pageerror', (error) => browserMessages.push(error.message));
   const screenshots = process.env.JENZI_E2E_SCREENSHOTS && resolve(process.env.JENZI_E2E_SCREENSHOTS);
   if (screenshots) await mkdir(screenshots, { recursive: true });
   const shot = (file) => screenshots && page.screenshot({ path: join(screenshots, file) });
@@ -46,13 +47,37 @@ test('one linked revision syncs tasks and looks, shares a rule, and retains the 
   const title = 'Small steps.';
   const seeded = 'Write the launch brief';
   await page.goto(shell.url + '/live-preview?app=' + id);
-  await visible(web.getByRole('heading', { name: /Small steps/ }));
-  await visible(phone.getByRole('heading', { name: /Small steps/ }));
+  await Promise.all([visible(web.getByRole('heading', { name: /Small steps/ })),
+    visible(phone.getByRole('heading', { name: /Small steps/ }))]).catch(error => {
+    throw new Error(error.message + '\nBrowser errors: ' + browserMessages.join(' | '));
+  });
   await visible(web.getByRole('checkbox', { name: seeded }));
   await visible(phone.getByRole('checkbox', { name: seeded }));
   const revision = page.locator('.linked-preview');
   assert.equal(await revision.getAttribute('data-revision'), source.revision.revisionId);
-  await shot('01-linked-dark-glass.png');
+  await shot('01-linked-board.png');
+
+  const phoneFrame = page.locator('iframe[title="Expo web preview"]');
+  const narrowPhoneMetrics = [];
+  for (const width of [320, 363, 390]) {
+    await phoneFrame.evaluate((iframe, width) => { iframe.style.width = width + 'px'; }, width);
+    const field = phone.getByRole('textbox', { name: 'New task' });
+    await field.fill('12 field notes');
+    narrowPhoneMetrics.push(await field.evaluate((input) => {
+      const { width, height } = input.getBoundingClientRect();
+      return { viewport: innerWidth, content: document.documentElement.scrollWidth, width, height, value: input.value };
+    }));
+    if (screenshots && width === 363) await phoneFrame.screenshot({ path: join(screenshots, '01-fieldnotes-phone.png') });
+  }
+  await phone.getByRole('textbox', { name: 'New task' }).fill('');
+  await phoneFrame.evaluate(iframe => { iframe.style.width = ''; });
+  for (const { viewport, content, width, height, value } of narrowPhoneMetrics) {
+    assert.ok(width >= 44 && height >= 44, `Fieldnotes at ${viewport}px has a ${width}×${height}px text input, expected at least 44×44`);
+    assert.ok(content <= viewport, `Fieldnotes overflows at ${viewport}px`);
+    assert.equal(value, '12 field notes');
+  }
+  assert.deepEqual(narrowPhoneMetrics.map(({ viewport }) => viewport), [320, 363, 390]);
+  await visible(phone.getByText('New task', { exact: true }));
 
   const task = 'Pair test from web';
   await web.getByRole('textbox', { name: 'New task' }).fill(task);

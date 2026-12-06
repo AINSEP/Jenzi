@@ -1,3 +1,5 @@
+import { createDesignTools, designCapabilities, type DesignTurn } from './design/tools.ts';
+import { designId } from './design/store.ts';
 import { ToolInputError, type ToolRegistration } from '@jini-ai/core';
 import { findCapabilityInputError, type CapabilityDef, type CapabilityInputSchema } from '@jini-ai/core/contracts/capabilities';
 import { appIdPattern, appPlatforms, type AppPlatform, type AppSummary, type Files, type Operations, type PhonePreviewStatus, type PreviewObservation, type PreviewStatus, type WindowEvent, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
@@ -32,6 +34,7 @@ const filesInput = {
     required: ['path', 'content'], additionalProperties: false },
 } as const;
 const capabilities = {
+  ...designCapabilities,
   'apps.list': { description: 'List existing Jenzi apps with their IDs, names and platforms.', risk: 'read', properties: {} },
   'apps.open': { description: 'Open an existing app by ID in the calling Jenzi window. Returns its workspace route.', risk: 'write', properties: { id: { type: 'string' } }, required: ['id'] },
   'apps.create': { description: 'Create a Jenzi project. Use react for browser, expo for mobile, or linked for the paired Web + Expo task template.', risk: 'write', properties: { name: { type: 'string' }, platform: platformInput }, required: ['name'] },
@@ -44,22 +47,26 @@ const capabilities = {
     risk: 'write', properties: { command: { type: 'object' } } },
   'workspace.phone_qr': { description: 'Show the current Expo or linked app’s phone preview panel, check its status, or stop its LAN session. Only the owner can start sharing.',
     risk: 'write', properties: { action: { type: 'string', enum: ['show', 'status', 'stop'] } }, required: ['action'] },
-  'workspace.preview_status': { description: 'Read the current Preview’s last build, shown revision and observed web runtime errors without rebuilding.',
+  'workspace.preview_status': { description: 'Read the app’s last build and this window’s shown Preview revision and observed web runtime errors without rebuilding.',
     risk: 'read', properties: {} },
   'workspace.build': { description: 'Compile the current project and return the build result.', risk: 'write', properties: {} },
   'workspace.refresh_preview': { description: 'Rebuild Preview from the current files and notify open previews.', risk: 'write', properties: {} },
 } satisfies Record<string, { description: string; risk: CapabilityDef['risk'] } & Omit<CapabilityInputSchema, 'type'>>;
 
 type ProjectTool = keyof typeof capabilities;
+type DesignTool = keyof typeof designCapabilities;
 // The host classifies effects. A write's ability to change local state does not make it consequential.
-const effects: Record<ProjectTool, readonly ToolEffect[]> = {
+const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffect[]> = {
   'apps.list': ['read'], 'apps.open': ['write'], 'apps.create': ['write'], 'workspace.apply_starter': ['write'], 'workspace.rename_app': ['write'], 'workspace.read': ['read'], 'workspace.write_files': ['write'],
   'workspace.board': ['write'], 'workspace.phone_qr': ['write'], 'workspace.preview_status': ['read'], 'workspace.build': ['write'], 'workspace.refresh_preview': ['write'],
 };
 
+const isDesignTool = (tool: string): tool is DesignTool => Object.hasOwn(designCapabilities, tool);
+const workspaceTool = (tool: string) => tool.startsWith('workspace.') || isDesignTool(tool);
+
 export function engineToolCatalog(workspace: boolean) {
   return (Object.keys(capabilities) as ProjectTool[])
-    .filter((tool) => workspace ? tool.startsWith('workspace.') : tool.startsWith('apps.'))
+    .filter((tool) => workspace === workspaceTool(tool))
     .map((tool) => {
       const { description, risk, ...schema } = capabilities[tool];
       const capability: CapabilityDef = { id: tool.replace('.', '_'), description, risk, surface: 'server',
@@ -69,7 +76,7 @@ export function engineToolCatalog(workspace: boolean) {
 }
 
 export type WorkspaceScope = { id: string; snapshot: WorkspaceSource; updated?: WorkspaceSnapshot; renamedApp?: AppSummary };
-export type AgentToolScope = { workspace?: WorkspaceScope; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onWindowEvent?: (event: WindowEvent) => void; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[] };
+export type AgentToolScope = { workspace?: WorkspaceScope; designTurn?: DesignTurn; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onWindowEvent?: (event: WindowEvent) => void; windowId?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[] };
 
 function fileEntries(value: unknown): unknown[] {
   return Array.isArray(value) ? value : Object.entries(object(value)).map(([path, content]) => ({ path, content }));
@@ -105,9 +112,10 @@ function platform(value: unknown): AppPlatform | undefined {
 
 /** The same project action entry point handles the shell and the scoped CLI tool server. */
 export function createProjectTools(dataDir: string, shellOrigin: string, onChanged: (id: string) => void, portPlan: PortPlan,
-  linkedPreview: LinkedPreviewListeners | undefined, previewObservation: (id: string) => PreviewObservation) {
+  linkedPreview: LinkedPreviewListeners | undefined, previewObservation: (id: string, windowId?: string) => PreviewObservation) {
   const expo = createExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview);
   const projects = createProjects(dataDir, expo, onChanged);
+  const design = createDesignTools(dataDir);
 
   async function save(input: Record<string, unknown>, signal: AbortSignal, editorSave = false) {
     const id = string(input.id, 36);
@@ -124,6 +132,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   function dispatch(tool: unknown, input: Record<string, unknown>, signal: AbortSignal): Promise<unknown>;
   async function dispatch(tool: unknown, input: Record<string, unknown>, signal: AbortSignal) {
     signal.throwIfAborted();
+    if (typeof tool === 'string' && tool.startsWith('design.')) return design.dispatch(tool, designId(input.id, 'app'), input, signal);
     switch (tool) {
       case 'apps.list': return projects.list();
       case 'apps.create': {
@@ -194,7 +203,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }
     if (tool === 'workspace.preview_status') {
       const id = workspace.id;
-      return { lastBuild: projects.lastBuild(id), ...previewObservation(id) } satisfies PreviewStatus;
+      return { lastBuild: projects.lastBuild(id), ...previewObservation(id, scope.windowId) } satisfies PreviewStatus;
     }
     if (tool === 'workspace.phone_qr') {
       const { id, snapshot: { platform } } = workspace;
@@ -210,6 +219,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       scope.onWindowEvent?.({ type: 'show-phone-preview', id });
       return { status: status === 'stopped' ? 'pending' : status, route: livePreviewPath(id) };
     }
+    if (tool === 'design.screen.read') return design.readForAgent(workspace.id, args, signal);
+    if (typeof tool === 'string' && isDesignTool(tool)) return design.dispatch(tool, workspace.id, args, signal, scope.onWindowEvent, scope.designTurn);
     const scopedInput = { ...input, id: workspace.id, revision: workspace.snapshot.revision };
     if (tool === 'workspace.rename_app') {
       const app = await dispatch('apps.rename', { id: workspace.id, name: string(args.name, 80) }, signal);
@@ -244,11 +255,11 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     return [...engineToolCatalog(false), ...engineToolCatalog(true)].map(({ tool, capability }) => {
       const scoped = (runId: string) => {
         const scope = scopeOf({ runId });
-        return scope && Boolean(scope.workspace) === tool.startsWith('workspace.') ? scope : null;
+        return scope && Boolean(scope.workspace) === workspaceTool(tool) ? scope : null;
       };
       return {
         descriptor: { id: tool, description: capability.description, inputSchema: capability.inputSchema,
-          readOnly: capability.risk === 'read', requiresConfirmation: needsApproval(effects[tool]),
+          readOnly: capability.risk === 'read', requiresConfirmation: needsApproval(isDesignTool(tool) ? [designCapabilities[tool].risk] : effects[tool]),
           timeoutMs: tool.startsWith('workspace.') ? 150_000 : 30_000 },
         policy: { authorize: ({ principal, run }) => principal.id === principalId && scoped(run.id) ? 'allow' : 'deny' },
         handler: async ({ run, input, signal }) => {
@@ -277,7 +288,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     } });
   }
 
-  return { dispatch, registrations, openPreviewView: expo.openView, readSource: projects.readSource, openPhonePreview,
+  return { dispatch, design, registrations, openPreviewView: expo.openView, readSource: projects.readSource, openPhonePreview,
     expoInstalled: (platform: 'expo' | 'linked') => platform === 'linked' ? expo.linked.installed() : expo.installed(),
     installApprovedExpo: (platform: 'expo' | 'linked', signal: AbortSignal) =>
       platform === 'linked' ? expo.linked.installApproved(signal) : expo.installApproved(signal),

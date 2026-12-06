@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { stripControlSequences } from '@jini-ai/core/text';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import { preview as serveStatic } from 'vite';
 import type { Files } from '../src/shared/contracts.ts';
+import { enableStaticPreviewStorage } from '../src/shared/preview-storage.ts';
 import { startEmbeddedVite } from './embedded-vite.ts';
 import { createExpoCache, exists, expoRegistry, ExpoSetupRequired, exportBytes, maxExportCacheBytes, waitForExpoLock } from './expo-cache.ts';
 import { createPhonePreview } from './expo-phone.ts';
@@ -115,9 +116,11 @@ export function createExpoPreview(dataDir: string, shellOrigin: string, portPlan
         throw new Error(detail ? `Expo web export failed. ${detail}` : 'Expo web export failed.');
       }
       const distribution = join(stage, 'dist');
+      const index = join(distribution, 'index.html');
+      if (!await exists(index)) throw new Error('Expo did not produce a web index.');
+      await writeFile(index, enableStaticPreviewStorage(await readFile(index, 'utf8')));
       const bytes = await exportBytes(distribution);
       if (bytes > maxExportCacheBytes) throw new Error('The Expo export exceeds the 64 MiB preview cache budget.');
-      if (!await exists(join(distribution, 'index.html'))) throw new Error('Expo did not produce a web index.');
       return (await cache.reserve(key, signal, { path: distribution, bytes }))!;
     } finally {
       await rm(stage, { recursive: true, force: true }).catch((error) => {
@@ -129,7 +132,7 @@ export function createExpoPreview(dataDir: string, shellOrigin: string, portPlan
   async function render(id: string, files: Files, requestSignal: AbortSignal) {
     const signal = AbortSignal.any([shutdown.signal, requestSignal]);
     const source = Object.fromEntries(Object.entries(files).filter(([path]) => path.startsWith('src/')).sort(([a], [b]) => a.localeCompare(b)));
-    const hash = createHash('sha256').update(JSON.stringify([expoAppFiles, metroConfig, source])).digest('hex').slice(0, 24);
+    const hash = createHash('sha256').update(JSON.stringify([expoAppFiles, metroConfig, 'preview-storage-v1', source])).digest('hex').slice(0, 24);
     const key = id + '/' + hash;
     const url = await exportUrl(key);
     const reservation = await cache.reserve(key, signal) ?? await build(source, key, signal);

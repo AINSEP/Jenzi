@@ -16,12 +16,19 @@ const engineering = {
   // Canonical archive digest of the reviewed candidate whose files match the Jini catalog row.
   digest: '9e7f4b787523354e81c4e9e2b60d312527be0684e7ad5fdb79b5c9d33eeda996',
 } as const;
-const guide = { pluginId: 'how-jenzi-works', version: '1.0.0' } as const;
+const design = {
+  pluginId: 'ui-ux-design', version: '0.7.1',
+  // Canonical digest of the manifest, licenses and Markdown skills, without MCP or host entry points.
+  digest: '65cfc52fe83aba22f5806d8d07a0767e9958fd56da963875f5656e1e0891093f',
+  allowPaths: ['plugin.json', 'skills', 'LICENSE', 'NOTICE'],
+} as const;
+const guide = { pluginId: 'how-jenzi-works', version: '1.1.0' } as const;
 const require = createRequire(import.meta.url);
 
 const navigation = {
   agent_plugin_how_jenzi_works: 'How Jenzi works. Read the project, preview, revision, and owner-approval guide.',
   agent_plugin_software_engineering: 'Software engineering skills for implementation, architecture, Expo and React Native, routing, debugging, testing, review, and observability error boundaries. Omit skill for the router or request a named skill and optional supporting file.',
+  agent_plugin_ui_ux_design: 'Read ui-ux-design and the relevant design skills before building or restyling any screen. Use interface-design for app screens and frontend-accessibility to verify the result. Request a named skill and optional supporting file.',
 };
 
 export const ownerApprovalInstruction = 'Ask the owner before you download, publish, send, spend, or delete, including with native tools. State the exact action, source or destination, scope, and expected cost if relevant. Wait for explicit approval of those details. If denied, unanswered, or the details change, do not act. Ordinary local edits and builds that do not need downloads may proceed.';
@@ -37,7 +44,7 @@ function localCandidate(repoRoot: string) {
 
 function unavailable(): never { throw new Error('Jenzi guidance is loaded only from reviewed local assets.'); }
 
-/** Bind only two reviewed skills-only packages. No network, binary contributions or MCP servers. */
+/** Bind reviewed skills-only packages. No network, binary contributions or MCP servers. */
 export async function loadJenziGuidance({ dataDir, repoRoot, ownerId }: { dataDir: string; repoRoot: string; ownerId: string }) {
   const layout = createAgentPluginLayout({ root: join(dataDir, 'agent', 'guidance') });
   const workspaceLayout = layout.forWorkspace({ workspaceId });
@@ -52,9 +59,10 @@ export async function loadJenziGuidance({ dataDir, repoRoot, ownerId }: { dataDi
   });
   const pinned = new Map<string, { version: string; digest: string }>();
 
-  async function install(sourceDir: string, pin: { pluginId: string; version: string; digest?: string }) {
+  async function install(sourceDir: string, pin: { pluginId: string; version: string; digest?: string; allowPaths?: readonly string[] }) {
     const packed = await lifecycle.packAgentPluginDirectory({ sourceDir }, {
       digestEncoding: 'canonical-files-v1', symlinkPolicy: 'reject', specialFilePolicy: 'reject',
+      ...(pin.allowPaths ? { allowPaths: pin.allowPaths, excludeNames: ['mcp.json'] } : {}),
       limits: { maxEntries: 1500, maxDepth: 16, maxFiles: 1000, maxFileBytes: 1_210_000, maxTotalBytes: 7_200_000, maxArchiveBytes: 7_200_000 },
     });
     if (pin.digest !== undefined && packed.sha256 !== pin.digest) throw new Error('Guidance does not match the reviewed archive.');
@@ -75,6 +83,11 @@ export async function loadJenziGuidance({ dataDir, repoRoot, ownerId }: { dataDi
     await install(source, engineering);
   } catch {
     console.warn('[Jenzi] Pinned software-engineering guidance is unavailable. Set JENZI_ENGINEERING_PLUGIN_DIR to the reviewed local v0.3.0 payload.');
+  }
+  try {
+    await install(dirname(require.resolve('@jini-ai/agent-plugins/ui-ux-design')), design);
+  } catch {
+    console.warn('[Jenzi] Pinned ui-ux-design guidance is unavailable. Check the installed @jini-ai/agent-plugins package.');
   }
   await lifecycle.recordBundledAgentPluginDigests({ workspaceRoot: workspaceLayout.root,
     seeded: [...pinned].map(([pluginId, { digest }]) => ({ pluginId, archiveDigest: digest })),
@@ -116,6 +129,6 @@ export async function loadJenziGuidance({ dataDir, repoRoot, ownerId }: { dataDi
   const refs = await lifecycle.resolveAgentPluginRefs({ workspaceLayout, pluginRefIds: sources.map(({ pluginId }) => pluginId) });
   const navigationHint = refs.ok && refs.promptPrefix ? refs.promptPrefix : `Available guidance tool IDs: ${toolIds.join(', ')}.`;
   return { registrations, toolIds, prompt: toolIds.length
-    ? `Use execute_readonly_delegated_tool to load guidance when it applies. For a software engineering task, use the engineering router or a relevant named skill. For work inside Jenzi, use the Jenzi guide. ${navigationHint}`
+    ? `Use execute_readonly_delegated_tool to load guidance when it applies. Before building or restyling any screen, read ui-ux-design and the relevant skills from agent_plugin_ui_ux_design. For a software engineering task, use the engineering router or a relevant named skill. For work inside Jenzi, use the Jenzi guide. ${navigationHint}`
     : '' };
 }

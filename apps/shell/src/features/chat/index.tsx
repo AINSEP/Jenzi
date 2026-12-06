@@ -17,6 +17,7 @@ import '@jini-ai/chat/react/styles/chat-settings.css';
 import { attachmentHint, attachmentImageType, attachmentText, maxAttachmentBytes, maxBatchBytes, maxFiles, maxTextBytes } from '../../shared/attachment-policy';
 import type { AgentReply, AppSummary } from '../../shared/contracts';
 import { launchOptions, nativeLaunchOptions, supportsMultiAgent } from '../../shared/engine-policy';
+import { AgyApprovalCard, useAgyApproval } from './agy-approval';
 import { runtimeAccess, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useScopedThread, useScopedTransport } from './hooks';
 import { isDesktop, nativeFolderPickerDeps, useScopedFolderDrop } from './folders';
 
@@ -230,13 +231,15 @@ export function AssistantDock({ app, close, expand, expanded, onReply, onSettled
 }) {
   const chats = useScopedThread(app?.id);
   const preferences = useDockPreferences();
-  const engine = useEngineSelection();
+  const engine = useEngineSelection(app?.id);
+  const agyApproval = useAgyApproval();
   const transport = useScopedTransport({ appId: app?.id, chats,
     replyLength: preferences.runtime.preferences.replyLength, preferSubagents: preferences.runtime.preferences.preferSubagents,
-    onReply, onSettled });
+    onReply, onSettled, requestAgyApproval: agyApproval.request });
   return <DockHost.Provider value={{ title: app?.name ?? 'Assistant', appId: app?.id, close, expand, expanded, chats, preferences, engine, transport }}>
     <ChatSurfacesProvider surfaces={surfaces}>
       <BoundAssistantDock principalId="jenzi-operator" query={null} useConversationDeepLink={noop} />
+      {agyApproval.offer && <AgyApprovalCard offer={agyApproval.offer} />}
     </ChatSurfacesProvider>
   </DockHost.Provider>;
 }

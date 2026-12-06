@@ -4,10 +4,12 @@ import { redactSecrets, ToolInputError } from '@jini-ai/core';
 import type { NativeFolderPicker } from '@jini-ai/cms/fs-files/native-folder-picker';
 import type { AgentEvent } from '@jini-ai/chat/core';
 import { createSseStream } from '@jini-ai/core/contracts/server';
+import { createInactivityWatchdog } from '@jini-ai/daemon';
 import { sendWebResponse } from '@jini-ai/http-kit/node-bridge';
 import { createConfirmationStore, renderConfirmationDocument } from '@jini-ai/ui/mcp-ui/surfaces';
-import { appIdPattern, changedFiles, engineNames, type AgentReply, type EngineId, type EngineSelection, type PreviewObservation, type PreviewRuntimeReport, type WindowEvent } from '../src/shared/contracts.ts';
+import { appIdPattern, changedFiles, engineNames, phonePreviewOperation, type AgentReply, type EngineId, type EngineSelection, type PreviewObservation, type PreviewRuntimeReport, type WindowEvent } from '../src/shared/contracts.ts';
 import { maxPreviewErrorLength, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
+import { designId } from './design/store.ts';
 import { createAgentRuntime } from './agent.ts';
 import { createChatHistory } from './chat-history.ts';
 import { attachedFolders, bindFolders, FolderPickerBusy } from './folders.ts';
@@ -45,32 +47,35 @@ function json(response: ServerResponse, status: number, value: unknown) {
 }
 
 /** Host browser actions and the PTY routes on the same loopback origin. */
-export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview }: {
+export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome }: {
   dataDir: string; repoRoot: string; origin: string; folderPicker: NativeFolderPicker; portPlan: PortPlan;
-  linkedPreview?: LinkedPreviewListeners;
+  linkedPreview?: LinkedPreviewListeners; agyConfigHome?: string;
 }) {
   type Offer = { revision?: string; reportsErrors: boolean };
   type Shown = { version: number; visible: boolean; order: number; artifact: Offer };
   type PreviewConnection = {
-    id: string; offers: Map<number, Offer>; shown?: Shown;
+    id: string; windowId?: string; offers: Map<number, Offer>; shown?: Shown;
+    errors: (PreviewRuntimeReport & { revision: string })[];
     lease: ReturnType<ReturnType<typeof createProjectTools>['openPreviewView']>;
     stopWatching: () => void;
     notify?: () => void; disconnect?: () => void; expiry?: NodeJS.Timeout;
   };
   const previewViews = new Map<string, PreviewConnection>();
-  const runtimeErrors = new Map<string, (PreviewRuntimeReport & { revision: string })[]>();
   let shownOrder = 0;
 
-  function previewObservation(id: string): PreviewObservation {
-    let latest: Shown | undefined;
+  function previewObservation(id: string, windowId?: string): PreviewObservation {
+    let latest: (Shown & Pick<PreviewConnection, 'errors'>) | undefined;
     for (const view of previewViews.values()) {
-      if (view.id === id && view.notify && view.shown?.visible && view.shown.artifact.revision
-        && (!latest || view.shown.order > latest.order)) latest = view.shown;
+      if (view.id !== id || !view.notify || !view.shown?.visible || !view.shown.artifact.revision
+        || (windowId !== undefined && view.windowId !== windowId)) continue;
+      // Direct callers without a window can observe only an unambiguous view.
+      if (latest && windowId === undefined) return { shownRevision: null, observed: false, runtimeErrors: [] };
+      if (!latest || view.shown.order > latest.order) latest = { ...view.shown, errors: view.errors };
     }
     const shownRevision = latest?.artifact.revision ?? null;
     const observed = Boolean(latest?.artifact.reportsErrors);
-    return { shownRevision, observed, runtimeErrors: observed
-      ? (runtimeErrors.get(id) ?? []).filter(row => row.revision === shownRevision).map(({ kind, message }) => ({ kind, message }))
+    return { shownRevision, observed, runtimeErrors: latest && observed
+      ? latest.errors.filter(row => row.revision === shownRevision).map(({ kind, message }) => ({ kind, message }))
       : [] };
   }
   const notifyWorkspace = (id: string) => {
@@ -79,7 +84,7 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
   const projects = createProjectTools(dataDir, origin, notifyWorkspace, portPlan, linkedPreview, previewObservation);
   const history = createChatHistory(dataDir, projects.readApp);
   const folders = bindFolders(folderPicker);
-  const agents = createAgentRuntime(dataDir, repoRoot, projects, portPlan);
+  const agents = createAgentRuntime(dataDir, repoRoot, projects, portPlan, { agyConfigHome });
   const attachments = createChatAttachments(dataDir, origin);
   const terminals = createWorkspaceTerminal({ origin, projectRoot: projects.root });
   const shutdown = new AbortController();
@@ -87,6 +92,23 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
   const { scheduler } = routeHost(() => Number(new URL(origin).port));
   const activeRuns = new Set<string>();
   const sdkApprovals = createConfirmationStore();
+  const agyApprovals = createConfirmationStore();
+  const agyBinding = { action: 'install-antigravity-connectors', owner: 'jenzi-operator' } as const;
+
+  async function agySetup(tool: string, input: Record<string, unknown>, signal: AbortSignal) {
+    if (tool === 'agent.agy_setup_offer') {
+      if (await agents.agySetup.approved()) return {};
+      const { token } = agyApprovals.mint({ binding: agyBinding, summary: 'Let Antigravity use Jenzi tools?' });
+      return { token };
+    }
+    if (input.decision !== 'approve' && input.decision !== 'cancel') throw new BadRequest('Choose Allow once or Cancel.');
+    signal.throwIfAborted();
+    if (!agyApprovals.redeem({ token: string(input.token, 64), binding: agyBinding }).ok) {
+      throw new BadRequest('This Antigravity setup request expired or was already answered. Send the message again for a new card.');
+    }
+    if (input.decision === 'approve') await agents.agySetup.install(signal);
+    return {};
+  }
 
   async function expoSetup(tool: string, input: Record<string, unknown>, signal: AbortSignal) {
     const id = string(input.id, 36);
@@ -127,12 +149,15 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
     const params = new URL(request.url ?? '/', origin).searchParams;
     const id = params.get('app');
     const viewId = params.get('view') ?? randomUUID();
-    if (!id || !appIdPattern.test(id) || !appIdPattern.test(viewId)) return json(response, 400, { error: 'Invalid preview view.' });
+    const windowId = params.get('window') ?? undefined;
+    if (!id || !appIdPattern.test(id) || !appIdPattern.test(viewId) || (windowId !== undefined && !appIdPattern.test(windowId))) {
+      return json(response, 400, { error: 'Invalid preview view.' });
+    }
     let view = previewViews.get(viewId);
-    if (view && view.id !== id) return json(response, 400, { error: 'Invalid preview view.' });
+    if (view && (view.id !== id || view.windowId !== windowId)) return json(response, 400, { error: 'Invalid preview view.' });
     if (!view) {
       if (previewViews.size >= 24) return json(response, 503, { error: 'Too many open preview views.' });
-      view = { id, offers: new Map(), lease: projects.openPreviewView(), stopWatching: projects.watchSource(id) };
+      view = { id, windowId, errors: [], offers: new Map(), lease: projects.openPreviewView(), stopWatching: projects.watchSource(id) };
       previewViews.set(viewId, view);
     }
     const connection = view;
@@ -199,10 +224,8 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
       if (kind !== 'error' && kind !== 'unhandledrejection') throw new BadRequest('Invalid preview report.');
       const clean = redactPreviewMessage(redactSecrets({ input: string(message, maxPreviewErrorLength) }), maxPreviewErrorLength);
       if (clean) {
-        const reports = runtimeErrors.get(id) ?? [];
-        reports.push({ revision: artifact.revision, kind, message: clean });
-        if (reports.length > 20) reports.shift();
-        runtimeErrors.set(id, reports);
+        view.errors.push({ revision: artifact.revision, kind, message: clean });
+        if (view.errors.length > 20) view.errors.shift();
       }
     }
     return {};
@@ -213,6 +236,8 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
     const prompt = string(input.prompt, 60_000).trim();
     if (!prompt) throw new BadRequest('Enter a message.');
     const id = input.id === undefined ? undefined : string(input.id, 36);
+    const windowId = input.windowId === undefined ? undefined : string(input.windowId, 36);
+    if (windowId !== undefined && !appIdPattern.test(windowId)) throw new BadRequest('Invalid shell window.');
     const threadId = input.threadId === undefined ? undefined : string(input.threadId, 36);
     if (threadId !== undefined && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(threadId)) throw new BadRequest('Invalid chat thread.');
     const message = input.message === undefined ? undefined : string(input.message, 60_000);
@@ -224,8 +249,12 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
     if (activeRuns.has(runKey)) throw new BadRequest('Wait for the current turn in this thread to finish.');
     if (activeRuns.size >= 4) throw new BadRequest('Four chat runs are active. Wait for one to finish.');
     activeRuns.add(runKey);
-    const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(180_000)]);
-    const scope: AgentToolScope = { replyLength, onWindowEvent, preferSubagents: input.preferSubagents !== false };
+    const idle = new AbortController();
+    const watchdog = createInactivityWatchdog({ timeoutMs: 180_000,
+      onTimeout: () => idle.abort(new Error('The engine made no progress for three minutes.')) });
+    const signal = AbortSignal.any([requestSignal, idle.signal]);
+    const onProgress = () => { if (!signal.aborted) watchdog.noteActivity({}); };
+    const scope: AgentToolScope = { replyLength, onWindowEvent, windowId, preferSubagents: input.preferSubagents !== false };
     const attachmentRunId = randomUUID();
     let baseline: Awaited<ReturnType<typeof projects.readSource>> | undefined;
     let result: AgentReply = { text: '' };
@@ -233,6 +262,8 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
       if (id) {
         baseline = await projects.readSource(id, signal);
         scope.workspace = { id, snapshot: baseline };
+        try { scope.designTurn = await projects.design.beginTurn(id); }
+        catch (error) { reporter.record({ error, step: 'Read Design turn baseline', operation: 'jenzi.design' }); }
       }
       const paths = await attachedFolders(input.folders);
       scope.folders = paths;
@@ -241,14 +272,15 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
       const note = (upload?.notice ?? '') + folderNote;
       const approved = paths.length ? { ...upload?.fields, extraAllowedDirs: paths } : upload?.fields;
       const text = await agents.run({ selection, prompt: prompt + note, message: message === undefined ? undefined : message + note,
-        attachments: approved, conversationId, previousReplyId, replyId, receivedAt, scope, signal, onEvent });
+        attachments: approved, conversationId, previousReplyId, replyId, receivedAt, scope, signal, onEvent, onProgress });
       result = { text, workspace: scope.workspace?.updated, app: scope.workspace?.renamedApp };
     } catch (error) {
-      const message = signal.reason?.name === 'TimeoutError' ? 'The engine did not finish within three minutes.'
+      const message = idle.signal.aborted ? (idle.signal.reason as Error).message
         : error instanceof Error ? error.message : 'The engine failed.';
       if (!requestSignal.aborted) reporter.record({ error, step: 'Run engine', operation: 'jenzi.chat' });
       result = { text: '', error: message, workspace: scope.workspace?.updated, app: scope.workspace?.renamedApp };
     } finally {
+      watchdog.cancel({});
       // Capture the last native write even if the view watcher is still debouncing or no view is open.
       if (id && baseline && scope.cwd && !shutdown.signal.aborted) {
         try {
@@ -259,6 +291,13 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
           }
         } catch (error) {
           reporter.record({ error, step: 'Capture final app edits', operation: 'jenzi.chat' });
+        }
+      }
+      if (id && scope.designTurn?.edits.size && !shutdown.signal.aborted) {
+        try {
+          await projects.design.finishTurn(id, scope.designTurn, AbortSignal.any([shutdown.signal, AbortSignal.timeout(5_000)]));
+        } catch (error) {
+          reporter.record({ error, step: 'Save Design turn history', operation: 'jenzi.design' });
         }
       }
       activeRuns.delete(runKey);
@@ -298,11 +337,44 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
     const isPreview = request.url?.startsWith('/api/preview/changes?');
     const isTerminal = /^\/api\/terminals(?:[/?]|$)/.test(request.url ?? '');
     const isAttachment = /^\/api\/attachments(?:\?|$)/.test(request.url ?? '');
-    if (!isTool && !isPreview && !isTerminal && !isAttachment) return next();
+    const isDesign = /^\/api\/design\/(?:asset|capture)(?:\?|$)/.test(request.url ?? '');
+    if (!isTool && !isPreview && !isTerminal && !isAttachment && !isDesign) return next();
     const fromShell = request.headers.origin === origin ||
-      ((isPreview || isTerminal) && request.method === 'GET' && request.headers['sec-fetch-site'] === 'same-origin');
+      ((isPreview || isTerminal || isDesign) && request.method === 'GET' && request.headers['sec-fetch-site'] === 'same-origin');
     if (request.headers.host !== new URL(origin).host || !fromShell) {
       json(response, 403, { error: 'This action requires the local Jenzi shell.' });
+      return;
+    }
+    if (isDesign) {
+      const controller = new AbortController();
+      response.once('close', () => controller.abort());
+      const signal = AbortSignal.any([controller.signal, shutdown.signal]);
+      const task = (async () => {
+        const { pathname, searchParams: params } = new URL(request.url ?? '/', origin);
+        try {
+          if (pathname === '/api/design/capture' && request.method === 'POST') {
+            await projects.design.captures.complete(params.get('request') ?? '', params.get('view') ?? '', request);
+            if (!response.destroyed) json(response, 200, {});
+            return;
+          }
+          if (pathname !== '/api/design/asset') return json(response, 405, { error: 'Unsupported Design request.' });
+          const id = designId(params.get('app'), 'app');
+          const board = designId(params.get('board'), 'board');
+          if (request.method === 'GET') {
+            const { asset, bytes } = await projects.design.assets.read(id, board, params.get('asset'));
+            response.writeHead(200, { 'Content-Type': asset.mimeType, 'Cache-Control': 'private, max-age=86400, immutable',
+              'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin' }).end(bytes);
+          } else if (request.method === 'POST') {
+            const asset = await projects.design.assets.add(id, board, params.get('name') ?? '', request, signal);
+            if (!response.destroyed) json(response, 200, asset);
+          } else json(response, 405, { error: 'Unsupported Design request.' });
+        } catch (error) {
+          if (!response.destroyed) json(response, error instanceof ToolInputError ? 400 : 500,
+            { error: error instanceof ToolInputError ? error.message : 'Jenzi could not finish the Design request.' });
+        }
+      })();
+      pending.add(task);
+      void task.finally(() => pending.delete(task));
       return;
     }
     if (isPreview) {
@@ -335,7 +407,7 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
       try {
         const { tool, input: value } = object(await readJson(request));
         const input = object(value);
-        if (tool === 'workspace.phone_preview') {
+        if (tool === phonePreviewOperation) {
           if (request.headers['sec-fetch-site'] !== 'same-origin') return json(response, 403, { error: 'Open the QR in the local preview.' });
           const id = string(input.id, 36);
           if (!appIdPattern.test(id)) throw new BadRequest('Invalid app ID.');
@@ -355,6 +427,13 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
           // Neither delegated tools nor preview iframes can request or answer this owner-shell card.
           if (request.headers['sec-fetch-site'] !== 'same-origin') return json(response, 403, { error: 'Use the local preview approval card.' });
           const result = await expoSetup(tool, input, signal);
+          if (!response.destroyed) json(response, 200, result);
+          return;
+        }
+        if (tool === 'agent.agy_setup_offer' || tool === 'agent.agy_setup_answer') {
+          // Owner-shell actions only. These are not registered as delegated MCP tools.
+          if (request.headers['sec-fetch-site'] !== 'same-origin') return json(response, 403, { error: 'Use the approval card in the local Jenzi chat.' });
+          const result = await agySetup(tool, input, signal);
           if (!response.destroyed) json(response, 200, result);
           return;
         }
