@@ -112,13 +112,14 @@ test('normal desktop New app opens Fieldnotes with pinned guidance and preserves
   await page.getByRole('tab', { name: 'Preview' }).click(timeout);
   const id = new URL(page.url()).searchParams.get('app');
   const web = page.frameLocator('iframe[title="React web preview"]');
-  const phone = page.frameLocator('iframe[title="Expo web preview"]');
-  for (const frame of [web, phone]) await frame.getByRole('heading', { name: /Small steps/ }).waitFor({ timeout: 75_000 });
+  await web.getByRole('heading', { name: /Small steps/ }).waitFor({ timeout: 75_000 });
+  await page.getByRole('button', { name: 'Open on a real phone' }).waitFor(timeout);
   const preview = await call('workspace.preview', { id });
+  assert.ok(preview.artifact?.expoUrl, preview.error);
   assert.equal(preview.artifact.revision, (await call('workspace.read_source', { id })).revision.revisionId);
   await web.getByRole('textbox', { name: 'New task' }).fill('Desktop proof');
   await web.getByRole('button', { name: 'Add task' }).click(timeout);
-  await phone.getByRole('checkbox', { name: 'Desktop proof' }).click(timeout);
+  await web.getByRole('checkbox', { name: 'Desktop proof' }).click(timeout);
   await web.getByRole('checkbox', { name: 'Desktop proof', checked: true }).waitFor(timeout);
 
   const reply = await call('agent.reply', { id, threadId: randomUUID(), selection: { agentId: 'claude', model: 'claude-sonnet-fixture' },
@@ -131,7 +132,8 @@ test('normal desktop New app opens Fieldnotes with pinned guidance and preserves
   const separate = context.waitForEvent('page', timeout);
   await page.getByRole('button', { name: 'Open preview in its own window' }).click(timeout);
   const popup = await separate;
-  await popup.frameLocator('iframe[title="Expo web preview"]').getByRole('checkbox', { name: 'Desktop proof', checked: true }).waitFor(timeout);
+  await popup.frameLocator('iframe[title="React web preview"]').getByRole('checkbox', { name: 'Desktop proof', checked: true }).waitFor(timeout);
+  await popup.getByRole('button', { name: 'Open on a real phone' }).waitFor(timeout);
   await popup.getByRole('button', { name: 'Return to Jenzi' }).click(timeout);
   await page.frameLocator('iframe[title="React web preview"]').getByRole('checkbox', { name: 'Desktop proof', checked: true }).waitFor(timeout);
   if (process.env.JENZI_E2E_SCREENSHOTS) {

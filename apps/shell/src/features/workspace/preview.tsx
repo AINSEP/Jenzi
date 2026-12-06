@@ -1,5 +1,5 @@
 import { PhonePreview } from './phone-preview';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
 import { buildSrcDoc } from '@jini-ai/ui/renderers';
 import { Button } from '@jini-ai/ui-kit/react';
@@ -20,11 +20,10 @@ export function PaneEmpty({ icon, children }: { icon: string; children: ReactNod
 
 export function PreviewFrame({ artifact, updating, reportScope, empty }: Pick<Model, 'artifact' | 'updating' | 'reportScope'> & { empty: string }) {
   const errorFrame = usePreviewErrors(reportScope);
-  const phoneFrame = useRef<HTMLIFrameElement>(null);
   const [storageFailure, setStorageFailure] = useState<string>();
   useLayoutEffect(() => {
     if (!artifact?.key) return;
-    return bindPreviewStorage(reportScope.id, () => [errorFrame.current, phoneFrame.current], () => setStorageFailure(artifact.key));
+    return bindPreviewStorage(reportScope.id, () => [errorFrame.current], () => setStorageFailure(artifact.key));
   }, [reportScope.id, artifact?.key, errorFrame]);
   const storageStatus = artifact && storageFailure === artifact.key
     ? <PreviewError error="Preview couldn’t save app data in this browser profile." /> : null;
@@ -42,25 +41,15 @@ export function PreviewFrame({ artifact, updating, reportScope, empty }: Pick<Mo
           <code>{artifact.nativeCommand}</code>
         </details>
       </div>
-      <div className="linked-preview-panes">
-        <section aria-label="React web preview" className="linked-pane linked-web">
-          <div className="linked-pane-label">React web preview</div>
-          <iframe ref={errorFrame} key={artifact.key + '-web'} title="React web preview" src={artifact.webUrl} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer"/>
-        </section>
-        <section aria-label="Expo web preview" className="linked-pane linked-phone">
-          <div className="linked-pane-label">Expo web preview</div>
-          <iframe ref={phoneFrame} key={artifact.key + '-phone'} title="Expo web preview" src={artifact.expoUrl} sandbox="allow-scripts" referrerPolicy="no-referrer"/>
-        </section>
-      </div>
+      <section aria-label="React web preview" className="linked-pane">
+        <div className="linked-pane-label">React web preview</div>
+        <iframe ref={errorFrame} key={artifact.key + '-web'} title="React web preview" src={artifact.webUrl} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer"/>
+      </section>
     </div>;
   }
   return <div className="preview-render">
     {storageStatus}
-    {artifact && 'expoUrl' in artifact ? <div className="expo-preview">
-      <div className="expo-preview-label">Expo web preview</div>
-      <div className="expo-phone"><iframe ref={phoneFrame} key={artifact.key} title="Expo web preview"
-        src={artifact.expoUrl} sandbox="allow-scripts" referrerPolicy="no-referrer" /></div>
-    </div> : artifact && srcDoc ? <iframe ref={errorFrame} key={artifact.key} title="React app preview" srcDoc={srcDoc}
+    {artifact && srcDoc ? <iframe ref={errorFrame} key={artifact.key} title="React app preview" srcDoc={srcDoc}
       sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" />
       : <PaneEmpty icon="window-line">{updating ? 'Preparing preview…' : empty}</PaneEmpty>}
   </div>;
@@ -75,7 +64,7 @@ export function PreviewError({ error }: { error?: string }) {
 }
 
 function LivePreviewWindow({ app }: { app: AppSummary }) {
-  const preview = useLivePreview(app.id, usePreviewChanges(app.id));
+  const preview = useLivePreview(app.id, usePreviewChanges(app.id), app.platform !== 'expo');
   const [closeError, setCloseError] = useState('');
   useEffect(() => { document.title = `${app.name} — Preview`; }, [app.name]);
 
@@ -88,7 +77,7 @@ function LivePreviewWindow({ app }: { app: AppSummary }) {
       } else window.location.replace(workspacePath(app.id));
     } catch (failure) { setCloseError((failure as Error).message); }
   }
-  return <main className={`live-preview-window${app.platform === 'expo' ? ' live-preview-expo' : ''}`}>
+  return <main className="live-preview-window">
     <header className="preview-toolbar">
       <h1>{app.name}</h1>
       <PreviewStatus updating={preview.updating} />
@@ -99,8 +88,8 @@ function LivePreviewWindow({ app }: { app: AppSummary }) {
     <PreviewError error={closeError || preview.error} />
     {preview.needsExpoSdk && <ExpoDownloadApproval key={app.id} id={app.id} />}
     {(app.platform === 'expo' || app.platform === 'linked') &&
-      <PhonePreview key={app.id} id={app.id} needsExpoSdk={preview.needsExpoSdk} />}
-    <PreviewFrame {...preview} empty="Build an app in Jenzi to see a preview." />
+      <PhonePreview key={app.id} id={app.id} standalone={app.platform === 'expo'} needsExpoSdk={preview.needsExpoSdk} />}
+    {app.platform !== 'expo' && <PreviewFrame {...preview} empty="Build an app in Jenzi to see a preview." />}
   </main>;
 }
 

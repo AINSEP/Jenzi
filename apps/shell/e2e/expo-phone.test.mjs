@@ -6,8 +6,9 @@ import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { expoDependencies } from '../server/starter.ts';
 import { startShell } from '../server/start.mjs';
+import { openExpoWebExport } from './expo-web-export.fixture.mjs';
 
-test('Jenzi builds and renders an interactive Expo app in a labeled phone web preview', { timeout: 100_000 }, async (t) => {
+test('Jenzi can still build an interactive Expo web export', { timeout: 100_000 }, async (t) => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-expo-e2e-'));
   let shell, browser;
   t.after(async () => {
@@ -47,16 +48,15 @@ export default function App() {
 }`,
   } });
   const page = await browser.newPage({ viewport: { width: 1040, height: 900 } });
-  await page.goto(shell.url + '/live-preview?app=' + id);
-  const phone = page.frameLocator('.expo-phone iframe');
+  const { artifact, error } = await call('workspace.preview', { id });
+  assert.ok(artifact?.expoUrl, error);
+  const phone = await openExpoWebExport(page, shell.url, artifact.expoUrl);
   await phone.getByRole('heading', { name: 'Hello, Expo.' }).waitFor({ timeout: 15_000 });
   await phone.getByRole('button', { name: 'Clicks: 0' }).click();
   await phone.getByRole('button', { name: 'Clicks: 1' }).waitFor();
-  await page.getByText('Expo web preview', { exact: true }).waitFor({ timeout: 3500 });
-  assert.equal(await page.locator('.expo-phone iframe').getAttribute('title'), 'Expo web preview');
   if (process.env.JENZI_E2E_SCREENSHOTS) {
     const dir = resolve(process.env.JENZI_E2E_SCREENSHOTS);
     await mkdir(dir, { recursive: true });
-    await page.screenshot({ path: join(dir, '00-expo-phone-web.png') });
+    await page.screenshot({ path: join(dir, '00-expo-web-export.png') });
   }
 });

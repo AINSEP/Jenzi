@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { chromium } from 'playwright';
+import { startShell } from '../server/start.mjs';
+
+test('Preview uses full-width React and the real phone QR, with no Expo web box or sidebar page', { timeout: 60_000 }, async (t) => {
+  const data = await mkdtemp(join(tmpdir(), 'jenzi-phone-panel-'));
+  let shell, browser;
+  t.after(async () => {
+    try { await browser?.close(); }
+    finally {
+      try { await shell?.close(); }
+      finally { await rm(data, { recursive: true, force: true }); }
+    }
+  });
+  shell = await startShell({ defaultDataDir: data });
+  const createApp = async (name, platform) => {
+    const response = await fetch(shell.url + '/api/tools/call', {
+      method: 'POST', headers: { origin: shell.url, 'content-type': 'application/json' },
+      body: JSON.stringify({ tool: 'apps.create', input: { name, platform } }),
+    });
+    assert.equal(response.status, 200, await response.clone().text());
+    return (await response.json()).id;
+  };
+  const linked = await createApp('Fieldnotes Preview', 'linked');
+  const expo = await createApp('Expo Only', 'expo');
+  browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1024 } });
+  page.setDefaultTimeout(20_000);
+  const go = (path) => page.goto(shell.url + path, { waitUntil: 'commit' });
+
+  // Keep this layout regression independent of Expo downloads, exports, and LAN listeners.
+  await page.route('**/api/tools/call', (route) => {
+    const { tool, input } = route.request().postDataJSON();
+    if (tool !== 'workspace.preview') return route.fallback();
+    return route.fulfill({ json: { artifact: {
+      key: input.id, revision: 'fixture-preview-revision', expoUrl: shell.url + '/fixture-expo.html',
+      ...(input.id === linked ? { webUrl: shell.url + '/fixture-web.html' } : {}),
+    } } });
+  });
+  await page.route('**/fixture-*.html', (route) => route.fulfill({
+    contentType: 'text/html',
+    body: route.request().url().endsWith('/fixture-web.html') ? '<h1>Web app fixture</h1>' : '<h1>Expo web fixture</h1>',
+  }));
+  await page.addInitScript((url) => {
+    const fetch = window.fetch.bind(window);
+    window.fetch = (target, options) => {
+      if (target !== '/api/tools/call' || !options?.body || JSON.parse(options.body).tool !== 'workspace.phone_preview') {
+        return fetch(target, options);
+      }
+      return Promise.resolve(new Response(new ReadableStream({ start(controller) {
+        controller.enqueue(new TextEncoder().encode(JSON.stringify({ url }) + '\n'));
+        options.signal.addEventListener('abort', () => controller.close(), { once: true });
+      } })));
+    };
+  }, shell.url + '/phone/fixture/');
+
+  const web = page.locator('iframe[title="React web preview"]');
+  const phone = page.getByRole('region', { name: 'Real phone preview' });
+  const qr = phone.getByRole('img', { name: 'Phone preview QR code' });
+  const oldTitle = 'React Native / Expo preview';
+  async function assertNoPhoneWebBox() {
+    assert.equal(await page.locator('iframe[src$="/fixture-expo.html"]').count(), 0,
+      'Preview must not embed the phone-sized Expo web export');
+  }
+  async function assertLinkedPreview(surface) {
+    await web.contentFrame().getByRole('heading', { name: 'Web app fixture' }).waitFor();
+    await assertNoPhoneWebBox();
+    await phone.getByRole('button', { name: 'Open on a real phone' }).click();
+    await qr.waitFor();
+    await phone.getByText(/Use the same Wi-Fi/).waitFor();
+    const [surfaceBox, webBox, phoneBox] = await Promise.all([surface.boundingBox(), web.boundingBox(), phone.boundingBox()]);
+    assert.ok(webBox.width >= surfaceBox.width - 24, 'React preview must fill the available width');
+    assert.ok(phoneBox.y + phoneBox.height <= webBox.y, 'The phone QR panel belongs above the web app');
+  }
+  async function openWorkspace(id, title) {
+    await go('/workspace?app=' + id);
+    await page.getByRole('heading', { name: title, exact: true }).waitFor();
+    await page.getByRole('tab', { name: 'Preview', exact: true }).click();
+  }
+
+  await openWorkspace(linked, 'Fieldnotes Preview');
+  await assertLinkedPreview(page.getByRole('tabpanel', { name: 'Preview' }));
+  assert.equal(await page.getByRole('link', { name: oldTitle, exact: true, includeHidden: true }).count(), 0);
+  await go('/live-preview?app=' + linked);
+  await assertLinkedPreview(page.getByRole('main'));
+
+  await openWorkspace(expo, 'Expo Only');
+  const show = phone.getByRole('button', { name: 'Show phone preview', exact: true });
+  await show.waitFor();
+  await phone.getByText(/Use the same Wi-Fi/).waitFor();
+  assert.equal(await qr.count(), 0, 'LAN sharing must not start until the owner asks');
+  await show.click();
+  await qr.waitFor();
+  await assertNoPhoneWebBox();
+  await phone.getByRole('button', { name: 'Stop phone preview' }).click();
+  await show.waitFor();
+  await qr.waitFor({ state: 'hidden' });
+
+  await go('/expo');
+  await page.getByRole('link', { name: 'Apps', exact: true }).first().waitFor();
+  assert.equal(await page.getByRole('heading', { name: oldTitle, exact: true }).count(), 0);
+});

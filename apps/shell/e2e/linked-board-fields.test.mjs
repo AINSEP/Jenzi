@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
+import { openExpoWebExport } from './expo-web-export.fixture.mjs';
 
-test('a note added on web survives on phone and a reload', { timeout: 140_000 }, async t => {
-  const { call, page, turn } = await actionFixture(t);
+test('a note added on React web survives in the Expo export and a reload', { timeout: 140_000 }, async t => {
+  const { url: shellUrl, call, page, turn } = await actionFixture(t);
   const { id } = await call('apps.create', { name: 'Board fields', platform: 'linked' });
   const tab = await page('/live-preview?app=' + id);
   const web = tab.frameLocator('iframe[title="React web preview"]');
-  const phone = tab.frameLocator('iframe[title="Expo web preview"]');
   await web.getByRole('textbox', { name: 'New task' }).waitFor({ timeout: 80_000 });
-  await phone.getByRole('textbox', { name: 'New task' }).waitFor({ timeout: 20_000 });
   const { artifact } = await call('workspace.preview', { id });
+  const exportTab = await tab.context().newPage();
+  const phone = await openExpoWebExport(exportTab, shellUrl, artifact.expoUrl);
+  await phone.getByRole('textbox', { name: 'New task' }).waitFor({ timeout: 20_000 });
   const url = /^EXPO_PUBLIC_BOARD_API=(\S+) /.exec(artifact.nativeCommand)[1] + '/board';
   async function board(pane, command, expectedStatus = 200) {
     const result = await pane.locator('body').evaluate(async (_body, { url, command }) => {
@@ -29,7 +31,7 @@ test('a note added on web survives on phone and a reload', { timeout: 140_000 },
   assert.deepEqual((await board(phone)).tasks.find(row => row.id === task.id)?.fields, fields,
     'The trusted Board API dropped the fields sent by the web pane');
 
-  await tab.reload();
+  await Promise.all([tab.reload(), exportTab.reload()]);
   await web.getByRole('textbox', { name: 'New task' }).waitFor();
   await phone.getByRole('textbox', { name: 'New task' }).waitFor();
   for (const pane of [web, phone]) {

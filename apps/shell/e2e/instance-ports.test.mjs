@@ -9,6 +9,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import electron from 'electron';
 import { chromium } from 'playwright';
+import { openExpoWebExport } from './expo-web-export.fixture.mjs';
 
 const host = '127.0.0.1';
 const shellPort = 5415;
@@ -91,20 +92,21 @@ test('Web + Expo renders and syncs inside a scratch port range with the owner po
   }
 
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
-  const page = await browser.newPage({ viewport: { width: 1370, height: 926 } });
+  const context = await browser.newContext({ viewport: { width: 1370, height: 926 } });
   // Never let the test browser request the owner's endpoints, even on a regression.
-  await page.route('http://**/*', route => {
+  await context.route('http://**/*', route => {
     const url = new URL(route.request().url());
     return url.hostname === host && inRange(Number(url.port)) ? route.continue() : route.abort();
   });
   const boardPorts = new Set();
-  page.on('response', response => {
+  context.on('response', response => {
     const url = new URL(response.url());
     if (response.ok() && url.pathname.endsWith('/board')) boardPorts.add(Number(url.port));
   });
+  const page = await context.newPage();
   await page.goto(origin + '/live-preview?app=' + id);
   const web = page.frameLocator('iframe[title="React web preview"]');
-  const phone = page.frameLocator('iframe[title="Expo web preview"]');
+  const phone = await openExpoWebExport(await context.newPage(), origin, artifact.expoUrl);
   const visible = locator => locator.waitFor({ state: 'visible', timeout: 20_000 });
   await Promise.all([web, phone].map(frame => visible(frame.getByRole('heading', { name: /Small steps/ }))));
   const task = 'Sync across scratch previews';
