@@ -1,6 +1,5 @@
 import { PhonePreview } from './phone-preview';
-import { usePhonePreviewPrompt } from './phone-preview.hooks';
-import { useCallback, useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
 import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button, IconButton, TextField } from '@jini-ai/ui-kit/react';
@@ -122,9 +121,7 @@ export function Workspace({ app, agentUpdate, previewWindow, renameApp, useWorks
   previewWindow: ReturnType<typeof usePreviewWindow>; renameApp: (id: string, name: string) => Promise<void>; useWorkspaceHook: () => Model;
 }) {
   const model = useWorkspaceHook();
-  const { onReply, setTab } = model;
-  const showPreview = useCallback(() => setTab('Preview'), [setTab]);
-  const phonePrompted = usePhonePreviewPrompt(app.id, model.tab === 'Preview', showPreview);
+  const { onReply, setTab, phonePrompted } = model;
   const poppedOut = previewWindow.appId === app.id;
   const preview = useLivePreview(app.id, model.previewConnection, model.tab === 'Preview' && !poppedOut && app.platform !== 'expo');
   const wasPoppedOut = useRef(poppedOut);

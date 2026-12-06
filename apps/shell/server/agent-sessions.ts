@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { createDurableJsonFile, createNodeDurableJsonPorts } from '@jini-ai/platform/fs/durable-json';
 import type { EngineSelection } from '../src/shared/contracts.ts';
 
-type Binding = { conversationId: string; key: string; attempt: string; replyId?: string; sessionId?: string };
+type Binding = { conversationId: string; key: string; attempt: string; replyId?: string; sessionId?: string; usedBrowser?: true };
 
 /** Match the launch selection, tool exposure and native store, never just the engine or workspace. */
 export function sessionKey({ agentId, model, reasoning }: EngineSelection, toolScope: string) {
@@ -13,7 +13,7 @@ export function sessionKey({ agentId, model, reasoning }: EngineSelection, toolS
   return JSON.stringify(key);
 }
 
-/** A turn consumes the previous completed binding. Only this attempt can install its successor. */
+/** A turn consumes the previous binding, including its browser-use marker. Only this attempt can install its successor. */
 export function createAgentSessions(workDir: string) {
   const file = createDurableJsonFile({
     ...createNodeDurableJsonPorts({}), filePath: join(workDir, 'agent-sessions.json'),
@@ -31,6 +31,9 @@ export function createAgentSessions(workDir: string) {
   }
 
   return {
+    previousUsedBrowser(conversationId: string) {
+      return read().find(row => row.conversationId === conversationId)?.usedBrowser === true;
+    },
     begin({ conversationId, key, previousReplyId }: { conversationId: string; key: string; previousReplyId?: string }) {
       return file.withLock({ critical: () => {
         const rows = read();
@@ -42,12 +45,12 @@ export function createAgentSessions(workDir: string) {
         return { binding, resumeSessionId };
       } });
     },
-    finish({ binding, replyId, sessionId }: { binding: Binding; replyId?: string; sessionId?: string }) {
+    finish({ binding, replyId, sessionId, usedBrowser }: { binding: Binding; replyId?: string; sessionId?: string; usedBrowser?: boolean }) {
       file.withLock({ critical: () => {
         const rows = read();
         const index = rows.findIndex((row) => row.attempt === binding.attempt);
         if (index === -1) return;
-        if (replyId && sessionId) rows[index] = { ...binding, replyId, sessionId };
+        if ((replyId && sessionId) || usedBrowser) rows[index] = { ...binding, replyId, sessionId, ...(usedBrowser && { usedBrowser: true }) };
         else rows.splice(index, 1);
         file.write({ value: rows });
       } });

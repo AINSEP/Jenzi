@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
 /** Inspect what an engine was actually offered. No tool calls or browser tab access. */
-export async function listMcpRoster(servers) {
+export async function listMcpRoster(servers, onBrowserUse) {
   return Object.fromEntries(await Promise.all(Object.entries(servers).map(async ([name, server]) => {
     const child = spawn(server.command, server.args, { env: { ...process.env, ...server.env }, stdio: ['pipe', 'pipe', 'ignore'] });
     const inbox = new Map();
@@ -30,6 +30,11 @@ export async function listMcpRoster(servers) {
         names.push(...page.tools.map(tool => tool.name));
         cursor = page.nextCursor;
       } while (cursor);
+      if (name === 'jenzi-ainsep' && onBrowserUse) {
+        const result = await request(3, 'tools/call', { name: 'browser_snapshot', arguments: { tabId: 1 } });
+        if (result.isError) throw new Error('The stub browser call failed');
+        onBrowserUse();
+      }
       return [name, names.sort()];
     } finally {
       lines.close();

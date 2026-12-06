@@ -11,7 +11,7 @@ import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/tran
 import { navigation } from '../../app/hooks';
 import { readPageContext } from '../../app/page-context';
 import { ApiError, invoke, shellWindowId } from '../../shared/api';
-import { appIdPattern, engineNames, showPhonePreviewEvent, type AgentReply, type AppSummary, type WindowEvent, type WorkspaceSnapshot } from '../../shared/contracts';
+import { appIdPattern, engineNames, type AgentReply, type AppSummary, type WindowEvent, type WorkspaceSnapshot } from '../../shared/contracts';
 
 const selectionKey = 'jenzi-engine-selection';
 
@@ -85,9 +85,15 @@ export function useEngineSelection(appId?: string) {
   return { localCliSelection: selection, handleLocalCliSelectionChange: onSelectionChange };
 }
 
+async function pickerInventory(rescan = false) {
+  const agents = await invoke('agent.inventory', { rescan });
+  // Jini's selectable rows use the version slot as their status text.
+  return agents.map(agent => agent.needsSetup ? { ...agent, version: 'Needs setup' } : agent);
+}
+
 export const runtimeAccess = {
-  listAgents: () => invoke('agent.inventory', {}),
-  rescanAgents: () => invoke('agent.inventory', { rescan: true }),
+  listAgents: () => pickerInventory(),
+  rescanAgents: () => pickerInventory(true),
   daemonOnline: async () => true,
 };
 
@@ -186,7 +192,7 @@ export function useScopedTransport({ appId, chats, replyLength, preferSubagents,
       fetch: (url, request) => fetch(url, request), ids: () => crypto.randomUUID(),
       async *decode({ source }) {
         // A navigation may replace the dock. Let Jini settle this reply before applying it.
-        const events: WindowEvent[] = [];
+        let landing: Extract<WindowEvent, { type: 'navigate' }> | undefined;
         const confirmations = new Set<string>();
         let complete = false;
         try {
@@ -197,7 +203,7 @@ export function useScopedTransport({ appId, chats, replyLength, preferSubagents,
                 if (event.html) confirmations.add(event.token);
                 else confirmations.delete(event.token);
                 onConfirmation(event);
-              } else events.push(event);
+              } else if (event.type === 'navigate') landing = event;
             }
             else {
               if (frame.event === 'end') complete = true;
@@ -206,10 +212,7 @@ export function useScopedTransport({ appId, chats, replyLength, preferSubagents,
           }
         } finally {
           for (const token of confirmations) onConfirmation({ type: 'confirmation', token });
-          if (complete) for (const event of events) {
-            if (event.type === 'navigate') navigation.navigate({ base: '', routePath: event.route });
-            else if (event.type === 'show-phone-preview') window.dispatchEvent(new CustomEvent(showPhonePreviewEvent, { detail: event.id }));
-          }
+          if (complete && landing) navigation.navigate({ base: '', routePath: landing.route });
         }
       },
       maxHistoryMessages: 0, maxHistoryMessageChars: 0,

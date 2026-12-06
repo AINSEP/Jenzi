@@ -5,11 +5,21 @@ import { isAbsolute, join } from 'node:path';
 
 export const ainsepInstall = 'Load the AINSEP extension in Chrome, then from the AINSEP checkout run `node src/companion/ainsep.mjs install YOUR_EXTENSION_ID` with Node.js 22 or later.';
 
-/** Evaluate the current request, not carried transcript or generated guidance. @param {string} message */
-export function requestsAinsep(message) {
-  return /\b(?:browse (?:the )?(?:web|internet)|(?:search|check) (?:the )?(?:web|internet|online)|look (?:it )?up online|(?:logged|signed)[ -]in browsing)\b/i.test(message)
-    || /\b(?:use|open|visit|navigate to|look at|inspect|check|read|screenshot|search|continue (?:in|on))\s+(?:the |my |a |this )?(?:browser(?: tab)?|Chrome|Firefox|AINSEP|website|https?:\/\/)/i.test(message)
-    || /\b(?:in|using) (?:my |the )?(?:Chrome|Firefox|AINSEP|browser tab)\b/i.test(message);
+const article = '(?:(?:the|my|a|this|that|our|your)\\s+)?';
+const shared = '(?:(?:attached|shared|same|current|open|existing|active)\\s+){0,3}';
+const browser = '(?:browser(?: tab| window)?|Chrome|Firefox|AINSEP)';
+const target = `${article}(?:${shared}${browser}\\b|(?:attached|shared|same)\\s+tab\\b|website\\b|https?://)`;
+const web = `${article}(?:(?:public|open)\\s+)?(?:web|internet)\\b`;
+const visit = '(?:use|open|visit|navigate to|look at|inspect|check|read|summarize|screenshot|search|(?:continue|resume|go back) (?:in|on|to))';
+const action = `(?:${visit}\\s+${target}|(?:browse|search|check)\\s+(?:${web}|online\\b)|look (?:it up|up)\\b[^.!?;\\n]{0,100}\\bonline\\b)`;
+const explicitBrowser = new RegExp(`\\b${action}|\\b(?:in|using)\\s+${article}${shared}(?:Chrome|Firefox|AINSEP|browser tab)\\b`, 'i');
+const noBrowser = new RegExp(`\\b(?:(?:do not|don't|does not|never|not(?: to)?|no need to|(?:please )?avoid|without)\\s+(?:ever\\s+)?${action}|(?:without|avoid|no)\\s+(?:(?:using|opening)\\s+)?(?:${article}${shared}${browser}\\b|(?:web|online) (?:search|browsing)\\b))`, 'i');
+
+/** Evaluate only the current request. A direct opt-out wins over carryover from the previous turn. */
+export function requestsAinsep(/** @type {string} */ message, previousUsedBrowser = false) {
+  const request = message.replace(/[’‘]/g, "'")
+    .replace(/"[^"\n]*"|“[^”\n]*”|`[^`]*`|(?<!\w)'[^'\n]+'(?!\w)/g, ' ');
+  return !noBrowser.test(request) && (previousUsedBrowser || explicitBrowser.test(request));
 }
 
 /** Read AINSEP's user-local discovery record, never a record from the project. */

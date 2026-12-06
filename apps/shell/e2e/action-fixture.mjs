@@ -5,6 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { startShell } from '../server/start.mjs';
+import { sandboxShell } from './sandbox-shell.mjs';
 
 async function unseal(path) {
   await chmod(path, 0o700);
@@ -13,9 +14,10 @@ async function unseal(path) {
   }
 }
 
-export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = false } = {}) {
+export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = false, sandbox = false } = {}) {
   await mkdir(scratchRoot, { recursive: true });
   const scratch = await mkdtemp(join(scratchRoot, 'jenzi-actions-'));
+  const isolated = sandbox ? await sandboxShell(scratch) : undefined;
   const profile = join(scratch, 'profile');
   const bin = join(scratch, 'bin');
   const launches = join(scratch, 'launches.jsonl');
@@ -32,9 +34,11 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
         else process.env.JENZI_SHELL_DATA_DIR = previousDataDir;
         if (previousCodexHome === undefined) delete process.env.CODEX_HOME;
         else process.env.CODEX_HOME = previousCodexHome;
-        await rm(join(homedir(), '.jenzi-agent-' + hash), { recursive: true, force: true });
-        await unseal(scratch);
-        await rm(scratch, { recursive: true, force: true });
+        try {
+          await rm(join(homedir(), '.jenzi-agent-' + hash), { recursive: true, force: true });
+          await unseal(scratch);
+          await rm(scratch, { recursive: true, force: true });
+        } finally { isolated?.restore(); }
       }
     }
   });
@@ -54,7 +58,7 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
   shell = await startShell();
   async function request(tool, input, accept = 'application/json') {
     return fetch(shell.url + '/api/tools/call', { method: 'POST',
-      headers: { origin: shell.url, 'content-type': 'application/json', accept }, body: JSON.stringify({ tool, input }) });
+      headers: { origin: shell.url, 'content-type': 'application/json', accept, 'sec-fetch-site': 'same-origin' }, body: JSON.stringify({ tool, input }) });
   }
   async function call(tool, input) {
     const response = await request(tool, input);
@@ -111,11 +115,12 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     assertTurn(events);
     return { events, results: await records(steps, target) };
   }
-  async function probe(engine, message) {
+  async function probe(engine, message, { threadId, replyId, previousReplyId, useConnector = false } = {}) {
     const target = randomUUID();
+    const prompt = message + '\nFixture tool roster ' + target + (useConnector ? '\nFixture uses connector' : '');
     const response = await request('agent.reply', {
       selection: { agentId: engine, model: engine === 'claude' ? 'claude-sonnet-fixture' : 'gpt-6.1-sol' },
-      prompt: message + '\nFixture tool roster ' + target, message: message + '\nFixture tool roster ' + target, preferSubagents: false,
+      prompt, message: prompt, threadId, replyId, previousReplyId, preferSubagents: false,
     }, 'text/event-stream');
     assert.equal(response.status, 200);
     assertTurn(parseEvents(await response.text()));
@@ -124,7 +129,7 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     assert.equal(row.rosterError, undefined);
     return row.roster;
   }
-  return { url: shell.url, profile, call, page, turn, send, probe };
+  return { url: shell.url, profile, isolated, call, page, turn, send, probe };
 }
 
 function parseEvents(text) {

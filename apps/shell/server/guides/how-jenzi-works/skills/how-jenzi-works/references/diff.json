@@ -5,7 +5,7 @@
   "tools": {
     "workspace.read": "Inspect a file's current content and confirm the paths involved.",
     "workspace.turns": "Find the turnId and paths of a recent AI edit.",
-    "workspace.undo_turn": "Restore that turn's earlier file contents in one build-gated revision. Any overlapping owner edit blocks the whole undo. Newly created files stay and are listed in needsDelete. A successful chat undo queues Diff for the calling window.",
+    "workspace.undo_turn": "Restore that turn's earlier file contents in one build-gated revision. Any overlapping owner edit blocks the whole undo. Newly created files stay and are listed in needsDelete. After a successful chat undo, use apps.open with tab Diff unless the owner asks to stay.",
     "workspace.delete_files": "If the owner wants files listed in needsDelete removed, pass those exact paths and wait for the owner confirmation card.",
     "apps.open": "Use appId and tab Diff when changes as a whole are the result. Use Code with file when the owner wants a specific file selected."
   },

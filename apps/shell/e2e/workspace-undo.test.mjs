@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
-const scratchRoot = join(homedir(), '.local/share/jenzi-test-scratch/job2');
+const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT ?? join(homedir(), '.local/share/jenzi-test-scratch/job2');
 const a = 'src/a.js', b = 'src/b.js', c = 'src/c.js';
 const source = text => 'export default ' + JSON.stringify(text) + ';';
 const write = files => ({ toolId: 'workspace.write_files', input: { files } });
@@ -37,7 +37,18 @@ test("undo reverses only the AI turn and keeps the owner's edit", { timeout: 200
             await wait(40);
           }
         }
-        if (input.path === ${JSON.stringify(a)}) writeFileSync(${JSON.stringify(c)}, ${JSON.stringify(source('AI created C'))});
+        if (input.path === ${JSON.stringify(a)}) {
+          const path = ${JSON.stringify(c)}, content = ${JSON.stringify(source('AI created C'))};
+          const toolUseId = randomUUID();
+          emit({ type: 'assistant', session_id: session, message: {
+            id: randomUUID(), role: 'assistant', model: 'claude-sonnet-fixture', stop_reason: 'tool_use',
+            content: [{ type: 'tool_use', id: toolUseId, name: 'Write', input: { file_path: path, content } }],
+          } });
+          writeFileSync(path, content);
+          emit({ type: 'user', session_id: session, message: { role: 'user',
+            content: [{ type: 'tool_result', tool_use_id: toolUseId, content: 'File created', is_error: false }],
+          } });
+        }
   `));
 
   const ai = [write({ [a]: source('AI edited A') }), { toolId: 'workspace.read', input: { path: a }, read: true }];
@@ -105,7 +116,7 @@ test("undo reverses only the AI turn and keeps the owner's edit", { timeout: 200
   const latest = write({ [a]: source('Final AI edit') });
   toolOutput((await turn([latest], id)).results[0], latest.toolId);
   const caller = await page(route + '&tab=code');
-  const last = await send(caller, [turns, undo('$step0.0.turnId')], 'Undo the latest AI turn');
+  const last = await send(caller, [turns, undo('$step0.0.turnId'), { toolId: 'apps.open', input: { appId: id, tab: 'Diff' } }], 'Undo the latest AI turn');
   assert.deepEqual(toolOutput(last.results[1], 'workspace.undo_turn').conflicts, []);
   assert.deepEqual(last.events.at(-2), { kind: 'window', data: { type: 'navigate', route: route + '&tab=diff', actor: 'agent' } });
   await caller.waitForURL(url + route + '&tab=diff');
