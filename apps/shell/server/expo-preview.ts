@@ -3,16 +3,16 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { stripControlSequences } from '@jini-ai/core/text';
 import { execFileBuffered } from '@jini-ai/platform/shell';
-import { preview as serveStatic, type PreviewServer } from 'vite';
+import { preview as serveStatic } from 'vite';
 import type { Files } from '../src/shared/contracts.ts';
 import { startEmbeddedVite } from './embedded-vite.ts';
 import { createExpoCache, exists, expoRegistry, ExpoSetupRequired, exportBytes, maxExportCacheBytes, waitForExpoLock } from './expo-cache.ts';
 import { createPhonePreview } from './expo-phone.ts';
-import { createLinkedPreview } from './linked.ts';
+import { createLinkedPreview, type LinkedPreviewListeners } from './linked.ts';
+import type { PortPlan } from './port-plan.ts';
 import { expoAppFiles, expoDependencies } from './starter.ts';
 
 const host = '127.0.0.1';
-const previewPorts = [5413, 5414, 5415, 5416, 5417, 5418, 5419];
 const metroConfig = [
   "const { getDefaultConfig } = require('expo/metro-config');",
   "const { dirname, resolve, sep } = require('node:path');",
@@ -34,34 +34,29 @@ const metroConfig = [
 ].join('\n');
 
 /** Export trusted scaffolding and project source through Expo, then serve the static output on loopback. */
-export function createExpoPreview(dataDir: string, shellOrigin: string) {
+export function createExpoPreview(dataDir: string, shellOrigin: string, portPlan: PortPlan, linkedPreview?: LinkedPreviewListeners) {
   const work = join(dataDir, 'expo');
   const sdk = join(work, 'sdk-' + expoDependencies.expo);
   const cache = createExpoCache(work);
-  const linked = createLinkedPreview({ dataDir, shellOrigin, cache });
-  const phone = createPhonePreview({ dataDir, expoModules: join(sdk, 'node_modules'), metroConfig });
+  const linked = createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, listeners: linkedPreview });
+  const phone = createPhonePreview({ dataDir, expoModules: join(sdk, 'node_modules'), metroConfig, portPlan });
   const shutdown = new AbortController();
   const lifecycle = process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {};
-  let listener: Promise<PreviewServer> | undefined;
+  let listener: ReturnType<typeof listen> | undefined;
 
-  async function listen() {
-    for (const port of previewPorts) {
+  function listen() {
+    return portPlan.bind('Expo preview', (port) => {
       const origin = 'http://' + host + ':' + port;
       // Export files may run scripts inside the phone iframe. Only the preview origin can supply assets.
       const csp = "default-src 'none'; sandbox allow-scripts; frame-ancestors " + shellOrigin
         + "; script-src 'unsafe-inline' " + origin + "; style-src 'unsafe-inline' " + origin
         + '; img-src data: blob: ' + origin + '; font-src data: ' + origin + "; base-uri 'none'; form-action 'none'";
-      try {
-        return await startEmbeddedVite(() => serveStatic({
-          configFile: false, root: work, publicDir: false, appType: 'mpa', build: { outDir: cache.directory },
-          preview: { host, port, strictPort: true, cors: false,
-            headers: { 'Content-Security-Policy': csp, 'X-Content-Type-Options': 'nosniff' } },
-        }));
-      } catch (error) {
-        if (!(error instanceof Error && error.message.includes('already in use'))) throw error;
-      }
-    }
-    throw new Error('Expo Preview needs a free port between 5413 and 5419.');
+      return startEmbeddedVite(() => serveStatic({
+        configFile: false, root: work, publicDir: false, appType: 'mpa', build: { outDir: cache.directory },
+        preview: { host, port, strictPort: true, cors: false,
+          headers: { 'Content-Security-Policy': csp, 'X-Content-Type-Options': 'nosniff' } },
+      }));
+    });
   }
 
   const marker = join(sdk, '.installed');
@@ -142,8 +137,8 @@ export function createExpoPreview(dataDir: string, shellOrigin: string) {
   }
 
   async function exportUrl(key: string) {
-    const server = await (listener ??= listen().catch((error: unknown) => { listener = undefined; throw error; }));
-    return new URL('/' + key + '/index.html', server.resolvedUrls!.local[0]).href;
+    const { port } = await (listener ??= listen().catch((error: unknown) => { listener = undefined; throw error; }));
+    return 'http://' + host + ':' + port + '/' + key + '/index.html';
   }
 
   return { render, linked, phone, installed, installApproved, openView: cache.openView, async lastGood(id: string) {
@@ -153,6 +148,8 @@ export function createExpoPreview(dataDir: string, shellOrigin: string) {
     await linked.close();
     shutdown.abort();
     try { await cache.close(); }
-    finally { if (listener) await (await listener).close(); }
+    finally {
+      if (listener) await listener.then(({ value, release }) => value.close().finally(release), () => {});
+    }
   } };
 }

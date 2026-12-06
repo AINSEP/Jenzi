@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { startShell } from '../server/start.mjs';
+import { testBrowser } from './browser.mjs';
+
+test('the selected browser creates a Web + Expo app and renders Preview', { timeout: 150_000 }, async (t) => {
+  const browser = testBrowser();
+  const expected = process.env.JENZI_E2E_BROWSER || 'playwright';
+  assert.equal(browser.kind, expected, `JENZI_E2E_BROWSER=${expected} must use that browser lane`);
+
+  const scratch = await mkdtemp(join(tmpdir(), 'jenzi-browser-preview-'));
+  process.env.JENZI_SHELL_DATA_DIR = scratch;
+  let shell;
+  t.after(async () => {
+    try { await shell?.close(); }
+    finally { await rm(scratch, { recursive: true, force: true }); }
+  });
+  shell = await startShell({ defaultDataDir: scratch, host: '::1', port: 5418,
+    linkedPreview: { staticHost: '::1', staticPort: 5419, apiHost: '127.0.0.1', apiPort: 5419 } });
+  const page = await browser.open(t, `${shell.url}/apps`);
+  await page.click('button', 'New app');
+  await page.fill('App name', 'AINSEP scratch preview');
+  await page.click('radio', 'Web + Expo');
+  await page.click('button', 'Create app');
+  await page.click('tab', 'Preview');
+  await page.see('React web preview', 100_000);
+  await page.see('Expo web preview');
+
+  const response = await fetch(`${shell.url}/api/tools/call`, { method: 'POST',
+    headers: { origin: shell.url, 'content-type': 'application/json' },
+    body: JSON.stringify({ tool: 'apps.list', input: {} }) });
+  assert.equal(response.status, 200);
+  const apps = await response.json();
+  assert.equal(apps.length, 1);
+  assert.equal(apps[0].name, 'AINSEP scratch preview');
+  assert.equal(apps[0].platform, 'linked');
+});

@@ -5,19 +5,20 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import { transform } from 'esbuild';
-import { parseAst, preview as serveStatic, type PreviewServer } from 'vite';
+import { parseAst, preview as serveStatic } from 'vite';
 import type { Files } from '../src/shared/contracts.ts';
 import { initialBoard, maxTitleLength, reduceBoard } from '../../../examples/linked-task-list/packages/core/logic.ts';
 import type { Board, Command } from '../../../examples/linked-task-list/packages/core/types.ts';
 import { exists, expoRegistry, ExpoSetupRequired, exportBytes, maxExportCacheBytes, waitForExpoLock, type createExpoCache } from './expo-cache.ts';
 import { startEmbeddedVite } from './embedded-vite.ts';
+import { listenTcp, type PortPlan } from './port-plan.ts';
 import { expoDependencies } from './starter.ts';
 
 const template = fileURLToPath(new URL('../../../examples/linked-task-list/', import.meta.url));
 const webBuilder = fileURLToPath(new URL('./linked-web-build.mjs', import.meta.url));
-const local = '127.0.0.1';
-const staticOrigin = 'http://' + local + ':5412';
-const apiOrigin = 'http://' + local + ':5414';
+type Loopback = '127.0.0.1' | '::1';
+export type LinkedPreviewListeners = { staticHost: Loopback; staticPort: number; apiHost: Loopback; apiPort: number };
+const loopbackOrigin = (host: Loopback, port: number) => `http://${host === '::1' ? '[::1]' : host}:${port}`;
 const pinned = ['package.json', 'package-lock.json', 'tsconfig.json', 'apps/web/index.html', 'apps/mobile/index.js',
   'apps/mobile/app.json', 'apps/mobile/package.json', 'apps/mobile/metro.config.cjs'] as const;
 const relativeSource = /^(?:apps\/(?:web|mobile)\/src\/|packages\/core\/)(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:jsx?|tsx?|css|json)$/;
@@ -84,11 +85,14 @@ async function previewTitleLimit(files: Files): Promise<number> {
   throw fail();
 }
 
-export function createLinkedPreview({ dataDir, shellOrigin, cache }: { dataDir: string; shellOrigin: string; cache: Cache }) {
+export function createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, listeners }: {
+  dataDir: string; shellOrigin: string; cache: Cache; portPlan: PortPlan; listeners?: LinkedPreviewListeners;
+}) {
+  const staticHost = listeners?.staticHost ?? '127.0.0.1';
+  const apiHost = listeners?.apiHost ?? '127.0.0.1';
   const boards = new Map<string, BoardRecord>();
   const tokens = new Map<string, BoardRecord>();
-  let staticListener: Promise<PreviewServer> | undefined;
-  let apiListener: Promise<ReturnType<typeof createServer>> | undefined;
+  let pair: ReturnType<typeof listen> | undefined;
   const shutdown = new AbortController();
   const templateModules = join(template, 'node_modules');
   const batch = join(dataDir, 'expo', 'linked-sdk-' + expoDependencies.expo);
@@ -156,29 +160,46 @@ export function createLinkedPreview({ dataDir, shellOrigin, cache }: { dataDir: 
     response.end(JSON.stringify(record.board));
   }
 
-  function ready() {
-    staticListener ??= startEmbeddedVite(() => serveStatic({
-      root: dataDir, configFile: false, publicDir: false, appType: 'mpa', build: { outDir: cache.directory },
-      preview: { host: local, port: 5412, strictPort: true, cors: false, headers: {
-        'Content-Security-Policy': "default-src 'none'; sandbox allow-scripts; frame-ancestors " + shellOrigin
-          + "; script-src 'unsafe-inline' " + staticOrigin + "; style-src 'unsafe-inline' " + staticOrigin
-          + "; connect-src " + apiOrigin + "; img-src data: " + staticOrigin + "; font-src data: " + staticOrigin
-          + "; base-uri 'none'; form-action 'none'",
-        'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
-      } },
-    })).catch((error: unknown) => { staticListener = undefined; throw error; });
-    apiListener ??= new Promise<ReturnType<typeof createServer>>((resolve, reject) => {
+  async function listen() {
+    let staticOrigin: string | undefined;
+    const api = await portPlan.bind('Board API', async (port) => {
       const server = createServer((req, res) => {
         const match = /^\/([\da-f-]{36})\/board$/.exec(req.url ?? '');
         const record = match && tokens.get(match[1]);
-        if (!record) { res.writeHead(404).end(); return; }
+        if (!record || !staticOrigin) { res.writeHead(404).end(); return; }
         void handleBoard(record, req, res, staticOrigin, { allowSandbox: true }).catch(() => { if (!res.writableEnded) res.writeHead(500).end(); });
       });
       server.requestTimeout = 10_000;
-      server.once('error', reject);
-      server.listen(5414, local, () => { server.removeListener('error', reject); resolve(server); });
-    }).catch((error: unknown) => { apiListener = undefined; throw error; });
-    return Promise.all([staticListener, apiListener]);
+      await listenTcp(server, port, apiHost);
+      return server;
+    }, listeners?.apiPort);
+    const apiOrigin = loopbackOrigin(apiHost, api.port);
+    const closeApi = () => new Promise<void>((resolve) => {
+      api.value.close(() => { api.release(); resolve(); });
+      api.value.closeAllConnections();
+    });
+    try {
+      const assets = await portPlan.bind('linked web', (port) => {
+        const origin = loopbackOrigin(staticHost, port);
+        return startEmbeddedVite(() => serveStatic({
+          root: dataDir, configFile: false, publicDir: false, appType: 'mpa', build: { outDir: cache.directory },
+          preview: { host: staticHost, port, strictPort: true, cors: false, headers: {
+            'Content-Security-Policy': "default-src 'none'; sandbox allow-scripts; frame-ancestors " + shellOrigin
+              + "; script-src 'unsafe-inline' " + origin + "; style-src 'unsafe-inline' " + origin
+              + "; connect-src " + apiOrigin + "; img-src data: " + origin + "; font-src data: " + origin
+              + "; base-uri 'none'; form-action 'none'",
+            'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+          } },
+        }));
+      }, listeners?.staticPort);
+      staticOrigin = loopbackOrigin(staticHost, assets.port);
+      return { staticOrigin, apiOrigin, async close() {
+        await Promise.allSettled([closeApi(), assets.value.close().finally(assets.release)]);
+      } };
+    } catch (error) {
+      await closeApi();
+      throw error;
+    }
   }
 
   async function pinnedFiles(files: Files) {
@@ -207,7 +228,7 @@ export function createLinkedPreview({ dataDir, shellOrigin, cache }: { dataDir: 
       throw new Error('Web build failed: linked stylesheet imports and file URLs are not supported.');
     }
     const expoBin = join(modules, expoCli);
-    await ready();
+    const { staticOrigin, apiOrigin } = await (pair ??= listen().catch((error: unknown) => { pair = undefined; throw error; }));
     const board = boardFor(id);
     const { token } = board;
     const titleLimit = await previewTitleLimit(files);
@@ -271,9 +292,6 @@ export function createLinkedPreview({ dataDir, shellOrigin, cache }: { dataDir: 
 
   return { render, phone, installApproved, installed: async () => Boolean(await installedModules()), async close() {
     shutdown.abort();
-    await Promise.allSettled([
-      staticListener?.then((server) => server.close()),
-      apiListener?.then((server) => new Promise<void>((resolve) => server.close(() => resolve()))),
-    ]);
+    if (pair) await pair.then((listeners) => listeners.close(), () => {});
   } };
 }

@@ -337,6 +337,9 @@ importers:
         specifier: 7.2.4
         version: 7.2.4(@types/node@22.20.1)
     devDependencies:
+      '@modelcontextprotocol/sdk':
+        specifier: 1.32.2
+        version: 1.32.2(@cfworker/json-schema@4.1.8)(zod@4.6.7)
       '@types/node':
         specifier: 22.20.1
         version: 22.20.1

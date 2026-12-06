@@ -3,6 +3,8 @@ import { findCapabilityInputError, type CapabilityDef, type CapabilityInputSchem
 import { appPlatforms, type AppPlatform, type AppSummary, type Files, type Operations, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { needsApproval, type ToolEffect } from '../src/shared/engine-policy.ts';
 import { createExpoPreview } from './expo-preview.ts';
+import type { LinkedPreviewListeners } from './linked.ts';
+import type { PortPlan } from './port-plan.ts';
 import { ExpoSetupRequired } from './expo-cache.ts';
 import { createProjects, isSourcePath, maxProjectFiles, maxSourceBytes } from './projects.ts';
 import { offlineTodoFiles } from './starter.ts';
@@ -91,8 +93,9 @@ function platform(value: unknown): AppPlatform | undefined {
 }
 
 /** The same project action entry point handles the shell and the scoped CLI tool server. */
-export function createProjectTools(dataDir: string, shellOrigin: string, onChanged: (id: string) => void) {
-  const expo = createExpoPreview(dataDir, shellOrigin);
+export function createProjectTools(dataDir: string, shellOrigin: string, onChanged: (id: string) => void, portPlan: PortPlan,
+  linkedPreview?: LinkedPreviewListeners) {
+  const expo = createExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview);
   const projects = createProjects(dataDir, expo, onChanged);
 
   async function save(input: Record<string, unknown>, signal: AbortSignal, editorSave = false) {

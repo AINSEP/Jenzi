@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promis
 import { dirname, join } from 'node:path';
 import type { AppSummary, Files } from '../src/shared/contracts.ts';
 import { runPhonePreview, type PhoneBuild } from './expo-phone-lan.ts';
+import type { PortPlan } from './port-plan.ts';
 import { expoAppFiles, expoDependencies } from './starter.ts';
 
 type LinkedPhone = { files: Files; modules: string; metroConfig: string; board: NonNullable<PhoneBuild['board']> };
@@ -27,7 +28,9 @@ module.exports = (asset) => {
 `;
 }
 
-export function createPhonePreview({ dataDir, expoModules, metroConfig }: { dataDir: string; expoModules: string; metroConfig: string }) {
+export function createPhonePreview({ dataDir, expoModules, metroConfig, portPlan }: {
+  dataDir: string; expoModules: string; metroConfig: string; portPlan: PortPlan;
+}) {
   let session: { signal: AbortSignal; done: Promise<void> } | undefined;
 
   async function open({ app, files, linked, signal, send }: {
@@ -41,7 +44,7 @@ export function createPhonePreview({ dataDir, expoModules, metroConfig }: { data
     if (session) throw new Error('Another phone preview is starting. Try again.');
     const dir = join(dataDir, 'expo', 'phone');
     let root: string | undefined;
-    const done = runPhonePreview({ signal, name: app.name, sdk: expoDependencies.expo, send, async stage({ prefix, signal }) {
+    const done = runPhonePreview({ signal, name: app.name, sdk: expoDependencies.expo, portPlan, send, async stage({ prefix, signal }) {
       await mkdir(dir, { recursive: true });
       root = await realpath(await mkdtemp(join(dir, 'session-')));
       const cwd = linked ? join(root, 'apps/mobile') : root;

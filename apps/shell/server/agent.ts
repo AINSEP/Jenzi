@@ -27,8 +27,10 @@ import { engineNames, type AgentInventory, type EngineId, type EngineSelection }
 import { launchOptions, nativeLaunchOptions } from '../src/shared/engine-policy.ts';
 import { createAgentSessions, sessionKey } from './agent-sessions.ts';
 import { loadJenziGuidance, ownerApprovalInstruction } from './agent-guidance.ts';
+import { ainsepInstall, discoverAinsep } from './ainsep-discovery.mjs';
 import { bindCodexSessionStore } from './codex-session-store.ts';
-import { assistantBridge, reporter, versions } from './daemon-http.ts';
+import { createAssistantBridge, reporter, versions } from './daemon-http.ts';
+import type { PortPlan } from './port-plan.ts';
 import { engineToolCatalog, type AgentToolScope, type createProjectTools } from './project-tools.ts';
 
 export const operator: Principal = { id: 'jenzi-operator', roles: ['owner'] };
@@ -66,7 +68,20 @@ function toolCatalog(registry: Pick<ToolRegistry, 'list'>) {
 
 type Host = AssistantHost<AgentToolScope>;
 type HostBindings = AssistantHostRequired<AgentToolScope, undefined, ChatMessage>;
-type AttemptTiming = { mode: 'fresh' | 'resume'; runId?: string; spawnAt?: number; mcpReadyAt?: number; firstTextAt?: number; completionAt?: number };
+type AinsepSpec = NonNullable<Awaited<ReturnType<typeof discoverAinsep>>>;
+type AttemptTiming = { mode: 'fresh' | 'resume'; runId?: string; spawnAt?: number; mcpReadyAt?: number; firstTextAt?: number;
+  completionAt?: number; ainsep?: AinsepSpec; attachAgyAinsep?: boolean };
+const ainsepServer = 'jenzi-ainsep';
+const ainsepGuidance = 'Use AINSEP for any logged-in browsing. Use browser_handoff when the user must log in or type something sensitive. Ask first before posting, sending, buying or deleting.';
+
+function withAinsepArgs(agentId: string, args: string[], spec: AinsepSpec | undefined) {
+  if (!spec) return args;
+  if (agentId === 'codex') return ['-c', `mcp_servers.${ainsepServer}={command=${JSON.stringify(spec.command)},args=${JSON.stringify(spec.args)}}`, ...args];
+  if (agentId !== 'claude') return args;
+  const config = JSON.stringify({ mcpServers: { [ainsepServer]: spec } });
+  const existing = args.indexOf('--mcp-config');
+  return existing < 0 ? [...args, '--mcp-config', config] : [...args.slice(0, existing + 2), config, ...args.slice(existing + 2)];
+}
 
 function isInsideRepo(repo: string, target: string) {
   return pathContains({ root: repo.normalize('NFC'), target: target.normalize('NFC') },
@@ -95,7 +110,7 @@ export async function ensureAgentWorkDir(dataDir: string, repoRoot: string) {
 }
 
 /** Use the same native-runtime and assistant host composition as Tovu desktop. */
-export function createAgentRuntime(dataDir: string, repoRoot: string, projects: ReturnType<typeof createProjectTools>) {
+export function createAgentRuntime(dataDir: string, repoRoot: string, projects: ReturnType<typeof createProjectTools>, portPlan: PortPlan) {
   const env = { ...process.env };
   delete env.CLAUDECODE;
   delete env.CLAUDE_CODE_ENTRYPOINT;
@@ -104,7 +119,19 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
   const sessions = createAgentSessions(stateDir);
   const receipts = join(stateDir, 'mcp-ready');
   const attemptTiming = new AsyncLocalStorage<AttemptTiming>();
-  const agentRuntime = bindCodexSessionStore(createAgentRuntimeBindings({ runtime }), dataDir, env.CODEX_HOME);
+  const bindingsWithCodex = bindCodexSessionStore(createAgentRuntimeBindings({ runtime }), dataDir, env.CODEX_HOME);
+  const agentRuntime: typeof bindingsWithCodex = {
+    ...bindingsWithCodex,
+    defs: {
+      ...bindingsWithCodex.defs,
+      get(input) {
+        const def = bindingsWithCodex.defs.get(input);
+        if (!def || (def.id !== 'claude' && def.id !== 'codex')) return def;
+        return { ...def, buildArgs: (...args) =>
+          withAinsepArgs(def.id, def.buildArgs(...args), attemptTiming.getStore()?.ainsep) };
+      },
+    },
+  };
   let host: Promise<Host> | undefined;
 
   async function startHost(workDir: string) {
@@ -120,7 +147,7 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
       return { registrations: [], toolIds: [], prompt: '' };
     });
     const bindings: HostBindings = {
-      app: assistantBridge,
+      app: createAssistantBridge(portPlan),
       identity: { principal: operator, contextRef: 'jenzi-chat', auditWorkspaceId: 'jenzi' },
       run: {
         workDir, ensureDirectory: async () => { await ensureAgentWorkDir(dataDir, repoRoot); },
@@ -129,7 +156,8 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
         runtime: {
           spawn: (input, options) => {
             const timing = attemptTiming.getStore();
-            const child = nodeSpawnPort(input, options);
+            const child = nodeSpawnPort(input, timing?.attachAgyAinsep
+              ? { ...options, env: { ...options?.env, JENZI_AINSEP_RUN: '1' } } : options);
             if (timing) child.once('spawn', () => { timing.spawnAt ??= Date.now(); });
             return child;
           },
@@ -163,17 +191,38 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
       turn: {
         snapshotScope: ({ scope }) => scope,
         readSignals: () => undefined,
-        plan: ({ input, scope }) => ({
-          prompt: input.prompt, cwd: scope?.cwd ?? workDir, auditLocation: scope?.workspace?.id ?? 'jenzi',
-          allowPersonalMcpSetup: nativeLaunchOptions.nativeCapabilities.userMcp,
-          runOptions: {
-            ...resolveResumeSessionField({ storedSessionId: scope?.resumeSessionId ?? null }),
-            ...launchOptions(scope?.preferSubagents, input.agentId),
-            systemPromptOverlay: `${instructions} ${guidance.prompt} ${scope?.workspace
-              ? `The current workspace targets ${scope.workspace.snapshot.platform}. ${workspaceInstructions}`
-              : 'Use apps.create to create an empty project when asked. Set platform to expo for an Expo or React Native app, then tell the user to open its workspace to build it.'} ${scope?.replyLength ? replyGuidance[scope.replyLength] : ''}`,
-          },
-        }),
+        async plan({ input, scope }) {
+          const timing = attemptTiming.getStore();
+          const ainsep = await discoverAinsep();
+          if (timing) timing.ainsep = ainsep;
+          let browserGuidance = ainsep ? 'The Jenzi AINSEP MCP server is available when Chrome is connected.'
+            : `AINSEP is not installed. If logged-in browsing is needed, tell the user how to install it. ${ainsepInstall}`;
+          const allowPersonalMcpSetup = nativeLaunchOptions.nativeCapabilities.userMcp;
+          // agy only loads MCP entries from its personal registry. Use the same consent
+          // as Jenzi's bridge but activate our credential-free launcher only for this run.
+          if (ainsep && timing && input.agentId === 'antigravity' && allowPersonalMcpSetup) {
+            try {
+              await installOwnedJsonAgent({ agentId: input.agentId, allowed: allowPersonalMcpSetup, spec: {
+                ...launch, args: [fileURLToPath(new URL('./ainsep-agy.mjs', import.meta.url))],
+              }, ctx: { home: homedir(), platform: process.platform, serverName: ainsepServer }, files: { fileLock, writer } });
+              timing.attachAgyAinsep = true;
+            } catch (error) {
+              reporter.record({ error, step: 'Prepare AINSEP', operation: 'jenzi.chat' });
+              browserGuidance = 'Jenzi could not attach AINSEP to agy. Tell the user to check the Jenzi AINSEP entry in their agy MCP settings if they need logged-in browsing.';
+            }
+          }
+          return {
+            prompt: input.prompt, cwd: scope?.cwd ?? workDir, auditLocation: scope?.workspace?.id ?? 'jenzi',
+            allowPersonalMcpSetup,
+            runOptions: {
+              ...resolveResumeSessionField({ storedSessionId: scope?.resumeSessionId ?? null }),
+              ...launchOptions(scope?.preferSubagents, input.agentId),
+              systemPromptOverlay: `${instructions} ${ainsepGuidance} ${browserGuidance} ${guidance.prompt} ${scope?.workspace
+                ? `The current workspace targets ${scope.workspace.snapshot.platform}. ${workspaceInstructions}`
+                : 'Use apps.create to create an empty project when asked. Set platform to expo for an Expo or React Native app, then tell the user to open its workspace to build it.'} ${scope?.replyLength ? replyGuidance[scope.replyLength] : ''}`,
+            },
+          };
+        },
       },
       diagnostics: { versions, createReporter: () => reporter,
         redact: ({ text }) => redactSecrets({ input: text }),

@@ -1,6 +1,5 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { createLocalSameOriginPolicy } from '@jini-ai/core/contracts/server';
 import { createErrorCatalog } from '@jini-ai/core/errors/catalog';
 import { createErrorReporter } from '@jini-ai/core/errors/reporter';
@@ -9,6 +8,7 @@ import type { AssistantBridgeAppPort } from '@jini-ai/daemon/host';
 import type { DaemonRouteHost } from '@jini-ai/daemon/http';
 import { createReporterRouteInternalError } from '@jini-ai/http-kit';
 import { createNodeDispatcher } from '@jini-ai/http-kit/node-bridge';
+import { listenTcp, type PortPlan } from './port-plan.ts';
 
 export const versions = { app: 'Jenzi', jini: '0.7.5' };
 export const reporter = createErrorReporter({
@@ -36,39 +36,38 @@ export function routeHost(port: () => number): DaemonRouteHost {
 }
 
 /** Bind the Jini run-scoped MCP routes to an authenticated IPv4 loopback listener. */
-export const assistantBridge: AssistantBridgeAppPort = {
-  prepare({ authenticate }) {
-    const dispatcher = createNodeDispatcher({}, { reporter });
-    let boundPort = 0;
-    return {
-      routeHost: routeHost(() => boundPort),
-      mount: ({ routes }) => { for (const route of routes) dispatcher.server.route(route); },
-      async listen({ host, port }) {
-        const server = createServer((incoming, out) => {
-          const decision = authenticate({ authorization: incoming.headers.authorization });
-          if (!decision.allowed) {
-            out.writeHead(decision.status, { 'Content-Type': 'application/json' });
-            out.end(JSON.stringify({ error: decision.error }));
-            return;
-          }
-          void dispatcher.handle({ incoming, out }, { origin: `http://${host}:${boundPort}` });
-        });
-        await new Promise<void>((resolve, reject) => {
-          server.once('error', reject);
-          server.listen(port, host, () => {
-            server.off('error', reject);
-            resolve();
+export function createAssistantBridge(portPlan: PortPlan): AssistantBridgeAppPort {
+  return {
+    prepare({ authenticate }) {
+      const dispatcher = createNodeDispatcher({}, { reporter });
+      let boundPort = 0;
+      return {
+        routeHost: routeHost(() => boundPort),
+        mount: ({ routes }) => { for (const route of routes) dispatcher.server.route(route); },
+        async listen({ host }) {
+          const { value: server, release } = await portPlan.bind('agent bridge', async (port) => {
+            const server = createServer((incoming, out) => {
+              const decision = authenticate({ authorization: incoming.headers.authorization });
+              if (!decision.allowed) {
+                out.writeHead(decision.status, { 'Content-Type': 'application/json' });
+                out.end(JSON.stringify({ error: decision.error }));
+                return;
+              }
+              void dispatcher.handle({ incoming, out }, { origin: `http://${host}:${port}` });
+            });
+            await listenTcp(server, port, host);
+            boundPort = port;
+            return server;
           });
-        });
-        boundPort = (server.address() as AddressInfo).port;
-        return {
-          url: `http://${host}:${boundPort}`,
-          close: () => new Promise<void>((resolve, reject) => {
-            server.close((error) => error ? reject(error) : resolve());
-            server.closeAllConnections();
-          }),
-        };
-      },
-    };
-  },
-};
+          return {
+            url: `http://${host}:${boundPort}`,
+            close: () => new Promise<void>((resolve, reject) => {
+              server.close((error) => { release(); error ? reject(error) : resolve(); });
+              server.closeAllConnections();
+            }),
+          };
+        },
+      };
+    },
+  };
+}

@@ -4,10 +4,9 @@ import { createServer, request, type IncomingMessage, type Server, type ServerRe
 import { networkInterfaces } from 'node:os';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { listenTcp, type PortPlan } from './port-plan.ts';
 
 const loopback = '127.0.0.1';
-// 5411/5412/5414 are commonly used by the shell and linked previews. Never use 5410.
-const ports = [5419, 5418, 5417, 5416, 5415, 5413];
 export const phoneStopped = 'Phone preview stopped. Open a new QR code in Jenzi.';
 
 export type PhoneBuild = {
@@ -28,22 +27,6 @@ function lanInterface() {
   const mask = ipv4(address.netmask);
   const subnet = ipv4(address.address) & mask;
   return { address: address.address, allows: (ip: string | undefined) => Boolean(ip) && (ipv4(ip!) & mask) === subnet };
-}
-
-async function bind(server: Server, host: string, excluded?: number) {
-  for (const port of ports) {
-    if (port === excluded) continue;
-    try {
-      await new Promise<void>((resolve, reject) => {
-        server.once('error', reject);
-        server.listen(port, host, () => { server.off('error', reject); resolve(); });
-      });
-      return port;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error;
-    }
-  }
-  throw new Error('Phone preview needs two free ports between 5413 and 5419.');
 }
 
 function close(server: Server) {
@@ -125,8 +108,8 @@ function proxyMetro(req: IncomingMessage, res: ServerResponse, path: string, aut
 }
 
 /** Only this listener binds to the LAN. Metro remains loopback-only and gets an allowlisted path. */
-export async function runPhonePreview({ signal, name, sdk, send, stage }: {
-  signal: AbortSignal; name: string; sdk: string; send: (url: string) => void;
+export async function runPhonePreview({ signal, name, sdk, portPlan, send, stage }: {
+  signal: AbortSignal; name: string; sdk: string; portPlan: PortPlan; send: (url: string) => void;
   stage: (input: { prefix: string; origin: string; signal: AbortSignal }) => Promise<PhoneBuild>;
 }) {
   signal.throwIfAborted();
@@ -171,20 +154,26 @@ export async function runPhonePreview({ signal, name, sdk, send, stage }: {
     } else res.writeHead(404).end();
   });
   let cleanup = () => Promise.resolve();
+  let releaseGateway: (() => void) | undefined;
   try {
-    port = await bind(gateway, lan.address);
+    const gatewayLease = await portPlan.bind('phone gateway', (port) => listenTcp(gateway, port, lan.address));
+    port = gatewayLease.port;
+    releaseGateway = gatewayLease.release;
     lifetime.throwIfAborted();
     const reserve = createServer();
-    metroPort = await bind(reserve, loopback, port);
+    const metroLease = await portPlan.bind('Metro', (port) => listenTcp(reserve, port, loopback));
+    metroPort = metroLease.port;
     const origin = 'http://' + lan.address + ':' + port;
     let child: ReturnType<typeof spawn> | undefined;
     let exited: Promise<unknown> | undefined;
     cleanup = async () => {
-      await close(reserve);
-      if (!child || child.exitCode !== null || child.signalCode !== null) return;
-      child.kill('SIGTERM');
-      await Promise.race([exited, sleep(1200, undefined, { ref: false })]);
-      if (child.exitCode === null && child.signalCode === null) { child.kill('SIGKILL'); await exited; }
+      try {
+        await close(reserve);
+        if (!child || child.exitCode !== null || child.signalCode !== null) return;
+        child.kill('SIGTERM');
+        await Promise.race([exited, sleep(1200, undefined, { ref: false })]);
+        if (child.exitCode === null && child.signalCode === null) { child.kill('SIGKILL'); await exited; }
+      } finally { metroLease.release(); }
     };
     build = await stage({ prefix, origin, signal: lifetime });
     lifetime.throwIfAborted();
@@ -229,6 +218,6 @@ export async function runPhonePreview({ signal, name, sdk, send, stage }: {
     });
   } finally {
     stop.abort();
-    await Promise.all([close(gateway), cleanup()]);
+    await Promise.all([close(gateway).finally(releaseGateway), cleanup()]);
   }
 }
