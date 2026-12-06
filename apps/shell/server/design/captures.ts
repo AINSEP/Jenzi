@@ -20,7 +20,8 @@ export function createCaptures(store: ReturnType<typeof createBoardStore>) {
       const screen = board.screens.find(row => row.id === screenId)!;
       screen.contentHeight = Math.max(frames[screen.frame].height, Math.min(height, frames[screen.frame].maxHeight));
       return {};
-    }, board => board.screens.some(screen => screen.id === screenId && screen.revision === revision && screen.contentHeight !== height));
+    }, { preserveUpdatedAt: true,
+      expected: board => board.screens.some(screen => screen.id === screenId && screen.revision === revision && screen.contentHeight !== height) });
   }
 
   async function rasterize(id: string, boardId: string, screen: Screen, signal: AbortSignal) {

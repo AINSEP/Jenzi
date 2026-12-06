@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto';
+import { createSecrets } from './secrets.ts';
+import { createTrash } from './trash.ts';
 import { createDesignTools, designCapabilities, type DesignTurn } from './design/tools.ts';
 import { packagePin, packageRegistry } from './dependencies.ts';
 import { designId } from './design/store.ts';
@@ -7,7 +9,7 @@ import { findCapabilityInputError, type CapabilityDef, type CapabilityInputSchem
 import { DEFAULT_CONFIRMATION_TTL_MS } from '@jini-ai/ui/mcp-ui/surfaces';
 import { appIdPattern, appPlatforms, unverifiedUndoTitle, unverifiedUndoDescription, type AppPlatform, type AppSummary, type Files, type Operations, type PhonePreviewStatus, type PreviewObservation, type PreviewStatus, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { designPath, type OpenBoard } from '../src/shared/design.ts';
-import { boardPath, workbenchTab, workbenchTabId, workspaceLandingPath, workspacePhonePath, type PageContext } from '../src/shared/shell-pages.ts';
+import { boardPath, pagePaths, workbenchTab, workbenchTabId, workspaceLandingPath, workspacePhonePath, type PageContext } from '../src/shared/shell-pages.ts';
 import { needsApproval, type ToolEffect } from '../src/shared/engine-policy.ts';
 import { createExpoPreview } from './expo-preview.ts';
 import { InvalidBoardCommand, type LinkedPreviewListeners } from './linked.ts';
@@ -38,6 +40,9 @@ const filesInput = {
     required: ['path', 'content'], additionalProperties: false },
 } as const;
 const pathsInput = { type: 'array', minItems: 1, maxItems: maxProjectFiles, items: { type: 'string' } } as const;
+const trashTargets = { type: 'array', items: { type: 'object', properties: { entityType: { type: 'string' },
+  entityId: { type: 'string' } }, required: ['entityType', 'entityId'], additionalProperties: false } } as const;
+const trashIds = { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 500 } as const;
 const capabilities = {
   ...designCapabilities,
   'apps.list': { description: 'List existing Jenzi apps with their IDs, names and platforms.', risk: 'read', properties: {} },
@@ -48,6 +53,21 @@ const capabilities = {
       tab: { type: 'string' }, file: { type: 'string' }, boardId: { type: 'string' }, screenId: { type: 'string' }, taskId: { type: 'string' },
     } },
   'shell.page_context': { description: 'Read where the user was at the start of this turn in the calling window: route, page, app ID, tab and selected file, Design board/screen, or Board task. Does not navigate.', risk: 'read', properties: {} },
+  'shell.open_page': { description: 'Open Settings, Secrets or Trash in the calling Jenzi window after the turn.', risk: 'write',
+    properties: { page: { type: 'string', enum: ['settings', 'secrets', 'trash'] } }, required: ['page'] },
+  'shell.back': { description: 'Go back one page in the calling Jenzi window after the turn. Never leaves Jenzi.', risk: 'write', properties: {} },
+  'shell.forward': { description: 'Go forward one page in the calling Jenzi window after the turn.', risk: 'write', properties: {} },
+  'apps.delete': { description: 'Move a Jenzi app to Trash. This can be undone.', risk: 'write',
+    properties: { id: { type: 'string' } }, required: ['id'] },
+  'secrets.list': { description: 'List saved secret IDs, names, and scopes only. Values are never returned.', risk: 'read', properties: {} },
+  'secrets.delete': { description: 'Ask the owner to approve removing a stored secret. Provide its ID, never the value.', risk: 'write',
+    properties: { id: { type: 'string' } }, required: ['id'] },
+  'trash.list': { description: 'List apps, Design boards and screens in Trash and their item IDs.', risk: 'read',
+    properties: { cursor: { type: 'string' } } },
+  'trash.restore': { description: 'Restore items using their entityType and entityId from trash.list.', risk: 'write',
+    properties: { items: trashTargets }, required: ['items'] },
+  'trash.purge': { description: 'Ask the owner to approve permanently deleting items from Trash. Pass the Trash row IDs from trash.list.', risk: 'write',
+    properties: { ids: trashIds }, required: ['ids'] },
   'apps.create': { description: 'Create a Jenzi project. Use react for browser, expo for mobile, or linked for the paired Web + Expo task template.', risk: 'write', properties: { name: { type: 'string' }, platform: platformInput }, required: ['name'] },
   'workspace.rename_app': { description: 'Rename the current Jenzi app. This updates its displayed name without moving or rebuilding the project.', risk: 'write', properties: { name: { type: 'string' } }, required: ['name'] },
   'workspace.read': { description: 'List the current project files. Pass a path to read that file.', risk: 'read', properties: { path: { type: 'string' } } },
@@ -73,6 +93,8 @@ type ProjectTool = keyof typeof capabilities;
 type DesignTool = keyof typeof designCapabilities;
 // The host classifies effects. A write's ability to change local state does not make it consequential.
 const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffect[]> = {
+  'shell.open_page': ['write'], 'shell.back': ['write'], 'shell.forward': ['write'], 'apps.delete': ['write'],
+  'secrets.list': ['read'], 'secrets.delete': ['delete'], 'trash.list': ['read'], 'trash.restore': ['write'], 'trash.purge': ['delete'],
   'workspace.add_package': ['download'], 'workspace.turns': ['read'], 'workspace.undo_turn': ['write'], 'workspace.delete_files': ['delete'],
   'apps.list': ['read'], 'apps.open': ['write'], 'shell.page_context': ['read'], 'apps.create': ['write'], 'workspace.apply_starter': ['write'], 'workspace.rename_app': ['write'], 'workspace.read': ['read'], 'workspace.write_files': ['write'],
   'workspace.board': ['write'], 'workspace.phone_qr': ['write'], 'workspace.preview_status': ['read'], 'workspace.build': ['write'], 'workspace.refresh_preview': ['write'],
@@ -80,7 +102,7 @@ const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffect[]> =
 
 const isDesignTool = (tool: string): tool is DesignTool => Object.hasOwn(designCapabilities, tool);
 const workspaceTool = (tool: string) => tool.startsWith('workspace.') || isDesignTool(tool);
-const availableIn = (tool: string, workspace: boolean) => tool === 'apps.open' || tool === 'shell.page_context' || workspace === workspaceTool(tool);
+const availableIn = (tool: string, workspace: boolean) => tool === 'apps.open' || tool.startsWith('shell.') || tool.startsWith('secrets.') || tool.startsWith('trash.') || workspace === workspaceTool(tool);
 const toolIds = Object.keys(capabilities) as ProjectTool[];
 
 function catalogEntry(tool: ProjectTool) {
@@ -93,7 +115,7 @@ export const engineToolCatalog = (workspace: boolean) => toolIds.filter(tool => 
 
 export type WorkspaceScope = { id: string; snapshot: WorkspaceSource; updated?: WorkspaceSource; turnId?: string; renamedApp?: AppSummary };
 type Confirmation = { title: string; description: string; details: { label: string; value: string }[] };
-export type AgentToolScope = { ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; designTurn?: DesignTurn; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' }>) => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[] };
+export type AgentToolScope = { ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; designTurn?: DesignTurn; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[] };
 
 /** Honor direct stay-put instructions even if the model still calls apps.open. */
 function asksToStay(message: string) {
@@ -142,6 +164,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   const projects = createProjects(dataDir, expo, onChanged);
   const undoOffers = new Map<string, { id: string; turnId: string; paths: string[]; expiresAt: number }>();
   const design = createDesignTools(dataDir);
+  const secrets = createSecrets(dataDir, projects.list);
+  const trash = createTrash(dataDir, projects, design, secrets.clearProject);
   const registry = process.env.JENZI_NPM_REGISTRY;
 
   function offerUndo(id: string, turnId: string, paths: string[]) {
@@ -244,6 +268,13 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (typeof tool === 'string' && tool.startsWith('design.')) return design.dispatch(tool, designId(input.id, 'app'), input, signal);
     switch (tool) {
       case 'apps.list': return projects.list();
+      case 'apps.delete': return trash.moveApp(input.id, 'owner', signal);
+      case 'secrets.list': return secrets.list();
+      case 'secrets.save': return secrets.save(input, signal);
+      case 'secrets.delete': return secrets.remove(input.id, signal);
+      case 'trash.list': return trash.list(input.cursor, signal);
+      case 'trash.restore': return trash.restore(input.items, signal);
+      case 'trash.purge': return trash.purge(input.ids, signal);
       case 'apps.create': {
         const name = string(input.name, 80).trim();
         if (!name) throw new BadRequest('Enter an app name.');
@@ -309,6 +340,21 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (error) throw new BadRequest(error);
     if (tool === 'apps.open') return openApp(args, scope, signal);
     if (tool === 'shell.page_context') return scope.pageContext ?? null;
+    if (tool === 'shell.open_page' || tool === 'shell.back' || tool === 'shell.forward') {
+      const queued = Boolean(scope.windowId && scope.onLanding && !asksToStay(scope.userMessage ?? ''));
+      if (tool === 'shell.open_page') {
+        const page = args.page as 'settings' | 'secrets' | 'trash';
+        const route = pagePaths[page];
+        if (queued) scope.onLanding?.({ type: 'navigate', route, actor: 'agent' });
+        return { route, page, queued };
+      }
+      const direction = tool === 'shell.back' ? 'back' : 'forward';
+      if (queued) scope.onLanding?.({ type: 'history', direction, actor: 'agent' });
+      return { direction, queued };
+    }
+    if (tool === 'apps.delete') return trash.moveApp(args.id, 'agent', signal);
+    if (tool === 'secrets.list' || tool === 'secrets.delete' || tool === 'trash.list' || tool === 'trash.restore' || tool === 'trash.purge')
+      return dispatch(tool, args, signal);
     if (!workspace) return dispatch(tool, args, signal);
     if (tool === 'workspace.board') {
       if (workspace.snapshot.platform !== 'linked') throw new BadRequest('The Board is available only in linked apps.');
@@ -407,7 +453,16 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     return value as string[];
   }
 
-  function confirmation(tool: string, args: unknown): Confirmation | undefined {
+  async function confirmation(tool: string, args: unknown, signal: AbortSignal): Promise<Confirmation | undefined> {
+    if (tool === 'secrets.delete') {
+      const id = designId(object(args).id, 'secret');
+      const row = (await secrets.list()).find(item => item.id === id);
+      if (!row) return;
+      return { title: 'Delete this secret?', description: 'The saved credential will be removed. Its value is not shown.',
+        details: [{ label: 'Secret', value: row.name }, { label: 'Scope', value: row.appId ?? 'Jenzi' }] };
+    }
+    if (tool === 'trash.purge') return { title: 'Delete these items permanently?',
+      description: 'The selected items cannot be restored after this action.', details: await trash.describe(object(args).ids, signal) };
     if (tool === 'workspace.add_package') {
       const { name, version } = packagePin(object(args));
       return { title: 'Download this React Preview package?',

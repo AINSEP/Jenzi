@@ -6,6 +6,7 @@ export function useApps({ invoke, openApp, route }: { invoke: Invoke; openApp: (
   const refresh = useCallback(() => setRefreshCount((count) => count + 1), []);
   const [apps, setApps] = useState<AppSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [deleting, setDeleting] = useState<string>();
   const [creating, setCreating] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState('');
@@ -43,5 +44,17 @@ export function useApps({ invoke, openApp, route }: { invoke: Invoke; openApp: (
     refresh();
   }, [invoke, refresh]);
 
-  return { apps, loading, creating, showForm, setShowForm, name, setName, platform, setPlatform, error, create, rename, refresh };
+  async function moveToTrash(id: string) {
+    if (deleting) return;
+    setDeleting(id);
+    setError('');
+    try {
+      await invoke('apps.delete', { id });
+      setApps(current => current.filter(app => app.id !== id));
+      refresh();
+    } catch (failure) { setError((failure as Error).message); }
+    finally { setDeleting(undefined); }
+  }
+
+  return { apps, loading, creating, showForm, setShowForm, name, setName, platform, setPlatform, error, create, rename, deleting, moveToTrash, refresh };
 }

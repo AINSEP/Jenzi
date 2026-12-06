@@ -122,3 +122,62 @@
 @container admin-content (max-width: 930px) { .app-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @container admin-content (max-width: 690px) { .app-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container admin-content (max-width: 430px) { .app-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Tovu admin table and legacy Security page selectors. */
+.jenzi-secrets .page { display: flex; flex-direction: column; gap: var(--space-6); }
+.jenzi-secrets .page-header-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.jenzi-secrets .page-kicker, .jenzi-trash .jini-page-kicker {
+  margin: 0; color: var(--muted); font-size: var(--text-2xs); font-weight: 600;
+  letter-spacing: .08em; text-transform: uppercase;
+}
+.jenzi-secrets .page-title { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 700; letter-spacing: -.01em; color: var(--fg); margin: 0; }
+.jenzi-secrets .page-description { font-size: var(--text-md); color: var(--muted); margin: 0; max-width: 60ch; }
+.table-scroll { overflow-x: auto; }
+.list-table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; box-shadow: var(--shadow-sm); }
+.list-table th, .list-table td { text-align: start; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); font-size: var(--text-sm); color: var(--fg-2); }
+.list-table thead th { background: var(--surface-2); font-size: var(--text-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.list-table tbody tr:last-child :is(th, td) { border-bottom: none; }
+.jenzi-trash .list-table :is(th, td):last-child { display: none; } /* Jenzi does not auto-purge. */
+.jenzi-trash .jini-empty-state { text-align: center; padding: var(--space-8) var(--space-4); color: var(--muted); }
+
+/* Tovu admin form, toolbar, and confirmation rules for Jini's unstyled widgets. */
+.jenzi-secrets .jini-secret { position: relative; display: flex; flex-direction: column; min-width: 0; }
+.jenzi-secrets .jini-secret input { width: 100%; padding-inline-end: 2.75rem; }
+.jenzi-secrets .jini-secret-toggle {
+  position: absolute; inset-block-start: 50%; inset-inline-end: 0; width: 40px; height: 40px;
+  min-height: 0; margin: 0; transform: translateY(-50%);
+  display: inline-flex; align-items: center; justify-content: center;
+  background: none; border: 0; box-shadow: none; padding: 0; border-radius: var(--r-sm);
+  color: var(--muted); cursor: pointer;
+}
+.jenzi-secrets .jini-secret-toggle:is(:hover:not(:disabled), :focus-visible) { color: var(--accent-text); }
+.jenzi-secrets .jini-secret-toggle:focus-visible { outline-offset: -5px; }
+.jenzi-secrets .jini-secret-toggle:disabled { opacity: .5; cursor: not-allowed; }
+:is(.jenzi-trash, .jenzi-secrets) .jini-toolbar {
+  display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap;
+}
+.jenzi-trash .jini-visually-hidden {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+.jenzi-trash :is(.jini-btn-secondary, .jini-btn-danger, .btn-secondary, .btn-danger) {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  min-height: 36px; padding: 6px var(--space-3);
+  border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface);
+  color: var(--fg-2); font: 600 var(--text-sm)/1.3 var(--font-ui); cursor: pointer;
+}
+.jenzi-trash :is(.jini-btn-secondary, .btn-secondary):hover:not(:disabled) { background: var(--surface-2); }
+.jenzi-trash :is(.jini-btn-secondary, .jini-btn-danger):disabled { opacity: .5; cursor: default; }
+.jenzi-trash :is(.jini-btn-danger, .btn-danger):not(:disabled) { color: var(--danger); }
+.jenzi-trash :is(.jini-btn-danger, .btn-danger):hover:not(:disabled) { background: var(--danger-bg); border-color: var(--danger); }
+.jenzi-trash .confirm-dialog {
+  border: 1px solid var(--border); border-radius: var(--r-lg); padding: var(--space-6);
+  max-width: 26rem; width: calc(100% - var(--space-6)); background: var(--surface); color: var(--fg); box-shadow: var(--shadow-md);
+}
+.jenzi-trash .confirm-dialog[open] { display: flex; flex-direction: column; gap: var(--space-4); }
+.jenzi-trash .confirm-dialog::backdrop { background: var(--jini-theme-overlay-bg); }
+.jenzi-trash .confirm-dialog h2 { margin: 0; font: 700 var(--text-lg)/1.25 var(--font-display); }
+.jenzi-trash .confirm-dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-3); }
+@container admin-content (max-width: 620px) {
+  .jenzi-trash .jini-trash-toolbar[data-selection-empty="true"] .jini-trash-bulk-action { display: none; }
+}

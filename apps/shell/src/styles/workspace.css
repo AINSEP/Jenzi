@@ -154,3 +154,5 @@
 .phone-share p { margin: 0; }
 .phone-share-body p + p { margin-top: var(--space-1); }
 .phone-share-body strong { color: var(--fg); }
+
+[data-jenzi-wrap-tabs="false"] .workbench .jini-ui-tab-bar { flex-wrap: nowrap; overflow-x: auto; }

@@ -11,7 +11,8 @@ export type Screen = {
 };
 export type ScreenPatch = Partial<Pick<Screen, 'title' | 'frame' | 'x' | 'y' | 'html'>>;
 export type SketchMark = { id: string; kind: 'note' | 'arrow' | 'box'; x: number; y: number; text?: string; appearance?: 'section-heading' };
-export type BoardSummary = { id: string; title: string; revision: number };
+type BoardIdentity = { id: string; title: string; revision: number };
+export type BoardSummary = BoardIdentity & { screenCount: number; updatedAt: string };
 export type ImageMime = 'image/png' | 'image/jpeg';
 export type ReferenceImage = { id: string; name: string; mimeType: ImageMime; width: number; height: number; x: number; y: number };
 export const maxReferenceBytes = 8 * 1024 * 1024;
@@ -24,7 +25,7 @@ export const referenceSize = ({ width, height }: Pick<ReferenceImage, 'width' | 
 };
 export type DesignTurnSummary = { turnId: string; at: string; changed: number; undone?: boolean };
 export type DesignUndo = { revision: number; conflicts: string[] };
-export type DesignBoard = BoardSummary & { screens: Screen[]; sketch: SketchMark[]; assets: ReferenceImage[]; turns: DesignTurnSummary[] };
+export type DesignBoard = BoardIdentity & { screens: Screen[]; sketch: SketchMark[]; assets: ReferenceImage[]; turns: DesignTurnSummary[] };
 export type CaptureWork = { requestId: string; screen: Screen };
 
 export type OpenBoard = DesignBoard & { route: string };
@@ -33,10 +34,13 @@ type App = { id: string };
 type Board = App & { boardId: string };
 type ScreenInput = Board & { screenId: string };
 export type DesignOperations = {
+  'design.board.remove': { input: { id: string; boardId: string }; output: object };
   'design.board.list': { input: App; output: BoardSummary[] };
   'design.board.create': { input: App & { title: string }; output: DesignBoard };
-  'design.board.add_sample': { input: App; output: BoardSummary & { route: string } };
+  'design.board.add_sample': { input: App; output: BoardIdentity & { route: string } };
   'design.board.open': { input: Board & { navigate?: boolean }; output: OpenBoard };
+  'design.view.read': { input: App; output: { lastBoardId: string | null } };
+  'design.view.open': { input: Board; output: DesignBoard };
   'design.screen.add': { input: Board & ScreenPatch; output: Screen };
   'design.screen.update': { input: ScreenInput & ScreenPatch & { revision: number }; output: Screen };
   'design.screen.duplicate': { input: ScreenInput & { revision: number }; output: Screen };

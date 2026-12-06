@@ -6,9 +6,10 @@ export type WorkbenchTabId = Lowercase<WorkbenchTab>;
 
 export const pagePaths = {
   dashboard: '/', apps: '/apps', 'agent-chat': '/agent-chat', workspace: '/workspace',
-  design: '/design', board: '/board', templates: '/templates',
+  design: '/design', board: '/board', templates: '/templates', settings: '/settings', secrets: '/secrets', trash: '/trash',
 } as const;
 export type PageId = keyof typeof pagePaths;
+export const isAppPage = (page: PageId) => page === 'workspace' || page === 'design' || page === 'board';
 export type PageSelection = { type: 'file' | 'board' | 'screen' | 'task'; id: string };
 export type PageContext = {
   route: string; page: PageId; appId?: string; tab?: WorkbenchTabId;
