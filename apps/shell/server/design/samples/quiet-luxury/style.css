@@ -1,0 +1,51 @@
+:root {
+  --paper: #f5f3ef; --ink: #111; --muted: #565049; --line: #b6aea1;
+  --sans: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  --serif: "New York", Georgia, "Times New Roman", serif;
+}
+.stage { padding: 0 28px; }
+.mast { min-height: 65px; border-bottom: 1px solid var(--line); }
+.mast .icon-button { margin-inline: -11px; }
+.brand { font: 400 22px/1 var(--serif); letter-spacing: .075em; white-space: nowrap; }
+.eyebrow { font-size: 10px; line-height: 1.4; font-weight: 650; letter-spacing: .18em; text-transform: uppercase; }
+.muted { color: var(--muted); }
+.display { font: 400 48px/.99 var(--serif); letter-spacing: -.055em; }
+.copy { font-size: 14px; line-height: 1.55; max-width: 31ch; }
+.photo { background: #e4dfd5; display: grid; place-items: center; overflow: hidden; }
+.photo svg { width: 100%; height: 100%; }
+.button-ink { background: var(--ink); color: var(--paper); }
+.button-line { border: 1px solid var(--ink); }
+.actions { margin-top: auto; padding: 14px 0 14px; }
+.note { text-align: center; font-size: 11px; color: var(--muted); margin-top: 10px; }
+.boutique figure { margin-top: 20px; }
+.boutique .photo { height: 318px; }
+.boutique figcaption { margin-top: 9px; }
+.collection { margin-top: 24px; }
+.collection h1 { margin: 9px 0 11px; }
+.product figure { margin-top: 18px; }
+.product .photo { height: 280px; }
+.product figcaption { margin-top: 9px; }
+.product-info { margin-top: 21px; }
+.product-info h1 { font-size: 45px; margin: 4px 0 7px; }
+.specs { border-top: 1px solid var(--line); margin-top: 15px; }
+.specs div { border-bottom: 1px solid var(--line); padding-block: 9px; font-size: 13px; }
+.specs dd { text-align: right; }
+.bag h1 { margin: 32px 0 22px; }
+.bag-item { display: grid; grid-template-columns: 104px 1fr; gap: 17px; padding: 15px 0 17px; border-block: 1px solid var(--line); }
+.bag-item .photo { height: 117px; }
+.bag-item h2 { font: 400 26px/1.05 var(--serif); letter-spacing: -.035em; margin: 4px 0 6px; }
+.bag-item .row { margin-top: 10px; }
+.bag-option { font-size: 12px; line-height: 1.35; }
+.delivery { margin-top: 26px; }
+.delivery h2, .summary h2 { margin-bottom: 8px; }
+.summary { margin-top: 29px; }
+.summary dl { border-block: 1px solid var(--line); padding: 9px 0; }
+.summary dl div { font-size: 13px; padding-block: 4px; }
+.summary .total { height: 49px; border-bottom: 1px solid var(--line); }
+.total dd { font: 400 25px/1 var(--serif); }
+.receipt h1 { font-size: 53px; margin: 11px 0 12px; }
+.seal { height: 144px; background: #e9e4db; display: grid; place-items: center; margin: 23px 0 24px; }
+.seal svg { width: 91px; height: 91px; }
+.confirm-details { margin-top: 21px; border-top: 1px solid var(--line); }
+.confirm-details div { min-height: 43px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.receipt .copy { max-width: none; }

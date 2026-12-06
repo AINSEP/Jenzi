@@ -1,0 +1,50 @@
+:root { --paper: #fff; --ink: #000; --sans: "Helvetica Neue", Helvetica, Arial, sans-serif; }
+.stage { padding: 0 24px; }
+.mast { min-height: 58px; border-block: 1px solid; }
+.wordmark { font-size: 35px; font-weight: 750; line-height: 1; letter-spacing: -.09em; }
+.kicker { font-size: 10px; line-height: 1.25; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; }
+.kicker.stacked { text-align: right; line-height: 1.6; }
+.signpost { align-items: flex-start; border-top: 1px solid; padding-top: 10px; }
+.stage h1 { font-size: 50px; font-weight: 750; line-height: .96; letter-spacing: -.065em; }
+.lede { max-width: 29ch; font-size: 16px; line-height: 1.43; }
+.ink { background: var(--ink); color: var(--paper); }
+.art { width: 100%; height: auto; }
+.onboarding .art { margin-top: 18px; }
+.onboarding h1 { font-size: 67px; margin: 20px 0 16px; }
+.onboarding .lede { margin-top: 14px; }
+.start { margin-top: auto; padding: 18px 0 10px; }
+.start .cta { font-weight: 700; }
+.start-note { padding: 11px 0 0; display: block; text-align: center; }
+.nav { margin-top: auto; display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid; }
+.nav button { min-height: 55px; text-align: left; padding: 9px 0 8px; display: grid; justify-items: start; gap: 2px; }
+.nav button[aria-current] { text-decoration: underline; text-underline-offset: 4px; }
+.nav button:nth-child(2) { justify-items: center; }
+.nav button:last-child { justify-items: end; }
+.feed .signpost { border: 0; padding-top: 21px; }
+.feed h1 { font-size: 49px; padding: 9px 0 12px; }
+.feed .lede { margin-bottom: 14px; }
+.feed .art { margin: 9px 0 13px; }
+.index { border-top: 1px solid; }
+.index li { display: grid; grid-template-columns: 26px 1fr auto; align-items: start; gap: 10px; padding: 15px 0; border-bottom: 1px solid; }
+.index h2 { font-size: 21px; line-height: 1.04; letter-spacing: -.035em; }
+.index p { font-size: 12px; line-height: 1.25; margin-top: 6px; }
+.index li > .kicker { margin-top: 4px; }
+.article .mast { min-height: 51px; }
+.article .icon-button { margin-inline: -12px; }
+.article .article-meta { margin-top: 20px; }
+.article h1 { font-size: 53px; margin: 12px 0; }
+.article .lede { font-size: 15px; max-width: none; }
+.article .byline { margin: 15px 0 14px; }
+.article figcaption { border-bottom: 1px solid; padding: 7px 0 9px; }
+.article .prose { padding: 14px 0 12px; }
+.article .prose p { font-size: 15px; line-height: 1.47; margin-bottom: 10px; }
+.article .prose p:first-child::first-letter { float: left; font-size: 46px; line-height: .8; font-weight: 750; margin: 4px 7px 0 0; }
+.article .article-end { margin-top: auto; border-top: 1px solid; min-height: 38px; }
+.saved-title { margin: 34px 0 32px; }
+.saved-title h1 { font-size: 69px; margin: 7px 0 12px; }
+.saved-title .lede { max-width: none; }
+.saved .index li { min-height: 98px; padding-block: 18px; }
+.saved .index .icon-button { width: 33px; margin-right: -5px; }
+.progress-track { display: block; width: 92px; height: 3px; border: 1px solid; margin-top: 9px; }
+.progress-track::after { content: ''; display: block; width: 38%; height: 1px; background: var(--ink); }
+.shelf { margin-top: 23px; border-top: 1px solid; padding: 10px 0; }

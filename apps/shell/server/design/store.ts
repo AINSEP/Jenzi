@@ -82,8 +82,8 @@ export function createBoardStore(dataDir: string) {
   return {
     readAll,
     async list(id: string) { return (await readAll(id)).map(boardSummary); },
-    async create(id: string, title: string) {
-      const board: StoredBoard = { id: randomUUID(), title, revision: 1, screens: [], sketch: [], removed: [], assets: [] };
+    async create(id: string, title: string, { screens = [], sketch = [] }: Partial<Pick<StoredBoard, 'screens' | 'sketch'>> = {}) {
+      const board: StoredBoard = { id: randomUUID(), title, revision: 1, screens, sketch, removed: [], assets: [] };
       const dir = await resolvePath(id);
       await mkdir(dir, { recursive: true, mode: 0o700 });
       await writeJsonFileAtomicAsync({ filePath: await child(dir, fileName(board.id)), data: board });

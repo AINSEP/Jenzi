@@ -67,6 +67,7 @@ export const parity = {
   'workspace.delete_files': { tool: 'workspace.delete_files' },
   'design.board.list': { tool: 'design.board.list' },
   'design.board.create': { tool: 'design.board.create' },
+  'design.board.add_sample': { tool: 'design.board.add_sample' },
   'design.board.open': { tool: 'design.board.open' },
   'design.screen.add': { tool: 'design.screen.add' },
   'design.screen.update': { tool: 'design.screen.update' },
