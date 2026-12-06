@@ -219,7 +219,7 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
               ...launchOptions(scope?.preferSubagents, input.agentId),
               systemPromptOverlay: `${instructions} ${ainsepGuidance} ${browserGuidance} ${guidance.prompt} ${scope?.workspace
                 ? `The current workspace targets ${scope.workspace.snapshot.platform}. ${workspaceInstructions}`
-                : 'Use apps.create to create an empty project when asked. Set platform to expo for an Expo or React Native app, then tell the user to open its workspace to build it.'} ${scope?.replyLength ? replyGuidance[scope.replyLength] : ''}`,
+                : 'Use apps.list to find apps and apps.open to open the requested app by ID. Use apps.create when asked to create an app. React and Expo projects start empty. Set platform to expo for an Expo or React Native app, or linked for a scaffolded Web + Expo task app.'} ${scope?.replyLength ? replyGuidance[scope.replyLength] : ''}`,
             },
           };
         },

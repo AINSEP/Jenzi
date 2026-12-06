@@ -32,11 +32,18 @@ export type WorkspaceSnapshot = WorkspaceSource & {
   expoPreviewUrl?: string;
   webPreviewUrl?: string;
 };
-export type PreviewArtifact = { key: string } & ({ html: string } | { expoUrl: string; webUrl?: string; revision?: string; nativeCommand?: string });
+export type PreviewArtifact = { key: string; revision: string } & ({ html: string } | { expoUrl: string; webUrl?: string; nativeCommand?: string });
+export type PreviewRuntimeReport = { kind: 'error' | 'unhandledrejection'; message: string };
+export type PreviewBuildStatus = { revision: string; ok: boolean; error?: string };
+export type PreviewObservation = { shownRevision: string | null; runtimeErrors: PreviewRuntimeReport[]; observed: boolean };
+export type PreviewStatus = PreviewObservation & { lastBuild: PreviewBuildStatus | null };
 export type PreviewView = { artifact: PreviewArtifact | null; error?: string; needsExpoSdk?: true; leaseVersion?: number };
 export const engineNames = { claude: 'Claude Code', codex: 'Codex', antigravity: 'agy' } as const;
 export type EngineId = keyof typeof engineNames;
 export type EngineSelection = { agentId: EngineId; model?: string; reasoning?: string };
+export const showPhonePreviewEvent = 'jenzi:show-phone-preview';
+export type WindowEvent = { type: 'navigate'; route: string } | { type: 'show-phone-preview'; id: string };
+export type PhonePreviewStatus = 'pending' | 'ready' | 'stopped' | 'sdk-required';
 export type AgentReply = { text: string; workspace?: WorkspaceSource; app?: AppSummary; error?: string };
 export type AgentInventory = {
   id: EngineId; name: string; available: boolean; authStatus?: 'ok' | 'missing' | 'unknown';
@@ -60,7 +67,8 @@ export type Operations = {
   'workspace.read_source': { input: { id: string }; output: WorkspaceSource };
   'workspace.save_file': { input: { id: string; path: string; content: string; revision: RevisionToken }; output: WorkspaceSource };
   'workspace.preview': { input: { id: string; viewId?: string }; output: PreviewView };
-  'workspace.preview_shown': { input: { id: string; viewId: string; leaseVersion: number }; output: object };
+  'workspace.preview_shown': { input: { id: string; viewId: string; leaseVersion: number; visible?: boolean }; output: object };
+  'workspace.preview_errors': { input: { id: string; viewId: string; leaseVersion: number; revision: string; report: PreviewRuntimeReport }; output: object };
   'workspace.expo_offer': { input: { id: string }; output: { html?: string } };
   'workspace.expo_answer': { input: { id: string; token: string; decision: 'download' | 'cancel' }; output: object };
   'workspace.write_files': { input: { id: string; files: Files | FileWrite[]; revision: RevisionToken; platform?: AppPlatform }; output: WorkspaceSnapshot };
@@ -68,7 +76,7 @@ export type Operations = {
   'workspace.refresh_preview': { input: { id: string }; output: PreviewView };
   'workspace.offline_todo': { input: { id: string }; output: WorkspaceSnapshot };
   'agent.inventory': { input: { rescan?: boolean }; output: AgentInventory[] };
-  'agent.reply': { input: { id?: string; selection: EngineSelection; prompt: string; threadId?: string; message?: string; previousReplyId?: string; replyId?: string; preferSubagents?: boolean; folders?: string[] }; output: AgentReply };
+  'agent.reply': { input: { id?: string; selection: EngineSelection; prompt: string; threadId?: string; message?: string; previousReplyId?: string; replyId?: string; preferSubagents?: boolean; folders?: string[]; windowEvents?: true }; output: AgentReply };
 };
 export type Invoke = <K extends keyof Operations>(
   tool: K, input: Operations[K]['input'], signal?: AbortSignal,

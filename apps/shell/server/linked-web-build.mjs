@@ -1,5 +1,6 @@
 import { resolve, sep } from 'node:path';
 import { build } from 'vite';
+import { previewErrorScript } from '../src/shared/preview-errors.mjs';
 
 const [stage, outDir, base, api] = process.argv.slice(2);
 const root = resolve(stage, 'apps/web');
@@ -11,6 +12,9 @@ await build({
   build: { outDir, emptyOutDir: true, assetsDir: 'web-assets', modulePreload: false },
   plugins: [{
     name: 'jenzi-linked-imports', enforce: 'pre',
+    transformIndexHtml: { order: 'post', handler: () => [
+      { tag: 'script', injectTo: 'head-prepend', children: previewErrorScript },
+    ] },
     resolveId(name, importer) {
       if (!importer || !sources.some((src) => importer.startsWith(src))) return;
       if (allowed.has(name)) return;

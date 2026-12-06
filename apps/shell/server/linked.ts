@@ -63,6 +63,11 @@ module.exports = config;
 `;
 
 type Cache = ReturnType<typeof createExpoCache>;
+export class InvalidBoardCommand extends Error {
+  readonly status: number;
+  constructor(message: string, status = 400) { super(message); this.status = status; }
+}
+
 type BoardRecord = { token: string; board: Board; titleLimit: number };
 
 /** Read the starter's declared rule as data, without evaluating agent-editable source in Jenzi. */
@@ -131,6 +136,23 @@ export function createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, lis
     return board;
   }
 
+  function applyBoardCommand(record: BoardRecord, command: unknown, titleLimit = record.titleLimit): Board {
+    if (!command || typeof command !== 'object' || Array.isArray(command)) throw new InvalidBoardCommand('Invalid task command.');
+    const typed = command as Command;
+    if (typed.type === 'add' && record.board.tasks.length >= 100) throw new InvalidBoardCommand('The Board is full.', 409);
+    try { record.board = reduceBoard({ board: record.board, command: typed, newId: randomUUID(), titleLimit }); }
+    catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      throw new InvalidBoardCommand(error.message);
+    }
+    return record.board;
+  }
+
+  function board(id: string, command?: unknown): Board {
+    const record = boardFor(id);
+    return command === undefined ? record.board : applyBoardCommand(record, command);
+  }
+
   async function handleBoard(record: BoardRecord, request: IncomingMessage, response: ServerResponse, allowedOrigin: string,
     { allowSandbox = false, titleLimit = record.titleLimit } = {}) {
     const origin = request.headers.origin;
@@ -145,17 +167,24 @@ export function createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, lis
     }
     if (request.method === 'POST') {
       if (request.headers['content-type'] !== 'application/json') { response.writeHead(415).end(); return; }
-      let body = '';
+      const chunks: Buffer[] = [];
+      let bytes = 0;
       try {
-        for await (const part of request) {
-          body += part;
-          if (body.length > 2048) { response.writeHead(413).end(); return; }
+        for await (const part of request.iterator({ destroyOnReturn: false })) {
+          bytes += part.length;
+          if (bytes > 8192) {
+            request.resume();
+            response.writeHead(413).end();
+            return;
+          }
+          chunks.push(part);
         }
-        const command = JSON.parse(body) as Command;
-        if (!command || typeof command !== 'object') throw new RangeError();
-        if (command.type === 'add' && record.board.tasks.length >= 100) { response.writeHead(409).end(); return; }
-        record.board = reduceBoard({ board: record.board, command, newId: randomUUID(), titleLimit });
-      } catch { response.writeHead(400).end('{"error":"Invalid task command"}'); return; }
+        applyBoardCommand(record, JSON.parse(Buffer.concat(chunks).toString('utf8')), titleLimit);
+      } catch (error) {
+        if (!(error instanceof InvalidBoardCommand || error instanceof SyntaxError)) throw error;
+        response.writeHead(error instanceof InvalidBoardCommand ? error.status : 400).end('{"error":"Invalid task command"}');
+        return;
+      }
     } else if (request.method !== 'GET') { response.writeHead(405).end(); return; }
     response.end(JSON.stringify(record.board));
   }
@@ -290,7 +319,7 @@ export function createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, lis
     } finally { await rm(stage, { recursive: true, force: true }); }
   }
 
-  return { render, phone, installApproved, installed: async () => Boolean(await installedModules()), async close() {
+  return { render, phone, board, installApproved, installed: async () => Boolean(await installedModules()), async close() {
     shutdown.abort();
     if (pair) await pair.then((listeners) => listeners.close(), () => {});
   } };

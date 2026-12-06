@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
+import { channel } from 'node:diagnostics_channel';
 import { addAbortListener } from 'node:events';
 import { watch, type FSWatcher } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
 import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
-import { ToolInputError } from '@jini-ai/core';
+import { redactSecrets, ToolInputError } from '@jini-ai/core';
 import { createGuardedFileReader, createNodeGuardedReaderFilesystem, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { openFileTreeProject, ProjectError, type FileChange, type FileTreeProject, type ProjectFilesystemPort, type RevisionToken } from '@jini-ai/vibecoding/node';
-import { appIdPattern, isEditableSourcePath, type AppPlatform, type AppSummary, type Files, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { appIdPattern, isEditableSourcePath, type AppPlatform, type AppSummary, type Files, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { ExpoSetupRequired } from './expo-cache.ts';
 import type { createExpoPreview } from './expo-preview.ts';
 import { reporter } from './daemon-http.ts';
@@ -43,6 +44,7 @@ type BuildEntry = { revisionId?: string; lastGood: PreviewView['artifact']; resu
 type BuiltPreview = { preview: string | null; reservation?: Awaited<ReturnType<ReturnType<typeof createExpoPreview>['render']>> & {
   webUrl?: string; api?: string;
 } };
+const previewBuilds = channel('jenzi.preview.build');
 const sourceDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /** Cancel one caller's wait without cancelling work another view still needs. */
@@ -57,6 +59,7 @@ async function waitForWork<T>(work: Promise<T>, signal: AbortSignal): Promise<T>
 /** Compose Jini's project API with local app metadata and the preview compilers. */
 export function createProjects(dataDir: string, expo: ReturnType<typeof createExpoPreview>, onChanged: (id: string) => void) {
   const builds = new Map<string, BuildEntry>();
+  const lastBuilds = new Map<string, PreviewBuildStatus>();
   const writes = new Map<string, Promise<WorkspaceSnapshot>>();
   const committing = new Map<string, Pick<WorkspaceSource, 'files' | 'platform'>>();
   const watched = new Map<string, { users: number; stop: () => void }>();
@@ -189,6 +192,7 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
   }
 
   async function preview(id: string, platform: AppPlatform, files: Files, signal: AbortSignal): Promise<BuiltPreview> {
+    if (Object.keys(files).length) previewBuilds.publish({ appId: id, platform });
     if (platform === 'linked') return { preview: null, reservation: await expo.linked.render(id, files, signal) };
     if (platform === 'react') return { preview: await renderPreview(files) };
     if (!Object.keys(files).length) return { preview: null };
@@ -306,10 +310,11 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     const entry = buildEntry(id);
     const key = randomUUID();
     const before = entry.lastGood;
+    lastBuilds.set(id, { revision: revision.revisionId, ok: true });
     if (output.reservation && !await output.reservation.activate(revision)) {
       if (!output.reservation.webUrl) {
         const newer = await expo.lastGood(id);
-        entry.lastGood = newer ? { key: newer.key, expoUrl: newer.url } : null;
+        entry.lastGood = newer ? { key: newer.key, expoUrl: newer.url, revision: newer.revision.revisionId } : null;
         entry.revisionId = newer?.revision.revisionId;
       }
     } else {
@@ -317,7 +322,8 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
       entry.lastGood = pair?.webUrl ? {
         key, expoUrl: pair.url, webUrl: pair.webUrl, revision: revision.revisionId,
         nativeCommand: 'EXPO_PUBLIC_BOARD_API=' + pair.api + ' npm run ios',
-      } : pair ? { key, expoUrl: pair.url } : output.preview ? { key, html: output.preview } : null;
+      } : pair ? { key, expoUrl: pair.url, revision: revision.revisionId }
+        : output.preview ? { key, html: output.preview, revision: revision.revisionId } : null;
       entry.revisionId = revision.revisionId;
     }
     entry.result = { artifact: entry.lastGood };
@@ -331,7 +337,7 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
       const { files, platform, revision } = await readSource(id, signal);
       if (!entry.lastGood && platform === 'expo') {
         const good = await expo.lastGood(id);
-        if (good) entry.lastGood = { key: good.key, expoUrl: good.url };
+        if (good) entry.lastGood = { key: good.key, expoUrl: good.url, revision: good.revision.revisionId };
       }
       if (platform === 'expo' && !await expo.installed()) throw new ExpoSetupRequired();
       if (!force && entry.revisionId === revision.revisionId && entry.result) return entry.result;
@@ -342,6 +348,10 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
       } catch (error) {
         signal.throwIfAborted();
         entry.revisionId = revision.revisionId;
+        if (!(error instanceof ExpoSetupRequired)) {
+          const message = error instanceof Error ? error.message : 'The build failed.';
+          lastBuilds.set(id, { revision: revision.revisionId, ok: false, error: redactSecrets({ input: message }).slice(0, 2000) });
+        }
         throw error;
       }
     } catch (error) {
@@ -436,7 +446,8 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     finally { writes.delete(id); }
   }
 
-  return { list, summary, create, rename, readWorkspace, readSource, readPreview, update, root, async close() {
+  return { list, summary, create, rename, readWorkspace, readSource, readPreview, update, root,
+    lastBuild: (id: string) => lastBuilds.get(id) ?? null, async close() {
     lifecycle.abort();
     for (const entry of watched.values()) entry.stop();
     watched.clear();

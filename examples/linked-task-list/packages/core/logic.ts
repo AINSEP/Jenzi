@@ -1,4 +1,4 @@
-import type { Board, Command, Filter, Task, ThemeId } from './types.ts';
+import type { Board, Command, Filter, Task, TaskFields, ThemeId } from './types.ts';
 
 export const themeIds = ['glass', 'light', 'bold', 'pastel'] as const satisfies readonly ThemeId[];
 export const filters = [
@@ -40,6 +40,20 @@ export function taskTitle({ title, titleLimit = maxTitleLength }: { title: unkno
   return clean.length && clean.length <= titleLimit ? clean : null;
 }
 
+function taskFields(value: unknown): TaskFields {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new RangeError('Task fields must be an object.');
+  const entries = Object.entries(value);
+  if (entries.length > 8) throw new RangeError('A task supports at most eight fields.');
+  for (const [key, field] of entries) {
+    if (!/^[a-z][A-Za-z0-9]{0,31}$/.test(key)
+      || !(typeof field === 'boolean' || typeof field === 'number' && Number.isFinite(field)
+        || typeof field === 'string' && field.length <= 500)) {
+      throw new RangeError('Invalid task field name or value.');
+    }
+  }
+  return Object.fromEntries(entries);
+}
+
 /** Apply one validated command to a board.
  * @param input - Board, command and injected new-task ID.
  * @returns Updated board with a monotonically increasing revision.
@@ -52,7 +66,13 @@ export function reduceBoard({ board, command, newId, titleLimit = maxTitleLength
   if (command.type === 'add') {
     const title = taskTitle({ title: command.title, titleLimit });
     if (!title) throw new RangeError(`Enter a task title of 1–${titleLimit} characters.`);
-    tasks = [{ id: newId, title, done: false, label: 'Inbox' }, ...tasks];
+    const fields = command.fields === undefined ? undefined : taskFields(command.fields);
+    tasks = [{ id: newId, title, done: false, label: 'Inbox', ...(fields === undefined ? {} : { fields }) }, ...tasks];
+  } else if (command.type === 'set') {
+    const task = tasks.find(({ id }) => id === command.id);
+    if (!task) throw new RangeError('Task not found.');
+    const fields = taskFields({ ...task.fields, ...taskFields(command.fields) });
+    tasks = tasks.map((row) => row.id === command.id ? { ...row, fields } : row);
   } else if (command.type === 'toggle') {
     if (!tasks.some(({ id }) => id === command.id)) throw new RangeError('Task not found.');
     tasks = tasks.map((task) => task.id === command.id ? { ...task, done: !task.done } : task);

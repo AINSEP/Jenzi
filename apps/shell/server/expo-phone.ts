@@ -31,59 +31,85 @@ module.exports = (asset) => {
 export function createPhonePreview({ dataDir, expoModules, metroConfig, portPlan }: {
   dataDir: string; expoModules: string; metroConfig: string; portPlan: PortPlan;
 }) {
-  let session: { signal: AbortSignal; done: Promise<void> } | undefined;
+  type Session = { id: string; signal: AbortSignal; controller: AbortController; ready: boolean; done: Promise<void> };
+  let session: Session | undefined;
 
-  async function open({ app, files, linked, signal, send }: {
-    app: AppSummary; files: Files; linked?: LinkedPhone; signal: AbortSignal; send: (url: string) => void;
+  async function open({ id, signal: requestSignal, send, prepare }: {
+    id: string; signal: AbortSignal; send: (url: string) => void;
+    prepare: (signal: AbortSignal) => Promise<{ app: AppSummary; files: Files; linked?: LinkedPhone }>;
   }) {
     if (session) {
       if (!session.signal.aborted) throw new Error('Close the other phone preview in Jenzi before opening a new one.');
       await session.done.catch(() => {});
     }
-    signal.throwIfAborted();
+    requestSignal.throwIfAborted();
     if (session) throw new Error('Another phone preview is starting. Try again.');
     const dir = join(dataDir, 'expo', 'phone');
     let root: string | undefined;
-    const done = runPhonePreview({ signal, name: app.name, sdk: expoDependencies.expo, portPlan, send, async stage({ prefix, signal }) {
-      await mkdir(dir, { recursive: true });
-      root = await realpath(await mkdtemp(join(dir, 'session-')));
-      const cwd = linked ? join(root, 'apps/mobile') : root;
-      const appPath = linked ? 'apps/mobile/app.json' : 'app.json';
-      const configPath = linked ? 'apps/mobile/metro.config.cjs' : 'metro.config.cjs';
-      const modules = linked?.modules ?? expoModules;
-      const config = JSON.parse((linked?.files ?? expoAppFiles)[appPath]);
-      config.expo.name = app.name;
-      const projectFiles = linked ? linked.files : {
-        ...Object.fromEntries(Object.entries(files).filter(([path]) => path.startsWith('src/'))), ...expoAppFiles,
-      };
-      if (!(linked ? projectFiles['apps/mobile/src/App.tsx'] : projectFiles['src/App.tsx'])) {
-        throw new Error('Build an Expo app in this workspace before opening the phone preview.');
-      }
-      const staged = { ...projectFiles, [appPath]: JSON.stringify(config),
-        [configPath]: (linked?.metroConfig ?? metroConfig) + '\n'
-          + (linked ? '' : "const phoneModules = require('node:fs').realpathSync(resolve(__dirname, 'node_modules'));\n"
-            + 'config.watchFolders = [phoneModules]; config.resolver.nodeModulesPaths = [phoneModules];\n')
-          // SDK 58's dev transform injects its public env module into imports from app source.
-          + "allowed.add('expo/virtual/env'); allowed.add('react/jsx-dev-runtime');\n"
-          + "config.transformer.assetPlugins = [...(config.transformer.assetPlugins ?? []), require.resolve('./phone-assets.cjs')];\n",
-        [linked ? 'apps/mobile/phone-assets.cjs' : 'phone-assets.cjs']:
-          phoneAssets(prefix, linked ? [cwd, join(root, 'packages'), modules] : [cwd, modules]),
-      };
-      await symlink(modules, join(root, 'node_modules'), 'dir');
-      await Promise.all(Object.entries(staged).map(async ([path, content]) => {
-        const dest = join(root!, path);
-        await mkdir(dirname(dest), { recursive: true });
-        await writeFile(dest, content);
-      }));
-      signal.throwIfAborted();
-      return { cwd, cli: join(modules, 'expo/bin/cli'), board: linked?.board };
-    } }).finally(async () => {
+    const controller = new AbortController();
+    const signal = AbortSignal.any([requestSignal, controller.signal]);
+    const active: Session = { id, signal, controller, ready: false, done: Promise.resolve() };
+    session = active;
+    active.done = prepare(signal).then(({ app, files, linked }) => runPhonePreview({
+      signal, name: app.name, sdk: expoDependencies.expo, portPlan,
+      send(url) {
+        signal.throwIfAborted();
+        active.ready = true;
+        send(url);
+      },
+      async stage({ prefix, signal }) {
+        await mkdir(dir, { recursive: true });
+        root = await realpath(await mkdtemp(join(dir, 'session-')));
+        const cwd = linked ? join(root, 'apps/mobile') : root;
+        const appPath = linked ? 'apps/mobile/app.json' : 'app.json';
+        const configPath = linked ? 'apps/mobile/metro.config.cjs' : 'metro.config.cjs';
+        const modules = linked?.modules ?? expoModules;
+        const config = JSON.parse((linked?.files ?? expoAppFiles)[appPath]);
+        config.expo.name = app.name;
+        const projectFiles = linked ? linked.files : {
+          ...Object.fromEntries(Object.entries(files).filter(([path]) => path.startsWith('src/'))), ...expoAppFiles,
+        };
+        if (!(linked ? projectFiles['apps/mobile/src/App.tsx'] : projectFiles['src/App.tsx'])) {
+          throw new Error('Build an Expo app in this workspace before opening the phone preview.');
+        }
+        const staged = { ...projectFiles, [appPath]: JSON.stringify(config),
+          [configPath]: (linked?.metroConfig ?? metroConfig) + '\n'
+            + (linked ? '' : "const phoneModules = require('node:fs').realpathSync(resolve(__dirname, 'node_modules'));\n"
+              + 'config.watchFolders = [phoneModules]; config.resolver.nodeModulesPaths = [phoneModules];\n')
+            // SDK 58's dev transform injects its public env module into imports from app source.
+            + "allowed.add('expo/virtual/env'); allowed.add('react/jsx-dev-runtime');\n"
+            + "config.transformer.assetPlugins = [...(config.transformer.assetPlugins ?? []), require.resolve('./phone-assets.cjs')];\n",
+          [linked ? 'apps/mobile/phone-assets.cjs' : 'phone-assets.cjs']:
+            phoneAssets(prefix, linked ? [cwd, join(root, 'packages'), modules] : [cwd, modules]),
+        };
+        await symlink(modules, join(root, 'node_modules'), 'dir');
+        await Promise.all(Object.entries(staged).map(async ([path, content]) => {
+          const dest = join(root!, path);
+          await mkdir(dirname(dest), { recursive: true });
+          await writeFile(dest, content);
+        }));
+        signal.throwIfAborted();
+        return { cwd, cli: join(modules, 'expo/bin/cli'), board: linked?.board };
+      },
+    })).catch(error => {
+      // Agent stop also works during startup. End the owner's stream normally in that case.
+      if (!controller.signal.aborted) throw error;
+    }).finally(async () => {
       try { if (root) await rm(root, { recursive: true, force: true }); }
       finally { session = undefined; }
     });
-    session = { signal, done };
-    return done;
+    return active.done;
   }
 
-  return { open };
+  function status(id: string) {
+    return session?.id === id && !session.signal.aborted ? session.ready ? 'ready' : 'pending' : 'stopped';
+  }
+
+  async function stop(id: string) {
+    if (session?.id !== id) return;
+    session.controller.abort();
+    await session.done;
+  }
+
+  return { open, status, stop };
 }

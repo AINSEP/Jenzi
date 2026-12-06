@@ -1,9 +1,10 @@
 import { ToolInputError, type ToolRegistration } from '@jini-ai/core';
 import { findCapabilityInputError, type CapabilityDef, type CapabilityInputSchema } from '@jini-ai/core/contracts/capabilities';
-import { appPlatforms, type AppPlatform, type AppSummary, type Files, type Operations, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { appIdPattern, appPlatforms, type AppPlatform, type AppSummary, type Files, type Operations, type PhonePreviewStatus, type PreviewObservation, type PreviewStatus, type WindowEvent, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { livePreviewPath, workspacePath } from '../src/shared/paths.ts';
 import { needsApproval, type ToolEffect } from '../src/shared/engine-policy.ts';
 import { createExpoPreview } from './expo-preview.ts';
-import type { LinkedPreviewListeners } from './linked.ts';
+import { InvalidBoardCommand, type LinkedPreviewListeners } from './linked.ts';
 import type { PortPlan } from './port-plan.ts';
 import { ExpoSetupRequired } from './expo-cache.ts';
 import { createProjects, isSourcePath, maxProjectFiles, maxSourceBytes } from './projects.ts';
@@ -31,10 +32,20 @@ const filesInput = {
     required: ['path', 'content'], additionalProperties: false },
 } as const;
 const capabilities = {
+  'apps.list': { description: 'List existing Jenzi apps with their IDs, names and platforms.', risk: 'read', properties: {} },
+  'apps.open': { description: 'Open an existing app by ID in the calling Jenzi window. Returns its workspace route.', risk: 'write', properties: { id: { type: 'string' } }, required: ['id'] },
   'apps.create': { description: 'Create a Jenzi project. Use react for browser, expo for mobile, or linked for the paired Web + Expo task template.', risk: 'write', properties: { name: { type: 'string' }, platform: platformInput }, required: ['name'] },
   'workspace.rename_app': { description: 'Rename the current Jenzi app. This updates its displayed name without moving or rebuilding the project.', risk: 'write', properties: { name: { type: 'string' } }, required: ['name'] },
   'workspace.read': { description: 'List the current project files. Pass a path to read that file.', risk: 'read', properties: { path: { type: 'string' } } },
   'workspace.write_files': { description: 'Save full source files as one revision. For linked apps, use apps/web/src, apps/mobile/src, and packages/core. Send files as an array of {path, content}. Existing callers may also send a path-to-content object. In an empty workspace, platform selects react or expo. React needs src/main.jsx. Expo needs a default component in src/App.tsx and logic in src/hooks.ts. The build must pass before saving.', risk: 'write', properties: { files: filesInput, platform: platformInput }, required: ['files'] },
+  'workspace.apply_starter': { description: 'Apply the offline todo starter to an empty React workspace.', risk: 'write',
+    properties: { starter: { type: 'string', enum: ['offline-todo'] } }, required: ['starter'] },
+  'workspace.board': { description: 'Read the current linked Board, or update it with a command such as {type:"theme",id:"pastel"}, {type:"add",title:"Task"}, or {type:"toggle",id:"task-id"}. Does not edit source.',
+    risk: 'write', properties: { command: { type: 'object' } } },
+  'workspace.phone_qr': { description: 'Show the current Expo or linked app’s phone preview panel, check its status, or stop its LAN session. Only the owner can start sharing.',
+    risk: 'write', properties: { action: { type: 'string', enum: ['show', 'status', 'stop'] } }, required: ['action'] },
+  'workspace.preview_status': { description: 'Read the current Preview’s last build, shown revision and observed web runtime errors without rebuilding.',
+    risk: 'read', properties: {} },
   'workspace.build': { description: 'Compile the current project and return the build result.', risk: 'write', properties: {} },
   'workspace.refresh_preview': { description: 'Rebuild Preview from the current files and notify open previews.', risk: 'write', properties: {} },
 } satisfies Record<string, { description: string; risk: CapabilityDef['risk'] } & Omit<CapabilityInputSchema, 'type'>>;
@@ -42,13 +53,13 @@ const capabilities = {
 type ProjectTool = keyof typeof capabilities;
 // The host classifies effects. A write's ability to change local state does not make it consequential.
 const effects: Record<ProjectTool, readonly ToolEffect[]> = {
-  'apps.create': ['write'], 'workspace.rename_app': ['write'], 'workspace.read': ['read'], 'workspace.write_files': ['write'],
-  'workspace.build': ['write'], 'workspace.refresh_preview': ['write'],
+  'apps.list': ['read'], 'apps.open': ['write'], 'apps.create': ['write'], 'workspace.apply_starter': ['write'], 'workspace.rename_app': ['write'], 'workspace.read': ['read'], 'workspace.write_files': ['write'],
+  'workspace.board': ['write'], 'workspace.phone_qr': ['write'], 'workspace.preview_status': ['read'], 'workspace.build': ['write'], 'workspace.refresh_preview': ['write'],
 };
 
 export function engineToolCatalog(workspace: boolean) {
   return (Object.keys(capabilities) as ProjectTool[])
-    .filter((tool) => workspace ? tool.startsWith('workspace.') : tool === 'apps.create')
+    .filter((tool) => workspace ? tool.startsWith('workspace.') : tool.startsWith('apps.'))
     .map((tool) => {
       const { description, risk, ...schema } = capabilities[tool];
       const capability: CapabilityDef = { id: tool.replace('.', '_'), description, risk, surface: 'server',
@@ -58,7 +69,7 @@ export function engineToolCatalog(workspace: boolean) {
 }
 
 export type WorkspaceScope = { id: string; snapshot: WorkspaceSource; updated?: WorkspaceSnapshot; renamedApp?: AppSummary };
-export type AgentToolScope = { workspace?: WorkspaceScope; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[] };
+export type AgentToolScope = { workspace?: WorkspaceScope; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onWindowEvent?: (event: WindowEvent) => void; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[] };
 
 function fileEntries(value: unknown): unknown[] {
   return Array.isArray(value) ? value : Object.entries(object(value)).map(([path, content]) => ({ path, content }));
@@ -94,7 +105,7 @@ function platform(value: unknown): AppPlatform | undefined {
 
 /** The same project action entry point handles the shell and the scoped CLI tool server. */
 export function createProjectTools(dataDir: string, shellOrigin: string, onChanged: (id: string) => void, portPlan: PortPlan,
-  linkedPreview?: LinkedPreviewListeners) {
+  linkedPreview: LinkedPreviewListeners | undefined, previewObservation: (id: string) => PreviewObservation) {
   const expo = createExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview);
   const projects = createProjects(dataDir, expo, onChanged);
 
@@ -153,6 +164,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   }
 
   async function callFromAgent(tool: unknown, args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal) {
+    signal.throwIfAborted();
     const workspace = scope.workspace;
     const entry = engineToolCatalog(Boolean(workspace)).find((entry) => entry.tool === tool);
     if (!entry) throw new BadRequest('Tool unavailable in this chat.');
@@ -160,7 +172,44 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       ? { ...args, files: fileEntries(args.files) } : args;
     const error = findCapabilityInputError({ capability: entry.capability, input });
     if (error) throw new BadRequest(error);
+    if (tool === 'apps.open') {
+      const id = string(args.id, 36);
+      if (!appIdPattern.test(id)) throw new BadRequest('Invalid app ID.');
+      const app = await projects.summary(id).catch(error => {
+        if (error.code === 'ENOENT') throw new BadRequest('App not found.');
+        throw error;
+      });
+      const route = workspacePath(app.id);
+      scope.onWindowEvent?.({ type: 'navigate', route });
+      return { app, route };
+    }
     if (!workspace) return dispatch(tool, args, signal);
+    if (tool === 'workspace.board') {
+      if (workspace.snapshot.platform !== 'linked') throw new BadRequest('The Board is available only in linked apps.');
+      try { return expo.linked.board(workspace.id, args.command); }
+      catch (error) {
+        if (error instanceof InvalidBoardCommand) throw new BadRequest(error.message);
+        throw error;
+      }
+    }
+    if (tool === 'workspace.preview_status') {
+      const id = workspace.id;
+      return { lastBuild: projects.lastBuild(id), ...previewObservation(id) } satisfies PreviewStatus;
+    }
+    if (tool === 'workspace.phone_qr') {
+      const { id, snapshot: { platform } } = workspace;
+      if (platform !== 'expo' && platform !== 'linked') throw new BadRequest('This app does not use Expo.');
+      if (args.action === 'stop') {
+        await expo.phone.stop(id);
+        return { status: 'stopped' };
+      }
+      const installed = await (platform === 'linked' ? expo.linked.installed() : expo.installed());
+      signal.throwIfAborted();
+      const status: PhonePreviewStatus = installed ? expo.phone.status(id) : 'sdk-required';
+      if (args.action === 'status') return { status };
+      scope.onWindowEvent?.({ type: 'show-phone-preview', id });
+      return { status: status === 'stopped' ? 'pending' : status, route: livePreviewPath(id) };
+    }
     const scopedInput = { ...input, id: workspace.id, revision: workspace.snapshot.revision };
     if (tool === 'workspace.rename_app') {
       const app = await dispatch('apps.rename', { id: workspace.id, name: string(args.name, 80) }, signal);
@@ -177,8 +226,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       workspace.snapshot = output;
       return { platform: output.platform, files: Object.keys(output.files) };
     }
-    if (tool === 'workspace.write_files') {
-      const output = await dispatch(tool, scopedInput, signal) as WorkspaceSnapshot;
+    if (tool === 'workspace.write_files' || tool === 'workspace.apply_starter') {
+      const output = await dispatch(tool === 'workspace.apply_starter' ? 'workspace.offline_todo' : tool, scopedInput, signal) as WorkspaceSnapshot;
       workspace.snapshot = output;
       if (output.changes.length) workspace.updated = output;
       return { platform: output.platform, files: Object.keys(output.files), built: Boolean(output.preview || output.expoPreviewUrl),
@@ -217,13 +266,15 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     });
   }
 
-  async function openPhonePreview(id: string, signal: AbortSignal, send: (url: string) => void) {
-    const app = await projects.summary(id);
-    if (app.platform !== 'expo' && app.platform !== 'linked') throw new BadRequest('This app does not use Expo.');
-    const { files } = await projects.readSource(id, signal);
-    if (app.platform === 'expo' && !await expo.installed()) throw new ExpoSetupRequired();
-    const linked = app.platform === 'linked' ? await expo.linked.phone(id, files) : undefined;
-    return expo.phone.open({ app, files, linked, signal, send });
+  function openPhonePreview(id: string, signal: AbortSignal, send: (url: string) => void) {
+    return expo.phone.open({ id, signal, send, async prepare(signal) {
+      const app = await projects.summary(id);
+      if (app.platform !== 'expo' && app.platform !== 'linked') throw new BadRequest('This app does not use Expo.');
+      const { files } = await projects.readSource(id, signal);
+      if (app.platform === 'expo' && !await expo.installed()) throw new ExpoSetupRequired();
+      const linked = app.platform === 'linked' ? await expo.linked.phone(id, files) : undefined;
+      return { app, files, linked };
+    } });
   }
 
   return { dispatch, registrations, openPreviewView: expo.openView, readSource: projects.readSource, openPhonePreview,

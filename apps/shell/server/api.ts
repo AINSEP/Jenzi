@@ -1,12 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
-import { ToolInputError } from '@jini-ai/core';
+import { redactSecrets, ToolInputError } from '@jini-ai/core';
 import type { NativeFolderPicker } from '@jini-ai/cms/fs-files/native-folder-picker';
 import type { AgentEvent } from '@jini-ai/chat/core';
 import { createSseStream } from '@jini-ai/core/contracts/server';
 import { sendWebResponse } from '@jini-ai/http-kit/node-bridge';
 import { createConfirmationStore, renderConfirmationDocument } from '@jini-ai/ui/mcp-ui/surfaces';
-import { appIdPattern, changedFiles, engineNames, type AgentReply, type EngineId, type EngineSelection } from '../src/shared/contracts.ts';
+import { appIdPattern, changedFiles, engineNames, type AgentReply, type EngineId, type EngineSelection, type PreviewObservation, type PreviewRuntimeReport, type WindowEvent } from '../src/shared/contracts.ts';
+import { maxPreviewErrorLength, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { createAgentRuntime } from './agent.ts';
 import { createChatHistory } from './chat-history.ts';
 import { attachedFolders, bindFolders, FolderPickerBusy } from './folders.ts';
@@ -48,16 +49,34 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
   dataDir: string; repoRoot: string; origin: string; folderPicker: NativeFolderPicker; portPlan: PortPlan;
   linkedPreview?: LinkedPreviewListeners;
 }) {
+  type Offer = { revision?: string; reportsErrors: boolean };
+  type Shown = { version: number; visible: boolean; order: number; artifact: Offer };
   type PreviewConnection = {
-    id: string; lease: ReturnType<ReturnType<typeof createProjectTools>['openPreviewView']>;
+    id: string; offers: Map<number, Offer>; shown?: Shown;
+    lease: ReturnType<ReturnType<typeof createProjectTools>['openPreviewView']>;
     stopWatching: () => void;
     notify?: () => void; disconnect?: () => void; expiry?: NodeJS.Timeout;
   };
   const previewViews = new Map<string, PreviewConnection>();
+  const runtimeErrors = new Map<string, (PreviewRuntimeReport & { revision: string })[]>();
+  let shownOrder = 0;
+
+  function previewObservation(id: string): PreviewObservation {
+    let latest: Shown | undefined;
+    for (const view of previewViews.values()) {
+      if (view.id === id && view.notify && view.shown?.visible && view.shown.artifact.revision
+        && (!latest || view.shown.order > latest.order)) latest = view.shown;
+    }
+    const shownRevision = latest?.artifact.revision ?? null;
+    const observed = Boolean(latest?.artifact.reportsErrors);
+    return { shownRevision, observed, runtimeErrors: observed
+      ? (runtimeErrors.get(id) ?? []).filter(row => row.revision === shownRevision).map(({ kind, message }) => ({ kind, message }))
+      : [] };
+  }
   const notifyWorkspace = (id: string) => {
     for (const view of previewViews.values()) if (view.id === id) view.notify?.();
   };
-  const projects = createProjectTools(dataDir, origin, notifyWorkspace, portPlan, linkedPreview);
+  const projects = createProjectTools(dataDir, origin, notifyWorkspace, portPlan, linkedPreview, previewObservation);
   const history = createChatHistory(dataDir, projects.readApp);
   const folders = bindFolders(folderPicker);
   const agents = createAgentRuntime(dataDir, repoRoot, projects, portPlan);
@@ -113,7 +132,7 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
     if (view && view.id !== id) return json(response, 400, { error: 'Invalid preview view.' });
     if (!view) {
       if (previewViews.size >= 24) return json(response, 503, { error: 'Too many open preview views.' });
-      view = { id, lease: projects.openPreviewView(), stopWatching: projects.watchSource(id) };
+      view = { id, offers: new Map(), lease: projects.openPreviewView(), stopWatching: projects.watchSource(id) };
       previewViews.set(viewId, view);
     }
     const connection = view;
@@ -152,19 +171,44 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
     const id = string(input.id, 36);
     const view = previewViews.get(string(input.viewId, 36));
     if (!view || view.id !== id) throw new BadRequest('Reconnect the preview view and try again.');
+    if (tool === 'workspace.preview') {
+      const preview = await projects.dispatch('workspace.preview', { id }, signal);
+      const { artifact } = preview;
+      const url = artifact && 'expoUrl' in artifact ? artifact.expoUrl : undefined;
+      const leaseVersion = await view.lease.offer(url, signal);
+      view.offers.set(leaseVersion, { revision: artifact?.revision,
+        reportsErrors: Boolean(artifact && ('html' in artifact || artifact.webUrl)) });
+      return { ...preview, leaseVersion };
+    }
+    const version = input.leaseVersion;
+    if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) throw new BadRequest('Invalid preview version.');
+    const artifact = view.offers.get(version);
+    // An older acknowledgement or report can arrive after the shell has replaced its frame.
+    if (!artifact) return {};
     if (tool === 'workspace.preview_shown') {
-      const version = input.leaseVersion;
-      if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) throw new BadRequest('Invalid preview version.');
+      const order = ++shownOrder;
       await view.lease.shown(version, signal);
+      if (!view.shown || version > view.shown.version || version === view.shown.version && order > view.shown.order) {
+        view.shown = { version, visible: input.visible !== false, order, artifact };
+        for (const offered of view.offers.keys()) if (offered < version) view.offers.delete(offered);
+      }
       return {};
     }
-    const preview = await projects.dispatch('workspace.preview', { id }, signal);
-    const url = preview.artifact && 'expoUrl' in preview.artifact ? preview.artifact.expoUrl : undefined;
-    const leaseVersion = await view.lease.offer(url, signal);
-    return { ...preview, leaseVersion };
+    if (artifact.reportsErrors && artifact.revision && artifact.revision === input.revision) {
+      const { kind, message } = object(input.report);
+      if (kind !== 'error' && kind !== 'unhandledrejection') throw new BadRequest('Invalid preview report.');
+      const clean = redactPreviewMessage(redactSecrets({ input: string(message, maxPreviewErrorLength) }), maxPreviewErrorLength);
+      if (clean) {
+        const reports = runtimeErrors.get(id) ?? [];
+        reports.push({ revision: artifact.revision, kind, message: clean });
+        if (reports.length > 20) reports.shift();
+        runtimeErrors.set(id, reports);
+      }
+    }
+    return {};
   }
 
-  async function reply(input: Record<string, unknown>, requestSignal: AbortSignal, onEvent: (event: AgentEvent) => void, receivedAt: number): Promise<AgentReply> {
+  async function reply(input: Record<string, unknown>, requestSignal: AbortSignal, onEvent: (event: AgentEvent) => void, receivedAt: number, onWindowEvent?: (event: WindowEvent) => void): Promise<AgentReply> {
     const selection = engineSelection(input.selection);
     const prompt = string(input.prompt, 60_000).trim();
     if (!prompt) throw new BadRequest('Enter a message.');
@@ -181,7 +225,7 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
     if (activeRuns.size >= 4) throw new BadRequest('Four chat runs are active. Wait for one to finish.');
     activeRuns.add(runKey);
     const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(180_000)]);
-    const scope: AgentToolScope = { replyLength, preferSubagents: input.preferSubagents !== false };
+    const scope: AgentToolScope = { replyLength, onWindowEvent, preferSubagents: input.preferSubagents !== false };
     const attachmentRunId = randomUUID();
     let baseline: Awaited<ReturnType<typeof projects.readSource>> | undefined;
     let result: AgentReply = { text: '' };
@@ -234,7 +278,8 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
     }
     const output = sendWebResponse({ response: stream.response, res: response });
     try {
-      const result = await reply(input, signal, (event) => send('agent', event), receivedAt);
+      const result = await reply(input, signal, (event) => send('agent', event), receivedAt,
+        input.windowEvents === true ? (event) => send('window', event) : undefined);
       if (result.workspace) send('workspace', result.workspace);
       if (result.app) send('app', result.app);
       if (result.error) send('error', { message: result.error });
@@ -317,11 +362,14 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
           await streamReply(input, response, signal, receivedAt);
           return;
         }
+        if (tool === 'workspace.preview_errors' && request.headers['sec-fetch-site'] !== 'same-origin') {
+          return json(response, 403, { error: 'Preview reports must come from the local shell.' });
+        }
         const result = tool === 'agent.inventory' ? await agents.inventory(input.rescan === true, signal)
           : tool === 'agent.reply' ? await reply(input, signal, () => {}, receivedAt)
           : typeof tool === 'string' && tool.startsWith('chat.') ? await history.dispatch(tool, input)
           : typeof tool === 'string' && tool.startsWith('folders.') ? await folders(tool, input)
-          : tool === 'workspace.preview_shown' || (tool === 'workspace.preview' && input.viewId !== undefined)
+          : tool === 'workspace.preview_errors' || tool === 'workspace.preview_shown' || (tool === 'workspace.preview' && input.viewId !== undefined)
             ? await previewAction(tool, input, signal) : await projects.dispatch(tool, input, signal);
         if (!response.destroyed) json(response, 200, result);
       } catch (error) {

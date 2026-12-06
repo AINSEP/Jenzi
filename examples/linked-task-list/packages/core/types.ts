@@ -1,9 +1,11 @@
 export type ThemeId = 'glass' | 'light' | 'bold' | 'pastel';
 export type Filter = 'all' | 'open' | 'done';
-export type Task = Readonly<{ id: string; title: string; done: boolean; label: 'Design' | 'Build' | 'Review' | 'Inbox' }>;
+export type TaskFields = Readonly<Record<string, string | number | boolean>>;
+export type Task = Readonly<{ id: string; title: string; done: boolean; label: 'Design' | 'Build' | 'Review' | 'Inbox'; fields?: TaskFields }>;
 export type Board = Readonly<{ revision: number; theme: ThemeId; tasks: readonly Task[] }>;
 export type Command =
-  | { type: 'add'; title: string }
+  | { type: 'add'; title: string; fields?: TaskFields }
+  | { type: 'set'; id: string; fields: TaskFields }
   | { type: 'toggle'; id: string }
   | { type: 'theme'; id: ThemeId };
 
