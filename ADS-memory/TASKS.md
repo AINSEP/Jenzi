@@ -323,6 +323,7 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
 - [ ] npm publish of Jini agent-plugins 0.7.6: NOT confirmed; branch pushed to public GitHub only.
 
 ## Screen-layout canvas (owner, 2026-12-06) - NOW HIGH PRIORITY, in a new "Design" nav section
+- Decided 2026-12-06: agent writes real screens (no code converter; owner trusts the agent for flexibility). Excalidraw download approved. Approved plan: codex-jobs/jenzi-plan-gaps-design-approved.md (Job 1 agent actions running; Job 2 undo+packages; Job 3 Design). Queued: remove phone-sized Expo web pane and the React Native sidebar page (owner: "that's just mobile size").
 - Reuse Jini `@jini-ai/ui/sketch-editor` (Excalidraw-based). Reference (read-only): DoItForMe apps/desktop/src/renderer/pages/design/ (BoardCanvas, ScreenFrame, screen-store) and main/design/{tools,export}.ts. App-only code there: reimplement for Jenzi, don't copy private files (DIFM development/jini-playbook-*).
 - Idea: screens as frames beside the code, agent places/edits screens, export screens as React/Expo components feeding the linked app.
 
