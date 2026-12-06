@@ -60,9 +60,13 @@
 .preview-pane .panel-empty .jini-btn { margin-top: var(--space-3); }
 .expo-page { display: flex; flex-direction: column; height: 100%; }
 .expo-preview {
-  display: grid; place-items: center; height: 100%; padding: var(--space-3);
+  display: grid; grid-template-rows: auto minmax(0, 1fr); justify-items: center;
+  align-items: center; gap: var(--space-2); height: 100%; padding: var(--space-3);
   background: var(--surface-2);
 }
+.expo-preview-label { color: var(--fg-2); font-size: var(--text-xs); font-weight: 650; }
+.expo-download-approval { flex: none; width: 100%; max-width: 650px; align-self: center; padding: 8px 12px; }
+.expo-download-approval iframe { display: block; border: 0; width: 100%; color-scheme: normal; }
 .expo-phone {
   width: min(390px, 100%); height: min(700px, 100%); overflow: hidden;
   border: 8px solid #161b25; border-radius: 28px;
@@ -131,3 +135,18 @@
 .terminal-prompt[hidden] { display: none; }
 .build-status { align-self: center; margin-inline-start: var(--space-2); color: var(--muted); font-size: var(--text-xs); }
 .terminal input::placeholder { color: var(--muted); }
+
+/* Paired generated app previews. The surrounding shell keeps its own theme. */
+.linked-preview { display:flex; flex-direction:column; gap:8px; min-height:0; overflow:auto; padding:8px; background:var(--surface-2); container-type:inline-size; }
+.linked-preview-info { display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:var(--text-xs); color:var(--fg); }
+.linked-preview-info code { color:var(--fg); overflow-wrap:anywhere; }
+.linked-preview-info details { max-width:100%; }
+.linked-preview-info summary { cursor:pointer; }
+.linked-preview-info p { margin:4px 0; }
+.linked-preview-panes { flex:1; min-height:500px; display:grid; grid-template-columns:minmax(0,1fr) minmax(270px, 31%); gap:8px; }
+.linked-pane { display:flex; flex-direction:column; min-width:0; min-height:0; border:1px solid var(--border); border-radius:12px; overflow:hidden; background:#11111c; }
+.linked-pane-label { font-size:var(--text-xs); font-weight:650; background:var(--surface); color:var(--fg); padding:6px 9px; }
+.linked-pane iframe { min-height:0; flex:1; background:#11111c; }
+@container (max-width:700px) {
+  .linked-preview-panes { grid-template-columns:minmax(0,1fr); grid-template-rows:650px 650px; flex:none; }
+}

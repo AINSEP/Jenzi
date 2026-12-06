@@ -4,10 +4,10 @@ import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button, IconButton, TextField } from '@jini-ai/ui-kit/react';
 import { PageHeader } from '../../shared/PageHeader';
 import { workspacePath } from '../../shared/paths';
-import type { AppSummary } from '../../shared/contracts';
+import { isEditableSourcePath, type AppSummary } from '../../shared/contracts';
 import { tabs, useAppNameEditor, type useWorkspace } from './hooks';
 import { useLivePreview, usePreviewChanges } from './preview.hooks';
-import { PaneEmpty, PreviewError, PreviewFrame, PreviewStatus } from './preview';
+import { ExpoDownloadApproval, PaneEmpty, PreviewError, PreviewFrame, PreviewStatus } from './preview';
 import type { usePreviewWindow } from './preview-window.hooks';
 import { WorkspaceTerminal } from './terminal';
 
@@ -44,16 +44,16 @@ function SourceEditor({ model, source, readOnly }: { model: Model; source: strin
 function Code({ model }: { model: Model }) {
   const files = model.snapshot?.files ?? {};
   const paths = Object.keys(files).sort();
-  const sourcePaths = paths.filter((path) => path.startsWith('src/'));
+  const sourcePaths = paths.filter(isEditableSourcePath);
   const content = files[model.path];
-  const readOnly = !model.path.startsWith('src/');
+  const readOnly = !isEditableSourcePath(model.path);
   return (
     <div className="code-pane">
       <section className="file-tree" aria-label="Project files">
         <h2 className="workbench-label">Files</h2>
-        {sourcePaths.length > 0 && <details open><summary><RemixIcon name="folder-3-line" size={15} /> src</summary>
+        {sourcePaths.length > 0 && <details open><summary><RemixIcon name="folder-3-line" size={15} /> Source</summary>
           {sourcePaths.map((path) => <FileButton key={path} path={path} model={model} />)}</details>}
-        {paths.filter((path) => !path.startsWith('src/')).map((path) => <FileButton key={path} path={path} model={model} />)}
+        {paths.filter((path) => !isEditableSourcePath(path)).map((path) => <FileButton key={path} path={path} model={model} />)}
         {!paths.length && <p>No files yet</p>}
       </section>
       {content === undefined ? <PaneEmpty icon="file-code-line">Generated files appear here.</PaneEmpty> : <div className="editor">
@@ -89,6 +89,7 @@ export function ExpoPreviewPage({ id, name }: { id: string; name: string }) {
     <PageHeader title="React Native / Expo preview" description={name}
       actions={<><PreviewStatus updating={preview.updating} /><a className="text-link" href={workspacePath(id)}>Open workspace</a></>} />
     <PreviewError error={preview.error} />
+    {preview.needsExpoSdk && <ExpoDownloadApproval key={id} id={id} />}
     <PreviewFrame {...preview} empty="Build the Expo app in its workspace to see a preview." />
   </section>;
 }
@@ -162,6 +163,7 @@ export function Workspace({ app, agentUpdate, previewWindow, renameApp, useWorks
             </IconButton>}
           </header>
           <PreviewError error={previewWindow.error || preview.error} />
+          {model.tab === 'Preview' && !poppedOut && preview.needsExpoSdk && <ExpoDownloadApproval key={app.id} id={app.id} />}
           {poppedOut ? <PaneEmpty icon="external-link-line">
             <p>Preview is open in its own window.</p>
             <Button variant="secondary" onPress={() => void previewWindow.bringBack()}>Bring preview back</Button>

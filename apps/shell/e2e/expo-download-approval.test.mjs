@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { chromium } from 'playwright';
+import { startShell } from '../server/start.mjs';
+import { expoDependencies } from '../server/starter.ts';
+
+test('cold Expo preview never starts npm until the owner confirms the download card', { timeout: 65_000 }, async (t) => {
+  const scratch = await mkdtemp(join(tmpdir(), 'jenzi-expo-consent-'));
+  const data = join(scratch, 'profile');
+  const bin = join(scratch, 'bin');
+  const receipt = join(scratch, 'npm-calls');
+  const oldPath = process.env.PATH;
+  await mkdir(bin);
+  // No network is possible through the stand-in. Its fake Expo CLI produces only a local fixture.
+  await writeFile(join(bin, 'npm'), `#!${process.execPath}\n${[
+    "const fs = require('node:fs');",
+    `fs.appendFileSync(${JSON.stringify(receipt)}, JSON.stringify(process.argv.slice(2)) + '\\n');`,
+    "fs.mkdirSync('node_modules/expo/bin', { recursive: true });",
+    `fs.writeFileSync('node_modules/expo/bin/cli', ${JSON.stringify("const fs = require('node:fs'); fs.mkdirSync('dist'); fs.writeFileSync('dist/index.html', '<h1>Offline Expo fixture</h1>');")});`,
+  ].join('\n')}\n`, { mode: 0o700 });
+  process.env.PATH = `${bin}:${oldPath}`;
+  process.env.JENZI_PORT = '5417';
+  let shell, browser;
+  t.after(async () => {
+    try { await browser?.close(); await shell?.close(); }
+    finally { process.env.PATH = oldPath; await rm(scratch, { recursive: true, force: true }); }
+  });
+  shell = await startShell({ defaultDataDir: data });
+  const call = async (tool, input) => {
+    const response = await fetch(`${shell.url}/api/tools/call`, { method: 'POST', headers: {
+      origin: shell.url, 'content-type': 'application/json',
+    }, body: JSON.stringify({ tool, input }) });
+    return { status: response.status, body: await response.json() };
+  };
+  const { body: { id } } = await call('apps.create', { name: 'Cold Expo fixture', platform: 'expo' });
+  const src = join(data, id, 'files', 'src');
+  await mkdir(src, { recursive: true });
+  await writeFile(join(src, 'App.tsx'), 'export default function App() { return null; }');
+  await writeFile(join(src, 'hooks.ts'), 'export const useModel = () => null;');
+  const runs = async () => (await readFile(receipt, 'utf8').catch(error => {
+    if (error.code === 'ENOENT') return '';
+    throw error;
+  })).trim().split('\n').filter(Boolean).map(JSON.parse);
+
+  await call('workspace.build', { id });
+  assert.deepEqual(await runs(), [], 'Cold workspace.build started npm before an owner decision');
+  browser = await chromium.launch();
+  const page = await browser.newPage();
+  await page.goto(`${shell.url}/live-preview?app=${id}`);
+  const card = page.frameLocator('iframe[title="Expo download approval"]');
+  const approve = card.getByRole('button', { name: 'Download once' });
+  await approve.waitFor({ timeout: 20_000 });
+  assert.equal(await card.getByText(`Expo SDK ${expoDependencies.expo}`, { exact: true }).count(), 1);
+  assert.equal(await card.getByText('https://registry.npmjs.org/', { exact: true }).count(), 1);
+  await card.getByRole('button', { name: 'Cancel' }).click();
+  await approve.waitFor({ state: 'hidden' });
+  await call('workspace.refresh_preview', { id });
+  assert.deepEqual(await runs(), [], 'Cancel or a direct retry started npm');
+
+  await page.reload();
+  await approve.click();
+  await page.frameLocator('iframe[title="Expo web preview"]').getByRole('heading', { name: 'Offline Expo fixture' }).waitFor({ timeout: 15_000 });
+  assert.equal((await runs()).length, 1, 'One approval must run npm exactly once');
+  assert.equal((await call('workspace.build', { id })).status, 200);
+  await page.reload();
+  await page.frameLocator('iframe[title="Expo web preview"]').getByRole('heading', { name: 'Offline Expo fixture' }).waitFor({ timeout: 15_000 });
+  assert.equal((await runs()).length, 1, 'Warm builds must not download or ask again');
+});

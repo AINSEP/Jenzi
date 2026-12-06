@@ -8,7 +8,7 @@ import { buildCodexArgs } from '@jini-ai/agent-runtime';
 import { startShell } from '../server/start.mjs';
 import { launchOptions } from '../src/shared/engine-policy.ts';
 
-const { chromium } = await import(process.env.JENZI_E2E_PLAYWRIGHT ?? 'playwright');
+import { chromium } from 'playwright';
 const out = process.env.JENZI_E2E_SCREENSHOTS;
 const screenshot = (page, name) => out && page.screenshot({ path: join(out, name + '.png') });
 const scratch = await mkdtemp(join(tmpdir(), 'jenzi-dock-e2e-'));

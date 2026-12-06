@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { changedFiles, type AgentReply, type AppSummary, type Invoke, type WorkspaceSource } from '../../shared/contracts';
+import { changedFiles, isEditableSourcePath, type AgentReply, type AppSummary, type Invoke, type WorkspaceSource } from '../../shared/contracts';
 import { usePreviewChanges } from './preview.hooks';
 
 export const tabs = ['Code', 'Diff', 'Preview'] as const;
@@ -50,10 +50,10 @@ export function useWorkspace({ id, invoke }: { id: string; invoke: Invoke }) {
   const previewConnection = usePreviewChanges(id);
   const { revision: previewRevision } = previewConnection;
   const readOnce = useRef(false);
-  const preferredPath = snapshot?.platform === 'expo' ? 'src/App.tsx' : 'src/App.jsx';
+  const preferredPath = snapshot?.platform === 'linked' ? 'packages/core/logic.ts' : snapshot?.platform === 'expo' ? 'src/App.tsx' : 'src/App.jsx';
   const files = snapshot?.files ?? {};
   const path = selectedPath ?? (Object.hasOwn(files, preferredPath) ? preferredPath
-    : Object.keys(files).find((path) => path.startsWith('src/')) ?? preferredPath);
+    : Object.keys(files).find(isEditableSourcePath) ?? preferredPath);
 
   const applySnapshot = useCallback((next: WorkspaceSource) => {
     setSnapshot((previous) => {

@@ -1,0 +1,24 @@
+# Fieldnotes — generated Web + Expo template
+
+From the Jenzi checkout, install the pinned template batch if it is not already present:
+
+```bash
+cd examples/linked-task-list
+npm ci --offline --ignore-scripts
+```
+
+On this machine the warm tarballs are in `$HOME/.jenzi/workspace/expo/npm-cache`; pass that path with `--cache` if needed. Use a supported Node version (22.13+, 24.3+ on the 24.x line, or 26+).
+
+A cold npm cache needs the named batch in `package-lock.json` fetched before this works. Run `npm ci --ignore-scripts --prefer-offline` only after approving that fetch. Builds do not install dependencies. The shell's Playwright is separate, under `apps/shell`.
+
+Start Jenzi from the repository root with `JENZI_PORT=5411 pnpm browser`. Open Apps → New app → **Web + Expo**, then open the new workspace's **Preview** tab. The live previews listen on 5412 and the disposable task API on 5414. Single-target Expo and the optional native Metro server use 5413 when available. There is one Jenzi app ID, chat scope and Jini file-tree history for both views. One build takes a snapshot and presents the pair only once Vite and Expo finish successfully. An editor save with a build error keeps the previous pair visible while that shell session is running.
+
+- `apps/web` is Vite/React with adapted shadcn New York primitives, Jini's theme CSS adapter, and Lucide icons.
+- `apps/mobile` is Expo/React Native. The browser frame is a real Metro web export, not the native simulator.
+- `packages/core` holds the domain rules, typed task port, fetch and state adapters, hooks, orchestrator, error boundary, and one palette file. Each entry point makes its own store and injects a shared task transport. Telemetry starts as no-ops. The demo API is loopback-only and its seeded in-memory board resets when Jenzi restarts.
+
+Add a task on the web and complete it on the phone. The other surface updates on the next poll. Change one look from either surface to apply it to both. To verify a single source change affects both, edit `maxTitleLength` in `packages/core/logic.ts` and check the two input limits after the next build.
+
+**Native iOS.** Use the command surfaced by **Open on simulator/device** from the generated project's Files directory, after installing its locked npm batch. Run it while the shell holds the same source revision and the board API is available. The checked-in template uses Expo SDK 58. Provision a Mac with a supported Xcode and an installed iOS simulator runtime first. A physical device needs an explicit LAN transport design because this demo API binds to loopback. [Expo SDK requirements](https://docs.expo.dev/versions/latest/)
+
+The primitive component source is adapted from shadcn/ui New York v4 under the MIT license. [shadcn/ui registry](https://github.com/shadcn-ui/ui/tree/main/apps/v4/registry/new-york-v4/ui)

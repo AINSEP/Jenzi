@@ -1,0 +1,10 @@
+{
+  "expo": {
+    "name": "Fieldnotes",
+    "slug": "jenzi-fieldnotes",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "ios": { "bundleIdentifier": "local.jenzi.fieldnotes" },
+    "web": { "bundler": "metro", "output": "single" }
+  }
+}

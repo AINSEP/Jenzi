@@ -6,9 +6,14 @@ import { execFileBuffered } from '@jini-ai/platform/shell';
 import { preview as serveStatic, type PreviewServer } from 'vite';
 import type { Files } from '../src/shared/contracts.ts';
 import { createExpoCache, exists, exportBytes, maxExportCacheBytes, waitForExpoLock } from './expo-cache.ts';
+import { createLinkedPreview } from './linked.ts';
 import { expoAppFiles, expoDependencies } from './starter.ts';
 
 const host = '127.0.0.1';
+export const expoRegistry = 'https://registry.npmjs.org/';
+export class ExpoSetupRequired extends Error {
+  constructor() { super('Open Preview to approve the Expo SDK download, then retry the build.'); }
+}
 const previewPorts = [5413, 5414, 5415, 5416, 5417, 5418, 5419];
 const metroConfig = [
   "const { getDefaultConfig } = require('expo/metro-config');",
@@ -35,6 +40,7 @@ export function createExpoPreview(dataDir: string, shellOrigin: string) {
   const work = join(dataDir, 'expo');
   const sdk = join(work, 'sdk-' + expoDependencies.expo);
   const cache = createExpoCache(work);
+  const linked = createLinkedPreview({ dataDir, shellOrigin, cache });
   const shutdown = new AbortController();
   const lifecycle = process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {};
   let listener: Promise<PreviewServer> | undefined;
@@ -59,12 +65,15 @@ export function createExpoPreview(dataDir: string, shellOrigin: string) {
     throw new Error('Expo Preview needs a free port between 5413 and 5419.');
   }
 
+  const marker = join(sdk, '.installed');
+  const installed = async () => await exists(marker) && await exists(join(sdk, 'node_modules', 'expo', 'bin', 'cli'));
+
   async function install(signal: AbortSignal) {
-    const marker = join(sdk, '.installed');
-    if (await exists(marker) && await exists(join(sdk, 'node_modules', 'expo', 'bin', 'cli'))) return;
+    if (await installed()) return;
+    signal.throwIfAborted();
     await mkdir(sdk, { recursive: true });
     await writeFile(join(sdk, 'package.json'), JSON.stringify({ name: 'jenzi-expo-preview', private: true, dependencies: expoDependencies }));
-    const result = await execFileBuffered('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--cache', join(work, 'npm-cache')], {
+    const result = await execFileBuffered('npm', ['install', '--registry', expoRegistry, '--ignore-scripts', '--no-audit', '--no-fund', '--cache', join(work, 'npm-cache')], {
       cwd: sdk, signal, timeout: 90_000,
     });
     if (!result.ok) {
@@ -72,11 +81,18 @@ export function createExpoPreview(dataDir: string, shellOrigin: string) {
         ? 'Install Node.js with npm and make npm available on PATH.' : result.stderr.trim().slice(-1000) || result.error?.message;
       throw new Error('Could not install Expo preview dependencies. ' + detail);
     }
+    signal.throwIfAborted();
     await writeFile(marker, '');
   }
 
+  /** Only the browser's single-use confirmation handler calls this. No build can install. */
+  function installApproved(requestSignal: AbortSignal) {
+    const signal = AbortSignal.any([shutdown.signal, requestSignal]);
+    return waitForExpoLock({ lockPath: join(work, 'sdk-install.lock'), signal, timeoutMs: Infinity, run: () => install(signal) });
+  }
+
   async function build(files: Files, key: string, signal: AbortSignal) {
-    await waitForExpoLock({ lockPath: join(work, 'sdk-install.lock'), signal, timeoutMs: Infinity, run: () => install(signal) });
+    if (!await installed()) throw new ExpoSetupRequired();
     const cacheTemp = join(work, 'tmp');
     await mkdir(cacheTemp, { recursive: true });
     const stage = await mkdtemp(join(sdk, 'build-'));
@@ -131,10 +147,11 @@ export function createExpoPreview(dataDir: string, shellOrigin: string) {
     return new URL('/' + key + '/index.html', server.resolvedUrls!.local[0]).href;
   }
 
-  return { render, openView: cache.openView, async lastGood(id: string) {
+  return { render, linked, installed, installApproved, openView: cache.openView, async lastGood(id: string) {
     const good = await cache.lastGood(id);
     return good && { ...good, url: await exportUrl(good.key) };
   }, async close() {
+    await linked.close();
     shutdown.abort();
     try { await cache.close(); }
     finally { if (listener) await (await listener).close(); }
