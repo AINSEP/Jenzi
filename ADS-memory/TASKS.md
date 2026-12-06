@@ -321,3 +321,7 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
 - [ ] Codex jenzi-build-plugin: load plugin into engines, how-Jenzi-works, observability skill.
 - [ ] Then: self-fixing errors, undo, data/logins, download/GitHub/publish.
 - [ ] npm publish of Jini agent-plugins 0.7.6: NOT confirmed; branch pushed to public GitHub only.
+
+## Screen-layout canvas (owner, 2026-12-06) - LATER
+- Reuse Jini `@jini-ai/ui/sketch-editor` (Excalidraw-based). Reference (read-only): DoItForMe apps/desktop/src/renderer/pages/design/ (BoardCanvas, ScreenFrame, screen-store) and main/design/{tools,export}.ts. App-only code there: reimplement for Jenzi, don't copy private files (DIFM development/jini-playbook-*).
+- Idea: screens as frames beside the code, agent places/edits screens, export screens as React/Expo components feeding the linked app.
