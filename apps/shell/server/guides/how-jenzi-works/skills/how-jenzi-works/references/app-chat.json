@@ -6,5 +6,5 @@
     "workspace.rename_app": "Save the current app's displayed name without rebuilding or moving its files.",
     "apps.open": "After the rename, show the app workspace with its saved heading. Use appId and tab Code or Preview as appropriate."
   },
-  "approval": "Ordinary local field changes need no extra approval. The owner controls sending chat messages, attaching files and approving global Antigravity setup."
+  "approval": "Ordinary local field changes need no extra approval. The owner controls sending chat messages, attaching files and approving global Antigravity setup. For workspace package downloads and source deletion, use the typed tool and wait for the owner’s confirmation card. For undo and its Diff landing, load references/diff.json."
 }

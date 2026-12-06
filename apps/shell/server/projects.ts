@@ -13,6 +13,8 @@ import { ExpoSetupRequired } from './expo-cache.ts';
 import type { createExpoPreview } from './expo-preview.ts';
 import { reporter } from './daemon-http.ts';
 import { renderPreview } from './preview.ts';
+import { installPackage, type packagePin } from './dependencies.ts';
+import { createTurnChanges } from './turn-changes.ts';
 import { appFiles, expoAppFiles } from './starter.ts';
 import { isLinkedScaffold, isLinkedSourcePath, linkedStarterFiles } from './linked.ts';
 
@@ -60,7 +62,7 @@ async function waitForWork<T>(work: Promise<T>, signal: AbortSignal): Promise<T>
 export function createProjects(dataDir: string, expo: ReturnType<typeof createExpoPreview>, onChanged: (id: string) => void) {
   const builds = new Map<string, BuildEntry>();
   const lastBuilds = new Map<string, PreviewBuildStatus>();
-  const writes = new Map<string, Promise<WorkspaceSnapshot>>();
+  const writes = new Map<string, Promise<unknown>>();
   const committing = new Map<string, Pick<WorkspaceSource, 'files' | 'platform'>>();
   const watched = new Map<string, { users: number; stop: () => void }>();
   const captures = new Set<Promise<void>>();
@@ -70,6 +72,8 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     if (!appIdPattern.test(id)) throw new Error('Invalid app ID.');
     return join(dataDir, id);
   }
+
+  const turns = createTurnChanges(location);
 
   async function summary(id: string): Promise<AppSummary> {
     const app = JSON.parse(await readFile(join(location(id), 'app.json'), 'utf8')) as AppSummary;
@@ -194,7 +198,7 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
   async function preview(id: string, platform: AppPlatform, files: Files, signal: AbortSignal): Promise<BuiltPreview> {
     if (Object.keys(files).length) previewBuilds.publish({ appId: id, platform });
     if (platform === 'linked') return { preview: null, reservation: await expo.linked.render(id, files, signal) };
-    if (platform === 'react') return { preview: await renderPreview(files) };
+    if (platform === 'react') return { preview: await renderPreview(files, join(location(id), 'deps')) };
     if (!Object.keys(files).length) return { preview: null };
     return { preview: null, reservation: await expo.render(id, files, signal) };
   }
@@ -391,8 +395,9 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     finally { if (--pending.waiters === 0 && entry.pending === pending) pending.abort.abort(); }
   }
 
-  async function update({ id, expectedRevision, patch, requestedPlatform, signal, editorSave }: {
-    id: string; expectedRevision: RevisionToken; patch: Files; requestedPlatform?: AppPlatform; signal: AbortSignal; editorSave?: boolean;
+  async function update({ id, expectedRevision, patch = {}, deletePaths = [], requestedPlatform, signal, editorSave, turnId, restoring }: {
+    id: string; expectedRevision: RevisionToken; patch?: Files; deletePaths?: string[]; requestedPlatform?: AppPlatform;
+    signal: AbortSignal; editorSave?: boolean; turnId?: string; restoring?: boolean;
   }): Promise<WorkspaceSnapshot> {
     if (writes.has(id)) throw new ToolInputError({ message: 'Wait for the current save to finish before writing again.' });
     const building = builds.get(id)?.pending?.view;
@@ -415,20 +420,30 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
           throw new ToolInputError({ message: `This project already targets ${current.platform}. Omit platform or keep its current value.` });
         }
         const platform = requestedPlatform ?? current.platform;
-        if (Object.keys(patch).some((path) => platform === 'linked' ? !isLinkedSourcePath(path) : !path.startsWith('src/'))) {
+        const editable = (path: string) => isSourcePath(path) && (platform === 'linked' ? isLinkedSourcePath(path) : path.startsWith('src/'));
+        if (Object.keys(patch).some(path => restoring ? !sourcePolicy({ relativePath: path, platform }) : !editable(path))
+          || deletePaths.some(path => !editable(path))) {
           throw new ToolInputError({ message: 'The file is outside the editable source paths for this project.' });
         }
-        const updates = hasFiles ? patch : { ...(platform === 'expo' ? expoAppFiles : appFiles), ...patch };
+        if (deletePaths.some(path => !Object.hasOwn(previous, path))) {
+          throw new ToolInputError({ message: 'A file to delete is no longer in the project.' });
+        }
+        const updates = hasFiles || restoring ? patch : { ...(platform === 'expo' ? expoAppFiles : appFiles), ...patch };
         const files = { ...previous, ...updates };
+        for (const path of deletePaths) delete files[path];
         if (Object.keys(files).length > maxProjectFiles) throw new ToolInputError({ message: `A project can contain up to ${maxProjectFiles} files.` });
         if (platform === 'expo' && (!Object.hasOwn(files, 'src/App.tsx') || !Object.hasOwn(files, 'src/hooks.ts'))) {
           throw new ToolInputError({ message: 'An Expo app needs src/App.tsx and src/hooks.ts.' });
         }
         const changes = Object.entries(updates).filter(([path, after]) => previous[path] !== after)
           .map(([path, after]) => ({ path, before: previous[path] ?? null, after }));
-        const operations: FileChange[] = changes.map(({ path, before, after }) => before === null
-          ? { op: 'create', relativePath: path, content: after }
-          : { op: 'replace', id: path, content: after });
+        const removals = deletePaths.map(path => ({ path, before: previous[path], after: null }));
+        const operations: FileChange[] = [
+          ...changes.map(({ path, before, after }): FileChange => before === null
+            ? { op: 'create', relativePath: path, content: after }
+            : { op: 'replace', id: path, content: after }),
+          ...deletePaths.map((path): FileChange => ({ op: 'delete', id: path })),
+        ];
         // Agent batches remain build-gated. The editor saves first so a broken draft remains editable.
         const projectPreview: BuiltPreview = editorSave ? { preview: null } : await preview(id, platform, files, signal).catch(error => {
           signal.throwIfAborted();
@@ -439,9 +454,11 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
           committing.set(id, { files: previous, platform: current.platform });
           const result = await project.applyTurn({ expectedRevision, changes: operations }, { signal }).finally(() => committing.delete(id));
           if (result.status === 'rejected') throw new Error(result.diagnostics.map(({ message }) => message).join('\n'));
+          const source = { files, platform, changes: [...changes, ...removals], revision: result.revision };
+          turns.committed(id, previous, source, turnId);
           if (!editorSave) await rememberBuild(id, result.revision, projectPreview);
           const { preview: html, reservation } = projectPreview;
-          return { files, platform, preview: html, expoPreviewUrl: reservation?.url, webPreviewUrl: reservation?.webUrl, changes, revision: result.revision };
+          return { ...source, preview: html, expoPreviewUrl: reservation?.url, webPreviewUrl: reservation?.webUrl };
         } catch (error) {
           await projectPreview.reservation?.release();
           throw error;
@@ -453,7 +470,43 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     finally { writes.delete(id); }
   }
 
-  return { list, summary, create, rename, readWorkspace, readSource, readPreview, update, root,
+  async function addPackage(id: string, pin: ReturnType<typeof packagePin>, registry: string, signal: AbortSignal) {
+    if (writes.has(id)) throw new ToolInputError({ message: 'Wait for the current workspace write to finish.' });
+    const building = builds.get(id)?.pending?.view;
+    const writing = Promise.resolve().then(async () => {
+      if (building) await waitForWork(building.catch(() => {}), signal);
+      if ((await summary(id)).platform !== 'react') {
+        throw new ToolInputError({ message: 'Preview packages are not yet supported for Expo or linked apps.' });
+      }
+      await installPackage(location(id), pin, registry, signal);
+      buildEntry(id).result = undefined;
+    });
+    writes.set(id, writing);
+    try { await writing; }
+    finally { writes.delete(id); }
+    onChanged(id);
+    return pin;
+  }
+
+  async function finishTurn(id: string, turnId: string, signal: AbortSignal) {
+    const result = await turns.finish(id, turnId, async () => {
+      const writing = writes.get(id);
+      if (writing) await waitForWork(writing.catch(() => {}), signal);
+      return readSource(id, signal);
+    });
+    if (result?.changes.length) onChanged(id);
+    return result;
+  }
+
+  async function undoTurn(id: string, turnId: string, signal: AbortSignal, actor?: string) {
+    const result = await turns.undo(id, turnId, signal, () => readSource(id, signal), (current, patch) =>
+      update({ id, expectedRevision: current.revision, patch, signal, turnId: actor, restoring: true }));
+    if (!result.conflicts.length) onChanged(id);
+    return result;
+  }
+
+  return { list, summary, create, rename, readWorkspace, readSource, readPreview, update, root, addPackage,
+    beginTurn: turns.begin, finishTurn, undoTurn, async listTurns(id: string) { await summary(id); return turns.list(id); },
     lastBuild: (id: string) => lastBuilds.get(id) ?? null, async close() {
     lifecycle.abort();
     for (const entry of watched.values()) entry.stop();

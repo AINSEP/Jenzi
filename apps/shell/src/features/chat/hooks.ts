@@ -174,8 +174,9 @@ export function useScopedThread(appId?: string): UseAssistantChats {
 }
 
 /** Bind scoped turns and workspace refreshes to Jini's fetch SSE transport. */
-export function useScopedTransport({ appId, chats, replyLength, preferSubagents, onReply, onSettled, requestAgyApproval }: {
+export function useScopedTransport({ appId, chats, replyLength, preferSubagents, onReply, onSettled, requestAgyApproval, onConfirmation }: {
   appId?: string; chats: Pick<UseAssistantChats, 'ensureConversationId' | 'persistUserTurn'>; replyLength: string; preferSubagents: boolean;
+  onConfirmation: (event: Extract<WindowEvent, { type: 'confirmation' }>) => void;
   onReply?: (reply: AgentReply) => void; onSettled?: () => void; requestAgyApproval: (signal: AbortSignal) => Promise<void>;
 }) {
   const { ensureConversationId, persistUserTurn } = chats;
@@ -186,16 +187,25 @@ export function useScopedTransport({ appId, chats, replyLength, preferSubagents,
       async *decode({ source }) {
         // A navigation may replace the dock. Let Jini settle this reply before applying it.
         const events: WindowEvent[] = [];
+        const confirmations = new Set<string>();
         let complete = false;
         try {
           for await (const frame of decodeSseStream({ source })) {
-            if (frame.event === 'window') events.push(JSON.parse(frame.data) as WindowEvent);
+            if (frame.event === 'window') {
+              const event = JSON.parse(frame.data) as WindowEvent;
+              if (event.type === 'confirmation') {
+                if (event.html) confirmations.add(event.token);
+                else confirmations.delete(event.token);
+                onConfirmation(event);
+              } else events.push(event);
+            }
             else {
               if (frame.event === 'end') complete = true;
               yield frame;
             }
           }
         } finally {
+          for (const token of confirmations) onConfirmation({ type: 'confirmation', token });
           if (complete) for (const event of events) {
             if (event.type === 'navigate') navigation.navigate({ base: '', routePath: event.route });
             else if (event.type === 'show-phone-preview') window.dispatchEvent(new CustomEvent(showPhonePreviewEvent, { detail: event.id }));
@@ -252,5 +262,5 @@ export function useScopedTransport({ appId, chats, replyLength, preferSubagents,
       }
       return transport.startRun({ ...input, conversationId }, handlers);
     } };
-  }, [appId, ensureConversationId, persistUserTurn, replyLength, preferSubagents, onReply, onSettled, requestAgyApproval]);
+  }, [appId, ensureConversationId, persistUserTurn, replyLength, preferSubagents, onReply, onSettled, requestAgyApproval, onConfirmation]);
 }

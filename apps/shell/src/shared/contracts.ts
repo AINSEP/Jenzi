@@ -1,3 +1,4 @@
+import type { ReversibleChange } from './reverse-changes.ts';
 import type { DesignOperations } from './design.ts';
 import type { ChatMessage } from '@jini-ai/chat/core';
 import type { ChatConversation } from '@jini-ai/chat/store';
@@ -30,6 +31,11 @@ export function changedFiles(before: Files, after: Files): WorkspaceSource['chan
     before[path] === after[path] ? [] : [{ path, before: before[path] ?? null, after: after[path] ?? null }]);
 }
 
+export type WorkspaceTurn = {
+  turnId: string; at: string; changes: (ReversibleChange & { interleaved?: true })[]; undone?: boolean;
+};
+export type WorkspaceUndo = { conflicts: string[]; needsDelete: string[]; workspace?: WorkspaceSource };
+
 export type WorkspaceSnapshot = WorkspaceSource & {
   preview: string | null;
   expoPreviewUrl?: string;
@@ -47,7 +53,8 @@ export type EngineId = keyof typeof engineNames;
 export type EngineSelection = { agentId: EngineId; model?: string; reasoning?: string };
 export const showPhonePreviewEvent = 'jenzi:show-phone-preview';
 export const phonePreviewOperation = 'workspace.phone_preview';
-export type WindowEvent = { type: 'navigate'; route: string; actor?: 'agent' } | { type: 'show-phone-preview'; id: string };
+export type WindowEvent = { type: 'navigate'; route: string; actor?: 'agent' } | { type: 'show-phone-preview'; id: string }
+  | { type: 'confirmation'; token: string; html?: string };
 export type PhonePreviewStatus = 'pending' | 'ready' | 'stopped' | 'sdk-required';
 export type AgentReply = { text: string; workspace?: WorkspaceSource; app?: AppSummary; error?: string };
 export type AgentInventory = {
@@ -69,6 +76,9 @@ export type Operations = DesignOperations & {
   'folders.validate': { input: { path: string }; output: { path: string } };
   'apps.create': { input: { name: string; platform?: AppPlatform }; output: AppSummary };
   'workspace.read': { input: { id: string }; output: Pick<WorkspaceSource, 'files' | 'platform'> };
+  'workspace.turns': { input: { id: string }; output: WorkspaceTurn[] };
+  'workspace.undo_turn': { input: { id: string; turnId: string }; output: WorkspaceUndo };
+  'workspace.confirmation_answer': { input: { windowId: string; token: string; decision: 'approve' | 'deny' }; output: object };
   'workspace.read_source': { input: { id: string }; output: WorkspaceSource };
   'workspace.board': { input: { id: string }; output: Board };
   'workspace.save_file': { input: { id: string; path: string; content: string; revision: RevisionToken }; output: WorkspaceSource };
