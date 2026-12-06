@@ -47,6 +47,7 @@ export function useWorkspace({ id, invoke }: { id: string; invoke: Invoke }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [buildStatus, setBuildStatus] = useState('');
+  const [buildError, setBuildError] = useState<{ message: string; revisionId: string }>();
   const previewConnection = usePreviewChanges(id);
   const { revision: previewRevision } = previewConnection;
   const readOnce = useRef(false);
@@ -131,22 +132,25 @@ export function useWorkspace({ id, invoke }: { id: string; invoke: Invoke }) {
   }
 
   async function runPreviewAction(tool: 'workspace.build' | 'workspace.refresh_preview') {
-    if (busy) return;
+    if (busy || !snapshot) return;
+    const { revisionId } = snapshot.revision;
     setBusy(true);
     setTab('Preview');
     setBuildStatus(tool === 'workspace.build' ? 'Building…' : 'Refreshing…');
     setError('');
+    setBuildError(undefined);
     try {
       const { artifact } = await invoke(tool, { id });
       setBuildStatus(artifact ? (tool === 'workspace.build' ? 'Build complete.' : 'Preview refreshed.') : 'No files to preview yet.');
     } catch (failure) {
       setBuildStatus('');
-      setError((failure as Error).message);
+      setBuildError({ message: (failure as Error).message, revisionId });
     } finally {
       setBusy(false);
     }
   }
 
-  return { snapshot, tab, setTab, path, select, draft: draft?.content ?? null, setDraft, saving, save, error,
+  const currentBuildError = buildError?.revisionId === snapshot?.revision.revisionId ? buildError?.message : undefined;
+  return { snapshot, tab, setTab, path, select, draft: draft?.content ?? null, setDraft, saving, save, error: error || currentBuildError || '',
     buildStatus, runPreviewAction, loadStarter, busy, previewConnection, onReply };
 }
