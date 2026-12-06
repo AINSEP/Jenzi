@@ -1,0 +1,115 @@
+/* Source: Tovu/apps/admin/src/styles.css — admin frame, grouped sidebar, rail and mobile drawer. */
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font: var(--text-base)/1.5 var(--font-ui);
+  background: var(--bg);
+  color: var(--fg);
+  -webkit-font-smoothing: antialiased;
+}
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+.jini-admin-layout { display: flex; height: 100dvh; overflow: hidden; background: var(--bg); }
+.jini-admin-main-col { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.jini-admin-content {
+  flex: 1; min-height: 0; overflow-y: auto;
+  padding: var(--space-7) var(--space-8);
+  container: admin-content / inline-size;
+}
+.jini-admin-topbar, .jini-admin-sidebar-backdrop { display: none; }
+.jini-admin-skip-link {
+  position: absolute; z-index: 60; top: var(--space-2); left: var(--space-2);
+  padding: var(--space-2) var(--space-3); color: var(--fg); background: var(--surface);
+  transform: translateY(-160%);
+}
+.jini-admin-skip-link:focus { transform: none; }
+
+.cms-nav {
+  position: relative;
+  flex-shrink: 0; width: 232px; height: 100%;
+  display: flex; flex-direction: column; gap: 2px;
+  overflow-y: auto; padding: 14px 12px 10px;
+  background: var(--surface); border-inline-end: 1px solid var(--border);
+}
+.cms-nav-mobile-head, .cms-rail-toggle-row { display: none; }
+.cms-section, .cms-section-items { display: flex; flex-direction: column; gap: 2px; }
+.cms-section-items[hidden] { display: none; }
+.cms-group {
+  padding: 14px 10px 6px; color: var(--muted);
+  font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+}
+.cms-group-toggle {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; font-family: inherit; background: none; border: 0;
+  text-align: start; cursor: pointer; border-radius: var(--r-md);
+}
+.cms-group-toggle:hover { color: var(--fg-2); background: var(--surface-2); }
+.cms-group-chevron { width: 14px; height: 14px; flex-shrink: 0; opacity: 0.7; }
+.cms-group-toggle.is-closed .cms-group-chevron { transform: rotate(-90deg); }
+.cms-item {
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--r-md);
+  font-size: var(--text-sm); font-weight: 500; color: var(--fg-2); cursor: pointer;
+  position: relative; text-decoration: none;
+}
+.cms-item:hover { background: var(--surface-2); }
+.cms-item > i { color: var(--muted); flex-shrink: 0; }
+.cms-item.active { background: var(--accent-dim); color: var(--selected-text-on-tint); font-weight: 600; }
+.cms-item.active > i { color: inherit; }
+.cms-item.active::before {
+  content: ''; position: absolute; inset-inline-start: -12px; top: 50%; transform: translateY(-50%);
+  width: 3px; height: 18px; border-radius: 0 3px 3px 0; background: var(--selected-ring);
+}
+.cms-rail-toggle, .cms-nav-close, .jini-admin-topbar-toggle {
+  display: grid; place-items: center; width: 100%; padding: 8px;
+  background: transparent; color: var(--muted); border: 1px solid var(--border);
+  border-radius: var(--r-md); cursor: pointer;
+}
+:is(.cms-rail-toggle, .cms-nav-close, .jini-admin-topbar-toggle):hover { background: var(--surface-2); color: var(--fg); }
+:is(.cms-rail-toggle, .cms-nav-close, .jini-admin-topbar-toggle) svg { width: 16px; height: 16px; }
+.cms-nav-close, .jini-admin-topbar-toggle { width: 36px; height: 36px; }
+.cms-foot { margin-top: auto; padding-top: var(--space-4); }
+
+.sidebar-brand {
+  display: flex; align-items: center; gap: 10px; min-height: 40px;
+  padding: 0 var(--space-2); margin-bottom: var(--space-3); border-radius: var(--r-md);
+  font: 700 20px/1 var(--font-display); color: var(--fg); text-decoration: none;
+}
+.brand-mark {
+  display: grid; place-items: center; flex: none; width: 28px; height: 28px;
+  border-radius: var(--r-sm); background: var(--primary); color: var(--primary-ink);
+}
+
+@media (min-width: 901px) {
+  .cms-rail-toggle-row { display: flex; margin: 8px 0 0; }
+  .cms-nav.is-rail { width: 60px; padding-inline: 8px; }
+  .cms-nav.is-rail .cms-item, .cms-nav.is-rail .sidebar-brand { justify-content: center; padding-inline: 0; gap: 0; }
+  .cms-nav.is-rail :is(.cms-item > span, .sidebar-brand > span:last-child) {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap;
+  }
+  .cms-nav.is-rail .cms-item.active::before { inset-inline-start: -8px; }
+  .cms-nav.is-rail .cms-group { height: 1px; padding: 0; margin: 12px 10px; background: var(--border); overflow: hidden; }
+  .cms-nav.is-rail .cms-rail-toggle svg { transform: rotate(180deg); }
+}
+@media (max-width: 900px) {
+  .jini-admin-topbar {
+    display: flex; align-items: center; gap: var(--space-3); flex: 0 0 52px;
+    padding-inline: var(--space-4); border-bottom: 1px solid var(--border); background: var(--surface);
+  }
+  .jini-admin-topbar-title { font: 700 var(--text-lg)/1 var(--font-display); }
+  .jini-admin-sidebar-backdrop {
+    display: block; position: fixed; inset: 0; z-index: 45;
+    border: 0; background: var(--jini-theme-overlay-bg);
+  }
+  .cms-nav {
+    display: none; position: fixed; inset: 0 auto 0 0;
+    width: min(272px, 100%); z-index: 50; box-shadow: var(--shadow-md);
+  }
+  .cms-nav.is-open { display: flex; }
+  .cms-nav-mobile-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 2px 10px 12px; margin-bottom: 4px; border-bottom: 1px solid var(--border);
+    font-size: var(--text-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
+  }
+  .jini-admin-content { padding: var(--space-5) var(--space-4); }
+}

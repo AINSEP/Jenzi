@@ -1,0 +1,80 @@
+/* A compact progress rail and one dense, well-bounded work surface. */
+.app[data-design=console] { --design-accent: #1e53c4 }
+.app[data-design=console][data-look=glass] {
+  --bg: #edf1f7;
+  --surface: #edf3ff;
+  --ink: #17253e;
+  --muted: #4c5d76;
+  --border: #cbd4e1;
+  --control-border: #7d8ea7;
+  --accent: var(--design-accent);
+  --accent-ink: #fff;
+  --danger: #a72230;
+  --focus: #1e53c4;
+  --design-paper: #fff;
+  --design-soft: #e1ebff;
+}
+.app[data-design=console] .masthead {
+  padding: 8px max(clamp(16px, 4vw, 48px), calc((100% - 72rem) / 2));
+  background: var(--design-paper, var(--card));
+}
+.app[data-design=console] .brand-mark { color: var(--ink) }
+.app[data-design=console] .platform { border-inline-start: 1px solid var(--border); padding-inline-start: var(--step-3) }
+.app[data-design=console] .body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--step-4);
+  max-width: 78rem;
+  padding: clamp(16px, 4vw, 48px) clamp(12px, 4vw, 48px) var(--step-8);
+}
+.app[data-design=console] .hero {
+  display: block;
+  padding: var(--step-6);
+  border-radius: 10px;
+  background: var(--console-panel, var(--hero));
+}
+.app[data-design=console][data-look=glass] .hero {
+  --console-panel: #192b49;
+  --ink: #f4f7ff;
+  --muted: #c5d4ee;
+  --border: #506684;
+  --accent: #a8c5ff;
+  color: var(--ink);
+}
+.app[data-design=console] .hero h1 { font-size: clamp(1.875rem, 4vw, 2.375rem); letter-spacing: -.045em }
+.app[data-design=console] .hero p { font-size: .9375rem }
+.app[data-design=console] .board-kicker { font: 650 .6875rem/1.4 ui-monospace, monospace; letter-spacing: .09em }
+.app[data-design=console] .progress { max-width: none; margin-top: var(--step-6) }
+.app[data-design=console] .progress-value {
+  display: block;
+  margin-bottom: var(--step-2);
+  font: 650 2.75rem/1 ui-monospace, monospace;
+  letter-spacing: -.09em;
+  font-variant-numeric: tabular-nums;
+}
+.app[data-design=console] .progress-value small { font-size: .5em; margin-inline-start: var(--step-1) }
+.app[data-design=console] .track { height: 6px }
+.app[data-design=console] .task-section {
+  margin: 0;
+  padding: clamp(12px, 3vw, 24px);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--design-paper, var(--card));
+}
+.app[data-design=console] .section-heading { margin-bottom: var(--step-4) }
+.app[data-design=console] .section-heading h2 { font-size: 1.5rem }
+.app[data-design=console] .tasks { gap: 0; margin-top: var(--step-4); border-top: 1px solid var(--border) }
+.app[data-design=console] .task-row { border-width: 0 0 1px; border-radius: 0; padding-inline: var(--step-2) }
+.app[data-design=console] .task-label { padding: 2px 8px; border-radius: 4px; background: var(--design-soft, var(--soft)) }
+.app[data-design=console] .looks { margin: 0; padding: 0; border: 0 }
+
+@media (min-width: 48rem) {
+  .app[data-design=console] .body { grid-template-columns: minmax(14rem, 1fr) minmax(0, 2.9fr); column-gap: var(--step-6) }
+  .app[data-design=console] :is(.task-section, .looks, footer) { grid-column: 2 }
+}
+@media (max-width: 47.99rem) {
+  .app[data-design=console] .hero { padding: var(--step-4) }
+  .app[data-design=console] .progress { margin-top: var(--step-4) }
+  .app[data-design=console] .progress-value { display: none }
+}

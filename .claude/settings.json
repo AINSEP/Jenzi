@@ -1,0 +1,48 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "d=\"$CLAUDE_PROJECT_DIR\"; f=\"$d/framework/operations/scripts/ads-initialization.sh\"; if [ -f \"$f\" ] && [ ! -L \"$f\" ]; then bash \"$f\"; else m=\"$(find \"$d\" -maxdepth 6 -type d \\( -name .git -o -name node_modules -o -name .venv -o -name dist -o -name build \\) -prune -o -type f -path '*/framework/operations/scripts/ads-initialization.sh' -print 2>/dev/null)\"; n=\"$(printf '%s\\n' \"$m\" | grep -c .)\"; if [ \"$n\" = \"1\" ] && [ -f \"$m\" ] && [ ! -L \"$m\" ]; then bash \"$m\"; fi; fi; true",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "startup|clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/AI-Dev-Shop/harness-engineering/hooks/session-record.sh\"; [ -f \"$f\" ] && bash \"$f\" finalize; true",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/AI-Dev-Shop/harness-engineering/hooks/session-record.sh\"; [ -f \"$f\" ] && bash \"$f\" update; true",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/AI-Dev-Shop/harness-engineering/hooks/session-record.sh\"; [ -f \"$f\" ] && bash \"$f\" finalize; true",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

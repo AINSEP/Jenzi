@@ -1,0 +1,58 @@
+* { box-sizing: border-box }
+body { margin: 0; background: #161a18 }
+.app { --bg: var(--jini-theme-dark-bg); --surface: var(--jini-theme-dark-surface); --ink: var(--jini-theme-dark-text); --muted: var(--jini-theme-dark-muted); --border: var(--jini-theme-dark-border); --accent: var(--jini-theme-dark-primary); --accent-ink: var(--jini-theme-dark-primary-ink); --danger: var(--jini-theme-dark-danger); min-height: 100dvh; background: var(--bg); color: var(--ink); font: 15px/1.45 var(--jini-font-body, system-ui); }
+.app[data-scheme=light] { --bg: var(--jini-theme-light-bg); --surface: var(--jini-theme-light-surface); --ink: var(--jini-theme-light-text); --muted: var(--jini-theme-light-muted); --border: var(--jini-theme-light-border); --accent: var(--jini-theme-light-primary); --accent-ink: var(--jini-theme-light-primary-ink); --danger: var(--jini-theme-light-danger); }
+button,input { font: inherit }
+.ui-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 14px; min-height: 48px; border: var(--stroke,1px) solid transparent; border-radius: max(4px,calc(var(--jini-radius,12px) * .55)); background: var(--accent,#b9d6a2); color: var(--accent-ink,#192517); font-weight: 650; cursor: pointer; white-space: nowrap; }
+.ui-button:disabled { opacity: .6; cursor: not-allowed }
+.ui-button:not(:disabled):hover { border-color: var(--ink) }
+:focus-visible { outline: 2px solid var(--ink, #f1f4ee); outline-offset: 2px }
+.ui-card { border: var(--stroke) solid var(--border); border-radius: var(--jini-radius); background: var(--card) }
+.masthead { min-height: 56px; display: flex; gap: 12px; justify-content: space-between; align-items: center; padding: 0 clamp(16px,4vw,36px); border-bottom: var(--stroke) solid var(--border) }
+.brand { display: flex; gap: 8px; align-items: center; font-size: 17px; font-weight: 700; letter-spacing: -.02em }
+.brand-mark { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; background: var(--soft); color: var(--ink) }
+.platform { color: var(--muted); font-size: 13px }
+.body { max-width: 780px; margin: 0 auto; padding: clamp(16px,4vw,32px) clamp(16px,4vw,28px) 24px }
+.hero { display: flex; justify-content: space-between; align-items: end; gap: 16px 24px; flex-wrap: wrap; padding: clamp(16px,4vw,24px); background: var(--hero) }
+.hero h1 { font-size: clamp(32px,5vw,46px); letter-spacing: -.045em; line-height: 1.08; margin: 0 0 4px }
+.hero p { margin: 0; color: var(--muted) }
+.progress { flex: 1 1 166px; max-width: 245px }
+.progress-info { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 6px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums }
+.progress-info strong { color: var(--ink); font-weight: 650 }
+.track { height: 5px; border-radius: 4px; background: var(--border); overflow: hidden }
+.track div { height: 100%; background: var(--accent); border-radius: inherit }
+.task-section { margin-top: 24px }
+.section-heading,nav,form { display: flex; gap: 8px; align-items: center }
+.section-heading { justify-content: space-between; flex-wrap: wrap; margin-bottom: 12px }
+.section-heading h2 { margin: 0; font-size: 22px; letter-spacing: -.035em }
+nav { flex-wrap: wrap }
+.chip { min-height: 44px; min-width: 44px; padding: 0 10px; font-size: 13px; background: var(--card); color: var(--muted); border-color: var(--border) }
+.chip[aria-pressed=true] { background: var(--soft); color: var(--ink); border-color: var(--accent) }
+.task-section > label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 600 }
+.ui-input { min-width: 0; flex: 1; background: var(--card); border: var(--stroke) solid var(--border); border-radius: max(4px,calc(var(--jini-radius) * .55)); color: var(--ink); height: 48px; padding: 0 11px; font-size: 16px }
+/* Original's input needs a stronger outline than its decorative borders. */
+.app[data-design=original][data-look=glass] .ui-input { border-color: #67746b }
+.app[data-design=original][data-look=light] .ui-input { border-color: #758894 }
+.app[data-design=original][data-look=pastel] .ui-input { border-color: #957c97 }
+.ui-input::placeholder { color: var(--muted) }
+.tasks { display: grid; gap: 6px; padding: 0; margin: 12px 0 0; list-style: none }
+.task-row { position: relative; min-height: 48px; display: flex; align-items: center; gap: 10px; padding: 8px 11px; background: var(--card); border: var(--stroke) solid var(--border); border-radius: calc(var(--jini-radius) * .7); cursor: pointer }
+.task-row:hover { background: var(--surface) }
+.task-row input { appearance: none; position: absolute; inset: 0; margin: 0; cursor: pointer; border-radius: inherit }
+.task-row input:disabled { cursor: wait }
+.check { width: 19px; height: 19px; flex: none; display: grid; place-items: center; border-radius: 4px; border: 1px solid var(--muted) }
+.done .check { background: var(--accent); color: var(--accent-ink); border-color: var(--accent) }
+.done .task-text { color: var(--muted); text-decoration: line-through }
+.task-text { font-weight: 550; flex: 1; overflow-wrap: anywhere }
+.task-label { color: var(--muted); font-size: 12px; font-weight: 550 }
+.empty,.feedback { min-height: 72px; display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 12px; padding: 12px; color: var(--muted); flex-wrap: wrap }
+.feedback { justify-content: space-between; color: var(--danger) }
+.spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--muted); border-top-color: var(--accent); animation: spin .85s linear infinite }
+@keyframes spin { to { transform: rotate(360deg) } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none } }
+.looks { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 20px; padding: 12px 0; border-top: var(--stroke) solid var(--border) }
+.looks h2 { margin: 0; font-size: 14px }
+.looks-list { display: flex; flex-wrap: wrap; gap: 6px }
+.look i { width: 9px; height: 9px; background: var(--swatch); border-radius: 50%; border: 1px solid var(--border) }
+footer { color: var(--muted); font-size: 12px }
+.crash { min-height: 100vh; background: #161a18; color: #f1f4ee; padding: 2rem; font: 16px system-ui }

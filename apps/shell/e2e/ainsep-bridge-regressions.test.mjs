@@ -1,0 +1,135 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { actionFixture } from './action-fixture.mjs';
+
+const fixture = name => new URL('./fixtures/ainsep-bridge-' + name, import.meta.url);
+const describe = name => ['describe_tool', { id: 'ainsep.' + name }];
+const use = (readOnly, name, input) => [readOnly ? 'execute_readonly_delegated_tool' : 'execute_delegated_tool',
+  { toolId: 'ainsep.' + name, input }];
+const data = result => result.structuredContent ?? JSON.parse(result.content[0].text);
+const ok = result => assert.ok(result && !result.isError, JSON.stringify(result));
+
+async function lane(t) {
+  const { url, profile, isolated } = await actionFixture(t, { sandbox: true, probeCodex: true });
+  for (const engine of ['claude', 'codex']) {
+    const file = join(dirname(profile), 'bin', engine);
+    const old = await readFile(file, 'utf8');
+    const from = engine === 'claude' ? 'listMcpRoster(servers, onBrowserUse, browse)' : 'listMcpRoster(servers)';
+    assert.ok(old.includes(from));
+    await writeFile(file, old.replace(from,
+      `(await import(${JSON.stringify(fixture('client.mjs').href)})).exercise(servers,prompt)`));
+  }
+  const configHome = join(isolated.home, '.local/share/ainsep');
+  const entry = join(configHome, 'stub.mjs');
+  await mkdir(configHome, { recursive: true });
+  await copyFile(fixture('companion.mjs'), entry);
+  await copyFile(fixture('descriptors.json'), join(configHome, 'catalog.json'));
+  await writeFile(join(configHome, 'companion.json'), JSON.stringify({ schema: 1, node: process.execPath, entry }));
+
+  return async function run(operations, agentId = 'claude') {
+    const out = join(dirname(profile), 'browser-wire-' + randomUUID() + '.json');
+    const token = Buffer.from(JSON.stringify({ out, operations })).toString('base64url');
+    const message = 'Fixture tool roster ' + randomUUID() + '\nBridge audit ' + token;
+    const response = await fetch(url + '/api/tools/call', {
+      method: 'POST', headers: { origin: url, 'content-type': 'application/json',
+        'sec-fetch-site': 'same-origin', accept: 'text/event-stream' },
+      body: JSON.stringify({ tool: 'agent.reply', input: { prompt: message, message, windowId: randomUUID(),
+        threadId: randomUUID(), replyId: randomUUID(), selection: {
+          agentId, model: agentId === 'claude' ? 'claude-sonnet-fixture' : 'gpt-6.1-sol',
+        }, preferSubagents: false } }),
+    });
+    const stream = await response.text();
+    assert.equal(response.status, 200, stream);
+    assert.match(stream, /^event: end$/m);
+    assert.doesNotMatch(stream, /^event: error$/m);
+    const replies = JSON.parse(await readFile(out, 'utf8'));
+    assert.equal(replies.length, operations.length, JSON.stringify(replies));
+    assert.ok(replies.every(x => !x.clientError), JSON.stringify(replies));
+    return replies;
+  };
+}
+
+test('AINSEP handoff waits longer than five seconds', { timeout: 45_000 }, async t => {
+  // Keep the verifier's 6.5s wait real. Compress only the two-minute Jenzi
+  // handoff budget to verify its expiry and cancellation over the MCP wire.
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, 'timeout', ms => timeout(ms === 120_000 ? 8_000 : ms));
+  const run = await lane(t);
+  const [request, wait, next, pending, afterExpiry] = await run([
+    use(false, 'browser_handoff', { tabId: 27, action: 'request', reason: 'manual' }),
+    use(false, 'browser_handoff', { tabId: 27, action: 'wait' }),
+    use(true, 'browser_snapshot', { tabId: 27 }),
+    use(false, 'browser_handoff', { tabId: 28, action: 'wait' }),
+    use(true, 'browser_snapshot', { tabId: 29 }),
+  ]);
+  ok(request);
+  ok(next);
+  assert.ok(!wait.isError, 'browser_handoff wait failed while the owner was taking more than five seconds: ' + JSON.stringify(wait));
+  assert.equal(data(wait).status, 'ready');
+  ok(pending);
+  assert.equal(data(pending).status, 'waiting_for_user');
+  ok(afterExpiry);
+});
+
+test('AINSEP read-only routing follows companion annotations', { timeout: 35_000 }, async t => {
+  const run = await lane(t);
+  const [extract, tabs, extracted, listed, blocked] = await run([
+    describe('browser_extract'), describe('browser_list_tabs'),
+    use(true, 'browser_extract', { tabId: 27, fields: [{ name: 'title', kind: 'title' }] }),
+    use(true, 'browser_list_tabs', {}),
+    use(true, 'browser_open', { url: 'https://example.invalid/must-not-call' }),
+  ]);
+  const catalog = JSON.parse(await readFile(fixture('descriptors.json'), 'utf8')).chrome;
+  for (const [result, name] of [[extract, 'browser_extract'], [tabs, 'browser_list_tabs']]) {
+    const companion = catalog.find(tool => tool.name === name);
+    assert.equal(companion.annotations.readOnlyHint, true);
+    assert.deepEqual(data(result).inputSchema, companion.inputSchema);
+  }
+  assert.deepEqual([data(extract).readOnly, data(tabs).readOnly], [true, true],
+    'browser_extract and browser_list_tabs lose the companion readOnly annotation');
+  ok(extracted);
+  ok(listed);
+  assert.equal(blocked.isError, true);
+});
+
+test('AINSEP catalog follows Firefox selections and tool-list notifications', { timeout: 45_000 }, async t => {
+  const run = await lane(t);
+  const [before, selected, record, upload, firefoxOnly, staleCall, switched, chromeRecord,
+    snapshot, notifiedRecord, notifiedUpload, hits] = await run([
+    describe('browser_record'),
+    use(false, 'select_browser', { browser: 'firefox', profile: 'platform-check' }),
+    describe('browser_record'), describe('browser_upload'),
+    use(true, 'browser_firefox_fixture', {}), ['use-described', { from: 0, args: { tabId: 27, action: 'start' } }],
+    use(false, 'switch_browser', { browser: 'chrome', profile: 'platform-check' }), describe('browser_record'),
+    use(true, 'browser_snapshot', { tabId: 28 }), describe('browser_record'), describe('browser_upload'),
+    ['search_tools', { query: 'browser_record' }],
+  ]);
+  ok(before);
+  ok(selected);
+  const chromeOnly = result => Object.hasOwn(data(result).inputSchema.properties, 'screenshot');
+  assert.deepEqual({ recordStillDescribed: !record.isError, chromeOnlyUploadArg: chromeOnly(upload) },
+    { recordStillDescribed: false, chromeOnlyUploadArg: false },
+    'Jini still describes Chrome tools and schemas after a successful switch to Firefox');
+  ok(firefoxOnly);
+  assert.equal(staleCall.isError, true);
+  ok(switched);
+  ok(chromeRecord);
+  ok(snapshot);
+  assert.equal(notifiedRecord.isError, true);
+  assert.equal(chromeOnly(notifiedUpload), false);
+  assert.ok(!data(hits).some(hit => hit.id === 'ainsep.browser_record'));
+  const [fresh] = await run([describe('browser_record')], 'codex');
+  ok(fresh);
+});
+
+test('AINSEP search finds browser tools with everyday words', { timeout: 35_000 }, async t => {
+  const run = await lane(t);
+  const queries = ['google', 'web search', 'open the link', 'screenshot tab'];
+  const results = await run(queries.map(query => ['search_tools', { query }]));
+  const missing = queries.filter((_, i) => !data(results[i]).some(hit =>
+    hit.id === 'ainsep.' + (i === 3 ? 'browser_snapshot' : 'browser_open')));
+  assert.deepEqual(missing, [], 'Common searches did not find the expected browser tool');
+});

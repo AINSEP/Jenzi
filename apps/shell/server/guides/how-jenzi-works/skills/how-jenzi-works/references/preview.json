@@ -1,0 +1,13 @@
+{
+  "page": "workspace",
+  "tab": "preview",
+  "shows": "The built app and its build or runtime state. A failed build can leave the last good result on screen.",
+  "tools": {
+    "workspace.build": "Check the current revision without a dependency download.",
+    "workspace.refresh_preview": "Rebuild from the current files and notify open views.",
+    "workspace.preview_status": "Check last build, shown revision and observed browser errors. A missing observation does not mean the runtime is clean.",
+    "workspace.add_package": "Request one exact npm registry name and semver version for React Preview, for example my-package at 1.2.3. The owner sees the package and registry on a confirmation card. Wait for completion before importing it. Expo and linked apps are not yet supported.",
+    "apps.open": "Use appId and tab Preview for a visual result after saving and checking the build."
+  },
+  "approval": "Viewing or building from installed tools needs no approval. The package card is the approval UI. Denial leaves source and dependencies unchanged. React Preview resolves only its built-in React imports and packages listed for this app. Ask before any other downloads, including SDKs. Say what you actually verified. Browser Preview is not a native phone run."
+}

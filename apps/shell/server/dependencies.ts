@@ -1,0 +1,146 @@
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { redactSecrets, ToolInputError, ToolInputNormalizationError } from '@jini-ai/core';
+import { withFileLock } from '@jini-ai/platform/fs';
+import { execFileBuffered } from '@jini-ai/platform/shell';
+
+const registryName = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+const exactVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+const validName = (name: unknown): name is string => typeof name === 'string' && name.length <= 214
+  && name.trim() === name && registryName.test(name);
+const validVersion = (version: unknown): version is string => {
+  if (typeof version !== 'string' || version.length > 128 || version.trim() !== version) return false;
+  const match = exactVersion.exec(version);
+  return Boolean(match && !match[1]?.split('.').some(part => /^0\d+$/.test(part)));
+};
+
+export function packagePin({ name, version }: Record<string, unknown>) {
+  if (!validName(name)) throw new ToolInputNormalizationError({ message: 'Provide an npm registry package name, not a URL or a path.' });
+  if (!validVersion(version)) throw new ToolInputNormalizationError({ message: 'Provide an exact semver version, for example 1.2.3.' });
+  return { name, version };
+}
+
+export function packageRegistry(value = process.env.JENZI_NPM_REGISTRY ?? 'https://registry.npmjs.org/') {
+  let url: URL | undefined;
+  try { url = new URL(value); } catch { /* Report a fixed input error below. */ }
+  if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+    throw new ToolInputNormalizationError({ message: 'JENZI_NPM_REGISTRY must be an HTTP(S) registry URL without credentials.' });
+  }
+  return value;
+}
+
+export function packageNameForImport(path: string) {
+  const parts = path.split('/');
+  const length = path.startsWith('@') ? 2 : 1;
+  const name = parts.slice(0, length).join('/');
+  return validName(name) && parts.slice(length).every(part => part && part !== '.' && part !== '..' && !part.includes('\\'))
+    ? name : undefined;
+}
+
+function ignoreMissing(error: NodeJS.ErrnoException) {
+  if (error.code !== 'ENOENT') throw error;
+}
+const readIfPresent = (path: string) => readFile(path, 'utf8').catch(ignoreMissing);
+
+export async function dependencyNames(directory: string) {
+  const content = await readIfPresent(join(directory, 'package.json'));
+  const dependencies = content === undefined ? {} : JSON.parse(content).dependencies ?? {};
+  return new Set(Object.entries(dependencies).filter(([name, version]) => validName(name) && validVersion(version)).map(([name]) => name));
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+async function verifyPackageLock(staging: string, name: string, registry: string) {
+  const lock: unknown = await readFile(join(staging, 'package-lock.json'), 'utf8')
+    .then(text => JSON.parse(text)).catch(() => undefined);
+  if (!record(lock) || !record(lock.packages) || !Object.hasOwn(lock.packages, 'node_modules/' + name)) {
+    throw new ToolInputError({ message: 'npm did not write a preview package lockfile with a verifiable package tree.' });
+  }
+  const packages = lock.packages;
+  const approved = new URL(registry);
+  const prefix = approved.pathname.endsWith('/') ? approved.pathname : approved.pathname + '/';
+  function check(path: string, entry: unknown, allowUnresolved = false) {
+    if (record(entry) && !entry.link) {
+      if (entry.resolved === undefined && allowUnresolved) return;
+      if (typeof entry.resolved === 'string' && /^https?:\/\//i.test(entry.resolved)) {
+        const url = URL.parse(entry.resolved);
+        // Match on a directory boundary after URL dot-segment normalization.
+        // Under a scoped registry reject encoded separators (including nested
+        // encodings) rather than assuming how the registry routes them.
+        if (url?.origin === approved.origin && !url.username && !url.password && !url.hash &&
+            url.pathname.startsWith(prefix) && (prefix === '/' || !/%(?:2f|5c|25)/i.test(url.pathname))) return;
+      }
+    }
+    throw new ToolInputError({ message: 'Lockfile entry ' + JSON.stringify(path).slice(0, 240) +
+      ' must resolve to a tarball under the approved registry ' + approved.href + '. Git, local paths, links and URLs outside this registry are not allowed.' });
+  }
+  for (const [path, entry] of Object.entries(packages)) {
+    const parent = path.lastIndexOf('/node_modules/');
+    // Bundles with no URL are already inside the parent package's tarball.
+    const bundled = record(entry) && entry.inBundle === true && parent > 0 && Object.hasOwn(packages, path.slice(0, parent));
+    check(path, entry, path === '' || bundled);
+  }
+  // v2 lockfiles also carry a legacy dependency tree. Verify its URLs too.
+  const legacy = record(lock.dependencies) ? Object.entries(lock.dependencies) : [];
+  while (legacy.length) {
+    const [path, entry] = legacy.pop()!;
+    check(path, entry, true);
+    if (record(entry) && record(entry.dependencies)) {
+      for (const child of Object.entries(entry.dependencies)) legacy.push(child);
+    }
+  }
+}
+
+/** Stage npm with app-local config/cache. Publish only a verified dependency
+ * tree, preserving the previous install on failure. */
+export function installPackage(app: string, { name, version }: ReturnType<typeof packagePin>, registry: string, signal: AbortSignal) {
+  const live = join(app, 'deps');
+  const staging = live + '.tmp';
+  const previous = live + '.previous';
+  return withFileLock({ lockPath: live + '.lock', run: async () => {
+    signal.throwIfAborted();
+    let manifest = await readIfPresent(join(live, 'package.json'));
+    if (manifest === undefined && await readIfPresent(join(previous, 'package.json')) !== undefined) {
+      await rename(previous, live);
+      manifest = await readIfPresent(join(live, 'package.json'));
+    }
+    await rm(staging, { recursive: true, force: true });
+    await mkdir(staging);
+    try {
+      await writeFile(join(staging, 'package.json'), manifest ?? JSON.stringify({ name: 'jenzi-preview-deps', private: true }));
+      const lock = await readIfPresent(join(live, 'package-lock.json'));
+      if (lock !== undefined) await writeFile(join(staging, 'package-lock.json'), lock);
+      const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^npm_config_/i.test(key)));
+      const result = await execFileBuffered('npm', [
+        'install', '--ignore-scripts', '--no-audit', '--no-fund', '--save-exact', '--global=false',
+        '--registry', registry, '--cache', join(staging, '.npm-cache'),
+        '--userconfig', join(staging, '.npmrc-user'), '--globalconfig', join(staging, '.npmrc-global'), '--', name + '@' + version,
+      ], { cwd: staging, env, signal, timeout: 90_000 });
+      signal.throwIfAborted();
+      if (!result.ok) {
+        const detail = result.code === 'ENOENT' ? 'Make npm available on PATH.' : redactSecrets({ input: result.stderr }).slice(-800);
+        throw new ToolInputError({ message: 'Could not install the preview package. ' + detail });
+      }
+      await verifyPackageLock(staging, name, registry);
+      const saved = JSON.parse(await readFile(join(staging, 'package.json'), 'utf8'));
+      const installed = JSON.parse(await readFile(join(staging, 'node_modules', name, 'package.json'), 'utf8'));
+      if (saved.dependencies?.[name] !== version || installed.version !== version) {
+        throw new ToolInputError({ message: 'npm did not install the exact approved version.' });
+      }
+      await rm(join(staging, '.npm-cache'), { recursive: true, force: true });
+      await rm(previous, { recursive: true, force: true });
+      signal.throwIfAborted();
+      if (manifest !== undefined) await rename(live, previous);
+      try { await rename(staging, live); }
+      catch (error) {
+        if (manifest !== undefined) await rename(previous, live);
+        throw error;
+      }
+      await rm(previous, { recursive: true, force: true }).catch(() => {});
+    } finally {
+      await rm(staging, { recursive: true, force: true });
+    }
+  } });
+}

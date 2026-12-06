@@ -18,7 +18,7 @@ const STORAGE_OPTIONS: ReadonlyArray<{ kind: StorageKind; label: string }> = [
  * exactly where the "All" tab renders `ProjectsGrid`.
  *
  * This used to be `CreateProjectDialog`, a modal `../App.tsx` popped over whatever tab was already
- * showing, per `ADS-project-knowledge/reports/23-onboarding-flow-spec.md` §7. The user overrode
+ * showing, per `ADS-memory/reports/23-onboarding-flow-spec.md` §7. The user overrode
  * that directly — "I wanted that to be the form to create a new site — it just brings up a modal"
  * — so the spec's §7 modal call is no longer this build's answer: "New Website" is now a real,
  * selectable, non-closeable tab (`TabStrip.tsx`) and this component is that tab's body, not an

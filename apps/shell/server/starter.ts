@@ -1,0 +1,84 @@
+import type { Files } from '../src/shared/contracts.ts';
+
+export const appFiles: Files = {
+  'package.json': JSON.stringify({ name: 'jenzi-react-app', private: true, type: 'module', scripts: { dev: 'vite', build: 'vite build' }, dependencies: { react: '19.2.4', 'react-dom': '19.2.4' }, devDependencies: { vite: '7.2.4' } }, null, 2) + '\n',
+  'index.html': '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>React app</title><div id="root"></div><script type="module" src="/src/main.jsx"></script></html>\n',
+};
+
+export const expoDependencies = {
+  expo: '58.1.1', '@expo/metro-runtime': '58.0.18', react: '19.3.0', 'react-dom': '19.3.0',
+  'react-native': '0.88.1', 'react-native-web': '0.21.4',
+};
+
+export const expoAppFiles: Files = {
+  'package.json': JSON.stringify({ name: 'jenzi-expo-app', private: true, main: 'index.js',
+    scripts: { web: 'expo start --web', build: 'expo export --platform web' }, dependencies: expoDependencies }, null, 2) + '\n',
+  'app.json': JSON.stringify({ expo: { name: 'Jenzi Expo app', slug: 'jenzi-expo-app', web: { bundler: 'metro', output: 'single' } } }, null, 2) + '\n',
+  'index.js': "import { registerRootComponent } from 'expo';\nimport App from './src/App';\n\nregisterRootComponent(App);\n",
+};
+
+const todoHooks = `import { useState } from 'react';
+
+type Task = { id: number; title: string; done: boolean };
+
+export function useTodo() {
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [draft, setDraft] = useState('');
+  const remaining = tasks.filter(task => !task.done).length;
+
+  function addTask() {
+    if (!draft.trim()) return;
+    setTasks([...tasks, { id: Date.now(), title: draft.trim(), done: false }]);
+    setDraft('');
+  }
+
+  function toggleTask(id: number) {
+    setTasks(tasks.map(task => task.id === id ? { ...task, done: !task.done } : task));
+  }
+
+  function removeTask(id: number) {
+    setTasks(tasks.filter(task => task.id !== id));
+  }
+
+  return { tasks, draft, setDraft, remaining, addTask, toggleTask, removeTask };
+}
+`;
+
+const todoApp = `import { useTodo } from './hooks';
+
+export default function App() {
+  const { tasks, draft, setDraft, remaining, addTask, toggleTask, removeTask } = useTodo();
+
+  return <main>
+    <h1>Todo list</h1>
+    <p>{remaining} {remaining === 1 ? 'task' : 'tasks'} left</p>
+    <form onSubmit={event => { event.preventDefault(); addTask(); }}>
+      <input aria-label="New task" placeholder="Write a new task…" value={draft} onChange={event => setDraft(event.target.value)} />
+      <button>Add task</button>
+    </form>
+    <ul>{tasks.map(task => <li key={task.id}>
+      <label><input type="checkbox" checked={task.done} onChange={() => toggleTask(task.id)} /> {task.title}</label>
+      <button type="button" onClick={() => removeTask(task.id)}>Remove</button>
+    </li>)}</ul>
+  </main>;
+}
+`;
+
+export function offlineTodoFiles(): Files {
+  return {
+    'src/main.jsx': "import React from 'react';\nimport { createRoot } from 'react-dom/client';\nimport App from './App.jsx';\nimport './styles.css';\n\ncreateRoot(document.getElementById('root')).render(<App />);\n",
+    'src/App.jsx': todoApp,
+    'src/hooks.ts': todoHooks,
+    'src/styles.css': `* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; padding: clamp(1rem, 6vw, 4rem) 1rem; background: #eef3f8; color: #182838; font: 16px/1.55 system-ui, sans-serif; }
+main { max-width: 34rem; margin: 0 auto; padding: clamp(1.25rem, 5vw, 2.25rem); border: 1px solid #d4dfe9; border-radius: 18px; background: white; box-shadow: 0 12px 35px #273a4d15; }
+h1 { margin: 0 0 .25rem; line-height: 1.15; letter-spacing: -.035em; }
+p { margin: .5rem 0 1.25rem; color: #435a6e; }
+form, li { display: flex; gap: .65rem; align-items: center; }
+input:not([type=checkbox]) { flex: 1; min-width: 0; padding: .65rem; border: 1px solid #bfcbd6; border-radius: 7px; font: inherit; }
+button { padding: .65rem .85rem; border: 0; border-radius: 7px; background: #174c6e; color: white; font: inherit; cursor: pointer; }
+ul { padding: 0; list-style: none; }
+li { justify-content: space-between; padding: .5rem 0; border-top: 1px solid #dde6ed; }
+`,
+  };
+}

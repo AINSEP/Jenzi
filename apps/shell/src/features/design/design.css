@@ -1,0 +1,89 @@
+/* Reuse the form rules scoped to .new-app in pages.css without its narrow page width. */
+.design-page.new-app { max-width: none; gap: var(--space-4); }
+.design-page > :is([role="status"], [role="alert"]) { margin: 0; }
+.design-page > [role="status"] { color: var(--ok); }
+
+.design-toolbar {
+  display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap;
+  gap: var(--space-3) var(--space-6); padding: var(--space-3) var(--space-4);
+}
+.design-toolbar-context, .design-toolbar form {
+  display: flex; align-items: end; gap: var(--space-3); flex: 1 1 20rem; min-width: 0;
+}
+.design-toolbar form { max-width: 24rem; }
+.design-toolbar .jini-field { flex: 1; min-width: 0; }
+.design-toolbar .jini-btn { min-height: 40px; flex: none; }
+.design-page select.jini-input { appearance: auto; }
+.design-empty p { margin: 0; }
+.design-empty p + button { margin-block-start: var(--space-3); }
+
+.design-workbench {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(17rem, 19rem);
+  gap: var(--space-4); min-height: 580px; height: calc(100dvh - 230px);
+}
+.design-canvas, .design-canvas .sketch-editor, .design-canvas .sketch-canvas-wrap {
+  height: 100%; position: relative; min-width: 0; min-height: 0;
+}
+.design-canvas .design-fit {
+  position: absolute; z-index: 4; inset-block-start: var(--space-3); inset-inline-end: var(--space-3);
+}
+.design-canvas .excalidraw-link { display: none; }
+
+.design-inspector { overflow: auto; min-width: 0; }
+.design-inspector .dash-panel-title { overflow-wrap: anywhere; }
+.design-inspector-body { padding: var(--space-3) var(--space-4); }
+.design-inspector details { border-top: 1px solid var(--border); padding-block: var(--space-2); }
+.design-inspector summary { cursor: pointer; color: var(--fg); font-size: var(--text-sm); font-weight: 650; }
+.design-inspector summary span { float: right; color: var(--muted); }
+.design-inspector details[open] > summary { margin-block-end: var(--space-2); }
+.design-inspector details p { color: var(--muted); font-size: var(--text-sm); margin-block: var(--space-2); }
+.design-inspector fieldset {
+  display: grid; gap: var(--space-2); padding: var(--space-2) 0;
+  border: 0; margin: 0; min-width: 0;
+}
+.design-inspector textarea.jini-input { font: var(--text-xs)/1.45 var(--font-mono); resize: vertical; }
+.design-position, .design-coordinates { display: grid; gap: var(--space-2); }
+.design-position { grid-template-columns: minmax(0, 1.6fr) repeat(2, minmax(0, 1fr)); }
+.design-coordinates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.design-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.design-actions .design-remove:not(:disabled) { color: var(--danger); }
+
+.design-reference {
+  display: grid; justify-items: start; gap: var(--space-1);
+  background: var(--surface-2); border: 1px dashed var(--border-strong); border-radius: var(--r-md);
+  margin-block-end: var(--space-3); padding: var(--space-3); font-size: var(--text-sm);
+}
+.design-reference span { color: var(--muted); }
+.design-reference .design-upload { position: relative; margin-block-start: var(--space-1); }
+.design-upload input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: inherit; }
+.design-upload:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.design-reference .design-upload:has(input:disabled) { color: var(--muted); cursor: default; }
+
+.design-history {
+  list-style: none; margin: var(--space-2) 0 0; padding: 0;
+  display: grid; gap: var(--space-2); font-size: var(--text-sm); color: var(--muted);
+}
+.design-history li { display: grid; gap: var(--space-1); }
+.design-history button { justify-self: start; }
+
+.design-screen {
+  height: 100%; overflow: hidden; background: var(--surface); color: var(--fg);
+  border: 1px solid var(--border-strong); border-radius: var(--r-sm);
+}
+.design-screen header {
+  height: 32px; display: flex; justify-content: space-between; align-items: center; gap: var(--space-2);
+  padding-inline: var(--space-3); background: var(--surface-2); font: var(--text-sm) var(--font-ui);
+}
+.design-screen header span { color: var(--muted); }
+.design-screen header .design-build {
+  pointer-events: auto; min-height: 24px; padding: 0 var(--space-2); font-size: var(--text-2xs); white-space: nowrap;
+}
+.design-screen iframe { display: block; border: 0; color-scheme: light; background: Canvas; }
+.design-image img { display: block; object-fit: contain; }
+
+@container admin-content (max-width: 760px) {
+  .design-toolbar form { max-width: none; }
+  .design-toolbar-context { flex-wrap: wrap; }
+  .design-toolbar-context .jini-field { min-width: 7rem; }
+  .design-workbench { grid-template-columns: minmax(0, 1fr); grid-template-rows: 510px auto; height: auto; }
+}

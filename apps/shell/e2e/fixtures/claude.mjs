@@ -1,0 +1,159 @@
+#!/usr/bin/env node
+// Deterministic Claude-compatible fixture. Jenzi still launches its real Jini engine and MCP host.
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { setTimeout as wait } from 'node:timers/promises';
+
+const args = process.argv.slice(2);
+if (args.includes('--version')) { console.log('2.1.100 (Claude Code)'); process.exit(); }
+if (args.includes('--help')) { console.log('--add-dir --model --effort --mcp-config'); process.exit(); }
+if (args[0] === 'auth') { console.log(JSON.stringify({ loggedIn: true })); process.exit(); }
+if (!args.includes('--output-format')) process.exit();
+const stdin = createInterface({ input: process.stdin });
+const line = await new Promise(resolve => stdin.once('line', resolve));
+stdin.close();
+process.stdin.pause();
+const prompt = JSON.stringify(JSON.parse(line).message);
+const resume = args.includes('--resume') ? args[args.indexOf('--resume') + 1] : null;
+const session = resume ?? randomUUID();
+const record = (row) => appendFileSync('__LAUNCH_LOG__', JSON.stringify(row) + '\n');
+record({ args, prompt, resume, session, cwd: process.cwd() });
+const emit = (payload) => console.log(JSON.stringify(payload));
+emit({ type: 'system', subtype: 'init', session_id: session });
+const current = JSON.parse(line).message.content;
+const rosterTarget = [...prompt.matchAll(/Fixture tool roster ([\w-]+)/g)].at(-1)?.[1];
+if (rosterTarget) {
+  try {
+    const { listMcpRoster } = await import('./mcp-tool-roster.mjs');
+    const servers = {};
+    for (const [index, flag] of args.entries()) {
+      if (flag !== '--mcp-config') continue;
+      for (const config of args.slice(index + 1)) {
+        if (config.startsWith('-')) break;
+        Object.assign(servers, JSON.parse(config.startsWith('{') ? config : readFileSync(config, 'utf8')).mcpServers);
+      }
+    }
+    const onBrowserUse = prompt.includes('Fixture uses connector ' + rosterTarget) ? () => {
+      emit({ type: 'assistant', session_id: session, message: {
+        id: randomUUID(), role: 'assistant', model: 'claude-sonnet-fixture', stop_reason: 'tool_use',
+        content: [{ type: 'tool_use', id: randomUUID(), name: 'mcp__jenzi-ainsep__browser_snapshot', input: { tabId: 1 } }],
+      } });
+    } : undefined;
+    const browse = prompt.includes('Fixture delegated browser open ' + rosterTarget)
+      ? { name: 'browser_open', query: 'browser_open', input: { url: 'https://example.invalid/releases' }, result: 'Scratch tab opened' }
+      : onBrowserUse && !servers['jenzi-ainsep']
+        ? { name: 'browser_snapshot', query: 'browser_snapshot', input: { tabId: 1 }, result: 'Scratch tab snapshot' }
+        : undefined;
+    record({ rosterTarget, roster: await listMcpRoster(servers, onBrowserUse, browse) });
+  } catch (error) { record({ rosterTarget, rosterError: error.message }); }
+}
+const job = [...JSON.stringify(current).matchAll(/Fixture watchdog (disconnect|idle|active|continue)/g)].at(-1)?.[1];
+if (job === 'disconnect') process.exit(9);
+if (job === 'idle') {
+  record({ watchdog: 'idle', pid: process.pid });
+  await wait(300_000);
+}
+if (job === 'active') {
+  const checkpoint = (name, file, body) => {
+    if (body) writeFileSync(file, body);
+    else readFileSync(file);
+    record({ watchdog: name, pid: process.pid, at: Date.now() });
+    emit({ type: 'assistant', session_id: session, message: {
+      id: randomUUID(), role: 'assistant', model: 'claude-sonnet-fixture', stop_reason: 'tool_use',
+      content: [{ type: 'tool_use', id: randomUUID(), name: body ? 'Write' : 'Read', input: { file_path: file } }],
+    } });
+  };
+  mkdirSync('src', { recursive: true });
+  checkpoint('first', 'src/main.jsx', "import {createRoot} from 'react-dom/client'; createRoot(document.getElementById('root')).render(<p>First checkpoint</p>);");
+  for (let step = 0; step < 4; step++) {
+    await wait(42_000);
+    checkpoint('working', 'src/main.jsx');
+  }
+  await wait(15_000);
+  checkpoint('second', 'src/checkpoint.js', "export const saved = 'second checkpoint';");
+  await wait(95_000);
+  checkpoint('too-late', 'src/too-late.js', 'export {};');
+}
+if (job === 'continue') {
+  record({ watchdog: 'continued', hasBoth: readFileSync('src/main.jsx', 'utf8').includes('First checkpoint')
+    && readFileSync('src/checkpoint.js', 'utf8').includes('second checkpoint') });
+}
+const scripted = [...prompt.matchAll(/Fixture tool calls ([A-Za-z0-9_-]+)/g)].at(-1);
+if (scripted) {
+  const steps = JSON.parse(Buffer.from(scripted[1], 'base64url').toString('utf8'));
+  try {
+    const configArg = args[args.indexOf('--mcp-config') + 1];
+    const config = JSON.parse(configArg.startsWith('{') ? configArg : readFileSync(configArg, 'utf8'));
+    const server = Object.values(config.mcpServers).find(x => x.args?.some(arg => arg.endsWith('mcp-observer.mjs')));
+    const mcp = spawn(server.command, server.args, { env: { ...process.env, ...server.env }, stdio: ['pipe', 'pipe', 'ignore'] });
+    try {
+      const inbox = new Map();
+      createInterface({ input: mcp.stdout }).on('line', line => {
+        const message = JSON.parse(line);
+        inbox.get(message.id)?.(message);
+      });
+      let id = 0;
+      const request = (method, params) => new Promise((resolve, reject) => {
+        const key = ++id;
+        const timer = setTimeout(() => { inbox.delete(key); reject(new Error(method + ' timed out')); }, 120_000);
+        inbox.set(key, message => { inbox.delete(key); clearTimeout(timer); resolve(message.result ?? message.error); });
+        mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: key, method, params }) + '\n');
+      });
+      await request('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'jenzi-action-fixture', version: '1' } });
+      mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
+      const list = await request('tools/list', {});
+      const outputs = [];
+      for (const { toolId, input, read, target } of steps) {
+        const resolved = Object.fromEntries(Object.entries(input).map(([key, value]) => [key,
+          typeof value === 'string' && /^\$step\d+\./.test(value) ? value.slice(5).split('.').reduce((at, path) => at?.[path], outputs) : value]));
+        const name = read ? 'execute_readonly_delegated_tool' : 'execute_delegated_tool';
+        const tool = list.tools.find(x => x.name === name);
+        if (!tool) throw new Error('Missing bridge tool: ' + name);
+        const params = Object.fromEntries(Object.keys(tool.inputSchema.properties).flatMap(key =>
+          /^(tool|toolId|toolName|tool_id|name)$/.test(key) ? [[key, toolId]]
+            : /^(args|arguments|input|tool_input|toolInput)$/.test(key) ? [[key, resolved]] : []));
+        const result = await request('tools/call', { name, arguments: params });
+        const raw = result?.content?.find(block => block.type === 'text')?.text;
+        outputs.push(result?.structuredContent?.output ?? (raw?.startsWith('{') ? JSON.parse(raw).output : undefined));
+        record({ target, toolId, input, result });
+      }
+    } finally { mcp.kill(); }
+  } catch (error) { record({ fixtureError: error.message }); }
+}
+if (prompt.includes('Fixture call rename tool')) {
+  try {
+    const configArg = args[args.indexOf('--mcp-config') + 1];
+    const config = JSON.parse(configArg.startsWith('{') ? configArg : readFileSync(configArg, 'utf8'));
+    const server = Object.values(config.mcpServers).find(x => x.args?.some(arg => arg.endsWith('mcp-observer.mjs')));
+    const mcp = spawn(server.command, server.args, { env: { ...process.env, ...server.env }, stdio: ['pipe', 'pipe', 'ignore'] });
+    try {
+      const responses = createInterface({ input: mcp.stdout });
+      const inbox = new Map();
+      responses.on('line', (line) => { const message = JSON.parse(line); inbox.get(message.id)?.(message); });
+      const request = (id, method, params) => new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(method + ' timed out')), 2500);
+        inbox.set(id, message => { clearTimeout(timer); resolve(message.result ?? message.error); });
+        mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+      });
+      await request(1, 'initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'dock-fixture', version: '1' } });
+      mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
+      const list = await request(2, 'tools/list', {});
+      const tool = list.tools.find(x => x.name === 'execute_delegated_tool');
+      if (!tool) throw new Error(JSON.stringify(list));
+      const fields = tool.inputSchema.properties;
+      const params = Object.fromEntries(Object.keys(fields).flatMap(key =>
+        /^(tool|toolId|toolName|tool_id|name)$/.test(key) ? [[key, 'workspace.rename_app']]
+          : /^(args|arguments|input|tool_input|toolInput)$/.test(key) ? [[key, { name: 'Renamed by agent tool' }]] : []));
+      const result = await request(3, 'tools/call', { name: tool.name, arguments: params });
+      record({ renameToolResult: result });
+    } finally { mcp.kill(); }
+  } catch (error) { record({ renameToolResult: { isError: true, message: error.message } }); }
+}
+const answer = prompt.includes('Fixture long reply') ? 'Fixture long response: ' + 'x'.repeat(70_000) : 'Fixture engine replied.';
+emit({ type: 'assistant', session_id: session, message: {
+  id: randomUUID(), role: 'assistant', model: 'claude-sonnet-fixture', stop_reason: 'end_turn',
+  content: [{ type: 'text', text: answer }], usage: { input_tokens: 1, output_tokens: 1 },
+} });
+emit({ type: 'result', subtype: 'success', is_error: false, session_id: session, result: answer });

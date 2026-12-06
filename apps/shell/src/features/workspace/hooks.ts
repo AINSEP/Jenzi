@@ -1,0 +1,229 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { usePageDetails } from '../../app/page-context';
+import { changedFiles, isEditableSourcePath, type AgentReply, type AppSummary, type Invoke, type WorkspaceSource, type WorkspaceTurn } from '../../shared/contracts';
+import { workspaceLandingPath, workbenchTab, workbenchTabId, workbenchTabs } from '../../shared/shell-pages';
+import { usePreviewChanges } from './preview.hooks';
+
+export { workbenchTabs as tabs };
+type Tab = typeof workbenchTabs[number];
+type Draft = { content: string; revision: WorkspaceSource['revision'] };
+
+export function useAppNameEditor(app: AppSummary, renameApp: (id: string, name: string) => Promise<void>) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const focusEditor = useCallback((node: HTMLInputElement | null) => { node?.focus(); node?.select(); }, []);
+  function cancel() {
+    if (saving) return;
+    closeEditor();
+  }
+  function closeEditor() {
+    setDraft(null);
+    setError('');
+    requestAnimationFrame(() => trigger.current?.focus());
+  }
+  async function save() {
+    const name = draft?.trim();
+    if (!name || saving) return;
+    if (name === app.name) { closeEditor(); return; }
+    setSaving(true);
+    setError('');
+    try {
+      await renameApp(app.id, name);
+      closeEditor();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not rename the app.');
+    } finally { setSaving(false); }
+  }
+  return { draft, error, saving, trigger, focusEditor, cancel, save,
+    start: () => setDraft(app.name), change: (value: string) => setDraft(value.slice(0, 80)) };
+}
+
+export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace }: {
+  id: string; invoke: Invoke; route?: string; replaceRoute?: (path: string) => void; initialWorkspace?: WorkspaceSource;
+}) {
+  const query = new URLSearchParams(route?.split('?')[1]);
+  const landingFile = query.get('file') ?? undefined;
+  const landingTab = workbenchTab(query.get('tab')) ?? (landingFile ? 'Code' : undefined);
+  const phonePrompted = landingTab === 'Preview' && query.get('phone') === '1';
+  // The result may open Diff from a panel where this workspace was not mounted.
+  const [snapshot, setSnapshot] = useState<WorkspaceSource | null>(() => initialWorkspace ?? null);
+  const [tab, showTab] = useState<Tab>(landingTab ?? 'Code');
+  const [selectedPath, setPath] = useState(landingFile);
+  const [drafts, editDrafts] = useState<ReadonlyMap<string, Draft>>(() => new Map());
+  const [saving, setSaving] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [buildStatus, setBuildStatus] = useState('');
+  const [turns, setTurns] = useState<WorkspaceTurn[]>([]);
+  const [undoing, setUndoing] = useState(false);
+  const [undoOffer, setUndoOffer] = useState<{ turnId: string; paths: string[]; token: string }>();
+  const [turnStatus, setTurnStatus] = useState('');
+  const [buildError, setBuildError] = useState<{ message: string; revisionId: string }>();
+  const previewConnection = usePreviewChanges(id);
+  const { revision: previewRevision } = previewConnection;
+  const readOnce = useRef(false);
+  const pickedTab = useRef(Boolean(landingTab));
+  const preferredPath = snapshot?.platform === 'linked' ? 'packages/core/logic.ts' : snapshot?.platform === 'expo' ? 'src/App.tsx' : 'src/App.jsx';
+  const files = snapshot?.files ?? {};
+  const path = selectedPath ?? (Object.hasOwn(files, preferredPath) ? preferredPath
+    : Object.keys(files).find(isEditableSourcePath) ?? preferredPath);
+  const draft = drafts.get(path);
+  const file = tab === 'Code' && Object.hasOwn(files, path) ? path : undefined;
+  usePageDetails(route ?? workspaceLandingPath(id), { appId: id, tab: workbenchTabId(tab), file, selection: file ? { type: 'file', id: file } : undefined });
+
+  useLayoutEffect(() => {
+    if (!landingTab) return;
+    pickedTab.current = true;
+    showTab(landingTab);
+    if (landingFile) setPath(landingFile);
+  }, [route, landingTab, landingFile]);
+
+  const setTab = useCallback((next: Tab) => {
+    pickedTab.current = true;
+    showTab(next);
+    if (landingTab && landingTab !== next) replaceRoute?.(workspaceLandingPath(id));
+  }, [id, landingTab, replaceRoute]);
+
+  const applySnapshot = useCallback((next: WorkspaceSource) => {
+    setSnapshot((previous) => {
+      if (previous && previous.revision.generation > next.revision.generation) return previous;
+      if (!previous || next.changes.length) return next;
+      const changes = previous.revision.generation === next.revision.generation
+        ? previous.changes : changedFiles(previous.files, next.files);
+      return { ...next, changes };
+    });
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void invoke('workspace.read_source', { id }, controller.signal).then((workspace) => {
+      if (controller.signal.aborted) return;
+      applySnapshot(workspace);
+      if (!readOnce.current && !pickedTab.current && Object.keys(workspace.files).length) showTab('Preview');
+      readOnce.current = true;
+    }).catch((failure: Error) => { if (!controller.signal.aborted) setError(failure.message); });
+    return () => controller.abort();
+  }, [applySnapshot, id, invoke, previewRevision]);
+
+  useEffect(() => {
+    if (tab !== 'Diff') return;
+    const controller = new AbortController();
+    void invoke('workspace.turns', { id }, controller.signal).then(history => {
+      if (!controller.signal.aborted) setTurns(history);
+    }).catch((failure: Error) => { if (!controller.signal.aborted) setError(failure.message); });
+    return () => controller.abort();
+  }, [tab, id, invoke, previewRevision]);
+
+  async function undoTurn(turnId: string, confirmationToken?: string) {
+    if (undoing) return;
+    setUndoing(true);
+    setError('');
+    setTurnStatus('');
+    setUndoOffer(undefined);
+    try {
+      const { workspace, conflicts, needsDelete, confirmationRequired, confirmationToken: token } =
+        await invoke('workspace.undo_turn', { id, turnId, confirmationToken });
+      if (confirmationRequired && token) {
+        setUndoOffer({ turnId, paths: confirmationRequired, token });
+        return;
+      }
+      if (conflicts.length) {
+        setError('Nothing was undone. These files changed outside that AI turn: ' + conflicts.join(', '));
+        return;
+      }
+      if (workspace) applySnapshot(workspace);
+      setTurns(previous => previous.map(turn => turn.turnId === turnId ? { ...turn, undone: true } : turn));
+      setTurnStatus(needsDelete.length ? 'Files created by this turn were kept: ' + needsDelete.join(', ') : 'Turn undone.');
+    } catch (failure) {
+      setError((failure as Error).message);
+    } finally { setUndoing(false); }
+  }
+
+  const onReply = useCallback(({ workspace }: AgentReply) => {
+    if (!workspace) return;
+    applySnapshot(workspace);
+    if (workspace.changes.length) {
+      setBuildStatus(`Updated ${workspace.changes.length} file(s).`);
+    }
+  }, [applySnapshot]);
+
+  function select(nextPath: string) {
+    if (draft && draft.content !== snapshot?.files[path]) {
+      setError('Save or discard your edit before switching files.');
+      return;
+    }
+    setDraft(null);
+    setPath(nextPath);
+    if (landingFile && landingFile !== nextPath) replaceRoute?.(workspaceLandingPath(id, 'Code'));
+    setError('');
+  }
+
+  function setDraft(content: string | null) {
+    const revision = snapshot?.revision;
+    editDrafts(current => {
+      if (content === null && !current.has(path) || content !== null && !revision) return current;
+      const next = new Map(current);
+      if (content === null) next.delete(path);
+      else if (revision) next.set(path, { content, revision: current.get(path)?.revision ?? revision });
+      return next;
+    });
+  }
+
+  async function save() {
+    if (!draft || saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      const workspace = await invoke('workspace.save_file', { id, path, content: draft.content, revision: draft.revision });
+      applySnapshot(workspace);
+      setDraft(null);
+      setBuildStatus(`Saved ${path}.`);
+    } catch (failure) {
+      setError((failure as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function loadStarter() {
+    if (busy) return;
+    setBusy(true);
+    setBuildStatus('');
+    setError('');
+    try {
+      const workspace = await invoke('workspace.offline_todo', { id });
+      onReply({ text: '', workspace });
+      setTab('Preview');
+    } catch (failure) {
+      setError((failure as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runPreviewAction(tool: 'workspace.build' | 'workspace.refresh_preview') {
+    if (busy || !snapshot) return;
+    const { revisionId } = snapshot.revision;
+    setBusy(true);
+    setTab('Preview');
+    setBuildStatus(tool === 'workspace.build' ? 'Building…' : 'Refreshing…');
+    setError('');
+    setBuildError(undefined);
+    try {
+      const { artifact } = await invoke(tool, { id });
+      setBuildStatus(artifact ? (tool === 'workspace.build' ? 'Build complete.' : 'Preview refreshed.') : 'No files to preview yet.');
+    } catch (failure) {
+      setBuildStatus('');
+      setBuildError({ message: (failure as Error).message, revisionId });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const currentBuildError = buildError?.revisionId === snapshot?.revision.revisionId ? buildError?.message : undefined;
+  return { snapshot, tab, setTab, path, select, draft: draft?.content ?? null, setDraft, saving, save, error: error || currentBuildError || '',
+    buildStatus, runPreviewAction, loadStarter, busy, previewConnection, phonePrompted, onReply, turns, undoTurn, undoing, turnStatus,
+    undoOffer, cancelUndo: () => setUndoOffer(undefined) };
+}

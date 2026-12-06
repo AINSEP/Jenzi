@@ -1,0 +1,77 @@
+/* Manila, ink and little pinned notes. A different rhythm, not just a tint. */
+.app[data-design=pinboard] { --control-radius: 10px; --design-accent: #9e3c26 }
+.app[data-design=pinboard][data-look=glass] {
+  --bg: #fff4e4;
+  --surface: #fae7cb;
+  --ink: #36231a;
+  --muted: #674c3b;
+  --border: #d8ac85;
+  --control-border: #946647;
+  --accent: var(--design-accent);
+  --accent-ink: #fffdf6;
+  --danger: #a12824;
+  --focus: #9e3c26;
+  --design-paper: #fffcf3;
+  --design-soft: #f8ddc3;
+  --design-hero: #f9d790;
+}
+.app[data-design=pinboard] .masthead {
+  padding-block: var(--step-2);
+  border: 0;
+  max-width: 68rem;
+  margin-inline: auto;
+}
+.app[data-design=pinboard] .brand-mark { border: 1px solid var(--border); border-radius: 8px }
+.app[data-design=pinboard] .body { max-width: 68rem; padding-top: clamp(12px, 3vw, 32px) }
+.app[data-design=pinboard] .hero {
+  position: relative;
+  overflow: hidden;
+  border-color: var(--control-border);
+  border-radius: 20px;
+  box-shadow: 0 4px 0 var(--border);
+  padding: clamp(20px, 4vw, 48px);
+}
+.app[data-design=pinboard] .hero h1 {
+  font-family: ui-rounded, 'Arial Rounded MT Bold', system-ui, sans-serif;
+  font-size: clamp(2.5rem, 6.3vw, 5rem);
+  font-weight: 850;
+  letter-spacing: -.06em;
+  line-height: .98;
+  margin-bottom: var(--step-3);
+}
+.app[data-design=pinboard] .board-kicker { display: flex; align-items: center; gap: var(--step-2); letter-spacing: .08em }
+.app[data-design=pinboard] .board-kicker::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--accent) }
+.app[data-design=pinboard] .pinboard-mark { position: absolute; right: 48px; top: 10px; color: var(--ink) }
+.app[data-design=pinboard] .progress { max-width: 14rem }
+.app[data-design=pinboard] .track { height: 8px; border: 1px solid var(--control-border); background: var(--design-paper, var(--card)); border-radius: 8px }
+/* Keep Bold's yellow fill distinct from the unfilled track. */
+.app[data-design=pinboard][data-look=bold] .track { background: var(--muted) }
+.app[data-design=pinboard] .task-section { margin-top: var(--step-8) }
+.app[data-design=pinboard] .section-heading h2 { font-size: 1.75rem; font-weight: 800 }
+.app[data-design=pinboard] .tasks { gap: var(--step-3); margin-top: var(--step-4) }
+.app[data-design=pinboard] .task-row {
+  display: grid;
+  grid-template-columns: 21px minmax(0, 1fr);
+  align-content: center;
+  gap: 3px 10px;
+  min-height: 72px;
+  padding: var(--step-3);
+  border: 1px solid var(--control-border);
+  border-radius: 12px;
+  box-shadow: 0 2px 0 var(--border);
+}
+.app[data-design=pinboard] .check { width: 21px; height: 21px; border-radius: 50%; align-self: start }
+.app[data-design=pinboard] .task-label { grid-column: 2; font-size: var(--text-small) }
+.app[data-design=pinboard] .task-row.done { background: var(--design-soft, var(--soft)) }
+.app[data-design=pinboard] .task-row.done:hover { background: var(--surface) }
+.app[data-design=pinboard] .looks { margin-top: var(--step-6) }
+
+@media (min-width: 44rem) {
+  .app[data-design=pinboard] .hero { min-height: 218px }
+  .app[data-design=pinboard] .tasks { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}
+@media (max-width: 43.99rem) {
+  .app[data-design=pinboard] .pinboard-mark { display: none }
+  .app[data-design=pinboard] .hero { flex-direction: column; align-items: stretch }
+  .app[data-design=pinboard] .progress { flex: none; max-width: none }
+}

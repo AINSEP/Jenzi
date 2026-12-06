@@ -29,7 +29,7 @@ codebase-analyzer-candidates/
 .zana-desktop-data/
 
 # Every project the desktop supervisor manages — CUSTOMER code
-# (ADS-project-knowledge/reports/21-multi-site-architecture.md §10 Q3, decided). A project
+# (ADS-memory/reports/21-multi-site-architecture.md §10 Q3, decided). A project
 # directory must never be committed here; each one is meant to carry its own separate git repo.
 # apps/desktop/src/main.ts resolves this root via JENZI_SITES_DIR.
 sites/
