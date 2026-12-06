@@ -367,3 +367,9 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
 - [ ] Open Marketing: Google Calendar plugin, nav split, Playground indent (handed to OM, waiting on owner there)
 - [ ] Owner to decide: iPhone or Android for phone preview; publish @jini-ai/agent-plugins to npm; push Jini 60f23252c; restart window to get CDP 9420
 - [ ] Later: app-to-app MCP federation, CDP token security, real database/login/deploy path, logo
+
+## Owner decisions + work (2026-12-06 afternoon)
+- [x] Merged jenzi/visible-shell to main (PR #3): back/forward, Settings, Secrets, Trash, Design board memory, Design link/tooltip fix, verifier findings 2-4.
+- [ ] UI polish (Codex `jenzi-ui-polish-design-secrets-board`, running): one-row Design toolbar (no duplicate board card), grey boxes become white with hairline borders, REMOVE Board page (owner chose), remove brown frame line.
+- [ ] DECIDED: restructure Jenzi like Open Marketing: every feature its own package, apps only wire them, features never import each other (amends ADR-0001). Plan: Codex `jenzi-plan-feature-packages` (read-only). Keep Jini-bound files in place.
+- [ ] Add-ons (Plugins, Agent Plugins, Skills, Integrations/MCP) from Jini. Gap report: Codex `jenzi-plan-addons` (read-only); send any gap to tovu/Jini.
