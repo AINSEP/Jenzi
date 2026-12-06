@@ -14,6 +14,8 @@ import { createChatAttachments } from './chat-attachments.ts';
 import { reporter, routeHost } from './daemon-http.ts';
 import { BadRequest, createProjectTools, object, string, type AgentToolScope } from './project-tools.ts';
 import { expoRegistry, ExpoSetupRequired } from './expo-cache.ts';
+import type { LinkedPreviewListeners } from './linked.ts';
+import type { PortPlan } from './port-plan.ts';
 import { expoDependencies } from './starter.ts';
 import { createWorkspaceTerminal } from './terminal.ts';
 
@@ -42,7 +44,10 @@ function json(response: ServerResponse, status: number, value: unknown) {
 }
 
 /** Host browser actions and the PTY routes on the same loopback origin. */
-export function createApi({ dataDir, repoRoot, origin, folderPicker }: { dataDir: string; repoRoot: string; origin: string; folderPicker: NativeFolderPicker }) {
+export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview }: {
+  dataDir: string; repoRoot: string; origin: string; folderPicker: NativeFolderPicker; portPlan: PortPlan;
+  linkedPreview?: LinkedPreviewListeners;
+}) {
   type PreviewConnection = {
     id: string; lease: ReturnType<ReturnType<typeof createProjectTools>['openPreviewView']>;
     stopWatching: () => void;
@@ -52,10 +57,10 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker }: { dataDir
   const notifyWorkspace = (id: string) => {
     for (const view of previewViews.values()) if (view.id === id) view.notify?.();
   };
-  const projects = createProjectTools(dataDir, origin, notifyWorkspace);
+  const projects = createProjectTools(dataDir, origin, notifyWorkspace, portPlan, linkedPreview);
   const history = createChatHistory(dataDir, projects.readApp);
   const folders = bindFolders(folderPicker);
-  const agents = createAgentRuntime(dataDir, repoRoot, projects);
+  const agents = createAgentRuntime(dataDir, repoRoot, projects, portPlan);
   const attachments = createChatAttachments(dataDir, origin);
   const terminals = createWorkspaceTerminal({ origin, projectRoot: projects.root });
   const shutdown = new AbortController();

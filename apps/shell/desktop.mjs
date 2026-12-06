@@ -1,18 +1,49 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron';
+import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { createAppWindow } from '@jini-ai/desktop-host/electron/windows';
 import { installAppWindowNavigationPolicy } from '@jini-ai/desktop-host/electron/navigation-policy';
 import { startShell } from './server/start.mjs';
+import { createPortPlan } from './server/port-plan.ts';
 import { appIdPattern } from './src/shared/contracts.ts';
 import { livePreviewPath, livePreviewRoute } from './src/shared/paths.ts';
 
 const preloadPath = fileURLToPath(new URL('./preview-preload.cjs', import.meta.url));
 
-function configureCdp() {
+/** @param {import('./server/port-plan.ts').PortPlan} portPlan */
+function pickCdpPort(portPlan) {
+  const candidates = [...portPlan.candidates('CDP')];
+  if (!candidates.length) throw portPlan.exhausted('CDP');
+  // Chromium reads its switch before Electron's ready event. Probe synchronously, then
+  // confirm that this desktop owns the chosen listener once the window is up.
+  const probe = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+    import { readFileSync } from 'node:fs';
+    import { createServer } from 'node:net';
+    const { listenTcp, portInUse } = await import(process.argv[1]);
+    for (const port of JSON.parse(readFileSync(0, 'utf8'))) {
+      const server = createServer();
+      try { await listenTcp(server, port, '127.0.0.1'); }
+      catch (error) { if (portInUse(error)) continue; throw error; }
+      await new Promise(resolve => server.close(resolve));
+      console.log(port);
+      break;
+    }
+  `, new URL('./server/port-plan.ts', import.meta.url).href], {
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, input: JSON.stringify(candidates), encoding: 'utf8', timeout: 5_000,
+  });
+  if (probe.status !== 0) throw new Error('Could not check for a free CDP port. Set JENZI_CDP_PORT to a free port or off.');
+  const port = Number(probe.stdout.trim());
+  if (!candidates.includes(port)) throw portPlan.exhausted('CDP');
+  return String(port);
+}
+
+/** @param {import('./server/port-plan.ts').PortPlan} portPlan */
+function configureCdp(portPlan) {
   const portSwitch = 'remote-debugging-port';
-  const port = process.env.JENZI_CDP_PORT ?? (app.commandLine.getSwitchValue(portSwitch) || '9420');
+  const port = process.env.JENZI_CDP_PORT
+    ?? (app.commandLine.getSwitchValue(portSwitch) || (portPlan.ownerDefaults ? '9420' : pickCdpPort(portPlan)));
   app.commandLine.removeSwitch('remote-debugging-pipe');
   if (port === 'off') {
     app.commandLine.removeSwitch(portSwitch);
@@ -23,6 +54,7 @@ function configureCdp() {
     throw new Error('JENZI_CDP_PORT must be a port number from 1 to 65534 or off.');
   }
   app.commandLine.appendSwitch(portSwitch, String(Number(port)));
+  portPlan.claim(Number(port));
   return `http://127.0.0.1:${Number(port)}`;
 }
 
@@ -128,10 +160,12 @@ function bindPreviewWindows(shell) {
 async function startDesktop() {
   app.setName('Jenzi');
   if (process.env.JENZI_ELECTRON_PROFILE) app.setPath('userData', process.env.JENZI_ELECTRON_PROFILE);
-  const cdpURL = configureCdp();
+  const portPlan = createPortPlan();
+  const cdpURL = configureCdp(portPlan);
   // Electron's ESM entry must finish evaluating before `ready` fires. Do not await this at top level.
   await app.whenReady();
   const shell = await startShell({
+    portPlan,
     defaultDataDir: join(app.getPath('userData'), 'workspace'),
     folderPicker: { available: true, async pick() {
       const owner = BrowserWindow.getAllWindows().find((window) => URL.parse(window.webContents.getURL())?.pathname !== livePreviewRoute);
