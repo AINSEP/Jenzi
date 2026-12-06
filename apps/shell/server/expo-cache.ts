@@ -8,6 +8,10 @@ import type { RevisionToken } from '@jini-ai/vibecoding/core';
 import { appIdPattern } from '../src/shared/contracts.ts';
 
 export const maxExportCacheBytes = 64 * 1024 * 1024;
+export const expoRegistry = 'https://registry.npmjs.org/';
+export class ExpoSetupRequired extends Error {
+  constructor() { super('Use the preview approval card to download the Expo dependencies.'); }
+}
 const hashPattern = /^[a-f0-9]{24}$/;
 type GoodExport = { key: string; revision: RevisionToken };
 type Pins = {

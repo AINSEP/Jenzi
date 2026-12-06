@@ -13,7 +13,7 @@ import { attachedFolders, bindFolders, FolderPickerBusy } from './folders.ts';
 import { createChatAttachments } from './chat-attachments.ts';
 import { reporter, routeHost } from './daemon-http.ts';
 import { BadRequest, createProjectTools, object, string, type AgentToolScope } from './project-tools.ts';
-import { expoRegistry } from './expo-preview.ts';
+import { expoRegistry, ExpoSetupRequired } from './expo-cache.ts';
 import { expoDependencies } from './starter.ts';
 import { createWorkspaceTerminal } from './terminal.ts';
 
@@ -66,17 +66,20 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker }: { dataDir
 
   async function expoSetup(tool: string, input: Record<string, unknown>, signal: AbortSignal) {
     const id = string(input.id, 36);
-    if (!appIdPattern.test(id) || (await projects.readApp(id)).platform !== 'expo') throw new BadRequest('This is not an Expo workspace.');
-    const binding = { appId: id, action: 'install-expo-preview-sdk', version: expoDependencies.expo, registry: expoRegistry };
+    if (!appIdPattern.test(id)) throw new BadRequest('Invalid app ID.');
+    const { platform } = await projects.readApp(id);
+    if (platform !== 'expo' && platform !== 'linked') throw new BadRequest('This is not an Expo workspace.');
+    const binding = { appId: id, action: 'install-expo-preview-sdk:' + platform, version: expoDependencies.expo, registry: expoRegistry };
     if (tool === 'workspace.expo_offer') {
-      if (await projects.expoInstalled()) return {};
+      if (await projects.expoInstalled(platform)) return {};
       const summary = 'Download Expo preview dependencies?';
       const { token } = sdkApprovals.mint({ binding, summary });
       return { html: renderConfirmationDocument({
         title: summary,
-        description: 'Jenzi needs these packages to build an Expo web preview. This one-time setup is shared by Expo previews in this Jenzi profile. It does not change your project files.',
+        description: 'Jenzi needs these packages for Expo web and phone previews. This one-time download does not change your project files.',
         details: [{ label: 'SDK', value: `Expo SDK ${expoDependencies.expo}` }, { label: 'Source', value: expoRegistry },
-          { label: 'Packages', value: Object.entries(expoDependencies).map(([name, version]) => `${name}@${version}`).join(', ') },
+          { label: 'Packages', value: platform === 'linked' ? 'Linked Web + Expo starter lockfile' :
+            Object.entries(expoDependencies).map(([name, version]) => `${name}@${version}`).join(', ') },
           { label: 'Cost', value: 'No package fee. npm resolves transitive dependencies and uses your network and disk.' }],
         confirm: { label: 'Download once', toolName: 'workspace.expo_answer', params: { id, token, decision: 'download' } },
         cancel: { label: 'Cancel', toolName: 'workspace.expo_answer', params: { id, token, decision: 'cancel' } },
@@ -88,7 +91,7 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker }: { dataDir
       throw new BadRequest('This download request expired or was already answered. Open a new approval card.');
     }
     if (input.decision === 'download') {
-      try { await projects.installApprovedExpo(signal); }
+      try { await projects.installApprovedExpo(platform, signal); }
       catch (error) { throw new ToolInputError({ message: (error as Error).message }); }
       notifyWorkspace(id);
     }
@@ -282,6 +285,22 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker }: { dataDir
       try {
         const { tool, input: value } = object(await readJson(request));
         const input = object(value);
+        if (tool === 'workspace.phone_preview') {
+          if (request.headers['sec-fetch-site'] !== 'same-origin') return json(response, 403, { error: 'Open the QR in the local preview.' });
+          const id = string(input.id, 36);
+          if (!appIdPattern.test(id)) throw new BadRequest('Invalid app ID.');
+          try {
+            await projects.openPhonePreview(id, signal, (url) => {
+              response.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
+              response.write(JSON.stringify({ url }) + '\n');
+            });
+            if (!response.destroyed) response.end();
+          } catch (error) {
+            if (error instanceof ExpoSetupRequired) throw new BadRequest(error.message);
+            throw error;
+          }
+          return;
+        }
         if (tool === 'workspace.expo_offer' || tool === 'workspace.expo_answer') {
           // Neither delegated tools nor preview iframes can request or answer this owner-shell card.
           if (request.headers['sec-fetch-site'] !== 'same-origin') return json(response, 403, { error: 'Use the local preview approval card.' });

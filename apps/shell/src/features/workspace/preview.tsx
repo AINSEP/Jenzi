@@ -1,3 +1,4 @@
+import { PhonePreview } from './phone-preview';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
 import { buildSrcDoc } from '@jini-ai/ui/renderers';
@@ -85,6 +86,8 @@ function LivePreviewWindow({ app }: { app: AppSummary }) {
     </header>
     <PreviewError error={closeError || preview.error} />
     {preview.needsExpoSdk && <ExpoDownloadApproval key={app.id} id={app.id} />}
+    {(app.platform === 'expo' || app.platform === 'linked') &&
+      <PhonePreview key={app.id} id={app.id} needsExpoSdk={preview.needsExpoSdk} />}
     <PreviewFrame {...preview} empty="Build an app in Jenzi to see a preview." />
   </main>;
 }

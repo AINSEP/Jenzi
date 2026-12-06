@@ -3,6 +3,7 @@ import { findCapabilityInputError, type CapabilityDef, type CapabilityInputSchem
 import { appPlatforms, type AppPlatform, type AppSummary, type Files, type Operations, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { needsApproval, type ToolEffect } from '../src/shared/engine-policy.ts';
 import { createExpoPreview } from './expo-preview.ts';
+import { ExpoSetupRequired } from './expo-cache.ts';
 import { createProjects, isSourcePath, maxProjectFiles, maxSourceBytes } from './projects.ts';
 import { offlineTodoFiles } from './starter.ts';
 
@@ -213,7 +214,18 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     });
   }
 
-  return { dispatch, registrations, openPreviewView: expo.openView, readSource: projects.readSource,
-    expoInstalled: expo.installed, installApprovedExpo: expo.installApproved,
+  async function openPhonePreview(id: string, signal: AbortSignal, send: (url: string) => void) {
+    const app = await projects.summary(id);
+    if (app.platform !== 'expo' && app.platform !== 'linked') throw new BadRequest('This app does not use Expo.');
+    const { files } = await projects.readSource(id, signal);
+    if (app.platform === 'expo' && !await expo.installed()) throw new ExpoSetupRequired();
+    const linked = app.platform === 'linked' ? await expo.linked.phone(id, files) : undefined;
+    return expo.phone.open({ app, files, linked, signal, send });
+  }
+
+  return { dispatch, registrations, openPreviewView: expo.openView, readSource: projects.readSource, openPhonePreview,
+    expoInstalled: (platform: 'expo' | 'linked') => platform === 'linked' ? expo.linked.installed() : expo.installed(),
+    installApprovedExpo: (platform: 'expo' | 'linked', signal: AbortSignal) =>
+      platform === 'linked' ? expo.linked.installApproved(signal) : expo.installApproved(signal),
     watchSource: projects.watchSource, readApp: projects.summary, root: projects.root, close: projects.close };
 }

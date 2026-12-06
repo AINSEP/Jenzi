@@ -9,7 +9,9 @@ import { parseAst, preview as serveStatic, type PreviewServer } from 'vite';
 import type { Files } from '../src/shared/contracts.ts';
 import { initialBoard, maxTitleLength, reduceBoard } from '../../../examples/linked-task-list/packages/core/logic.ts';
 import type { Board, Command } from '../../../examples/linked-task-list/packages/core/types.ts';
-import { exists, exportBytes, maxExportCacheBytes, type createExpoCache } from './expo-cache.ts';
+import { exists, expoRegistry, ExpoSetupRequired, exportBytes, maxExportCacheBytes, waitForExpoLock, type createExpoCache } from './expo-cache.ts';
+import { startEmbeddedVite } from './embedded-vite.ts';
+import { expoDependencies } from './starter.ts';
 
 const template = fileURLToPath(new URL('../../../examples/linked-task-list/', import.meta.url));
 const webBuilder = fileURLToPath(new URL('./linked-web-build.mjs', import.meta.url));
@@ -87,6 +89,33 @@ export function createLinkedPreview({ dataDir, shellOrigin, cache }: { dataDir: 
   const tokens = new Map<string, BoardRecord>();
   let staticListener: Promise<PreviewServer> | undefined;
   let apiListener: Promise<ReturnType<typeof createServer>> | undefined;
+  const shutdown = new AbortController();
+  const templateModules = join(template, 'node_modules');
+  const batch = join(dataDir, 'expo', 'linked-sdk-' + expoDependencies.expo);
+  const expoCli = 'expo/bin/cli';
+
+  async function installedModules() {
+    if (await exists(join(templateModules, expoCli))) return templateModules;
+    if (await exists(join(batch, '.installed')) && await exists(join(batch, 'node_modules', expoCli))) {
+      return join(batch, 'node_modules');
+    }
+  }
+
+  function installApproved(requestSignal: AbortSignal) {
+    const signal = AbortSignal.any([requestSignal, shutdown.signal]);
+    return waitForExpoLock({ lockPath: batch + '.lock', signal, timeoutMs: Infinity, async run() {
+      if (await installedModules()) return;
+      signal.throwIfAborted();
+      await mkdir(batch, { recursive: true });
+      await Promise.all(['package.json', 'package-lock.json'].map(async (path) =>
+        writeFile(join(batch, path), await readFile(join(template, path)))));
+      const result = await execFileBuffered('npm', ['ci', '--registry', expoRegistry, '--ignore-scripts', '--no-audit', '--no-fund',
+        '--cache', join(dataDir, 'expo', 'npm-cache')], { cwd: batch, signal, timeout: 90_000 });
+      signal.throwIfAborted();
+      if (!result.ok) throw new Error('Could not install linked preview dependencies. ' + (result.stderr.trim().slice(-700) || result.error?.message || ''));
+      await writeFile(join(batch, '.installed'), '');
+    } });
+  }
 
   function boardFor(id: string) {
     let board = boards.get(id);
@@ -98,12 +127,10 @@ export function createLinkedPreview({ dataDir, shellOrigin, cache }: { dataDir: 
     return board;
   }
 
-  async function handleBoard(request: IncomingMessage, response: ServerResponse) {
-    const match = /^\/([\da-f-]{36})\/board$/.exec(request.url ?? '');
-    const record = match && tokens.get(match[1]);
-    if (!record) { response.writeHead(404).end(); return; }
+  async function handleBoard(record: BoardRecord, request: IncomingMessage, response: ServerResponse, allowedOrigin: string,
+    { allowSandbox = false, titleLimit = record.titleLimit } = {}) {
     const origin = request.headers.origin;
-    if (origin && origin !== 'null' && origin !== staticOrigin) { response.writeHead(403).end(); return; }
+    if (origin && origin !== allowedOrigin && !(allowSandbox && origin === 'null')) { response.writeHead(403).end(); return; }
     if (origin) response.setHeader('Access-Control-Allow-Origin', origin);
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('Content-Type', 'application/json');
@@ -123,14 +150,14 @@ export function createLinkedPreview({ dataDir, shellOrigin, cache }: { dataDir: 
         const command = JSON.parse(body) as Command;
         if (!command || typeof command !== 'object') throw new RangeError();
         if (command.type === 'add' && record.board.tasks.length >= 100) { response.writeHead(409).end(); return; }
-        record.board = reduceBoard({ board: record.board, command, newId: randomUUID(), titleLimit: record.titleLimit });
+        record.board = reduceBoard({ board: record.board, command, newId: randomUUID(), titleLimit });
       } catch { response.writeHead(400).end('{"error":"Invalid task command"}'); return; }
     } else if (request.method !== 'GET') { response.writeHead(405).end(); return; }
     response.end(JSON.stringify(record.board));
   }
 
   function ready() {
-    staticListener ??= serveStatic({
+    staticListener ??= startEmbeddedVite(() => serveStatic({
       root: dataDir, configFile: false, publicDir: false, appType: 'mpa', build: { outDir: cache.directory },
       preview: { host: local, port: 5412, strictPort: true, cors: false, headers: {
         'Content-Security-Policy': "default-src 'none'; sandbox allow-scripts; frame-ancestors " + shellOrigin
@@ -139,9 +166,14 @@ export function createLinkedPreview({ dataDir, shellOrigin, cache }: { dataDir: 
           + "; base-uri 'none'; form-action 'none'",
         'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
       } },
-    }).catch((error: unknown) => { staticListener = undefined; throw error; });
+    })).catch((error: unknown) => { staticListener = undefined; throw error; });
     apiListener ??= new Promise<ReturnType<typeof createServer>>((resolve, reject) => {
-      const server = createServer((req, res) => { void handleBoard(req, res).catch(() => { if (!res.writableEnded) res.writeHead(500).end(); }); });
+      const server = createServer((req, res) => {
+        const match = /^\/([\da-f-]{36})\/board$/.exec(req.url ?? '');
+        const record = match && tokens.get(match[1]);
+        if (!record) { res.writeHead(404).end(); return; }
+        void handleBoard(record, req, res, staticOrigin, { allowSandbox: true }).catch(() => { if (!res.writableEnded) res.writeHead(500).end(); });
+      });
       server.requestTimeout = 10_000;
       server.once('error', reject);
       server.listen(5414, local, () => { server.removeListener('error', reject); resolve(server); });
@@ -149,15 +181,32 @@ export function createLinkedPreview({ dataDir, shellOrigin, cache }: { dataDir: 
     return Promise.all([staticListener, apiListener]);
   }
 
-  async function render(id: string, files: Files, signal: AbortSignal) {
+  async function pinnedFiles(files: Files) {
     const required = await Promise.all(pinned.map(async (path) => files[path] === await readFile(join(template, path), 'utf8')));
     if (required.includes(false)) throw new Error('This linked preview uses the pinned starter manifest, lockfile and entry points. Restore those files before building.');
+    const modules = await installedModules();
+    if (!modules) throw new ExpoSetupRequired();
+    return modules;
+  }
+
+  async function phone(id: string, files: Files) {
+    const modules = await pinnedFiles(files);
+    // The QR serves a source snapshot, even if the desktop has not published that revision.
+    const titleLimit = await previewTitleLimit(files);
+    const record = boardFor(id);
+    return { modules, metroConfig: metro,
+      files: Object.fromEntries(Object.entries(files).filter(([path]) =>
+        isLinkedScaffold(path) || /^apps\/mobile\/src\/|^packages\/core\//.test(path))),
+      board: (req: IncomingMessage, res: ServerResponse, origin: string) => handleBoard(record, req, res, origin, { titleLimit }),
+    };
+  }
+
+  async function render(id: string, files: Files, signal: AbortSignal) {
+    const modules = await pinnedFiles(files);
     if (Object.entries(files).some(([path, source]) => path.endsWith('.css') && /(?:@import|url\s*\()/i.test(source))) {
       throw new Error('Web build failed: linked stylesheet imports and file URLs are not supported.');
     }
-    const modules = join(template, 'node_modules');
-    const expoBin = join(modules, 'expo', 'bin', 'cli');
-    if (!await exists(expoBin)) throw new Error('Linked preview needs its locked npm batch installed. Run npm ci --ignore-scripts in examples/linked-task-list after approving the download.');
+    const expoBin = join(modules, expoCli);
     await ready();
     const board = boardFor(id);
     const { token } = board;
@@ -220,7 +269,8 @@ export function createLinkedPreview({ dataDir, shellOrigin, cache }: { dataDir: 
     } finally { await rm(stage, { recursive: true, force: true }); }
   }
 
-  return { render, async close() {
+  return { render, phone, installApproved, installed: async () => Boolean(await installedModules()), async close() {
+    shutdown.abort();
     await Promise.allSettled([
       staticListener?.then((server) => server.close()),
       apiListener?.then((server) => new Promise<void>((resolve) => server.close(() => resolve()))),

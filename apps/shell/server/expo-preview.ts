@@ -5,15 +5,13 @@ import { stripControlSequences } from '@jini-ai/core/text';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import { preview as serveStatic, type PreviewServer } from 'vite';
 import type { Files } from '../src/shared/contracts.ts';
-import { createExpoCache, exists, exportBytes, maxExportCacheBytes, waitForExpoLock } from './expo-cache.ts';
+import { startEmbeddedVite } from './embedded-vite.ts';
+import { createExpoCache, exists, expoRegistry, ExpoSetupRequired, exportBytes, maxExportCacheBytes, waitForExpoLock } from './expo-cache.ts';
+import { createPhonePreview } from './expo-phone.ts';
 import { createLinkedPreview } from './linked.ts';
 import { expoAppFiles, expoDependencies } from './starter.ts';
 
 const host = '127.0.0.1';
-export const expoRegistry = 'https://registry.npmjs.org/';
-export class ExpoSetupRequired extends Error {
-  constructor() { super('Open Preview to approve the Expo SDK download, then retry the build.'); }
-}
 const previewPorts = [5413, 5414, 5415, 5416, 5417, 5418, 5419];
 const metroConfig = [
   "const { getDefaultConfig } = require('expo/metro-config');",
@@ -41,6 +39,7 @@ export function createExpoPreview(dataDir: string, shellOrigin: string) {
   const sdk = join(work, 'sdk-' + expoDependencies.expo);
   const cache = createExpoCache(work);
   const linked = createLinkedPreview({ dataDir, shellOrigin, cache });
+  const phone = createPhonePreview({ dataDir, expoModules: join(sdk, 'node_modules'), metroConfig });
   const shutdown = new AbortController();
   const lifecycle = process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {};
   let listener: Promise<PreviewServer> | undefined;
@@ -53,11 +52,11 @@ export function createExpoPreview(dataDir: string, shellOrigin: string) {
         + "; script-src 'unsafe-inline' " + origin + "; style-src 'unsafe-inline' " + origin
         + '; img-src data: blob: ' + origin + '; font-src data: ' + origin + "; base-uri 'none'; form-action 'none'";
       try {
-        return await serveStatic({
+        return await startEmbeddedVite(() => serveStatic({
           configFile: false, root: work, publicDir: false, appType: 'mpa', build: { outDir: cache.directory },
           preview: { host, port, strictPort: true, cors: false,
             headers: { 'Content-Security-Policy': csp, 'X-Content-Type-Options': 'nosniff' } },
-        });
+        }));
       } catch (error) {
         if (!(error instanceof Error && error.message.includes('already in use'))) throw error;
       }
@@ -147,7 +146,7 @@ export function createExpoPreview(dataDir: string, shellOrigin: string) {
     return new URL('/' + key + '/index.html', server.resolvedUrls!.local[0]).href;
   }
 
-  return { render, linked, installed, installApproved, openView: cache.openView, async lastGood(id: string) {
+  return { render, linked, phone, installed, installApproved, openView: cache.openView, async lastGood(id: string) {
     const good = await cache.lastGood(id);
     return good && { ...good, url: await exportUrl(good.key) };
   }, async close() {
