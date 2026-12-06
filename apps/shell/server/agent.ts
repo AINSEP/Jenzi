@@ -27,7 +27,7 @@ import { launchOptions } from '../src/shared/engine-policy.ts';
 import { createAgentSessions, sessionKey } from './agent-sessions.ts';
 import { loadJenziGuidance, ownerApprovalInstruction, resultLandingInstruction } from './agent-guidance.ts';
 import { agyBridgeServer, createAgySetup } from './agy-setup.ts';
-import { ainsepRegistrations, ainsepRun, loadAinsepTools } from './ainsep-tools.ts';
+import { ainsepRegistrations, ainsepRun, browserGate, loadAinsepTools } from './ainsep-tools.ts';
 import { bindCodexSessionStore } from './codex-session-store.ts';
 import { createAssistantBridge, reporter, versions } from './daemon-http.ts';
 import type { PortPlan } from './port-plan.ts';
@@ -128,6 +128,7 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
     } },
   };
   let host: Promise<Host> | undefined;
+  let initialBrowserTools: Awaited<ReturnType<typeof loadAinsepTools>>['tools'] = [];
 
   async function startHost(workDir: string) {
     await mkdir(receipts, { recursive: true, mode: 0o700 });
@@ -144,10 +145,10 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
       reporter.record({ error, step: 'Load AINSEP tool catalog', operation: 'jenzi.chat' });
       return { tools: [], guidance: 'AINSEP could not start. If the user asks to browse, ask them to check the connector and restart Jenzi.' };
     });
-    const browserToolIds = browser.tools.map(tool => 'ainsep.' + tool.name);
+    initialBrowserTools = browser.tools;
     let runScope: ((input: { runId: string }) => AgentToolScope | null) | undefined;
     const bindings: HostBindings = {
-      app: createAssistantBridge(portPlan),
+      app: createAssistantBridge(portPlan, input => runScope?.(input)),
       identity: { principal: operator, contextRef: 'jenzi-chat', auditWorkspaceId: 'jenzi' },
       run: {
         workDir, ensureDirectory: async () => { await ensureAgentWorkDir(dataDir, repoRoot); },
@@ -170,11 +171,11 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
       tools: {
         build: ({ scopeOf }) => {
           runScope = scopeOf;
-          return [...projects.registrations(scopeOf, operator.id), ...guidance.registrations, ...ainsepRegistrations(browser.tools, scopeOf, operator.id)];
+          return [...projects.registrations(scopeOf, operator.id), ...guidance.registrations, ...ainsepRegistrations(scopeOf, operator.id)];
         },
         catalog: ({ registry }) => toolCatalog(registry),
         catalogFor: ({ scope, registry }) => {
-          const allowed = new Set<string>([...engineToolCatalog(Boolean(scope?.workspace)).map(({ tool }) => tool), ...guidance.toolIds, ...browserToolIds]);
+          const allowed = new Set<string>([...engineToolCatalog(Boolean(scope?.workspace)).map(({ tool }) => tool), ...guidance.toolIds, ...Object.values(browserGate)]);
           return toolCatalog({ list: () => registry.list({}).filter(({ id }) => allowed.has(id)) });
         },
         executorOptions: { delegate: { onConfirm: ({ run, tool, input }) => {
@@ -266,7 +267,8 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
     const prompt = resumeSessionId
       ? `${currentScope} ${scope.replyLength ? replyGuidance[scope.replyLength] : ''}\n\n${runPrompt}` : runPrompt;
     let activity = false;
-    const ainsep = ainsepRun();
+    const ainsep = ainsepRun(initialBrowserTools, error =>
+      reporter.record({ error, step: 'Refresh AINSEP tool catalog', operation: 'jenzi.chat' }));
     const { runId } = await attemptTiming.run(timing, () => daemon.startTurn({ agentId, prompt },
       { scope: { ...scope, ainsep, resumeSessionId, onToolActivity: () => { activity = true; onProgress(); } },
         model, reasoning, conversationId, attachments }));

@@ -9,6 +9,7 @@ import type { DaemonRouteHost } from '@jini-ai/daemon/http';
 import { createReporterRouteInternalError } from '@jini-ai/http-kit';
 import { createNodeDispatcher } from '@jini-ai/http-kit/node-bridge';
 import { listenTcp, type PortPlan } from './port-plan.ts';
+import { withAinsepCatalog } from './ainsep-bridge.ts';
 
 export const versions = { app: 'Jenzi', jini: '0.7.5' };
 export const reporter = createErrorReporter({
@@ -36,14 +37,17 @@ export function routeHost(port: () => number): DaemonRouteHost {
 }
 
 /** Bind the Jini run-scoped MCP routes to an authenticated IPv4 loopback listener. */
-export function createAssistantBridge(portPlan: PortPlan): AssistantBridgeAppPort {
+export function createAssistantBridge(portPlan: PortPlan, scopeOf: Parameters<typeof withAinsepCatalog>[3]): AssistantBridgeAppPort {
   return {
     prepare({ authenticate }) {
       const dispatcher = createNodeDispatcher({}, { reporter });
       let boundPort = 0;
+      const hostRoutes = routeHost(() => boundPort);
       return {
-        routeHost: routeHost(() => boundPort),
-        mount: ({ routes }) => { for (const route of routes) dispatcher.server.route(route); },
+        routeHost: hostRoutes,
+        mount: ({ routes }) => {
+          for (const route of routes) dispatcher.server.route(withAinsepCatalog(route, hostRoutes, authenticate, scopeOf));
+        },
         async listen({ host }) {
           const { value: server, release } = await portPlan.bind('agent bridge', async (port) => {
             const server = createServer((incoming, out) => {

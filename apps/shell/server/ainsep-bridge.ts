@@ -1,0 +1,78 @@
+import { jsonErrorResponse, readJsonBody, sameOriginRefusal, type ServerRoute } from '@jini-ai/core/contracts/server';
+import type { AssistantBridgeAppPort } from '@jini-ai/daemon/host';
+import { toolCatalogRoutes, type DaemonRouteHost, type ToolCatalogSearchHit } from '@jini-ai/daemon/http';
+import { browserGate, browserNamespace, browserObject, isBrowserGate, type ainsepRun } from './ainsep-tools.ts';
+
+type Authenticate = Parameters<AssistantBridgeAppPort['prepare']>[0]['authenticate'];
+type ScopeFor = (input: { runId: string }) => { ainsep?: ReturnType<typeof ainsepRun> } | null | undefined;
+const unknownBrowserTool = () => jsonErrorResponse({ error: {
+  code: 'UNKNOWN_TOOL', message: 'This tool is not available in the selected browser. Search for the available browser tools.',
+} });
+const browserId = (id: unknown): id is string => typeof id === 'string' && id.startsWith(browserNamespace);
+
+/** Overlay AINSEP's run-local descriptors on Jini's immutable tool view. The
+ * host bearer still selects the run, and execution still enters Jini's original
+ * delegated route, with its run, origin, read-only and execution checks. */
+export function withAinsepCatalog(route: ServerRoute, host: DaemonRouteHost, authenticate: Authenticate, scopeOf: ScopeFor): ServerRoute {
+  const session = (request: Request) => {
+    const decision = authenticate({ authorization: request.headers.get('authorization') ?? undefined });
+    return decision.allowed ? scopeOf({ runId: decision.caller.runId })?.ainsep : undefined;
+  };
+  if (route.path === '/api/tools/:id' || route.path === '/api/tools/search') {
+    const [search, describe] = toolCatalogRoutes({ host, deps: {
+      async catalogFor({ request }) {
+        return await session(request)?.catalog() ?? { search: () => [], describe: () => null };
+      },
+    } });
+    return { ...route, async handler(args) {
+      if (route.path === describe.path) {
+        const id = args.params.id;
+        if (isBrowserGate(id)) {
+          return sameOriginRefusal({ request: args.request, origin: host.context })
+            ?? jsonErrorResponse({ error: { code: 'NOT_FOUND', message: 'Tool not found.' } });
+        }
+        return browserId(id) ? describe.handler(args) : route.handler(args);
+      }
+      const base = await route.handler(args);
+      if (!base.ok) return base;
+      const { hits } = await base.json() as { hits: ToolCatalogSearchHit[] };
+      const browserResponse = await search.handler(args);
+      if (browserResponse.ok) {
+        const browser = await browserResponse.json() as { hits: ToolCatalogSearchHit[] };
+        hits.push(...browser.hits);
+      }
+      const limit = Math.min(25, Number(new URL(args.request.url).searchParams.get('limit') ?? 10));
+      return Response.json({ hits: hits.filter(hit => !isBrowserGate(hit.id)).sort((a, b) => b.score - a.score).slice(0, limit) });
+    } };
+  }
+  if (route.path !== '/api/delegated-tool-calls') return route;
+  return { ...route, async handler(args) {
+    const { request } = args;
+    const parsed = await readJsonBody({ request }, { maxBytes: host.jsonBodyMaxBytes });
+    if (!parsed.ok) return jsonErrorResponse({ error: parsed.error });
+    const refused = sameOriginRefusal({ request, origin: host.context });
+    if (refused) return refused;
+    let body = parsed.value;
+    if (browserObject(body)) {
+      const id = body.toolId;
+      if (isBrowserGate(id)) return unknownBrowserTool();
+      if (browserId(id)) {
+        const decision = authenticate({ authorization: request.headers.get('authorization') ?? undefined });
+        // A mismatched or malformed run id must reach Jini's own bearer/body gate.
+        if (decision.allowed && body.runId === decision.caller.runId) {
+          const tool = await scopeOf({ runId: decision.caller.runId })?.ainsep?.descriptor(id);
+          if (!tool) return unknownBrowserTool();
+          if (body.requireReadOnly === true && !tool.readOnly) return jsonErrorResponse({ error: {
+            code: 'TOOL_OPERATION_DENIED', message: 'This browser tool is not read-only.',
+          } });
+          body = { ...body, toolId: tool.readOnly ? browserGate.read : browserGate.action,
+            input: { id, arguments: body.input } };
+        }
+      }
+    }
+    const headers = new Headers(request.headers);
+    headers.delete('content-length');
+    const forwarded = new Request(request.url, { method: request.method, headers, signal: request.signal, body: JSON.stringify(body) });
+    return route.handler({ ...args, request: forwarded });
+  } };
+}

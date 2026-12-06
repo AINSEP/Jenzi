@@ -3,7 +3,8 @@ import { packagePin, packageRegistry } from './dependencies.ts';
 import { designId } from './design/store.ts';
 import { ToolInputError, ToolInputNormalizationError, type ToolRegistration } from '@jini-ai/core';
 import { findCapabilityInputError, type CapabilityDef, type CapabilityInputSchema } from '@jini-ai/core/contracts/capabilities';
-import { appIdPattern, appPlatforms, type AppPlatform, type AppSummary, type Files, type Operations, type PhonePreviewStatus, type PreviewObservation, type PreviewStatus, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { createConfirmationStore } from '@jini-ai/ui/mcp-ui/surfaces';
+import { appIdPattern, appPlatforms, unverifiedUndoTitle, unverifiedUndoDescription, type AppPlatform, type AppSummary, type Files, type Operations, type PhonePreviewStatus, type PreviewObservation, type PreviewStatus, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { designPath, type OpenBoard } from '../src/shared/design.ts';
 import { boardPath, workbenchTab, workbenchTabId, workspaceLandingPath, workspacePhonePath, type PageContext } from '../src/shared/shell-pages.ts';
 import { needsApproval, type ToolEffect } from '../src/shared/engine-policy.ts';
@@ -51,7 +52,7 @@ const capabilities = {
   'workspace.read': { description: 'List the current project files. Pass a path to read that file.', risk: 'read', properties: { path: { type: 'string' } } },
   'workspace.write_files': { description: 'Save full source files as one revision. For linked apps, use apps/web/src, apps/mobile/src, and packages/core. Send files as an array of {path, content}. Existing callers may also send a path-to-content object. In an empty workspace, platform selects react or expo. React needs src/main.jsx. Expo needs a default component in src/App.tsx and logic in src/hooks.ts. The build must pass before saving.', risk: 'write', properties: { files: filesInput, platform: platformInput }, required: ['files'] },
   'workspace.turns': { description: 'List up to ten recent AI turns with source changes, newest first, to find a turnId for undo.', risk: 'read', properties: {} },
-  'workspace.undo_turn': { description: 'Restore source edited in a recent AI turn in one build-gated revision. Reports conflicts without writing anything and returns created paths as needsDelete. After a successful undo, use apps.open with tab Diff to show the result unless the owner asks to stay.', risk: 'write', properties: { turnId: { type: 'string' } }, required: ['turnId'] },
+  'workspace.undo_turn': { description: 'Restore source edited in a recent AI turn in one build-gated revision. Requires owner confirmation for unverified edits. Reports conflicts without writing anything and returns created paths as needsDelete. After a successful undo, use apps.open with tab Diff to show the result unless the owner asks to stay.', risk: 'write', properties: { turnId: { type: 'string' } }, required: ['turnId'] },
   'workspace.delete_files': { description: 'Delete specific editable source paths in one build-gated revision, only after owner approval. Use after undo only if the owner wants the created files removed.', risk: 'write', properties: { paths: pathsInput }, required: ['paths'] },
   'workspace.add_package': { description: 'Request owner approval to download one exact npm package for this React app’s Preview. Pass a registry package name and exact semver version. Does not edit app source. Expo and linked apps are not yet supported.',
     risk: 'write', properties: { name: { type: 'string' }, version: { type: 'string' } }, required: ['name', 'version'] },
@@ -138,6 +139,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   linkedPreview: LinkedPreviewListeners | undefined, previewObservation: (id: string, windowId?: string) => PreviewObservation) {
   const expo = createExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview);
   const projects = createProjects(dataDir, expo, onChanged);
+  const undoApprovals = createConfirmationStore();
   const design = createDesignTools(dataDir);
   const registry = process.env.JENZI_NPM_REGISTRY;
 
@@ -235,7 +237,21 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       }
       case 'workspace.read': return projects.readWorkspace(string(input.id, 36), signal);
       case 'workspace.turns': return projects.listTurns(string(input.id, 36));
-      case 'workspace.undo_turn': return projects.undoTurn(string(input.id, 36), designId(input.turnId, 'turn'), signal);
+      case 'workspace.undo_turn': {
+        const id = string(input.id, 36), turnId = designId(input.turnId, 'turn');
+        const token = input.confirmationToken === undefined ? undefined : string(input.confirmationToken, 128);
+        const binding = (paths: string[]) => ({ id, turnId, paths: JSON.stringify(paths) });
+        const result = await projects.undoTurn(id, turnId, signal, undefined, token ? paths => {
+          if (!undoApprovals.redeem({ token, binding: binding(paths) }).ok) {
+            throw new ToolInputError({ message: 'This Undo confirmation has expired. Review the changes again.' });
+          }
+          return true;
+        } : undefined);
+        if (!result.confirmationRequired) return result;
+        return { ...result, confirmationToken: undoApprovals.mint({
+          binding: binding(result.confirmationRequired), summary: unverifiedUndoTitle,
+        }).token };
+      }
       case 'workspace.read_source': return projects.readSource(string(input.id, 36), signal);
       case 'workspace.board': {
         const app = await findApp(input.id);
@@ -318,11 +334,22 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }
     if (tool === 'workspace.turns') {
       return (await projects.listTurns(workspace.id)).map(({ changes, ...turn }) => ({
-        ...turn, changes: changes.map(({ path, interleaved }) => ({ path, interleaved })),
+        ...turn, changes: changes.map(({ path, interleaved, unverified }) => ({ path, interleaved, unverified })),
       }));
     }
     if (tool === 'workspace.undo_turn') {
-      const { workspace: restored, ...output } = await projects.undoTurn(workspace.id, designId(args.turnId, 'turn'), signal, workspace.turnId);
+      const turnId = designId(args.turnId, 'turn');
+      let result = await projects.undoTurn(workspace.id, turnId, signal, workspace.turnId);
+      if (result.confirmationRequired) {
+        const paths = result.confirmationRequired;
+        if (!scope.onConfirm || await scope.onConfirm({ title: unverifiedUndoTitle, description: unverifiedUndoDescription,
+          details: paths.map(path => ({ label: 'File', value: path })) }) !== 'confirm') {
+          throw new ToolInputError({ message: 'Undo was not approved. No files were changed.' });
+        }
+        result = await projects.undoTurn(workspace.id, turnId, signal, workspace.turnId,
+          current => current.length === paths.length && current.every((path, i) => path === paths[i]));
+      }
+      const { workspace: restored, ...output } = result;
       if (restored) {
         workspace.snapshot = restored;
         workspace.updated = restored;

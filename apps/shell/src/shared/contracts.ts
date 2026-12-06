@@ -32,9 +32,15 @@ export function changedFiles(before: Files, after: Files): WorkspaceSource['chan
 }
 
 export type WorkspaceTurn = {
-  turnId: string; at: string; changes: (ReversibleChange & { interleaved?: true })[]; undone?: boolean; untrackedNativeEdit?: true;
+  turnId: string; at: string; changes: (ReversibleChange & { interleaved?: true; unverified?: true })[];
+  undone?: boolean; untrackedNativeEdit?: true; version?: 2;
 };
-export type WorkspaceUndo = { conflicts: string[]; needsDelete: string[]; workspace?: WorkspaceSource };
+export type WorkspaceUndo = {
+  conflicts: string[]; needsDelete: string[]; workspace?: WorkspaceSource;
+  confirmationRequired?: string[]; confirmationToken?: string;
+};
+export const unverifiedUndoTitle = 'Undo unverified changes?';
+export const unverifiedUndoDescription = 'These files will go back to how they were before the AI turn. Any save you made to them during the turn will be lost. Files created during the turn are kept.';
 
 export type WorkspaceSnapshot = WorkspaceSource & {
   preview: string | null;
@@ -77,7 +83,7 @@ export type Operations = DesignOperations & {
   'apps.create': { input: { name: string; platform?: AppPlatform }; output: AppSummary };
   'workspace.read': { input: { id: string }; output: Pick<WorkspaceSource, 'files' | 'platform'> };
   'workspace.turns': { input: { id: string }; output: WorkspaceTurn[] };
-  'workspace.undo_turn': { input: { id: string; turnId: string }; output: WorkspaceUndo };
+  'workspace.undo_turn': { input: { id: string; turnId: string; confirmationToken?: string }; output: WorkspaceUndo };
   'workspace.confirmation_answer': { input: { windowId: string; token: string; decision: 'approve' | 'deny' }; output: object };
   'workspace.read_source': { input: { id: string }; output: WorkspaceSource };
   'workspace.board': { input: { id: string }; output: Board };

@@ -357,6 +357,8 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
 - [x] Undo + packages (Job 2) 339796b; cross-check jenzi-verify-job2 running
 - [x] Gap guard (parity map + test), OM-style; 'gap' exemption removed in 339796b
 - [ ] Live chat tool-gap pass with real models (subscriptions only)
+- [ ] (owner 2026-12-06) Merge jenzi/visible-shell to main once the 3b864ed fixes land; restart the owner's window (CDP 9420) to show the new app
+- [ ] (owner 2026-12-06) Premium black-and-white sample mobile designs in Design (job jenzi-sample-designs: Editorial Mono, Quiet Luxury, Technical Mono); owner to pick a direction for Jenzi/starter theme
 - [ ] Open Marketing: Google Calendar plugin, nav split, Playground indent (handed to OM, waiting on owner there)
 - [ ] Owner to decide: iPhone or Android for phone preview; publish @jini-ai/agent-plugins to npm; push Jini 60f23252c; restart window to get CDP 9420
 - [ ] Later: app-to-app MCP federation, CDP token security, real database/login/deploy path, logo
