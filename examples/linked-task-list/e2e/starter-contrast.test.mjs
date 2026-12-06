@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { homedir } from 'node:os';
+import { extname, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { chromium } from '../../../apps/shell/node_modules/playwright/index.mjs';
+import { initialBoard, reduceBoard } from '../packages/core/logic.ts';
+
+const example = fileURLToPath(new URL('../', import.meta.url));
+const builder = fileURLToPath(new URL('../../../apps/shell/server/linked-web-build.mjs', import.meta.url));
+const scratch = process.env.JENZI_TEST_SCRATCH ?? join(homedir(), '.local/share/jenzi-test-scratch/fix-starter-contrast');
+const mime = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
+const minimum = 3;
+
+function luminance(color) {
+  const rgb = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(color);
+  assert.ok(rgb, `Expected an opaque computed rgb() color, got ${color}`);
+  return rgb.slice(1).reduce((sum, channel, index) => {
+    const v = Number(channel) / 255;
+    return sum + [0.2126, 0.7152, 0.0722][index] * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  }, 0);
+}
+
+test('starter contrast meets 3:1 for Pinboard Bold progress and Original inputs', { timeout: 30_000 }, async (t) => {
+  const port = Number(process.env.JENZI_PORT ?? 5451);
+  assert.ok(Number.isInteger(port) && port >= 5451 && port <= 5459, 'Use only ports 5451–5459 for this check');
+  const origin = `http://127.0.0.1:${port}`;
+  await mkdir(scratch, { recursive: true });
+  const scratchRun = await mkdtemp(join(scratch, 'run-'));
+  const dist = join(scratchRun, 'dist');
+  const tmp = join(scratchRun, 'browser-tmp');
+  await mkdir(tmp);
+  const env = { ...process.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp };
+  execFileSync(process.execPath, [builder, example, dist, './', origin], { env, stdio: 'inherit' });
+
+  let board = initialBoard;
+  const server = createServer(async (req, res) => {
+    try {
+      const { pathname } = new URL(req.url, origin);
+      if (pathname === '/board') {
+        if (req.method === 'POST') {
+          const chunks = [];
+          for await (const chunk of req) chunks.push(chunk);
+          board = reduceBoard({ board, command: JSON.parse(Buffer.concat(chunks)), newId: 'e2e' });
+        }
+        return res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(board));
+      }
+      const file = pathname === '/' ? 'index.html' : pathname.slice(1);
+      if (!/^(?:index\.html|web-assets\/[\w.-]+\.(?:js|css))$/.test(file)) return res.writeHead(404).end();
+      res.writeHead(200, { 'Content-Type': mime[extname(file)] }).end(await readFile(join(dist, file)));
+    } catch (error) {
+      if (!res.headersSent) res.writeHead(500);
+      res.end(String(error));
+    }
+  });
+  await new Promise((resolve, reject) => server.once('error', reject).listen(port, '127.0.0.1', resolve));
+  let browser;
+  try {
+    browser = await chromium.launch({ env });
+    t.diagnostic(`Chromium ${browser.version()} | evidence: ${scratchRun}`);
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    page.setDefaultTimeout(5000);
+    await page.goto(origin);
+    await page.getByRole('checkbox', { name: 'Write the launch brief' }).waitFor();
+    const picker = page.getByLabel('Web design');
+    const failures = [];
+    for (const [design, look, button, label] of [
+      ['pinboard', 'bold', 'Neo-brutalist', 'Pinboard Bold progress fill vs track'],
+      ['original', 'glass', 'Dark glass', 'Original Dark input border vs surround'],
+      ['original', 'light', 'Clean light', 'Original Light input border vs surround'],
+      ['original', 'pastel', 'Soft pastel', 'Original Pastel input border vs surround'],
+    ]) {
+      await picker.selectOption(design);
+      await page.getByRole('button', { name: button, exact: true }).click();
+      await page.locator(`main[data-design="${design}"][data-look="${look}"]`).waitFor();
+      const [foreground, background] = design === 'pinboard'
+        ? await page.getByRole('progressbar', { name: 'Board progress' }).evaluate(track => {
+          const fill = track.firstElementChild;
+          if (fill.offsetWidth <= 0 || fill.offsetWidth >= track.clientWidth) throw new Error('Expected a partially filled progress bar');
+          return [getComputedStyle(fill).backgroundColor, getComputedStyle(track).backgroundColor];
+        })
+        : await page.getByLabel('New task', { exact: true }).evaluate(input => {
+          let surround = input.parentElement;
+          while (getComputedStyle(surround).backgroundColor === 'rgba(0, 0, 0, 0)') surround = surround.parentElement;
+          return [getComputedStyle(input).borderTopColor, getComputedStyle(surround).backgroundColor];
+        });
+      await page.screenshot({ path: join(scratchRun, `${design}-${look}.png`), fullPage: true });
+      const [dark, light] = [luminance(foreground), luminance(background)].sort((a, b) => a - b);
+      const ratio = (light + 0.05) / (dark + 0.05);
+      const result = `${label}: ${ratio.toFixed(2)}:1 (${foreground} vs ${background})`;
+      t.diagnostic(result);
+      if (ratio < minimum) failures.push(result);
+    }
+    assert.equal(failures.length, 0, `Expected ≥${minimum}:1 in each targeted state:\n${failures.join('\n')}`);
+  } finally {
+    try { await browser?.close(); }
+    finally { await new Promise(resolve => server.close(resolve)); }
+  }
+});

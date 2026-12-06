@@ -44,6 +44,8 @@
 .app[data-design=pinboard] .pinboard-mark { position: absolute; right: 48px; top: 10px; color: var(--ink) }
 .app[data-design=pinboard] .progress { max-width: 14rem }
 .app[data-design=pinboard] .track { height: 8px; border: 1px solid var(--control-border); background: var(--design-paper, var(--card)); border-radius: 8px }
+/* Keep Bold's yellow fill distinct from the unfilled track. */
+.app[data-design=pinboard][data-look=bold] .track { background: var(--muted) }
 .app[data-design=pinboard] .task-section { margin-top: var(--step-8) }
 .app[data-design=pinboard] .section-heading h2 { font-size: 1.75rem; font-weight: 800 }
 .app[data-design=pinboard] .tasks { gap: var(--step-3); margin-top: var(--step-4) }

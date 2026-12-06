@@ -30,6 +30,10 @@ nav { flex-wrap: wrap }
 .chip[aria-pressed=true] { background: var(--soft); color: var(--ink); border-color: var(--accent) }
 .task-section > label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 600 }
 .ui-input { min-width: 0; flex: 1; background: var(--card); border: var(--stroke) solid var(--border); border-radius: max(4px,calc(var(--jini-radius) * .55)); color: var(--ink); height: 48px; padding: 0 11px; font-size: 16px }
+/* Original's input needs a stronger outline than its decorative borders. */
+.app[data-design=original][data-look=glass] .ui-input { border-color: #67746b }
+.app[data-design=original][data-look=light] .ui-input { border-color: #758894 }
+.app[data-design=original][data-look=pastel] .ui-input { border-color: #957c97 }
 .ui-input::placeholder { color: var(--muted) }
 .tasks { display: grid; gap: 6px; padding: 0; margin: 12px 0 0; list-style: none }
 .task-row { position: relative; min-height: 48px; display: flex; align-items: center; gap: 10px; padding: 8px 11px; background: var(--card); border: var(--stroke) solid var(--border); border-radius: calc(var(--jini-radius) * .7); cursor: pointer }
