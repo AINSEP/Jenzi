@@ -347,8 +347,14 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
 - [ ] Design section with canvas (Job 3; Excalidraw approved; agent writes real screens, no converter)
 - [ ] Remove phone-sized Expo web pane + React Native sidebar page; QR on top
 - [ ] Load ui-ux-design plugin for agents; restyle the starter ("AI slop")
+- [ ] Agent ends each turn on the page showing the result, item selected + navigation/form evals (owner via DIFM; job jenzi-show-the-result queued after Design)
+- [x] Design section + its cross-check fixes, dummy-app fixes, Job 1 cross-check fixes, agy approval card (caeb197)
+- [ ] Antigravity: card + scripted turn-1 tool call pass (caeb197); live subscription turn waits on owner approving the card (writes ~/.gemini)
+- [ ] Owner yes/no: install @jini-ai/agentic; delete old apps/admin, server, desktop, vibecoding
+- [ ] Three new web starter designs for the owner to pick (job jenzi-starter-designs, after the plugin lands)
 - [ ] Fix dummy-app gaps: lost data, 3-min cutoff, dead form buttons, engine leak, tiny inputs
-- [ ] Agent actions (Job 1, running), then undo + packages (Job 2)
+- [x] Agent actions (Job 1) a49b52f. Cross-check: fix job jenzi-fix-job1-findings queued (token in error text, wrong-window errors, rejected write shows last success, Start not in parity map, port-tied test). Findings 1-2 (native agent can start share / read phone token) accepted: agents have full access by owner policy.
+- [ ] Undo + packages (Job 2)
 - [ ] Gap guard (parity map + test), OM-style
 - [ ] Live chat tool-gap pass with real models (subscriptions only)
 - [ ] Open Marketing: Google Calendar plugin, nav split, Playground indent (handed to OM, waiting on owner there)
