@@ -1,3 +1,4 @@
+import { PhonePreview } from './phone-preview';
 import { useEffect, useRef } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
 import { TabBar } from '@jini-ai/ui/tab-strip';
@@ -90,6 +91,7 @@ export function ExpoPreviewPage({ id, name }: { id: string; name: string }) {
       actions={<><PreviewStatus updating={preview.updating} /><a className="text-link" href={workspacePath(id)}>Open workspace</a></>} />
     <PreviewError error={preview.error} />
     {preview.needsExpoSdk && <ExpoDownloadApproval key={id} id={id} />}
+    <PhonePreview key={id} id={id} needsExpoSdk={preview.needsExpoSdk} />
     <PreviewFrame {...preview} empty="Build the Expo app in its workspace to see a preview." />
   </section>;
 }
@@ -164,6 +166,8 @@ export function Workspace({ app, agentUpdate, previewWindow, renameApp, useWorks
           </header>
           <PreviewError error={previewWindow.error || preview.error} />
           {model.tab === 'Preview' && !poppedOut && preview.needsExpoSdk && <ExpoDownloadApproval key={app.id} id={app.id} />}
+          {model.tab === 'Preview' && !poppedOut && (app.platform === 'expo' || app.platform === 'linked') &&
+            <PhonePreview key={app.id} id={app.id} needsExpoSdk={preview.needsExpoSdk} />}
           {poppedOut ? <PaneEmpty icon="external-link-line">
             <p>Preview is open in its own window.</p>
             <Button variant="secondary" onPress={() => void previewWindow.bringBack()}>Bring preview back</Button>
