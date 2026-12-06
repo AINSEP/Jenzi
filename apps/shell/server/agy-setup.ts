@@ -6,7 +6,7 @@ import { createAtomicWriterPort, createFileLockPort } from '@jini-ai/node-adapte
 import { backupOriginalOnce, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 
 export const agyBridgeServer = 'jenzi';
-export const ainsepServer = 'jenzi-ainsep';
+const legacyAinsepServer = 'jenzi-ainsep';
 
 async function readText(path: string) {
   try {
@@ -26,18 +26,24 @@ function settingsObject(value: unknown) {
 }
 
 /** The config root is only a path for the installer. It never becomes the CLI's HOME. */
-export function createAgySetup({ stateDir, configHome, connectors }: {
+export function createAgySetup({ stateDir, configHome, connectors, legacyConnector }: {
   stateDir: string; configHome: string;
-  connectors: Record<typeof agyBridgeServer | typeof ainsepServer, Parameters<typeof installOwnedJsonAgent>[0]['spec']>;
+  connectors: Record<typeof agyBridgeServer, Parameters<typeof installOwnedJsonAgent>[0]['spec']>;
+  legacyConnector: Parameters<typeof installOwnedJsonAgent>[0]['spec'];
 }) {
   const approval = join(stateDir, 'agy-mcp-approval');
   const settings = join(configHome, '.gemini', 'antigravity-cli', 'settings.json');
-  const signature = createHash('sha256').update(JSON.stringify([configHome, connectors])).digest('hex');
+  const sign = (specs: object) => createHash('sha256').update(JSON.stringify([configHome, specs])).digest('hex');
+  const signature = sign(connectors);
+  const legacySignature = sign({ ...connectors, [legacyAinsepServer]: legacyConnector });
   const files = {
     fileLock: createFileLockPort({ withFileLock }),
     writer: createAtomicWriterPort({ writeFileAtomicAsync, writeJsonFileAtomicAsync, backupOriginalOnce }),
   };
-  const approved = async () => await readText(approval) === signature;
+  const approved = async () => {
+    const receipt = await readText(approval);
+    return receipt === signature || receipt === legacySignature;
+  };
   return {
     approved,
     async install(signal: AbortSignal) {

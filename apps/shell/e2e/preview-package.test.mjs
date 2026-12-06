@@ -14,11 +14,13 @@ const registryPort = Number(process.env.JENZI_PORT_RANGE?.split('-').at(-1) ?? 5
 const registry = 'http://127.0.0.1:' + registryPort;
 const foreignRegistry = 'http://127.0.0.1:' + (registryPort - 1);
 const name = '@jenzi-fixture/label', version = '1.2.3';
+const withSiblingDependency = '@jenzi-fixture/with-sibling-dependency';
 const withForeignDependency = '@jenzi-fixture/with-foreign-dependency';
 const add = (version = '1.2.3') => ({ toolId: 'workspace.add_package', input: { name, version } });
 const main = path => `import {createRoot} from 'react-dom/client'; import label from '${path}'; createRoot(document.getElementById('root')).render(<h1>{label}</h1>);`;
 
-async function registryFixture(t, { foreign = false } = {}) {
+async function registryFixture(t, { foreign = false, prefix = false } = {}) {
+  const approved = registry + (prefix ? '/approved/' : '/');
   await mkdir(scratchRoot, { recursive: true });
   const work = await mkdtemp(join(scratchRoot, 'registry-'));
   t.after(() => rm(work, { recursive: true, force: true }));
@@ -30,11 +32,11 @@ async function registryFixture(t, { foreign = false } = {}) {
     const archive = join(work, filename);
     await promisify(execFile)('tar', ['-czf', archive, '-C', work, 'package']);
     const tarball = await readFile(archive);
-    const published = { ...manifest, dist: { tarball: origin + '/' + filename,
+    const published = { ...manifest, dist: { tarball: new URL(filename, origin).href,
       integrity: 'sha512-' + createHash('sha512').update(tarball).digest('base64') } };
     return { tarball, published };
   }
-  const label = await pack({ name, version, main: 'index.js', scripts: { postinstall: 'touch ignored-script-ran' } }, registry, 'label.tgz');
+  const label = await pack({ name, version, main: 'index.js', scripts: { postinstall: 'touch ignored-script-ran' } }, approved, 'label.tgz');
   const unexpectedRequests = [];
   async function listen(port, handler) {
     const server = createServer(handler);
@@ -43,40 +45,49 @@ async function registryFixture(t, { foreign = false } = {}) {
   }
   let withForeign;
   if (foreign) {
-    const leaf = await pack({ name: 'foreign-leaf', version }, foreignRegistry, 'foreign.tgz');
+    const leaf = await pack({ name: 'foreign-leaf', version }, foreignRegistry + '/', 'foreign.tgz');
     withForeign = await pack({ name: withForeignDependency, version,
-      dependencies: { 'foreign-leaf': leaf.published.dist.tarball } }, registry, 'with-foreign-dependency.tgz');
+      dependencies: { 'foreign-leaf': leaf.published.dist.tarball } }, approved, 'with-foreign-dependency.tgz');
     await listen(registryPort - 1, (req, res) => {
       unexpectedRequests.push(req.url);
       if (req.url === '/foreign.tgz') res.end(leaf.tarball);
       else res.writeHead(404).end();
     });
   }
+  const sibling = prefix ? await pack({ name: 'sibling-leaf', version }, registry + '/other/', 'sibling-leaf.tgz') : undefined;
+  const withSibling = prefix ? await pack({ name: withSiblingDependency, version,
+    dependencies: { 'sibling-alias': 'npm:sibling-leaf@' + version } }, approved, 'with-sibling-dependency.tgz') : undefined;
+  const pathname = new URL(approved).pathname;
   const requests = [];
   await listen(registryPort, (req, res) => {
     const path = decodeURIComponent(req.url);
     requests.push(path);
-    const metadata = path === '/' + name ? label : path === '/' + withForeignDependency ? withForeign : undefined;
+    const metadata = path === pathname + name ? label : path === pathname + withForeignDependency ? withForeign
+      : path === pathname + withSiblingDependency ? withSibling : path === pathname + 'sibling-leaf' ? sibling : undefined;
     if (metadata) {
       const { published } = metadata;
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify({ name: published.name, 'dist-tags': { latest: version }, versions: { [version]: published } }));
-    } else if (path === '/label.tgz') {
+    } else if (path === pathname + 'label.tgz') {
       res.setHeader('Content-Type', 'application/octet-stream');
       res.end(label.tarball);
-    } else if (withForeign && path === '/with-foreign-dependency.tgz') {
+    } else if (withForeign && path === pathname + 'with-foreign-dependency.tgz') {
       res.end(withForeign.tarball);
+    } else if (withSibling && path === pathname + 'with-sibling-dependency.tgz') {
+      res.end(withSibling.tarball);
+    } else if (sibling && path === '/other/sibling-leaf.tgz') {
+      res.end(sibling.tarball);
     } else {
       res.writeHead(404).end();
     }
   });
   const previous = process.env.JENZI_NPM_REGISTRY;
-  process.env.JENZI_NPM_REGISTRY = registry;
+  process.env.JENZI_NPM_REGISTRY = prefix ? approved : registry;
   t.after(() => {
     if (previous === undefined) delete process.env.JENZI_NPM_REGISTRY;
     else process.env.JENZI_NPM_REGISTRY = previous;
   });
-  return { requests, unexpectedRequests };
+  return { requests, unexpectedRequests, approved };
 }
 
 test('approved exact package renders in React Preview', { timeout: 200_000 }, async t => {
@@ -163,4 +174,32 @@ test('approved package cannot publish a dependency from another registry host', 
   await assert.rejects(stat(join(deps, 'node_modules', withForeignDependency)), { code: 'ENOENT' });
   await assert.rejects(stat(deps + '.tmp'), { code: 'ENOENT' });
   assert.deepEqual(await read(), source);
+});
+
+test('approval for /approved/ cannot publish a same-origin /other/ tarball', { timeout: 150_000 }, async t => {
+  const { requests, approved } = await registryFixture(t, { prefix: true });
+  const { call, page, profile, send } = await actionFixture(t, { scratchRoot });
+  const { id } = await call('apps.create', { name: 'Registry prefix fixture', platform: 'react' });
+  const tab = await page('/workspace?app=' + id + '&tab=code');
+  const card = tab.frameLocator('iframe[title="Confirm action"]');
+  async function install(packageName) {
+    const result = send(tab, [{ toolId: 'workspace.add_package', input: { name: packageName, version } }], 'Add ' + packageName);
+    await Promise.race([card.getByText(packageName + '@' + version, { exact: true }).waitFor({ timeout: 45_000 }),
+      result.then(({ results }) => assert.fail('Package approval card was not shown: ' + JSON.stringify(results)))]);
+    await card.getByText(approved, { exact: true }).waitFor();
+    await card.getByRole('button', { name: 'Allow once', exact: true }).click();
+    return (await result).results[0];
+  }
+  const deps = join(profile, id, 'deps');
+  const lock = () => readFile(join(deps, 'package-lock.json'), 'utf8');
+  toolOutput(await install(name), 'workspace.add_package');
+  const before = await lock();
+  assert.equal(JSON.parse(before).packages['node_modules/' + name].resolved, approved + 'label.tgz');
+  const result = await install(withSiblingDependency);
+  assert.ok(requests.includes('/other/sibling-leaf.tgz'), 'npm must reach the loopback fixture tarball');
+  assert.match(JSON.stringify(result), /sibling-alias.*approved registry/i,
+    'Approval for /approved/ published a dependency from /other/ on the same host');
+  assert.equal(await lock(), before);
+  await assert.rejects(stat(join(deps, 'node_modules/sibling-alias')), { code: 'ENOENT' });
+  await assert.rejects(stat(deps + '.tmp'), { code: 'ENOENT' });
 });

@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
 /** Inspect what an engine was actually offered. No tool calls or browser tab access. */
-export async function listMcpRoster(servers, onBrowserUse) {
+export async function listMcpRoster(servers, onBrowserUse, browse) {
   return Object.fromEntries(await Promise.all(Object.entries(servers).map(async ([name, server]) => {
     const child = spawn(server.command, server.args, { env: { ...process.env, ...server.env }, stdio: ['pipe', 'pipe', 'ignore'] });
     const inbox = new Map();
@@ -34,6 +34,20 @@ export async function listMcpRoster(servers, onBrowserUse) {
         const result = await request(3, 'tools/call', { name: 'browser_snapshot', arguments: { tabId: 1 } });
         if (result.isError) throw new Error('The stub browser call failed');
         onBrowserUse();
+      }
+      if (names.includes('search_tools') && browse) {
+        const call = (id, name, args) => request(id, 'tools/call', { name, arguments: args });
+        const output = result => {
+          if (result.isError) throw new Error(JSON.stringify(result.content));
+          return result.structuredContent ?? JSON.parse(result.content[0].text);
+        };
+        const hits = output(await call(4, 'search_tools', { query: browse.query }));
+        const hit = hits.find(({ id }) => id.endsWith(browse.name));
+        if (!hit) throw new Error('search_tools did not find ' + browse.name);
+        const descriptor = output(await call(5, 'describe_tool', { id: hit.id }));
+        if (descriptor.inputSchema?.type !== 'object') throw new Error('Missing browser tool input schema');
+        const result = await call(6, 'execute_delegated_tool', { toolId: hit.id, input: browse.input });
+        if (result.isError || !JSON.stringify(result).includes(browse.result)) throw new Error(JSON.stringify(result));
       }
       return [name, names.sort()];
     } finally {

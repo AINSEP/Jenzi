@@ -32,7 +32,7 @@ export function changedFiles(before: Files, after: Files): WorkspaceSource['chan
 }
 
 export type WorkspaceTurn = {
-  turnId: string; at: string; changes: (ReversibleChange & { interleaved?: true })[]; undone?: boolean;
+  turnId: string; at: string; changes: (ReversibleChange & { interleaved?: true })[]; undone?: boolean; untrackedNativeEdit?: true;
 };
 export type WorkspaceUndo = { conflicts: string[]; needsDelete: string[]; workspace?: WorkspaceSource };
 
