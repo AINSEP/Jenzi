@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
 test('page history stays in Jenzi and is shared by chrome, shortcuts and agent tools', { timeout: 120_000 }, async t => {
-  const { page, send, call, url } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT });
+  const { page, send, call, url } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
   const tab = await page('/');
   tab.on('pageerror', error => t.diagnostic(error.stack ?? String(error)));
   const back = tab.getByRole('button', { name: 'Go back', exact: true });
@@ -60,4 +60,44 @@ test('page history stays in Jenzi and is shared by chrome, shortcuts and agent t
   await nav.getByRole('link', { name: 'Dashboard' }).click();
   await tab.waitForURL(url + '/');
   if (process.env.JENZI_TEST_SCRATCH_ROOT) await tab.screenshot({ path: join(process.env.JENZI_TEST_SCRATCH_ROOT, 'shell-nav.png') });
+});
+
+test('workspace drafts stay with their project across Apps and Jenzi Back', { timeout: 120_000 }, async t => {
+  const { page, call, url } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
+  const first = await call('apps.create', { name: 'Draft workspace fixture', platform: 'react' });
+  const second = await call('apps.create', { name: 'Other draft fixture', platform: 'react' });
+  const tab = await page('/apps');
+  const apps = tab.getByRole('navigation', { name: 'Jenzi navigation' }).getByRole('link', { name: 'Apps', exact: true });
+  const back = tab.getByRole('button', { name: 'Go back', exact: true });
+  const dock = tab.getByRole('complementary', { name: 'Assistant' });
+  const field = dock.getByPlaceholder('Message Jenzi…');
+  const open = async app => {
+    await tab.getByRole('link', { name: app.name, exact: true }).click();
+    await tab.waitForURL(url + '/workspace?app=' + app.id);
+  };
+  await open(first);
+  await tab.getByRole('button', { name: 'Toggle assistant' }).click();
+  const marker = 'This unsent workspace draft belongs to the project';
+  await field.fill(marker);
+  const original = await field.elementHandle();
+  await apps.click();
+  await tab.waitForURL(url + '/apps');
+  assert.equal(await field.inputValue(), '', 'Apps should show its distinct global composer');
+  assert.equal(await original.evaluate(element => element.isConnected), false);
+  await back.click();
+  await tab.waitForURL(url + '/workspace?app=' + first.id);
+  assert.equal(await field.inputValue(), marker, 'Jenzi Back should restore the unsent workspace draft');
+
+  await apps.click();
+  await field.fill('Separate global draft');
+  await open(second);
+  assert.equal(await field.inputValue(), '', 'A second project must not see the first project’s draft');
+  await field.fill('Separate second project draft');
+  await apps.click();
+  assert.equal(await field.inputValue(), 'Separate global draft');
+  await open(first);
+  assert.equal(await field.inputValue(), marker);
+  await apps.click();
+  await open(second);
+  assert.equal(await field.inputValue(), 'Separate second project draft');
 });

@@ -6,7 +6,7 @@ import { createSecrets } from '../server/secrets.ts';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
 test('Secrets are write-only in the UI, scoped to app or project and require agent approval to delete', { timeout: 120_000 }, async t => {
-  const { page, call, profile, send } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT });
+  const { page, call, profile, send } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
   const { id } = await call('apps.create', { name: 'Secret fixture', platform: 'react' });
   const tab = await page('/secrets');
   tab.on('pageerror', error => t.diagnostic(error.stack ?? String(error)));
@@ -64,4 +64,34 @@ test('Secrets are write-only in the UI, scoped to app or project and require age
   await tab.getByRole('row', { name: /PROJECT_TOKEN/ }).getByRole('button', { name: 'Delete', exact: true }).click();
   await tab.getByRole('row', { name: /PROJECT_TOKEN/ }).waitFor({ state: 'detached' });
   assert.deepEqual(await call('secrets.list', {}), []);
+});
+
+test('the agent secret catalog lists metadata only in the calling chat scope', { timeout: 120_000 }, async t => {
+  const { page, call, send } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
+  const first = await call('apps.create', { name: 'First secret project', platform: 'react' });
+  const second = await call('apps.create', { name: 'Second secret project', platform: 'react' });
+  const value = 'scope-fixture-value-never-returned';
+  await call('secrets.save', { name: 'GLOBAL_TOKEN', value });
+  await call('secrets.save', { name: 'FIRST_TOKEN', appId: first.id, value });
+  await call('secrets.save', { name: 'SECOND_TOKEN', appId: second.id, value });
+  const metadata = (rows) => rows.map(({ name, appId }) => [name, appId ?? null]).sort(([a], [b]) => a.localeCompare(b));
+  assert.deepEqual(metadata(await call('secrets.list', {})), [
+    ['FIRST_TOKEN', first.id], ['GLOBAL_TOKEN', null], ['SECOND_TOKEN', second.id],
+  ], 'The owner vault still shows all active project metadata');
+
+  for (const [label, route, expected] of [
+    ['global chat', '/agent-chat', [['GLOBAL_TOKEN', null]]],
+    ['first workspace', '/workspace?app=' + first.id, [['FIRST_TOKEN', first.id], ['GLOBAL_TOKEN', null]]],
+    ['second workspace', '/workspace?app=' + second.id, [['GLOBAL_TOKEN', null], ['SECOND_TOKEN', second.id]]],
+  ]) {
+    await t.test(label, async () => {
+      const tab = await page(route);
+      try {
+        if (route.startsWith('/workspace')) await tab.getByRole('heading', { name: route.endsWith(first.id) ? first.name : second.name, exact: true }).waitFor();
+        const read = await send(tab, [{ toolId: 'secrets.list', input: {}, read: true }]);
+        assert.ok(!JSON.stringify(read).includes(value));
+        assert.deepEqual(metadata(toolOutput(read.results[0], 'secrets.list')), expected, `${label} should only see its own and global metadata`);
+      } finally { await tab.context().close(); }
+    });
+  }
 });

@@ -59,7 +59,7 @@ const capabilities = {
   'shell.forward': { description: 'Go forward one page in the calling Jenzi window after the turn.', risk: 'write', properties: {} },
   'apps.delete': { description: 'Move a Jenzi app to Trash. This can be undone.', risk: 'write',
     properties: { id: { type: 'string' } }, required: ['id'] },
-  'secrets.list': { description: 'List saved secret IDs, names, and scopes only. Values are never returned.', risk: 'read', properties: {} },
+  'secrets.list': { description: 'List global secret metadata and, in a project chat, that project’s secret metadata. Values are never returned.', risk: 'read', properties: {} },
   'secrets.delete': { description: 'Ask the owner to approve removing a stored secret. Provide its ID, never the value.', risk: 'write',
     properties: { id: { type: 'string' } }, required: ['id'] },
   'trash.list': { description: 'List apps, Design boards and screens in Trash and their item IDs.', risk: 'read',
@@ -353,11 +353,12 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       return { direction, queued };
     }
     if (tool === 'apps.delete') return trash.moveApp(args.id, 'agent', signal);
-    if (tool === 'secrets.list' || tool === 'secrets.delete' || tool === 'trash.list' || tool === 'trash.restore' || tool === 'trash.purge')
+    if (tool === 'secrets.list') return (await secrets.list()).filter(({ appId }) => !appId || appId === workspace?.id);
+    if (tool === 'secrets.delete' || tool === 'trash.list' || tool === 'trash.restore' || tool === 'trash.purge')
       return dispatch(tool, args, signal);
     if (!workspace) return dispatch(tool, args, signal);
     if (tool === 'workspace.board') {
-      if (workspace.snapshot.platform !== 'linked') throw new BadRequest('The Board is available only in linked apps.');
+      if ((await findApp(workspace.id)).platform !== 'linked') throw new BadRequest('The Board is available only in linked apps.');
       try { return expo.linked.board(workspace.id, args.command); }
       catch (error) {
         if (error instanceof InvalidBoardCommand) throw new BadRequest(error.message);

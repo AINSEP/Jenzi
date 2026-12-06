@@ -10,7 +10,7 @@ import {
   ChatSettingsDialog, ConversationTitle, JiniChatProvider, ChatSurfacesProvider, createDaemonAttachmentUploader,
   createExtEventRendererRegistry, useChatSettingsDialog, useT, type ChatSurfaces,
 } from '@jini-ai/chat/react';
-import { ChatPane } from '@jini-ai/chat/react/chat-pane';
+import { ChatPane, type ChatPaneProps, type UseChatPaneOptions } from '@jini-ai/chat/react/chat-pane';
 import { RemixIcon } from '@jini-ai/ui';
 import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import '@jini-ai/chat/react/styles/chat-settings.css';
@@ -19,7 +19,7 @@ import type { AgentReply, AppSummary, WindowEvent } from '../../shared/contracts
 import { launchOptions, nativeLaunchOptions, supportsMultiAgent } from '../../shared/engine-policy';
 import { AgyApprovalCard, useAgyApproval } from './agy-approval';
 import { ToolConfirmationCard } from './tool-confirmation';
-import { runtimeAccess, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useScopedThread, useScopedTransport } from './hooks';
+import { runtimeAccess, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useScopedChatPane, useScopedThread, useScopedTransport } from './hooks';
 import { isDesktop, nativeFolderPickerDeps, useScopedFolderDrop } from './folders';
 
 const noop = () => {};
@@ -82,6 +82,14 @@ function useDockHost() {
   return host;
 }
 
+function useDockChatPane(options: UseChatPaneOptions) {
+  return useScopedChatPane(useDockHost().appId, options);
+}
+
+function ScopedChatPane(props: ChatPaneProps) {
+  return <ChatPane {...props} useChatPaneHook={useDockChatPane} />;
+}
+
 function DockTitle({ displayTitle, ...props }: Parameters<typeof ConversationTitle>[0]) {
   const ref = useFullDockTitleTooltip(displayTitle);
   const chars = Array.from(displayTitle);
@@ -94,7 +102,7 @@ function DockTitle({ displayTitle, ...props }: Parameters<typeof ConversationTit
 // Jini supplies the dock, state lifecycle and pane. Jenzi binds local CLI and workspace effects.
 const binding: AssistantDockBinding = {
   state: {
-    kit: { ChatPane },
+    kit: { ChatPane: ScopedChatPane },
     hooks: {
       useDockRendererRegistry: () => ({ registry, mcpUiToolCaller: noop }),
       useAdminBrowserAgentSettings: () => ({ enabled: false }),

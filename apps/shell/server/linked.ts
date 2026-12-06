@@ -69,7 +69,7 @@ export class InvalidBoardCommand extends Error {
   constructor(message: string, status = 400) { super(message); this.status = status; }
 }
 
-type BoardRecord = { token: string; board: Board; titleLimit: number };
+type BoardRecord = { token?: string; board: Board; titleLimit: number };
 
 /** Read the starter's declared rule as data, without evaluating agent-editable source in Jenzi. */
 async function previewTitleLimit(files: Files): Promise<number> {
@@ -130,11 +130,19 @@ export function createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, lis
   function boardFor(id: string) {
     let board = boards.get(id);
     if (!board) {
-      board = { token: randomUUID(), board: initialBoard, titleLimit: maxTitleLength };
+      board = { board: initialBoard, titleLimit: maxTitleLength };
       boards.set(id, board);
-      tokens.set(board.token, board);
     }
     return board;
+  }
+
+  function revoke(id: string, permanent: boolean) {
+    const board = boards.get(id);
+    if (board?.token) {
+      tokens.delete(board.token);
+      board.token = undefined;
+    }
+    if (permanent) boards.delete(id);
   }
 
   function applyBoardCommand(record: BoardRecord, command: unknown, titleLimit = record.titleLimit): Board {
@@ -155,7 +163,7 @@ export function createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, lis
   }
 
   async function handleBoard(record: BoardRecord, request: IncomingMessage, response: ServerResponse, allowedOrigin: string,
-    { allowSandbox = false, titleLimit = record.titleLimit } = {}) {
+    { allowSandbox = false, titleLimit = record.titleLimit, token }: { allowSandbox?: boolean; titleLimit?: number; token?: string } = {}) {
     const origin = request.headers.origin;
     if (origin && origin !== allowedOrigin && !(allowSandbox && origin === 'null')) { response.writeHead(403).end(); return; }
     if (origin) response.setHeader('Access-Control-Allow-Origin', origin);
@@ -180,6 +188,7 @@ export function createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, lis
           }
           chunks.push(part);
         }
+        if (token && token !== record.token) { response.writeHead(404).end(); return; }
         applyBoardCommand(record, JSON.parse(Buffer.concat(chunks).toString('utf8')), titleLimit);
       } catch (error) {
         if (!(error instanceof InvalidBoardCommand || error instanceof SyntaxError)) throw error;
@@ -194,10 +203,10 @@ export function createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, lis
     let staticOrigin: string | undefined;
     const api = await portPlan.bind('Board API', async (port) => {
       const server = createServer((req, res) => {
-        const match = /^\/([\da-f-]{36})\/board$/.exec(req.url ?? '');
-        const record = match && tokens.get(match[1]);
+        const token = /^\/([\da-f-]{36})\/board$/.exec(req.url ?? '')?.[1];
+        const record = token && tokens.get(token);
         if (!record || !staticOrigin) { res.writeHead(404).end(); return; }
-        void handleBoard(record, req, res, staticOrigin, { allowSandbox: true }).catch(() => { if (!res.writableEnded) res.writeHead(500).end(); });
+        void handleBoard(record, req, res, staticOrigin, { allowSandbox: true, token }).catch(() => { if (!res.writableEnded) res.writeHead(500).end(); });
       });
       server.requestTimeout = 10_000;
       await listenTcp(server, port, apiHost);
@@ -261,8 +270,9 @@ export function createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, lis
     const expoBin = join(modules, expoCli);
     const { staticOrigin, apiOrigin } = await (pair ??= listen().catch((error: unknown) => { pair = undefined; throw error; }));
     const board = boardFor(id);
-    const { token } = board;
     const titleLimit = await previewTitleLimit(files);
+    const token = board.token ??= randomUUID();
+    tokens.set(token, board);
     const api = apiOrigin + '/' + token;
     const hash = createHash('sha256').update(JSON.stringify([token, metro, 'preview-storage-v1', Object.entries(files).sort()])).digest('hex').slice(0, 24);
     const key = id + '/' + hash;
@@ -324,7 +334,7 @@ export function createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, lis
     } finally { await rm(stage, { recursive: true, force: true }); }
   }
 
-  return { render, phone, board, installApproved, installed: async () => Boolean(await installedModules()), async close() {
+  return { render, phone, board, revoke, installApproved, installed: async () => Boolean(await installedModules()), async close() {
     shutdown.abort();
     if (pair) await pair.then((listeners) => listeners.close(), () => {});
   } };

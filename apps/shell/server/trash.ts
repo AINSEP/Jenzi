@@ -44,7 +44,7 @@ export function createTrash(dataDir: string, projects: ReturnType<typeof createP
     return gate(signal, async path => {
       const from = join(path, id);
       if (!(await directory(from))) invalid('App not found.');
-      return projects.withIdleProject(id, async () => {
+      return projects.withAppRemoval({ id, permanent: false }, async () => {
         const { name, platform } = await projects.summary(id);
         const row = trashRecord('App', id, name, by);
         const holding = join(path, '.trash-apps');
@@ -72,8 +72,10 @@ export function createTrash(dataDir: string, projects: ReturnType<typeof createP
       result.push({ item: dto(row, platform), async settle(purge, signal) {
         signal.throwIfAborted();
         if (purge) {
-          await clearProjectSecrets(row.entityId);
-          await rm(from, { recursive: true, force: true });
+          await projects.withAppRemoval({ id: row.entityId, permanent: true }, async () => {
+            await clearProjectSecrets(row.entityId);
+            await rm(from, { recursive: true, force: true });
+          });
         } else {
           const to = join(path, row.entityId);
           if (await stat(to)) return false;
