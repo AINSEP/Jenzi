@@ -1,10 +1,13 @@
 {
   "page": "workspace",
   "tab": "diff",
-  "shows": "Before and after values for the latest source changes exposed in this workspace session.",
+  "shows": "Before and after source, plus Undo for each of the last ten AI turns that changed files.",
   "tools": {
     "workspace.read": "Inspect a file's current content and confirm the paths involved.",
-    "apps.open": "Use appId and tab Diff when the change as a whole is the result. Use Code with file when the owner wants a specific source file selected."
+    "workspace.turns": "Find the turnId and paths of a recent AI edit.",
+    "workspace.undo_turn": "Restore that turn's earlier file contents in one build-gated revision. Any overlapping owner edit blocks the whole undo. Newly created files stay and are listed in needsDelete. A successful chat undo queues Diff for the calling window.",
+    "workspace.delete_files": "If the owner wants files listed in needsDelete removed, pass those exact paths and wait for the owner confirmation card.",
+    "apps.open": "Use appId and tab Diff when changes as a whole are the result. Use Code with file when the owner wants a specific file selected."
   },
-  "approval": "Viewing changes needs no approval. Do not invent an Undo control. Inspect changes and use supported source recovery when available. Source recovery does not restore app data or deployments."
+  "approval": "Viewing Diff and undoing an AI turn need no extra approval. Deleting files from the workspace requires the owner card. Undo does not restore app data or deployments."
 }

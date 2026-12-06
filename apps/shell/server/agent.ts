@@ -160,6 +160,7 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
       console.warn('[Jenzi] Local guidance is unavailable. Chat and workspace tools are still available.');
       return { registrations: [], toolIds: [], prompt: '' };
     });
+    let runScope: ((input: { runId: string }) => AgentToolScope | null) | undefined;
     const bindings: HostBindings = {
       app: createAssistantBridge(portPlan),
       identity: { principal: operator, contextRef: 'jenzi-chat', auditWorkspaceId: 'jenzi' },
@@ -183,13 +184,20 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
         executorOptions: { claudeConfigDirIsolationEnabled: false },
       },
       tools: {
-        build: ({ scopeOf }) => [...projects.registrations(scopeOf, operator.id), ...guidance.registrations],
+        build: ({ scopeOf }) => {
+          runScope = scopeOf;
+          return [...projects.registrations(scopeOf, operator.id), ...guidance.registrations];
+        },
         catalog: ({ registry }) => toolCatalog(registry),
         catalogFor: ({ scope, registry }) => {
           const allowed = new Set<string>([...engineToolCatalog(Boolean(scope?.workspace)).map(({ tool }) => tool), ...guidance.toolIds]);
           return toolCatalog({ list: () => registry.list({}).filter(({ id }) => allowed.has(id)) });
         },
-        executorOptions: {}, auditListDescription: 'List recorded Jenzi tool gaps.',
+        executorOptions: { delegate: { onConfirm: ({ run, tool, input }) => {
+          const scope = runScope?.({ runId: run.id });
+          const card = scope?.onConfirm && projects.confirmation(tool.id, input);
+          return card && scope?.onConfirm ? scope.onConfirm(card) : 'deny';
+        } } }, auditListDescription: 'List recorded Jenzi tool gaps.',
       },
       conversations: createJsonConversationStore({ file, now: Date.now, newId: randomUUID }),
       credentials: createNodeCredentialCrypto({}),
@@ -255,7 +263,7 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
 
   type Turn = {
     selection: EngineSelection; prompt: string; message?: string; conversationId?: string;
-    previousReplyId?: string; replyId?: string; receivedAt: number; scope: AgentToolScope;
+    previousReplyId?: string; replyId?: string; workspaceId?: string; receivedAt: number; scope: AgentToolScope;
     signal: AbortSignal; onEvent: (event: AgentEvent) => void; onProgress: () => void; attachments?: ApprovedAttachments;
   };
 
@@ -343,18 +351,22 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
   }
 
   async function run(turn: Turn) {
-    const { conversationId, previousReplyId, replyId, scope, signal, receivedAt } = turn;
+    const { conversationId, previousReplyId, replyId, workspaceId, scope, signal, receivedAt } = turn;
     const isAgy = turn.selection.agentId === 'antigravity';
     const agyApproved = isAgy && await agySetup.approved();
     if (isAgy && !agyApproved) throw new Error('Approve Antigravity setup in the Jenzi chat before starting a turn.');
+    let startRevision: number | undefined;
     const timings: AttemptTiming[] = [];
     let binding: ReturnType<typeof sessions.begin>['binding'] | undefined;
     let completedSessionId: string | undefined;
     try {
-      if (scope.workspace) {
-        const [cwd, repo] = await Promise.all([projects.root(scope.workspace.id).then((path) => realpath(path)), realpath(repoRoot)]);
+      if (workspaceId) {
+        const [cwd, repo] = await Promise.all([projects.root(workspaceId).then((path) => realpath(path)), realpath(repoRoot)]);
         if (isInsideRepo(repo, cwd)) throw new Error('Move Jenzi workspace data outside its repository before starting an engine.');
+        const snapshot = await projects.readSource(workspaceId, signal);
+        startRevision = snapshot.revision.generation;
         scope.cwd = cwd;
+        scope.workspace = { id: workspaceId, snapshot, turnId: projects.beginTurn(workspaceId, snapshot) };
       }
       const workDir = await ensureAgentWorkDir(dataDir, repoRoot);
       const daemon = await (host ??= startHost(workDir).catch((error: unknown) => { host = undefined; throw error; }));
@@ -379,6 +391,15 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
       completedSessionId = result.sessionRef;
       return result.text;
     } finally {
+      const workspace = scope.workspace;
+      if (workspace?.turnId) {
+        try {
+          const final = await projects.finishTurn(workspace.id, workspace.turnId, AbortSignal.timeout(5_000));
+          if (final && (final.changes.length || final.revision.generation !== startRevision)) workspace.updated = final;
+        } catch (error) {
+          reporter.record({ error, step: 'Capture final app edits', operation: 'jenzi.chat' });
+        }
+      }
       if (binding) {
         try { sessions.finish({ binding, replyId, sessionId: completedSessionId }); }
         catch (error) { reporter.record({ error, step: 'Save engine session', operation: 'jenzi.chat' }); }

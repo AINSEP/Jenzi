@@ -73,8 +73,19 @@ function Code({ model }: { model: Model }) {
 
 function Diff({ model }: { model: Model }) {
   const changes = model.snapshot?.changes ?? [];
-  if (!changes.length) return <PaneEmpty icon="git-merge-line">No changes in this session.</PaneEmpty>;
-  return <div className="diff-pane">{changes.map(({ path, before, after }) => <section key={path}>
+  if (!changes.length && !model.turns.length && !model.turnStatus) return <PaneEmpty icon="git-merge-line">No changes in this session.</PaneEmpty>;
+  return <div className="diff-pane">
+    {!!model.turns.length && <section aria-label="Recent AI turns">
+      <h2>Recent AI turns</h2>
+      <ul>{model.turns.map(turn => <li key={turn.turnId}>
+        <time dateTime={turn.at}>{new Date(turn.at).toLocaleString()}</time>
+        {' · '}{turn.changes.map(({ path }) => path).join(', ')}{' '}
+        {turn.undone ? <span>Undone</span> : <Button variant="secondary" disabled={model.undoing}
+          onPress={() => void model.undoTurn(turn.turnId)}>Undo</Button>}
+      </li>)}</ul>
+    </section>}
+    {model.turnStatus && <p role="status">{model.turnStatus}</p>}
+    {changes.map(({ path, before, after }) => <section key={path}>
     <h2>{path} <span>{before === null ? 'Added' : after === null ? 'Removed' : 'Modified'}</span></h2>
     <div className="diff-files">
       {before !== null && <div><div className="diff-caption diff-before">Before</div><pre>{before}</pre></div>}

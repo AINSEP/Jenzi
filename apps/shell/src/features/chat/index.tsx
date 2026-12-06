@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, useRef } from 'react';
+import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { bindAssistantDockShell, type AssistantDockBinding } from '@jini-ai/admin/shell/components/AssistantDock/AssistantDock.binding';
 import { DockHeader } from '@jini-ai/admin/shell/components/AssistantDock/DockHeader';
 import { DockHeaderTip } from '@jini-ai/admin/shell/components/AssistantDock/DockHeaderTip';
@@ -15,9 +15,10 @@ import { RemixIcon } from '@jini-ai/ui';
 import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import '@jini-ai/chat/react/styles/chat-settings.css';
 import { attachmentHint, attachmentImageType, attachmentText, maxAttachmentBytes, maxBatchBytes, maxFiles, maxTextBytes } from '../../shared/attachment-policy';
-import type { AgentReply, AppSummary } from '../../shared/contracts';
+import type { AgentReply, AppSummary, WindowEvent } from '../../shared/contracts';
 import { launchOptions, nativeLaunchOptions, supportsMultiAgent } from '../../shared/engine-policy';
 import { AgyApprovalCard, useAgyApproval } from './agy-approval';
+import { ToolConfirmationCard } from './tool-confirmation';
 import { runtimeAccess, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useScopedThread, useScopedTransport } from './hooks';
 import { isDesktop, nativeFolderPickerDeps, useScopedFolderDrop } from './folders';
 
@@ -233,12 +234,17 @@ export function AssistantDock({ app, close, expand, expanded, onReply, onSettled
   const preferences = useDockPreferences();
   const engine = useEngineSelection(app?.id);
   const agyApproval = useAgyApproval();
+  const [confirmation, setConfirmation] = useState<{ token: string; html: string }>();
+  const onConfirmation = useCallback(({ token, html }: Extract<WindowEvent, { type: 'confirmation' }>) =>
+    setConfirmation(current => html ? { token, html } : current?.token === token ? undefined : current), []);
   const transport = useScopedTransport({ appId: app?.id, chats,
     replyLength: preferences.runtime.preferences.replyLength, preferSubagents: preferences.runtime.preferences.preferSubagents,
-    onReply, onSettled, requestAgyApproval: agyApproval.request });
+    onReply, onSettled, onConfirmation, requestAgyApproval: agyApproval.request });
   return <DockHost.Provider value={{ title: app?.name ?? 'Assistant', appId: app?.id, close, expand, expanded, chats, preferences, engine, transport }}>
     <ChatSurfacesProvider surfaces={surfaces}>
       <BoundAssistantDock principalId="jenzi-operator" query={null} useConversationDeepLink={noop} />
+      {confirmation && <ToolConfirmationCard key={confirmation.token} {...confirmation} onClose={() =>
+        onConfirmation({ type: 'confirmation', token: confirmation.token })} />}
       {agyApproval.offer && <AgyApprovalCard offer={agyApproval.offer} />}
     </ChatSurfacesProvider>
   </DockHost.Provider>;

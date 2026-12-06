@@ -1,12 +1,13 @@
 import { phonePreviewOperation, type Operations } from '../src/shared/contracts.ts';
 
-export type ExemptKind = 'owner-approval' | 'owner-chat' | 'owner-setting' | 'owner-input' | 'ui-layout' | 'transport' | 'gap';
+export type ExemptKind = 'owner-approval' | 'owner-chat' | 'owner-setting' | 'owner-input' | 'ui-layout' | 'transport';
 export type UiOnlyControl =
   | 'shell.theme' | 'shell.pop_out' | 'shell.sidebar' | 'apps.open' | 'shell.page_context'
   | 'workspace.select_tab' | 'workspace.select_file' | 'board.task.select' | 'design.screen.select'
   | 'board.theme' | 'board.add' | 'board.toggle' | 'workspace.phone_panel'
   | 'design.screen.build' | 'design.canvas.view' | 'design.image.upload' | 'design.image.read' | 'design.screen.capture'
-  | 'workspace.preview_status' | 'workspace.undo' | 'workspace.add_package';
+  | 'workspace.preview_status' | 'workspace.undo';
+type DelegatedOnlyOperation = 'workspace.add_package' | 'workspace.delete_files';
 
 type Entry = { tool: string } | { exempt: ExemptKind; reason: string };
 const chat = { exempt: 'owner-chat', reason: 'Manages the owner’s conversations.' } as const;
@@ -58,8 +59,12 @@ export const parity = {
   'workspace.phone_panel': { tool: 'workspace.phone_qr' },
   [phonePreviewOperation]: { exempt: 'owner-input', reason: 'The owner starts LAN sharing from the Preview control.' },
   'workspace.preview_status': { tool: 'workspace.preview_status' },
-  'workspace.undo': { exempt: 'gap', reason: 'A5' },
-  'workspace.add_package': { exempt: 'gap', reason: 'A3' },
+  'workspace.undo': { tool: 'workspace.undo_turn' },
+  'workspace.undo_turn': { tool: 'workspace.undo_turn' },
+  'workspace.turns': { tool: 'workspace.turns' },
+  'workspace.confirmation_answer': { exempt: 'owner-approval', reason: 'Records the owner’s one-time answer in the calling window.' },
+  'workspace.add_package': { tool: 'workspace.add_package' },
+  'workspace.delete_files': { tool: 'workspace.delete_files' },
   'design.board.list': { tool: 'design.board.list' },
   'design.board.create': { tool: 'design.board.create' },
   'design.board.open': { tool: 'design.board.open' },
@@ -77,7 +82,7 @@ export const parity = {
   'design.undo_turn': { tool: 'design.undo_turn' },
   'design.screen.build': { exempt: 'owner-chat', reason: 'Prefills a workspace chat draft without sending it.' },
   'design.canvas.view': { exempt: 'ui-layout', reason: 'Pan and zoom change only the local canvas view.' },
-} satisfies Record<keyof Operations | UiOnlyControl | typeof phonePreviewOperation, Entry>;
+} satisfies Record<keyof Operations | UiOnlyControl | DelegatedOnlyOperation | typeof phonePreviewOperation, Entry>;
 
 type Issue =
   | { kind: 'unmapped-operation'; operation: string }

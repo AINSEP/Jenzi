@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { usePageDetails } from '../../app/page-context';
-import { changedFiles, isEditableSourcePath, type AgentReply, type AppSummary, type Invoke, type WorkspaceSource } from '../../shared/contracts';
+import { changedFiles, isEditableSourcePath, type AgentReply, type AppSummary, type Invoke, type WorkspaceSource, type WorkspaceTurn } from '../../shared/contracts';
 import { workspaceLandingPath, workbenchTab, workbenchTabId, workbenchTabs } from '../../shared/shell-pages';
 import { usePreviewChanges } from './preview.hooks';
 
@@ -55,6 +55,9 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [buildStatus, setBuildStatus] = useState('');
+  const [turns, setTurns] = useState<WorkspaceTurn[]>([]);
+  const [undoing, setUndoing] = useState(false);
+  const [turnStatus, setTurnStatus] = useState('');
   const [buildError, setBuildError] = useState<{ message: string; revisionId: string }>();
   const previewConnection = usePreviewChanges(id);
   const { revision: previewRevision } = previewConnection;
@@ -101,6 +104,34 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
     }).catch((failure: Error) => { if (!controller.signal.aborted) setError(failure.message); });
     return () => controller.abort();
   }, [applySnapshot, id, invoke, previewRevision]);
+
+  useEffect(() => {
+    if (tab !== 'Diff') return;
+    const controller = new AbortController();
+    void invoke('workspace.turns', { id }, controller.signal).then(history => {
+      if (!controller.signal.aborted) setTurns(history);
+    }).catch((failure: Error) => { if (!controller.signal.aborted) setError(failure.message); });
+    return () => controller.abort();
+  }, [tab, id, invoke, previewRevision]);
+
+  async function undoTurn(turnId: string) {
+    if (undoing) return;
+    setUndoing(true);
+    setError('');
+    setTurnStatus('');
+    try {
+      const { workspace, conflicts, needsDelete } = await invoke('workspace.undo_turn', { id, turnId });
+      if (conflicts.length) {
+        setError('Nothing was undone. These files changed outside that AI turn: ' + conflicts.join(', '));
+        return;
+      }
+      if (workspace) applySnapshot(workspace);
+      setTurns(previous => previous.map(turn => turn.turnId === turnId ? { ...turn, undone: true } : turn));
+      setTurnStatus(needsDelete.length ? 'Files created by this turn were kept: ' + needsDelete.join(', ') : 'Turn undone.');
+    } catch (failure) {
+      setError((failure as Error).message);
+    } finally { setUndoing(false); }
+  }
 
   const onReply = useCallback(({ workspace }: AgentReply) => {
     if (!workspace) return;
@@ -185,5 +216,5 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
 
   const currentBuildError = buildError?.revisionId === snapshot?.revision.revisionId ? buildError?.message : undefined;
   return { snapshot, tab, setTab, path, select, draft: draft?.content ?? null, setDraft, saving, save, error: error || currentBuildError || '',
-    buildStatus, runPreviewAction, loadStarter, busy, previewConnection, onReply };
+    buildStatus, runPreviewAction, loadStarter, busy, previewConnection, onReply, turns, undoTurn, undoing, turnStatus };
 }

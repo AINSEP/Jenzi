@@ -1,8 +1,9 @@
 import { createDesignTools, designCapabilities, type DesignTurn } from './design/tools.ts';
+import { packagePin, packageRegistry } from './dependencies.ts';
 import { designId } from './design/store.ts';
-import { ToolInputError, type ToolRegistration } from '@jini-ai/core';
+import { ToolInputError, ToolInputNormalizationError, type ToolRegistration } from '@jini-ai/core';
 import { findCapabilityInputError, type CapabilityDef, type CapabilityInputSchema } from '@jini-ai/core/contracts/capabilities';
-import { appIdPattern, appPlatforms, type AppPlatform, type AppSummary, type Files, type Operations, type PhonePreviewStatus, type PreviewObservation, type PreviewStatus, type WindowEvent, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { appIdPattern, appPlatforms, type AppPlatform, type AppSummary, type Files, type Operations, type PhonePreviewStatus, type PreviewObservation, type PreviewStatus, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { livePreviewPath } from '../src/shared/paths.ts';
 import { designPath, type OpenBoard } from '../src/shared/design.ts';
 import { boardPath, workbenchTab, workbenchTabId, workspaceLandingPath, type PageContext } from '../src/shared/shell-pages.ts';
@@ -35,6 +36,7 @@ const filesInput = {
   items: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } },
     required: ['path', 'content'], additionalProperties: false },
 } as const;
+const pathsInput = { type: 'array', minItems: 1, maxItems: maxProjectFiles, items: { type: 'string' } } as const;
 const capabilities = {
   ...designCapabilities,
   'apps.list': { description: 'List existing Jenzi apps with their IDs, names and platforms.', risk: 'read', properties: {} },
@@ -49,6 +51,11 @@ const capabilities = {
   'workspace.rename_app': { description: 'Rename the current Jenzi app. This updates its displayed name without moving or rebuilding the project.', risk: 'write', properties: { name: { type: 'string' } }, required: ['name'] },
   'workspace.read': { description: 'List the current project files. Pass a path to read that file.', risk: 'read', properties: { path: { type: 'string' } } },
   'workspace.write_files': { description: 'Save full source files as one revision. For linked apps, use apps/web/src, apps/mobile/src, and packages/core. Send files as an array of {path, content}. Existing callers may also send a path-to-content object. In an empty workspace, platform selects react or expo. React needs src/main.jsx. Expo needs a default component in src/App.tsx and logic in src/hooks.ts. The build must pass before saving.', risk: 'write', properties: { files: filesInput, platform: platformInput }, required: ['files'] },
+  'workspace.turns': { description: 'List up to ten recent AI turns with source changes, newest first, to find a turnId for undo.', risk: 'read', properties: {} },
+  'workspace.undo_turn': { description: 'Restore source edited in a recent AI turn in one build-gated revision. Reports conflicts without writing anything and returns created paths as needsDelete. A successful undo queues Diff in the calling window.', risk: 'write', properties: { turnId: { type: 'string' } }, required: ['turnId'] },
+  'workspace.delete_files': { description: 'Delete specific editable source paths in one build-gated revision, only after owner approval. Use after undo only if the owner wants the created files removed.', risk: 'write', properties: { paths: pathsInput }, required: ['paths'] },
+  'workspace.add_package': { description: 'Request owner approval to download one exact npm package for this React app’s Preview. Pass a registry package name and exact semver version. Does not edit app source. Expo and linked apps are not yet supported.',
+    risk: 'write', properties: { name: { type: 'string' }, version: { type: 'string' } }, required: ['name', 'version'] },
   'workspace.apply_starter': { description: 'Apply the offline todo starter to an empty React workspace.', risk: 'write',
     properties: { starter: { type: 'string', enum: ['offline-todo'] } }, required: ['starter'] },
   'workspace.board': { description: 'Read the current linked Board, or update it with a command such as {type:"theme",id:"pastel"}, {type:"add",title:"Task"}, or {type:"toggle",id:"task-id"}. Does not edit source.',
@@ -65,6 +72,7 @@ type ProjectTool = keyof typeof capabilities;
 type DesignTool = keyof typeof designCapabilities;
 // The host classifies effects. A write's ability to change local state does not make it consequential.
 const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffect[]> = {
+  'workspace.add_package': ['download'], 'workspace.turns': ['read'], 'workspace.undo_turn': ['write'], 'workspace.delete_files': ['delete'],
   'apps.list': ['read'], 'apps.open': ['write'], 'shell.page_context': ['read'], 'apps.create': ['write'], 'workspace.apply_starter': ['write'], 'workspace.rename_app': ['write'], 'workspace.read': ['read'], 'workspace.write_files': ['write'],
   'workspace.board': ['write'], 'workspace.phone_qr': ['write'], 'workspace.preview_status': ['read'], 'workspace.build': ['write'], 'workspace.refresh_preview': ['write'],
 };
@@ -82,8 +90,9 @@ function catalogEntry(tool: ProjectTool) {
 }
 export const engineToolCatalog = (workspace: boolean) => toolIds.filter(tool => availableIn(tool, workspace)).map(catalogEntry);
 
-export type WorkspaceScope = { id: string; snapshot: WorkspaceSource; updated?: WorkspaceSnapshot; renamedApp?: AppSummary };
-export type AgentToolScope = { workspace?: WorkspaceScope; designTurn?: DesignTurn; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onWindowEvent?: (event: WindowEvent) => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[] };
+export type WorkspaceScope = { id: string; snapshot: WorkspaceSource; updated?: WorkspaceSource; turnId?: string; renamedApp?: AppSummary };
+type Confirmation = { title: string; description: string; details: { label: string; value: string }[] };
+export type AgentToolScope = { workspace?: WorkspaceScope; designTurn?: DesignTurn; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onWindowEvent?: (event: WindowEvent) => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[] };
 
 function fileEntries(value: unknown): unknown[] {
   return Array.isArray(value) ? value : Object.entries(object(value)).map(([path, content]) => ({ path, content }));
@@ -123,6 +132,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   const expo = createExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview);
   const projects = createProjects(dataDir, expo, onChanged);
   const design = createDesignTools(dataDir);
+  const registry = process.env.JENZI_NPM_REGISTRY;
 
   async function findApp(value: unknown) {
     if (typeof value !== 'string' || !appIdPattern.test(value)) throw new BadRequest('Invalid app ID.');
@@ -181,15 +191,22 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     return legacy ? { app, route: destination.route } : { app, ...destination, item, queued };
   }
 
-  async function save(input: Record<string, unknown>, signal: AbortSignal, editorSave = false) {
+  async function save(input: Record<string, unknown>, signal: AbortSignal, editorSave = false, turnId?: string) {
     const id = string(input.id, 36);
     const patch = sourceFiles(editorSave ? [{ path: input.path, content: input.content }] : fileEntries(input.files));
     const workspace = await projects.update({
       id, expectedRevision: revision(input.revision), patch,
-      requestedPlatform: editorSave ? undefined : platform(input.platform), signal, editorSave,
+      requestedPlatform: editorSave ? undefined : platform(input.platform), signal, editorSave, turnId,
     });
     if (editorSave && workspace.changes.length) onChanged(id);
     return workspace;
+  }
+
+  async function applyStarter(id: string, signal: AbortSignal, turnId?: string) {
+    const current = await projects.readSource(id, signal);
+    if (current.platform !== 'react') throw new BadRequest('The offline todo starter requires a React project.');
+    if (Object.keys(current.files).length) throw new BadRequest('The offline starter requires an empty project.');
+    return save({ id, revision: current.revision, files: offlineTodoFiles() }, signal, false, turnId);
   }
 
   function dispatch<K extends keyof Operations>(tool: K, input: Operations[K]['input'], signal: AbortSignal): Promise<Operations[K]['output']>;
@@ -210,6 +227,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         return projects.rename(string(input.id, 36), name, signal);
       }
       case 'workspace.read': return projects.readWorkspace(string(input.id, 36), signal);
+      case 'workspace.turns': return projects.listTurns(string(input.id, 36));
+      case 'workspace.undo_turn': return projects.undoTurn(string(input.id, 36), designId(input.turnId, 'turn'), signal);
       case 'workspace.read_source': return projects.readSource(string(input.id, 36), signal);
       case 'workspace.board': {
         const app = await findApp(input.id);
@@ -230,13 +249,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         return view;
       }
       case 'workspace.write_files': return save(input, signal);
-      case 'workspace.offline_todo': {
-        const id = string(input.id, 36);
-        const current = await projects.readSource(id);
-        if (current.platform !== 'react') throw new BadRequest('The offline todo starter requires a React project.');
-        if (Object.keys(current.files).length) throw new BadRequest('The offline starter requires an empty project.');
-        return dispatch('workspace.write_files', { id, revision: current.revision, files: offlineTodoFiles() }, signal);
-      }
+      case 'workspace.offline_todo': return applyStarter(string(input.id, 36), signal);
       default: throw new BadRequest('Unknown tool.');
     }
   }
@@ -297,8 +310,32 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       workspace.snapshot = output;
       return { platform: output.platform, files: Object.keys(output.files) };
     }
+    if (tool === 'workspace.turns') {
+      return (await projects.listTurns(workspace.id)).map(({ changes, ...turn }) => ({
+        ...turn, changes: changes.map(({ path, interleaved }) => ({ path, interleaved })),
+      }));
+    }
+    if (tool === 'workspace.undo_turn') {
+      const { workspace: restored, ...output } = await projects.undoTurn(workspace.id, designId(args.turnId, 'turn'), signal, workspace.turnId);
+      if (restored) {
+        workspace.snapshot = restored;
+        workspace.updated = restored;
+      }
+      if (!output.conflicts.length && scope.windowId) {
+        scope.onWindowEvent?.({ type: 'navigate', route: workspaceLandingPath(workspace.id, 'Diff'), actor: 'agent' });
+      }
+      return { ...output, revision: restored?.revision };
+    }
+    if (tool === 'workspace.add_package') return projects.addPackage(workspace.id, packagePin(args), packageRegistry(registry), signal);
+    if (tool === 'workspace.delete_files') {
+      const output = await projects.update({ id: workspace.id, expectedRevision: workspace.snapshot.revision,
+        deletePaths: deletionPaths(args.paths), signal, turnId: workspace.turnId });
+      workspace.snapshot = workspace.updated = output;
+      return { revision: output.revision, deleted: output.changes.map(({ path }) => path) };
+    }
     if (tool === 'workspace.write_files' || tool === 'workspace.apply_starter') {
-      const output = await dispatch(tool === 'workspace.apply_starter' ? 'workspace.offline_todo' : tool, scopedInput, signal) as WorkspaceSnapshot;
+      const output = tool === 'workspace.apply_starter' ? await applyStarter(workspace.id, signal, workspace.turnId)
+        : await save(scopedInput, signal, false, workspace.turnId);
       workspace.snapshot = output;
       if (output.changes.length) workspace.updated = output;
       return { platform: output.platform, files: Object.keys(output.files), built: Boolean(output.preview || output.expoPreviewUrl),
@@ -311,6 +348,26 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     throw new BadRequest('Tool unavailable in this chat.');
   }
 
+  function deletionPaths(value: unknown) {
+    if (!Array.isArray(value) || !value.length || value.length > maxProjectFiles
+      || value.some(path => typeof path !== 'string' || !isSourcePath(path)) || new Set(value).size !== value.length) {
+      throw new ToolInputNormalizationError({ message: 'Provide distinct editable source paths to delete.' });
+    }
+    return value as string[];
+  }
+
+  function confirmation(tool: string, args: unknown): Confirmation | undefined {
+    if (tool === 'workspace.add_package') {
+      const { name, version } = packagePin(object(args));
+      return { title: 'Download this React Preview package?',
+        description: 'npm may download dependencies. Installation scripts are disabled and app source is not changed.',
+        details: [{ label: 'Package', value: name + '@' + version }, { label: 'Registry', value: packageRegistry(registry) }] };
+    }
+    if (tool !== 'workspace.delete_files') return;
+    return { title: 'Delete these source files?', description: 'Jenzi checks the build before saving this deletion.',
+      details: deletionPaths(object(args).paths).map(path => ({ label: 'File', value: path })) };
+  }
+
   function registrations(scopeOf: (input: { runId: string }) => AgentToolScope | null, principalId: string): ToolRegistration[] {
     return toolIds.map(catalogEntry).map(({ tool, capability }) => {
       const scoped = (runId: string) => {
@@ -321,7 +378,19 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         descriptor: { id: tool, description: capability.description, inputSchema: capability.inputSchema,
           readOnly: capability.risk === 'read', requiresConfirmation: needsApproval(isDesignTool(tool) ? [designCapabilities[tool].risk] : effects[tool]),
           timeoutMs: tool.startsWith('workspace.') ? 150_000 : 30_000 },
-        policy: { authorize: ({ principal, run }) => principal.id === principalId && scoped(run.id) ? 'allow' : 'deny' },
+        policy: { async authorize({ principal, run, input }) {
+          const scope = scoped(run.id);
+          if (principal.id !== principalId || !scope) return 'deny';
+          if (tool === 'workspace.delete_files') deletionPaths(object(input).paths);
+          if (tool === 'workspace.add_package') {
+            packagePin(object(input));
+            packageRegistry(registry);
+            if (!scope.workspace || (await projects.summary(scope.workspace.id)).platform !== 'react') {
+              throw new ToolInputNormalizationError({ message: 'Preview packages are not yet supported for Expo or linked apps.' });
+            }
+          }
+          return 'allow';
+        } },
         handler: async ({ run, input, signal }) => {
           const scope = scoped(run.id);
           if (!scope) throw new BadRequest('Tool unavailable in this chat.');
@@ -348,7 +417,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     } });
   }
 
-  return { dispatch, design, registrations, openPreviewView: expo.openView, readSource: projects.readSource, openPhonePreview,
+  return { dispatch, design, registrations, confirmation, beginTurn: projects.beginTurn, finishTurn: projects.finishTurn, openPreviewView: expo.openView, readSource: projects.readSource, openPhonePreview,
     expoInstalled: (platform: 'expo' | 'linked') => platform === 'linked' ? expo.linked.installed() : expo.installed(),
     installApprovedExpo: (platform: 'expo' | 'linked', signal: AbortSignal) =>
       platform === 'linked' ? expo.linked.installApproved(signal) : expo.installApproved(signal),

@@ -1,13 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
-import { redactSecrets, ToolInputError } from '@jini-ai/core';
+import { redactSecrets, resolveApproval, ToolInputError } from '@jini-ai/core';
 import type { NativeFolderPicker } from '@jini-ai/cms/fs-files/native-folder-picker';
 import type { AgentEvent } from '@jini-ai/chat/core';
 import { createSseStream } from '@jini-ai/core/contracts/server';
 import { createInactivityWatchdog } from '@jini-ai/daemon';
 import { sendWebResponse } from '@jini-ai/http-kit/node-bridge';
 import { createConfirmationStore, renderConfirmationDocument } from '@jini-ai/ui/mcp-ui/surfaces';
-import { appIdPattern, changedFiles, engineNames, phonePreviewOperation, type AgentReply, type EngineId, type EngineSelection, type PreviewObservation, type PreviewRuntimeReport, type WindowEvent } from '../src/shared/contracts.ts';
+import { appIdPattern, engineNames, phonePreviewOperation, type AgentReply, type EngineId, type EngineSelection, type PreviewObservation, type PreviewRuntimeReport, type WindowEvent } from '../src/shared/contracts.ts';
 import { maxPreviewErrorLength, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { designId } from './design/store.ts';
 import { createAgentRuntime } from './agent.ts';
@@ -92,6 +92,27 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
   const pending = new Set<Promise<void>>();
   const { scheduler } = routeHost(() => Number(new URL(origin).port));
   const activeRuns = new Set<string>();
+  const workspaceApprovals = new Map<string, { windowId: string; answer: (approved: boolean) => void }>();
+  function workspaceConfirmation(windowId: string, signal: AbortSignal, emit: (event: WindowEvent) => void): NonNullable<AgentToolScope['onConfirm']> {
+    return async ({ title, description, details }) => {
+      const token = randomUUID();
+      const params = { token, windowId };
+      const toolName = 'workspace.confirmation_answer';
+      try {
+        const answer = await resolveApproval({ signal: AbortSignal.any([signal, AbortSignal.timeout(90_000)]), askHuman: () => new Promise(resolve => {
+          workspaceApprovals.set(token, { windowId, answer: approved =>
+            resolve(approved ? { confirmed: true } : { confirmed: false, reason: 'declined' }) });
+          emit({ type: 'confirmation', token, html: renderConfirmationDocument({ title, description, details,
+            confirm: { label: 'Allow once', toolName, params: { ...params, decision: 'approve' } },
+            cancel: { label: 'Deny', toolName, params: { ...params, decision: 'deny' } },
+          }) });
+        }) });
+        return answer.confirmed ? 'confirm' : 'deny';
+      } finally {
+        if (workspaceApprovals.delete(token)) emit({ type: 'confirmation', token });
+      }
+    };
+  }
   const sdkApprovals = createConfirmationStore();
   const agyApprovals = createConfirmationStore();
   const agyBinding = { action: 'install-antigravity-connectors', owner: 'jenzi-operator' } as const;
@@ -258,12 +279,10 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
     const scope: AgentToolScope = { replyLength, onWindowEvent, windowId, userMessage: message ?? prompt,
       pageContext: windowId ? turnPageContext(input.pageContext) : null, preferSubagents: input.preferSubagents !== false };
     const attachmentRunId = randomUUID();
-    let baseline: Awaited<ReturnType<typeof projects.readSource>> | undefined;
+    if (windowId && onWindowEvent) scope.onConfirm = workspaceConfirmation(windowId, signal, onWindowEvent);
     let result: AgentReply = { text: '' };
     try {
       if (id) {
-        baseline = await projects.readSource(id, signal);
-        scope.workspace = { id, snapshot: baseline };
         try { scope.designTurn = await projects.design.beginTurn(id); }
         catch (error) { reporter.record({ error, step: 'Read Design turn baseline', operation: 'jenzi.design' }); }
       }
@@ -273,7 +292,7 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
       const folderNote = paths.length ? '\n\nFolders attached by the user (local paths): ' + JSON.stringify(paths) : '';
       const note = (upload?.notice ?? '') + folderNote;
       const approved = paths.length ? { ...upload?.fields, extraAllowedDirs: paths } : upload?.fields;
-      const text = await agents.run({ selection, prompt: prompt + note, message: message === undefined ? undefined : message + note,
+      const text = await agents.run({ workspaceId: id, selection, prompt: prompt + note, message: message === undefined ? undefined : message + note,
         attachments: approved, conversationId, previousReplyId, replyId, receivedAt, scope, signal, onEvent, onProgress });
       result = { text, workspace: scope.workspace?.updated, app: scope.workspace?.renamedApp };
     } catch (error) {
@@ -283,18 +302,6 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
       result = { text: '', error: message, workspace: scope.workspace?.updated, app: scope.workspace?.renamedApp };
     } finally {
       watchdog.cancel({});
-      // Capture the last native write even if the view watcher is still debouncing or no view is open.
-      if (id && baseline && scope.cwd && !shutdown.signal.aborted) {
-        try {
-          const source = await projects.readSource(id, AbortSignal.any([shutdown.signal, AbortSignal.timeout(2_000)]));
-          if (source.revision.generation !== baseline.revision.generation) {
-            result.workspace = { ...source, changes: changedFiles(baseline.files, source.files) };
-            notifyWorkspace(id);
-          }
-        } catch (error) {
-          reporter.record({ error, step: 'Capture final app edits', operation: 'jenzi.chat' });
-        }
-      }
       if (id && scope.designTurn?.edits.size && !shutdown.signal.aborted) {
         try {
           await projects.design.finishTurn(id, scope.designTurn, AbortSignal.any([shutdown.signal, AbortSignal.timeout(5_000)]));
@@ -431,6 +438,17 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
             throw error;
           }
           return;
+        }
+        if (tool === 'workspace.confirmation_answer') {
+          if (request.headers['sec-fetch-site'] !== 'same-origin') return json(response, 403, { error: 'Use the approval card in the local Jenzi chat.' });
+          const token = string(input.token, 36);
+          const offer = workspaceApprovals.get(token);
+          if (!offer || offer.windowId !== input.windowId) throw new BadRequest('This approval is not active in this window.');
+          if (input.decision !== 'approve' && input.decision !== 'deny') throw new BadRequest('Choose Allow once or Deny.');
+          signal.throwIfAborted();
+          workspaceApprovals.delete(token);
+          offer.answer(input.decision === 'approve');
+          return json(response, 200, {});
         }
         if (tool === 'workspace.expo_offer' || tool === 'workspace.expo_answer') {
           // Neither delegated tools nor preview iframes can request or answer this owner-shell card.
