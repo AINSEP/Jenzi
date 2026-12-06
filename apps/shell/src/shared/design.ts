@@ -10,7 +10,7 @@ export type Screen = {
   revision: number; contentHeight: number;
 };
 export type ScreenPatch = Partial<Pick<Screen, 'title' | 'frame' | 'x' | 'y' | 'html'>>;
-export type SketchMark = { id: string; kind: 'note' | 'arrow' | 'box'; x: number; y: number; text?: string };
+export type SketchMark = { id: string; kind: 'note' | 'arrow' | 'box'; x: number; y: number; text?: string; appearance?: 'section-heading' };
 export type BoardSummary = { id: string; title: string; revision: number };
 export type ImageMime = 'image/png' | 'image/jpeg';
 export type ReferenceImage = { id: string; name: string; mimeType: ImageMime; width: number; height: number; x: number; y: number };
@@ -35,6 +35,7 @@ type ScreenInput = Board & { screenId: string };
 export type DesignOperations = {
   'design.board.list': { input: App; output: BoardSummary[] };
   'design.board.create': { input: App & { title: string }; output: DesignBoard };
+  'design.board.add_sample': { input: App; output: BoardSummary & { route: string } };
   'design.board.open': { input: Board & { navigate?: boolean }; output: OpenBoard };
   'design.screen.add': { input: Board & ScreenPatch; output: Screen };
   'design.screen.update': { input: ScreenInput & ScreenPatch & { revision: number }; output: Screen };
@@ -44,7 +45,7 @@ export type DesignOperations = {
   'design.capture.poll': { input: Board & { viewId: string; busy?: boolean }; output: CaptureWork | null };
   'design.screen.measure': { input: ScreenInput & { revision: number; contentHeight: number }; output: object };
   'design.undo_turn': { input: Board & { turnId: string }; output: DesignUndo };
-  'design.sketch.add': { input: Board & Omit<SketchMark, 'id'>; output: SketchMark };
+  'design.sketch.add': { input: Board & Omit<SketchMark, 'id' | 'appearance'>; output: SketchMark };
 };
 
 export function designPath(id: string, boardId?: string, screenId?: string) {

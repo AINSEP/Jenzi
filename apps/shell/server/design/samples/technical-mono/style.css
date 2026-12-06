@@ -1,0 +1,69 @@
+:root {
+  --paper: #0a0a0a; --ink: #fff; --muted: #a3a3a3; --line: #262626;
+  --sans: -apple-system, BlinkMacSystemFont, "Helvetica Neue", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+}
+.stage { padding: 0 20px; }
+.top { min-height: 54px; border-block: 1px solid var(--line); }
+.top .icon-button { margin-right: -7px; }
+.wordmark { display: flex; align-items: center; gap: 8px; font-size: 19px; font-weight: 650; letter-spacing: -.055em; }
+.micro, .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.micro { font-size: 10px; line-height: 1.4; letter-spacing: .08em; text-transform: uppercase; }
+.muted { color: var(--muted); }
+.scope { border: 1px solid var(--line); padding: 4px 8px; }
+.page-title { margin: 23px 0 18px; }
+.page-title h1 { font-size: 37px; line-height: 1.04; letter-spacing: -.055em; margin: 5px 0; }
+.page-title .desc { font-size: 13px; }
+.tabbar { margin-top: auto; display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--line); }
+.tabbar button { display: grid; place-content: center; justify-items: center; gap: 4px; color: var(--muted); min-height: 54px; padding: 6px 0; }
+.tabbar button[aria-current] { color: var(--ink); border-top: 1px solid var(--ink); margin-top: -1px; }
+.tabbar .icon { width: 17px; height: 17px; }
+.holding { padding: 21px 0 14px; }
+.holding h1 { margin-top: 3px; font: 500 42px/1.11 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -.09em; }
+.delta { margin-top: 8px; font-size: 11px; }
+.chart { border: 1px solid var(--line); padding: 10px 10px 9px; }
+.chart-top { padding: 0 0 10px; }
+.period { display: flex; gap: 2px; }
+.period button { min-width: 35px; min-height: 26px; padding: 2px 3px; color: var(--muted); }
+.period button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
+.plot { display: grid; grid-template-columns: 1fr 33px; gap: 6px; align-items: stretch; }
+.plot svg { width: 100%; height: 137px; }
+.plot-axis { height: 137px; display: flex; flex-direction: column; justify-content: space-between; text-align: right; letter-spacing: 0; }
+.chart figcaption { display: flex; justify-content: space-between; padding-right: 39px; margin-top: 6px; }
+.activity { margin-top: 16px; }
+.activity h2 { font-size: 14px; }
+.activity header { min-height: 29px; border-bottom: 1px solid var(--line); }
+.entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.entry h3 { font-size: 14px; line-height: 1.15; font-weight: 550; }
+.entry p { margin-top: 4px; }
+.entry .amount { font-size: 13px; align-self: center; }
+.account-meta { display: grid; grid-template-columns: 1fr 1fr; margin-top: 11px; border: 1px solid var(--line); }
+.account-meta div { padding: 7px 9px; }
+.account-meta div + div { border-left: 1px solid var(--line); }
+.account-meta dd { font-size: 14px; margin-top: 2px; }
+.filters { display: flex; flex-wrap: wrap; gap: 5px; }
+.filters button { border: 1px solid var(--line); padding: 0 10px; min-height: 32px; }
+.filters button[aria-pressed=true] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.date { border-bottom: 1px solid var(--line); padding: 13px 0 5px; }
+.transactions .entry { padding: 10px 0; }
+.card-visual { border: 1px solid #696969; min-height: 191px; padding: 15px; display: flex; flex-direction: column; justify-content: space-between; background: #121212; }
+.card-visual .chip { width: 35px; height: 25px; margin-top: 8px; }
+.card-visual p.mono { letter-spacing: .09em; font-size: 17px; }
+.card-visual figcaption { font-size: 12px; }
+.card-ops { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin: 11px 0 19px; }
+.card-ops button { border: 1px solid #696969; min-height: 40px; }
+.card-ops button:first-child { background: var(--ink); color: var(--paper); }
+.details { border-top: 1px solid var(--line); }
+.details div { min-height: 33px; border-bottom: 1px solid var(--line); font-size: 12px; }
+.panel-title { font-size: 15px; margin: 16px 0 5px; }
+.profile { padding: 12px; border: 1px solid var(--line); justify-content: flex-start; }
+.avatar { width: 38px; height: 38px; display: grid; place-content: center; border: 1px solid #696969; font-size: 12px; }
+.profile h2 { font-size: 15px; font-weight: 600; }
+.profile p { font-size: 12px; }
+.setting-group { margin-top: 14px; }
+.setting-group h2 { margin-bottom: 4px; }
+.setting-group li { border-top: 1px solid var(--line); }
+.setting-group button { width: 100%; text-align: left; padding: 8px 0; min-height: 43px; font-size: 13px; }
+.setting-group .value { color: var(--muted); font-size: 10px; text-align: right; }
+.setting-group .icon { width: 12px; height: 12px; }
+.settings .build { margin: 14px 0 8px; }

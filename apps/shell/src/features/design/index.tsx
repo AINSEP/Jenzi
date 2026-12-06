@@ -20,6 +20,7 @@ export default function Design({ apps, id, route, boardId, screenId, navigate, r
   const app = apps.find(app => app.id === id) ?? apps[0];
   const design = useDesign({ id: app?.id, route, boardId, screenId, navigate, replaceRoute, openDraft });
   const { board, screen, list, busy, error, notice } = design;
+  const sampleAction = <button className={secondary} type="button" disabled={busy} onClick={design.addSampleBoard}>Add sample designs</button>;
   const screenFields = (previous?: Screen) => <fieldset disabled={busy}>
     <Field label="Title"><input className="jini-input" name="title" required maxLength={100} defaultValue={previous?.title ?? 'Untitled screen'} /></Field>
     <div className="design-position">
@@ -44,6 +45,7 @@ export default function Design({ apps, id, route, boardId, screenId, navigate, r
           <option value="">Choose a board</option>
           {list.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
         </select></Field>
+        {boardId && sampleAction}
       </div>
       <form onSubmit={design.createBoard}>
         <Field label="New board"><input className="jini-input" name="title" required maxLength={100} placeholder="Board name" /></Field>
@@ -107,6 +109,11 @@ export default function Design({ apps, id, route, boardId, screenId, navigate, r
           </details>
         </div>
       </aside>
-    </div> : app && <p className="dash-panel empty-state">{boardId ? 'Opening board…' : 'Choose a board or create one for this app.'}</p>}
+    </div> : app && <div className="dash-panel empty-state design-empty">
+      {boardId ? <p>Opening board…</p> : <>
+        <p>Choose a board, start from scratch, or explore twelve editable mobile screens in three black-and-white styles.</p>
+        {sampleAction}
+      </>}
+    </div>}
   </section>;
 }

@@ -75,6 +75,14 @@ export function useDesign({ id, route, boardId, screenId, navigate, replaceRoute
     });
   }
 
+  function addSampleBoard() {
+    if (!id || busy) return;
+    void perform(async () => {
+      const next = await invoke('design.board.add_sample', { id });
+      navigate(next.route);
+    });
+  }
+
   function saveScreen(event: FormEvent<HTMLFormElement>, previous?: Screen) {
     event.preventDefault();
     if (!id || !board) return;
@@ -139,7 +147,7 @@ export function useDesign({ id, route, boardId, screenId, navigate, replaceRoute
       x: Number(fields.get('x')), y: Number(fields.get('y')) }));
   }
 
-  return { board, list, error, notice, busy, screen, setSelection, createBoard, saveScreen, editScreen, addMark, upload, undoTurn, buildInApp };
+  return { board, list, error, notice, busy, screen, setSelection, createBoard, addSampleBoard, saveScreen, editScreen, addMark, upload, undoTurn, buildInApp };
 }
 type DesignBoardSummary = DesignOperations['design.board.list']['output'][number];
 

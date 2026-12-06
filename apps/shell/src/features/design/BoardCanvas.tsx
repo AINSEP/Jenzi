@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ComponentProps } from 'react';
-import { Excalidraw, CaptureUpdateAction, convertToExcalidrawElements } from '@excalidraw/excalidraw';
+import { Excalidraw, CaptureUpdateAction, FONT_FAMILY, convertToExcalidrawElements } from '@excalidraw/excalidraw';
 import '@excalidraw/excalidraw/index.css';
 import { SketchEditor, realSketchEditorEngine, type ExcalidrawImperativeAPI, type SketchEditorDependencies } from '@jini-ai/ui/sketch-editor';
 import { frames, referencePath, referenceSize, type DesignBoard, type Screen } from '../../shared/design';
@@ -25,8 +25,9 @@ function EmbeddedEngine(props: ComponentProps<typeof Excalidraw>) {
       const { width, height } = referenceSize(asset);
       source.push({ type: 'rectangle', id: asset.id, x: asset.x, y: asset.y, width, height: height + headerHeight, strokeColor: 'transparent' });
     }
-    for (const { id, kind, text, x, y } of board?.sketch ?? []) {
-      if (kind === 'note') source.push({ type: 'text', id, x, y, text: text || 'Note', fontSize: 26 });
+    for (const { id, kind, text, x, y, appearance } of board?.sketch ?? []) {
+      if (kind === 'note') source.push({ type: 'text', id, x, y, text: text || 'Note',
+        ...(appearance === 'section-heading' ? { fontFamily: FONT_FAMILY.Helvetica, fontSize: 34 } : { fontSize: 26 }) });
       if (kind === 'arrow') source.push({ type: 'arrow', id, x, y, points: [[0, 0], [140, 60]], endArrowhead: 'arrow' });
       if (kind === 'box') source.push({ type: 'rectangle', id, x, y, width: 160, height: 100 });
     }

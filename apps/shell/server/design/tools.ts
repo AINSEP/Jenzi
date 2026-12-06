@@ -3,6 +3,7 @@ import { reverseChanges } from '../../src/shared/reverse-changes.ts';
 import { designPath, frames, referenceSize, type Frame, type Screen, type SketchMark } from '../../src/shared/design.ts';
 import { designAssets } from './assets.ts';
 import { createCaptures } from './captures.ts';
+import { loadSampleBoard, sampleBoardTitle } from './samples.ts';
 import { createBoardStore, designId, invalid, publicBoard, type ScreenChange } from './store.ts';
 
 const board = { boardId: { type: 'string' } } as const;
@@ -18,6 +19,7 @@ const versionRequired = [...screenRequired, 'revision'] as const;
 export const designCapabilities = {
   'design.board.list': { description: 'List Design boards for this workspace.', risk: 'read', properties: {} },
   'design.board.create': { description: 'Create an empty Design board for this workspace.', risk: 'write', properties: title, required: ['title'] },
+  'design.board.add_sample': { description: 'Create a new Design board with twelve editable black-and-white mobile screens in three styles. Returns the board ID and route. Does not open or replace any board.', risk: 'write', properties: {} },
   'design.board.open': { description: 'Read a Design board and return its contents and route without moving the window. Use apps.open to open the board or select a screen.', risk: 'read',
     properties: { ...board, navigate: { type: 'boolean', description: 'Legacy input, ignored.' } }, required: boardRequired },
   'design.screen.add': { description: 'Add an editable HTML screen at canvas coordinates. Frames are phone, tablet or desktop.', risk: 'write', properties: { ...board, ...fields }, required: ['boardId', 'title', 'frame', 'html'] },
@@ -170,6 +172,12 @@ export function createDesignTools(dataDir: string) {
     switch (tool) {
       case 'design.board.list': return store.list(id);
       case 'design.board.create': return store.create(id, name(input.title));
+      case 'design.board.add_sample': {
+        const sample = await loadSampleBoard(signal);
+        signal.throwIfAborted();
+        const { id: boardId, title, revision } = await store.create(id, sampleBoardTitle, sample);
+        return { id: boardId, title, revision, route: designPath(id, boardId) };
+      }
       case 'design.board.open': {
         const board = publicBoard(await store.read(id, boardId));
         const route = designPath(id, board.id);

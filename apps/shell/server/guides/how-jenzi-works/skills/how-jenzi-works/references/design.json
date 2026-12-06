@@ -4,6 +4,7 @@
   "tools": {
     "design.board.list": "Find board IDs. Use the current page context when the owner already has a board open.",
     "design.board.create": "Save a named board.",
+    "design.board.add_sample": "Add a fresh Samples: black and white board to this app, with four editable phone screens each in Editorial Mono, Quiet Luxury and Technical Mono. Pass no arguments in app chat. Existing boards are unchanged. Use apps.open with tab Design and the returned board ID if the owner wants to see it.",
     "design.board.open": "Read the board's screens and reference IDs without moving the window. Finish with apps.open to select the final board or screen when needed.",
     "design.screen.add": "Add a phone, tablet or desktop frame at canvas coordinates. Use editable HTML and inline styles without scripts or remote resources.",
     "design.screen.read": "Read the HTML, position and revision, and a capture when available.",

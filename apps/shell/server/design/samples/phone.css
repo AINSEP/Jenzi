@@ -1,0 +1,30 @@
+/* The device chrome is shared. All editorial and product design lives in the direction's stylesheet. */
+* { box-sizing: border-box; }
+body {
+  min-height: 844px;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  color: var(--ink);
+  font: 15px/1.45 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, p, figure, dl, dd, ul, ol { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+button { border: 0; background: none; color: inherit; font: inherit; }
+button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+svg { display: block; }
+.status {
+  height: 48px; flex: none; padding: 3px 27px 0 29px; display: flex;
+  justify-content: space-between; align-items: center;
+  font: 600 15px/1 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.status svg { width: 78px; height: 16px; }
+.home-indicator { flex: none; height: 26px; display: grid; place-items: end center; padding-bottom: 8px; }
+.home-indicator::after { content: ''; width: 134px; height: 5px; background: var(--ink); border-radius: 99px; }
+.stage { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.icon { width: 20px; height: 20px; flex: none; }
+.icon-button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; }
+.cta { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 50px; padding: 0 15px; }

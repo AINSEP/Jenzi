@@ -14,6 +14,8 @@
 .design-toolbar .jini-field { flex: 1; min-width: 0; }
 .design-toolbar .jini-btn { min-height: 40px; flex: none; }
 .design-page select.jini-input { appearance: auto; }
+.design-empty p { margin: 0; }
+.design-empty p + button { margin-block-start: var(--space-3); }
 
 .design-workbench {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(17rem, 19rem);
@@ -81,5 +83,7 @@
 
 @container admin-content (max-width: 760px) {
   .design-toolbar form { max-width: none; }
+  .design-toolbar-context { flex-wrap: wrap; }
+  .design-toolbar-context .jini-field { min-width: 7rem; }
   .design-workbench { grid-template-columns: minmax(0, 1fr); grid-template-rows: 510px auto; height: auto; }
 }
