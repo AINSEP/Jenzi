@@ -1,0 +1,67 @@
+/* Warm paper, ink and rules. The list is the sheet, not a stack of cards. */
+.app[data-design=ledger] {
+  --control-radius: 3px;
+  --ledger-serif: Georgia, 'Times New Roman', serif;
+  --design-accent: #345b46;
+}
+.app[data-design=ledger][data-look=glass] {
+  --bg: #f8f5ed;
+  --surface: #eee9dc;
+  --ink: #212a24;
+  --muted: #535c4e;
+  --border: #ccc5b5;
+  --control-border: #807e70;
+  --accent: var(--design-accent);
+  --accent-ink: #fff;
+  --danger: #a12a24;
+  --focus: #345b46;
+  --design-paper: #fffdf7;
+  --design-soft: #e8e8db;
+}
+.app[data-design=ledger] .masthead {
+  max-width: 64rem;
+  margin-inline: auto;
+  padding: 10px clamp(16px, 4vw, 32px);
+  border-bottom: none;
+}
+.app[data-design=ledger] .brand { font: 700 1.3rem/1.2 var(--ledger-serif); margin-inline-end: var(--step-3) }
+.app[data-design=ledger] .brand-mark { border-radius: 2px }
+.app[data-design=ledger] .body { max-width: 64rem; padding: 0 clamp(16px, 4vw, 32px) var(--step-8) }
+.app[data-design=ledger] .hero {
+  background: none;
+  border: solid var(--border);
+  border-width: 1px 0;
+  border-radius: 0;
+  justify-content: space-between;
+  padding: clamp(24px, 5vw, 64px) 0 clamp(24px, 4vw, 44px);
+}
+.app[data-design=ledger] .hero h1 {
+  margin: 0 0 var(--step-3);
+  font: 400 clamp(3rem, 7vw, 5.5rem)/.99 var(--ledger-serif);
+  letter-spacing: -.057em;
+}
+.app[data-design=ledger] .board-kicker { display: flex; align-items: center; gap: var(--step-2) }
+.app[data-design=ledger] .board-kicker::before { content: ''; width: 20px; border-top: 2px solid var(--accent) }
+.app[data-design=ledger] .progress { padding-block-end: var(--step-1); max-width: 14rem }
+.app[data-design=ledger] .track { height: 4px }
+.app[data-design=ledger] .task-section { margin-top: var(--step-8) }
+.app[data-design=ledger] .section-heading { margin-bottom: var(--step-4) }
+.app[data-design=ledger] .section-heading h2 { font: 400 2rem/1.1 var(--ledger-serif); letter-spacing: -.035em }
+.app[data-design=ledger] .tasks { gap: 0; margin-top: var(--step-6); border-top: 1px solid var(--border) }
+.app[data-design=ledger] .task-row {
+  padding-inline: var(--step-2);
+  background: transparent;
+  border: solid var(--border);
+  border-width: 0 0 1px;
+  border-radius: 0;
+}
+.app[data-design=ledger] .task-label { font-size: .6875rem; text-transform: uppercase; letter-spacing: .08em }
+.app[data-design=ledger] .looks { border: 0; margin-top: var(--step-4) }
+
+@media (max-width: 35.99rem) {
+  .app[data-design=ledger] .brand { margin-inline-end: 0 }
+  .app[data-design=ledger] .hero { flex-direction: column; align-items: stretch }
+  .app[data-design=ledger] .progress { flex: none; max-width: none }
+  .app[data-design=ledger] .task-section { margin-top: var(--step-6) }
+  .app[data-design=ledger] .tasks { margin-top: var(--step-4) }
+}
