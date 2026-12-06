@@ -1,10 +1,58 @@
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
-import { test } from 'node:test';
-import { actionFixture, toolOutput } from './action-fixture.mjs';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { access, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { basename, join } from 'node:path';
+import { mock, test } from 'node:test';
+import * as shell from '@jini-ai/platform/shell';
+import { expoDependencies } from '../server/starter.ts';
+import { trashRecord } from '../server/trash-record.ts';
+
+// Stub only the exporters and the LAN/Metro runner. The shell still serves real export URLs,
+// maintains real pins and Board credentials, and owns staging and cancellation of the phone session.
+mock.module('@jini-ai/platform/shell', { namedExports: { ...shell, async execFileBuffered(command, args, options) {
+  if (basename(args[0] ?? '') === 'linked-web-build.mjs') {
+    const out = args[2];
+    await mkdir(join(out, 'web-assets'), { recursive: true });
+    await writeFile(join(out, 'index.html'), '<h1>Stub linked web preview</h1>');
+  } else if (args[0]?.endsWith('/expo/bin/cli') && args[1] === 'export') {
+    const outputArg = args.indexOf('--output-dir');
+    const out = outputArg === -1 ? join(options.cwd, 'dist') : args[outputArg + 1];
+    await mkdir(out, { recursive: true });
+    await writeFile(join(out, 'index.html'), '<h1>Stub Expo export</h1>');
+  } else return shell.execFileBuffered(command, args, options);
+  return { ok: true, stdout: '', stderr: '' };
+} } });
+
+mock.module(new URL('../server/expo-phone-lan.ts', import.meta.url).href, { namedExports: { async runPhonePreview({ signal, portPlan, send, stage }) {
+  const host = '127.0.0.1';
+  const prefix = '/phone/fixture-' + randomUUID() + '/';
+  const server = createServer((req, res) => {
+    res.writeHead(req.url === prefix ? 200 : 404).end('Stub phone preview');
+  });
+  const { port, release } = await portPlan.bind('phone gateway', async port => {
+    server.listen(port, host);
+    await once(server, 'listening');
+  });
+  const origin = `http://${host}:${port}`;
+  try {
+    await stage({ prefix, origin, signal });
+    await new Promise(resolve => {
+      if (signal.aborted) return resolve();
+      signal.addEventListener('abort', resolve, { once: true });
+      send(origin + prefix);
+    });
+  } finally {
+    await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
+    release();
+  }
+} } });
+
+const { actionFixture, toolOutput } = await import('./action-fixture.mjs');
 
 test('Trash restores apps, boards and screens and gates an agent’s permanent deletion', { timeout: 120_000 }, async t => {
-  const { page, call, send, url } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT });
+  const { page, call, send, url } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
   const { id } = await call('apps.create', { name: 'Trash fixture', platform: 'react' });
   const { id: boardId } = await call('design.board.create', { id, title: 'Deleted board' });
   const screen = await call('design.screen.add', { id, boardId, title: 'Deleted screen', frame: 'phone', html: '<h1>Restore me</h1>' });
@@ -63,4 +111,126 @@ test('Trash restores apps, boards and screens and gates an agent’s permanent d
   await tab.getByRole('dialog', { name: 'Delete permanently?' }).getByRole('button', { name: 'Delete permanently' }).click();
   await item('Purge by owner').waitFor({ state: 'detached' });
   assert.deepEqual((await call('trash.list', {})).items, []);
+});
+
+test('Trash detaches the React preview already running in another window', { timeout: 90_000 }, async t => {
+  const { call, page } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
+  const { id, name } = await call('apps.create', { name: 'Live React removal fixture', platform: 'react' });
+  const { revision } = await call('workspace.read_source', { id });
+  await call('workspace.write_files', { id, revision, files: { 'src/main.jsx': `import {createRoot} from 'react-dom/client';
+    createRoot(document.getElementById('root')).render(<h1>Running React fixture</h1>);` } });
+  const preview = await page('/live-preview?app=' + id);
+  const frame = preview.locator('iframe[title="React app preview"]');
+  await frame.contentFrame().getByRole('heading', { name: 'Running React fixture', exact: true }).waitFor();
+  const apps = await page('/apps');
+  const app = apps.getByRole('link', { name, exact: true });
+  await app.locator('..').getByRole('button', { name: 'Move app to Trash' }).click();
+  await app.waitFor({ state: 'detached' });
+  await frame.waitFor({ state: 'detached' });
+  assert.equal((await call('workspace.preview', { id })).artifact, null);
+});
+
+test('moving or purging an app revokes its running phone session, exports, pins and linked Board URL', { timeout: 120_000 }, async t => {
+  const { call, profile, url } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
+  const work = join(profile, 'expo');
+  for (const sdk of ['sdk-', 'linked-sdk-']) {
+    const dir = join(work, sdk + expoDependencies.expo);
+    const bin = join(dir, 'node_modules', 'expo', 'bin');
+    await mkdir(bin, { recursive: true });
+    await writeFile(join(bin, 'cli'), 'throw new Error("Unexpected real Expo invocation in Trash fixture");');
+    await writeFile(join(dir, '.installed'), '');
+  }
+  const status = async target => {
+    const response = await fetch(target, { signal: AbortSignal.timeout(5000) });
+    await response.body?.cancel();
+    return response.status;
+  };
+  const publish = async (name, platform) => {
+    const app = await call('apps.create', { name, platform });
+    if (platform === 'expo') {
+      const { revision } = await call('workspace.read_source', { id: app.id });
+      await call('workspace.write_files', { id: app.id, revision, files: {
+        'src/App.tsx': 'export default function App() { return null; }',
+        'src/hooks.ts': 'export const useModel = () => null;',
+      } });
+    }
+    const preview = await call('workspace.preview', { id: app.id });
+    assert.ok(preview.artifact?.expoUrl, preview.error);
+    return { app, artifact: preview.artifact };
+  };
+  const { app: sibling, artifact: siblingArtifact } = await publish('Unrelated preview', 'expo');
+  const pins = async () => JSON.parse(await readFile(join(work, 'pins.json'), 'utf8'));
+  const leasesFor = (manifest, id) => Object.values(manifest.leases).flatMap(lease => lease.keys).filter(key => key.startsWith(id + '/'));
+  for (const [mode, platform] of [['move', 'expo'], ['move', 'linked'], ['purge', 'expo'], ['purge', 'linked']]) {
+    await t.test(`${mode} ${platform}`, async () => {
+      const { app: { id, name }, artifact } = await publish(`${mode} ${platform} fixture`, platform);
+      const viewId = randomUUID();
+      const stop = new AbortController();
+      try {
+        const events = await fetch(`${url}/api/preview/changes?app=${id}&view=${viewId}`, {
+          headers: { origin: url }, signal: stop.signal,
+        });
+        assert.equal(events.status, 200);
+        const { leaseVersion } = await call('workspace.preview', { id, viewId });
+        const phone = await fetch(url + '/api/tools/call', { method: 'POST', signal: stop.signal,
+          headers: { origin: url, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+          body: JSON.stringify({ tool: 'workspace.phone_preview', input: { id } }) });
+        assert.equal(phone.status, 200);
+        const reader = phone.body.getReader();
+        const { url: phoneUrl } = JSON.parse(new TextDecoder().decode((await reader.read()).value));
+        const boardUrl = (artifact.nativeCommand?.match(/EXPO_PUBLIC_BOARD_API=(\S+)/)?.[1] ?? '') + '/board';
+        assert.equal(await status(phoneUrl), 200);
+        assert.equal(await status(artifact.expoUrl), 200);
+        if (platform === 'linked') {
+          assert.equal(await status(artifact.webUrl), 200);
+          assert.equal(await status(boardUrl), 200);
+        }
+        const before = await pins();
+        assert.ok(before.lastGood[id], 'Fixture must have a last-good export pin');
+        assert.ok(leasesFor(before, id).length, 'Fixture must have a live view pin');
+
+        if (mode === 'move') await call('apps.delete', { id });
+        else {
+          // Seed a legacy Trash record with its still-running previews, without calling the fixed move path.
+          const row = trashRecord('App', id, name, 'owner');
+          const holding = join(profile, '.trash-apps');
+          await mkdir(holding, { recursive: true });
+          await writeFile(join(profile, id, '.jenzi-trash.json'), JSON.stringify({ row, platform }));
+          await rename(join(profile, id), join(holding, row.id));
+          assert.equal((await call('trash.purge', { ids: [row.id] })).purged, 1);
+        }
+
+        assert.ok(!(await call('apps.list', {})).some(app => app.id === id));
+        const after = await pins();
+        const actual = {
+          phoneStillServing: await status(phoneUrl).then(code => code === 200, error => {
+            if (error.cause?.code === 'ECONNREFUSED') return false;
+            throw error;
+          }),
+          expoStatus: await status(artifact.expoUrl),
+          exportDirExists: await access(join(work, 'exports', id)).then(() => true, error => {
+            if (error.code === 'ENOENT') return false;
+            throw error;
+          }),
+          lastGoodPinned: Boolean(after.lastGood[id]),
+          leaseCount: leasesFor(after, id).length,
+          ...(platform === 'linked' ? { webStatus: await status(artifact.webUrl), boardStatus: await status(boardUrl) } : {}),
+        };
+        assert.deepEqual(actual, {
+          phoneStillServing: false, expoStatus: 404, exportDirExists: false, lastGoodPinned: false, leaseCount: 0,
+          ...(platform === 'linked' ? { webStatus: 404, boardStatus: 404 } : {}),
+        }, 'App removal must revoke previously issued previews and release their pins');
+        assert.equal((await reader.read()).done, true, 'The shell must finish the phone session stream');
+        await call('workspace.preview_shown', { id, viewId, leaseVersion });
+        assert.deepEqual(leasesFor(await pins(), id), [], 'A delayed view acknowledgment cannot re-pin a removed export');
+        assert.deepEqual((await pins()).lastGood[sibling.id], before.lastGood[sibling.id]);
+        assert.equal(await status(siblingArtifact.expoUrl), 200);
+        if (mode === 'move') {
+          assert.equal((await call('trash.restore', { items: [{ entityType: 'App', entityId: id }] })).restored, 1);
+          assert.equal(await status(artifact.expoUrl), 404, 'Restore must not bring back the old export');
+          if (platform === 'linked') assert.equal(await status(boardUrl), 404, 'Restore must not revive the old Board token');
+        }
+      } finally { stop.abort(); }
+    });
+  }
 });
