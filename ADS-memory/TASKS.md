@@ -323,7 +323,7 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
 - [ ] npm publish of Jini agent-plugins 0.7.6: NOT confirmed; branch pushed to public GitHub only.
 
 ## Screen-layout canvas (owner, 2026-12-06) - NOW HIGH PRIORITY, in a new "Design" nav section
-- Decided 2026-12-06: agent writes real screens (no code converter; owner trusts the agent for flexibility). Excalidraw download approved. Approved plan: codex-jobs/jenzi-plan-gaps-design-approved.md (Job 1 agent actions running; Job 2 undo+packages; Job 3 Design). Queued: remove phone-sized Expo web pane and the React Native sidebar page (owner: "that's just mobile size").
+- Decided 2026-12-06: agent writes real screens (no code converter; owner trusts the agent for flexibility). Excalidraw download approved. Dummy-app run (codex-jobs/jenzi-dummy-apps-report.md): previews lose saved data on reload; dock kills builds at 3 min; React forms silently do nothing in the sandbox; title edit breaks paired build; skills not always delivered; agent asks for a Chrome tab when it shouldn't; engine choice leaks across workspaces; tiny phone inputs; no path to real database/login/deploy. Fix job jenzi-fix-dummy-gaps queued (1,2,4,8,9) after Job 1. Owner's phone QR uses 5418/5419: scratch jobs avoid 5410-5419. Approved plan: codex-jobs/jenzi-plan-gaps-design-approved.md (Job 1 agent actions running; Job 2 undo+packages; Job 3 Design). Queued: remove phone-sized Expo web pane and the React Native sidebar page (owner: "that's just mobile size").
 - Reuse Jini `@jini-ai/ui/sketch-editor` (Excalidraw-based). Reference (read-only): DoItForMe apps/desktop/src/renderer/pages/design/ (BoardCanvas, ScreenFrame, screen-store) and main/design/{tools,export}.ts. App-only code there: reimplement for Jenzi, don't copy private files (DIFM development/jini-playbook-*).
 - Idea: screens as frames beside the code, agent places/edits screens, export screens as React/Expo components feeding the linked app.
 
@@ -342,3 +342,15 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
 - Tool-gap report (2026-12-06, codex-jobs/jenzi-tool-gaps-report.md). Fixed: stale build error after repair. Open, ranked: (1) fixed preview ports block a 2nd instance [Codex jenzi-ports running]; (2) linked board backend can't take new fields; (3) no way to add a package Preview can use; (4) agent can't read the live preview's errors; (5) no undo/restore; (6) phone QR not an agent tool; (7) theme switch not an agent tool; (8) agent can't list/open apps. Live chat pass with real model turns still to run after (1).
 - 0f0252f (2026-12-06): gap 1 fixed (JENZI_PORT_RANGE) + AINSEP for in-app agents and opt-in JENZI_E2E_BROWSER=ainsep test lane. Running: jenzi-plan-gaps-design (Codex PLAN for gaps 2-8, a gap guard, Design canvas; then Opus reviewer trims over-engineering, then Codex builds) and jenzi-dummy-apps (Codex builds 4 dummy apps through Jenzi's chat to find all gaps; doubles as 0f0252f cross-check).
 - Gap guard input: Open Marketing's approach (codex-jobs/om-tool-gap-answer.md): route/tool parity registry with typed exemptions, CI gate, slice gate, capability map, AI tests graded on saved state.
+
+## Owner asks, running list (2026-12-06; keep updated, owner asked for an internal list)
+- [ ] Design section with canvas (Job 3; Excalidraw approved; agent writes real screens, no converter)
+- [ ] Remove phone-sized Expo web pane + React Native sidebar page; QR on top
+- [ ] Load ui-ux-design plugin for agents; restyle the starter ("AI slop")
+- [ ] Fix dummy-app gaps: lost data, 3-min cutoff, dead form buttons, engine leak, tiny inputs
+- [ ] Agent actions (Job 1, running), then undo + packages (Job 2)
+- [ ] Gap guard (parity map + test), OM-style
+- [ ] Live chat tool-gap pass with real models (subscriptions only)
+- [ ] Open Marketing: Google Calendar plugin, nav split, Playground indent (handed to OM, waiting on owner there)
+- [ ] Owner to decide: iPhone or Android for phone preview; publish @jini-ai/agent-plugins to npm; push Jini 60f23252c; restart window to get CDP 9420
+- [ ] Later: app-to-app MCP federation, CDP token security, real database/login/deploy path, logo
