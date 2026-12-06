@@ -7,7 +7,7 @@ export const maxPreviewErrorLength = 500;
  */
 export function redactPreviewMessage(text, limit) {
   return text.slice(0, 4096)
-    .replace(/\b(?:https?|file|blob|data):[^\s"'<>]+/gi, '[URL]')
+    .replace(/\b(?:https?|exp|file|blob|data):[^\s"'<>]+/gi, '[URL]')
     .replace(/(^|[\s(])(?:[a-z]:[\\/]|\/)[^\s"'<>]+/gi, '$1[path]')
     .replace(/\b(authorization\s*:\s*)(?:bearer\s+)?[^\s,;]+/gi, '$1[redacted]')
     .replace(/\b((?:[\w-]*[_-])?(?:api[_-]?key|token|secret|password)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, '$1[redacted]')

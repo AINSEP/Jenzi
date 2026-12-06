@@ -1,11 +1,12 @@
 import { PhonePreview } from './phone-preview';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
 import { buildSrcDoc } from '@jini-ai/ui/renderers';
 import { Button } from '@jini-ai/ui-kit/react';
 import { invoke } from '../../shared/api';
 import { appIdPattern, type AppSummary } from '../../shared/contracts';
 import { workspacePath } from '../../shared/paths';
+import { bindPreviewStorage } from '../../shared/preview-storage';
 import { useLivePreview, usePreviewChanges, usePreviewErrors } from './preview.hooks';
 import { ExpoDownloadApproval } from './expo-approval';
 
@@ -19,12 +20,21 @@ export function PaneEmpty({ icon, children }: { icon: string; children: ReactNod
 
 export function PreviewFrame({ artifact, updating, reportScope, empty }: Pick<Model, 'artifact' | 'updating' | 'reportScope'> & { empty: string }) {
   const errorFrame = usePreviewErrors(reportScope);
+  const phoneFrame = useRef<HTMLIFrameElement>(null);
+  const [storageFailure, setStorageFailure] = useState<string>();
+  useLayoutEffect(() => {
+    if (!artifact?.key) return;
+    return bindPreviewStorage(reportScope.id, () => [errorFrame.current, phoneFrame.current], () => setStorageFailure(artifact.key));
+  }, [reportScope.id, artifact?.key, errorFrame]);
+  const storageStatus = artifact && storageFailure === artifact.key
+    ? <PreviewError error="Preview couldn’t save app data in this browser profile." /> : null;
   const html = artifact && 'html' in artifact ? artifact.html : null;
   const srcDoc = useMemo(() => html ? buildSrcDoc({ html }, {
     csp: "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'",
   }) : null, [html]);
   if (artifact && 'expoUrl' in artifact && artifact.webUrl) {
     return <div className="preview-render linked-preview" data-revision={artifact.revision}>
+      {storageStatus}
       <div className="linked-preview-info">
         <span>Shared revision <code title={artifact.revision}>{artifact.revision?.slice(0, 10)}</code></span>
         <details><summary>Open on simulator/device</summary>
@@ -35,22 +45,23 @@ export function PreviewFrame({ artifact, updating, reportScope, empty }: Pick<Mo
       <div className="linked-preview-panes">
         <section aria-label="React web preview" className="linked-pane linked-web">
           <div className="linked-pane-label">React web preview</div>
-          <iframe ref={errorFrame} key={artifact.key + '-web'} title="React web preview" src={artifact.webUrl} sandbox="allow-scripts" referrerPolicy="no-referrer"/>
+          <iframe ref={errorFrame} key={artifact.key + '-web'} title="React web preview" src={artifact.webUrl} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer"/>
         </section>
         <section aria-label="Expo web preview" className="linked-pane linked-phone">
           <div className="linked-pane-label">Expo web preview</div>
-          <iframe key={artifact.key + '-phone'} title="Expo web preview" src={artifact.expoUrl} sandbox="allow-scripts" referrerPolicy="no-referrer"/>
+          <iframe ref={phoneFrame} key={artifact.key + '-phone'} title="Expo web preview" src={artifact.expoUrl} sandbox="allow-scripts" referrerPolicy="no-referrer"/>
         </section>
       </div>
     </div>;
   }
   return <div className="preview-render">
+    {storageStatus}
     {artifact && 'expoUrl' in artifact ? <div className="expo-preview">
       <div className="expo-preview-label">Expo web preview</div>
-      <div className="expo-phone"><iframe key={artifact.key} title="Expo web preview"
+      <div className="expo-phone"><iframe ref={phoneFrame} key={artifact.key} title="Expo web preview"
         src={artifact.expoUrl} sandbox="allow-scripts" referrerPolicy="no-referrer" /></div>
     </div> : artifact && srcDoc ? <iframe ref={errorFrame} key={artifact.key} title="React app preview" srcDoc={srcDoc}
-      sandbox="allow-scripts" referrerPolicy="no-referrer" />
+      sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" />
       : <PaneEmpty icon="window-line">{updating ? 'Preparing preview…' : empty}</PaneEmpty>}
   </div>;
 }

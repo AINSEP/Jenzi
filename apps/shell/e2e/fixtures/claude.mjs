@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Deterministic Claude-compatible fixture. Jenzi still launches its real Jini engine and MCP host.
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { setTimeout as wait } from 'node:timers/promises';
 
 const args = process.argv.slice(2);
 if (args.includes('--version')) { console.log('2.1.100 (Claude Code)'); process.exit(); }
@@ -21,6 +22,38 @@ const record = (row) => appendFileSync('__LAUNCH_LOG__', JSON.stringify(row) + '
 record({ args, prompt, resume, session, cwd: process.cwd() });
 const emit = (payload) => console.log(JSON.stringify(payload));
 emit({ type: 'system', subtype: 'init', session_id: session });
+const current = JSON.parse(line).message.content;
+const job = [...JSON.stringify(current).matchAll(/Fixture watchdog (disconnect|idle|active|continue)/g)].at(-1)?.[1];
+if (job === 'disconnect') process.exit(9);
+if (job === 'idle') {
+  record({ watchdog: 'idle', pid: process.pid });
+  await wait(300_000);
+}
+if (job === 'active') {
+  const checkpoint = (name, file, body) => {
+    if (body) writeFileSync(file, body);
+    else readFileSync(file);
+    record({ watchdog: name, pid: process.pid, at: Date.now() });
+    emit({ type: 'assistant', session_id: session, message: {
+      id: randomUUID(), role: 'assistant', model: 'claude-sonnet-fixture', stop_reason: 'tool_use',
+      content: [{ type: 'tool_use', id: randomUUID(), name: body ? 'Write' : 'Read', input: { file_path: file } }],
+    } });
+  };
+  mkdirSync('src', { recursive: true });
+  checkpoint('first', 'src/main.jsx', "import {createRoot} from 'react-dom/client'; createRoot(document.getElementById('root')).render(<p>First checkpoint</p>);");
+  for (let step = 0; step < 4; step++) {
+    await wait(42_000);
+    checkpoint('working', 'src/main.jsx');
+  }
+  await wait(15_000);
+  checkpoint('second', 'src/checkpoint.js', "export const saved = 'second checkpoint';");
+  await wait(95_000);
+  checkpoint('too-late', 'src/too-late.js', 'export {};');
+}
+if (job === 'continue') {
+  record({ watchdog: 'continued', hasBoth: readFileSync('src/main.jsx', 'utf8').includes('First checkpoint')
+    && readFileSync('src/checkpoint.js', 'utf8').includes('second checkpoint') });
+}
 const scripted = [...prompt.matchAll(/Fixture tool calls ([A-Za-z0-9_-]+)/g)].at(-1);
 if (scripted) {
   const steps = JSON.parse(Buffer.from(scripted[1], 'base64url').toString('utf8'));

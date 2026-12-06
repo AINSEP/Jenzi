@@ -7,6 +7,7 @@ import { execFileBuffered } from '@jini-ai/platform/shell';
 import { transform } from 'esbuild';
 import { parseAst, preview as serveStatic } from 'vite';
 import type { Files } from '../src/shared/contracts.ts';
+import { enableStaticPreviewStorage } from '../src/shared/preview-storage.ts';
 import { initialBoard, maxTitleLength, reduceBoard } from '../../../examples/linked-task-list/packages/core/logic.ts';
 import type { Board, Command } from '../../../examples/linked-task-list/packages/core/types.ts';
 import { exists, expoRegistry, ExpoSetupRequired, exportBytes, maxExportCacheBytes, waitForExpoLock, type createExpoCache } from './expo-cache.ts';
@@ -213,7 +214,8 @@ export function createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, lis
         return startEmbeddedVite(() => serveStatic({
           root: dataDir, configFile: false, publicDir: false, appType: 'mpa', build: { outDir: cache.directory },
           preview: { host: staticHost, port, strictPort: true, cors: false, headers: {
-            'Content-Security-Policy': "default-src 'none'; sandbox allow-scripts; frame-ancestors " + shellOrigin
+            // Let React submit handlers run. form-action still prevents a network form submission.
+            'Content-Security-Policy': "default-src 'none'; sandbox allow-scripts allow-forms; frame-ancestors " + shellOrigin
               + "; script-src 'unsafe-inline' " + origin + "; style-src 'unsafe-inline' " + origin
               + "; connect-src " + apiOrigin + "; img-src data: " + origin + "; font-src data: " + origin
               + "; base-uri 'none'; form-action 'none'",
@@ -262,7 +264,7 @@ export function createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, lis
     const { token } = board;
     const titleLimit = await previewTitleLimit(files);
     const api = apiOrigin + '/' + token;
-    const hash = createHash('sha256').update(JSON.stringify([token, metro, Object.entries(files).sort()])).digest('hex').slice(0, 24);
+    const hash = createHash('sha256').update(JSON.stringify([token, metro, 'preview-storage-v1', Object.entries(files).sort()])).digest('hex').slice(0, 24);
     const key = id + '/' + hash;
     const expoUrl = staticOrigin + '/' + key + '/index.html';
     const webUrl = staticOrigin + '/' + key + '/web.html';
@@ -309,7 +311,10 @@ export function createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, lis
         compile('Expo', [expoBin, 'export', '--platform', 'web', '--output-dir', phone, '--max-workers', '2'], join(stage, 'apps/mobile')),
       ]);
       for (const result of results) if (result.status === 'rejected') throw result.reason;
-      await rename(join(web, 'index.html'), join(phone, 'web.html'));
+      await Promise.all([
+        readFile(join(web, 'index.html'), 'utf8').then(html => writeFile(join(phone, 'web.html'), enableStaticPreviewStorage(html))),
+        readFile(join(phone, 'index.html'), 'utf8').then(html => writeFile(join(phone, 'index.html'), enableStaticPreviewStorage(html))),
+      ]);
       await rename(join(web, 'web-assets'), join(phone, 'web-assets'));
       const bytes = await exportBytes(phone);
       if (bytes > maxExportCacheBytes || !await exists(join(phone, 'index.html'))) throw new Error('Expo output is missing or exceeds the preview budget.');

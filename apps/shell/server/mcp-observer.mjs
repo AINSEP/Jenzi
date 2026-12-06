@@ -4,7 +4,7 @@ import { Writable } from 'node:stream';
 import { RUN_ID_ENV_VAR, serve } from '@jini-ai/mcp/bin';
 
 const runId = process.env[RUN_ID_ENV_VAR];
-const receipts = process.argv[2];
+const receipts = process.argv[2] ?? process.env.JENZI_MCP_RECEIPTS;
 let marked = false;
 
 // Observe the SDK's initialize response without changing Jini's tools or the wire bytes.

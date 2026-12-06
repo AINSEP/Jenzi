@@ -14,6 +14,13 @@ const nativeHeaders = (platform) => ({
   'expo-platform': platform, 'expo-protocol-version': '0', accept: 'application/expo+json, application/json',
 });
 
+function assertQrPort(qr) {
+  const range = process.env.JENZI_PORT_RANGE ?? '5410-5419';
+  const [first, last] = range.split('-').map(Number);
+  const port = Number(qr.port);
+  assert.ok(port >= first && port <= last, `QR port ${port} is outside Jenzi range ${range}`);
+}
+
 async function readQr(page) {
   const canvas = page.getByRole('img', { name: 'Phone preview QR code' });
   const failure = page.getByRole('region', { name: 'Real phone preview' }).getByRole('alert');
@@ -52,7 +59,6 @@ async function openManifest(landing, platform) {
 
 test('phone QR shares one linked app over LAN and revokes it on close, then opens a standalone Expo app', { timeout: 240_000 }, async (t) => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-phone-qr-'));
-  process.env.JENZI_PORT = '5411';
   let shell, browser;
   t.after(async () => {
     try { await browser?.close(); await shell?.close(); }
@@ -84,7 +90,7 @@ test('phone QR shares one linked app over LAN and revokes it on close, then open
   const qr = await readQr(page);
   const addresses = Object.values(networkInterfaces()).flat().filter((entry) => !entry.internal && entry.family === 'IPv4');
   assert.ok(addresses.some((entry) => entry.address === qr.hostname), 'QR must use a real local network address');
-  assert.match(qr.port, /^541[1-9]$/);
+  assertQrPort(qr);
   assert.match(qr.pathname, /^\/phone\/[a-f0-9]{32,}\/$/);
   await shot(page, 'jenzi-phone-qr-linked.png');
 
@@ -229,7 +235,7 @@ test('agent shows the QR panel, LAN starts only after the owner clicks Start, ag
   await start.click();
   const qr = await readQr(caller);
   assert.equal(starts, 1);
-  assert.match(qr.port, /^542[1-9]$/);
+  assertQrPort(qr);
   assert.equal((await fetch(qr)).status, 200);
   assert.deepEqual(toolOutput((await turn([status], id)).results[0], status.toolId), { status: 'ready' });
 

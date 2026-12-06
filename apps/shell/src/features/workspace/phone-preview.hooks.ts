@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { showPhonePreviewEvent } from '../../shared/contracts';
+import { phonePreviewOperation, showPhonePreviewEvent } from '../../shared/contracts';
 
 export function usePhonePreviewPrompt(id: string, visible: boolean, showPreview: () => void) {
   const [prompted, setPrompted] = useState(false);
@@ -43,7 +43,7 @@ export function usePhonePreview(id: string) {
     try {
       const reply = await fetch('/api/tools/call', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tool: 'workspace.phone_preview', input: { id } }), signal,
+        body: JSON.stringify({ tool: phonePreviewOperation, input: { id } }), signal,
       });
       if (!reply.ok) throw new Error((await reply.json()).error);
       const reader = reply.body!.pipeThrough(new TextDecoderStream()).getReader();

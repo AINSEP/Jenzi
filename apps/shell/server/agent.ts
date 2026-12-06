@@ -16,7 +16,6 @@ import { selectRunHistoryPrompt } from '@jini-ai/daemon/run-start-decisions';
 import { createJsonConversationStore } from '@jini-ai/daemon/host/store/json';
 import { createNodeCredentialCrypto } from '@jini-ai/daemon/run-credentials';
 import { extractSessionRefFromEndEvent, resolveResumeSessionField } from '@jini-ai/daemon/session-coordination';
-import { installOwnedJsonAgent } from '@jini-ai/mcp';
 import { createAtomicWriterPort, createFileLockPort } from '@jini-ai/node-adapters/fs';
 import { createProcessControlPort, nodeCommandShell, nodeSpawnPort } from '@jini-ai/node-adapters/process';
 import { backupOriginalOnce, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
@@ -24,9 +23,10 @@ import { createDurableJsonFile, createNodeDurableJsonPorts } from '@jini-ai/plat
 import { listProcessSnapshots, stopProcesses, waitForProcessExit } from '@jini-ai/platform/process';
 import { buildToolCatalogQuery, createMemoryCatalogStoreFactory } from '@jini-ai/registry/tool-catalog-builder';
 import { engineNames, type AgentInventory, type EngineId, type EngineSelection } from '../src/shared/contracts.ts';
-import { launchOptions, nativeLaunchOptions } from '../src/shared/engine-policy.ts';
+import { launchOptions } from '../src/shared/engine-policy.ts';
 import { createAgentSessions, sessionKey } from './agent-sessions.ts';
 import { loadJenziGuidance, ownerApprovalInstruction } from './agent-guidance.ts';
+import { agyBridgeServer, ainsepServer, createAgySetup } from './agy-setup.ts';
 import { ainsepInstall, discoverAinsep } from './ainsep-discovery.mjs';
 import { bindCodexSessionStore } from './codex-session-store.ts';
 import { createAssistantBridge, reporter, versions } from './daemon-http.ts';
@@ -70,8 +70,7 @@ type Host = AssistantHost<AgentToolScope>;
 type HostBindings = AssistantHostRequired<AgentToolScope, undefined, ChatMessage>;
 type AinsepSpec = NonNullable<Awaited<ReturnType<typeof discoverAinsep>>>;
 type AttemptTiming = { mode: 'fresh' | 'resume'; runId?: string; spawnAt?: number; mcpReadyAt?: number; firstTextAt?: number;
-  completionAt?: number; ainsep?: AinsepSpec; attachAgyAinsep?: boolean };
-const ainsepServer = 'jenzi-ainsep';
+  completionAt?: number; ainsep?: AinsepSpec; agyApproved: boolean; onProgress: () => void };
 const ainsepGuidance = 'Use AINSEP for any logged-in browsing. Use browser_handoff when the user must log in or type something sensitive. Ask first before posting, sending, buying or deleting.';
 
 function withAinsepArgs(agentId: string, args: string[], spec: AinsepSpec | undefined) {
@@ -110,7 +109,8 @@ export async function ensureAgentWorkDir(dataDir: string, repoRoot: string) {
 }
 
 /** Use the same native-runtime and assistant host composition as Tovu desktop. */
-export function createAgentRuntime(dataDir: string, repoRoot: string, projects: ReturnType<typeof createProjectTools>, portPlan: PortPlan) {
+export function createAgentRuntime(dataDir: string, repoRoot: string, projects: ReturnType<typeof createProjectTools>, portPlan: PortPlan,
+  { agyConfigHome = homedir() }: { agyConfigHome?: string } = {}) {
   const env = { ...process.env };
   delete env.CLAUDECODE;
   delete env.CLAUDE_CODE_ENTRYPOINT;
@@ -118,10 +118,24 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
   const stateDir = join(dataDir, 'agent');
   const sessions = createAgentSessions(stateDir);
   const receipts = join(stateDir, 'mcp-ready');
+  const connector = (script: string) => ({ command: process.execPath,
+    args: [fileURLToPath(new URL(script, import.meta.url))],
+    env: process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {} as Record<string, string> });
+  const bridge = connector('./mcp-observer.mjs');
+  const agySetup = createAgySetup({ stateDir, configHome: agyConfigHome,
+    connectors: { [agyBridgeServer]: bridge, [ainsepServer]: connector('./ainsep-agy.mjs') } });
   const attemptTiming = new AsyncLocalStorage<AttemptTiming>();
   const bindingsWithCodex = bindCodexSessionStore(createAgentRuntimeBindings({ runtime }), dataDir, env.CODEX_HOME);
   const agentRuntime: typeof bindingsWithCodex = {
     ...bindingsWithCodex,
+    strategies: { ...bindingsWithCodex.strategies, for(input) {
+      const slots = bindingsWithCodex.strategies.for(input);
+      if (input.def.id !== 'antigravity') return slots;
+      // Keep env-passthrough, but setup is the card's job. The default hook
+      // would write to the real settings file and grant the wrong server name.
+      const { mcpBridge: _personalSettingsWriter, ...remaining } = slots;
+      return remaining;
+    } },
     defs: {
       ...bindingsWithCodex.defs,
       get(input) {
@@ -138,8 +152,7 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
     await mkdir(receipts, { recursive: true, mode: 0o700 });
     const file = createDurableJsonFile({ ...createNodeDurableJsonPorts({}), filePath: join(stateDir, 'conversations.json'),
       notices: { prefix: '[Jenzi]', lockTimeout: () => 'Jenzi conversation storage is busy.' } });
-    const launch = { command: process.execPath, args: [fileURLToPath(new URL('./mcp-observer.mjs', import.meta.url)), receipts],
-      env: process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {} as Record<string, string> };
+    const launch = { ...bridge, args: [...bridge.args, receipts] };
     const fileLock = createFileLockPort({ withFileLock });
     const writer = createAtomicWriterPort({ writeFileAtomicAsync, writeJsonFileAtomicAsync, backupOriginalOnce });
     const guidance = await loadJenziGuidance({ dataDir, repoRoot, ownerId: operator.id }).catch(() => {
@@ -156,9 +169,10 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
         runtime: {
           spawn: (input, options) => {
             const timing = attemptTiming.getStore();
-            const child = nodeSpawnPort(input, timing?.attachAgyAinsep
-              ? { ...options, env: { ...options?.env, JENZI_AINSEP_RUN: '1' } } : options);
-            if (timing) child.once('spawn', () => { timing.spawnAt ??= Date.now(); });
+            const child = nodeSpawnPort(input, timing?.agyApproved
+              ? { ...options, env: { ...options?.env, JENZI_MCP_RECEIPTS: receipts,
+                ...(timing.ainsep ? { JENZI_AINSEP_RUN: '1' } : {}) } } : options);
+            if (timing) child.once('spawn', () => { timing.spawnAt ??= Date.now(); timing.onProgress(); });
             return child;
           },
           commandShell: nodeCommandShell({ env: runtime.hostEnv }),
@@ -178,16 +192,7 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
       },
       conversations: createJsonConversationStore({ file, now: Date.now, newId: randomUUID }),
       credentials: createNodeCredentialCrypto({}),
-      mcp: {
-        launch,
-        async prepare({ agentId, allowed }) {
-          if (runtime.getAgentDef({ id: agentId })?.externalMcpInjection !== 'env-passthrough') return;
-          // agy print mode reads the personal registry and inherits run credentials at spawn.
-          // A distinct static entry leaves the user's existing jini connector intact.
-          await installOwnedJsonAgent({ agentId, allowed, spec: launch,
-            ctx: { home: homedir(), platform: process.platform, serverName: 'jenzi' }, files: { fileLock, writer } });
-        },
-      },
+      mcp: { launch, prepare() { /* Antigravity's global installation is owned by the approval card. */ } },
       turn: {
         snapshotScope: ({ scope }) => scope,
         readSignals: () => undefined,
@@ -195,28 +200,15 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
           const timing = attemptTiming.getStore();
           const ainsep = await discoverAinsep();
           if (timing) timing.ainsep = ainsep;
-          let browserGuidance = ainsep ? 'The Jenzi AINSEP MCP server is available when Chrome is connected.'
+          const browserGuidance = ainsep ? 'The Jenzi AINSEP MCP server is available when Chrome is connected.'
             : `AINSEP is not installed. If logged-in browsing is needed, tell the user how to install it. ${ainsepInstall}`;
-          const allowPersonalMcpSetup = nativeLaunchOptions.nativeCapabilities.userMcp;
-          // agy only loads MCP entries from its personal registry. Use the same consent
-          // as Jenzi's bridge but activate our credential-free launcher only for this run.
-          if (ainsep && timing && input.agentId === 'antigravity' && allowPersonalMcpSetup) {
-            try {
-              await installOwnedJsonAgent({ agentId: input.agentId, allowed: allowPersonalMcpSetup, spec: {
-                ...launch, args: [fileURLToPath(new URL('./ainsep-agy.mjs', import.meta.url))],
-              }, ctx: { home: homedir(), platform: process.platform, serverName: ainsepServer }, files: { fileLock, writer } });
-              timing.attachAgyAinsep = true;
-            } catch (error) {
-              reporter.record({ error, step: 'Prepare AINSEP', operation: 'jenzi.chat' });
-              browserGuidance = 'Jenzi could not attach AINSEP to agy. Tell the user to check the Jenzi AINSEP entry in their agy MCP settings if they need logged-in browsing.';
-            }
-          }
+          const runOptions = launchOptions(scope?.preferSubagents, input.agentId, timing?.agyApproved);
           return {
             prompt: input.prompt, cwd: scope?.cwd ?? workDir, auditLocation: scope?.workspace?.id ?? 'jenzi',
-            allowPersonalMcpSetup,
+            allowPersonalMcpSetup: timing?.agyApproved === true,
             runOptions: {
               ...resolveResumeSessionField({ storedSessionId: scope?.resumeSessionId ?? null }),
-              ...launchOptions(scope?.preferSubagents, input.agentId),
+              ...runOptions,
               systemPromptOverlay: `${instructions} ${ainsepGuidance} ${browserGuidance} ${guidance.prompt} ${scope?.workspace
                 ? `The current workspace targets ${scope.workspace.snapshot.platform}. ${workspaceInstructions}`
                 : 'Use apps.list to find apps and apps.open to open the requested app by ID. Use apps.create when asked to create an app. React and Expo projects start empty. Set platform to expo for an Expo or React Native app, or linked for a scaffolded Web + Expo task app.'} ${scope?.replyLength ? replyGuidance[scope.replyLength] : ''}`,
@@ -263,11 +255,11 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
   type Turn = {
     selection: EngineSelection; prompt: string; message?: string; conversationId?: string;
     previousReplyId?: string; replyId?: string; receivedAt: number; scope: AgentToolScope;
-    signal: AbortSignal; onEvent: (event: AgentEvent) => void; attachments?: ApprovedAttachments;
+    signal: AbortSignal; onEvent: (event: AgentEvent) => void; onProgress: () => void; attachments?: ApprovedAttachments;
   };
 
   async function attempt(turn: Turn, daemon: Host, timing: AttemptTiming, resumeSessionId: string | null) {
-    const { selection: { agentId, model, reasoning }, conversationId, scope, signal, attachments, onEvent } = turn;
+    const { selection: { agentId, model, reasoning }, conversationId, scope, signal, attachments, onEvent, onProgress } = turn;
     signal.throwIfAborted();
     const runPrompt = selectRunHistoryPrompt({ prompt: turn.message ?? turn.prompt, coldStartContext: turn.prompt,
       resumeSessionId: resumeSessionId ?? undefined, carriesOwnMemory: true });
@@ -278,7 +270,7 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
       ? `${currentScope} ${scope.replyLength ? replyGuidance[scope.replyLength] : ''}\n\n${runPrompt}` : runPrompt;
     let activity = false;
     const { runId } = await attemptTiming.run(timing, () => daemon.startTurn({ agentId, prompt },
-      { scope: { ...scope, resumeSessionId, onToolActivity: () => { activity = true; } },
+      { scope: { ...scope, resumeSessionId, onToolActivity: () => { activity = true; onProgress(); } },
         model, reasoning, conversationId, attachments }));
     timing.runId = runId;
     let cancellation: Promise<unknown> | undefined;
@@ -302,6 +294,10 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
         if (kind === 'agent' && ['tool_use', 'tool_result', 'tool_input_delta', 'a2ui', 'mcp-ui'].includes(payload.type)) {
           activity = true;
           afterTool = true;
+          onProgress();
+        }
+        if (kind === 'agent' && (payload.type === 'text_delta' || payload.type === 'thinking_delta') && payload.delta) {
+          onProgress();
         }
         if (kind === 'agent' && payload.type === 'text_delta' && payload.delta) {
           timing.firstTextAt ??= event.ts;
@@ -347,6 +343,9 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
 
   async function run(turn: Turn) {
     const { conversationId, previousReplyId, replyId, scope, signal, receivedAt } = turn;
+    const isAgy = turn.selection.agentId === 'antigravity';
+    const agyApproved = isAgy && await agySetup.approved();
+    if (isAgy && !agyApproved) throw new Error('Approve Antigravity setup in the Jenzi chat before starting a turn.');
     const timings: AttemptTiming[] = [];
     let binding: ReturnType<typeof sessions.begin>['binding'] | undefined;
     let completedSessionId: string | undefined;
@@ -362,12 +361,12 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
       const selection = await launchSelection(turn.selection);
       signal.throwIfAborted();
       const tools = engineToolCatalog(Boolean(scope.workspace));
-      const toolScope = createHash('sha256').update(JSON.stringify([scope.cwd, scope.workspace?.snapshot.platform, tools, launchOptions(scope.preferSubagents, selection.agentId), ...(scope.folders?.length ? [scope.folders] : [])])).digest('hex');
+      const toolScope = createHash('sha256').update(JSON.stringify([scope.cwd, scope.workspace?.snapshot.platform, tools, launchOptions(scope.preferSubagents, selection.agentId, agyApproved), ...(scope.folders?.length ? [scope.folders] : [])])).digest('hex');
       const session = conversationId ? sessions.begin({ conversationId, key: sessionKey(selection, toolScope),
         previousReplyId: turn.message && replyId ? previousReplyId : undefined }) : undefined;
       binding = session?.binding;
       const runAttempt = (resume: string | null) => {
-        const timing: AttemptTiming = { mode: resume ? 'resume' : 'fresh' };
+        const timing: AttemptTiming = { mode: resume ? 'resume' : 'fresh', agyApproved, onProgress: turn.onProgress };
         timings.push(timing);
         return attempt({ ...turn, selection }, daemon, timing, resume);
       };
@@ -390,7 +389,7 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
     }
   }
 
-  return { inventory, run, async dispose() {
+  return { inventory, run, agySetup, async dispose() {
     try { if (host) await (await host).close({}); }
     finally { await runtime.dispose({}); }
   } };

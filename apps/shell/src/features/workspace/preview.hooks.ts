@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useDebouncedHtmlPreview } from '@jini-ai/ui/admin-widgets';
-import { invoke } from '../../shared/api';
+import { invoke, shellWindowId } from '../../shared/api';
 import { maxPreviewErrorLength, previewRuntimeEvent } from '../../shared/preview-errors.mjs';
 import type { PreviewView } from '../../shared/contracts';
 
@@ -9,7 +9,7 @@ export function usePreviewChanges(id: string) {
   const [viewId] = useState(() => crypto.randomUUID());
   const [revision, setRevision] = useState(0);
   useEffect(() => {
-    const source = new EventSource(`/api/preview/changes?app=${encodeURIComponent(id)}&view=${viewId}`);
+    const source = new EventSource('/api/preview/changes?' + new URLSearchParams({ app: id, view: viewId, window: shellWindowId() }));
     source.onmessage = () => setRevision((current) => current + 1);
     return () => source.close();
   }, [id, viewId]);

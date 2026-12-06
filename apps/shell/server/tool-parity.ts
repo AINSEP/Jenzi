@@ -1,9 +1,10 @@
-import type { Operations } from '../src/shared/contracts.ts';
+import { phonePreviewOperation, type Operations } from '../src/shared/contracts.ts';
 
 export type ExemptKind = 'owner-approval' | 'owner-chat' | 'owner-setting' | 'owner-input' | 'ui-layout' | 'transport' | 'gap';
 export type UiOnlyControl =
   | 'shell.theme' | 'shell.pop_out' | 'shell.sidebar' | 'apps.open'
   | 'board.theme' | 'board.add' | 'board.toggle' | 'workspace.phone_panel'
+  | 'design.screen.build' | 'design.canvas.view' | 'design.image.upload' | 'design.image.read' | 'design.screen.capture'
   | 'workspace.preview_status' | 'workspace.undo' | 'workspace.add_package';
 
 type Entry = { tool: string } | { exempt: ExemptKind; reason: string };
@@ -38,6 +39,8 @@ export const parity = {
   'workspace.refresh_preview': { tool: 'workspace.refresh_preview' },
   'workspace.offline_todo': { tool: 'workspace.apply_starter' },
   'agent.inventory': { exempt: 'owner-setting', reason: 'The owner selects the chat engine.' },
+  'agent.agy_setup_offer': { exempt: 'owner-approval', reason: 'Displays the global Antigravity setup approval.' },
+  'agent.agy_setup_answer': { exempt: 'owner-approval', reason: 'Records the owner’s global Antigravity setup decision.' },
   'agent.reply': chat,
   'shell.theme': { exempt: 'owner-setting', reason: 'Shell appearance is the owner’s preference.' },
   'shell.pop_out': { exempt: 'ui-layout', reason: 'Places an existing pane in another window.' },
@@ -46,10 +49,28 @@ export const parity = {
   'board.add': { tool: 'workspace.board' },
   'board.toggle': { tool: 'workspace.board' },
   'workspace.phone_panel': { tool: 'workspace.phone_qr' },
+  [phonePreviewOperation]: { exempt: 'owner-input', reason: 'The owner starts LAN sharing from the Preview control.' },
   'workspace.preview_status': { tool: 'workspace.preview_status' },
   'workspace.undo': { exempt: 'gap', reason: 'A5' },
   'workspace.add_package': { exempt: 'gap', reason: 'A3' },
-} satisfies Record<keyof Operations | UiOnlyControl, Entry>;
+  'design.board.list': { tool: 'design.board.list' },
+  'design.board.create': { tool: 'design.board.create' },
+  'design.board.open': { tool: 'design.board.open' },
+  'design.screen.add': { tool: 'design.screen.add' },
+  'design.screen.update': { tool: 'design.screen.update' },
+  'design.screen.duplicate': { tool: 'design.screen.duplicate' },
+  'design.screen.remove': { tool: 'design.screen.remove' },
+  'design.screen.read': { tool: 'design.screen.read' },
+  'design.sketch.add': { tool: 'design.sketch.add' },
+  'design.capture.poll': transport,
+  'design.screen.measure': transport,
+  'design.image.upload': { exempt: 'owner-input', reason: 'The owner drops or picks a local PNG or JPEG.' },
+  'design.image.read': { tool: 'design.image.read' },
+  'design.screen.capture': { tool: 'design.screen.capture' },
+  'design.undo_turn': { tool: 'design.undo_turn' },
+  'design.screen.build': { exempt: 'owner-chat', reason: 'Prefills a workspace chat draft without sending it.' },
+  'design.canvas.view': { exempt: 'ui-layout', reason: 'Pan and zoom change only the local canvas view.' },
+} satisfies Record<keyof Operations | UiOnlyControl | typeof phonePreviewOperation, Entry>;
 
 type Issue =
   | { kind: 'unmapped-operation'; operation: string }

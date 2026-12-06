@@ -21,18 +21,21 @@ const record = (row) => appendFileSync('__LAUNCH_LOG__', JSON.stringify(row) + '
 record({ args, prompt, resume, session, cwd: process.cwd() });
 const emit = (payload) => console.log(JSON.stringify(payload));
 emit({ type: 'system', subtype: 'init', session_id: session });
-if (prompt.includes('Fixture load engineering guidance')) {
+const design = prompt.includes('Fixture load design guidance');
+if (design || prompt.includes('Fixture load engineering guidance')) {
   try {
     const configArg = args[args.indexOf('--mcp-config') + 1];
     const config = JSON.parse(configArg.startsWith('{') ? configArg : readFileSync(configArg, 'utf8'));
     const server = Object.values(config.mcpServers).find(x => x.args?.some(arg => arg.endsWith('mcp-observer.mjs')));
-    const mcp = spawn(server.command, server.args, { env: { ...process.env, ...server.env }, stdio: ['pipe', 'pipe', 'ignore'] });
+    const mcp = spawn(server.command, server.args, { env: { ...process.env, ...server.env }, stdio: ['pipe', 'pipe', 'pipe'] });
+    let stderr = '';
+    mcp.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-1000); });
     try {
       const responses = createInterface({ input: mcp.stdout });
       const inbox = new Map();
       responses.on('line', (line) => { const message = JSON.parse(line); inbox.get(message.id)?.(message); });
       const request = (id, method, params) => new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error(method + ' timed out')), 2500);
+        const timer = setTimeout(() => reject(new Error(method + ' timed out: ' + stderr)), 15_000);
         inbox.set(id, message => { clearTimeout(timer); resolve(message.result ?? message.error); });
         mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
       });
@@ -43,8 +46,8 @@ if (prompt.includes('Fixture load engineering guidance')) {
       if (!tool) throw new Error(JSON.stringify(list));
       const fields = tool.inputSchema.properties;
       const params = Object.fromEntries(Object.keys(fields).flatMap(key =>
-        /^(tool|toolId|toolName|tool_id|name)$/.test(key) ? [[key, 'agent_plugin_software_engineering']]
-          : /^(args|arguments|input|tool_input|toolInput)$/.test(key) ? [[key, { skill: 'expo-router' }]] : []));
+        /^(tool|toolId|toolName|tool_id|name)$/.test(key) ? [[key, design ? 'agent_plugin_ui_ux_design' : 'agent_plugin_software_engineering']]
+          : /^(args|arguments|input|tool_input|toolInput)$/.test(key) ? [[key, { skill: design ? 'interface-design' : 'expo-router' }]] : []));
       const result = await request(3, 'tools/call', { name: tool.name, arguments: params });
       record({ skillResult: result });
     } finally { mcp.kill(); }
