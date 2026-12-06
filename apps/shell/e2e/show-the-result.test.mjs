@@ -4,7 +4,6 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
-import { discoverAinsep } from '../server/ainsep-discovery.mjs';
 import { engineToolCatalog } from '../server/project-tools.ts';
 import { checkParity, parity } from '../server/tool-parity.ts';
 
@@ -154,11 +153,4 @@ test('Claude and Codex expose a small turn-one MCP roster without a browser requ
     if (roster['jenzi-ainsep']) violations.push(engine + ' attached a browser to a local-only turn');
   }
   assert.deepEqual(violations, []);
-  if (await discoverAinsep()) {
-    for (const engine of ['claude', 'codex']) {
-      const roster = await probe(engine, 'Use Chrome to open the browser and look up the release notes.');
-      t.diagnostic(engine + ' browser ' + JSON.stringify(roster));
-      assert.ok(roster['jenzi-ainsep']?.includes('browser_handoff'), engine + ' must retain browser handoff on browser turns');
-    }
-  }
 });

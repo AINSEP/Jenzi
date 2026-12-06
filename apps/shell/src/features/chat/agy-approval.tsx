@@ -53,7 +53,7 @@ export function AgyApprovalCard({ offer }: { offer: Offer }) {
     <h2 id={title}>Let Antigravity use Jenzi tools?</h2>
     <p>Jenzi will register its app tools and AINSEP browser connector in your global Antigravity configuration.</p>
     <ul>
-      <li><code>~/.gemini/config/mcp_config.json</code> gets the <code>jenzi</code> and <code>jenzi-ainsep</code> entries.</li>
+      <li><code>~/.gemini/config/mcp_config.json</code> gets the <code>jenzi</code> entry.</li>
       <li><code>~/.gemini/antigravity-cli/settings.json</code> grants access to tools under those two names.</li>
     </ul>
     <p>Your existing entries stay in place. Jenzi remembers your approval and continues this chat.</p>

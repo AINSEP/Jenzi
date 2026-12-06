@@ -23,7 +23,7 @@ record({ args, prompt, resume, session, cwd: process.cwd() });
 const emit = (payload) => console.log(JSON.stringify(payload));
 emit({ type: 'system', subtype: 'init', session_id: session });
 const current = JSON.parse(line).message.content;
-const rosterTarget = /Fixture tool roster ([\w-]+)/.exec(prompt)?.[1];
+const rosterTarget = [...prompt.matchAll(/Fixture tool roster ([\w-]+)/g)].at(-1)?.[1];
 if (rosterTarget) {
   try {
     const { listMcpRoster } = await import('./mcp-tool-roster.mjs');
@@ -35,13 +35,18 @@ if (rosterTarget) {
         Object.assign(servers, JSON.parse(config.startsWith('{') ? config : readFileSync(config, 'utf8')).mcpServers);
       }
     }
-    const onBrowserUse = prompt.includes('Fixture uses connector') ? () => {
+    const onBrowserUse = prompt.includes('Fixture uses connector ' + rosterTarget) ? () => {
       emit({ type: 'assistant', session_id: session, message: {
         id: randomUUID(), role: 'assistant', model: 'claude-sonnet-fixture', stop_reason: 'tool_use',
         content: [{ type: 'tool_use', id: randomUUID(), name: 'mcp__jenzi-ainsep__browser_snapshot', input: { tabId: 1 } }],
       } });
     } : undefined;
-    record({ rosterTarget, roster: await listMcpRoster(servers, onBrowserUse) });
+    const browse = prompt.includes('Fixture delegated browser open ' + rosterTarget)
+      ? { name: 'browser_open', query: 'browser_open', input: { url: 'https://example.invalid/releases' }, result: 'Scratch tab opened' }
+      : onBrowserUse && !servers['jenzi-ainsep']
+        ? { name: 'browser_snapshot', query: 'browser_snapshot', input: { tabId: 1 }, result: 'Scratch tab snapshot' }
+        : undefined;
+    record({ rosterTarget, roster: await listMcpRoster(servers, onBrowserUse, browse) });
   } catch (error) { record({ rosterTarget, rosterError: error.message }); }
 }
 const job = [...JSON.stringify(current).matchAll(/Fixture watchdog (disconnect|idle|active|continue)/g)].at(-1)?.[1];

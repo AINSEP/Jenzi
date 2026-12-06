@@ -115,9 +115,10 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     assertTurn(events);
     return { events, results: await records(steps, target) };
   }
-  async function probe(engine, message, { threadId, replyId, previousReplyId, useConnector = false } = {}) {
+  async function probe(engine, message, { threadId, replyId, previousReplyId, useConnector = false, openBrowser = false } = {}) {
     const target = randomUUID();
-    const prompt = message + '\nFixture tool roster ' + target + (useConnector ? '\nFixture uses connector' : '');
+    const prompt = message + '\nFixture tool roster ' + target + (useConnector ? '\nFixture uses connector ' + target : '') +
+      (openBrowser ? '\nFixture delegated browser open ' + target : '');
     const response = await request('agent.reply', {
       selection: { agentId: engine, model: engine === 'claude' ? 'claude-sonnet-fixture' : 'gpt-6.1-sol' },
       prompt, message: prompt, threadId, replyId, previousReplyId, preferSubagents: false,
@@ -126,7 +127,7 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     assertTurn(parseEvents(await response.text()));
     const row = (await log()).find(row => row.rosterTarget === target);
     assert.ok(row, 'No engine MCP roster recorded for ' + engine);
-    assert.equal(row.rosterError, undefined);
+    assert.equal(row.rosterError, undefined, row.rosterError);
     return row.roster;
   }
   return { url: shell.url, profile, isolated, call, page, turn, send, probe };

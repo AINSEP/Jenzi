@@ -494,7 +494,7 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
       if (writing) await waitForWork(writing.catch(() => {}), signal);
       return readSource(id, signal);
     });
-    if (result?.changes.length) onChanged(id);
+    if (result?.changes.length || result?.untrackedNativeEdit) onChanged(id);
     return result;
   }
 
@@ -506,7 +506,11 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
   }
 
   return { list, summary, create, rename, readWorkspace, readSource, readPreview, update, root, addPackage,
-    beginTurn: turns.begin, finishTurn, undoTurn, async listTurns(id: string) { await summary(id); return turns.list(id); },
+    beginTurn: (id: string, snapshot: WorkspaceSource, cwd: string) => turns.begin(id, snapshot, cwd, path =>
+      sourcePolicy({ relativePath: path, platform: snapshot.platform })
+        ? path === 'package-lock.json' ? maxLockBytes : maxSourceBytes
+        : undefined),
+    finishTurn, undoTurn, async listTurns(id: string) { await summary(id); return turns.list(id); },
     lastBuild: (id: string) => lastBuilds.get(id) ?? null, async close() {
     lifecycle.abort();
     for (const entry of watched.values()) entry.stop();

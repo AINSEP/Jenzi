@@ -60,18 +60,21 @@ async function verifyPackageLock(staging: string, name: string, registry: string
   }
   const packages = lock.packages;
   const approved = new URL(registry);
+  const prefix = approved.pathname.endsWith('/') ? approved.pathname : approved.pathname + '/';
   function check(path: string, entry: unknown, allowUnresolved = false) {
     if (record(entry) && !entry.link) {
       if (entry.resolved === undefined && allowUnresolved) return;
       if (typeof entry.resolved === 'string' && /^https?:\/\//i.test(entry.resolved)) {
         const url = URL.parse(entry.resolved);
-        // npm records HTTP(S) tarballs as URLs. Git resolutions use a git
-        // scheme, and links and local files do not have a registry origin.
-        if (url?.origin === approved.origin && !url.username && !url.password && !url.hash) return;
+        // Match on a directory boundary after URL dot-segment normalization.
+        // Under a scoped registry reject encoded separators (including nested
+        // encodings) rather than assuming how the registry routes them.
+        if (url?.origin === approved.origin && !url.username && !url.password && !url.hash &&
+            url.pathname.startsWith(prefix) && (prefix === '/' || !/%(?:2f|5c|25)/i.test(url.pathname))) return;
       }
     }
     throw new ToolInputError({ message: 'Lockfile entry ' + JSON.stringify(path).slice(0, 240) +
-      ' must resolve to a tarball from the approved registry ' + approved.origin + '. Git, local paths, links and other registry hosts are not allowed.' });
+      ' must resolve to a tarball under the approved registry ' + approved.href + '. Git, local paths, links and URLs outside this registry are not allowed.' });
   }
   for (const [path, entry] of Object.entries(packages)) {
     const parent = path.lastIndexOf('/node_modules/');

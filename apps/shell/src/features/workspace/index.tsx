@@ -78,8 +78,9 @@ function Diff({ model }: { model: Model }) {
       <h2>Recent AI turns</h2>
       <ul>{model.turns.map(turn => <li key={turn.turnId}>
         <time dateTime={turn.at}>{new Date(turn.at).toLocaleString()}</time>
-        {' · '}{turn.changes.map(({ path }) => path).join(', ')}{' '}
-        {turn.undone ? <span>Undone</span> : <Button variant="secondary" disabled={model.undoing}
+        {' · '}{turn.changes.length ? turn.changes.map(({ path }) => path).join(', ') + ' ' : ''}
+        {turn.undone ? <span>Undone</span> : turn.untrackedNativeEdit
+          ? <span>Can't undo: edited outside Jenzi's tracking</span> : <Button variant="secondary" disabled={model.undoing}
           onPress={() => void model.undoTurn(turn.turnId)}>Undo</Button>}
       </li>)}</ul>
     </section>}

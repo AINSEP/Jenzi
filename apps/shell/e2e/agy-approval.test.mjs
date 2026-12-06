@@ -133,10 +133,10 @@ test('the first Antigravity chat waits for owner approval and then calls apps.li
   assert.equal(untouched, 'keep');
   assert.deepEqual(mcpServers.jini, unrelated);
   assert.deepEqual(mcpServers.other, unrelated);
-  assert.deepEqual(Object.keys(mcpServers).sort(), ['jenzi', 'jenzi-ainsep', 'jini', 'other']);
-  for (const name of ['jenzi', 'jenzi-ainsep']) assert.deepEqual(Object.keys(mcpServers[name].env ?? {}), []);
+  assert.deepEqual(Object.keys(mcpServers).sort(), ['jenzi', 'jini', 'other']);
+  assert.deepEqual(Object.keys(mcpServers.jenzi.env ?? {}), []);
   const { permissions } = JSON.parse(await readFile(settings, 'utf8'));
-  assert.deepEqual(permissions.allow, ['mcp(jini/*)', 'command(git)', 'mcp(jenzi/*)', 'mcp(jenzi-ainsep/*)']);
+  assert.deepEqual(permissions.allow, ['mcp(jini/*)', 'command(git)', 'mcp(jenzi/*)']);
 
   await browser.close();
   browser = undefined;
