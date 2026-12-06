@@ -51,6 +51,22 @@ async function lane(t) {
   return { ...fx, create };
 }
 
+function toolResponse(tab, name) {
+  return tab.waitForResponse(response => response.url().endsWith('/api/tools/call') &&
+    response.request().method() === 'POST' && response.request().postDataJSON()?.tool === name);
+}
+
+async function assertChatAnswerCannotBeReplayed(app, response) {
+  assert.equal(response.status(), 200);
+  const { input } = response.request().postDataJSON();
+  const before = await app.read(), history = await app.history();
+  const duplicate = await app.raw('workspace.confirmation_answer', { ...input, decision: 'approve' });
+  assert.equal(duplicate.status, 400);
+  assert.match((await duplicate.json()).error, /not active|already answered/i);
+  assert.deepEqual(await app.read(), before);
+  assert.deepEqual(await app.history(), history);
+}
+
 test('Undo never clobbers a save before a path-only receipt', { timeout: 150_000 }, async t => {
   const { create, page, send } = await lane(t);
   for (const [engine, toolName] of [['codex', 'apply_patch'], ['antigravity', 'Edit'], ['claude', 'Write']]) {
@@ -91,15 +107,19 @@ test('Undo never clobbers a save before a path-only receipt', { timeout: 150_000
       await Promise.race([chat.getByText(file, { exact: true }).waitFor({ timeout: 20_000 }),
         review.then(() => assert.fail('Chat Undo finished without a confirmation card'))]);
       assert.deepEqual(await app.read(), before);
+      const denied = toolResponse(tab, 'workspace.confirmation_answer');
       await chat.getByRole('button', { name: 'Deny', exact: true }).click();
       assert.ok((await review).results[0].isError);
       assert.deepEqual(await app.read(), before);
+      await assertChatAnswerCannotBeReplayed(app, await denied);
 
       if (engine === 'codex') {
         const approve = send(tab, [step], 'Undo after reviewing the files');
         await chat.getByText(file, { exact: true }).waitFor({ timeout: 20_000 });
+        const approved = toolResponse(tab, 'workspace.confirmation_answer');
         await chat.getByRole('button', { name: 'Allow once', exact: true }).click();
         assert.deepEqual(toolOutput((await approve).results[0], step.toolId).conflicts, []);
+        await assertChatAnswerCannotBeReplayed(app, await approved);
       } else {
         await undo.click();
         await card.getByRole('button', { name: 'Undo these changes', exact: true }).click();
@@ -108,6 +128,76 @@ test('Undo never clobbers a save before a path-only receipt', { timeout: 150_000
       assert.equal((await app.read()).files[file], initial);
     });
   }
+});
+
+test('cancelled Diff offer is no longer actionable', { timeout: 120_000 }, async t => {
+  const { create, page } = await lane(t);
+  const app = await create('codex', 'shell-edit', 'Bash');
+  const [{ turnId }] = await app.history();
+  const tab = await page(app.route + '&tab=diff');
+  const offered = toolResponse(tab, 'workspace.undo_turn');
+  await tab.getByRole('region', { name: 'Recent AI turns' })
+    .getByRole('button', { name: 'Undo', exact: true }).click();
+  const card = tab.getByRole('dialog', { name: 'Undo unverified changes?' });
+  await card.getByText(file, { exact: true }).waitFor({ timeout: 15_000 });
+  const { confirmationToken } = await (await offered).json();
+  assert.ok(confirmationToken);
+  await card.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await card.waitFor({ state: 'hidden' });
+  assert.equal(await readFile(app.saved, 'utf8'), agent);
+  assert.equal((await app.history())[0].undone, undefined);
+
+  const reply = await app.raw('workspace.undo_turn', { turnId, confirmationToken });
+  const body = await reply.json();
+  const content = await readFile(app.saved, 'utf8');
+  const undone = (await app.history())[0].undone ?? false;
+  t.diagnostic(JSON.stringify({ status: reply.status, conflicts: body.conflicts, content, undone }));
+  assert.deepEqual([reply.status, content, undone], [400, agent, false],
+    'A dismissed Diff offer must not accept a late answer');
+  assert.match(body.error, /no longer active|cancelled/i);
+});
+
+test('Diff answers are single-use even when undo finds a conflict', { timeout: 120_000 }, async t => {
+  const { create } = await lane(t);
+  async function offer() {
+    const app = await create('codex', 'shell-edit', 'Bash');
+    const [{ turnId }] = await app.history();
+    const response = await app.raw('workspace.undo_turn', { turnId });
+    assert.equal(response.status, 200);
+    const { confirmationToken, confirmationRequired } = await response.json();
+    assert.deepEqual(confirmationRequired, [file]);
+    assert.ok(confirmationToken);
+    return { app, answer: () => app.raw('workspace.undo_turn', { turnId, confirmationToken }) };
+  }
+
+  await t.test('expiry is checked before conflicts', async t => {
+    const { app, answer } = await offer();
+    await writeFile(app.saved, owner);
+    const later = Date.now() + 301_000;
+    const clock = t.mock.method(Date, 'now', () => later);
+    let reply;
+    try { reply = await answer(); }
+    finally { clock.mock.restore(); }
+    assert.equal(reply.status, 400, 'An expired Diff offer must be rejected even when a file conflicts');
+    assert.match((await reply.json()).error, /expired/i);
+    assert.equal(await readFile(app.saved, 'utf8'), owner);
+    assert.equal((await app.history())[0].undone, undefined);
+  });
+
+  await t.test('a conflicted answer consumes the offer', async () => {
+    const { app, answer } = await offer();
+    await writeFile(app.saved, owner);
+    const first = await answer();
+    assert.equal(first.status, 200);
+    assert.deepEqual((await first.json()).conflicts, [file]);
+    assert.equal(await readFile(app.saved, 'utf8'), owner);
+    await writeFile(app.saved, agent);
+    const duplicate = await answer();
+    const body = await duplicate.json();
+    assert.deepEqual([duplicate.status, await readFile(app.saved, 'utf8'), (await app.history())[0].undone ?? false],
+      [400, agent, false], 'A Diff offer must not accept another answer after a conflict');
+    assert.match(body.error, /already answered/i);
+  });
 });
 
 test('native Bash source changes stay in Recent AI turns as unverified', { timeout: 120_000 }, async t => {

@@ -141,6 +141,20 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
     } finally { setUndoing(false); }
   }
 
+  async function cancelUndo() {
+    if (!undoOffer || undoing) return;
+    setUndoing(true);
+    setError('');
+    try {
+      await invoke('workspace.undo_turn', { id, turnId: undoOffer.turnId, confirmationToken: undoOffer.token, decision: 'cancel' });
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not cancel Undo.');
+    } finally {
+      setUndoOffer(undefined);
+      setUndoing(false);
+    }
+  }
+
   const onReply = useCallback(({ workspace }: AgentReply) => {
     if (!workspace) return;
     applySnapshot(workspace);
@@ -225,5 +239,5 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
   const currentBuildError = buildError?.revisionId === snapshot?.revision.revisionId ? buildError?.message : undefined;
   return { snapshot, tab, setTab, path, select, draft: draft?.content ?? null, setDraft, saving, save, error: error || currentBuildError || '',
     buildStatus, runPreviewAction, loadStarter, busy, previewConnection, phonePrompted, onReply, turns, undoTurn, undoing, turnStatus,
-    undoOffer, cancelUndo: () => setUndoOffer(undefined) };
+    undoOffer, cancelUndo };
 }
