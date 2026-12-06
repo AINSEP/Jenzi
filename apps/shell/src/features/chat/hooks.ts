@@ -9,6 +9,7 @@ import { buildTranscript, type AgentEvent, type ChatMessage, type ChatTransport 
 import { createAssistantChatsClient, createLastConversationStore, type ChatPaneAgentSelection } from '@jini-ai/chat/react';
 import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/transports/fetch-sse';
 import { navigation } from '../../app/hooks';
+import { readPageContext } from '../../app/page-context';
 import { ApiError, invoke, shellWindowId } from '../../shared/api';
 import { appIdPattern, engineNames, showPhonePreviewEvent, type AgentReply, type AppSummary, type WindowEvent, type WorkspaceSnapshot } from '../../shared/contracts';
 
@@ -217,6 +218,7 @@ export function useScopedTransport({ appId, chats, replyLength, preferSubagents,
           method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
           body: JSON.stringify({ tool: 'agent.reply', input: {
             id: appId, windowId: shellWindowId(), windowEvents: true, threadId: input.conversationId ?? undefined, prompt, message, replyLength,
+            pageContext: readPageContext(),
             preferSubagents, previousReplyId, replyId: input.assistantMessageId, folders: input.folders,
             attachmentRefs: input.attachments?.map(({ path }) => path),
             selection: { agentId: input.agentId, model: input.context?.model, reasoning: input.context?.reasoning },

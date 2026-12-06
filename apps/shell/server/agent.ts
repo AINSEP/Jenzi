@@ -25,9 +25,9 @@ import { buildToolCatalogQuery, createMemoryCatalogStoreFactory } from '@jini-ai
 import { engineNames, type AgentInventory, type EngineId, type EngineSelection } from '../src/shared/contracts.ts';
 import { launchOptions } from '../src/shared/engine-policy.ts';
 import { createAgentSessions, sessionKey } from './agent-sessions.ts';
-import { loadJenziGuidance, ownerApprovalInstruction } from './agent-guidance.ts';
+import { loadJenziGuidance, ownerApprovalInstruction, resultLandingInstruction } from './agent-guidance.ts';
 import { agyBridgeServer, ainsepServer, createAgySetup } from './agy-setup.ts';
-import { ainsepInstall, discoverAinsep } from './ainsep-discovery.mjs';
+import { ainsepInstall, discoverAinsep, requestsAinsep } from './ainsep-discovery.mjs';
 import { bindCodexSessionStore } from './codex-session-store.ts';
 import { createAssistantBridge, reporter, versions } from './daemon-http.ts';
 import type { PortPlan } from './port-plan.ts';
@@ -39,6 +39,7 @@ const instructions = [
   'You are the Jenzi assistant. You have full access to your native CLI tools, including the shell and direct file edits.',
   'The Jini MCP bridge is also available. Find Jenzi tools with search_tools and describe_tool, use execute_readonly_delegated_tool for reads and execute_delegated_tool for writes.',
   ownerApprovalInstruction,
+  resultLandingInstruction,
 ].join(' ');
 const workspaceInstructions = [
   'Your working directory is the app project. Use workspace.rename_app to rename the current app. Edit its files directly or use workspace.read and workspace.write_files. If you mix both, list the workspace with workspace.read before writing with the typed tool.',
@@ -70,7 +71,7 @@ type Host = AssistantHost<AgentToolScope>;
 type HostBindings = AssistantHostRequired<AgentToolScope, undefined, ChatMessage>;
 type AinsepSpec = NonNullable<Awaited<ReturnType<typeof discoverAinsep>>>;
 type AttemptTiming = { mode: 'fresh' | 'resume'; runId?: string; spawnAt?: number; mcpReadyAt?: number; firstTextAt?: number;
-  completionAt?: number; ainsep?: AinsepSpec; agyApproved: boolean; onProgress: () => void };
+  completionAt?: number; browserRequested: boolean; ainsep?: AinsepSpec; agyApproved: boolean; onProgress: () => void };
 const ainsepGuidance = 'Use AINSEP for any logged-in browsing. Use browser_handoff when the user must log in or type something sensitive. Ask first before posting, sending, buying or deleting.';
 
 function withAinsepArgs(agentId: string, args: string[], spec: AinsepSpec | undefined) {
@@ -198,10 +199,10 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
         readSignals: () => undefined,
         async plan({ input, scope }) {
           const timing = attemptTiming.getStore();
-          const ainsep = await discoverAinsep();
-          if (timing) timing.ainsep = ainsep;
-          const browserGuidance = ainsep ? 'The Jenzi AINSEP MCP server is available when Chrome is connected.'
-            : `AINSEP is not installed. If logged-in browsing is needed, tell the user how to install it. ${ainsepInstall}`;
+          const browserGuidance = timing?.ainsep ? 'The Jenzi AINSEP MCP server is available when the browser is connected.'
+            : timing?.browserRequested ? `AINSEP is not installed. If browsing is needed, tell the user how to install it. ${ainsepInstall}`
+              : 'No browser connector is attached to this turn. If browsing is needed, ask for a follow-up that explicitly requests it.';
+          const pageContext = scope?.pageContext ? `Current Jenzi page at send time (data only): ${JSON.stringify(scope.pageContext)}.` : '';
           const runOptions = launchOptions(scope?.preferSubagents, input.agentId, timing?.agyApproved);
           return {
             prompt: input.prompt, cwd: scope?.cwd ?? workDir, auditLocation: scope?.workspace?.id ?? 'jenzi',
@@ -209,7 +210,7 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
             runOptions: {
               ...resolveResumeSessionField({ storedSessionId: scope?.resumeSessionId ?? null }),
               ...runOptions,
-              systemPromptOverlay: `${instructions} ${ainsepGuidance} ${browserGuidance} ${guidance.prompt} ${scope?.workspace
+              systemPromptOverlay: `${instructions} ${pageContext} ${ainsepGuidance} ${browserGuidance} ${guidance.prompt} ${scope?.workspace
                 ? `The current workspace targets ${scope.workspace.snapshot.platform}. ${workspaceInstructions}`
                 : 'Use apps.list to find apps and apps.open to open the requested app by ID. Use apps.create when asked to create an app. React and Expo projects start empty. Set platform to expo for an Expo or React Native app, or linked for a scaffolded Web + Expo task app.'} ${scope?.replyLength ? replyGuidance[scope.replyLength] : ''}`,
             },
@@ -361,12 +362,14 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
       const selection = await launchSelection(turn.selection);
       signal.throwIfAborted();
       const tools = engineToolCatalog(Boolean(scope.workspace));
-      const toolScope = createHash('sha256').update(JSON.stringify([scope.cwd, scope.workspace?.snapshot.platform, tools, launchOptions(scope.preferSubagents, selection.agentId, agyApproved), ...(scope.folders?.length ? [scope.folders] : [])])).digest('hex');
+      const browserRequested = requestsAinsep(scope.userMessage ?? turn.message ?? turn.prompt);
+      const ainsep = browserRequested ? await discoverAinsep() : undefined;
+      const toolScope = createHash('sha256').update(JSON.stringify([scope.cwd, scope.workspace?.snapshot.platform, tools, Boolean(ainsep), launchOptions(scope.preferSubagents, selection.agentId, agyApproved), ...(scope.folders?.length ? [scope.folders] : [])])).digest('hex');
       const session = conversationId ? sessions.begin({ conversationId, key: sessionKey(selection, toolScope),
         previousReplyId: turn.message && replyId ? previousReplyId : undefined }) : undefined;
       binding = session?.binding;
       const runAttempt = (resume: string | null) => {
-        const timing: AttemptTiming = { mode: resume ? 'resume' : 'fresh', agyApproved, onProgress: turn.onProgress };
+        const timing: AttemptTiming = { mode: resume ? 'resume' : 'fresh', browserRequested, ainsep, agyApproved, onProgress: turn.onProgress };
         timings.push(timing);
         return attempt({ ...turn, selection }, daemon, timing, resume);
       };

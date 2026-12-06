@@ -1,0 +1,21 @@
+{
+  "page": "design",
+  "shows": "The app's Design boards, editable HTML screens and inspector, sketches, reference images, and recent AI-turn history.",
+  "tools": {
+    "design.board.list": "Find board IDs. Use the current page context when the owner already has a board open.",
+    "design.board.create": "Save a named board.",
+    "design.board.open": "Pass navigate:false to read the board's screens and reference IDs without moving the window. An omitted flag keeps the legacy board-only landing. Finish with apps.open to select the final screen.",
+    "design.screen.add": "Add a phone, tablet or desktop frame at canvas coordinates. Use editable HTML and inline styles without scripts or remote resources.",
+    "design.screen.read": "Read the HTML, position and revision, and a capture when available.",
+    "design.screen.update": "Use the current revision and only changed fields.",
+    "design.screen.duplicate": "Copy a screen using its current revision.",
+    "design.screen.remove": "Remove a screen from the board without deleting its stored data.",
+    "design.sketch.add": "Add a note, arrow or box using canvas pixels.",
+    "design.image.read": "Read a PNG or JPEG already supplied by the owner. Recreate it as editable HTML beside the reference.",
+    "design.screen.capture": "Capture the current screen as PNG tiles with the board already open. Compare a recreated screen against its reference.",
+    "design.undo_turn": "Restore one turn's screen edits together. On a later owner edit, report the conflict without changing anything.",
+    "apps.open": "Use appId, tab Design, boardId and screenId from the saved result. For a new board with no screen, omit screenId."
+  },
+  "buildInApp": "The control drafts an app-chat request. After the owner sends it, read the screen and build editable native components under src/design or under both linked apps' src/design folders. Use placeholders for images and no WebView. Mount into existing navigation only when requested.",
+  "approval": "Local Design edits need no extra approval. The owner picks local reference files and sends any Build in app draft. Ask first before downloading, publishing or deleting."
+}

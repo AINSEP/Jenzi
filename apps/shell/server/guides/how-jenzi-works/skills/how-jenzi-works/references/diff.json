@@ -1,0 +1,10 @@
+{
+  "page": "workspace",
+  "tab": "diff",
+  "shows": "Before and after values for the latest source changes exposed in this workspace session.",
+  "tools": {
+    "workspace.read": "Inspect a file's current content and confirm the paths involved.",
+    "apps.open": "Use appId and tab Diff when the change as a whole is the result. Use Code with file when the owner wants a specific source file selected."
+  },
+  "approval": "Viewing changes needs no approval. Do not invent an Undo control. Inspect changes and use supported source recovery when available. Source recovery does not restore app data or deployments."
+}

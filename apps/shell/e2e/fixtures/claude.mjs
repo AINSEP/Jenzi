@@ -23,6 +23,21 @@ record({ args, prompt, resume, session, cwd: process.cwd() });
 const emit = (payload) => console.log(JSON.stringify(payload));
 emit({ type: 'system', subtype: 'init', session_id: session });
 const current = JSON.parse(line).message.content;
+const rosterTarget = /Fixture tool roster ([\w-]+)/.exec(prompt)?.[1];
+if (rosterTarget) {
+  try {
+    const { listMcpRoster } = await import('./mcp-tool-roster.mjs');
+    const servers = {};
+    for (const [index, flag] of args.entries()) {
+      if (flag !== '--mcp-config') continue;
+      for (const config of args.slice(index + 1)) {
+        if (config.startsWith('-')) break;
+        Object.assign(servers, JSON.parse(config.startsWith('{') ? config : readFileSync(config, 'utf8')).mcpServers);
+      }
+    }
+    record({ rosterTarget, roster: await listMcpRoster(servers) });
+  } catch (error) { record({ rosterTarget, rosterError: error.message }); }
+}
 const job = [...JSON.stringify(current).matchAll(/Fixture watchdog (disconnect|idle|active|continue)/g)].at(-1)?.[1];
 if (job === 'disconnect') process.exit(9);
 if (job === 'idle') {
@@ -78,14 +93,19 @@ if (scripted) {
       await request('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'jenzi-action-fixture', version: '1' } });
       mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
       const list = await request('tools/list', {});
+      const outputs = [];
       for (const { toolId, input, read, target } of steps) {
+        const resolved = Object.fromEntries(Object.entries(input).map(([key, value]) => [key,
+          typeof value === 'string' && /^\$step\d+\./.test(value) ? value.slice(5).split('.').reduce((at, path) => at?.[path], outputs) : value]));
         const name = read ? 'execute_readonly_delegated_tool' : 'execute_delegated_tool';
         const tool = list.tools.find(x => x.name === name);
         if (!tool) throw new Error('Missing bridge tool: ' + name);
         const params = Object.fromEntries(Object.keys(tool.inputSchema.properties).flatMap(key =>
           /^(tool|toolId|toolName|tool_id|name)$/.test(key) ? [[key, toolId]]
-            : /^(args|arguments|input|tool_input|toolInput)$/.test(key) ? [[key, input]] : []));
+            : /^(args|arguments|input|tool_input|toolInput)$/.test(key) ? [[key, resolved]] : []));
         const result = await request('tools/call', { name, arguments: params });
+        const raw = result?.content?.find(block => block.type === 'text')?.text;
+        outputs.push(result?.structuredContent?.output ?? (raw?.startsWith('{') ? JSON.parse(raw).output : undefined));
         record({ target, toolId, input, result });
       }
     } finally { mcp.kill(); }

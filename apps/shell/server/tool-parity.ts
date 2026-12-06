@@ -2,7 +2,8 @@ import { phonePreviewOperation, type Operations } from '../src/shared/contracts.
 
 export type ExemptKind = 'owner-approval' | 'owner-chat' | 'owner-setting' | 'owner-input' | 'ui-layout' | 'transport' | 'gap';
 export type UiOnlyControl =
-  | 'shell.theme' | 'shell.pop_out' | 'shell.sidebar' | 'apps.open'
+  | 'shell.theme' | 'shell.pop_out' | 'shell.sidebar' | 'apps.open' | 'shell.page_context'
+  | 'workspace.select_tab' | 'workspace.select_file' | 'board.task.select' | 'design.screen.select'
   | 'board.theme' | 'board.add' | 'board.toggle' | 'workspace.phone_panel'
   | 'design.screen.build' | 'design.canvas.view' | 'design.image.upload' | 'design.image.read' | 'design.screen.capture'
   | 'workspace.preview_status' | 'workspace.undo' | 'workspace.add_package';
@@ -14,6 +15,11 @@ const transport = { exempt: 'transport', reason: 'Internal shell transport.' } a
 export const parity = {
   'apps.list': { tool: 'apps.list' },
   'apps.open': { tool: 'apps.open' },
+  'shell.page_context': { tool: 'shell.page_context' },
+  'workspace.select_tab': { tool: 'apps.open' },
+  'workspace.select_file': { tool: 'apps.open' },
+  'board.task.select': { tool: 'apps.open' },
+  'design.screen.select': { tool: 'apps.open' },
   'apps.create': { tool: 'apps.create' },
   'apps.rename': { tool: 'workspace.rename_app' },
   'chat.list': chat,
@@ -28,6 +34,7 @@ export const parity = {
   'folders.validate': transport,
   'workspace.read': { tool: 'workspace.read' },
   'workspace.read_source': { tool: 'workspace.read' },
+  'workspace.board': { tool: 'workspace.board' },
   'workspace.save_file': { tool: 'workspace.write_files' },
   'workspace.preview': transport,
   'workspace.preview_shown': transport,

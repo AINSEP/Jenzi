@@ -35,7 +35,7 @@ type ScreenInput = Board & { screenId: string };
 export type DesignOperations = {
   'design.board.list': { input: App; output: BoardSummary[] };
   'design.board.create': { input: App & { title: string }; output: DesignBoard };
-  'design.board.open': { input: Board; output: OpenBoard };
+  'design.board.open': { input: Board & { navigate?: boolean }; output: OpenBoard };
   'design.screen.add': { input: Board & ScreenPatch; output: Screen };
   'design.screen.update': { input: ScreenInput & ScreenPatch & { revision: number }; output: Screen };
   'design.screen.duplicate': { input: ScreenInput & { revision: number }; output: Screen };
@@ -47,8 +47,8 @@ export type DesignOperations = {
   'design.sketch.add': { input: Board & Omit<SketchMark, 'id'>; output: SketchMark };
 };
 
-export function designPath(id: string, boardId?: string) {
-  return '/design?' + new URLSearchParams({ app: id, ...(boardId ? { board: boardId } : {}) });
+export function designPath(id: string, boardId?: string, screenId?: string) {
+  return '/design?' + new URLSearchParams({ app: id, ...(boardId ? { board: boardId } : {}), ...(screenId ? { screen: screenId } : {}) });
 }
 
 export function referencePath(id: string, boardId: string, assetId?: string, name?: string) {

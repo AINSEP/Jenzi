@@ -13,11 +13,12 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="jini-field"><span className="jini-field-label">{label}</span>{children}</label>;
 }
 
-export default function Design({ apps, id, boardId, navigate, openDraft }: {
-  apps: AppSummary[]; id?: string; boardId?: string; navigate: (path: string) => void; openDraft: (id: string, text: string) => void;
+export default function Design({ apps, id, route, boardId, screenId, navigate, replaceRoute, openDraft }: {
+  apps: AppSummary[]; id?: string; route: string; boardId?: string; screenId?: string;
+  navigate: (path: string) => void; replaceRoute: (path: string) => void; openDraft: (id: string, text: string) => void;
 }) {
   const app = apps.find(app => app.id === id) ?? apps[0];
-  const design = useDesign(app?.id, boardId, navigate, openDraft);
+  const design = useDesign({ id: app?.id, route, boardId, screenId, navigate, replaceRoute, openDraft });
   const { board, screen, list, busy, error, notice } = design;
   const screenFields = (previous?: Screen) => <fieldset disabled={busy}>
     <Field label="Title"><input className="jini-input" name="title" required maxLength={100} defaultValue={previous?.title ?? 'Untitled screen'} /></Field>

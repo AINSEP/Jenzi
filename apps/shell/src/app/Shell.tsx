@@ -11,6 +11,7 @@ import { IconButton } from '@jini-ai/ui-kit/react';
 import { AppRows, AppsPage } from '../features/apps';
 import { AssistantDock } from '../features/chat';
 import { DockKit } from '../features/chat/kit';
+import { BoardResult } from '../features/board';
 import { Workspace, usePreviewWindow, useWorkspace } from '../features/workspace';
 import { PageHeader } from '../shared/PageHeader';
 import { workspacePath } from '../shared/paths';
@@ -25,10 +26,11 @@ const labels: AdminShellLabels = {
 };
 const Design = lazy(() => import('../features/design'));
 const openRoute = (routePath: string) => navigation.navigate({ base: '', routePath });
+const replaceRoute = (routePath: string) => navigation.navigate({ base: '', routePath }, { replace: true });
 const vibeGroup = 'Vibe coding';
 const workspaceScope = { id: 'local' };
 const navIcons: Readonly<Record<string, string>> = {
-  design: 'palette-line', apps: 'apps-2-line', workspace: 'code-box-line',
+  design: 'palette-line', board: 'task-line', apps: 'apps-2-line', workspace: 'code-box-line',
   dashboard: 'dashboard-line', 'agent-chat': 'chat-3-line',
 };
 const visibleLayers = {
@@ -100,8 +102,9 @@ function Dashboard({ apps, openChat }: { apps: ReturnType<typeof useShell>['apps
 }
 
 export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useShell } = {}) {
-  const { apps, activeApp, pathname } = useShellHook();
-  const workspaceApp = pathname === '/workspace' || pathname === '/design' ? activeApp : undefined;
+  const { apps, activeApp, pathname, route } = useShellHook();
+  const query = new URLSearchParams(route.split('?')[1]);
+  const workspaceApp = ['/workspace', '/design', '/board'].includes(pathname) ? activeApp : undefined;
   const workspaceId = workspaceApp?.id;
   const previewWindow = usePreviewWindow();
   const [chatOpen, setChatOpen] = useDockOpen(pathname === '/agent-chat');
@@ -161,7 +164,8 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
       render: () => <AppsPage useAppsHook={() => apps} /> },
     { id: 'workspace', description: 'Build apps', nav: { label: 'Workspace', group: vibeGroup }, render: () => activeApp
       ? <Workspace key={activeApp.id} app={activeApp} previewWindow={previewWindow} renameApp={apps.rename}
-          useWorkspaceHook={() => useWorkspace({ id: activeApp.id, invoke })}
+          useWorkspaceHook={() => useWorkspace({ id: activeApp.id, invoke, route, replaceRoute,
+            initialWorkspace: workspaceReply?.id === activeApp.id ? workspaceReply.reply?.workspace : undefined })}
           agentUpdate={workspaceReply?.id === activeApp.id ? workspaceReply : undefined}
         />
       : <section className="jini-page overview-page"><PageHeader title="Workspace" />
@@ -172,8 +176,10 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
         </section> },
     { id: 'design', description: 'Design app screens', nav: { label: 'Design', group: 'Design' },
       render: () => <Suspense fallback={<p role="status">Opening Design…</p>}><Design
-        apps={apps.apps} id={activeApp?.id} boardId={new URLSearchParams(window.location.search).get('board') ?? undefined}
-        navigate={openRoute} openDraft={openDesignDraft} /></Suspense> },
+        apps={apps.apps} id={activeApp?.id} route={route} boardId={query.get('board') ?? undefined}
+        screenId={query.get('screen') ?? undefined} navigate={openRoute} replaceRoute={replaceRoute} openDraft={openDesignDraft} /></Suspense> },
+    { id: 'board', description: 'See linked app tasks', nav: { label: 'Board', group: vibeGroup },
+      render: () => <BoardResult key={activeApp?.id} app={activeApp} route={route} taskId={query.get('task') ?? undefined} /> },
     { id: 'templates', description: 'Templates',
       render: () => <section className="jini-page"><PageHeader title="Templates" /></section> },
     { id: 'dashboard', description: 'Dashboard', nav: { label: 'Dashboard', order: 0 }, render: dashboard },

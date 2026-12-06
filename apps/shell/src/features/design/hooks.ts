@@ -1,20 +1,31 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { usePageDetails } from '../../app/page-context';
 import { captureScreen, measureScreen } from './capture';
 import { invoke } from '../../shared/api';
 import { designPath, maxReferenceBytes, referencePath, type DesignBoard, type DesignOperations, type Frame, type Screen } from '../../shared/design';
 
 const message = (error: unknown) => error instanceof Error ? error.message : 'The Design action failed.';
 
-export function useDesign(id: string | undefined, boardId: string | undefined, navigate: (path: string) => void, openDraft: (id: string, text: string) => void) {
+export function useDesign({ id, route, boardId, screenId, navigate, replaceRoute, openDraft }: {
+  id?: string; route: string; boardId?: string; screenId?: string; navigate: (path: string) => void;
+  replaceRoute: (path: string) => void; openDraft: (id: string, text: string) => void;
+}) {
   const [data, setData] = useState<{ id: string; list: DesignBoardSummary[]; board?: DesignBoard }>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const loaded = useRef<DesignBoard | undefined>(undefined);
-  const [selection, setSelection] = useState('');
+  const [selection, select] = useState('');
   const list = data?.id === id ? data?.list ?? [] : [];
   const board = data?.id === id && data?.board?.id === boardId ? data?.board : undefined;
-  const screen = board?.screens.find(item => item.id === selection) ?? board?.screens[0];
+  const screen = board?.screens.find(item => item.id === (screenId ?? selection)) ?? board?.screens[0];
+  usePageDetails(route, { appId: id, boardId: board?.id, screenId: screen?.id,
+    selection: screen ? { type: 'screen', id: screen.id } : board ? { type: 'board', id: board.id } : undefined });
+
+  function setSelection(next: string) {
+    select(next);
+    if (id && boardId && screenId && next !== screenId) replaceRoute(designPath(id, boardId, next || undefined));
+  }
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
     if (!id) return;
