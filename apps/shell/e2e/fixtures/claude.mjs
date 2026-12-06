@@ -21,6 +21,43 @@ const record = (row) => appendFileSync('__LAUNCH_LOG__', JSON.stringify(row) + '
 record({ args, prompt, resume, session, cwd: process.cwd() });
 const emit = (payload) => console.log(JSON.stringify(payload));
 emit({ type: 'system', subtype: 'init', session_id: session });
+const scripted = [...prompt.matchAll(/Fixture tool calls ([A-Za-z0-9_-]+)/g)].at(-1);
+if (scripted) {
+  const steps = JSON.parse(Buffer.from(scripted[1], 'base64url').toString('utf8'));
+  try {
+    const configArg = args[args.indexOf('--mcp-config') + 1];
+    const config = JSON.parse(configArg.startsWith('{') ? configArg : readFileSync(configArg, 'utf8'));
+    const server = Object.values(config.mcpServers).find(x => x.args?.some(arg => arg.endsWith('mcp-observer.mjs')));
+    const mcp = spawn(server.command, server.args, { env: { ...process.env, ...server.env }, stdio: ['pipe', 'pipe', 'ignore'] });
+    try {
+      const inbox = new Map();
+      createInterface({ input: mcp.stdout }).on('line', line => {
+        const message = JSON.parse(line);
+        inbox.get(message.id)?.(message);
+      });
+      let id = 0;
+      const request = (method, params) => new Promise((resolve, reject) => {
+        const key = ++id;
+        const timer = setTimeout(() => { inbox.delete(key); reject(new Error(method + ' timed out')); }, 120_000);
+        inbox.set(key, message => { inbox.delete(key); clearTimeout(timer); resolve(message.result ?? message.error); });
+        mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: key, method, params }) + '\n');
+      });
+      await request('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'jenzi-action-fixture', version: '1' } });
+      mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
+      const list = await request('tools/list', {});
+      for (const { toolId, input, read, target } of steps) {
+        const name = read ? 'execute_readonly_delegated_tool' : 'execute_delegated_tool';
+        const tool = list.tools.find(x => x.name === name);
+        if (!tool) throw new Error('Missing bridge tool: ' + name);
+        const params = Object.fromEntries(Object.keys(tool.inputSchema.properties).flatMap(key =>
+          /^(tool|toolId|toolName|tool_id|name)$/.test(key) ? [[key, toolId]]
+            : /^(args|arguments|input|tool_input|toolInput)$/.test(key) ? [[key, input]] : []));
+        const result = await request('tools/call', { name, arguments: params });
+        record({ target, toolId, input, result });
+      }
+    } finally { mcp.kill(); }
+  } catch (error) { record({ fixtureError: error.message }); }
+}
 if (prompt.includes('Fixture call rename tool')) {
   try {
     const configArg = args[args.indexOf('--mcp-config') + 1];

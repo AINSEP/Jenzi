@@ -1,5 +1,6 @@
 import { PhonePreview } from './phone-preview';
-import { useEffect, useRef } from 'react';
+import { usePhonePreviewPrompt } from './phone-preview.hooks';
+import { useCallback, useEffect, useRef } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
 import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button, IconButton, TextField } from '@jini-ai/ui-kit/react';
@@ -125,8 +126,10 @@ export function Workspace({ app, agentUpdate, previewWindow, renameApp, useWorks
 }) {
   const model = useWorkspaceHook();
   const { onReply, setTab } = model;
-  const preview = useLivePreview(app.id, model.previewConnection);
+  const showPreview = useCallback(() => setTab('Preview'), [setTab]);
+  const phonePrompted = usePhonePreviewPrompt(app.id, model.tab === 'Preview', showPreview);
   const poppedOut = previewWindow.appId === app.id;
+  const preview = useLivePreview(app.id, model.previewConnection, model.tab === 'Preview' && !poppedOut);
   const wasPoppedOut = useRef(poppedOut);
   const popoutButton = useRef<HTMLButtonElement>(null);
   const appliedUpdate = useRef(agentUpdate);
@@ -166,8 +169,8 @@ export function Workspace({ app, agentUpdate, previewWindow, renameApp, useWorks
           </header>
           <PreviewError error={previewWindow.error || preview.error} />
           {model.tab === 'Preview' && !poppedOut && preview.needsExpoSdk && <ExpoDownloadApproval key={app.id} id={app.id} />}
-          {model.tab === 'Preview' && !poppedOut && (app.platform === 'expo' || app.platform === 'linked') &&
-            <PhonePreview key={app.id} id={app.id} needsExpoSdk={preview.needsExpoSdk} />}
+          {model.tab === 'Preview' && (!poppedOut || phonePrompted) && (app.platform === 'expo' || app.platform === 'linked') &&
+            <PhonePreview key={app.id} id={app.id} needsExpoSdk={preview.needsExpoSdk} prompted={phonePrompted} />}
           {poppedOut ? <PaneEmpty icon="external-link-line">
             <p>Preview is open in its own window.</p>
             <Button variant="secondary" onPress={() => void previewWindow.bringBack()}>Bring preview back</Button>

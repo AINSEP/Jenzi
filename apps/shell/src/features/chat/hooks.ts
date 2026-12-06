@@ -8,8 +8,9 @@ import { createBrowserSessionStore } from '@jini-ai/chat/browser/session-store';
 import { buildTranscript, type AgentEvent, type ChatMessage, type ChatTransport } from '@jini-ai/chat/core';
 import { createAssistantChatsClient, createLastConversationStore, type ChatPaneAgentSelection } from '@jini-ai/chat/react';
 import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/transports/fetch-sse';
+import { navigation } from '../../app/hooks';
 import { ApiError, invoke } from '../../shared/api';
-import { appIdPattern, engineNames, type AgentReply, type AppSummary, type WorkspaceSnapshot } from '../../shared/contracts';
+import { appIdPattern, engineNames, showPhonePreviewEvent, type AgentReply, type AppSummary, type WindowEvent, type WorkspaceSnapshot } from '../../shared/contracts';
 
 const selectionKey = 'jenzi-engine-selection';
 
@@ -178,7 +179,26 @@ export function useScopedTransport({ appId, chats, replyLength, preferSubagents,
     const transport = createFetchSseTransport({
       endpoint: '/api/tools/call', agentId: 'jenzi',
       fetch: (url, request) => fetch(url, request), ids: () => crypto.randomUUID(),
-      decode: decodeSseStream, maxHistoryMessages: 0, maxHistoryMessageChars: 0,
+      async *decode({ source }) {
+        // A navigation may replace the dock. Let Jini settle this reply before applying it.
+        const events: WindowEvent[] = [];
+        let complete = false;
+        try {
+          for await (const frame of decodeSseStream({ source })) {
+            if (frame.event === 'window') events.push(JSON.parse(frame.data) as WindowEvent);
+            else {
+              if (frame.event === 'end') complete = true;
+              yield frame;
+            }
+          }
+        } finally {
+          if (complete) for (const event of events) {
+            if (event.type === 'navigate') navigation.navigate({ base: '', routePath: event.route });
+            else if (event.type === 'show-phone-preview') window.dispatchEvent(new CustomEvent(showPhonePreviewEvent, { detail: event.id }));
+          }
+        }
+      },
+      maxHistoryMessages: 0, maxHistoryMessageChars: 0,
       requestBuilder({ input, message }) {
         if (!input.agentId || !Object.hasOwn(engineNames, input.agentId)) throw new Error('Choose an available engine.');
         let lastUserIndex = input.history.length - 1;
@@ -193,7 +213,7 @@ export function useScopedTransport({ appId, chats, replyLength, preferSubagents,
         return {
           method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
           body: JSON.stringify({ tool: 'agent.reply', input: {
-            id: appId, threadId: input.conversationId ?? undefined, prompt, message, replyLength,
+            id: appId, windowEvents: true, threadId: input.conversationId ?? undefined, prompt, message, replyLength,
             preferSubagents, previousReplyId, replyId: input.assistantMessageId, folders: input.folders,
             attachmentRefs: input.attachments?.map(({ path }) => path),
             selection: { agentId: input.agentId, model: input.context?.model, reasoning: input.context?.reasoning },

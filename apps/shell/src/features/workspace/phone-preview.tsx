@@ -3,14 +3,14 @@ import { Button } from '@jini-ai/ui-kit/react';
 import { QRCodeCanvas } from 'qrcode.react';
 import { usePhonePreview } from './phone-preview.hooks';
 
-export function PhonePreview({ id, needsExpoSdk }: { id: string; needsExpoSdk?: boolean }) {
+export function PhonePreview({ id, needsExpoSdk, prompted }: { id: string; needsExpoSdk?: boolean; prompted?: boolean }) {
   const { preview, open, close } = usePhonePreview(id);
   const showing = preview.state === 'starting' || preview.state === 'ready';
   return <section className="phone-share" aria-label="Real phone preview">
     <div className="phone-share-actions">
       <Button variant="secondary" disabled={Boolean(needsExpoSdk && !showing)} onPress={showing ? close : () => void open()}>
         <RemixIcon name={showing ? 'close-line' : 'qr-code-line'} size={16} />
-        {showing ? 'Stop phone preview' : 'Open on a real phone'}
+        {showing ? 'Stop phone preview' : prompted ? 'Start phone preview' : 'Open on a real phone'}
       </Button>
       {needsExpoSdk && !showing && <span>Approve the Expo download first.</span>}
     </div>

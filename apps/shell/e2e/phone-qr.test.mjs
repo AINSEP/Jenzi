@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { expoDependencies } from '../server/starter.ts';
 import { startShell } from '../server/start.mjs';
+import { actionFixture, toolOutput } from './action-fixture.mjs';
 
 const openLabel = 'Open on a real phone';
 const closeLabel = 'Stop phone preview';
@@ -195,3 +196,56 @@ async function expectStopped(url) {
   }
   assert.fail('Phone preview stayed reachable after its owner closed it');
 }
+
+
+test('agent shows the QR panel, LAN starts only after the owner clicks Start, agent stop revokes it', { timeout: 155_000 }, async t => {
+  const { url, call, page, send, turn } = await actionFixture(t);
+  const { id } = await call('apps.create', { name: 'Agent phone QR', platform: 'linked' });
+  const route = '/workspace?app=' + id;
+  const caller = await page(route);
+  const other = await caller.context().newPage();
+  await other.goto(url + route);
+  await caller.getByRole('button', { name: openLabel }).waitFor({ timeout: 45_000 });
+  await caller.getByRole('tab', { name: 'Code' }).click();
+  await other.getByRole('button', { name: openLabel }).waitFor({ timeout: 45_000 });
+  let starts = 0;
+  caller.on('request', request => {
+    if (request.url().endsWith('/api/tools/call') && request.postDataJSON()?.tool === 'workspace.phone_preview') starts++;
+  });
+  const action = (value) => ({ toolId: 'workspace.phone_qr', input: { action: value } });
+  const show = action('show');
+  const status = action('status');
+  const stop = action('stop');
+  const { results: [shown], events } = await send(caller, [show]);
+  assert.deepEqual(toolOutput(shown, show.toolId), { status: 'pending', route: '/live-preview?app=' + id });
+  assert.deepEqual(events.filter(({ kind }) => kind === 'window').map(({ data }) => data), [{ type: 'show-phone-preview', id }]);
+  const start = caller.getByRole('button', { name: 'Start phone preview', exact: true });
+  await start.waitFor();
+  assert.equal(await other.getByRole('button', { name: 'Start phone preview', exact: true }).count(), 0);
+  assert.equal(await caller.getByRole('img', { name: 'Phone preview QR code' }).count(), 0);
+  assert.equal(starts, 0);
+  assert.deepEqual(toolOutput((await turn([status], id)).results[0], status.toolId), { status: 'stopped' });
+
+  await start.click();
+  const qr = await readQr(caller);
+  assert.equal(starts, 1);
+  assert.match(qr.port, /^542[1-9]$/);
+  assert.equal((await fetch(qr)).status, 200);
+  assert.deepEqual(toolOutput((await turn([status], id)).results[0], status.toolId), { status: 'ready' });
+
+  const unrelated = await call('apps.create', { name: 'Unrelated phone app', platform: 'expo' });
+  const unrelatedTurn = await turn([stop, status], unrelated.id);
+  assert.deepEqual(toolOutput(unrelatedTurn.results[0], stop.toolId), { status: 'stopped' });
+  assert.deepEqual(toolOutput(unrelatedTurn.results[1], status.toolId), { status: 'sdk-required' });
+  assert.equal((await fetch(qr)).status, 200, 'A different app cannot stop this QR lease');
+
+  const stopped = await send(caller, [stop, status]);
+  assert.deepEqual(stopped.results.map(result => toolOutput(result, stop.toolId)), [{ status: 'stopped' }, { status: 'stopped' }]);
+  await expectStopped(qr);
+  await caller.getByText(/Phone preview stopped/).waitFor();
+  assert.equal(await caller.getByRole('img', { name: 'Phone preview QR code' }).count(), 0);
+  const windowless = await turn([show], id);
+  assert.equal(toolOutput(windowless.results[0], show.toolId).route, '/live-preview?app=' + id);
+  assert.equal(windowless.events.some(({ kind }) => kind === 'window'), false);
+  assert.equal(starts, 1);
+});

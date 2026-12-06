@@ -1,4 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
+import { showPhonePreviewEvent } from '../../shared/contracts';
+
+export function usePhonePreviewPrompt(id: string, visible: boolean, showPreview: () => void) {
+  const [prompted, setPrompted] = useState(false);
+  useEffect(() => {
+    const show = (event: Event) => {
+      if ((event as CustomEvent<unknown>).detail !== id) return;
+      setPrompted(true);
+      showPreview();
+    };
+    window.addEventListener(showPhonePreviewEvent, show);
+    return () => window.removeEventListener(showPhonePreviewEvent, show);
+  }, [id, showPreview]);
+  useEffect(() => { if (!visible) setPrompted(false); }, [visible]);
+  return prompted;
+}
 
 type PhonePreview = { state: 'idle' | 'starting' } | { state: 'ready'; url: string } | { state: 'stopped' | 'error'; message: string };
 const stopped = 'Phone preview stopped. Open a new QR code to reconnect.';

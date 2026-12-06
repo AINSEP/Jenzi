@@ -2,6 +2,7 @@ import { build, type BuildFailure } from 'esbuild';
 import { ToolInputError } from '@jini-ai/core';
 import { posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { previewErrorScript } from '../src/shared/preview-errors.mjs';
 import type { Files } from '../src/shared/contracts.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -49,5 +50,5 @@ export async function renderPreview(files: Files): Promise<string | null> {
   });
   const script = bundle.outputFiles.find(({ path }) => path.endsWith('.js'))?.text ?? '';
   const style = bundle.outputFiles.find(({ path }) => path.endsWith('.css'))?.text ?? '';
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>React preview</title><style>${style.replace(/<\/style/gi, '<\\/style')}</style></head><body><div id="root"></div><script>${script.replace(/<\/script/gi, '<\\/script')}</script></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>React preview</title><style>${style.replace(/<\/style/gi, '<\\/style')}</style><script>${previewErrorScript}</script></head><body><div id="root"></div><script>${script.replace(/<\/script/gi, '<\\/script')}</script></body></html>`;
 }
