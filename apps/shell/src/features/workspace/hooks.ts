@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { usePageDetails } from '../../app/page-context';
 import { changedFiles, isEditableSourcePath, type AgentReply, type AppSummary, type Invoke, type WorkspaceSource } from '../../shared/contracts';
+import { workspaceLandingPath, workbenchTab, workbenchTabId, workbenchTabs } from '../../shared/shell-pages';
 import { usePreviewChanges } from './preview.hooks';
 
-export const tabs = ['Code', 'Diff', 'Preview'] as const;
-type Tab = typeof tabs[number];
+export { workbenchTabs as tabs };
+type Tab = typeof workbenchTabs[number];
 type Draft = { content: string; revision: WorkspaceSource['revision'] };
 
 export function useAppNameEditor(app: AppSummary, renameApp: (id: string, name: string) => Promise<void>) {
@@ -38,11 +40,17 @@ export function useAppNameEditor(app: AppSummary, renameApp: (id: string, name: 
     start: () => setDraft(app.name), change: (value: string) => setDraft(value.slice(0, 80)) };
 }
 
-export function useWorkspace({ id, invoke }: { id: string; invoke: Invoke }) {
-  const [snapshot, setSnapshot] = useState<WorkspaceSource | null>(null);
-  const [tab, setTab] = useState<Tab>('Code');
-  const [selectedPath, setPath] = useState<string>();
-  const [draft, editDraft] = useState<Draft | null>(null);
+export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace }: {
+  id: string; invoke: Invoke; route?: string; replaceRoute?: (path: string) => void; initialWorkspace?: WorkspaceSource;
+}) {
+  const query = new URLSearchParams(route?.split('?')[1]);
+  const landingFile = query.get('file') ?? undefined;
+  const landingTab = workbenchTab(query.get('tab')) ?? (landingFile ? 'Code' : undefined);
+  // The result may open Diff from a panel where this workspace was not mounted.
+  const [snapshot, setSnapshot] = useState<WorkspaceSource | null>(() => initialWorkspace ?? null);
+  const [tab, showTab] = useState<Tab>(landingTab ?? 'Code');
+  const [selectedPath, setPath] = useState(landingFile);
+  const [drafts, editDrafts] = useState<ReadonlyMap<string, Draft>>(() => new Map());
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -51,10 +59,27 @@ export function useWorkspace({ id, invoke }: { id: string; invoke: Invoke }) {
   const previewConnection = usePreviewChanges(id);
   const { revision: previewRevision } = previewConnection;
   const readOnce = useRef(false);
+  const pickedTab = useRef(Boolean(landingTab));
   const preferredPath = snapshot?.platform === 'linked' ? 'packages/core/logic.ts' : snapshot?.platform === 'expo' ? 'src/App.tsx' : 'src/App.jsx';
   const files = snapshot?.files ?? {};
   const path = selectedPath ?? (Object.hasOwn(files, preferredPath) ? preferredPath
     : Object.keys(files).find(isEditableSourcePath) ?? preferredPath);
+  const draft = drafts.get(path);
+  const file = tab === 'Code' && Object.hasOwn(files, path) ? path : undefined;
+  usePageDetails(route ?? workspaceLandingPath(id), { appId: id, tab: workbenchTabId(tab), file, selection: file ? { type: 'file', id: file } : undefined });
+
+  useLayoutEffect(() => {
+    if (!landingTab) return;
+    pickedTab.current = true;
+    showTab(landingTab);
+    if (landingFile) setPath(landingFile);
+  }, [route, landingTab, landingFile]);
+
+  const setTab = useCallback((next: Tab) => {
+    pickedTab.current = true;
+    showTab(next);
+    if (landingTab && landingTab !== next) replaceRoute?.(workspaceLandingPath(id));
+  }, [id, landingTab, replaceRoute]);
 
   const applySnapshot = useCallback((next: WorkspaceSource) => {
     setSnapshot((previous) => {
@@ -71,7 +96,7 @@ export function useWorkspace({ id, invoke }: { id: string; invoke: Invoke }) {
     void invoke('workspace.read_source', { id }, controller.signal).then((workspace) => {
       if (controller.signal.aborted) return;
       applySnapshot(workspace);
-      if (!readOnce.current && Object.keys(workspace.files).length) setTab('Preview');
+      if (!readOnce.current && !pickedTab.current && Object.keys(workspace.files).length) showTab('Preview');
       readOnce.current = true;
     }).catch((failure: Error) => { if (!controller.signal.aborted) setError(failure.message); });
     return () => controller.abort();
@@ -86,27 +111,35 @@ export function useWorkspace({ id, invoke }: { id: string; invoke: Invoke }) {
   }, [applySnapshot]);
 
   function select(nextPath: string) {
-    if (draft !== null && draft.content !== snapshot?.files[path]) {
+    if (draft && draft.content !== snapshot?.files[path]) {
       setError('Save or discard your edit before switching files.');
       return;
     }
+    setDraft(null);
     setPath(nextPath);
-    editDraft(null);
+    if (landingFile && landingFile !== nextPath) replaceRoute?.(workspaceLandingPath(id, 'Code'));
     setError('');
   }
 
   function setDraft(content: string | null) {
-    if (snapshot) editDraft((current) => content === null ? null : { content, revision: current?.revision ?? snapshot.revision });
+    const revision = snapshot?.revision;
+    editDrafts(current => {
+      if (content === null && !current.has(path) || content !== null && !revision) return current;
+      const next = new Map(current);
+      if (content === null) next.delete(path);
+      else if (revision) next.set(path, { content, revision: current.get(path)?.revision ?? revision });
+      return next;
+    });
   }
 
   async function save() {
-    if (draft === null || saving) return;
+    if (!draft || saving) return;
     setSaving(true);
     setError('');
     try {
       const workspace = await invoke('workspace.save_file', { id, path, content: draft.content, revision: draft.revision });
       applySnapshot(workspace);
-      editDraft(null);
+      setDraft(null);
       setBuildStatus(`Saved ${path}.`);
     } catch (failure) {
       setError((failure as Error).message);

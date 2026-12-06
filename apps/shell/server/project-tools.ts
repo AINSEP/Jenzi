@@ -3,7 +3,9 @@ import { designId } from './design/store.ts';
 import { ToolInputError, type ToolRegistration } from '@jini-ai/core';
 import { findCapabilityInputError, type CapabilityDef, type CapabilityInputSchema } from '@jini-ai/core/contracts/capabilities';
 import { appIdPattern, appPlatforms, type AppPlatform, type AppSummary, type Files, type Operations, type PhonePreviewStatus, type PreviewObservation, type PreviewStatus, type WindowEvent, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
-import { livePreviewPath, workspacePath } from '../src/shared/paths.ts';
+import { livePreviewPath } from '../src/shared/paths.ts';
+import { designPath, type OpenBoard } from '../src/shared/design.ts';
+import { boardPath, workbenchTab, workbenchTabId, workspaceLandingPath, type PageContext } from '../src/shared/shell-pages.ts';
 import { needsApproval, type ToolEffect } from '../src/shared/engine-policy.ts';
 import { createExpoPreview } from './expo-preview.ts';
 import { InvalidBoardCommand, type LinkedPreviewListeners } from './linked.ts';
@@ -36,7 +38,13 @@ const filesInput = {
 const capabilities = {
   ...designCapabilities,
   'apps.list': { description: 'List existing Jenzi apps with their IDs, names and platforms.', risk: 'read', properties: {} },
-  'apps.open': { description: 'Open an existing app by ID in the calling Jenzi window. Returns its workspace route.', risk: 'write', properties: { id: { type: 'string' } }, required: ['id'] },
+  'apps.open': { description: 'Finish by opening the result in the calling Jenzi window. Use appId and tab (Code, Diff, Preview, Design, Board, or Phone). Use file with Code, boardId and screenId with Design, or taskId with Board. Returns the validated route and selection and queues one landing for the end of the turn. Without a caller window it only returns the destination.',
+    risk: 'write', properties: {
+      appId: { type: 'string' }, id: { type: 'string', description: 'Legacy alias for appId.' },
+      page: { type: 'string', enum: ['workspace', 'design', 'board'] },
+      tab: { type: 'string' }, file: { type: 'string' }, boardId: { type: 'string' }, screenId: { type: 'string' }, taskId: { type: 'string' },
+    } },
+  'shell.page_context': { description: 'Read where the user was at the start of this turn in the calling window: route, page, app ID, tab and selected file, Design board/screen, or Board task. Does not navigate.', risk: 'read', properties: {} },
   'apps.create': { description: 'Create a Jenzi project. Use react for browser, expo for mobile, or linked for the paired Web + Expo task template.', risk: 'write', properties: { name: { type: 'string' }, platform: platformInput }, required: ['name'] },
   'workspace.rename_app': { description: 'Rename the current Jenzi app. This updates its displayed name without moving or rebuilding the project.', risk: 'write', properties: { name: { type: 'string' } }, required: ['name'] },
   'workspace.read': { description: 'List the current project files. Pass a path to read that file.', risk: 'read', properties: { path: { type: 'string' } } },
@@ -57,26 +65,25 @@ type ProjectTool = keyof typeof capabilities;
 type DesignTool = keyof typeof designCapabilities;
 // The host classifies effects. A write's ability to change local state does not make it consequential.
 const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffect[]> = {
-  'apps.list': ['read'], 'apps.open': ['write'], 'apps.create': ['write'], 'workspace.apply_starter': ['write'], 'workspace.rename_app': ['write'], 'workspace.read': ['read'], 'workspace.write_files': ['write'],
+  'apps.list': ['read'], 'apps.open': ['write'], 'shell.page_context': ['read'], 'apps.create': ['write'], 'workspace.apply_starter': ['write'], 'workspace.rename_app': ['write'], 'workspace.read': ['read'], 'workspace.write_files': ['write'],
   'workspace.board': ['write'], 'workspace.phone_qr': ['write'], 'workspace.preview_status': ['read'], 'workspace.build': ['write'], 'workspace.refresh_preview': ['write'],
 };
 
 const isDesignTool = (tool: string): tool is DesignTool => Object.hasOwn(designCapabilities, tool);
 const workspaceTool = (tool: string) => tool.startsWith('workspace.') || isDesignTool(tool);
+const availableIn = (tool: string, workspace: boolean) => tool === 'apps.open' || tool === 'shell.page_context' || workspace === workspaceTool(tool);
+const toolIds = Object.keys(capabilities) as ProjectTool[];
 
-export function engineToolCatalog(workspace: boolean) {
-  return (Object.keys(capabilities) as ProjectTool[])
-    .filter((tool) => workspace === workspaceTool(tool))
-    .map((tool) => {
-      const { description, risk, ...schema } = capabilities[tool];
-      const capability: CapabilityDef = { id: tool.replace('.', '_'), description, risk, surface: 'server',
-        inputSchema: { type: 'object', additionalProperties: false, ...schema } };
-      return { tool, capability };
-    });
+function catalogEntry(tool: ProjectTool) {
+  const { description, risk, ...schema } = capabilities[tool];
+  const capability: CapabilityDef = { id: tool.replace('.', '_'), description, risk, surface: 'server',
+    inputSchema: { type: 'object', additionalProperties: false, ...schema } };
+  return { tool, capability };
 }
+export const engineToolCatalog = (workspace: boolean) => toolIds.filter(tool => availableIn(tool, workspace)).map(catalogEntry);
 
 export type WorkspaceScope = { id: string; snapshot: WorkspaceSource; updated?: WorkspaceSnapshot; renamedApp?: AppSummary };
-export type AgentToolScope = { workspace?: WorkspaceScope; designTurn?: DesignTurn; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onWindowEvent?: (event: WindowEvent) => void; windowId?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[] };
+export type AgentToolScope = { workspace?: WorkspaceScope; designTurn?: DesignTurn; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onWindowEvent?: (event: WindowEvent) => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[] };
 
 function fileEntries(value: unknown): unknown[] {
   return Array.isArray(value) ? value : Object.entries(object(value)).map(([path, content]) => ({ path, content }));
@@ -117,6 +124,63 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   const projects = createProjects(dataDir, expo, onChanged);
   const design = createDesignTools(dataDir);
 
+  async function findApp(value: unknown) {
+    if (typeof value !== 'string' || !appIdPattern.test(value)) throw new BadRequest('Invalid app ID.');
+    return projects.summary(value).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') throw new BadRequest('App not found.');
+      throw error;
+    });
+  }
+
+  async function openApp(args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal) {
+    if (args.id !== undefined && args.appId !== undefined && args.id !== args.appId) throw new BadRequest('Provide only one app ID.');
+    const app = await findApp(args.appId ?? args.id ?? scope.workspace?.id);
+    const { id } = app;
+    const tabName = typeof args.tab === 'string' ? args.tab.toLowerCase() : undefined;
+    const tab = tabName === 'phone' ? 'Preview' : workbenchTab(tabName);
+    const namedPage = tabName === 'design' || tabName === 'board' ? tabName : tab ? 'workspace' : undefined;
+    if (tabName !== undefined && !namedPage) throw new BadRequest('Choose Code, Diff, Preview, Design, Board, or Phone.');
+    if (tabName === 'phone' && app.platform === 'react') throw new BadRequest('This app does not use Expo.');
+    const page = args.page ?? namedPage ?? (args.boardId !== undefined || args.screenId !== undefined ? 'design' : args.taskId !== undefined ? 'board' : 'workspace');
+    if (namedPage && namedPage !== page) throw new BadRequest('The page and tab must match.');
+    if ((args.boardId !== undefined || args.screenId !== undefined) && page !== 'design'
+      || args.taskId !== undefined && page !== 'board' || args.file !== undefined && (page !== 'workspace' || tab && tab !== 'Code')) {
+      throw new BadRequest('Choose a selection that belongs to the destination page.');
+    }
+    let destination: PageContext;
+    let item = app.name;
+    if (page === 'design') {
+      const boardId = args.boardId === undefined ? undefined : designId(args.boardId, 'board');
+      const screenId = args.screenId === undefined ? undefined : designId(args.screenId, 'screen');
+      if (screenId && !boardId) throw new BadRequest('Provide the Design board ID for this screen.');
+      const board = boardId ? await design.dispatch('design.board.open', id, { boardId }, signal) as OpenBoard : undefined;
+      const screen = screenId ? board?.screens.find(screen => screen.id === screenId) : undefined;
+      if (screenId && !screen) throw new BadRequest('Design screen not found on this board.');
+      destination = { page, route: designPath(id, boardId, screenId), appId: id, boardId, screenId,
+        selection: screenId ? { type: 'screen', id: screenId } : boardId ? { type: 'board', id: boardId } : undefined };
+      item = screen?.title ?? board?.title ?? item;
+    } else if (page === 'board') {
+      if (app.platform !== 'linked') throw new BadRequest('The Board is available only in linked apps.');
+      const taskId = args.taskId === undefined ? undefined : string(args.taskId, 100);
+      const task = taskId === undefined ? undefined : expo.linked.board(id).tasks.find(task => task.id === taskId);
+      if (taskId !== undefined && !task) throw new BadRequest('Task not found on this Board.');
+      destination = { page, route: boardPath(id, taskId), appId: id, taskId, selection: task && { type: 'task', id: task.id } };
+      item = task?.title ?? item;
+    } else {
+      const file = args.file === undefined ? undefined : string(args.file, 150);
+      if (file !== undefined && !Object.hasOwn((await projects.readSource(id, signal)).files, file)) throw new BadRequest('File not found in this project.');
+      const landingTab = tab ?? (file ? 'Code' : undefined);
+      destination = { page: 'workspace', route: workspaceLandingPath(id, landingTab, file), appId: id,
+        tab: landingTab && workbenchTabId(landingTab), file, selection: file ? { type: 'file', id: file } : undefined };
+      item = file ?? item;
+    }
+    signal.throwIfAborted();
+    const legacy = Object.keys(args).length === 1 && args.id !== undefined;
+    const queued = Boolean(scope.windowId && scope.onWindowEvent);
+    if (queued) scope.onWindowEvent?.({ type: 'navigate', route: destination.route, ...(legacy ? {} : { actor: 'agent' }) });
+    return legacy ? { app, route: destination.route } : { app, ...destination, item, queued };
+  }
+
   async function save(input: Record<string, unknown>, signal: AbortSignal, editorSave = false) {
     const id = string(input.id, 36);
     const patch = sourceFiles(editorSave ? [{ path: input.path, content: input.content }] : fileEntries(input.files));
@@ -147,6 +211,11 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       }
       case 'workspace.read': return projects.readWorkspace(string(input.id, 36), signal);
       case 'workspace.read_source': return projects.readSource(string(input.id, 36), signal);
+      case 'workspace.board': {
+        const app = await findApp(input.id);
+        if (app.platform !== 'linked') throw new BadRequest('The Board is available only in linked apps.');
+        return expo.linked.board(app.id);
+      }
       case 'workspace.preview': return projects.readPreview(string(input.id, 36), { signal });
       case 'workspace.save_file': return save(input, signal, true);
       case 'workspace.build':
@@ -181,17 +250,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       ? { ...args, files: fileEntries(args.files) } : args;
     const error = findCapabilityInputError({ capability: entry.capability, input });
     if (error) throw new BadRequest(error);
-    if (tool === 'apps.open') {
-      const id = string(args.id, 36);
-      if (!appIdPattern.test(id)) throw new BadRequest('Invalid app ID.');
-      const app = await projects.summary(id).catch(error => {
-        if (error.code === 'ENOENT') throw new BadRequest('App not found.');
-        throw error;
-      });
-      const route = workspacePath(app.id);
-      scope.onWindowEvent?.({ type: 'navigate', route });
-      return { app, route };
-    }
+    if (tool === 'apps.open') return openApp(args, scope, signal);
+    if (tool === 'shell.page_context') return scope.pageContext ?? null;
     if (!workspace) return dispatch(tool, args, signal);
     if (tool === 'workspace.board') {
       if (workspace.snapshot.platform !== 'linked') throw new BadRequest('The Board is available only in linked apps.');
@@ -252,10 +312,10 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   }
 
   function registrations(scopeOf: (input: { runId: string }) => AgentToolScope | null, principalId: string): ToolRegistration[] {
-    return [...engineToolCatalog(false), ...engineToolCatalog(true)].map(({ tool, capability }) => {
+    return toolIds.map(catalogEntry).map(({ tool, capability }) => {
       const scoped = (runId: string) => {
         const scope = scopeOf({ runId });
-        return scope && Boolean(scope.workspace) === workspaceTool(tool) ? scope : null;
+        return scope && availableIn(tool, Boolean(scope.workspace)) ? scope : null;
       };
       return {
         descriptor: { id: tool, description: capability.description, inputSchema: capability.inputSchema,

@@ -2,6 +2,8 @@ import type { DesignOperations } from './design.ts';
 import type { ChatMessage } from '@jini-ai/chat/core';
 import type { ChatConversation } from '@jini-ai/chat/store';
 import type { RevisionToken } from '@jini-ai/vibecoding/core';
+import type { Board } from '../../../../examples/linked-task-list/packages/core/types.ts';
+import type { PageContext } from './shell-pages.ts';
 
 export type Files = Record<string, string>;
 export type FileWrite = { path: string; content: string };
@@ -45,7 +47,7 @@ export type EngineId = keyof typeof engineNames;
 export type EngineSelection = { agentId: EngineId; model?: string; reasoning?: string };
 export const showPhonePreviewEvent = 'jenzi:show-phone-preview';
 export const phonePreviewOperation = 'workspace.phone_preview';
-export type WindowEvent = { type: 'navigate'; route: string } | { type: 'show-phone-preview'; id: string };
+export type WindowEvent = { type: 'navigate'; route: string; actor?: 'agent' } | { type: 'show-phone-preview'; id: string };
 export type PhonePreviewStatus = 'pending' | 'ready' | 'stopped' | 'sdk-required';
 export type AgentReply = { text: string; workspace?: WorkspaceSource; app?: AppSummary; error?: string };
 export type AgentInventory = {
@@ -68,6 +70,7 @@ export type Operations = DesignOperations & {
   'apps.create': { input: { name: string; platform?: AppPlatform }; output: AppSummary };
   'workspace.read': { input: { id: string }; output: Pick<WorkspaceSource, 'files' | 'platform'> };
   'workspace.read_source': { input: { id: string }; output: WorkspaceSource };
+  'workspace.board': { input: { id: string }; output: Board };
   'workspace.save_file': { input: { id: string; path: string; content: string; revision: RevisionToken }; output: WorkspaceSource };
   'workspace.preview': { input: { id: string; viewId?: string }; output: PreviewView };
   'workspace.preview_shown': { input: { id: string; viewId: string; leaseVersion: number; visible?: boolean }; output: object };
@@ -81,7 +84,7 @@ export type Operations = DesignOperations & {
   'workspace.refresh_preview': { input: { id: string }; output: PreviewView };
   'workspace.offline_todo': { input: { id: string }; output: WorkspaceSnapshot };
   'agent.inventory': { input: { rescan?: boolean }; output: AgentInventory[] };
-  'agent.reply': { input: { id?: string; selection: EngineSelection; prompt: string; threadId?: string; message?: string; previousReplyId?: string; replyId?: string; preferSubagents?: boolean; folders?: string[]; windowId?: string; windowEvents?: true }; output: AgentReply };
+  'agent.reply': { input: { id?: string; selection: EngineSelection; prompt: string; threadId?: string; message?: string; previousReplyId?: string; replyId?: string; preferSubagents?: boolean; folders?: string[]; windowId?: string; windowEvents?: true; pageContext?: PageContext }; output: AgentReply };
 };
 export type Invoke = <K extends keyof Operations>(
   tool: K, input: Operations[K]['input'], signal?: AbortSignal,

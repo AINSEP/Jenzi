@@ -1,0 +1,13 @@
+{
+  "page": "workspace",
+  "tab": "code",
+  "shows": "Project files and the source editor with the current app name.",
+  "tools": {
+    "workspace.read": "List project-relative paths or pass path to read one file. Reread before a typed write after native edits.",
+    "workspace.write_files": "Write complete files at the current revision. Build-gated edits are saved together. Keep the app's platform. In a React starter, mount src/main.jsx in #root. For Expo use src/App.tsx with a default component and share logic in src/hooks.ts.",
+    "workspace.apply_starter": "Use starter offline-todo only in an empty React app.",
+    "workspace.rename_app": "Save the app name using its typed command.",
+    "apps.open": "Use appId, tab Code, and file set to the exact project-relative path."
+  },
+  "approval": "Local code edits and builds using installed tools can proceed. Ask before deleting files or fetching tools, dependencies or SDKs."
+}

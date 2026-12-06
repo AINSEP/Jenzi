@@ -18,6 +18,7 @@ import { reporter, routeHost } from './daemon-http.ts';
 import { BadRequest, createProjectTools, object, string, type AgentToolScope } from './project-tools.ts';
 import { expoRegistry, ExpoSetupRequired } from './expo-cache.ts';
 import type { LinkedPreviewListeners } from './linked.ts';
+import { turnPageContext } from './page-context.ts';
 import type { PortPlan } from './port-plan.ts';
 import { expoDependencies } from './starter.ts';
 import { createWorkspaceTerminal } from './terminal.ts';
@@ -254,7 +255,8 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
       onTimeout: () => idle.abort(new Error('The engine made no progress for three minutes.')) });
     const signal = AbortSignal.any([requestSignal, idle.signal]);
     const onProgress = () => { if (!signal.aborted) watchdog.noteActivity({}); };
-    const scope: AgentToolScope = { replyLength, onWindowEvent, windowId, preferSubagents: input.preferSubagents !== false };
+    const scope: AgentToolScope = { replyLength, onWindowEvent, windowId, userMessage: message ?? prompt,
+      pageContext: windowId ? turnPageContext(input.pageContext) : null, preferSubagents: input.preferSubagents !== false };
     const attachmentRunId = randomUUID();
     let baseline: Awaited<ReturnType<typeof projects.readSource>> | undefined;
     let result: AgentReply = { text: '' };
@@ -316,13 +318,20 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
       stream.send({ event: { kind, data, opaqueCursor: String(++cursor) } });
     }
     const output = sendWebResponse({ response: stream.response, res: response });
+    let landing: Extract<WindowEvent, { type: 'navigate' }> | undefined;
     try {
       const result = await reply(input, signal, (event) => send('agent', event), receivedAt,
-        input.windowEvents === true ? (event) => send('window', event) : undefined);
+        input.windowEvents === true && input.windowId ? (event) => {
+          if (event.type === 'navigate') landing = event;
+          else send('window', event);
+        } : undefined);
       if (result.workspace) send('workspace', result.workspace);
       if (result.app) send('app', result.app);
       if (result.error) send('error', { message: result.error });
-      else send('end', {});
+      else {
+        if (landing) send('window', landing);
+        send('end', {});
+      }
     } catch (error) {
       send('error', { message: error instanceof Error ? error.message : 'The engine failed.' });
     } finally {

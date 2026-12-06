@@ -13,13 +13,15 @@ async function unseal(path) {
   }
 }
 
-export async function actionFixture(t) {
-  const scratch = await mkdtemp(join(tmpdir(), 'jenzi-actions-'));
+export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = false } = {}) {
+  await mkdir(scratchRoot, { recursive: true });
+  const scratch = await mkdtemp(join(scratchRoot, 'jenzi-actions-'));
   const profile = join(scratch, 'profile');
   const bin = join(scratch, 'bin');
   const launches = join(scratch, 'launches.jsonl');
   const path = process.env.PATH;
   const previousDataDir = process.env.JENZI_SHELL_DATA_DIR;
+  const previousCodexHome = process.env.CODEX_HOME;
   const hash = createHash('sha256').update(profile).digest('hex').slice(0, 24);
   let shell, browser;
   t.after(async () => {
@@ -28,6 +30,8 @@ export async function actionFixture(t) {
         process.env.PATH = path;
         if (previousDataDir === undefined) delete process.env.JENZI_SHELL_DATA_DIR;
         else process.env.JENZI_SHELL_DATA_DIR = previousDataDir;
+        if (previousCodexHome === undefined) delete process.env.CODEX_HOME;
+        else process.env.CODEX_HOME = previousCodexHome;
         await rm(join(homedir(), '.jenzi-agent-' + hash), { recursive: true, force: true });
         await unseal(scratch);
         await rm(scratch, { recursive: true, force: true });
@@ -37,6 +41,14 @@ export async function actionFixture(t) {
   await mkdir(bin);
   const fixture = await readFile(new URL('./fixtures/claude.mjs', import.meta.url), 'utf8');
   await writeFile(join(bin, 'claude'), fixture.replace(/'__LAUNCH_LOG__'/, JSON.stringify(launches)), { mode: 0o700 });
+  for (const name of ['mcp-tool-roster.mjs', ...(probeCodex ? ['codex'] : [])]) {
+    const source = await readFile(new URL('./fixtures/' + name.replace(/^codex$/, 'codex.mjs'), import.meta.url), 'utf8');
+    await writeFile(join(bin, name), source.replace(/'__LAUNCH_LOG__'/, JSON.stringify(launches)), { mode: 0o700 });
+  }
+  if (probeCodex) {
+    process.env.CODEX_HOME = join(scratch, 'codex-home');
+    await mkdir(process.env.CODEX_HOME);
+  }
   process.env.PATH = bin + ':' + path;
   process.env.JENZI_SHELL_DATA_DIR = profile;
   shell = await startShell();
@@ -57,19 +69,20 @@ export async function actionFixture(t) {
     await tab.goto(shell.url + route);
     return tab;
   }
-  const prompt = (steps, target) => 'Fixture tool calls ' + Buffer.from(JSON.stringify(steps.map(step => ({ ...step, target })))).toString('base64url');
+  const prompt = (steps, target, message = '') => (message && message + '\n\n') + 'Fixture tool calls ' + Buffer.from(JSON.stringify(steps.map(step => ({ ...step, target })))).toString('base64url');
+  const log = async () => (await readFile(launches, 'utf8')).trim().split('\n').map(JSON.parse);
   async function records(steps, target) {
-    const lines = (await readFile(launches, 'utf8')).trim().split('\n').map(JSON.parse);
+    const lines = await log();
     const rows = lines.filter(row => row.target === target);
     assert.deepEqual(rows.map(({ toolId, input }) => ({ toolId, input })), steps.map(({ toolId, input }) => ({ toolId, input })),
       'The fixture did not reach the Jini tool bridge: ' + JSON.stringify(lines.filter(row => row.fixtureError)));
     return rows.map(({ result }) => result);
   }
-  async function send(tab, steps) {
+  async function send(tab, steps, message) {
     const target = randomUUID();
     const dock = tab.getByRole('complementary', { name: 'Assistant' });
     if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Agent chat', exact: true }).click();
-    await dock.getByPlaceholder('Message Jenzi…').fill(prompt(steps, target));
+    await dock.getByPlaceholder('Message Jenzi…').fill(prompt(steps, target, message));
     // Clone the stream in the page before Jini cancels its reader at the terminal frame.
     await tab.evaluate(() => {
       const original = window.fetch;
@@ -98,7 +111,20 @@ export async function actionFixture(t) {
     assertTurn(events);
     return { events, results: await records(steps, target) };
   }
-  return { url: shell.url, profile, call, page, turn, send };
+  async function probe(engine, message) {
+    const target = randomUUID();
+    const response = await request('agent.reply', {
+      selection: { agentId: engine, model: engine === 'claude' ? 'claude-sonnet-fixture' : 'gpt-6.1-sol' },
+      prompt: message + '\nFixture tool roster ' + target, message: message + '\nFixture tool roster ' + target, preferSubagents: false,
+    }, 'text/event-stream');
+    assert.equal(response.status, 200);
+    assertTurn(parseEvents(await response.text()));
+    const row = (await log()).find(row => row.rosterTarget === target);
+    assert.ok(row, 'No engine MCP roster recorded for ' + engine);
+    assert.equal(row.rosterError, undefined);
+    return row.roster;
+  }
+  return { url: shell.url, profile, call, page, turn, send, probe };
 }
 
 function parseEvents(text) {

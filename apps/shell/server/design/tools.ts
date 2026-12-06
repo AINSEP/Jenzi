@@ -19,7 +19,8 @@ const versionRequired = [...screenRequired, 'revision'] as const;
 export const designCapabilities = {
   'design.board.list': { description: 'List Design boards for this workspace.', risk: 'read', properties: {} },
   'design.board.create': { description: 'Create an empty Design board for this workspace.', risk: 'write', properties: title, required: ['title'] },
-  'design.board.open': { description: 'Open this Design board in the calling window and return its contents and route.', risk: 'read', properties: board, required: boardRequired },
+  'design.board.open': { description: 'Read a Design board and return its contents and route. Pass navigate:false to leave the calling window in place (use apps.open for the final landing). Omit navigate to keep the legacy board-only landing.', risk: 'read',
+    properties: { ...board, navigate: { type: 'boolean' } }, required: boardRequired },
   'design.screen.add': { description: 'Add an editable HTML screen at canvas coordinates. Frames are phone, tablet or desktop.', risk: 'write', properties: { ...board, ...fields }, required: ['boardId', 'title', 'frame', 'html'] },
   'design.screen.update': { description: 'Patch a screen using its current revision. Only supplied fields change.', risk: 'write', properties: { ...version, ...fields }, required: versionRequired },
   'design.screen.duplicate': { description: 'Duplicate a screen using its current revision.', risk: 'write', properties: version, required: versionRequired },
@@ -174,7 +175,7 @@ export function createDesignTools(dataDir: string) {
       case 'design.board.open': {
         const board = publicBoard(await store.read(id, boardId));
         const route = designPath(id, board.id);
-        onWindowEvent?.({ type: 'navigate', route });
+        if (input.navigate !== false) onWindowEvent?.({ type: 'navigate', route });
         return { ...board, route };
       }
       case 'design.capture.poll': return captures.poll(id, designId(boardId, 'board'), designId(input.viewId, 'view'), input.busy === true);

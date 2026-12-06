@@ -1,0 +1,11 @@
+{
+  "page": "apps",
+  "shows": "The user's local app list and the unscoped assistant. React and Expo projects start empty. Linked projects start with a paired Web + Expo task app.",
+  "tools": {
+    "shell.page_context": "Read where this window was at send time. Lobby or chat may have no current app.",
+    "apps.list": "Find the exact app ID and platform.",
+    "apps.create": "Create a local app with name and platform: react, expo, or linked.",
+    "apps.open": "Use appId and, for a result, the most useful tab. Without a caller window the tool returns a route only."
+  },
+  "approval": "Creating or opening a local app needs no extra approval. Ask before downloads, publication or deletion."
+}

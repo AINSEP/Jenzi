@@ -48,7 +48,7 @@ export function useShell() {
     sessionStorage.setItem('jenzi-current-app', requestedId);
     setLastId(requestedId);
   }, [activeApp?.id, requestedId]);
-  return { apps, activeApp, pathname };
+  return { apps, activeApp, pathname, route };
 }
 
 export const themeEnvironment = {

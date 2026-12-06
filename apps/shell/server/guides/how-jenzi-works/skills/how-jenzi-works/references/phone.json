@@ -1,0 +1,10 @@
+{
+  "page": "workspace",
+  "tab": "preview",
+  "shows": "Phone controls for Expo and linked apps, within Preview. The owner starts a real-device LAN development session.",
+  "tools": {
+    "workspace.phone_qr": "Use show to surface Phone controls for the current app, status to check the session without exposing its URL or token, and stop to stop sharing.",
+    "apps.open": "Use appId and tab Phone to land on the Expo or linked project's Preview. This does not start sharing."
+  },
+  "approval": "Showing Phone controls is local. The owner clicks Start for LAN sharing and separately approves any SDK download. For native verification, use installed project commands or the owner's chosen device. Report which checks actually ran."
+}

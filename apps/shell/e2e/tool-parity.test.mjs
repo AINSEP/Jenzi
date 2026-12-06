@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { test } from 'node:test';
 import { engineToolCatalog } from '../server/project-tools.ts';
 import { showPhonePreviewEvent } from '../src/shared/contracts.ts';
@@ -23,7 +23,10 @@ test('an unmapped operation or unguided tool fails parity', async () => {
     { kind: 'missing-tool', operation: 'apps.list', tool: 'apps.list' },
     { kind: 'unmapped-operation', operation: 'apps.open' },
   ]);
-  const guideText = await readFile(new URL('../server/guides/how-jenzi-works/skills/how-jenzi-works/SKILL.md', import.meta.url), 'utf8');
+  const root = new URL('../server/guides/how-jenzi-works/skills/how-jenzi-works/', import.meta.url);
+  const refs = new URL('references/', root);
+  const guideText = (await Promise.all([readFile(new URL('SKILL.md', root), 'utf8'),
+    ...(await readdir(refs)).map(file => readFile(new URL(file, refs), 'utf8'))])).join('\n');
   const catalog = [...engineToolCatalog(false), ...engineToolCatalog(true)].map(({ tool }) => tool);
   assert.deepEqual(checkParity({ parity, catalog, guideText }), []);
 });
