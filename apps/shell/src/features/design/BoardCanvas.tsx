@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ComponentProps } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { Excalidraw, CaptureUpdateAction, FONT_FAMILY, convertToExcalidrawElements } from '@excalidraw/excalidraw';
 import '@excalidraw/excalidraw/index.css';
 import { SketchEditor, realSketchEditorEngine, type ExcalidrawImperativeAPI, type SketchEditorDependencies } from '@jini-ai/ui/sketch-editor';
@@ -7,40 +7,48 @@ import { ScreenFrame } from './ScreenFrame';
 
 const headerHeight = 32;
 type ElementInput = NonNullable<Parameters<typeof convertToExcalidrawElements>[0]>[number];
+type EngineProps = ComponentProps<typeof Excalidraw>;
 type DesignSceneValue = { appId: string; board: DesignBoard; onBuild: (screen: Screen) => void; busy: boolean };
 const DesignScene = createContext<DesignSceneValue | null>(null);
-const link = (id: string) => 'about:blank#' + id;
 
-function EmbeddedEngine(props: ComponentProps<typeof Excalidraw>) {
+function BoardEngine(props: EngineProps) {
   const scene = useContext(DesignScene);
   const board = scene?.board;
   const [api, setApi] = useState<ExcalidrawImperativeAPI>();
   const [initialFit, setInitialFit] = useState(false);
+  const cardLayer = useRef<HTMLDivElement>(null);
+  const cards = useMemo(() => [
+    ...(board?.screens ?? []).map(screen => ({
+      screen, id: screen.id, x: screen.x, y: screen.y,
+      width: frames[screen.frame].width, height: screen.contentHeight,
+    })),
+    ...(board?.assets ?? []).map(asset => ({ asset, id: asset.id, x: asset.x, y: asset.y, ...referenceSize(asset) })),
+  ], [board]);
   const elements = useMemo(() => {
-    const source: ElementInput[] = (board?.screens ?? []).map(screen => ({
-      type: 'rectangle', id: screen.id, x: screen.x, y: screen.y,
-      width: frames[screen.frame].width, height: screen.contentHeight + headerHeight, strokeColor: 'transparent',
+    // Linkless bounds keep fit and scrolling aware of cards drawn in the DOM layer.
+    const source: ElementInput[] = cards.map(({ id, x, y, width, height }) => ({
+      type: 'rectangle', id, x, y, width, height: height + headerHeight, strokeColor: 'transparent',
     }));
-    for (const asset of board?.assets ?? []) {
-      const { width, height } = referenceSize(asset);
-      source.push({ type: 'rectangle', id: asset.id, x: asset.x, y: asset.y, width, height: height + headerHeight, strokeColor: 'transparent' });
-    }
     for (const { id, kind, text, x, y, appearance } of board?.sketch ?? []) {
       if (kind === 'note') source.push({ type: 'text', id, x, y, text: text || 'Note',
         ...(appearance === 'section-heading' ? { fontFamily: FONT_FAMILY.Helvetica, fontSize: 34 } : { fontSize: 26 }) });
       if (kind === 'arrow') source.push({ type: 'arrow', id, x, y, points: [[0, 0], [140, 60]], endArrowhead: 'arrow' });
       if (kind === 'box') source.push({ type: 'rectangle', id, x, y, width: 160, height: 100 });
     }
-    const embeds = new Set([...(board?.screens ?? []), ...(board?.assets ?? [])].map(item => item.id));
-    // Conversion supplies the standard size/rotation/style fields on a
-    // rectangle. Excalidraw's converter passes iframe-like inputs through.
-    return convertToExcalidrawElements(source, { regenerateIds: false }).map(element =>
-      embeds.has(element.id) ? { ...element, type: 'embeddable' as const, link: link(element.id) } : element);
-  }, [board]);
+    return convertToExcalidrawElements(source, { regenerateIds: false });
+  }, [board, cards]);
   const handleApi = useCallback((value: ExcalidrawImperativeAPI) => {
     setApi(value);
     props.excalidrawAPI?.(value);
   }, [props.excalidrawAPI]);
+  const positionCards = useCallback<NonNullable<EngineProps['onScrollChange']>>((scrollX, scrollY, zoom) => {
+    // Match the scene-to-viewport transform without rerendering the previews on pan or zoom.
+    if (cardLayer.current) {
+      const scale = zoom.value;
+      cardLayer.current.style.transform = `translate(${scrollX * scale}px, ${scrollY * scale}px) scale(${scale})`;
+    }
+    props.onScrollChange?.(scrollX, scrollY, zoom);
+  }, [props.onScrollChange]);
   useEffect(() => {
     if (!api) return;
     api.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER });
@@ -54,24 +62,26 @@ function EmbeddedEngine(props: ComponentProps<typeof Excalidraw>) {
   }, [api, elements, initialFit]);
   return <>
     <Excalidraw {...props} autoFocus={false} viewModeEnabled excalidrawAPI={handleApi}
-      renderTopRightUI={() => null}
-      validateEmbeddable={(url) => [...(board?.screens ?? []), ...(board?.assets ?? [])].some(item => url === link(item.id))}
-      renderEmbeddable={(element) => {
-        const screen = board?.screens.find(screen => screen.id === element.id);
-        if (screen && scene) return <ScreenFrame screen={screen} onBuild={scene.onBuild} busy={scene.busy} />;
-        const asset = board?.assets.find(item => item.id === element.id);
-        if (!asset || !scene) return null;
-        const { width, height } = referenceSize(asset);
-        return <article className="design-screen design-image">
-          <header><strong>{asset.name}</strong><span>Reference</span></header>
-          <img alt={asset.name} width={width} height={height} src={referencePath(scene.appId, scene.board.id, asset.id)} draggable={false} />
-        </article>;
-      }}>{null}</Excalidraw>
+      renderTopRightUI={() => null} onScrollChange={positionCards}>{null}</Excalidraw>
+    <div className="design-cards">
+      <div className="design-card-layer" ref={cardLayer}>
+        {scene && cards.map(card => <div className="design-card-position" key={card.id}
+          style={{ left: card.x, top: card.y, width: card.width, height: card.height + headerHeight }}>
+          {'screen' in card
+            ? <ScreenFrame screen={card.screen} onBuild={scene.onBuild} busy={scene.busy} />
+            : <article className="design-screen design-image">
+              <header><strong>{card.asset.name}</strong><span>Reference</span></header>
+              <img alt={card.asset.name} width={card.width} height={card.height}
+                src={referencePath(scene.appId, scene.board.id, card.asset.id)} draggable={false} />
+            </article>}
+        </div>)}
+      </div>
+    </div>
     <button className="jini-btn jini-btn-secondary design-fit" type="button" onClick={() => api?.scrollToContent(elements, { fitToContent: true })}>Fit board</button>
   </>;
 }
 
-const dependencies: SketchEditorDependencies = { engine: { ...realSketchEditorEngine, Excalidraw: EmbeddedEngine } };
+const dependencies: SketchEditorDependencies = { engine: { ...realSketchEditorEngine, Excalidraw: BoardEngine } };
 const emptyScene = { elements: [], appState: {}, files: {} };
 export function BoardCanvas({ appId, board, onBuild, busy }: DesignSceneValue) {
   return <div className="dash-panel design-canvas">

@@ -44,6 +44,11 @@
 .design-canvas .design-fit {
   position: absolute; z-index: 4; inset-block-start: var(--space-3); inset-inline-end: var(--space-3);
 }
+.design-cards {
+  position: absolute; inset: 0; z-index: 2; overflow: clip; pointer-events: none;
+}
+.design-card-layer { position: absolute; inset: 0; transform-origin: top left; }
+.design-card-position { position: absolute; }
 .design-canvas .excalidraw-link { display: none; }
 
 .design-inspector { overflow: auto; min-width: 0; }
