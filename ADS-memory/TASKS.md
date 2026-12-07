@@ -402,4 +402,5 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
   - Iron rule: the AI gets a read tool for the same numbers (diagnostics.memory.get). Jini 0.7.9 will ship that tool plus a chip+modal composite. Until then use a thin Jenzi tool over the same sampler, and swap both when 0.7.9 lands.
   - Reference screenshot: Tovu ADS-memory/.local-artifacts/memory-ui/tovu-memory-chip.png. Spec: private Tovu ai-app-template.md section 9b item 7 (read by path only).
 - [ ] Apps Jenzi builds: web apps sample their server's own process tree, not the browser. Add a "memory panel" recipe to the operations plugin's guidance (ask ai-dev-shop-6e) or to how-jenzi-works.
+- Also requested by doitforme-9b (same ask). Additions: groupMemoryMetric from memory-sampler; Tovu reference resources-ipc.ts; the summary can sit in the settings-wheel dropdown or as a chip next to the gear.
 - Order: after the nav merge, next to error boundary/observability (same settings/diagnostics area). Codex builds; Opus designs the chip.
