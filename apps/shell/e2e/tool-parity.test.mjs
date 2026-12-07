@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { test } from 'node:test';
 import { engineToolCatalog } from '../server/project-tools.ts';
-import { showPhonePreviewEvent } from '../src/shared/contracts.ts';
+import { workspacePhonePath } from '../src/shared/shell-pages.ts';
 import { actionFixture } from './action-fixture.mjs';
 
 test('an unmapped operation or unguided tool fails parity', async () => {
@@ -35,10 +35,7 @@ test('the rendered Start phone control has an owner-only parity exemption', { ti
   const { parity } = await import('../server/tool-parity.ts');
   const { call, page } = await actionFixture(t);
   const { id } = await call('apps.create', { name: 'Start control parity', platform: 'linked' });
-  const tab = await page('/workspace?app=' + id);
-  await tab.getByRole('button', { name: 'Open on a real phone', exact: true }).waitFor();
-  await tab.evaluate(({ type, id }) => window.dispatchEvent(new CustomEvent(type, { detail: id })),
-    { type: showPhonePreviewEvent, id });
+  const tab = await page(workspacePhonePath(id));
   const start = tab.getByRole('button', { name: 'Start phone preview', exact: true });
   let receive;
   const invoked = new Promise(resolve => { receive = resolve; });
