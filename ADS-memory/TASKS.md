@@ -394,3 +394,12 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
 
 - Owner decision 2026-12-06: **iPhone first** for phone apps (Expo device preview, guidance, store release). Android stays supported, second.
 - Plugin split is now 7 (owner-approved 2026-12-06): software-engineering 0.4.0 (core), react, expo-rn (standalone, iPhone first), design-taste (opt-in), database, operations, ai-engineering. When ai-dev-shop-6e sends commits and digests, swap Jenzi's 0.3.0 pin in agent-guidance.ts for all of them at once. Rules: core/database/operations/ai-engineering always on, react for web apps, expo-rn for phone apps, design-taste only on request. Keep 0.3.0 until then.
+
+## Memory profiling (owner via tovu-93, 2026-12-06)
+- [ ] Jenzi desktop: put a memory summary chip in the Settings area. Clicking it opens a modal with the full breakdown: an App group (main, renderers, GPU) and a group per running app preview (server, agent, children), each with a Stop button.
+  - Import from Jini 0.7.5, which is already installed: @jini-ai/desktop-host/electron/memory-sampler (readDesktopMemory), @jini-ai/platform/process, @jini-ai/core/contracts/site/contracts-resources, @jini-ai/ui/resource-monitor (ResourceTable, useResourceReadings, createResourceStop).
+  - Policy, as in Tovu apps/desktop/src/desktop-resources.ts + renderer/ResourcesPanel.tsx: count only our own process tree; warn at 1.5 GB per app and at CPU >=80% over two samples; show unknown as unavailable, never 0.
+  - Iron rule: the AI gets a read tool for the same numbers (diagnostics.memory.get). Jini 0.7.9 will ship that tool plus a chip+modal composite. Until then use a thin Jenzi tool over the same sampler, and swap both when 0.7.9 lands.
+  - Reference screenshot: Tovu ADS-memory/.local-artifacts/memory-ui/tovu-memory-chip.png. Spec: private Tovu ai-app-template.md section 9b item 7 (read by path only).
+- [ ] Apps Jenzi builds: web apps sample their server's own process tree, not the browser. Add a "memory panel" recipe to the operations plugin's guidance (ask ai-dev-shop-6e) or to how-jenzi-works.
+- Order: after the nav merge, next to error boundary/observability (same settings/diagnostics area). Codex builds; Opus designs the chip.
