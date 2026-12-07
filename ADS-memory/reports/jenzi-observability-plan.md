@@ -30,6 +30,13 @@ The owner's request was relayed by DoItForMe: every app gets an error boundary p
 - `src/app/main.tsx` has no boundary and no `UiFailureProvider`.
 - `server/api.ts` has some `catch` blocks that send the raw `error.message` to the client, for example around the engine failure.
 
+**Correction from Jini (tovu-93, 2026-12-06): nothing is missing at 7e278ef3f.**
+- `runOperation` comes from `@jini-ai/core/errors/reporter`.
+- `runWithErrorReportScope` comes from `@jini-ai/diagnostics/observability/node`, and is Node only.
+- For the noop analytics port, use `createNoopProductAnalytics({})` from `@jini-ai/analytics/product`. Do not hand-write one.
+- `combineObservabilityPorts` stays in `@jini-ai/diagnostics/observability`; core will not re-export it.
+- So `server/error-response.ts` should wrap `runOperation` rather than reinvent it, and the server should use `runWithErrorReportScope` per request.
+
 ## Changes (all under apps/shell)
 | File | Change |
 |---|---|
