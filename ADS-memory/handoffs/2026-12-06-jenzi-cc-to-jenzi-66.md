@@ -45,4 +45,9 @@ Read this file first, then `ADS-memory/TASKS.md`, which holds the durable backlo
 - No local tests, tsc or dev servers. The owner's own window is the only exception.
 - Every bug needs a failing test first.
 - Replies are short ELI5 and prefixed `Coordinator(Review Mode):`.
-- Sonnet-only subagents until 2026-12-07, except design work.
+- Sonnet-only subagents until 2026-12-07, except design work. The owner asked that this rule be **passed on to whoever takes over after you** too.
+- Jenzi's AI and its agents ask the owner before any download, publish, send, spend or delete (TASKS.md "ask-before"). Otherwise they get full access; never propose narrowing it.
+
+## Final transcript audit (before shutdown)
+- Possibly unanswered: the owner asked "Are we using shadcn?" and said that changing the look "just doesn't" stick. TASKS only covers it as @jini-ai/theming (Jini 0.7.8) and the preview-imports gap (line 306). Give the owner a clear answer on why theme changes don't stick today, and what fixes it.
+- Not a Jenzi item: the 04:17 marketplace/creators/sponsorship message was sent to the wrong chat, per the owner.
