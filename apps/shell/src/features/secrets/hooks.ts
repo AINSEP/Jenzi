@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type FormEvent } from 'react';
 import { useI18n } from '@jini-ai/ui';
 import { subscribeToContentRefresh } from '@jini-ai/admin/shell/lib/content-refresh-bus';
 import { invoke } from '../../shared/api';
@@ -7,7 +7,11 @@ import type { AppSummary, SecretMetadata } from '../../shared/contracts';
 export const useAdminLocale = () => useI18n().locale;
 export const useSecretPermissions = () => ({ canManageSiteKey: false });
 
+/** The app tab's Secrets page names one app: show only that app's secrets and save new ones to it. */
+export const SecretScope = createContext<string | undefined>(undefined);
+
 export function useSecrets() {
+  const scope = useContext(SecretScope);
   const [rows, setRows] = useState<SecretMetadata[]>([]);
   const [apps, setApps] = useState<AppSummary[]>([]);
   const [editing, setEditing] = useState<SecretMetadata>();
@@ -60,5 +64,6 @@ export function useSecrets() {
     } catch (error) { setError((error as Error).message); }
     finally { setBusy(false); }
   }
-  return { rows, apps, busy, error, editing, setEditing, save, remove };
+  const shown = scope ? rows.filter(row => row.appId === scope) : rows;
+  return { rows: shown, apps, scope, busy, error, editing, setEditing, save, remove };
 }

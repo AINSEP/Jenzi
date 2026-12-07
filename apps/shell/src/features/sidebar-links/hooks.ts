@@ -1,5 +1,13 @@
-import { useSyncExternalStore } from 'react';
-import type { SidebarNavProps } from '@jini-ai/admin/react';
+import { useCallback, useSyncExternalStore } from 'react';
+import { useSidebar, type SidebarNavProps } from '@jini-ai/admin/react';
+import { useSidebarEmptyClickToggle } from '@jini-ai/admin/shell/hooks/use-sidebar-empty-click-toggle.hooks';
+
+/** In the icon rail a click on blank sidebar space expands it; expanded, blank clicks do nothing. */
+export function useExpandRailOnEmptyClick(navId = 'admin-sidebar') {
+  const { collapsed, toggleRail } = useSidebar();
+  const expand = useCallback(() => { if (collapsed) toggleRail(); }, [collapsed, toggleRail]);
+  useSidebarEmptyClickToggle({ toggleRail: expand }, { navId });
+}
 
 /**
  * Which sidebar links the owner hid, kept on this browser profile. A hidden page still opens by

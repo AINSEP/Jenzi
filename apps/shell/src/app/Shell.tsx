@@ -12,11 +12,15 @@ import { Settings } from '../features/settings';
 import { Secrets } from '../features/secrets';
 import { Trash } from '../features/trash';
 import { Appearance } from '../features/appearance';
+import { AppAdminPage } from '../features/app-admin';
+import { IntegrationsPage, PluginsPage } from '../features/add-ons';
+import { AppUnavailable, SidebarTabs, routeAppId, useAppNav, type AppNav } from '../features/app-nav';
 import { SidebarLinks, filterNav, useSidebarLinks } from '../features/sidebar-links';
 import { useColorMode } from '../features/appearance/hooks';
 import { useInterfaceSettings } from '../features/settings/hooks';
 import { stepPageHistory, useHistoryNav } from './history.hooks';
 import { PageHeader } from '../shared/PageHeader';
+import { appAdminSection } from '../shared/shell-pages';
 import { invoke } from '../shared/api';
 import { navigation, themeEnvironment, useLocalSession, useShell, useShellDock, useShellTheme, useSkipLinkFocus, useTranslatedNav } from './hooks';
 
@@ -28,12 +32,15 @@ const shellLabels: AdminShellLabels = {
 const Design = lazy(() => import('../features/design'));
 const openRoute = (routePath: string) => navigation.navigate({ base: '', routePath });
 const replaceRoute = (routePath: string) => navigation.navigate({ base: '', routePath }, { replace: true });
-const studio = 'Studio';
 const administration = 'Administration';
+const addOns = 'Add-ons';
+/** The assistant's one icon: the top bar toggle, the sidebar row and the Dashboard action. */
+const assistantIcon = 'sparkling-2-line';
 const workspaceScope = { id: 'local' };
 const navIcons: Readonly<Record<string, string>> = {
   design: 'palette-line', apps: 'apps-2-line', workspace: 'code-box-line',
-  dashboard: 'dashboard-line', 'agent-chat': 'chat-3-line', settings: 'settings-3-line', appearance: 'brush-3-line', secrets: 'key-2-line', trash: 'delete-bin-line',
+  dashboard: 'dashboard-line', 'agent-chat': assistantIcon, settings: 'settings-3-line', appearance: 'brush-3-line', secrets: 'key-2-line', trash: 'delete-bin-line',
+  plugins: 'plug-line', integrations: 'links-line',
 };
 function PageBar({ chatOpen, toggleChat }: { chatOpen: boolean; toggleChat: () => void }) {
   const t = useT();
@@ -52,7 +59,7 @@ function PageBar({ chatOpen, toggleChat }: { chatOpen: boolean; toggleChat: () =
     </div>
     <div className="jenzi-page-actions" role="group" aria-label={t('App controls')}>
       <IconButton label={t('Toggle assistant')} variant="ghost" attrs={{ 'aria-pressed': chatOpen }} className="jenzi-page-button"
-        onPress={toggleChat}><RemixIcon name="chat-3-line" size={16} /></IconButton>
+        onPress={toggleChat}><RemixIcon name={assistantIcon} size={16} /></IconButton>
       {(['Secrets', 'Settings'] as const).map(label => <IconButton key={label} label={t(label)} variant="ghost"
         className="jenzi-page-button" onPress={() => openRoute('/' + label.toLowerCase())}>
         <RemixIcon name={navIcons[label.toLowerCase()]} size={16} />
@@ -61,22 +68,26 @@ function PageBar({ chatOpen, toggleChat }: { chatOpen: boolean; toggleChat: () =
   </div>;
 }
 
-/** Use the shared sidebar's active and rail behavior with Jini's RemixIcon renderer. */
+/**
+ * Use the shared sidebar's active and rail behavior with Jini's RemixIcon renderer. "Soon" rows get
+ * the same CSS pill as the App admin rows, so it stays out of the row's accessible name.
+ */
 function SidebarItems({ groups, openChat }: Pick<SidebarNavProps, 'groups'> & { openChat: () => void }) {
+  const t = useT();
   const { railTooltipProps } = useSidebar();
   const renderItem: NonNullable<SidebarNavProps['renderItem']> = (item, { active, href }) =>
     item.id === 'agent-chat' ? <button type="button" className="cms-item cms-chat-action"
       onClick={openChat} {...railTooltipProps(item.label)}>
       <RemixIcon name={navIcons[item.id]} size={16} /><span>{item.label}</span>
     </button> : <a className={active ? 'cms-item active' : 'cms-item'} href={href}
-      aria-current={active ? 'page' : undefined} {...railTooltipProps(item.label)}>
+      aria-current={active ? 'page' : undefined} data-soon={item.soon ? t('Soon') : undefined} {...railTooltipProps(item.label)}>
       <RemixIcon name={navIcons[item.id] ?? 'file-line'} size={16} /><span>{item.label}</span>
     </a>;
   return <Sidebar.Nav groups={groups} renderItem={renderItem} />;
 }
 
 /** Compose Jini's sidebar slots in the order used by Tovu's admin shell. */
-function ShellSidebar({ sidebarProps, setDrawerOpen, nav, openChat }: AdminShellSidebarArgs & { openChat: () => void }) {
+function ShellSidebar({ sidebarProps, setDrawerOpen, nav, openChat, appNav }: AdminShellSidebarArgs & { openChat: () => void; appNav: AppNav }) {
   const t = useT();
   const links = useSidebarLinks();
   return <Sidebar {...sidebarProps}>
@@ -85,9 +96,10 @@ function ShellSidebar({ sidebarProps, setDrawerOpen, nav, openChat }: AdminShell
       <span className="brand-mark" aria-hidden="true"><RemixIcon name="code-s-slash-line" size={17} /></span>
       <span>Jenzi</span>
     </a>
-    <SidebarItems groups={filterNav(nav, links.hidden)} openChat={() => { setDrawerOpen(false); openChat(); }} />
+    <SidebarTabs nav={appNav}
+      jenzi={<SidebarItems groups={filterNav(nav, links.hidden)} openChat={() => { setDrawerOpen(false); openChat(); }} />} />
     <Sidebar.Footer className="jenzi-sidebar-foot">
-      <SidebarLinks groups={nav} links={links} />
+      <SidebarLinks groups={nav} links={links} navId={sidebarProps.id} />
       <Sidebar.RailToggle expandLabel={t(shellLabels.expandSidebar)} collapseLabel={t(shellLabels.collapseSidebar)} />
     </Sidebar.Footer>
   </Sidebar>;
@@ -104,7 +116,7 @@ function Dashboard({ apps, openChat }: { apps: ReturnType<typeof useShell>['apps
         <RemixIcon name="arrow-right-line" className="row-arrow" size={16} />
       </a>
       <button type="button" className="dash-panel dashboard-action dashboard-chat-action" onClick={openChat}>
-        <span className="app-icon"><RemixIcon name="chat-3-line" size={19} /></span>
+        <span className="app-icon"><RemixIcon name={assistantIcon} size={19} /></span>
         <span><strong>Agent chat</strong><small>Ask a question or plan your next app.</small></span>
         <RemixIcon name="arrow-right-line" className="row-arrow" size={16} />
       </button>
@@ -136,10 +148,13 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   const labels = Object.fromEntries(Object.entries(shellLabels).map(([key, label]) => [key, t(label)])) as unknown as AdminShellLabels;
   const translateNav = useTranslatedNav();
   const dashboard = () => <Dashboard apps={apps} openChat={openChat} />;
+  const appNav = useAppNav({ apps: apps.apps, loading: apps.loading, activeApp, pathname, route, navigate: openRoute });
+  // A deep link to an unknown or trashed app never falls back to another app.
+  const unavailable = appNav.status === 'unavailable';
   const panels: AdminShellPanel[] = [
-    { id: 'apps', description: 'List apps', nav: { label: 'Apps', group: studio, order: 20 },
+    { id: 'apps', description: 'List apps', nav: { label: 'Apps', order: 2 },
       render: () => <AppsPage useAppsHook={() => apps} /> },
-    { id: 'workspace', description: 'Build apps', nav: { label: 'Workspace', group: studio, order: 30 }, render: () => activeApp
+    { id: 'workspace', description: 'Build apps', render: () => unavailable ? <AppUnavailable title="Workspace" /> : activeApp
       ? <Workspace key={activeApp.id} app={activeApp} previewWindow={previewWindow} renameApp={apps.rename}
           useWorkspaceHook={() => useWorkspace({ id: activeApp.id, invoke, route, replaceRoute,
             initialWorkspace: workspaceReply?.id === activeApp.id ? workspaceReply.reply?.workspace : undefined })}
@@ -151,16 +166,25 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
             {!apps.loading && <a className="text-link" href="/apps">Go to Apps <RemixIcon name="arrow-right-line" size={16} /></a>}
           </div>
         </section> },
-    { id: 'design', description: 'Design app screens', nav: { label: 'Design', group: studio, order: 10 },
-      render: () => <Suspense fallback={<p role="status">Opening Design…</p>}><Design
+    { id: 'design', description: 'Design app screens',
+      render: () => unavailable ? <AppUnavailable title="Design" /> : <Suspense fallback={<p role="status">Opening Design…</p>}><Design
         apps={apps.apps} id={activeApp?.id} route={route} boardId={query.get('board') ?? undefined}
         screenId={query.get('screen') ?? undefined} navigate={openRoute} replaceRoute={replaceRoute} openDraft={openDesignDraft} /></Suspense> },
+    // Add-ons come before Administration, as in Tovu. Both rows open "being built" pages for now.
+    { id: 'plugins', description: 'Agent plugins Jenzi’s AI can use (being built)',
+      nav: { label: 'Plugins', group: addOns, order: 40, soon: true, soonPreviewable: true }, render: () => <PluginsPage /> },
+    { id: 'integrations', description: 'MCP connections and model providers (being built)',
+      nav: { label: 'Integrations', group: addOns, order: 41, soon: true, soonPreviewable: true }, render: () => <IntegrationsPage /> },
     { id: 'settings', description: 'Manage Jenzi preferences', nav: { label: 'Settings', group: administration, order: 10 },
-      render: () => <Settings interfaceSettings={interfaceSettings} /> },
+      render: () => <Settings interfaceSettings={interfaceSettings} tab={query.get('tab')} replaceRoute={replaceRoute} /> },
     { id: 'appearance', description: 'Change how Jenzi looks', nav: { label: 'Appearance', group: administration, order: 15 },
       render: () => <Appearance /> },
     { id: 'secrets', description: 'Manage app and project credentials', nav: { label: 'Secrets', group: administration, order: 20 },
-      render: () => <Secrets /> },
+      render: () => unavailable ? <AppUnavailable title="Secrets" />
+        : <Secrets appId={appNav.status === 'ready' ? routeAppId(pathname, query) : undefined} /> },
+    { id: 'app-admin', description: 'The app’s own Admin (being built)',
+      render: () => appNav.app ? <AppAdminPage appName={appNav.app.name} section={appAdminSection(query.get('section'))} />
+        : appNav.status === 'loading' ? <p role="status">{t('Loading…')}</p> : <AppUnavailable title="App admin" /> },
     { id: 'trash', description: 'Restore or permanently delete removed work', nav: { label: 'Trash', group: administration, order: 30 },
       render: () => <Trash /> },
     { id: 'templates', description: 'Templates',
@@ -173,7 +197,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
     defaultPanelId="dashboard" railStorageKey="jenzi-shell-sidebar" navigation={navigation} panels={panels} labels={labels} translateNav={translateNav} colorScheme={colorMode}
     useHostSession={useLocalSession} useThemeHook={useShellTheme}
     themeEnvironment={themeEnvironment}
-    slots={{ login: () => null, sidebar: (args) => <ShellSidebar {...args} openChat={openChat} />,
+    slots={{ login: () => null, sidebar: (args) => <ShellSidebar {...args} openChat={openChat} appNav={appNav} />,
       topbar: <PageBar chatOpen={chatOpen} toggleChat={chatOpen ? closeChat : openChat} />,
       assistantAside: <DockKit>
         <aside ref={dockRef} className={`admin-chat-dock${expanded ? ' is-expanded' : ''}`}

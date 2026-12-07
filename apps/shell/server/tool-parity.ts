@@ -3,7 +3,7 @@ import { phonePreviewOperation, type Operations } from '../src/shared/contracts.
 export type ExemptKind = 'owner-approval' | 'owner-chat' | 'owner-setting' | 'owner-input' | 'ui-layout' | 'transport';
 export type UiOnlyControl =
   | 'shell.theme' | 'shell.pop_out' | 'shell.sidebar' | 'apps.open' | 'shell.page_context'
-  | 'shell.open_page' | 'shell.back' | 'shell.forward'
+  | 'shell.open_page' | 'shell.back' | 'shell.forward' | 'shell.sidebar_tab' | 'shell.app_switcher'
   | 'workspace.select_tab' | 'workspace.select_file' | 'design.screen.select' | 'workspace.phone_panel'
   | 'design.screen.build' | 'design.canvas.view' | 'design.image.upload' | 'design.image.read' | 'design.screen.capture'
   | 'workspace.preview_status' | 'workspace.undo';
@@ -35,6 +35,9 @@ export const parity = {
   'apps.list': { tool: 'apps.list' },
   'apps.open': { tool: 'apps.open' },
   'shell.page_context': { tool: 'shell.page_context' },
+  // The sidebar's Jenzi | <app> tabs follow the page: apps.open lands on an app's page (app tab), shell.open_page on a Jenzi one.
+  'shell.sidebar_tab': { tool: 'apps.open' },
+  'shell.app_switcher': { tool: 'apps.open' },
   'workspace.select_tab': { tool: 'apps.open' },
   'workspace.select_file': { tool: 'apps.open' },
   'design.screen.select': { tool: 'apps.open' },

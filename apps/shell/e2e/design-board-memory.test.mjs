@@ -31,7 +31,7 @@ test('Design reopens the last viewed board for the app when entered from the sid
   // Make A the newer board so picking the newest cannot pass the memory assertion.
   await addScreen(id, boardA.id, 'Newer screen on Board A', 440);
 
-  await tab.getByRole('link', { name: 'Workspace', exact: true }).click();
+  await tab.getByRole('link', { name: 'Build', exact: true }).click();
   await tab.waitForURL(url => url.pathname === '/workspace', { timeout: 12_000 });
   const designLink = tab.getByRole('link', { name: 'Design', exact: true });
   const target = new URL(await designLink.getAttribute('href'), tab.url());

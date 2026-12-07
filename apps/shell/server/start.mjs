@@ -30,7 +30,9 @@ export async function startShell({
     resolve: { dedupe: ['react', 'react-dom'] },
     // Scan the optional engine up front so opening Design does not start a
     // second optimizer generation with a different React module in this tab.
-    optimizeDeps: { include: ['@jini-ai/ui/sketch-editor', '@excalidraw/excalidraw'] },
+    // Deep Jini hook paths are listed too: one found late (after the cache was
+    // built) is bundled in a new generation with its own React -> black window.
+    optimizeDeps: { include: ['@jini-ai/canvas/sketch-editor', '@jini-ai/canvas/adapters/excalidraw', '@excalidraw/excalidraw', '@jini-ai/admin/shell/hooks/use-sidebar-empty-click-toggle.hooks'] },
     server: { host, port: shellPort, strictPort: true, hmr: false, cors: false,
       fs: { allow: [root, resolve(root, '../../node_modules')],
         deny: ['**/.env*', '**/secrets.json*', '**/.jenzi-secrets-key*', '**/.trash-apps/**', '*.{crt,pem}', '**/.git/**', '**/ADS-memory/**', '**/.claude/**'] } },

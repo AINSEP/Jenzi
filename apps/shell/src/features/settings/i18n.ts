@@ -25,6 +25,10 @@ const spanish: Record<string, string> = {
   'How Jenzi looks on this computer. Every change applies at once.': 'Cómo se ve Jenzi en este equipo. Cada cambio se aplica al instante.',
   'Design system, color mode, font and accent colour live on the Appearance page.': 'El sistema de diseño, el modo de color, la fuente y el color de acento están en la página Apariencia.',
   'Access Tokens': 'Tokens de acceso', Operations: 'Administración',
+  'Jenzi settings': 'Ajustes de Jenzi', 'Settings sections': 'Secciones de ajustes',
+  'Language, interface and the local AI agent for Jenzi on this computer.':
+    'Idioma, interfaz y el agente de IA local de Jenzi en este equipo.',
+  Soon: 'Pronto', Plugins: 'Complementos de IA', Integrations: 'Integraciones',
   'Store API keys and tokens for Jenzi or for a specific project. Saved values are never displayed.':
     'Guarda claves de API y tokens para Jenzi o para un proyecto específico. Los valores guardados nunca se muestran.',
 };

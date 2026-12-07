@@ -31,6 +31,8 @@ export function string(value: unknown, max: number): string {
   return value;
 }
 
+/** Jenzi-wide pages shell.open_page can reach; each is a key of pagePaths. */
+const openablePages = ['settings', 'appearance', 'secrets', 'trash', 'plugins', 'integrations'] as const satisfies readonly (keyof typeof pagePaths)[];
 const platformInput = { type: 'string', enum: Object.keys(appPlatforms) } as const;
 const filesInput = {
   type: 'array',
@@ -47,15 +49,15 @@ const trashIds = { type: 'array', items: { type: 'string' }, minItems: 1, maxIte
 const capabilities = {
   ...designCapabilities,
   'apps.list': { description: 'List existing Jenzi apps with their IDs, names and platforms.', risk: 'read', properties: {} },
-  'apps.open': { description: 'Finish by opening the result in the calling Jenzi window. Use appId and tab (Code, Diff, Preview, Design, or Phone). Use file with Code or boardId and screenId with Design. Returns the validated route and selection and queues one landing for the end of the turn. Without a caller window it only returns the destination.',
+  'apps.open': { description: 'Finish by opening the result in the calling Jenzi window. Use appId and tab (Code, Diff, Preview, Design, Phone, or Secrets). Secrets opens the app tab’s Secrets page, scoped to that app. Use file with Code or boardId and screenId with Design. Returns the validated route and selection and queues one landing for the end of the turn. Without a caller window it only returns the destination.',
     risk: 'write', properties: {
       appId: { type: 'string' }, id: { type: 'string', description: 'Legacy alias for appId.' },
-      page: { type: 'string', enum: ['workspace', 'design'] },
+      page: { type: 'string', enum: ['workspace', 'design', 'secrets'] },
       tab: { type: 'string' }, file: { type: 'string' }, boardId: { type: 'string' }, screenId: { type: 'string' },
     } },
   'shell.page_context': { description: 'Read where the user was at the start of this turn in the calling window: route, page, app ID, tab and selected file, or Design board/screen. Does not navigate.', risk: 'read', properties: {} },
-  'shell.open_page': { description: 'Open Settings, Appearance, Secrets or Trash in the calling Jenzi window after the turn.', risk: 'write',
-    properties: { page: { type: 'string', enum: ['settings', 'appearance', 'secrets', 'trash'] } }, required: ['page'] },
+  'shell.open_page': { description: 'Open Settings, Appearance, Secrets, Trash, Plugins or Integrations in the calling Jenzi window after the turn.', risk: 'write',
+    properties: { page: { type: 'string', enum: [...openablePages] } }, required: ['page'] },
   'appearance.get': { description: 'Read Jenzi’s look: the design system, color mode, font and accent colour, plus the available design systems.', risk: 'read', properties: {} },
   'appearance.set': { description: 'Change Jenzi’s look for this install. Pass any of: theme (a design system ID from appearance.get, such as glide, mono or classic), mode (light, dark or system), font (theme, inter-tight, geist, manrope or dm-sans), accent (#rrggbb, or an empty string for the design system’s own). Open shell windows on the same browser profile refresh when the chat turn ends.',
     risk: 'write', properties: { theme: { type: 'string' }, mode: { type: 'string', enum: ['light', 'dark', 'system'] },
@@ -212,11 +214,11 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     const { id } = app;
     const tabName = typeof args.tab === 'string' ? args.tab.toLowerCase() : undefined;
     const tab = tabName === 'phone' ? 'Preview' : workbenchTab(tabName);
-    const namedPage = tabName === 'design' ? 'design' : tab ? 'workspace' : undefined;
-    if (tabName !== undefined && !namedPage) throw new BadRequest('Choose Code, Diff, Preview, Design, or Phone.');
+    const namedPage = tabName === 'design' ? 'design' : tabName === 'secrets' ? 'secrets' : tab ? 'workspace' : undefined;
+    if (tabName !== undefined && !namedPage) throw new BadRequest('Choose Code, Diff, Preview, Design, Phone, or Secrets.');
     if (tabName === 'phone' && app.platform === 'react') throw new BadRequest('This app does not use Expo.');
     const page = args.page ?? namedPage ?? (args.boardId !== undefined || args.screenId !== undefined ? 'design' : 'workspace');
-    if (page !== 'workspace' && page !== 'design') throw new BadRequest('Choose Workspace or Design.');
+    if (page !== 'workspace' && page !== 'design' && page !== 'secrets') throw new BadRequest('Choose Workspace, Design, or Secrets.');
     if (namedPage && namedPage !== page) throw new BadRequest('The page and tab must match.');
     if ((args.boardId !== undefined || args.screenId !== undefined) && page !== 'design'
       || args.file !== undefined && (page !== 'workspace' || tab && tab !== 'Code')) {
@@ -224,7 +226,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }
     let destination: PageContext;
     let item = app.name;
-    if (page === 'design') {
+    if (page === 'secrets') {
+      destination = { page, route: `${pagePaths.secrets}?app=${encodeURIComponent(id)}`, appId: id };
+    } else if (page === 'design') {
       const boardId = args.boardId === undefined ? undefined : designId(args.boardId, 'board');
       const screenId = args.screenId === undefined ? undefined : designId(args.screenId, 'screen');
       if (screenId && !boardId) throw new BadRequest('Provide the Design board ID for this screen.');
@@ -356,7 +360,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (tool === 'shell.open_page' || tool === 'shell.back' || tool === 'shell.forward') {
       const queued = Boolean(scope.windowId && scope.onLanding && !asksToStay(scope.userMessage ?? ''));
       if (tool === 'shell.open_page') {
-        const page = args.page as 'settings' | 'appearance' | 'secrets' | 'trash';
+        const page = args.page as typeof openablePages[number];
         const route = pagePaths[page];
         if (queued) scope.onLanding?.({ type: 'navigate', route, actor: 'agent' });
         return { route, page, queued };

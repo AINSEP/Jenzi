@@ -13,7 +13,8 @@ body {
 .jini-admin-main-col { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .jini-admin-content {
   flex: 1; min-height: 0; overflow-y: auto;
-  padding: var(--space-7) var(--space-8);
+  /* A short top so the page heading sits close under the page bar. */
+  padding: var(--space-5) var(--space-8) var(--space-7);
   container: admin-content / inline-size;
 }
 /* The skip link still focuses the landmark. Mark its heading, not the viewport-sized frame, and only
@@ -122,10 +123,13 @@ body {
   border-block-end: 1px solid var(--nav-border);
 }
 .jini-admin-topbar-title { display: none; }
-.jenzi-page-bar { display: flex; flex: 1; justify-content: space-between; min-width: 0; }
+/* History on the left, the app controls on the right of the same row (owner: right-aligned, not centred). */
+.jenzi-page-bar { display: grid; grid-template-columns: auto 1fr; align-items: center; flex: 1; min-width: 0; }
 .jenzi-page-history, .jenzi-page-actions { display: flex; align-items: center; gap: var(--space-0-5, 2px); }
+.jenzi-page-history { justify-self: start; }
+.jenzi-page-actions { justify-self: end; }
 .jini-admin-topbar .jenzi-page-button {
-  display: grid; place-items: center; width: 32px; height: 32px; padding: 0;
+  display: grid; place-items: center; width: 28px; height: 28px; padding: 0;
   background: transparent; color: var(--muted); border: 0; border-radius: var(--r-sm);
 }
 .jini-admin-topbar .jenzi-page-button:is(:hover, [aria-pressed="true"]):not(:disabled) { background: var(--surface-2); color: var(--fg); }

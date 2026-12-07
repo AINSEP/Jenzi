@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { Excalidraw, CaptureUpdateAction, FONT_FAMILY, convertToExcalidrawElements } from '@excalidraw/excalidraw';
 import '@excalidraw/excalidraw/index.css';
-import { SketchEditor, realSketchEditorEngine, type ExcalidrawImperativeAPI, type SketchEditorDependencies } from '@jini-ai/ui/sketch-editor';
+import { SketchEditor, type ExcalidrawImperativeAPI, type SketchEditorDependencies } from '@jini-ai/canvas/sketch-editor';
+import { realSketchEditorEngine } from '@jini-ai/canvas/adapters/excalidraw';
 import { frames, referencePath, referenceSize, type DesignBoard, type Screen } from '../../shared/design';
 import { ScreenFrame } from './ScreenFrame';
 

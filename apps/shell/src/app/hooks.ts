@@ -102,10 +102,11 @@ const visibleLayers = {
   querySelector: (selector: string) =>
     [...document.querySelectorAll(selector)].find((node) => node.getClientRects().length > 0) ?? null,
 };
-const administrationPaths = new Set<string>([pagePaths.settings, pagePaths.appearance, pagePaths.secrets, pagePaths.trash]);
+const administrationPaths = new Set<string>([pagePaths.settings, pagePaths.appearance, pagePaths.secrets, pagePaths.trash,
+  pagePaths.plugins, pagePaths.integrations]);
 
 export function useShellDock(pathname: string, workspaceApp: AppSummary | undefined, refresh: () => void) {
-  // Settings, Secrets and Trash are interruptions, not a switch to another project's chat.
+  // Settings, Secrets, Trash and the Add-ons pages are interruptions, not a switch to another project's chat.
   const [lastProject, setLastProject] = useState(workspaceApp);
   const administration = administrationPaths.has(pathname);
   const dockApp = workspaceApp ?? (administration ? lastProject : undefined);

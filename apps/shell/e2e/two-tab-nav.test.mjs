@@ -1,0 +1,285 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { test } from 'node:test';
+import { actionFixture, toolOutput } from './action-fixture.mjs';
+
+// The sidebar has two tabs: Jenzi (the workshop) and the selected app (that app's own sections).
+const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
+const visible = { state: 'visible', timeout: 12_000 };
+
+async function sidebarPage(t, route) {
+  assert.ok(scratchRoot, 'Set JENZI_TEST_SCRATCH_ROOT to an isolated test directory');
+  const fixture = await actionFixture(t, { scratchRoot, sandbox: true });
+  const apps = {
+    react: await fixture.call('apps.create', { name: 'Chore Board', platform: 'react' }),
+    linked: await fixture.call('apps.create', { name: 'Garden Log', platform: 'linked' }),
+  };
+  const tab = await fixture.page(route(apps));
+  tab.on('pageerror', error => t.diagnostic(error.stack ?? String(error)));
+  const nav = tab.getByRole('navigation', { name: 'Jenzi navigation' });
+  const tabs = nav.getByRole('tablist', { name: 'Sidebar sections' });
+  const panel = nav.getByRole('tabpanel');
+  const switcher = nav.getByRole('combobox', { name: 'Switch app' });
+  return { ...fixture, apps, tab, nav, tabs, panel, switcher };
+}
+
+const linkNames = async panel => (await panel.getByRole('link').allInnerTexts()).map(text => text.trim()).filter(Boolean);
+// Chromium puts a row's ::after pill text into its accessible name, so a Soon row reads "People Soon".
+const soonRow = (panel, label) => panel.getByRole('link', { name: `${label} Soon`, exact: true });
+const selectedTab = async tabs => (await tabs.getByRole('tab', { selected: true }).innerText()).trim();
+
+test('two-tab sidebar: Jenzi holds the workshop, the app tab holds the selected app, with a switcher and Local label', { timeout: 120_000 }, async t => {
+  const { apps, tab, nav, tabs, panel, switcher, url, call } = await sidebarPage(t, () => '/');
+  await tabs.waitFor(visible);
+  assert.deepEqual(await tabs.getByRole('tab').allInnerTexts(), ['Jenzi', 'App'], 'With no app selected the second tab is a generic App tab');
+  assert.equal(await selectedTab(tabs), 'Jenzi');
+  assert.deepEqual(await linkNames(panel), ['Dashboard', 'Apps', 'Plugins', 'Integrations', 'Settings', 'Appearance', 'Secrets', 'Trash'],
+    'The Jenzi tab lists only workshop links; Design and Workspace belong to an app');
+  await panel.getByRole('button', { name: 'Agent chat', exact: true }).waitFor(visible);
+  await nav.locator('.jenzi-sidebar-links').waitFor(visible);
+
+  // No app: the app tab offers just the switcher. The old "Pick an app to see its Build, Design
+  // and Preview." hint was removed on the owner's call.
+  await tabs.getByRole('tab', { name: 'App', exact: true }).click();
+  await switcher.waitFor(visible);
+  assert.equal(await panel.getByText(/to see its Build, Design and Preview/).count(), 0, 'The pick-an-app hint is gone');
+  assert.equal(await panel.getByText('Pick an app', { exact: true }).count(), 0, 'The pick-an-app hint is gone');
+  assert.equal(tab.url(), url + '/', 'Switching sidebar tabs must not navigate');
+  await nav.locator('.jenzi-sidebar-links').waitFor(visible);
+  const options = await switcher.locator('option').allInnerTexts();
+  assert.ok(options.includes('All apps') && options.includes('Chore Board') && options.includes('Garden Log'),
+    `The switcher lists every app and All apps (${options})`);
+
+  // Choosing an app opens its workspace, and the app tab follows the app.
+  await switcher.selectOption({ label: 'Chore Board' });
+  await tab.waitForURL(url + '/workspace?app=' + apps.react.id);
+  await tabs.getByRole('tab', { name: 'Chore Board', exact: true, selected: true }).waitFor(visible);
+  await panel.getByText('Local', { exact: true }).waitFor(visible);
+  await panel.locator('.jenzi-app-nav-name', { hasText: 'Chore Board' }).waitFor(visible);
+  assert.deepEqual(await linkNames(panel), ['Build', 'Design', 'Preview', 'Secrets', 'People', 'Content', 'Database', 'App settings'],
+    'A React app has Build, Design, Preview and Secrets, then its App admin rows');
+  assert.equal(await panel.getByRole('link', { name: 'Build', exact: true }).getAttribute('aria-current'), 'page');
+  await panel.getByRole('link', { name: 'Preview', exact: true }).click();
+  await tab.waitForURL(url => url.searchParams.get('tab') === 'preview');
+  assert.equal(await panel.getByRole('link', { name: 'Preview', exact: true }).getAttribute('aria-current'), 'page');
+
+  // The app's Secrets are scoped to that app.
+  await call('secrets.save', { name: 'JENZI_WIDE_TOKEN', value: 'one' });
+  await call('secrets.save', { name: 'CHORE_TOKEN', appId: apps.react.id, value: 'two' });
+  await call('secrets.save', { name: 'GARDEN_TOKEN', appId: apps.linked.id, value: 'three' });
+  await panel.getByRole('link', { name: 'Secrets', exact: true }).click();
+  await tab.waitForURL(url + '/secrets?app=' + apps.react.id);
+  await tabs.getByRole('tab', { name: 'Chore Board', exact: true, selected: true }).waitFor(visible);
+  const main = tab.locator('main');
+  await main.getByRole('rowheader', { name: 'CHORE_TOKEN', exact: true }).waitFor(visible);
+  assert.equal(await main.getByRole('rowheader', { name: 'GARDEN_TOKEN', exact: true }).count(), 0, 'Another app’s secret leaked into this app’s Secrets');
+  assert.equal(await main.getByRole('combobox', { name: 'Scope' }).inputValue(), apps.react.id, 'New secrets default to this app');
+
+  // Switching apps keeps the section, and a linked app gains its phone preview.
+  await switcher.selectOption({ label: 'Garden Log' });
+  await tab.waitForURL(url + '/secrets?app=' + apps.linked.id);
+  await main.getByRole('rowheader', { name: 'GARDEN_TOKEN', exact: true }).waitFor(visible);
+  await panel.getByRole('link', { name: 'Build', exact: true }).click();
+  await tab.waitForURL(url + '/workspace?app=' + apps.linked.id);
+  assert.deepEqual(await linkNames(panel), ['Build', 'Design', 'Preview', 'Expo preview', 'Secrets', 'People', 'Content', 'Database', 'App settings']);
+
+  // The Jenzi tab is one click away, and the app tab keeps the last app while in the workshop.
+  await tabs.getByRole('tab', { name: 'Jenzi', exact: true }).click();
+  assert.equal(tab.url(), url + '/workspace?app=' + apps.linked.id, 'Switching sidebar tabs must not navigate');
+  await panel.getByRole('link', { name: 'Settings', exact: true }).click();
+  await tab.waitForURL(url + '/settings');
+  assert.equal(await selectedTab(tabs), 'Jenzi');
+  await nav.locator('.jenzi-sidebar-links').waitFor(visible);
+  // Jenzi-wide Secrets list every scope.
+  await panel.getByRole('link', { name: 'Secrets', exact: true }).click();
+  await tab.waitForURL(url + '/secrets');
+  await main.getByRole('rowheader', { name: 'JENZI_WIDE_TOKEN', exact: true }).waitFor(visible);
+  assert.equal(await main.getByRole('combobox', { name: 'Scope' }).inputValue(), '');
+  await tabs.getByRole('tab', { name: 'Garden Log', exact: true }).click();
+  await panel.getByRole('link', { name: 'Expo preview', exact: true }).waitFor(visible);
+  await nav.locator('.jenzi-sidebar-links').waitFor(visible);
+
+  // All apps is the exit to the app cards.
+  await switcher.selectOption({ label: 'All apps' });
+  await tab.waitForURL(url + '/apps');
+  await tab.locator('main').getByRole('link', { name: 'Chore Board', exact: true }).waitFor(visible);
+  assert.equal(await selectedTab(tabs), 'Jenzi');
+});
+
+test('two-tab sidebar: the App admin rows open that app\'s being-built pages, and switching apps keeps the section', { timeout: 120_000 }, async t => {
+  const { apps, tab, tabs, panel, switcher, url } = await sidebarPage(t, apps => '/workspace?app=' + apps.react.id);
+  await tabs.getByRole('tab', { name: 'Chore Board', exact: true, selected: true }).waitFor(visible);
+  await panel.getByText('App admin', { exact: true }).waitFor(visible);
+  const main = tab.locator('main');
+  const sections = [
+    ['People', 'people', /Users/], ['Content', 'content', /Pages/], ['Database', 'database', /SQLite/], ['App settings', 'settings', /name/i],
+  ];
+  for (const [label, id, detail] of sections) {
+    await soonRow(panel, label).click();
+    await tab.waitForURL(url + '/app-admin?app=' + apps.react.id + '&section=' + id);
+    await main.getByRole('heading', { name: label, exact: true }).waitFor(visible);
+    await main.getByText('Being built', { exact: true }).waitFor(visible);
+    await main.getByText(detail).first().waitFor(visible);
+    assert.equal(await soonRow(panel, label).getAttribute('aria-current'), 'page');
+    assert.equal(await selectedTab(tabs), 'Chore Board', 'App admin pages keep the app tab');
+  }
+  await switcher.selectOption({ label: 'Garden Log' });
+  await tab.waitForURL(url + '/app-admin?app=' + apps.linked.id + '&section=settings');
+  await tabs.getByRole('tab', { name: 'Garden Log', exact: true, selected: true }).waitFor(visible);
+});
+
+test('two-tab sidebar: the Jenzi tab\'s Add-ons rows are marked Soon and open being-built Plugins and Integrations pages', { timeout: 120_000 }, async t => {
+  const { tab, tabs, panel, url } = await sidebarPage(t, () => '/');
+  await tabs.waitFor(visible);
+  await panel.getByText('Add-ons', { exact: true }).waitFor(visible);
+  const main = tab.locator('main');
+  const pages = [['Plugins', '/plugins', /software engineering/i], ['Integrations', '/integrations', /MCP connections/]];
+  for (const [label, path, detail] of pages) {
+    const row = soonRow(panel, label);
+    // The same CSS pill as the App admin rows, set from data-soon.
+    assert.equal(await row.getAttribute('data-soon'), 'Soon', `${label} is not marked Soon`);
+    assert.notEqual(await row.evaluate(el => getComputedStyle(el, '::after').content), 'none', `${label} shows no Soon pill`);
+    await row.click();
+    await tab.waitForURL(url + path);
+    await main.getByRole('heading', { level: 1, name: label, exact: true }).waitFor(visible);
+    await main.getByText('Being built', { exact: true }).waitFor(visible);
+    await main.getByRole('heading', { name: 'What will be here', exact: true }).waitFor(visible);
+    await main.getByText(detail).first().waitFor(visible);
+    assert.equal(await row.getAttribute('aria-current'), 'page');
+    assert.equal(await selectedTab(tabs), 'Jenzi', 'Add-ons pages keep the Jenzi tab');
+  }
+  // Plugins lists the agent skill packs Jenzi's AI can use, each to be turned on or off per app.
+  await tab.goto(url + '/plugins', { waitUntil: 'commit' });
+  for (const name of ['Software engineering', 'React', 'Expo and React Native', 'Database', 'Operations', 'AI engineering', 'Design taste', 'UI and UX design']) {
+    await main.getByText(name, { exact: true }).waitFor(visible);
+  }
+  await main.getByText(/on or off for each app/).waitFor(visible);
+  await tab.goto(url + '/integrations', { waitUntil: 'commit' });
+  await main.getByText('Model providers', { exact: true }).waitFor(visible);
+  const guide = await readFile(new URL('../server/guides/how-jenzi-works/skills/how-jenzi-works/SKILL.md', import.meta.url), 'utf8');
+  assert.match(guide, /Plugins[^.]*Integrations[^.]*Soon/);
+});
+
+test('two-tab sidebar: an unknown or trashed app ID shows an unavailable state and never falls back to the last app', { timeout: 120_000 }, async t => {
+  const { apps, tab, tabs, panel, url, call, page } = await sidebarPage(t, apps => '/workspace?app=' + apps.react.id);
+  await tab.getByRole('heading', { name: 'Chore Board', exact: true }).waitFor(visible);
+  const missing = '00000000-0000-4000-8000-000000000000';
+  const main = tab.locator('main');
+  for (const route of ['/workspace?app=' + missing, '/design?app=' + missing, '/secrets?app=' + missing, '/app-admin?app=' + missing + '&section=people']) {
+    // A reload keeps this tab's last app in session storage, so a fallback would show it.
+    await tab.goto(url + route, { waitUntil: 'commit' });
+    await main.getByText('This app isn’t available', { exact: true }).waitFor(visible);
+    assert.equal(await main.getByRole('heading', { name: 'Chore Board', exact: true }).count(), 0, `${route} fell back to the last app`);
+    assert.equal(await main.getByRole('link', { name: 'All apps', exact: true }).getAttribute('href'), '/apps');
+    assert.equal(await selectedTab(tabs), 'Unavailable app');
+    await panel.getByText('This app isn’t available', { exact: true }).waitFor(visible);
+    assert.equal(await panel.getByRole('link', { name: 'Build', exact: true }).count(), 0, 'An unavailable app must not offer its sections');
+  }
+  // A trashed app is unavailable too.
+  await call('apps.delete', { id: apps.linked.id });
+  const trashed = await page('/workspace?app=' + apps.linked.id);
+  const trashedMain = trashed.locator('main');
+  await trashedMain.getByText('This app isn’t available', { exact: true }).waitFor(visible);
+  await trashedMain.getByRole('link', { name: 'All apps', exact: true }).click();
+  await trashed.waitForURL(url + '/apps');
+});
+
+test('two-tab sidebar: switching apps from the switcher keeps each app’s drafts', { timeout: 120_000 }, async t => {
+  const { apps, tab, switcher, url } = await sidebarPage(t, apps => '/workspace?app=' + apps.react.id);
+  await tab.getByRole('heading', { name: 'Chore Board', exact: true }).waitFor(visible);
+  await tab.getByRole('button', { name: 'Toggle assistant' }).click();
+  const field = tab.getByRole('complementary', { name: 'Assistant' }).getByPlaceholder('Message Jenzi…');
+  await field.fill('Chore Board draft');
+  await switcher.selectOption({ label: 'Garden Log' });
+  await tab.waitForURL(url + '/workspace?app=' + apps.linked.id);
+  // The open dock titles itself with the app name too: wait for the page's own heading.
+  await tab.getByRole('heading', { level: 1, name: 'Garden Log', exact: true }).waitFor(visible);
+  assert.equal(await field.inputValue(), '', 'One app’s draft appeared in another app');
+  await field.fill('Garden Log draft');
+  await switcher.selectOption({ label: 'Chore Board' });
+  await tab.waitForURL(url + '/workspace?app=' + apps.react.id);
+  await tab.getByRole('heading', { level: 1, name: 'Chore Board', exact: true }).waitFor(visible);
+  assert.equal(await field.inputValue(), 'Chore Board draft');
+  await switcher.selectOption({ label: 'Garden Log' });
+  await tab.waitForURL(url + '/workspace?app=' + apps.linked.id);
+  await tab.getByRole('heading', { level: 1, name: 'Garden Log', exact: true }).waitFor(visible);
+  assert.equal(await field.inputValue(), 'Garden Log draft');
+});
+
+test('two-tab sidebar: the agent switches app and tab with apps.open and shell.open_page, and the guide says how', { timeout: 120_000 }, async t => {
+  const { apps, tab, tabs, panel, url, send } = await sidebarPage(t, () => '/settings');
+  await tabs.waitFor(visible);
+  const step = async (toolId, input, destination) => {
+    const { results } = await send(tab, [{ toolId, input }]);
+    const output = toolOutput(results[0], toolId);
+    await tab.waitForURL(url + destination);
+    return output;
+  };
+  const opened = await step('apps.open', { appId: apps.linked.id, tab: 'Secrets' }, '/secrets?app=' + apps.linked.id);
+  assert.equal(opened.page, 'secrets');
+  await tabs.getByRole('tab', { name: 'Garden Log', exact: true, selected: true }).waitFor(visible);
+  const { results } = await send(tab, [{ toolId: 'shell.page_context', input: {}, read: true }]);
+  const context = toolOutput(results[0], 'shell.page_context');
+  assert.deepEqual([context.page, context.appId], ['secrets', apps.linked.id]);
+  await step('apps.open', { appId: apps.react.id, tab: 'Design' }, '/design?app=' + apps.react.id);
+  await tabs.getByRole('tab', { name: 'Chore Board', exact: true, selected: true }).waitFor(visible);
+  await step('shell.open_page', { page: 'trash' }, '/trash');
+  await tabs.getByRole('tab', { name: 'Jenzi', exact: true, selected: true }).waitFor(visible);
+  await panel.getByRole('link', { name: 'Trash', exact: true }).waitFor(visible);
+  const guide = await readFile(new URL('../server/guides/how-jenzi-works/skills/how-jenzi-works/SKILL.md', import.meta.url), 'utf8');
+  assert.match(guide, /Jenzi tab/);
+  assert.match(guide, /\bSecrets\b[^.]*apps\.open|apps\.open[^.]*\bSecrets\b/);
+  const parity = await readFile(new URL('../server/tool-parity.ts', import.meta.url), 'utf8');
+  assert.match(parity, /'shell\.sidebar_tab'/);
+});
+
+test('two-tab sidebar: the foot is one compact row, Sidebar links on the left and the rail toggle on the right, pinned to the bottom', { timeout: 120_000 }, async t => {
+  const { tab, nav } = await sidebarPage(t, () => '/');
+  const links = nav.locator('.jenzi-sidebar-links summary', { hasText: 'Sidebar links' });
+  const collapse = nav.getByRole('button', { name: 'Collapse sidebar', exact: true });
+  await links.waitFor(visible);
+  await collapse.waitFor(visible);
+  const geometry = () => tab.evaluate(() => {
+    const box = element => { const r = element.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, mid: r.top + r.height / 2, centre: r.left + r.width / 2 }; };
+    const sidebar = document.querySelector('.cms-nav');
+    const summary = sidebar.querySelector('.jenzi-sidebar-links summary');
+    const toggle = sidebar.querySelector('.cms-rail-toggle');
+    const marker = summary && getComputedStyle(summary, '::before').content;
+    const trailing = summary && getComputedStyle(summary, '::after').content;
+    return { nav: box(sidebar), foot: box(sidebar.querySelector('.cms-foot')), summary: summary && box(summary), toggle: box(toggle), marker, trailing };
+  });
+
+  // Closed: one row, the disclosure leading with its triangle, the toggle a small icon button at the end.
+  let g = await geometry();
+  assert.ok(Math.abs(g.summary.mid - g.toggle.mid) <= 6, `Sidebar links and the rail toggle are not on one row (${JSON.stringify(g)})`);
+  assert.ok(g.toggle.left >= g.summary.right - 1, `The rail toggle must sit to the right of Sidebar links (${JSON.stringify(g)})`);
+  assert.ok(g.toggle.width <= 40, `The rail toggle is a compact icon button, not a full-width pill (${g.toggle.width}px)`);
+  assert.ok(g.marker && g.marker !== 'none', 'The disclosure triangle leads the Sidebar links label');
+  assert.ok(!g.trailing || g.trailing === 'none', 'No trailing chevron after the Sidebar links label');
+  assert.ok(Math.abs(g.nav.bottom - g.foot.bottom) <= 12, `The footer row is not pinned to the bottom (${JSON.stringify(g)})`);
+
+  // Open: the checkboxes open beneath, the toggle stays on the summary's row.
+  await links.click();
+  await nav.getByRole('checkbox', { name: 'Trash', exact: true }).waitFor(visible);
+  g = await geometry();
+  assert.ok(Math.abs(g.summary.mid - g.toggle.mid) <= 6, `Opening Sidebar links moved the rail toggle off its row (${JSON.stringify(g)})`);
+  await links.click();
+
+  // Icon rail: only the toggle remains, centred; a click on blank sidebar space expands it again.
+  await collapse.click();
+  const expand = nav.getByRole('button', { name: 'Expand sidebar', exact: true });
+  await expand.waitFor(visible);
+  g = await geometry();
+  assert.equal(g.summary, null, 'Sidebar links is hidden in the icon rail');
+  assert.ok(Math.abs(g.toggle.centre - g.nav.centre) <= 4, `The rail toggle is not centred in the icon rail (${JSON.stringify(g)})`);
+  const blank = await tab.evaluate(() => {
+    const sidebar = document.querySelector('.cms-nav');
+    const rows = [...sidebar.querySelectorAll('.cms-item')].map(row => row.getBoundingClientRect().bottom);
+    const box = sidebar.getBoundingClientRect();
+    const foot = sidebar.querySelector('.cms-foot').getBoundingClientRect().top;
+    return { x: box.left + box.width / 2, y: (Math.max(...rows) + foot) / 2, room: foot - Math.max(...rows) };
+  });
+  assert.ok(blank.room > 24, `Expected blank sidebar space between the rows and the foot (${JSON.stringify(blank)})`);
+  await tab.mouse.click(blank.x, blank.y);
+  await collapse.waitFor(visible);
+});

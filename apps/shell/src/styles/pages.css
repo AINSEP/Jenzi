@@ -126,7 +126,7 @@
 /* Tovu admin table and legacy Security page selectors. */
 .jenzi-secrets .page { display: flex; flex-direction: column; gap: var(--space-6); }
 .jenzi-secrets .page-header-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.jenzi-secrets .page-kicker, .jenzi-trash .jini-page-kicker {
+.jenzi-secrets .page-kicker, .jenzi-trash .jini-page-kicker, .jini-page-header .jini-page-kicker {
   margin: 0; color: var(--muted); font-size: var(--text-2xs); font-weight: var(--weight-strong);
   letter-spacing: .08em; text-transform: uppercase;
 }

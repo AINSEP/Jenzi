@@ -11,7 +11,7 @@ test('the retired Board bookmark opens the same app workspace without a Board si
   const app = await call('apps.create', { name: 'Linked bookmark fixture', platform: 'linked' });
   const tab = await page('/board?app=' + app.id + '&task=old-task', startNavigation);
   const nav = tab.getByRole('navigation', { name: 'Jenzi navigation' });
-  await nav.getByRole('link', { name: 'Workspace', exact: true }).waitFor();
+  await nav.getByRole('link', { name: 'Build', exact: true }).waitFor();
   const workspace = '/workspace?app=' + app.id;
   await tab.waitForURL(url + workspace, { timeout: 5_000 }).catch(() => {});
   assert.deepEqual([tab.url(), await nav.getByRole('link', { name: 'Board', exact: true }).count()], [url + workspace, 0],
@@ -70,18 +70,18 @@ test('page history stays in Jenzi and is shared by chrome, shortcuts and agent t
   assert.equal(await back.count(), 1, 'The page column has no Go back button');
   assert.equal(await back.isDisabled(), true);
   assert.equal(await forward.isDisabled(), true);
-  await nav.getByText('Studio', { exact: true }).waitFor();
+  await nav.getByRole('tablist', { name: 'Sidebar sections' }).waitFor();
   await nav.getByText('Administration', { exact: true }).waitFor();
   const assistant = tab.getByRole('button', { name: 'Toggle assistant' });
   await assistant.click();
   const dock = tab.getByRole('complementary', { name: 'Assistant' });
   await dock.getByPlaceholder('Message Jenzi…').fill('Keep this draft across history');
   await nav.getByRole('link', { name: 'Apps', exact: true }).click();
-  await nav.getByRole('link', { name: 'Design', exact: true }).click();
+  await nav.getByRole('link', { name: 'Appearance', exact: true }).click();
   await back.click();
   await tab.waitForURL(url + '/apps');
   await tab.keyboard.press('Control+]');
-  await tab.waitForURL(url + '/design');
+  await tab.waitForURL(url + '/appearance');
   await tab.keyboard.press('Meta+[');
   await tab.waitForURL(url + '/apps');
   assert.equal(await dock.getByPlaceholder('Message Jenzi…').inputValue(), 'Keep this draft across history');
@@ -97,6 +97,8 @@ test('page history stays in Jenzi and is shared by chrome, shortcuts and agent t
   await step('shell.forward', {}, '/settings');
   await step('shell.open_page', { page: 'secrets' }, '/secrets');
   await step('shell.open_page', { page: 'trash' }, '/trash');
+  await step('shell.open_page', { page: 'plugins' }, '/plugins');
+  await step('shell.open_page', { page: 'integrations' }, '/integrations');
   await step('shell.open_page', { page: 'settings' }, '/settings');
   const { results } = await send(tab, [{ toolId: 'shell.page_context', input: {}, read: true }]);
   assert.equal(toolOutput(results[0], 'shell.page_context').page, 'settings');
@@ -113,6 +115,8 @@ test('page history stays in Jenzi and is shared by chrome, shortcuts and agent t
   await tab.waitForURL(url + '/workspace?app=' + app.id);
   assert.equal(await dock.getByPlaceholder('Message Jenzi…').inputValue(), 'Keep this workspace draft');
   await assistant.click();
+  // On an app page the sidebar shows the app tab; Dashboard is in the Jenzi tab.
+  await nav.getByRole('tab', { name: 'Jenzi', exact: true }).click();
   await nav.getByRole('link', { name: 'Dashboard' }).click();
   await tab.waitForURL(url + '/');
   if (process.env.JENZI_TEST_SCRATCH_ROOT) await tab.screenshot({ path: join(process.env.JENZI_TEST_SCRATCH_ROOT, 'shell-nav.png') });
@@ -123,7 +127,12 @@ test('workspace drafts stay with their project across Apps and Jenzi Back', { ti
   const first = await call('apps.create', { name: 'Draft workspace fixture', platform: 'react' });
   const second = await call('apps.create', { name: 'Other draft fixture', platform: 'react' });
   const tab = await page('/apps');
-  const apps = tab.getByRole('navigation', { name: 'Jenzi navigation' }).getByRole('link', { name: 'Apps', exact: true });
+  const nav = tab.getByRole('navigation', { name: 'Jenzi navigation' });
+  // From a workspace, Apps is one tab over: Jenzi | <app>.
+  const apps = { click: async () => {
+    await nav.getByRole('tab', { name: 'Jenzi', exact: true }).click();
+    await nav.getByRole('link', { name: 'Apps', exact: true }).click();
+  } };
   const back = tab.getByRole('button', { name: 'Go back', exact: true });
   const dock = tab.getByRole('complementary', { name: 'Assistant' });
   const field = dock.getByPlaceholder('Message Jenzi…');
@@ -156,4 +165,38 @@ test('workspace drafts stay with their project across Apps and Jenzi Back', { ti
   await apps.click();
   await open(second);
   assert.equal(await field.inputValue(), 'Separate second project draft');
+});
+
+test('the page bar right-aligns the app controls on the history row, sits tight over the heading, and the sparkle opens the assistant', { timeout: 120_000 }, async t => {
+  const { page } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
+  const tab = await page('/', startNavigation);
+  tab.on('pageerror', error => t.diagnostic(error.stack ?? String(error)));
+  const nav = tab.getByRole('navigation', { name: 'Jenzi navigation' });
+  await nav.getByRole('link', { name: 'Dashboard' }).waitFor();
+  const heading = tab.locator('main h1').first();
+  await heading.waitFor();
+  const box = locator => locator.evaluate(el => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; });
+  const [bar, history, controls, title] = await Promise.all([box(tab.locator('.jenzi-page-bar')),
+    box(tab.getByRole('group', { name: 'Page history' })), box(tab.getByRole('group', { name: 'App controls' })), box(heading)]);
+  // The owner wants the icons at the right end of the bar, not centred.
+  assert.ok(bar.right - controls.right <= 2, `App controls are not right-aligned in the page bar (${JSON.stringify({ bar, controls })})`);
+  assert.ok(Math.abs((controls.top + controls.bottom) / 2 - (history.top + history.bottom) / 2) <= 2, 'App controls left the history row');
+  assert.ok(controls.left > history.right, 'App controls overlap the history arrows');
+  const topbar = await box(tab.locator('.jini-admin-topbar'));
+  assert.ok(topbar.bottom - topbar.top <= 34, `The page bar is ${topbar.bottom - topbar.top}px tall`);
+  assert.ok(title.top - topbar.bottom <= 24, `The page heading sits ${title.top - topbar.bottom}px under the page bar`);
+
+  // One sparkle icon for the assistant: the toggle, the sidebar row and the Dashboard action.
+  const toggle = tab.getByRole('group', { name: 'App controls' }).getByRole('button', { name: 'Toggle assistant' });
+  assert.equal(await toggle.locator('i.ri-sparkling-2-line').count(), 1, 'The assistant toggle is not the sparkle');
+  assert.equal(await toggle.locator('i.ri-chat-3-line').count(), 0);
+  assert.equal(await nav.getByRole('button', { name: 'Agent chat', exact: true }).locator('i.ri-sparkling-2-line').count(), 1);
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+  await toggle.click();
+  const dock = tab.getByRole('complementary', { name: 'Assistant' });
+  await dock.getByPlaceholder('Message Jenzi…').waitFor();
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+  await toggle.click();
+  await dock.waitFor({ state: 'hidden' });
+  if (process.env.JENZI_TEST_SCRATCH_ROOT) await tab.screenshot({ path: join(process.env.JENZI_TEST_SCRATCH_ROOT, 'page-bar.png') });
 });

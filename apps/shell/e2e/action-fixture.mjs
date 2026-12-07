@@ -85,7 +85,8 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
   async function send(tab, steps, message) {
     const target = randomUUID();
     const dock = tab.getByRole('complementary', { name: 'Assistant' });
-    if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Agent chat', exact: true }).click();
+    // The top bar's toggle is on every page; the sidebar's Agent chat row is only in the Jenzi tab.
+    if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
     await dock.getByPlaceholder('Message Jenzi…').fill(prompt(steps, target, message));
     // Clone the stream in the page before Jini cancels its reader at the terminal frame.
     await tab.evaluate(() => {
