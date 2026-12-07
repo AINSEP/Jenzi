@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { createSecrets } from './secrets.ts';
+import { createAppearance } from './appearance.ts';
 import { createTrash } from './trash.ts';
 import { createDesignTools, designCapabilities, type DesignTurn } from './design/tools.ts';
 import { packagePin, packageRegistry } from './dependencies.ts';
@@ -53,8 +54,12 @@ const capabilities = {
       tab: { type: 'string' }, file: { type: 'string' }, boardId: { type: 'string' }, screenId: { type: 'string' },
     } },
   'shell.page_context': { description: 'Read where the user was at the start of this turn in the calling window: route, page, app ID, tab and selected file, or Design board/screen. Does not navigate.', risk: 'read', properties: {} },
-  'shell.open_page': { description: 'Open Settings, Secrets or Trash in the calling Jenzi window after the turn.', risk: 'write',
-    properties: { page: { type: 'string', enum: ['settings', 'secrets', 'trash'] } }, required: ['page'] },
+  'shell.open_page': { description: 'Open Settings, Appearance, Secrets or Trash in the calling Jenzi window after the turn.', risk: 'write',
+    properties: { page: { type: 'string', enum: ['settings', 'appearance', 'secrets', 'trash'] } }, required: ['page'] },
+  'appearance.get': { description: 'Read Jenzi’s look: the design system, color mode, font and accent colour, plus the available design systems.', risk: 'read', properties: {} },
+  'appearance.set': { description: 'Change Jenzi’s look for this install. Pass any of: theme (a design system ID from appearance.get, such as glide, mono or classic), mode (light, dark or system), font (theme, inter-tight, geist, manrope or dm-sans), accent (#rrggbb, or an empty string for the design system’s own). Applies live in open windows.',
+    risk: 'write', properties: { theme: { type: 'string' }, mode: { type: 'string', enum: ['light', 'dark', 'system'] },
+      font: { type: 'string', enum: ['theme', 'inter-tight', 'geist', 'manrope', 'dm-sans'] }, accent: { type: 'string', description: '#rrggbb, or an empty string for the design system’s own accent.' } } },
   'shell.back': { description: 'Go back one page in the calling Jenzi window after the turn. Never leaves Jenzi.', risk: 'write', properties: {} },
   'shell.forward': { description: 'Go forward one page in the calling Jenzi window after the turn.', risk: 'write', properties: {} },
   'apps.delete': { description: 'Move a Jenzi app to Trash. This can be undone.', risk: 'write',
@@ -94,6 +99,7 @@ type DesignTool = keyof typeof designCapabilities;
 // The host classifies effects. A write's ability to change local state does not make it consequential.
 const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffect[]> = {
   'shell.open_page': ['write'], 'shell.back': ['write'], 'shell.forward': ['write'], 'apps.delete': ['write'],
+  'appearance.get': ['read'], 'appearance.set': ['write'],
   'secrets.list': ['read'], 'secrets.delete': ['delete'], 'trash.list': ['read'], 'trash.restore': ['write'], 'trash.purge': ['delete'],
   'workspace.add_package': ['download'], 'workspace.turns': ['read'], 'workspace.undo_turn': ['write'], 'workspace.delete_files': ['delete'],
   'apps.list': ['read'], 'apps.open': ['write'], 'shell.page_context': ['read'], 'apps.create': ['write'], 'workspace.apply_starter': ['write'], 'workspace.rename_app': ['write'], 'workspace.read': ['read'], 'workspace.write_files': ['write'],
@@ -102,7 +108,7 @@ const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffect[]> =
 
 const isDesignTool = (tool: string): tool is DesignTool => Object.hasOwn(designCapabilities, tool);
 const workspaceTool = (tool: string) => tool.startsWith('workspace.') || isDesignTool(tool);
-const availableIn = (tool: string, workspace: boolean) => tool === 'apps.open' || tool.startsWith('shell.') || tool.startsWith('secrets.') || tool.startsWith('trash.') || workspace === workspaceTool(tool);
+const availableIn = (tool: string, workspace: boolean) => tool === 'apps.open' || tool.startsWith('shell.') || tool.startsWith('appearance.') || tool.startsWith('secrets.') || tool.startsWith('trash.') || workspace === workspaceTool(tool);
 const toolIds = Object.keys(capabilities) as ProjectTool[];
 
 function catalogEntry(tool: ProjectTool) {
@@ -165,6 +171,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   const undoOffers = new Map<string, { id: string; turnId: string; paths: string[]; expiresAt: number }>();
   const design = createDesignTools(dataDir);
   const secrets = createSecrets(dataDir, projects.list);
+  const appearance = createAppearance(dataDir);
   const trash = createTrash(dataDir, projects, design, secrets.clearProject);
   const registry = process.env.JENZI_NPM_REGISTRY;
 
@@ -263,6 +270,10 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     switch (tool) {
       case 'apps.list': return projects.list();
       case 'apps.delete': return trash.moveApp(input.id, 'owner', signal);
+      case 'appearance.get': return appearance.get();
+      case 'appearance.set': return appearance.set(input, signal);
+      case 'appearance.import': return appearance.importTheme(input, signal);
+      case 'appearance.remove': return appearance.remove(input, signal);
       case 'secrets.list': return secrets.list();
       case 'secrets.save': return secrets.save(input, signal);
       case 'secrets.delete': return secrets.remove(input.id, signal);
@@ -337,7 +348,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (tool === 'shell.open_page' || tool === 'shell.back' || tool === 'shell.forward') {
       const queued = Boolean(scope.windowId && scope.onLanding && !asksToStay(scope.userMessage ?? ''));
       if (tool === 'shell.open_page') {
-        const page = args.page as 'settings' | 'secrets' | 'trash';
+        const page = args.page as 'settings' | 'appearance' | 'secrets' | 'trash';
         const route = pagePaths[page];
         if (queued) scope.onLanding?.({ type: 'navigate', route, actor: 'agent' });
         return { route, page, queued };
@@ -347,6 +358,14 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       return { direction, queued };
     }
     if (tool === 'apps.delete') return trash.moveApp(args.id, 'agent', signal);
+    if (tool === 'appearance.get') {
+      const { imported: _css, ...look } = await appearance.get();
+      return look;
+    }
+    if (tool === 'appearance.set') {
+      const { imported: _css, ...look } = await appearance.set(args, signal);
+      return look;
+    }
     if (tool === 'secrets.list') return (await secrets.list()).filter(({ appId }) => !appId || appId === workspace?.id);
     if (tool === 'secrets.delete' || tool === 'trash.list' || tool === 'trash.restore' || tool === 'trash.purge')
       return dispatch(tool, args, signal);

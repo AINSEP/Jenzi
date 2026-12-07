@@ -3,7 +3,6 @@ import { Sidebar, useSidebar, type SidebarNavProps } from '@jini-ai/admin/react'
 import { AdminShell, type AdminShellLabels, type AdminShellPanel, type AdminShellSidebarArgs } from '@jini-ai/admin/react/shell';
 import { ChatFab } from '@jini-ai/admin/shell/components/ChatFab/ChatFab';
 import { RemixIcon, useT } from '@jini-ai/ui';
-import { defaultAdminTheme } from '@jini-ai/ui/theme';
 import { IconButton } from '@jini-ai/ui-kit/react';
 import { AppRows, AppsPage } from '../features/apps';
 import { AssistantDock } from '../features/chat';
@@ -12,11 +11,13 @@ import { Workspace, usePreviewWindow, useWorkspace } from '../features/workspace
 import { Settings } from '../features/settings';
 import { Secrets } from '../features/secrets';
 import { Trash } from '../features/trash';
+import { Appearance } from '../features/appearance';
+import { useColorMode } from '../features/appearance/hooks';
 import { useInterfaceSettings } from '../features/settings/hooks';
 import { stepPageHistory, useHistoryNav } from './history.hooks';
 import { PageHeader } from '../shared/PageHeader';
 import { invoke } from '../shared/api';
-import { navigation, themeEnvironment, themePreferenceStore, useLocalSession, useShell, useShellDock, useShellScheme, useShellTheme, useTranslatedNav } from './hooks';
+import { navigation, themeEnvironment, useLocalSession, useShell, useShellDock, useShellTheme, useTranslatedNav } from './hooks';
 
 const shellLabels: AdminShellLabels = {
   navigation: 'Jenzi navigation', openNavigation: 'Open navigation', closeNavigation: 'Close navigation',
@@ -31,7 +32,7 @@ const administration = 'Administration';
 const workspaceScope = { id: 'local' };
 const navIcons: Readonly<Record<string, string>> = {
   design: 'palette-line', apps: 'apps-2-line', workspace: 'code-box-line',
-  dashboard: 'dashboard-line', 'agent-chat': 'chat-3-line', settings: 'settings-3-line', secrets: 'key-2-line', trash: 'delete-bin-line',
+  dashboard: 'dashboard-line', 'agent-chat': 'chat-3-line', settings: 'settings-3-line', appearance: 'brush-3-line', secrets: 'key-2-line', trash: 'delete-bin-line',
 };
 function PageBar({ chatOpen, toggleChat }: { chatOpen: boolean; toggleChat: () => void }) {
   const t = useT();
@@ -123,8 +124,8 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   const previewWindow = usePreviewWindow();
   const { dockApp, chatOpen, openChat, closeChat, expanded, toggleExpanded, workspaceReply, dockRef, fabRef, onReply, onSettled, openDesignDraft } =
     useShellDock(pathname, workspaceApp, apps.refresh);
-  const { scheme, setScheme } = useShellScheme();
-  const appearance = useInterfaceSettings();
+  const colorMode = useColorMode();
+  const interfaceSettings = useInterfaceSettings();
   const t = useT();
   const labels = Object.fromEntries(Object.entries(shellLabels).map(([key, label]) => [key, t(label)])) as unknown as AdminShellLabels;
   const translateNav = useTranslatedNav();
@@ -149,7 +150,9 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
         apps={apps.apps} id={activeApp?.id} route={route} boardId={query.get('board') ?? undefined}
         screenId={query.get('screen') ?? undefined} navigate={openRoute} replaceRoute={replaceRoute} openDraft={openDesignDraft} /></Suspense> },
     { id: 'settings', description: 'Manage Jenzi preferences', nav: { label: 'Settings', group: administration, order: 10 },
-      render: () => <Settings scheme={scheme} setScheme={setScheme} appearance={appearance} /> },
+      render: () => <Settings interfaceSettings={interfaceSettings} /> },
+    { id: 'appearance', description: 'Change how Jenzi looks', nav: { label: 'Appearance', group: administration, order: 15 },
+      render: () => <Appearance /> },
     { id: 'secrets', description: 'Manage app and project credentials', nav: { label: 'Secrets', group: administration, order: 20 },
       render: () => <Secrets /> },
     { id: 'trash', description: 'Restore or permanently delete removed work', nav: { label: 'Trash', group: administration, order: 30 },
@@ -161,9 +164,9 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
       render: dashboard },
   ];
   return <AdminShell title="Jenzi" apiBase="/api" workspace={workspaceScope} adminBase=""
-    defaultPanelId="dashboard" railStorageKey="jenzi-shell-sidebar" navigation={navigation} panels={panels} labels={labels} translateNav={translateNav} colorScheme={scheme}
-    useHostSession={useLocalSession} useThemeHook={useShellTheme} theme={defaultAdminTheme}
-    themeEnvironment={themeEnvironment} themePreferenceStore={themePreferenceStore}
+    defaultPanelId="dashboard" railStorageKey="jenzi-shell-sidebar" navigation={navigation} panels={panels} labels={labels} translateNav={translateNav} colorScheme={colorMode}
+    useHostSession={useLocalSession} useThemeHook={useShellTheme}
+    themeEnvironment={themeEnvironment}
     slots={{ login: () => null, sidebar: (args) => <ShellSidebar {...args} openChat={openChat} />,
       topbar: <PageBar chatOpen={chatOpen} toggleChat={chatOpen ? closeChat : openChat} />,
       assistantAside: <DockKit>
@@ -172,7 +175,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
           <AssistantDock key={dockApp?.id ?? 'agent'} app={dockApp} close={closeChat}
             expand={toggleExpanded} expanded={expanded} onReply={onReply} onSettled={onSettled} />
         </aside>
-        {(!chatOpen || !appearance.hideChatFabWhileOpen) && <ChatFab ref={fabRef} open={chatOpen} onToggle={chatOpen ? closeChat : openChat} positionStorageKey="jenzi-chat-fab" avoidBottomPx={0} avoidRightPx={0} />}
+        {(!chatOpen || !interfaceSettings.hideChatFabWhileOpen) && <ChatFab ref={fabRef} open={chatOpen} onToggle={chatOpen ? closeChat : openChat} positionStorageKey="jenzi-chat-fab" avoidBottomPx={0} avoidRightPx={0} />}
       </DockKit> }}
   />;
 }

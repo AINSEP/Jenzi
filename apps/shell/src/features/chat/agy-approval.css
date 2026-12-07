@@ -7,7 +7,7 @@
   color: CanvasText;
 }
 
-.jenzi-agy-approval::backdrop { background: rgb(0 0 0 / 45%); }
+.jenzi-agy-approval::backdrop { background: var(--overlay); }
 .jenzi-agy-approval h2 { margin-top: 0; }
 .jenzi-agy-approval code { overflow-wrap: anywhere; }
 .jenzi-agy-approval-actions { display: flex; justify-content: flex-end; gap: .5rem; }

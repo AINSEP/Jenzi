@@ -1,22 +1,4 @@
 /* Sources: Tovu/apps/admin/src/admin-themes/classic/chat.css and styles/assistant.css — Classic chat tokens and dock sizing. */
-:root {
-  /* Resolve aliases on the root to avoid cycles with ChatPane's local --border and --danger. */
-  --jini-theme-chat-panel: var(--surface);
-  --jini-theme-chat-subtle: var(--surface-2);
-  --jini-theme-chat-text: var(--fg);
-  --jini-theme-chat-muted: var(--muted);
-  --jini-theme-chat-faint: var(--faint);
-  --jini-theme-chat-border: var(--border);
-  --jini-theme-chat-border-strong: var(--border-strong);
-  --jini-theme-chat-accent: var(--accent-text);
-  --jini-theme-chat-danger: var(--danger);
-  --jini-theme-chat-user-bubble: #1a1b1c;
-  --jini-theme-chat-user-bubble-ink: #fff;
-}
-:root[data-color-scheme="dark"] {
-  --jini-theme-chat-user-bubble: var(--surface-3);
-  --jini-theme-chat-user-bubble-ink: var(--fg);
-}
 .admin-chat-dock .jini-chat-pane, .jini-runtime-popover.jini-runtime-popover {
   --jini-chat-panel: var(--jini-theme-chat-panel);
   --jini-chat-subtle: var(--jini-theme-chat-subtle);

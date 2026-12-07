@@ -20,11 +20,13 @@ test('Settings switches the language and theme, persists them and shows agent in
   await tab.getByRole('link', { name: 'Ajustes', exact: true }).waitFor();
   await tab.getByRole('button', { name: 'Idioma', exact: true }).click();
   await tab.getByRole('radio', { name: /^English/ }).click();
-  await tab.getByRole('button', { name: 'User interface' }).click();
-  await tab.getByRole('button', { name: 'Dark', exact: true }).click();
+  // The color mode moved to Administration > Appearance; it must still survive a reload.
+  await tab.getByRole('link', { name: 'Appearance', exact: true }).click();
+  await tab.getByRole('radiogroup', { name: 'Color mode' }).getByRole('radio', { name: 'Dark', exact: true }).check();
   await tab.waitForFunction(() => document.documentElement.getAttribute('data-color-scheme') === 'dark');
   await tab.reload();
   await tab.waitForFunction(() => document.documentElement.getAttribute('data-color-scheme') === 'dark');
+  await tab.getByRole('link', { name: 'Settings', exact: true }).click();
   await tab.getByRole('button', { name: 'AI agent' }).click();
   await tab.getByText('Claude Code', { exact: true }).first().waitFor();
   await tab.getByRole('button', { name: 'About' }).click();

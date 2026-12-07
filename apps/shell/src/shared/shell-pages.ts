@@ -6,7 +6,7 @@ export type WorkbenchTabId = Lowercase<WorkbenchTab>;
 
 export const pagePaths = {
   dashboard: '/', apps: '/apps', 'agent-chat': '/agent-chat', workspace: '/workspace',
-  design: '/design', templates: '/templates', settings: '/settings', secrets: '/secrets', trash: '/trash',
+  design: '/design', templates: '/templates', settings: '/settings', appearance: '/appearance', secrets: '/secrets', trash: '/trash',
 } as const;
 export type PageId = keyof typeof pagePaths;
 export const isAppPage = (page: PageId) => page === 'workspace' || page === 'design';

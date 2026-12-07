@@ -7,8 +7,6 @@ import { PageHeader } from '../../shared/PageHeader';
 import { version } from '../../../package.json';
 import { locales, useLanguage, useLocalAgents } from './hooks';
 
-const colorSchemes = ['system', 'light', 'dark'] as const;
-type Scheme = typeof colorSchemes[number];
 const useInterfaceTab = (settings: UserInterfaceSettingsPanelTab) => settings;
 
 function LocalAgents() {
@@ -27,9 +25,7 @@ function LocalAgents() {
   </section>;
 }
 
-export function Settings({ scheme, setScheme, appearance }: {
-  scheme: Scheme; setScheme: (scheme: Scheme) => void; appearance: UserInterfaceSettingsPanelTab;
-}) {
+export function Settings({ interfaceSettings }: { interfaceSettings: UserInterfaceSettingsPanelTab }) {
   const t = useT();
   const { locale, select } = useLanguage();
   return <section className="jini-page">
@@ -41,14 +37,10 @@ export function Settings({ scheme, setScheme, appearance }: {
         panel: <section className="jini-settings-section">
           <div className="jini-settings-section-card">
             <span className="jini-field-label">{t('Theme')}</span>
-            <div className="jini-settings-language-grid">
-              {colorSchemes.map((value, index) => <button key={value} type="button" aria-pressed={scheme === value}
-                className={`jini-settings-language-tile${scheme === value ? ' active' : ''}`} onClick={() => setScheme(value)}>
-                {t(['System', 'Light', 'Dark'][index])}
-              </button>)}
-            </div>
+            <p>{t('Design system, color mode, font and accent colour live on the Appearance page.')}</p>
+            <a className="text-link" href="/appearance">{t('Open Appearance')} <RemixIcon name="arrow-right-line" size={16} /></a>
           </div>
-          <UserInterfaceSettingsPanel slice={appearance} locale={locale} useUserInterfaceTabHook={useInterfaceTab} agentHandle={agentHandle} />
+          <UserInterfaceSettingsPanel slice={interfaceSettings} locale={locale} useUserInterfaceTabHook={useInterfaceTab} agentHandle={agentHandle} />
         </section> },
       { id: 'agents', label: t('AI agent'), title: t('AI agent'), icon: <RemixIcon name="robot-2-line" size={16} />, panel: <LocalAgents /> },
       { id: 'about', label: t('About'), title: t('About'), icon: <RemixIcon name="information-line" size={16} />, panel:

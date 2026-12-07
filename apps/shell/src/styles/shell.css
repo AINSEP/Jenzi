@@ -32,7 +32,7 @@ body {
   flex-shrink: 0; width: 232px; height: 100%;
   display: flex; flex-direction: column; gap: 2px;
   overflow-y: auto; padding: 14px 12px 10px;
-  background: var(--surface); border-inline-end: 1px solid var(--border);
+  background: var(--nav-bg); border-inline-end: 1px solid var(--nav-border);
 }
 .cms-nav-mobile-head, .cms-rail-toggle-row { display: none; }
 .cms-section, .cms-section-items { display: flex; flex-direction: column; gap: 2px; }
@@ -56,11 +56,11 @@ body {
 }
 .cms-item:hover { background: var(--surface-2); }
 .cms-item > i { color: var(--muted); flex-shrink: 0; }
-.cms-item.active { background: var(--accent-dim); color: var(--selected-text-on-tint); font-weight: 600; }
+.cms-item.active { background: var(--nav-active-bg); color: var(--nav-active-fg); font-weight: var(--weight-strong); }
 .cms-item.active > i { color: inherit; }
 .cms-item.active::before {
   content: ''; position: absolute; inset-inline-start: -12px; top: 50%; transform: translateY(-50%);
-  width: 3px; height: 18px; border-radius: 0 3px 3px 0; background: var(--selected-ring);
+  width: 3px; height: 18px; border-radius: 0 3px 3px 0; background: var(--nav-active-marker);
 }
 .cms-rail-toggle, .cms-nav-close, .jini-admin-topbar-toggle {
   display: grid; place-items: center; width: 100%; padding: 8px;

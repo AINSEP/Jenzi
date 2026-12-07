@@ -1,0 +1,81 @@
+/* The one mapping from Jenzi theme tokens (src/themes/<id>/theme.css) to Jini's theme inputs.
+   Jini declares its defaults on :root; the doubled :root:root here outranks them whatever order
+   the stylesheets load in, including Jini CSS a lazy route adds later.
+   Jenzi tokens already change with data-color-scheme, so both Jini schemes read the same names.
+   A theme never edits this file: it sets the Jenzi tokens and every Jini component follows. */
+:root:root {
+  /* Jini palette inputs (ui/styles/variables.css derives --jini-bg, --jini-text, … from these). */
+  --jini-theme-light-bg: var(--bg);
+  --jini-theme-light-surface: var(--surface);
+  --jini-theme-light-text: var(--fg);
+  --jini-theme-light-muted: var(--muted);
+  --jini-theme-light-border: var(--border);
+  --jini-theme-light-primary: var(--primary);
+  --jini-theme-light-primary-ink: var(--primary-ink);
+  --jini-theme-light-danger: var(--danger);
+  --jini-theme-light-success: var(--ok);
+  --jini-theme-light-warning: var(--warning);
+  --jini-theme-dark-bg: var(--bg);
+  --jini-theme-dark-surface: var(--surface);
+  --jini-theme-dark-text: var(--fg);
+  --jini-theme-dark-muted: var(--muted);
+  --jini-theme-dark-border: var(--border);
+  --jini-theme-dark-primary: var(--primary);
+  --jini-theme-dark-primary-ink: var(--primary-ink);
+  --jini-theme-dark-danger: var(--danger);
+  --jini-theme-dark-success: var(--ok);
+  --jini-theme-dark-warning: var(--warning);
+
+  /* Jini type and shape inputs. Jini derives its radius scale from --jini-radius. */
+  --jini-font-body: var(--font-ui);
+  --jini-font-heading: var(--font-display);
+  --jini-font-mono: var(--font-mono);
+  --jini-radius: var(--r-sm);
+
+  /* Jini material roles (ADR-069): canvas, cards, rail, controls, overlays. */
+  --jini-theme-app-bg: var(--bg);
+  --jini-theme-shell-bg: var(--bg);
+  --jini-theme-panel-bg: var(--surface);
+  --jini-theme-panel-border: var(--border);
+  --jini-theme-panel-shadow: var(--shadow-sm);
+  --jini-theme-rail-bg: var(--nav-bg);
+  --jini-theme-rail-border: var(--nav-border);
+  --jini-theme-control-bg: var(--surface);
+  --jini-theme-control-border: var(--border-strong);
+  --jini-theme-control-thumb-bg: var(--surface);
+  --jini-theme-control-solid-ink: var(--primary-ink);
+  --jini-theme-overlay-bg: var(--overlay);
+  --jini-theme-overlay-shadow: var(--shadow-md);
+  --jini-theme-overlay-menu-shadow: var(--shadow-md);
+  --jini-theme-overlay-toast-shadow: var(--shadow-md);
+  --jini-theme-overlay-tooltip-bg: var(--fg);
+  --jini-theme-overlay-tooltip-text: var(--bg);
+  --jini-theme-overlay-tooltip-border: transparent;
+  --jini-theme-border-width: 1px;
+
+  /* Jini chat inputs, read by the assistant dock (styles/assistant.css). */
+  --jini-theme-chat-bg: var(--bg);
+  --jini-theme-chat-panel: var(--surface);
+  --jini-theme-chat-subtle: var(--surface-2);
+  --jini-theme-chat-text: var(--fg);
+  --jini-theme-chat-text-strong: var(--accent-text);
+  --jini-theme-chat-muted: var(--muted);
+  --jini-theme-chat-faint: var(--faint);
+  --jini-theme-chat-border: var(--border);
+  --jini-theme-chat-border-strong: var(--border-strong);
+  --jini-theme-chat-border-soft: var(--border);
+  --jini-theme-chat-accent: var(--accent-text);
+  --jini-theme-chat-accent-soft: var(--surface-2);
+  --jini-theme-chat-danger: var(--danger);
+  --jini-theme-chat-radius: var(--r-sm);
+  --jini-theme-chat-radius-lg: var(--r-md);
+  --jini-theme-chat-user-bubble: var(--chat-user-bubble);
+  --jini-theme-chat-user-bubble-ink: var(--chat-user-bubble-ink);
+
+  /* Jenzi canvases that show the owner's app, not the shell. They do not follow the theme. */
+  --linked-preview-bg: #11111c;
+}
+
+/* Native controls, scrollbars and form fields follow the resolved scheme. */
+:root { color-scheme: light; }
+:root[data-color-scheme="dark"] { color-scheme: dark; }

@@ -6,6 +6,7 @@ import type { ChatConversation } from '@jini-ai/chat/store';
 import type { RevisionToken } from '@jini-ai/vibecoding/core';
 import type { Board } from '../../../../examples/linked-task-list/packages/core/types.ts';
 import type { PageContext } from './shell-pages.ts';
+import type { AppearanceSettings, AppearanceState } from './appearance.ts';
 
 export type Files = Record<string, string>;
 export type FileWrite = { path: string; content: string };
@@ -72,6 +73,10 @@ export type AgentInventory = {
 export type SecretMetadata = { id: string; name: string; appId?: string };
 export type Operations = DesignOperations & {
   'apps.delete': { input: { id: string }; output: object };
+  'appearance.get': { input: Record<string, never>; output: AppearanceState };
+  'appearance.set': { input: Partial<Omit<AppearanceSettings, 'accent'>> & { accent?: string | null }; output: AppearanceState };
+  'appearance.import': { input: { name?: string; css: string }; output: AppearanceState };
+  'appearance.remove': { input: { id: string }; output: AppearanceState };
   'secrets.list': { input: Record<string, never>; output: SecretMetadata[] };
   'secrets.save': { input: { id?: string; name?: string; appId?: string; value: string }; output: SecretMetadata };
   'secrets.delete': { input: { id: string }; output: object };

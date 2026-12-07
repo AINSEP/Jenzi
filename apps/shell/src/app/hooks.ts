@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { useAdminTheme, type AdminShellSessionController, type AdminThemePreferenceStorePort } from '@jini-ai/admin/react/shell';
+import { useAdminTheme, type AdminShellSessionController } from '@jini-ai/admin/react/shell';
 import { requestAssistantPrompt } from '@jini-ai/admin/shell/lib/assistant-prompt-bus';
 import { isEscapeOwnedByInnerLayer } from '@jini-ai/admin/shell/lib/escape-owned-by-inner-layer';
 import { orFallbackSync } from '@jini-ai/core/errors/idioms';
@@ -68,38 +68,11 @@ export const themeEnvironment = {
   matchMedia: (query: string) => window.matchMedia(query),
 };
 
-export function readShellScheme(): 'light' | 'dark' | 'system' | null {
-  try {
-    const value = localStorage.getItem('jenzi-shell-color-scheme');
-    return value === 'light' || value === 'dark' || value === 'system' ? value : null;
-  } catch {
-    return null;
-  }
-}
-
-export const themePreferenceStore: AdminThemePreferenceStorePort = {
-  read: readShellScheme,
-  write({ preference }) {
-    try {
-      localStorage.setItem('jenzi-shell-color-scheme', preference);
-    } catch {
-      // The shell still applies the pick for the current session.
-    }
-  },
-};
-
+// Jini applies only the color scheme; the design system comes from features/appearance.
 const themeKit = { applyAdminTheme, defaultAdminTheme, resolveColorScheme };
 
 export const useShellTheme: typeof useAdminTheme = (scope, options) =>
   useAdminTheme(scope, { ...options, useThemeKit: () => themeKit });
-
-export function useShellScheme() {
-  const [scheme, setScheme] = useState(() => readShellScheme() ?? 'system');
-  return { scheme, setScheme: (preference: typeof scheme) => {
-    themePreferenceStore.write({ userId: 'local', workspace: { id: 'local' }, preference });
-    setScheme(preference);
-  } };
-}
 
 export function useTranslatedNav() {
   const t = useT();
@@ -111,7 +84,7 @@ const visibleLayers = {
   querySelector: (selector: string) =>
     [...document.querySelectorAll(selector)].find((node) => node.getClientRects().length > 0) ?? null,
 };
-const administrationPaths = new Set<string>([pagePaths.settings, pagePaths.secrets, pagePaths.trash]);
+const administrationPaths = new Set<string>([pagePaths.settings, pagePaths.appearance, pagePaths.secrets, pagePaths.trash]);
 
 export function useShellDock(pathname: string, workspaceApp: AppSummary | undefined, refresh: () => void) {
   // Settings, Secrets and Trash are interruptions, not a switch to another project's chat.

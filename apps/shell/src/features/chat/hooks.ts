@@ -236,7 +236,7 @@ export function useScopedTransport({ appId, chats, replyLength, preferSubagents,
         } finally {
           for (const token of confirmations) onConfirmation({ type: 'confirmation', token });
           if (complete) {
-            publishContentRefresh({ resources: ['trash', 'secrets'] });
+            publishContentRefresh({ resources: ['trash', 'secrets', 'appearance'] });
             if (landing?.type === 'navigate') navigation.navigate({ base: '', routePath: landing.route });
             else if (landing?.type === 'history') stepPageHistory(landing.direction);
           }
