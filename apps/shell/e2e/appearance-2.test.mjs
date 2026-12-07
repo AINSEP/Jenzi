@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import crypto from 'node:crypto';
+import fs, { mkdir, readFile, readdir, rename, symlink, writeFile } from 'node:fs/promises';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
@@ -58,6 +59,319 @@ async function appearancePage(t, options = {}) {
   await tab.getByRole('link', { name: 'Settings', exact: true }).waitFor();
   return { ...fixture, tab };
 }
+
+const fixTest = (name, run) => test('Appearance package fixes: ' + name, { timeout: 90_000 }, run);
+const fontPath = packageManifest.fonts[0].file;
+const fontPackage = (data, name = packageManifest.name) => ({
+  manifest: { ...packageManifest, name }, css: packageCss, fonts: { [fontPath]: data.toString('base64') },
+});
+const themePackage = (name, css = packageCss) => ({ manifest: { name }, css });
+
+async function requestAppearance(url, tool, input = {}) {
+  const response = await fetch(url + '/api/tools/call', { method: 'POST',
+    headers: { origin: url, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+    body: JSON.stringify({ tool: 'appearance.' + tool, input }) });
+  return { status: response.status, body: await response.json() };
+}
+
+async function rejectsAppearance(url, tool, input, reason, label = tool) {
+  const result = await requestAppearance(url, tool, input);
+  assert.equal(result.status, 400, label + ' should reject with a useful input error');
+  assert.match(JSON.stringify(result.body), reason, label);
+}
+
+function mockBuiltin(t, module, key, replacement) {
+  const mock = t.mock.method(module, key, replacement);
+  syncBuiltinESMExports();
+  return () => { mock.mock.restore(); syncBuiltinESMExports(); };
+}
+
+fixTest('all built-ins import their own export', async t => {
+  const { call } = await actionFixture(t, { scratchRoot });
+  const { effectiveTokens } = await import('../src/shared/theme-package.ts');
+  const glide = await readFile(new URL('../src/themes/glide/theme.css', import.meta.url), 'utf8');
+  for (const theme of ['glide', 'mono', 'classic']) {
+    await call('appearance.set', { theme });
+    const exported = await call('appearance.export', {});
+    const state = await call('appearance.import', { package: exported });
+    const source = await readFile(new URL('../src/themes/' + theme + '/theme.css', import.meta.url), 'utf8');
+    for (const scheme of ['light', 'dark']) {
+      for (const hex of Object.values(exported.manifest.preview[scheme])) assert.match(hex, /^#[0-9a-f]{6}$/);
+      assert.deepEqual(effectiveTokens([glide, state.imported.at(-1).css], scheme), effectiveTokens([source], scheme));
+    }
+  }
+});
+
+fixTest('preview conversion resolves short hex, RGB, named colours and OKLCH', async t => {
+  const { call } = await actionFixture(t, { scratchRoot });
+  const colorCss = `:root {
+    --bg: #FeD;
+    --surface: rgb(100% 0% 50% / 0.4);
+    --fg: var(--word, black);
+    --word: RebeccaPurple;
+    --highlight: oklch(55.29% 0.1129 43.4);
+    --border: rgba(10, 20, 30, 0.8);
+  }`;
+  await call('appearance.import', { name: 'Colour forms', css: colorCss });
+  const exported = await call('appearance.export', {});
+  assert.deepEqual(exported.manifest.preview.light,
+    // The OKLCH value is [168, 90, 56] when rasterized to an sRGB canvas.
+    { bg: '#ffeedd', surface: '#ff0080', text: '#663399', accent: '#a85a38', border: '#0a141e' });
+  assert.match(exported.css, /--surface: rgb\(100% 0% 50% \/ 0\.4\)/);
+});
+
+fixTest('export rejects composed CSS past 32,768 UTF-8 bytes', async t => {
+  const { url, call } = await actionFixture(t, { scratchRoot });
+  const css = ":root { --label: '" + 'é'.repeat(5_500) + "'; }";
+  await call('appearance.import', { name: 'Fits on input only', css });
+  await rejectsAppearance(url, 'export', {}, /32,768 bytes/);
+});
+
+fixTest('delegated export preserves the font bytes and the package re-imports unchanged', async t => {
+  const { call, turn } = await actionFixture(t, { scratchRoot });
+  // This real font is small enough for one inline MCP result. Larger results use the bridge's pagination.
+  const bytes = await readFile(join(katex, '../KaTeX_Size3-Regular.woff2'));
+  const starting = await call('appearance.import', { package: fontPackage(bytes) });
+  const { results } = await turn([{ toolId: 'appearance.export', input: {}, read: true }]);
+  const exported = toolOutput(results[0], 'appearance.export');
+  assert.deepEqual(exported.fonts, { [exported.manifest.fonts[0].file]: bytes.toString('base64') });
+  await call('appearance.remove', { id: starting.theme });
+  const restored = await turn([{ toolId: 'appearance.import', input: { package: exported } }]);
+  const imported = toolOutput(restored.results[0], 'appearance.import');
+  assert.notEqual(imported.theme, starting.theme);
+  assert.equal((await call('appearance.get', {})).theme, imported.theme);
+  assert.deepEqual((await call('appearance.fonts', { id: imported.theme })).fonts.map(font => font.data), Object.values(exported.fonts));
+});
+
+fixTest('agent import is delegated in both contexts and activates the design system', async t => {
+  const { call, turn } = await actionFixture(t, { scratchRoot });
+  const { engineToolCatalog } = await import('../server/project-tools.ts');
+  const { parity } = await import('../server/tool-parity.ts');
+  const { results } = await turn([{ toolId: 'appearance.import', input: { package: themePackage('Agent Paper') } }]);
+  const look = toolOutput(results[0], 'appearance.import');
+  assert.equal((await call('appearance.get', {})).theme, look.theme);
+  assert.ok(look.themes.some(theme => theme.id === look.theme && theme.name === 'Agent Paper'));
+  assert.deepEqual(parity['appearance.import'], { tool: 'appearance.import' });
+  for (const inWorkspace of [false, true]) {
+    assert.equal(engineToolCatalog(inWorkspace).find(entry => entry.tool === 'appearance.import')?.capability.risk, 'write');
+  }
+  const guide = await readFile(new URL('../server/guides/how-jenzi-works/skills/how-jenzi-works/SKILL.md', import.meta.url), 'utf8');
+  assert.match(guide, /appearance\.import/);
+});
+
+function invalidFonts(bytes) {
+  return [
+    ['truncated header', () => bytes.subarray(0, 8)],
+    ['signature', font => font.writeUInt32BE(0, 0)],
+    ['flavor', font => font.write('fake', 4)],
+    ['declared length', font => font.writeUInt32BE(font.length - 1, 8)],
+    ['table count', font => font.writeUInt16BE(0, 12)],
+    ['zero sfnt size', font => font.writeUInt32BE(0, 16)],
+    ['excessive sfnt size', font => font.writeUInt32BE(0xfffffffc, 16)],
+  ].map(([name, change]) => {
+    const font = Buffer.from(bytes);
+    const result = change(font);
+    return [name, Buffer.isBuffer(result) ? result : font];
+  });
+}
+
+fixTest('import validates every required WOFF2 header field', async t => {
+  const { url, call } = await actionFixture(t, { scratchRoot });
+  for (const [name, bytes] of invalidFonts(await readFile(katex))) {
+    await t.test(name, async () => {
+      await rejectsAppearance(url, 'import', { package: fontPackage(bytes, name) }, /WOFF2/);
+      assert.equal((await call('appearance.get', {})).imported.length, 0);
+    });
+  }
+});
+
+fixTest('stored fonts are validated again for shell reads and export', async t => {
+  const { profile, url, call } = await actionFixture(t, { scratchRoot });
+  const bytes = await readFile(katex);
+  const { theme } = await call('appearance.import', { package: fontPackage(bytes) });
+  const storedFile = join(profile, 'appearance-fonts', theme, '0.woff2');
+  const id = { id: theme };
+  for (const [name, invalid] of invalidFonts(bytes)) {
+    await t.test(name, async () => {
+      await writeFile(storedFile, invalid);
+      await rejectsAppearance(url, 'fonts', id, /WOFF2/);
+      await rejectsAppearance(url, 'export', {}, /WOFF2/);
+    });
+  }
+  await t.test('stored size is capped', async () => {
+    await writeFile(storedFile, Buffer.alloc(300_001));
+    await rejectsAppearance(url, 'fonts', id, /300 KB/);
+  });
+});
+
+fixTest('failed font writes never publish a partial directory and clean up staging', async t => {
+  const { profile, url, call } = await actionFixture(t, { scratchRoot });
+  const fontRoot = join(profile, 'appearance-fonts');
+  const upload = fontPackage(await readFile(katex));
+  upload.fonts['fonts/second.woff2'] = upload.fonts[fontPath];
+  upload.manifest.fonts = [...upload.manifest.fonts, { ...upload.manifest.fonts[0], file: 'fonts/second.woff2' }];
+  let partiallyPublished;
+  const originalWrite = fs.writeFile;
+  const restore = mockBuiltin(t, fs, 'writeFile', async (path, ...args) => {
+    if (typeof path === 'string' && path.startsWith(fontRoot) && path.endsWith('/1.woff2')) {
+      partiallyPublished = (await readdir(fontRoot)).some(entry => entry.startsWith('custom-'));
+      throw Object.assign(new Error('Injected font write failure'), { code: 'EIO' });
+    }
+    return originalWrite(path, ...args);
+  });
+  try {
+    assert.notEqual((await requestAppearance(url, 'import', { package: upload })).status, 200);
+  } finally { restore(); }
+  assert.deepEqual({ partiallyPublished, files: await readdir(fontRoot) }, { partiallyPublished: false, files: [] });
+  assert.equal((await call('appearance.get', {})).imported.length, 0);
+});
+
+fixTest('a failed font deletion leaves the settings and active theme intact', async t => {
+  const { profile, url, call } = await actionFixture(t, { scratchRoot });
+  const { theme } = await call('appearance.import', { package: fontPackage(await readFile(katex)) });
+  const dir = join(profile, 'appearance-fonts', theme);
+  const rm = fs.rm;
+  const restore = mockBuiltin(t, fs, 'rm', (path, ...args) => {
+    if (path === dir) throw Object.assign(new Error('Injected font delete failure'), { code: 'EIO' });
+    return rm(path, ...args);
+  });
+  try {
+    assert.notEqual((await requestAppearance(url, 'remove', { id: theme })).status, 200);
+  } finally { restore(); }
+  assert.equal((await call('appearance.get', {})).theme, theme, 'Failed font deletion must not commit settings');
+  await call('appearance.remove', { id: theme });
+  assert.deepEqual(await readdir(join(profile, 'appearance-fonts')), []);
+});
+
+fixTest('font storage refuses a linked root on import', async t => {
+  const { profile, url } = await actionFixture(t, { scratchRoot });
+  const fixtureDir = join(profile, 'fixture-fonts');
+  await mkdir(fixtureDir, { recursive: true });
+  await symlink(fixtureDir, join(profile, 'appearance-fonts'), 'dir');
+  await rejectsAppearance(url, 'import', { package: fontPackage(await readFile(katex)) }, /font storage|symlink/i);
+  assert.deepEqual(await readdir(fixtureDir), []);
+});
+
+for (const [name, relative, kind] of [
+  ['root', () => [], 'dir'], ['theme directory', id => [id], 'dir'], ['font file', id => [id, '0.woff2'], 'file'],
+]) {
+  fixTest('font storage refuses a linked ' + name + ' on read and removal', async t => {
+    const { profile, url, call } = await actionFixture(t, { scratchRoot });
+    const { theme } = await call('appearance.import', { package: fontPackage(await readFile(katex)) });
+    const path = join(profile, 'appearance-fonts', ...relative(theme));
+    const original = join(profile, 'fixture-fonts');
+    await rename(path, original);
+    await symlink(original, path, kind);
+    await t.test('read refuses the link', () => rejectsAppearance(url, 'fonts', { id: theme }, /font storage|symlink/i));
+    await t.test('remove refuses the link', () => rejectsAppearance(url, 'remove', { id: theme }, /font storage|symlink/i));
+  });
+}
+
+fixTest('manifest cap counts UTF-8 bytes on the server', async t => {
+  const { url, call } = await actionFixture(t, { scratchRoot });
+  const upload = themePackage('Manifest ceiling');
+  const overhead = Buffer.byteLength(JSON.stringify({ ...upload.manifest, extra: '' }));
+  const edge = 'é'.repeat(Math.floor((16_384 - overhead) / 2)) + 'x'.repeat((16_384 - overhead) % 2);
+  await rejectsAppearance(url, 'import', { package: { ...upload, manifest: { ...upload.manifest, extra: edge + 'é' } } }, /manifest\.json.*16 KB/i);
+  await call('appearance.import', { package: { ...upload, manifest: { ...upload.manifest, extra: edge } } });
+});
+
+fixTest('only known swatch fields survive import and settings reads', async t => {
+  const { profile, call } = await actionFixture(t, { scratchRoot });
+  const upload = themePackage('Clean swatches');
+  const swatch = { bg: '#123456', surface: '#123456', text: '#123456', accent: '#123456', border: '#123456' };
+  const expected = { light: swatch, dark: swatch };
+  upload.manifest.preview = { light: { ...swatch, extra: 'omit' }, dark: swatch, ghost: swatch };
+  const imported = await call('appearance.import', { package: upload });
+  assert.deepEqual(imported.imported[0].preview, expected);
+  const file = join(profile, 'appearance.json');
+  const settings = JSON.parse(await readFile(file, 'utf8'));
+  assert.deepEqual(settings.imported[0].preview, expected);
+  settings.imported[0].preview = upload.manifest.preview;
+  await writeFile(file, JSON.stringify(settings));
+  assert.deepEqual((await call('appearance.get', {})).imported[0].preview, expected);
+});
+
+fixTest('the decoded font limit excludes base64 padding', async t => {
+  const { url, call } = await actionFixture(t, { scratchRoot });
+  const font = await readFile(katex);
+  const upload = themePackage('Font ceiling');
+  upload.manifest.fonts = [];
+  upload.fonts = {};
+  const sizes = [37_501, 37_501, 37_501, 37_501, 37_499, 37_499, 37_499, 37_499];
+  for (const [index, size] of sizes.entries()) {
+    // Add a WOFF2 private data block, leaving the actual glyph tables unchanged.
+    const bytes = Buffer.alloc(size);
+    font.copy(bytes);
+    const offset = (font.length + 3) & ~3;
+    bytes.writeUInt32BE(size, 8);
+    bytes.writeUInt32BE(offset, 40);
+    bytes.writeUInt32BE(size - offset, 44);
+    const file = 'fonts/font-' + index + '.woff2';
+    upload.fonts[file] = bytes.toString('base64');
+    upload.manifest.fonts.push({ family: 'Fixture ' + index, file });
+  }
+  const { theme } = await call('appearance.import', { package: upload });
+  assert.equal((await call('appearance.fonts', { id: theme })).fonts.reduce((sum, item) => sum + Buffer.from(item.data, 'base64').length, 0), 300_000);
+  const exported = await call('appearance.export', {});
+  assert.deepEqual(Object.values(exported.fonts), Object.values(upload.fonts));
+  await call('appearance.remove', { id: theme });
+  await call('appearance.import', { package: exported });
+  const file = 'fonts/font-0.woff2';
+  upload.fonts[file] = Buffer.concat([Buffer.from(upload.fonts[file], 'base64'), Buffer.alloc(1)]).toString('base64');
+  await rejectsAppearance(url, 'import', { package: upload }, /300 KB/);
+});
+
+fixTest('id allocation retries settings and on-disk collisions without overwriting fonts', async t => {
+  const { profile, call } = await actionFixture(t, { scratchRoot });
+  const realUUID = crypto.randomUUID;
+  const makeId = prefix => prefix + '-0000-4000-8000-000000000000';
+  async function importWithIds(input, ids) {
+    const restore = mockBuiltin(t, crypto, 'randomUUID', (...args) => {
+      // Limit the deterministic sequence to the appearance store, not its lock and JSON writer.
+      const caller = new Error().stack.split('\n').slice(2).find(line => !line.includes('node:internal/test_runner/mock'));
+      if (caller?.includes('/server/appearance.ts:')) return ids.length ? makeId(ids.shift()) : realUUID(...args);
+      return realUUID(...args);
+    });
+    try { return await call('appearance.import', input); } finally { restore(); }
+  }
+  const upload = fontPackage(await readFile(katex));
+  const first = await importWithIds({ package: upload }, ['11111111']);
+  const root = join(profile, 'appearance-fonts');
+  const orphan = join(root, 'custom-22222222');
+  await mkdir(orphan);
+  await writeFile(join(orphan, '0.woff2'), 'untouched');
+  const second = await importWithIds({ package: fontPackage(await readFile(katex), 'Next') }, ['11111111', '22222222', '33333333']);
+  assert.equal(second.theme, 'custom-33333333', 'Font-bearing import must skip stored and on-disk IDs');
+  const pasted = await importWithIds({ name: 'Pasted', css: packageCss }, ['33333333', '44444444']);
+  assert.equal(pasted.theme, 'custom-44444444', 'Pasted CSS must also skip a stored ID');
+  await call('appearance.remove', { id: second.theme });
+  assert.equal(await readFile(join(orphan, '0.woff2'), 'utf8'), 'untouched');
+  assert.equal((await call('appearance.fonts', { id: first.theme })).fonts[0].data, upload.fonts[fontPath]);
+});
+
+fixTest('the package dialog explains the manifest limit and both-mode requirements', async t => {
+  const { tab } = await appearancePage(t);
+  await tab.getByRole('button', { name: 'What a design system needs' }).click();
+  const guide = await tab.getByRole('dialog', { name: 'What a design system needs' }).innerText();
+  assert.match(guide, /manifest\.json[\s\S]*16 KB/);
+  assert.match(guide, /Required tokens[\s\S]*both light and dark/);
+  assert.match(guide, /additional custom properties/i);
+});
+
+fixTest('dark mode must declare required tokens unless they are shared in root', async t => {
+  const { url } = await actionFixture(t, { scratchRoot });
+  const css = packageCss.replace('--highlight: #2266ff;', '').replace(':root[data-color-scheme="dark"]',
+    ':root[data-color-scheme="light"] { --highlight: #2266ff; }\n:root[data-color-scheme="dark"]');
+  await rejectsAppearance(url, 'import', { package: themePackage('Light-only accent', css) }, /dark.*--highlight/i);
+});
+
+fixTest('an explicit manifest schemes list must describe both modes', async t => {
+  const { url } = await actionFixture(t, { scratchRoot });
+  const upload = themePackage('Bad schemes');
+  upload.manifest.schemes = ['light'];
+  await rejectsAppearance(url, 'import', { package: upload }, /schemes.*light and dark/i);
+});
 
 test('Appearance 2: top bar, sidebar and page read as one surface in Glide light and dark', { timeout: 60_000 }, async t => {
   const { tab, call } = await appearancePage(t, { route: '/' });

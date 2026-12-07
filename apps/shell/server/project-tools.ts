@@ -60,7 +60,11 @@ const capabilities = {
   'appearance.set': { description: 'Change Jenzi’s look for this install. Pass any of: theme (a design system ID from appearance.get, such as glide, mono or classic), mode (light, dark or system), font (theme, inter-tight, geist, manrope or dm-sans), accent (#rrggbb, or an empty string for the design system’s own). Open shell windows on the same browser profile refresh when the chat turn ends.',
     risk: 'write', properties: { theme: { type: 'string' }, mode: { type: 'string', enum: ['light', 'dark', 'system'] },
       font: { type: 'string', enum: ['theme', 'inter-tight', 'geist', 'manrope', 'dm-sans'] }, accent: { type: 'string', description: '#rrggbb, or an empty string for the design system’s own accent.' } } },
-  'appearance.export': { description: 'Export the active design system as a package: manifest.json (name, description, light and dark preview colours, font files) and one self-contained theme.css with the owner’s font and accent picks baked in. The same format the owner can upload on the Appearance page. Font file bytes are not returned.', risk: 'read', properties: {} },
+  'appearance.export': { description: 'Export the active design system as { manifest, css, fonts }, with the owner’s font and accent picks baked into the CSS. The fonts object contains the listed WOFF2 files as base64, keyed by path. If the bridge pages the result, read every page with read_tool_result. Pass the complete package unchanged to appearance.import on another install.', risk: 'read', properties: {} },
+  'appearance.import': { description: 'Import and activate a design system for this install. Pass package with the { manifest, css, fonts } returned by appearance.export, or pass css with an optional name to layer token-only CSS on the active built-in base. Package limits are 16 KB manifest, 32 KB CSS, and up to 8 WOFF2 files (300 KB decoded total). Choose a new name if it is already installed.', risk: 'write',
+    properties: { package: { type: 'object', properties: {
+      manifest: { type: 'object' }, css: { type: 'string' }, fonts: { type: 'object', description: 'Base64 WOFF2 data keyed by paths listed in the manifest.' },
+    }, required: ['manifest', 'css'], additionalProperties: false }, css: { type: 'string' }, name: { type: 'string' } } },
   'shell.back': { description: 'Go back one page in the calling Jenzi window after the turn. Never leaves Jenzi.', risk: 'write', properties: {} },
   'shell.forward': { description: 'Go forward one page in the calling Jenzi window after the turn.', risk: 'write', properties: {} },
   'apps.delete': { description: 'Move a Jenzi app to Trash. This can be undone.', risk: 'write',
@@ -100,7 +104,7 @@ type DesignTool = keyof typeof designCapabilities;
 // The host classifies effects. A write's ability to change local state does not make it consequential.
 const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffect[]> = {
   'shell.open_page': ['write'], 'shell.back': ['write'], 'shell.forward': ['write'], 'apps.delete': ['write'],
-  'appearance.get': ['read'], 'appearance.set': ['write'], 'appearance.export': ['read'],
+  'appearance.get': ['read'], 'appearance.set': ['write'], 'appearance.export': ['read'], 'appearance.import': ['write'],
   'secrets.list': ['read'], 'secrets.delete': ['delete'], 'trash.list': ['read'], 'trash.restore': ['write'], 'trash.purge': ['delete'],
   'workspace.add_package': ['download'], 'workspace.turns': ['read'], 'workspace.undo_turn': ['write'], 'workspace.delete_files': ['delete'],
   'apps.list': ['read'], 'apps.open': ['write'], 'shell.page_context': ['read'], 'apps.create': ['write'], 'workspace.apply_starter': ['write'], 'workspace.rename_app': ['write'], 'workspace.read': ['read'], 'workspace.write_files': ['write'],
@@ -366,8 +370,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const { imported: _css, ...look } = await appearance.get();
       return look;
     }
-    if (tool === 'appearance.set') {
-      const { imported: _css, ...look } = await appearance.set(args, signal);
+    if (tool === 'appearance.set' || tool === 'appearance.import') {
+      const { imported: _css, ...look } = await (tool === 'appearance.set' ? appearance.set(args, signal) : appearance.importTheme(args, signal));
       return look;
     }
     if (tool === 'appearance.export') return appearance.exportActive();

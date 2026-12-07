@@ -39,13 +39,13 @@ function PackageGuide({ open, onClose, onTemplate }: { open: boolean; onClose: (
       <p>{t('A design system is a folder with up to three kinds of file. Jenzi reads it on this computer; nothing runs, and nothing is fetched except Google Fonts named in theme.css.')}</p>
       <dl className="appearance-guide-files">
         <dt><code>manifest.json</code></dt>
-        <dd>{t('Its name (up to 60 characters), an optional one-line description, and the font files it brings, each with a family, weight and style. It can also give preview colours for its card; otherwise Jenzi reads them from theme.css.')}</dd>
+        <dd>{t('Up to 16 KB. Include a name (up to 60 characters) and list any font files with their family, weight and style. You can also add a one-line description and card preview colours. If you specify schemes, list both light and dark.')}</dd>
         <dt><code>theme.css</code></dt>
         <dd>{t('Only custom properties, the --tokens below, in three blocks: :root for everything, :root[data-color-scheme="light"] for light-only values, and :root[data-color-scheme="dark"] for dark mode, which every design system needs. Up to 32 KB; no selectors, url() or scripts.')}</dd>
         <dt><code>fonts/</code></dt>
         <dd>{t('Optional WOFF2 files, up to 8 and 300 KB together. Name each family in manifest.json and use it in --font-ui or --font-display. A Google Fonts @import at the top of theme.css works too.')}</dd>
       </dl>
-      <p>{t('Required tokens are marked. Anything you leave out comes from Glide, then from Jini, so a small design system still looks finished in light and dark.')}</p>
+      <p>{t('Required tokens are marked and must be set for both light and dark. Put shared values in :root, or set them separately in each mode. Optional tokens fall back to Glide, then to Jini. You can also define additional custom properties for use in your theme.')}</p>
       {tokenGroups.map(group => <section key={group} className="appearance-guide-group">
         <h3>{t(group)}</h3>
         <ul>

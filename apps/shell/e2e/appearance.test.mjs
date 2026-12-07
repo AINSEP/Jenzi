@@ -431,12 +431,12 @@ test('Appearance audit validates agent inputs and keeps owner-only operations of
   assert.equal(toolOutput(results[invalid.length], 'appearance.get').mode, 'system', 'Invalid args partially changed the saved state');
   const owner = await call('appearance.get', {});
   assert.equal(owner.accent, null);
-  assert.equal(owner.theme, valid.theme);
+  assert.equal(owner.theme, toolOutput(results.at(-3), 'appearance.import').theme);
   assert.equal(owner.mode, valid.mode);
   assert.equal(owner.font, valid.font);
-  for (const result of results.slice(-3)) {
+  for (const result of results.slice(-2)) {
     assert.ok(result.isError && /HTTP 404: UNKNOWN_TOOL:/.test(JSON.stringify(result)),
       'Owner-only tool reachable through the agent bridge: ' + JSON.stringify(result));
   }
-  assert.equal(owner.imported.length, 0);
+  assert.deepEqual(owner.imported.map(theme => theme.name), ['Agent import']);
 });

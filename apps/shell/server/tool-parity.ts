@@ -21,7 +21,7 @@ export const parity = {
   'appearance.get': { tool: 'appearance.get' },
   'appearance.set': { tool: 'appearance.set' },
   'appearance.migrate_mode': { exempt: 'transport', reason: 'One-time migration of the owner’s legacy browser color mode.' },
-  'appearance.import': { exempt: 'owner-input', reason: 'The owner pastes a theme.css or uploads a design-system package.' },
+  'appearance.import': { tool: 'appearance.import' },
   'appearance.fonts': { exempt: 'transport', reason: 'Streams an imported package’s font files to the shell for @font-face.' },
   'appearance.export': { tool: 'appearance.export' },
   'appearance.remove': { exempt: 'owner-setting', reason: 'Removes a theme file the owner imported.' },
