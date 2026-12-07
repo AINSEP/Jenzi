@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { defaultAdminTheme } from '@jini-ai/ui/theme';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
+import { themeConfig } from '../src/themes/config.ts';
 
 const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
 const waitFor = (tab, predicate, arg) => tab.waitForFunction(predicate, arg, { timeout: 8000 });
@@ -138,5 +140,303 @@ test('Appearance imports only token-only theme.css, applies it, and exports, dup
   await fresh.getByRole('button', { name: 'Import theme.css', exact: true }).click();
   await choice(fresh, 'Design system', 'Glide copy').waitFor();
   await fresh.getByLabel('Upload theme.css').setInputFiles({ name: 'other.css', mimeType: 'text/css', buffer: Buffer.from(':root { --surface: #789abc; }') });
-  assert.match(await fresh.getByLabel('Theme CSS').inputValue(), /#789abc/);
+  // The file is read asynchronously, so wait for it to land in the field.
+  await waitFor(fresh, () => [...document.querySelectorAll('textarea')].some(field => field.value.includes('#789abc')));
+
+  // A theme that leaves tokens out falls back to Jini's default theme underneath, never to blank.
+  const holes = await fresh.evaluate(() => {
+    const sheets = ['jenzi-theme-base', 'jenzi-theme-custom'].map(id => document.getElementById(id));
+    const saved = sheets.map(sheet => sheet.textContent);
+    sheets[0].textContent = ':root { --primary: #123456; }';
+    sheets[1].textContent = '';
+    const root = getComputedStyle(document.documentElement);
+    const read = name => root.getPropertyValue(name).trim();
+    const panel = getComputedStyle(document.querySelector('.appearance-panel'));
+    const result = { primary: read('--primary'), surface: read('--surface'), space: read('--space-4'),
+      jiniPanel: read('--jini-theme-panel-bg'), panelBg: panel.backgroundColor, padding: panel.paddingTop };
+    sheets.forEach((sheet, index) => { sheet.textContent = saved[index]; });
+    return result;
+  });
+  assert.equal(holes.primary, '#123456', 'A token the theme sets still wins over the Jini fallback');
+  assert.equal(holes.surface, defaultAdminTheme.light.surface, 'A token the theme leaves out falls back to Jini');
+  assert.equal(holes.jiniPanel, defaultAdminTheme.light.surface, 'Jini components get Jini\'s default for a missing token');
+  assert.equal(holes.panelBg, 'rgb(245, 245, 245)', 'Shell cards stay painted when the theme leaves --surface out');
+  assert.notEqual(holes.space, '', 'Spacing falls back to Jini\'s scale');
+  assert.notEqual(holes.padding, '0px', 'Shell layout keeps its spacing when the theme leaves it out');
+});
+
+test('The default design system is the one line in src/themes/config.ts', { timeout: 60_000 }, async t => {
+  const { call } = await actionFixture(t, { scratchRoot });
+  const look = await call('appearance.get', {});
+  assert.equal(look.theme, themeConfig.defaultTheme);
+});
+
+async function appearanceRequest(url, tool, input) {
+  return fetch(url + '/api/tools/call', { method: 'POST',
+    headers: { origin: url, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+    body: JSON.stringify({ tool, input }) });
+}
+
+test('Appearance audit rejects unsupported CSS values and syntax at the server boundary', { timeout: 60_000 }, async t => {
+  const { url, call } = await actionFixture(t, { scratchRoot });
+  const cases = [
+    ['arbitrary font import', '@import "https://invalid.example/theme.css"; :root { --surface: red; }'],
+    ['nested rule', ':root { @media (color) { --surface: red; } }'],
+    ['trailing rule', ':root { --surface: red; } body { color: red; }'],
+    ['ordinary URL', ':root { --surface: url(theme.png); }'],
+    ['alternative image source', ':root { --surface: src("theme.png"); }'],
+    ['priority over owner settings', ':root { --font-ui: serif !important; }'],
+    ['reserved bridge input', ':root[data-color-scheme="dark"] { --jini-theme-panel-bg: red; }'],
+    ['unterminated string', ":root { --font-ui: 'Plain serif; }"],
+    ['unterminated comment', ':root { --surface: red; /* comment }'],
+    ['oversize', ':root { --font-ui: ' + 'é'.repeat(16_384) + '; }'],
+  ];
+  const accepted = [];
+  for (const [name, css] of cases) {
+    const response = await appearanceRequest(url, 'appearance.import', { name, css });
+    if (response.status !== 400) accepted.push([name, response.status]);
+    await response.text();
+  }
+  assert.deepEqual(accepted, [], 'Import must reject out-of-contract CSS: ' + JSON.stringify(accepted));
+  assert.equal((await call('appearance.get', {})).imported.length, 0);
+  const withComments = await call('appearance.import', { name: 'Commented',
+    css: '/* theme notes */ :root { --surface: /* note */ color-mix(in srgb, white 80%, black); }' });
+  assert.equal(withComments.imported.length, 1, 'Ordinary comments and safe color syntax must still work');
+});
+
+test('Appearance audit rejects malformed UTF-8 in the HTTP theme import', { timeout: 60_000 }, async t => {
+  const { url, call } = await actionFixture(t, { scratchRoot });
+  const body = Buffer.concat([
+    Buffer.from("{\"tool\":\"appearance.import\",\"input\":{\"name\":\"Broken bytes\",\"css\":\":root { --font-ui: '"),
+    Buffer.from([0xff]), Buffer.from("'; }\"}}"),
+  ]);
+  const response = await fetch(url + '/api/tools/call', { method: 'POST',
+    headers: { origin: url, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' }, body });
+  assert.equal(response.status, 400, 'The server silently replaced malformed UTF-8 in the theme JSON');
+  assert.equal((await call('appearance.get', {})).imported.length, 0);
+});
+
+test('Appearance audit rejects a non-UTF-8 theme upload before populating the editor', { timeout: 60_000 }, async t => {
+  const { page } = await actionFixture(t, { scratchRoot });
+  const tab = await page('/appearance');
+  const editor = tab.getByLabel('Theme CSS');
+  await editor.fill(':root { --font-ui: serif; }');
+  await tab.getByLabel('Upload theme.css').setInputFiles({ name: 'broken.css', mimeType: 'text/css',
+    buffer: Buffer.concat([Buffer.from(':root { --font-ui: "'), Buffer.from([0xff]), Buffer.from('"; }')]) });
+  const result = await Promise.race([
+    tab.getByRole('alert').filter({ hasText: /UTF-8/i }).waitFor().then(() => 'rejected'),
+    waitFor(tab, () => document.querySelector('.appearance-css')?.value?.includes('\uFFFD')
+      || document.querySelector('textarea')?.value.includes('\uFFFD')).then(() => 'replacement character accepted'),
+  ]);
+  assert.equal(result, 'rejected');
+  assert.equal(await editor.inputValue(), ':root { --font-ui: serif; }');
+});
+
+test('Appearance audit migrates the old local dark-mode choice once and persists it', { timeout: 85_000 }, async t => {
+  const { page, call, restartShell } = await actionFixture(t, { scratchRoot });
+  const tab = await page('/appearance');
+  await tab.emulateMedia({ colorScheme: 'light' });
+  await tab.evaluate(() => {
+    localStorage.removeItem('jenzi-appearance');
+    localStorage.setItem('jenzi-shell-color-scheme', 'dark');
+  });
+  await tab.reload();
+  await tab.getByRole('radiogroup', { name: 'Color mode' }).waitFor();
+  assert.equal(await checked(tab, 'Color mode'), 'Dark', 'Legacy Dark preference reset to System');
+  await waitFor(tab, () => document.documentElement.dataset.colorScheme === 'dark');
+  await waitFor(tab, async () => {
+    const response = await fetch('/api/tools/call', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ tool: 'appearance.get', input: {} }) });
+    return response.ok && (await response.json()).mode === 'dark';
+  });
+  await restartShell();
+  assert.equal((await call('appearance.get', {})).mode, 'dark');
+  // A stale legacy key in a second profile cannot overwrite a newer explicit System choice.
+  await call('appearance.set', { mode: 'system' });
+  await tab.evaluate(() => localStorage.setItem('jenzi-shell-color-scheme', 'dark'));
+  await tab.reload();
+  await waitFor(tab, () => document.querySelector('input[name="appearance-mode"][value="system"]')?.checked);
+  assert.equal((await call('appearance.get', {})).mode, 'system');
+});
+
+test('Appearance audit round-trips an active custom theme independently of the receiving base', { timeout: 95_000 }, async t => {
+  const { page, call } = await actionFixture(t, { scratchRoot });
+  await call('appearance.set', { theme: 'classic', mode: 'dark', font: 'manrope', accent: '#526a94' });
+  await call('appearance.import', { name: 'Original classic', css: ':root { --surface: #9fe2c5; --r-sm: 14px; }\n:root[data-color-scheme="dark"] { --surface: #123f3b; --highlight: #442244; }' });
+  const tab = await page('/appearance');
+  await choice(tab, 'Design system', 'Original classic').waitFor();
+  const tokens = () => tab.evaluate(() => {
+    const style = getComputedStyle(document.documentElement);
+    return ['--surface', '--bg', '--primary', '--r-sm', '--font-ui', '--highlight', '--nav-bg', '--nav-active-bg', '--overlay', '--shadow-md']
+      .map(name => style.getPropertyValue(name).trim());
+  });
+  const expectedDark = await tokens();
+  await choice(tab, 'Color mode', 'Light').check();
+  await waitFor(tab, () => document.documentElement.dataset.colorScheme === 'light');
+  const expectedLight = await tokens();
+  await tab.getByRole('button', { name: 'Duplicate', exact: true }).click();
+  const copy = { name: await tab.getByLabel('Theme name').inputValue(), css: await tab.getByLabel('Theme CSS').inputValue() };
+  const exportEvent = tab.waitForEvent('download');
+  await tab.getByRole('button', { name: 'Export theme.css' }).click();
+  const download = await exportEvent;
+  let exported = '';
+  for await (const chunk of await download.createReadStream()) exported += chunk;
+  await choice(tab, 'Design system', 'Glide').check();
+  await choice(tab, 'Font', 'Theme default').check();
+  await tab.getByRole('button', { name: 'Reset accent' }).click();
+  await tab.getByLabel('Theme name').fill('Round trip');
+  await tab.getByLabel('Theme CSS').fill(exported);
+  await tab.getByRole('button', { name: 'Import theme.css', exact: true }).click();
+  await choice(tab, 'Design system', 'Round trip').waitFor();
+  const actualLight = await tokens();
+  await choice(tab, 'Color mode', 'Dark').check();
+  await waitFor(tab, () => document.documentElement.dataset.colorScheme === 'dark');
+  const actualDark = await tokens();
+  assert.deepEqual({ light: actualLight, dark: actualDark, copyName: copy.name, matchesExport: copy.css === exported },
+    { light: expectedLight, dark: expectedDark, copyName: 'Original classic copy', matchesExport: true },
+    'Export and Duplicate must capture the resolved theme, including its originating base and current overrides');
+});
+
+test('Appearance audit shares a saved owner or agent change with another open window', { timeout: 90_000 }, async t => {
+  const { page, send } = await actionFixture(t, { scratchRoot });
+  const writer = await page('/appearance');
+  const reader = await writer.context().newPage();
+  await reader.goto(new URL('/appearance', writer.url()).href);
+  await choice(reader, 'Design system', 'Glide').waitFor();
+  await choice(writer, 'Design system', 'Glide').waitFor();
+  await choice(writer, 'Design system', 'Mono').check();
+  await choice(reader, 'Design system', 'Mono').waitFor();
+  let actual = await checked(reader, 'Design system');
+  try {
+    await waitFor(reader, () => document.documentElement.dataset.jenziTheme === 'mono');
+    await writer.getByRole('button', { name: 'Toggle assistant' }).click();
+    const { results } = await send(writer, [{ toolId: 'appearance.set', input: { theme: 'classic' } }]);
+    assert.equal(toolOutput(results[0], 'appearance.set').theme, 'classic');
+    await waitFor(reader, () => document.documentElement.dataset.jenziTheme === 'classic');
+    actual = await checked(reader, 'Design system');
+  } catch (error) {
+    assert.fail('The other window stayed on ' + await checked(reader, 'Design system') + ': ' + error.message);
+  }
+  assert.equal(actual, 'Classic');
+});
+
+test('Appearance audit saves an accent even when the owner immediately leaves Appearance', { timeout: 65_000 }, async t => {
+  const { page, call } = await actionFixture(t, { scratchRoot });
+  const tab = await page('/appearance');
+  await tab.getByLabel('Accent colour').waitFor();
+  await tab.evaluate(() => {
+    const input = document.querySelector('input[type=color]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '#526a94');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    if (document.documentElement.style.getPropertyValue('--highlight') !== '#526a94') throw Error('Picker did not apply the accent');
+    document.querySelector('a[href="/settings"]').click();
+  });
+  await tab.getByRole('button', { name: 'Language', exact: true }).waitFor();
+  for (let attempt = 0; attempt < 20; attempt++) {
+    if ((await call('appearance.get', {})).accent === '#526a94') return;
+    await new Promise(resolve => setTimeout(resolve, 70));
+  }
+  assert.equal((await call('appearance.get', {})).accent, '#526a94', 'Leaving the route discarded the pending accent');
+});
+
+test('Appearance audit checks sidebar, buttons, pages and real Jini dialogs in all six looks', { timeout: 145_000 }, async t => {
+  const { page } = await actionFixture(t, { scratchRoot });
+  const tab = await page('/appearance');
+  const nav = tab.getByRole('navigation', { name: 'Jenzi navigation' });
+  const dock = tab.getByRole('complementary', { name: 'Assistant' });
+  const open = name => nav.getByRole('link', { name, exact: true }).click();
+  await tab.getByRole('button', { name: 'Toggle assistant' }).click();
+  const rows = [], mismatches = [];
+  const read = async (locator, roles) => locator.evaluate((element, roles) => {
+    const actual = getComputedStyle(element);
+    const probe = document.createElement('span');
+    element.append(probe);
+    const expected = Object.fromEntries(Object.entries(roles).map(([property, token]) => {
+      probe.style[property] = 'var(' + token + ')';
+      return [property, getComputedStyle(probe)[property]];
+    }));
+    probe.remove();
+    return { actual: Object.fromEntries(Object.keys(roles).map(property => [property, actual[property]])), expected };
+  }, roles);
+  for (const [theme, font, titleFont] of [['Glide', 'Inter Tight', 'Inter Tight'], ['Mono', 'Geist', 'Geist'], ['Classic', 'DM Sans', 'Space Grotesk']]) {
+    await choice(tab, 'Design system', theme).check();
+    for (const mode of ['Light', 'Dark']) {
+      await choice(tab, 'Color mode', mode).check();
+      await waitFor(tab, scheme => document.documentElement.dataset.colorScheme === scheme, mode.toLowerCase());
+      const checks = {};
+      const record = async (key, locator, roles) => {
+        const value = await read(locator, roles);
+        for (const property of Object.keys(roles)) if (value.actual[property] !== value.expected[property])
+          mismatches.push({ theme, mode, key, property, actual: value.actual[property], expected: value.expected[property] });
+        checks[key] = value.actual;
+      };
+      await record('appearance', tab.locator('.appearance-panel').first(), { backgroundColor: '--surface', fontFamily: '--font-ui' });
+      await record('sidebar', tab.locator('.cms-nav'), { backgroundColor: '--nav-bg', fontFamily: '--font-ui' });
+      await record('active sidebar link', nav.getByRole('link', { name: 'Appearance', exact: true }), { backgroundColor: '--nav-active-bg', color: '--nav-active-fg' });
+      await open('Secrets');
+      await record('secrets card', tab.locator('.jenzi-secrets form'), { backgroundColor: '--surface' });
+      await record('Jini primary button', tab.getByRole('button', { name: 'Save secret' }), { backgroundColor: '--primary', fontFamily: '--font-ui' });
+      await record('chat dock', tab.locator('.admin-chat-dock .jini-chat-pane'), { backgroundColor: '--surface', fontFamily: '--font-ui' });
+      await dock.getByRole('button', { name: 'Settings', exact: true }).click();
+      await tab.getByRole('menuitem', { name: /More settings/ }).click();
+      const dialog = tab.getByRole('dialog', { name: 'Chat settings' });
+      await record('chat settings dialog', dialog, { backgroundColor: '--surface', color: '--fg', fontFamily: '--font-ui' });
+      checks.chatHeadingWeight = await dialog.getByRole('heading', { name: 'Chat settings' }).evaluate(el => getComputedStyle(el).fontWeight);
+      await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+      await open('Settings');
+      await tab.getByRole('button', { name: 'User interface' }).click();
+      await record('Jini Settings card', tab.locator('.jini-settings-section-card').first(), { backgroundColor: '--surface', fontFamily: '--font-ui' });
+      checks.settingsWeight = await tab.locator('.jini-tabbed-dialog h2').first().evaluate(el => getComputedStyle(el).fontWeight);
+      checks.inlineJini = await tab.evaluate(() => Array.from(document.documentElement.style).filter(name => name.startsWith('--jini-')));
+      assert.deepEqual(checks.inlineJini, [], 'Jini inline variables must not take precedence over the bridge');
+      await open('Dashboard');
+      const heading = tab.locator('main h1').first();
+      await heading.waitFor();
+      const typography = await heading.evaluate(el => {
+        const css = getComputedStyle(el);
+        return { font: css.fontFamily, weight: css.fontWeight, size: css.fontSize };
+      });
+      checks.dashboard = typography;
+      assert.match(checks.appearance.fontFamily, new RegExp(font));
+      assert.match(typography.font, new RegExp(titleFont));
+      rows.push({ theme, mode, ...checks });
+      await open('Appearance');
+    }
+  }
+  for (const row of rows) t.diagnostic(JSON.stringify(row));
+  assert.deepEqual(mismatches, []);
+});
+
+test('Appearance audit validates agent inputs and keeps owner-only operations off the roster', { timeout: 90_000 }, async t => {
+  const { call, turn } = await actionFixture(t, { scratchRoot });
+  const invalid = [
+    { theme: 'unknown' }, { mode: 'auto' }, { font: 'serif' }, { accent: '#abc' },
+    { mode: 'dark', accent: 'red' }, { accent: 123 }, { mode: 'light', unknown: true },
+  ];
+  const valid = { theme: 'mono', mode: 'dark', font: 'geist', accent: '#526a94' };
+  const { results } = await turn([
+    ...invalid.map(input => ({ toolId: 'appearance.set', input })),
+    { toolId: 'appearance.get', input: {}, read: true },
+    { toolId: 'appearance.set', input: valid },
+    { toolId: 'appearance.set', input: { accent: '' } },
+    { toolId: 'appearance.import', input: { name: 'Agent import', css: ':root { --bg: #fff; }' } },
+    { toolId: 'appearance.remove', input: { id: 'custom-absent' } },
+    { toolId: 'appearance.migrate_mode', input: { mode: 'dark' } },
+  ]);
+  for (let index = 0; index < invalid.length; index++) {
+    const result = results[index];
+    assert.ok(result.isError, 'Invalid input accepted: ' + JSON.stringify({ input: invalid[index], result }));
+  }
+  assert.equal(toolOutput(results[invalid.length], 'appearance.get').mode, 'system', 'Invalid args partially changed the saved state');
+  const owner = await call('appearance.get', {});
+  assert.equal(owner.accent, null);
+  assert.equal(owner.theme, valid.theme);
+  assert.equal(owner.mode, valid.mode);
+  assert.equal(owner.font, valid.font);
+  for (const result of results.slice(-3)) {
+    assert.ok(result.isError && /HTTP 404: UNKNOWN_TOOL:/.test(JSON.stringify(result)),
+      'Owner-only tool reachable through the agent bridge: ' + JSON.stringify(result));
+  }
+  assert.equal(owner.imported.length, 0);
 });

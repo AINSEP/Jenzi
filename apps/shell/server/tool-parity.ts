@@ -20,6 +20,7 @@ export const parity = {
   'apps.delete': { tool: 'apps.delete' },
   'appearance.get': { tool: 'appearance.get' },
   'appearance.set': { tool: 'appearance.set' },
+  'appearance.migrate_mode': { exempt: 'transport', reason: 'One-time migration of the owner’s legacy browser color mode.' },
   'appearance.import': { exempt: 'owner-input', reason: 'The owner pastes or uploads a theme.css file.' },
   'appearance.remove': { exempt: 'owner-setting', reason: 'Removes a theme file the owner imported.' },
   'secrets.list': { tool: 'secrets.list' },

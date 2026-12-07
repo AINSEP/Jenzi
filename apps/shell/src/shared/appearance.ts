@@ -1,4 +1,6 @@
 /** Appearance contract shared by the shell UI and the server store. Theme packages live in src/themes/<id>/. */
+import { themeConfig } from '../themes/config.ts';
+
 export const builtInThemes = [
   { id: 'glide', name: 'Glide' },
   { id: 'mono', name: 'Mono' },
@@ -24,7 +26,9 @@ export type AppearanceState = AppearanceSettings & {
   imported: ImportedTheme[];
   themes: { id: string; name: string; builtIn: boolean }[];
 };
-export const defaultAppearance: AppearanceSettings = { theme: 'glide', mode: 'system', font: 'theme', accent: null };
+/** The default design system is set in one place: themeConfig.defaultTheme in src/themes/config.ts. */
+export const defaultTheme: BuiltInThemeId = themeConfig.defaultTheme;
+export const defaultAppearance: AppearanceSettings = { theme: defaultTheme, mode: 'system', font: 'theme', accent: null };
 export const maxThemeCssBytes = 32_768;
 export const maxImportedThemes = 20;
 
@@ -43,10 +47,49 @@ export function accentInk(hex: string) {
   return (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) ? '#000000' : '#ffffff';
 }
 
-const fontImport = /^@import\s+(?:url\(\s*(['"]?)(https:\/\/fonts\.googleapis\.com\/css2\?[^'"()\s]+)\1\s*\)|(['"])(https:\/\/fonts\.googleapis\.com\/css2\?[^'"()\s]+)\3)\s*;/;
+const fontImport = /^@import[ \t\r\n\f]+(?:url\([ \t\r\n\f]*(['"]?)(https:\/\/fonts\.googleapis\.com\/css2\?[a-zA-Z0-9_+%:;@&=,.-]+)\1[ \t\r\n\f]*\)|(['"])(https:\/\/fonts\.googleapis\.com\/css2\?[a-zA-Z0-9_+%:;@&=,.-]+)\3)[ \t\r\n\f]*;/;
+const leadingTrivia = /^(?:[ \t\r\n\f]+|\/\*[\s\S]*?\*\/)*/;
 const selectors = new Set([':root', ':root[data-color-scheme="light"]', ':root[data-color-scheme="dark"]']);
 const tokenName = /^--[a-z0-9][a-z0-9-]*$/i;
-const tokenError = 'Theme CSS may only set custom properties (--tokens) inside :root, :root[data-color-scheme="light"] or :root[data-color-scheme="dark"] blocks.';
+const tokenError = 'Theme CSS may only set custom properties (--tokens) inside :root, :root[data-color-scheme="light"] or :root[data-color-scheme="dark"] blocks. Do not use reserved --jini- tokens, !important or resource functions.';
+
+/** Separate each sheet's optional font imports so composing sheets never strands a late @import. */
+export function splitThemeCss(css: string) {
+  const imports: string[] = [];
+  let rules = css;
+  while (rules) {
+    const trivia = leadingTrivia.exec(rules)![0].length;
+    const match = fontImport.exec(rules.slice(trivia));
+    if (!match) break;
+    const end = trivia + match[0].length;
+    imports.push(rules.slice(0, end).trim());
+    rules = rules.slice(end);
+  }
+  return { imports, rules: rules.trim() };
+}
+
+const valueFunctions = new Set(['var', 'calc', 'min', 'max', 'clamp', 'rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch',
+  'oklab', 'oklch', 'color', 'color-mix', 'light-dark']);
+
+/** Only the value syntax used by colors, typography, sizes and shadows. No function can load a resource. */
+function validThemeValue(value: string) {
+  const part = /"[^";{}\r\n\f]*"|'[^';{}\r\n\f]*'|([-a-z_][-a-z0-9_]*)\(|[a-z0-9_#.+%+-]+|[,*/ \t\r\n\f]|([()])/iy;
+  let depth = 0;
+  while (part.lastIndex < value.length) {
+    const match = part.exec(value);
+    if (!match) return false;
+    if (match[1]) {
+      if (!valueFunctions.has(match[1].toLowerCase())) return false;
+      depth++;
+    } else if (match[2] === '(') {
+      if (!depth) return false;
+      depth++;
+    } else if (match[2] === ')' && --depth < 0) {
+      return false;
+    }
+  }
+  return depth === 0;
+}
 
 /**
  * Accept only a theme.css that sets custom properties, plus Google Fonts imports.
@@ -55,10 +98,12 @@ const tokenError = 'Theme CSS may only set custom properties (--tokens) inside :
 export function validateThemeCss(input: string): { ok: true; tokens: number } | { ok: false; error: string } {
   if (typeof input !== 'string' || !input.trim()) return { ok: false, error: 'Paste or upload a theme.css first.' };
   if (new TextEncoder().encode(input).length > maxThemeCssBytes) return { ok: false, error: 'Theme CSS can be up to 32 KB.' };
-  if (/[<\\]/.test(input)) return { ok: false, error: tokenError };
-  let rest = input.replace(/\/\*[\s\S]*?\*\//g, ' ').trim();
+  if (/[<\\\u0000-\u0008\u000e-\u001f]/.test(input)) return { ok: false, error: tokenError };
+  // Quoted strings are indivisible. In particular, a quoted comment delimiter cannot hide rules.
+  const { rules } = splitThemeCss(input);
+  let rest = rules.replace(/\/\*[\s\S]*?\*\/|"[^"\r\n\f]*"|'[^'\r\n\f]*'/g,
+    match => match.startsWith('/*') ? ' ' : match).trim();
   if (rest.includes('/*')) return { ok: false, error: tokenError };
-  for (let match = fontImport.exec(rest); match; match = fontImport.exec(rest)) rest = rest.slice(match[0].length).trim();
   let tokens = 0;
   while (rest) {
     const block = /^([^{}]+)\{([^{}]*)\}/.exec(rest);
@@ -70,7 +115,7 @@ export function validateThemeCss(input: string): { ok: true; tokens: number } | 
       const colon = declaration.indexOf(':');
       const name = declaration.slice(0, colon).trim();
       const value = declaration.slice(colon + 1).trim();
-      if (colon < 0 || !tokenName.test(name) || !value || /url\(|expression\(|image-set\(|@|javascript:/i.test(value)) {
+      if (colon < 0 || !tokenName.test(name) || /^--jini-/i.test(name) || !value || !validThemeValue(value)) {
         return { ok: false, error: tokenError };
       }
       tokens++;

@@ -75,6 +75,7 @@ export type Operations = DesignOperations & {
   'apps.delete': { input: { id: string }; output: object };
   'appearance.get': { input: Record<string, never>; output: AppearanceState };
   'appearance.set': { input: Partial<Omit<AppearanceSettings, 'accent'>> & { accent?: string | null }; output: AppearanceState };
+  'appearance.migrate_mode': { input: { mode: AppearanceSettings['mode'] }; output: AppearanceState };
   'appearance.import': { input: { name?: string; css: string }; output: AppearanceState };
   'appearance.remove': { input: { id: string }; output: AppearanceState };
   'secrets.list': { input: Record<string, never>; output: SecretMetadata[] };

@@ -31,7 +31,7 @@ async function readJson(request: IncomingMessage): Promise<unknown> {
     if (bytes > 512_000) throw new BadRequest('Request is too large.');
     chunks.push(chunk);
   }
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+  try { return JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks))); }
   catch { throw new BadRequest('Invalid JSON.'); }
 }
 

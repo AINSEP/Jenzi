@@ -57,7 +57,7 @@ const capabilities = {
   'shell.open_page': { description: 'Open Settings, Appearance, Secrets or Trash in the calling Jenzi window after the turn.', risk: 'write',
     properties: { page: { type: 'string', enum: ['settings', 'appearance', 'secrets', 'trash'] } }, required: ['page'] },
   'appearance.get': { description: 'Read Jenzi’s look: the design system, color mode, font and accent colour, plus the available design systems.', risk: 'read', properties: {} },
-  'appearance.set': { description: 'Change Jenzi’s look for this install. Pass any of: theme (a design system ID from appearance.get, such as glide, mono or classic), mode (light, dark or system), font (theme, inter-tight, geist, manrope or dm-sans), accent (#rrggbb, or an empty string for the design system’s own). Applies live in open windows.',
+  'appearance.set': { description: 'Change Jenzi’s look for this install. Pass any of: theme (a design system ID from appearance.get, such as glide, mono or classic), mode (light, dark or system), font (theme, inter-tight, geist, manrope or dm-sans), accent (#rrggbb, or an empty string for the design system’s own). Open shell windows on the same browser profile refresh when the chat turn ends.',
     risk: 'write', properties: { theme: { type: 'string' }, mode: { type: 'string', enum: ['light', 'dark', 'system'] },
       font: { type: 'string', enum: ['theme', 'inter-tight', 'geist', 'manrope', 'dm-sans'] }, accent: { type: 'string', description: '#rrggbb, or an empty string for the design system’s own accent.' } } },
   'shell.back': { description: 'Go back one page in the calling Jenzi window after the turn. Never leaves Jenzi.', risk: 'write', properties: {} },
@@ -272,6 +272,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       case 'apps.delete': return trash.moveApp(input.id, 'owner', signal);
       case 'appearance.get': return appearance.get();
       case 'appearance.set': return appearance.set(input, signal);
+      case 'appearance.migrate_mode': return appearance.migrateMode(input, signal);
       case 'appearance.import': return appearance.importTheme(input, signal);
       case 'appearance.remove': return appearance.remove(input, signal);
       case 'secrets.list': return secrets.list();

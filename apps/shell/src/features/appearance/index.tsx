@@ -1,7 +1,7 @@
 import { RemixIcon, useT } from '@jini-ai/ui';
 import { Button, Notice, TextArea, TextField } from '@jini-ai/ui-kit/react';
 import { PageHeader } from '../../shared/PageHeader';
-import { fonts, isBuiltInTheme, modes, type BuiltInThemeId, type ColorMode } from '../../shared/appearance';
+import { defaultTheme, fonts, isBuiltInTheme, modes, type BuiltInThemeId, type ColorMode } from '../../shared/appearance';
 import { themePackages } from '../../themes';
 import { useAppearance } from './hooks';
 import './appearance.css';
@@ -34,7 +34,7 @@ export function Appearance() {
   const t = useT();
   const { look, error, busy, change, changeAccent, importer } = useAppearance();
   const ownAccent = themePackages[isBuiltInTheme(look.theme) ? look.theme
-    : look.imported.find(theme => theme.id === look.theme)?.base ?? 'glide'].manifest.preview.light.accent;
+    : look.imported.find(theme => theme.id === look.theme)?.base ?? defaultTheme].manifest.preview.light.accent;
   return <section className="jini-page appearance-page">
     <link rel="stylesheet" href={specimenFonts} precedence="jenzi-font-specimens" />
     <PageHeader title={t('Appearance')} description={t('How Jenzi looks on this computer. Every change applies at once.')} />
@@ -48,7 +48,7 @@ export function Appearance() {
       <div className="appearance-themes" role="radiogroup" aria-labelledby="appearance-theme-title">
         {look.themes.map(theme => {
           const custom = look.imported.find(item => item.id === theme.id);
-          const base = custom?.base ?? (isBuiltInTheme(theme.id) ? theme.id : 'glide');
+          const base = custom?.base ?? (isBuiltInTheme(theme.id) ? theme.id : defaultTheme);
           return <div className="appearance-theme" key={theme.id}>
             <label className="appearance-option">
               <input type="radio" name="appearance-theme" value={theme.id} aria-label={theme.name}
@@ -112,7 +112,7 @@ export function Appearance() {
     <section className="appearance-panel">
       <header className="appearance-panel-head">
         <h2 id="appearance-files-title">{t('Theme files')}</h2>
-        <p>{t('A theme.css sets only custom properties (--tokens) in :root blocks. Export the current look to start one, or duplicate a built-in theme.')}</p>
+        <p>{t('A theme.css sets only custom properties (--tokens) in :root blocks. Export or duplicate the current theme to start one.')}</p>
       </header>
       <div className="appearance-file-actions">
         <Button variant="secondary" onPress={importer.exportTheme}><RemixIcon name="download-2-line" size={15} /> {t('Export theme.css')}</Button>

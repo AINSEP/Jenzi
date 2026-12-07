@@ -170,7 +170,7 @@
   font: inherit; text-align: start; background: transparent; color: var(--fg-2); cursor: pointer;
 }
 .jini-dock-settings-menu .jini-row-menu-item:hover { background: var(--surface-2); }
-.jini-dock-settings-menu {
+.jini-dock-settings-menu, .jini-chat-settings-dialog {
   --jini-chat-settings-bg: var(--surface);
   --jini-chat-settings-fg: var(--fg);
   --jini-chat-settings-muted: var(--muted);

@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent } from 'react';
+import { useState, useSyncExternalStore, type ChangeEvent } from 'react';
 import { invoke } from '../../shared/api';
 import type { AppearanceSettings, AppearanceState } from '../../shared/appearance';
 import { maxThemeCssBytes, validateThemeCss } from '../../shared/appearance';
-import { themePackages } from '../../themes';
-import { baseTheme, exportThemeCss, getAppearance, setAppearance, subscribeAppearance } from './runtime';
+import { exportThemeCss, getAppearance, setAppearance, subscribeAppearance } from './runtime';
 
 /** The live look, shared by the shell and the Appearance page. */
 export const useAppearanceState = () => useSyncExternalStore(subscribeAppearance, getAppearance);
@@ -11,6 +10,8 @@ export const useAppearanceState = () => useSyncExternalStore(subscribeAppearance
 export const useColorMode = () => useAppearanceState().mode;
 
 const message = (error: unknown) => error instanceof Error ? error.message : 'Jenzi could not change the look.';
+// A save belongs to the window, not to the Appearance route that started it.
+let accentTimer: ReturnType<typeof setTimeout> | undefined;
 
 export function useAppearance() {
   const look = useAppearanceState();
@@ -19,8 +20,6 @@ export function useAppearance() {
   const [css, setCss] = useState('');
   const [importError, setImportError] = useState('');
   const [busy, setBusy] = useState(false);
-  const accentTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(accentTimer.current), []);
 
   async function persist(patch: Partial<AppearanceSettings>) {
     try {
@@ -33,14 +32,15 @@ export function useAppearance() {
   }
   /** Apply at once so the change is live, then save it for this install. */
   function change(patch: Partial<AppearanceSettings>) {
-    setAppearance({ ...getAppearance(), ...patch });
+    if (patch.accent !== undefined) clearTimeout(accentTimer);
+    setAppearance({ ...getAppearance(), ...patch }, { cache: false });
     void persist(patch);
   }
   function changeAccent(accent: string) {
     // A colour picker reports every drag step: paint each one, save only where it settles.
-    setAppearance({ ...getAppearance(), accent });
-    clearTimeout(accentTimer.current);
-    accentTimer.current = setTimeout(() => void persist({ accent }), 250);
+    setAppearance({ ...getAppearance(), accent }, { cache: false });
+    clearTimeout(accentTimer);
+    accentTimer = setTimeout(() => void persist({ accent }), 250);
   }
 
   async function run(action: () => Promise<AppearanceState>, onDone?: () => void) {
@@ -72,14 +72,21 @@ export function useAppearance() {
       setImportError('Theme CSS can be up to 32 KB.');
       return;
     }
-    setCss(await file.text());
+    let text: string;
+    try {
+      text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+    } catch {
+      setImportError('Theme CSS must be a valid UTF-8 file.');
+      return;
+    }
+    setCss(text);
     if (!name.trim()) setName(file.name.replace(/\.css$/i, '').replace(/^theme$/i, ''));
     setImportError('');
   }
   function duplicate() {
-    const base = baseTheme(look);
-    setCss(exportThemeCss({ ...look, theme: base }));
-    setName(themePackages[base].manifest.name + ' copy');
+    const active = look.themes.find(theme => theme.id === look.theme);
+    setCss(exportThemeCss(look));
+    setName((active?.name ?? 'Theme') + ' copy');
     setImportError('');
   }
   function exportTheme() {
