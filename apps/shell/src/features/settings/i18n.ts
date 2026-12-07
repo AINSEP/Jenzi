@@ -3,7 +3,7 @@ import { SETTINGS_DIALOG_DICTIONARIES } from '@jini-ai/ui';
 const spanish: Record<string, string> = {
   Dashboard: 'Inicio', 'Agent chat': 'Chat del agente', Studio: 'Estudio', 'Add-ons': 'Complementos',
   Administration: 'Administración', Apps: 'Aplicaciones', Workspace: 'Espacio de trabajo',
-  Design: 'Diseño', Board: 'Tablero', Templates: 'Plantillas',
+  Design: 'Diseño', Templates: 'Plantillas',
   Settings: 'Ajustes', Secrets: 'Secretos', Trash: 'Papelera', Language: 'Idioma',
   'User interface': 'Interfaz de usuario', 'AI agent': 'Agente de IA', About: 'Acerca de',
   'Jenzi navigation': 'Navegación de Jenzi', 'Open navigation': 'Abrir navegación',

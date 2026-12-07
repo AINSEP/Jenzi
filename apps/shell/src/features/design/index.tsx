@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { RemixIcon } from '@jini-ai/ui';
 import { PageHeader } from '../../shared/PageHeader';
 import type { AppSummary } from '../../shared/contracts';
 import { designPath, frames, referenceSize, type Screen } from '../../shared/design';
@@ -21,11 +22,7 @@ export default function Design({ apps, id, route, boardId, screenId, navigate, r
   const app = apps.find(app => app.id === id) ?? apps[0];
   const design = useDesign({ id: app?.id, route, boardId, screenId, navigate, replaceRoute, openDraft });
   const { board, screen, list, empty, missingBoard, opening, busy, error, notice } = design;
-  const sampleAction = <button className={secondary} type="button" disabled={busy} onClick={design.addSampleBoard}>Add sample designs</button>;
-  const boardForm = (button: string) => <form className="design-new-board" onSubmit={design.createBoard}>
-    <Field label="Board name"><input className="jini-input" name="title" required maxLength={100} placeholder="Untitled board" /></Field>
-    <button className={primary} disabled={busy} type="submit">{button}</button>
-  </form>;
+  const activeBoardTitle = list.find(item => item.id === boardId)?.title;
   const screenFields = (previous?: Screen) => <fieldset disabled={busy}>
     <Field label="Title"><input className="jini-input" name="title" required maxLength={100} defaultValue={previous?.title ?? 'Untitled screen'} /></Field>
     <div className="design-position">
@@ -41,37 +38,51 @@ export default function Design({ apps, id, route, boardId, screenId, navigate, r
 
   return <section className="jini-page new-app design-page">
     <PageHeader title="Design" description="Plan your app with editable screens, sketches, and your agent." />
-    {!app ? <p>Choose or create an app in Apps to start designing.</p> : <div className="dash-panel design-toolbar">
-      <div className="design-toolbar-context">
-        <Field label="App"><select className="jini-input" value={app.id} onChange={event => navigate(designPath(event.target.value))}>
+    {!app ? <p>Choose or create an app in Apps to start designing.</p> : <div className="dash-panel design-toolbar" role="group" aria-label="Design actions">
+      <label className="design-app-picker">
+        <span className="design-control-label">App</span>
+        <select className="jini-input" value={app.id} onChange={event => navigate(designPath(event.target.value))}>
           {apps.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select></Field>
-        {!!list.length && <Field label="Board"><select className="jini-input" value={list.some(item => item.id === boardId) ? boardId : ''}
-          onChange={event => navigate(designPath(app.id, event.target.value))}>
-          <option value="" disabled>Choose a board</option>
-          {list.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
-        </select></Field>}
-        {!!list.length && sampleAction}
+        </select>
+      </label>
+      <button className={secondary + ' design-board-picker'} type="button" popoverTarget="design-board-options"
+        aria-label={activeBoardTitle ? 'Board: ' + activeBoardTitle : 'Board'} disabled={!list.length}>
+        <span className="design-control-label" aria-hidden="true">Board</span>
+        <span className="design-board-title">{activeBoardTitle ?? (empty ? 'No boards yet' : 'Choose a board')}</span>
+        <RemixIcon name="arrow-down-s-line" size={16} />
+      </button>
+      <div id="design-board-options" className="design-popover design-board-options" popover="auto">
+        <ul role="list" aria-label="Design boards">
+          {list.map(item => <li key={item.id}>
+            <a href={designPath(app.id, item.id)} aria-current={boardId === item.id ? 'true' : undefined} onClick={design.chooseBoard}>
+              <strong>{item.title}</strong>
+              <span className="design-option-meta">
+                <span>{item.screenCount} {item.screenCount === 1 ? 'screen' : 'screens'}</span>
+                <span>Updated <time dateTime={item.updatedAt}>{updatedDate.format(new Date(item.updatedAt))}</time></span>
+              </span>
+            </a>
+          </li>)}
+        </ul>
       </div>
-      {!!list.length && boardForm('Create board')}
+      <button className={primary} type="button" popoverTarget="design-new-board" disabled={busy}>New board</button>
+      <div id="design-new-board" className="design-popover design-new-board" popover="auto" onToggle={design.focusBoardName}>
+        <form onSubmit={design.createBoard}>
+          <Field label="Board name"><input className="jini-input" name="title" required maxLength={100} placeholder="Untitled board" /></Field>
+          <div className="design-new-board-actions">
+            <button className={secondary} type="button" popoverTarget="design-new-board" popoverTargetAction="hide">Cancel</button>
+            <button className={primary} disabled={busy} type="submit">Create board</button>
+          </div>
+        </form>
+      </div>
+      <button className={secondary} type="button" disabled={busy} onClick={design.addSampleBoard}>Add sample designs</button>
     </div>}
     {notice && <p role="status">{notice}</p>}
     {error && <p className="page-error" role="alert">{error}</p>}
-    {app && !!list.length && <ul className="design-boards" role="list" aria-label="Design boards">
-      {list.map(item => <li key={item.id}>
-        <a className="dash-panel design-board-card" href={designPath(app.id, item.id)} aria-current={boardId === item.id ? 'page' : undefined}>
-          <strong>{item.title}</strong>
-          <span>{item.screenCount} {item.screenCount === 1 ? 'screen' : 'screens'}</span>
-          <span>Updated <time dateTime={item.updatedAt}>{updatedDate.format(new Date(item.updatedAt))}</time></span>
-        </a>
-      </li>)}
-    </ul>}
     {opening && <div className="dash-panel empty-state"><p role="status">Opening Design…</p></div>}
-    {missingBoard && <p className="page-error" role="alert">This board is no longer available.{!empty && ' Select another board from the list.'}</p>}
+    {missingBoard && <p className="page-error" role="alert">This board is no longer available.{!empty && ' Select another board from the switcher.'}</p>}
     {empty && <div className="dash-panel empty-state design-empty">
       <h2>No boards yet</h2>
       <p>Start a new board, or explore twelve editable mobile screens in three black-and-white styles.</p>
-      <div className="design-empty-actions">{boardForm('New board')}{sampleAction}</div>
     </div>}
     {board && <div className="design-workbench">
       <BoardCanvas key={board.id} appId={app!.id} board={board} onBuild={design.buildInApp} busy={busy} />

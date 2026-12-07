@@ -4,8 +4,7 @@ export type ExemptKind = 'owner-approval' | 'owner-chat' | 'owner-setting' | 'ow
 export type UiOnlyControl =
   | 'shell.theme' | 'shell.pop_out' | 'shell.sidebar' | 'apps.open' | 'shell.page_context'
   | 'shell.open_page' | 'shell.back' | 'shell.forward'
-  | 'workspace.select_tab' | 'workspace.select_file' | 'board.task.select' | 'design.screen.select'
-  | 'board.theme' | 'board.add' | 'board.toggle' | 'workspace.phone_panel'
+  | 'workspace.select_tab' | 'workspace.select_file' | 'design.screen.select' | 'workspace.phone_panel'
   | 'design.screen.build' | 'design.canvas.view' | 'design.image.upload' | 'design.image.read' | 'design.screen.capture'
   | 'workspace.preview_status' | 'workspace.undo';
 type DelegatedOnlyOperation = 'workspace.add_package' | 'workspace.delete_files';
@@ -31,7 +30,6 @@ export const parity = {
   'shell.page_context': { tool: 'shell.page_context' },
   'workspace.select_tab': { tool: 'apps.open' },
   'workspace.select_file': { tool: 'apps.open' },
-  'board.task.select': { tool: 'apps.open' },
   'design.screen.select': { tool: 'apps.open' },
   'apps.create': { tool: 'apps.create' },
   'apps.rename': { tool: 'workspace.rename_app' },
@@ -65,9 +63,6 @@ export const parity = {
   'shell.theme': { exempt: 'owner-setting', reason: 'Shell appearance is the owner’s preference.' },
   'shell.pop_out': { exempt: 'ui-layout', reason: 'Places an existing pane in another window.' },
   'shell.sidebar': { exempt: 'ui-layout', reason: 'Changes only the shell layout.' },
-  'board.theme': { tool: 'workspace.board' },
-  'board.add': { tool: 'workspace.board' },
-  'board.toggle': { tool: 'workspace.board' },
   'workspace.phone_panel': { tool: 'workspace.phone_qr' },
   [phonePreviewOperation]: { exempt: 'owner-input', reason: 'The owner starts LAN sharing from the Preview control.' },
   'workspace.preview_status': { tool: 'workspace.preview_status' },

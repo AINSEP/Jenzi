@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent, type ToggleEvent } from 'react';
 import { usePageDetails } from '../../app/page-context';
 import { captureScreen, measureScreen } from './capture';
 import { invoke } from '../../shared/api';
@@ -98,8 +98,19 @@ export function useDesign({ id, route, boardId, screenId, navigate, replaceRoute
     void perform(async () => {
       const next = await invoke('design.board.create', { id, title });
       form.reset();
+      form.closest<HTMLElement>(':popover-open')?.hidePopover();
       navigate(designPath(id, next.id));
     });
+  }
+
+  function chooseBoard(event: MouseEvent<HTMLAnchorElement>) {
+    if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+      event.currentTarget.closest<HTMLElement>(':popover-open')?.hidePopover();
+    }
+  }
+
+  function focusBoardName(event: ToggleEvent<HTMLDivElement>) {
+    if (event.newState === 'open') event.currentTarget.querySelector('input')?.focus({ preventScroll: true });
   }
 
   function removeBoard() {
@@ -183,7 +194,8 @@ export function useDesign({ id, route, boardId, screenId, navigate, replaceRoute
       x: Number(fields.get('x')), y: Number(fields.get('y')) }));
   }
 
-  return { board, list, empty, missingBoard, opening, error, notice, busy, screen, setSelection, createBoard, addSampleBoard, removeBoard, saveScreen, editScreen, addMark, upload, undoTurn, buildInApp };
+  return { board, list, empty, missingBoard, opening, error, notice, busy, screen, setSelection, createBoard, chooseBoard, focusBoardName,
+    addSampleBoard, removeBoard, saveScreen, editScreen, addMark, upload, undoTurn, buildInApp };
 }
 
 function useBoardRenderer(id: string | undefined, boardId: string | undefined, screens: Screen[] | undefined) {

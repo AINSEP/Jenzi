@@ -9,7 +9,7 @@ import { findCapabilityInputError, type CapabilityDef, type CapabilityInputSchem
 import { DEFAULT_CONFIRMATION_TTL_MS } from '@jini-ai/ui/mcp-ui/surfaces';
 import { appIdPattern, appPlatforms, unverifiedUndoTitle, unverifiedUndoDescription, type AppPlatform, type AppSummary, type Files, type Operations, type PhonePreviewStatus, type PreviewObservation, type PreviewStatus, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { designPath, type OpenBoard } from '../src/shared/design.ts';
-import { boardPath, pagePaths, workbenchTab, workbenchTabId, workspaceLandingPath, workspacePhonePath, type PageContext } from '../src/shared/shell-pages.ts';
+import { pagePaths, workbenchTab, workbenchTabId, workspaceLandingPath, workspacePhonePath, type PageContext } from '../src/shared/shell-pages.ts';
 import { needsApproval, type ToolEffect } from '../src/shared/engine-policy.ts';
 import { createExpoPreview } from './expo-preview.ts';
 import { InvalidBoardCommand, type LinkedPreviewListeners } from './linked.ts';
@@ -46,13 +46,13 @@ const trashIds = { type: 'array', items: { type: 'string' }, minItems: 1, maxIte
 const capabilities = {
   ...designCapabilities,
   'apps.list': { description: 'List existing Jenzi apps with their IDs, names and platforms.', risk: 'read', properties: {} },
-  'apps.open': { description: 'Finish by opening the result in the calling Jenzi window. Use appId and tab (Code, Diff, Preview, Design, Board, or Phone). Use file with Code, boardId and screenId with Design, or taskId with Board. Returns the validated route and selection and queues one landing for the end of the turn. Without a caller window it only returns the destination.',
+  'apps.open': { description: 'Finish by opening the result in the calling Jenzi window. Use appId and tab (Code, Diff, Preview, Design, or Phone). Use file with Code or boardId and screenId with Design. Returns the validated route and selection and queues one landing for the end of the turn. Without a caller window it only returns the destination.',
     risk: 'write', properties: {
       appId: { type: 'string' }, id: { type: 'string', description: 'Legacy alias for appId.' },
-      page: { type: 'string', enum: ['workspace', 'design', 'board'] },
-      tab: { type: 'string' }, file: { type: 'string' }, boardId: { type: 'string' }, screenId: { type: 'string' }, taskId: { type: 'string' },
+      page: { type: 'string', enum: ['workspace', 'design'] },
+      tab: { type: 'string' }, file: { type: 'string' }, boardId: { type: 'string' }, screenId: { type: 'string' },
     } },
-  'shell.page_context': { description: 'Read where the user was at the start of this turn in the calling window: route, page, app ID, tab and selected file, Design board/screen, or Board task. Does not navigate.', risk: 'read', properties: {} },
+  'shell.page_context': { description: 'Read where the user was at the start of this turn in the calling window: route, page, app ID, tab and selected file, or Design board/screen. Does not navigate.', risk: 'read', properties: {} },
   'shell.open_page': { description: 'Open Settings, Secrets or Trash in the calling Jenzi window after the turn.', risk: 'write',
     properties: { page: { type: 'string', enum: ['settings', 'secrets', 'trash'] } }, required: ['page'] },
   'shell.back': { description: 'Go back one page in the calling Jenzi window after the turn. Never leaves Jenzi.', risk: 'write', properties: {} },
@@ -79,7 +79,7 @@ const capabilities = {
     risk: 'write', properties: { name: { type: 'string' }, version: { type: 'string' } }, required: ['name', 'version'] },
   'workspace.apply_starter': { description: 'Apply the offline todo starter to an empty React workspace.', risk: 'write',
     properties: { starter: { type: 'string', enum: ['offline-todo'] } }, required: ['starter'] },
-  'workspace.board': { description: 'Read the current linked Board, or update it with a command such as {type:"theme",id:"pastel"}, {type:"add",title:"Task"}, or {type:"toggle",id:"task-id"}. Does not edit source.',
+  'workspace.board': { description: 'Read the linked sample app’s task data, or update it with a command such as {type:"theme",id:"pastel"}, {type:"add",title:"Task"}, or {type:"toggle",id:"task-id"}. Does not edit source.',
     risk: 'write', properties: { command: { type: 'object' } } },
   'workspace.phone_qr': { description: 'Get the route and status of the current Expo or linked app’s phone preview panel (show), check its status, or stop its LAN session. Does not navigate. Use apps.open with tab Phone to show the panel. Only the owner can start sharing.',
     risk: 'write', properties: { action: { type: 'string', enum: ['show', 'status', 'stop'] } }, required: ['action'] },
@@ -200,13 +200,14 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     const { id } = app;
     const tabName = typeof args.tab === 'string' ? args.tab.toLowerCase() : undefined;
     const tab = tabName === 'phone' ? 'Preview' : workbenchTab(tabName);
-    const namedPage = tabName === 'design' || tabName === 'board' ? tabName : tab ? 'workspace' : undefined;
-    if (tabName !== undefined && !namedPage) throw new BadRequest('Choose Code, Diff, Preview, Design, Board, or Phone.');
+    const namedPage = tabName === 'design' ? 'design' : tab ? 'workspace' : undefined;
+    if (tabName !== undefined && !namedPage) throw new BadRequest('Choose Code, Diff, Preview, Design, or Phone.');
     if (tabName === 'phone' && app.platform === 'react') throw new BadRequest('This app does not use Expo.');
-    const page = args.page ?? namedPage ?? (args.boardId !== undefined || args.screenId !== undefined ? 'design' : args.taskId !== undefined ? 'board' : 'workspace');
+    const page = args.page ?? namedPage ?? (args.boardId !== undefined || args.screenId !== undefined ? 'design' : 'workspace');
+    if (page !== 'workspace' && page !== 'design') throw new BadRequest('Choose Workspace or Design.');
     if (namedPage && namedPage !== page) throw new BadRequest('The page and tab must match.');
     if ((args.boardId !== undefined || args.screenId !== undefined) && page !== 'design'
-      || args.taskId !== undefined && page !== 'board' || args.file !== undefined && (page !== 'workspace' || tab && tab !== 'Code')) {
+      || args.file !== undefined && (page !== 'workspace' || tab && tab !== 'Code')) {
       throw new BadRequest('Choose a selection that belongs to the destination page.');
     }
     let destination: PageContext;
@@ -221,13 +222,6 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       destination = { page, route: designPath(id, boardId, screenId), appId: id, boardId, screenId,
         selection: screenId ? { type: 'screen', id: screenId } : boardId ? { type: 'board', id: boardId } : undefined };
       item = screen?.title ?? board?.title ?? item;
-    } else if (page === 'board') {
-      if (app.platform !== 'linked') throw new BadRequest('The Board is available only in linked apps.');
-      const taskId = args.taskId === undefined ? undefined : string(args.taskId, 100);
-      const task = taskId === undefined ? undefined : expo.linked.board(id).tasks.find(task => task.id === taskId);
-      if (taskId !== undefined && !task) throw new BadRequest('Task not found on this Board.');
-      destination = { page, route: boardPath(id, taskId), appId: id, taskId, selection: task && { type: 'task', id: task.id } };
-      item = task?.title ?? item;
     } else {
       const file = args.file === undefined ? undefined : string(args.file, 150);
       if (file !== undefined && !Object.hasOwn((await projects.readSource(id, signal)).files, file)) throw new BadRequest('File not found in this project.');

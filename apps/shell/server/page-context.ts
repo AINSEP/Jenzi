@@ -3,7 +3,6 @@ import { isAppPage, shellPage, workbenchTab, workbenchTabId, type PageContext } 
 
 const id = (value: unknown) => typeof value === 'string' && appIdPattern.test(value) ? value : undefined;
 const file = (value: unknown) => typeof value === 'string' && /^[\w./-]{1,150}$/.test(value) ? value : undefined;
-const task = (value: unknown) => typeof value === 'string' && /^[\w-]{1,100}$/.test(value) ? value : undefined;
 
 /** A caller-supplied snapshot, not authority to access another workspace or navigate. */
 export function turnPageContext(value: unknown): PageContext | null {
@@ -15,7 +14,7 @@ export function turnPageContext(value: unknown): PageContext | null {
   const page = shellPage(path);
   const query = new URLSearchParams(input.route.slice(path.length));
   const clean = new URLSearchParams();
-  for (const [key, normalize] of Object.entries({ app: id, board: id, screen: id, task, tab: workbenchTab, file })) {
+  for (const [key, normalize] of Object.entries({ app: id, board: id, screen: id, tab: workbenchTab, file })) {
     const parsed = normalize(query.get(key));
     if (isAppPage(page) && parsed !== undefined) clean.set(key, key === 'tab' ? parsed.toLowerCase() : parsed);
   }
@@ -30,9 +29,6 @@ export function turnPageContext(value: unknown): PageContext | null {
     context.screenId = id(input.screenId);
     if (context.screenId) context.selection = { type: 'screen', id: context.screenId };
     else if (context.boardId) context.selection = { type: 'board', id: context.boardId };
-  } else if (page === 'board') {
-    context.taskId = task(input.taskId);
-    if (context.taskId) context.selection = { type: 'task', id: context.taskId };
   }
   return context;
 }

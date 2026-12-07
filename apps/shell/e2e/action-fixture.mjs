@@ -66,11 +66,11 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     assert.equal(response.status, 200, tool + ': ' + JSON.stringify(body).slice(0, 500));
     return body;
   }
-  async function page(route = '/agent-chat') {
+  async function page(route = '/agent-chat', navigationOptions) {
     browser ??= await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
     const context = await browser.newContext({ viewport: { width: 1440, height: 950 } });
     const tab = await context.newPage();
-    await tab.goto(shell.url + route);
+    await tab.goto(shell.url + route, navigationOptions);
     return tab;
   }
   const prompt = (steps, target, message = '') => (message && message + '\n\n') + 'Fixture tool calls ' + Buffer.from(JSON.stringify(steps.map(step => ({ ...step, target })))).toString('base64url');

@@ -3,6 +3,62 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
+// These checks wait for the relevant shell controls, not the page's fonts or other assets.
+const startNavigation = { waitUntil: 'commit' };
+
+test('the retired Board bookmark opens the same app workspace without a Board sidebar entry', { timeout: 120_000 }, async t => {
+  const { page, call, url, send } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
+  const app = await call('apps.create', { name: 'Linked bookmark fixture', platform: 'linked' });
+  const tab = await page('/board?app=' + app.id + '&task=old-task', startNavigation);
+  const nav = tab.getByRole('navigation', { name: 'Jenzi navigation' });
+  await nav.getByRole('link', { name: 'Workspace', exact: true }).waitFor();
+  const workspace = '/workspace?app=' + app.id;
+  await tab.waitForURL(url + workspace, { timeout: 5_000 }).catch(() => {});
+  assert.deepEqual([tab.url(), await nav.getByRole('link', { name: 'Board', exact: true }).count()], [url + workspace, 0],
+    'The old task URL must be replaced with the same app workspace and the Board link removed');
+  await tab.getByRole('heading', { name: app.name, exact: true }).waitFor();
+  assert.equal(await tab.getByRole('button', { name: 'Go back', exact: true }).isDisabled(), true,
+    'Redirecting a bookmark must not add the retired page to history');
+  const { results } = await send(tab, [{ toolId: 'shell.page_context', input: {}, read: true }]);
+  const context = toolOutput(results[0], 'shell.page_context');
+  assert.equal(context.page, 'workspace');
+  assert.equal(context.appId, app.id);
+  assert.equal(context.taskId, undefined);
+  const noTask = await page('/board/?app=' + app.id, startNavigation);
+  await noTask.waitForURL(url + workspace);
+});
+
+test('keyboard skip-to-content marks the page heading without framing the page column', { timeout: 120_000 }, async t => {
+  const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
+  const { page, call } = await actionFixture(t, { scratchRoot, sandbox: true });
+  const app = await call('apps.create', { name: 'Page focus fixture', platform: 'linked' });
+  const tab = await page('/board?app=' + app.id, startNavigation);
+  const main = tab.getByRole('main');
+  const heading = main.getByRole('heading', { level: 1 });
+  await heading.waitFor();
+  const read = node => {
+    const style = getComputedStyle(node);
+    // Chromium may report the default width even for outline-style: none.
+    return { outline: style.outlineStyle === 'none' ? '0px' : style.outlineWidth,
+      keyboard: node.matches(':focus-visible'), focused: node === document.activeElement };
+  };
+  await tab.keyboard.press('Tab');
+  assert.equal(await tab.getByRole('link', { name: 'Skip to content' }).evaluate(node => node === document.activeElement), true);
+  await tab.keyboard.press('Enter');
+  const focused = await main.evaluate(read);
+  const stage = process.env.JENZI_UI_POLISH_STATE;
+  if (scratchRoot && stage) await tab.screenshot({ path: join(scratchRoot, stage + '-page-outline.png') });
+  assert.deepEqual(focused, { outline: '0px', keyboard: true, focused: true },
+    'Keyboard Skip to content must move focus without a rust outline around the entire page column');
+  assert.equal((await heading.evaluate(read)).outline, '2px',
+    'Keyboard users still need a visible cue at the heading');
+  await tab.keyboard.press('Tab');
+  await main.click({ position: { x: 4, y: 4 } });
+  assert.equal((await main.evaluate(read)).outline, '0px');
+  assert.equal((await heading.evaluate(read)).outline, '0px',
+    'Clicking the page column must not show the keyboard cue');
+});
+
 test('page history stays in Jenzi and is shared by chrome, shortcuts and agent tools', { timeout: 120_000 }, async t => {
   const { page, send, call, url } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
   const tab = await page('/');

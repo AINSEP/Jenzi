@@ -8,7 +8,6 @@ import { IconButton } from '@jini-ai/ui-kit/react';
 import { AppRows, AppsPage } from '../features/apps';
 import { AssistantDock } from '../features/chat';
 import { DockKit } from '../features/chat/kit';
-import { BoardResult } from '../features/board';
 import { Workspace, usePreviewWindow, useWorkspace } from '../features/workspace';
 import { Settings } from '../features/settings';
 import { Secrets } from '../features/secrets';
@@ -31,7 +30,7 @@ const studio = 'Studio';
 const administration = 'Administration';
 const workspaceScope = { id: 'local' };
 const navIcons: Readonly<Record<string, string>> = {
-  design: 'palette-line', board: 'task-line', apps: 'apps-2-line', workspace: 'code-box-line',
+  design: 'palette-line', apps: 'apps-2-line', workspace: 'code-box-line',
   dashboard: 'dashboard-line', 'agent-chat': 'chat-3-line', settings: 'settings-3-line', secrets: 'key-2-line', trash: 'delete-bin-line',
 };
 function PageBar({ chatOpen, toggleChat }: { chatOpen: boolean; toggleChat: () => void }) {
@@ -120,7 +119,7 @@ function Dashboard({ apps, openChat }: { apps: ReturnType<typeof useShell>['apps
 export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useShell } = {}) {
   const { apps, activeApp, pathname, route } = useShellHook();
   const query = new URLSearchParams(route.split('?')[1]);
-  const workspaceApp = ['/workspace', '/design', '/board'].includes(pathname) ? activeApp : undefined;
+  const workspaceApp = ['/workspace', '/design'].includes(pathname) ? activeApp : undefined;
   const previewWindow = usePreviewWindow();
   const { dockApp, chatOpen, openChat, closeChat, expanded, toggleExpanded, workspaceReply, dockRef, fabRef, onReply, onSettled, openDesignDraft } =
     useShellDock(pathname, workspaceApp, apps.refresh);
@@ -149,8 +148,6 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
       render: () => <Suspense fallback={<p role="status">Opening Design…</p>}><Design
         apps={apps.apps} id={activeApp?.id} route={route} boardId={query.get('board') ?? undefined}
         screenId={query.get('screen') ?? undefined} navigate={openRoute} replaceRoute={replaceRoute} openDraft={openDesignDraft} /></Suspense> },
-    { id: 'board', description: 'See linked app tasks', nav: { label: 'Board', group: studio, order: 40 },
-      render: () => <BoardResult key={activeApp?.id} app={activeApp} route={route} taskId={query.get('task') ?? undefined} /> },
     { id: 'settings', description: 'Manage Jenzi preferences', nav: { label: 'Settings', group: administration, order: 10 },
       render: () => <Settings scheme={scheme} setScheme={setScheme} appearance={appearance} /> },
     { id: 'secrets', description: 'Manage app and project credentials', nav: { label: 'Secrets', group: administration, order: 20 },

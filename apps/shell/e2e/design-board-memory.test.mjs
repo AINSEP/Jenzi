@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture } from './action-fixture.mjs';
 
+const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
+const evidence = process.env.JENZI_UI_POLISH_STATE;
+const capture = async (tab, name) => {
+  if (scratchRoot && evidence) await tab.screenshot({ path: join(scratchRoot, `${evidence}-${name}.png`) });
+};
+
 test('Design reopens the last viewed board for the app when entered from the sidebar', { timeout: 120_000 }, async t => {
-  const { call, page } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT });
+  const { call, page } = await actionFixture(t, { scratchRoot });
   const { id } = await call('apps.create', { name: 'Board memory fixture', platform: 'react' });
   const createBoard = (appId, title) => call('design.board.create', { id: appId, title });
   const addScreen = (appId, boardId, title, x = 0) => call('design.screen.add', {
@@ -11,15 +18,15 @@ test('Design reopens the last viewed board for the app when entered from the sid
   });
   const boardA = await createBoard(id, 'Board A');
   await addScreen(id, boardA.id, 'Screen on Board A');
-  const boardB = await createBoard(id, 'Board B');
-  await addScreen(id, boardB.id, 'Screen on Board B');
+  const sampleTitle = 'Samples: black and white';
+  const boardB = await call('design.board.add_sample', { id });
 
   const design = '/design?app=' + id;
   const tab = await page(design + '&board=' + boardB.id);
   const screen = (tab, title) => tab.locator('.design-canvas').frameLocator(`iframe[title="${title}"]`)
     .getByRole('heading', { name: title, exact: true });
   const visible = { state: 'visible', timeout: 12_000 };
-  const boardBScreen = screen(tab, 'Screen on Board B');
+  const boardBScreen = tab.locator('.design-canvas').frameLocator('iframe[title="Onboarding"]').getByRole('heading', { level: 1 });
   await boardBScreen.waitFor(visible);
   // Make A the newer board so picking the newest cannot pass the memory assertion.
   await addScreen(id, boardA.id, 'Newer screen on Board A', 440);
@@ -40,15 +47,47 @@ test('Design reopens the last viewed board for the app when entered from the sid
 
   // actionFixture opens a separate browser context, with no shared local storage.
   const freshTab = await page(design);
-  await screen(freshTab, 'Screen on Board B').waitFor(visible);
+  await freshTab.locator('.design-canvas').frameLocator('iframe[title="Onboarding"]').getByRole('heading', { level: 1 }).waitFor(visible);
   assert.equal(new URL(freshTab.url()).searchParams.get('board'), boardB.id);
 
-  const cards = freshTab.getByRole('list', { name: 'Design boards' });
-  const cardA = cards.getByRole('listitem').filter({ hasText: 'Board A' });
-  await cardA.getByText('2 screens', { exact: true }).waitFor(visible);
-  assert.ok(Number.isFinite(Date.parse(await cardA.locator('time').getAttribute('datetime'))));
-  await cardA.getByRole('link', { name: /Board A/ }).click();
+  await capture(freshTab, 'design-toolbar');
+  assert.equal(await freshTab.getByLabel('Board name', { exact: true }).isVisible(), false,
+    'The board name field must stay hidden until New board is pressed');
+  const menu = freshTab.getByRole('list', { name: 'Design boards' });
+  assert.equal(await menu.isVisible(), false, 'Board cards must not duplicate the switcher below the toolbar');
+  const boardPicker = freshTab.getByRole('button', { name: 'Board: ' + sampleTitle, exact: true });
+  const newBoard = freshTab.getByRole('button', { name: 'New board', exact: true });
+  const sampleButton = freshTab.getByRole('button', { name: 'Add sample designs', exact: true });
+  const controls = [freshTab.getByRole('combobox', { name: 'App', exact: true }), boardPicker, newBoard, sampleButton];
+  const centers = await Promise.all(controls.map(async control => {
+    const { y, height } = await control.boundingBox();
+    return y + height / 2;
+  }));
+  assert.ok(Math.max(...centers) - Math.min(...centers) <= 1, 'The four controls share a single row');
+  assert.equal(await boardPicker.getByText(sampleTitle, { exact: true }).evaluate(element =>
+    element.scrollWidth <= element.clientWidth), true, 'The full sample board name fits in the closed switcher');
+  await boardPicker.press('Enter');
+  await menu.waitFor(visible);
+  const optionA = menu.getByRole('link', { name: /^Board A/ });
+  await optionA.getByText('2 screens', { exact: true }).waitFor(visible);
+  assert.ok(Number.isFinite(Date.parse(await optionA.locator('time').getAttribute('datetime'))));
+  const current = menu.getByRole('link', { name: new RegExp('^' + sampleTitle) });
+  assert.equal(await current.getAttribute('aria-current'), 'true');
+  assert.equal(await current.getByText('12 screens', { exact: true }).isVisible(), true);
+  await capture(freshTab, 'design-switcher');
+  await optionA.click();
+  assert.equal(await menu.isVisible(), false);
   await screen(freshTab, 'Screen on Board A').waitFor(visible);
+
+  await newBoard.click();
+  const name = freshTab.getByRole('textbox', { name: 'Board name', exact: true });
+  await name.waitFor(visible);
+  await capture(freshTab, 'design-new-board');
+  await name.fill('Created from the toolbar');
+  await name.press('Enter');
+  await freshTab.getByRole('heading', { name: 'Created from the toolbar', exact: true }).waitFor(visible);
+  assert.equal(await name.isVisible(), false);
+  assert.equal((await call('design.board.list', { id })).filter(board => board.title === 'Created from the toolbar').length, 1);
 
   const { id: other } = await call('apps.create', { name: 'No board history fixture', platform: 'react' });
   const otherDesign = '/design?app=' + other;
@@ -56,6 +95,11 @@ test('Design reopens the last viewed board for the app when entered from the sid
   await empty.getByRole('heading', { name: 'No boards yet' }).waitFor(visible);
   await empty.getByRole('button', { name: 'New board', exact: true }).waitFor(visible);
   await empty.getByRole('button', { name: 'Add sample designs', exact: true }).waitFor(visible);
+  await empty.getByRole('button', { name: 'New board', exact: true }).click();
+  const emptyName = empty.getByRole('textbox', { name: 'Board name', exact: true });
+  await emptyName.waitFor(visible);
+  await emptyName.press('Escape');
+  await emptyName.waitFor({ state: 'hidden' });
   await empty.close();
 
   const updated = await createBoard(other, 'Updated first board');

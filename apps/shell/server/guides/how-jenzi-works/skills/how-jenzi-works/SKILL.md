@@ -7,7 +7,7 @@ description: Find the tools and approval rules for a Jenzi page and finish on th
 
 Use typed Jenzi tools to drive the shell and save fields. Don't click the Jenzi UI through browser automation. Use `shell.page_context` to read the calling window's route, app, tab and selection as of send time.
 
-**Finish on the result.** After saving and verifying visible work from chat or the dock, make one `apps.open` call as the last tool step. For Settings, Secrets or Trash use `shell.open_page`. For explicit history requests use `shell.back` or `shell.forward` instead. Use Preview for visual changes, Code with the file selected for a source edit, Diff after a successful source undo, Phone for phone controls, Design with the board and screen selected, or Board with the task selected. Use the relevant page below for the exact inputs. Don't hop between pages along the way. Skip this when the owner asks to stay or the answer is chat-only. On a successful queued landing, tell the owner where they landed, for example “Opened Code on src/App.tsx.” If the destination was not queued, don't say it opened.
+**Finish on the result.** After saving and verifying visible work from chat or the dock, make one `apps.open` call as the last tool step. For Settings, Secrets or Trash use `shell.open_page`. For explicit history requests use `shell.back` or `shell.forward` instead. Use Preview for visual changes or linked sample app tasks, Code with the file selected for a source edit, Diff after a successful source undo, Phone for phone controls, or Design with the board and screen selected. Use the relevant page below for the exact inputs. Don't hop between pages along the way. Skip this when the owner asks to stay or the answer is chat-only. On a successful queued landing, tell the owner where they landed, for example “Opened Code on src/App.tsx.” If the destination was not queued, don't say it opened.
 
 **Ask first** before downloading, publishing, sending, spending or deleting, including with native tools. Name the action, its scope and source or destination, and any expected cost. Wait for explicit approval and ask again if the details change. Ordinary local reads, edits and builds with materials already present can proceed.
 
@@ -22,7 +22,6 @@ Load only the relevant page with the read-only tool `agent_plugin_how_jenzi_work
 | Code | `references/code.json` |
 | Diff | `references/diff.json` |
 | Preview | `references/preview.json` |
-| Board | `references/board.json` |
 | Phone | `references/phone.json` |
 | Design | `references/design.json` |
 

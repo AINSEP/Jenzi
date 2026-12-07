@@ -11,8 +11,8 @@
   --fg-2: oklch(34% 0.02 262);
   --muted: oklch(53% 0.016 258);
   --faint: oklch(66% 0.012 258);
-  --border: oklch(91.5% 0.007 255);
-  --border-strong: oklch(86% 0.010 255);
+  --border: #e3e3e3;
+  --border-strong: #cfcfcf;
   --accent-text: oklch(26% 0.006 260);
   --accent-dim: oklch(22% 0.006 260 / 0.07);
   --primary: oklch(55.29% 0.1129 43.4);
@@ -61,6 +61,13 @@
   --jini-theme-control-border: var(--border-strong);
   --jini-theme-overlay-bg: oklch(0% 0 0 / 0.45);
   --jini-theme-border-width: 1px;
+}
+
+/* Jini's default theme assigns its palette inline. Map its light surface and border roles
+   to the shell palette so legacy settings cards and fields use the same white as our panels. */
+:root:not([data-color-scheme="dark"]) {
+  --jini-surface: var(--surface);
+  --jini-border: var(--border);
 }
 
 :root[data-color-scheme="dark"] {

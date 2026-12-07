@@ -16,6 +16,9 @@ body {
   padding: var(--space-7) var(--space-8);
   container: admin-content / inline-size;
 }
+/* The skip link still focuses the landmark. Mark its heading, not the viewport-sized frame. */
+.jini-admin-content:focus { outline: none; }
+.jini-admin-content:focus-visible h1 { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 .jini-admin-sidebar-backdrop { display: none; }
 .jini-admin-skip-link {
   position: absolute; z-index: 60; top: var(--space-2); left: var(--space-2);

@@ -50,6 +50,11 @@ export function useShell() {
   const [lastId, setLastId] = useState(() => sessionStorage.getItem('jenzi-current-app'));
   const activeApp = apps.apps.find(({ id }) => id === (requestedId ?? lastId));
   useEffect(() => {
+    if (pathname !== '/board') return;
+    // Old task links name a project. Retire the task selection without adding a history entry.
+    navigation.navigate({ base, routePath: requestedId ? workspacePath(requestedId) : pagePaths.workspace }, { replace: true });
+  }, [pathname, requestedId]);
+  useEffect(() => {
     if (!requestedId || activeApp?.id !== requestedId) return;
     sessionStorage.setItem('jenzi-current-app', requestedId);
     setLastId(requestedId);
@@ -139,7 +144,7 @@ export function useShellDock(pathname: string, workspaceApp: AppSummary | undefi
     // Record ownership before a document-level picker listener closes its non-modal portal.
     const owned = new WeakSet<KeyboardEvent>();
     const recordOwner = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && (visibleLayers.querySelector('.jini-runtime-popover, .jini-dock-settings-menu, .jini-conv-menu, .jini-conv-rename') ||
+      if (event.key === 'Escape' && (visibleLayers.querySelector('.jini-runtime-popover, .jini-dock-settings-menu, .jini-conv-menu, .jini-conv-rename, .design-popover:popover-open') ||
         isEscapeOwnedByInnerLayer({ key: event.key, defaultPrevented: event.defaultPrevented, root: visibleLayers, orFallbackSync }))) {
         owned.add(event);
       }

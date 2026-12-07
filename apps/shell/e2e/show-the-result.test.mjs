@@ -7,21 +7,21 @@ import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { engineToolCatalog } from '../server/project-tools.ts';
 import { checkParity, parity } from '../server/tool-parity.ts';
 
-const scratchRoot = join(homedir(), '.local/share/jenzi-test-scratch/show-the-result');
+const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT ?? join(homedir(), '.local/share/jenzi-test-scratch/show-the-result');
 const context = { toolId: 'shell.page_context', input: {}, read: true };
 const open = input => ({ toolId: 'apps.open', input });
 const writes = files => ({ toolId: 'workspace.write_files', input: { files } });
 const label = caption => `export default function App() { return <button>${caption}</button>; }`;
 const main = "import React from 'react'; import { createRoot } from 'react-dom/client'; import App from './App'; createRoot(document.getElementById('root')).render(<App />);";
 
-test('scripted agent finishes on its saved result, once and only in the caller', { timeout: 160_000 }, async t => {
+test('scripted agent finishes on its saved result, once and only in the caller', { timeout: 200_000 }, async t => {
   const guide = new URL('../server/guides/how-jenzi-works/skills/how-jenzi-works/', import.meta.url);
   const refs = new URL('references/', guide);
   const guideText = (await Promise.all([readFile(new URL('SKILL.md', guide), 'utf8'),
     ...(await readdir(refs)).map(file => readFile(new URL(file, refs), 'utf8'))])).join('\n');
   const catalog = [false, true].flatMap(scope => engineToolCatalog(scope).map(({ tool }) => tool));
   assert.deepEqual(checkParity({ parity, catalog, guideText }), []);
-  const { url, call, page, send, turn } = await actionFixture(t, { scratchRoot });
+  const { url, call, page, send, turn } = await actionFixture(t, { scratchRoot, sandbox: true });
   const { id } = await call('apps.create', { name: 'Result fixture', platform: 'react' });
   const workspace = '/workspace?app=' + id;
   const seeded = writes({ 'src/main.jsx': main, 'src/App.tsx': label('Original button') });
@@ -91,19 +91,20 @@ test('scripted agent finishes on its saved result, once and only in the caller',
     assert.equal(caller.url(), here);
   });
 
-  const linked = await call('apps.create', { name: 'Linked Board result', platform: 'linked' });
-  const boardCaller = await page('/workspace?app=' + linked.id);
+  const linked = await call('apps.create', { name: 'Linked task result', platform: 'linked' });
+  const linkedCaller = await page('/workspace?app=' + linked.id);
   const task = { toolId: 'workspace.board', input: { command: { type: 'add', title: 'Write the handoff' } } };
-  const boardResult = await send(boardCaller, [
-    task, open({ appId: linked.id, tab: 'Board', taskId: '$step0.tasks.0.id' }),
-  ], 'Add Write the handoff to my Board');
-  const saved = toolOutput(boardResult.results[0], task.toolId).tasks.find(item => item.title === 'Write the handoff');
-  const taskRoute = '/board?app=' + linked.id + '&task=' + saved.id;
-  assert.deepEqual(nav(boardResult.events), [{ type: 'navigate', actor: 'agent', route: taskRoute }]);
-  await boardCaller.waitForURL(url + taskRoute);
-  const selected = boardCaller.getByRole('link', { name: 'Write the handoff' });
-  await selected.waitFor();
-  assert.equal(await selected.getAttribute('aria-current'), 'true');
+  const linkedResult = await send(linkedCaller, [task, open({ appId: linked.id, tab: 'Preview' })], 'Add Write the handoff to my task list');
+  const saved = toolOutput(linkedResult.results[0], task.toolId).tasks.find(item => item.title === 'Write the handoff');
+  assert.ok(saved);
+  assert.ok((await call('workspace.board', { id: linked.id })).tasks.some(item => item.id === saved.id));
+  const linkedPreview = '/workspace?app=' + linked.id + '&tab=preview';
+  assert.deepEqual(nav(linkedResult.events), [{ type: 'navigate', actor: 'agent', route: linkedPreview }]);
+  await linkedCaller.waitForURL(url + linkedPreview);
+  const build = await call('workspace.preview', { id: linked.id });
+  assert.ok(build.artifact?.webUrl, build.error ?? 'The linked workspace did not build a web Preview');
+  await linkedCaller.getByRole('tabpanel', { name: 'Preview' }).frameLocator('iframe[title="React web preview"]')
+    .getByRole('checkbox', { name: 'Write the handoff', exact: true }).waitFor({ timeout: 10_000 });
 
   const lobby = await page();
   const reference = { toolId: 'agent_plugin_how_jenzi_works', read: true, input: { file: 'references/design.json' } };

@@ -72,7 +72,7 @@
 .app-platform-copy small { font-size: var(--text-sm); color: var(--muted); }
 .new-app-actions {
   display: flex; justify-content: flex-end; gap: var(--space-3); padding: var(--space-5) var(--space-6);
-  background: var(--surface-2); border-top: 1px solid var(--border);
+  background: var(--surface); border-top: 1px solid var(--border);
 }
 @container admin-content (max-width: 30.5rem) {
   .new-app-section { padding: var(--space-5) var(--space-4); }
@@ -135,7 +135,7 @@
 .table-scroll { overflow-x: auto; }
 .list-table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; box-shadow: var(--shadow-sm); }
 .list-table th, .list-table td { text-align: start; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); font-size: var(--text-sm); color: var(--fg-2); }
-.list-table thead th { background: var(--surface-2); font-size: var(--text-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.list-table thead th { background: var(--surface); font-size: var(--text-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 .list-table tbody tr:last-child :is(th, td) { border-bottom: none; }
 .jenzi-trash .list-table :is(th, td):last-child { display: none; } /* Jenzi does not auto-purge. */
 .jenzi-trash .jini-empty-state { text-align: center; padding: var(--space-8) var(--space-4); color: var(--muted); }

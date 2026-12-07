@@ -377,3 +377,4 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
 - Plugin split requested from ai-dev-shop-6e: software-engineering / react / expo as separate Jini agent plugins; Jenzi imports all three, with expo auto-enabled for phone apps.
 - Restructure step 0 (report-only boundaries check) running: Codex `jenzi-pkg-step0-boundaries`.
 - Appearance (Codex `jenzi-appearance`, queued after UI polish): one token source; Glide/Mono/Classic themes, each light and dark, plus Inter Tight; Administration → Appearance with theme.css import and export.
+- Font: owner said "best guess, thinner than ours", so the default is Inter Tight. Glide theme with lime accent, light and dark. If it works, roll the same theme system out to Tovu, DoItForMe and Open Marketing (ask each session; ideally via Jini themes so all four share it).
