@@ -7,6 +7,9 @@ import type { RevisionToken } from '@jini-ai/vibecoding/core';
 import type { Board } from '../../../../examples/linked-task-list/packages/core/types.ts';
 import type { PageContext } from './shell-pages.ts';
 import type { AppearanceSettings, AppearanceState } from './appearance.ts';
+import type { PackageManifest } from './theme-package.ts';
+/** A design-system package as the browser sends it: font bytes are base64, keyed by their manifest path. */
+export type ThemePackageUpload = { manifest: unknown; css: string; fonts: Record<string, string> };
 
 export type Files = Record<string, string>;
 export type FileWrite = { path: string; content: string };
@@ -76,7 +79,9 @@ export type Operations = DesignOperations & {
   'appearance.get': { input: Record<string, never>; output: AppearanceState };
   'appearance.set': { input: Partial<Omit<AppearanceSettings, 'accent'>> & { accent?: string | null }; output: AppearanceState };
   'appearance.migrate_mode': { input: { mode: AppearanceSettings['mode'] }; output: AppearanceState };
-  'appearance.import': { input: { name?: string; css: string }; output: AppearanceState };
+  'appearance.import': { input: { name?: string; css: string } | { package: ThemePackageUpload }; output: AppearanceState };
+  'appearance.fonts': { input: { id: string }; output: { fonts: { family: string; weight: string; style: 'normal' | 'italic'; data: string }[] } };
+  'appearance.export': { input: Record<string, never>; output: { manifest: PackageManifest; css: string } };
   'appearance.remove': { input: { id: string }; output: AppearanceState };
   'secrets.list': { input: Record<string, never>; output: SecretMetadata[] };
   'secrets.save': { input: { id?: string; name?: string; appId?: string; value: string }; output: SecretMetadata };

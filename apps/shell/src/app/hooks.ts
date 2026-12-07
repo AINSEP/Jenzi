@@ -41,6 +41,24 @@ export function useDockOpen(forceOpen: boolean) {
   return [open, update] as const;
 }
 
+/**
+ * Mark the content landmark when the skip link moved focus there, so only that keyboard jump rings
+ * the page heading. Route changes and clicks also focus the landmark and must stay quiet.
+ */
+export function useSkipLinkFocus() {
+  useEffect(() => {
+    const mark = (event: MouseEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest('.jini-admin-skip-link')) return;
+      const main = document.querySelector<HTMLElement>('.jini-admin-content');
+      if (!main) return;
+      main.dataset.skipTarget = '';
+      main.addEventListener('blur', () => { delete main.dataset.skipTarget; }, { once: true });
+    };
+    document.addEventListener('click', mark, true);
+    return () => document.removeEventListener('click', mark, true);
+  }, []);
+}
+
 export function useShell() {
   const route = useSyncExternalStore(subscribe, readRoute);
   const pathname = new URL(route, window.location.origin).pathname.replace(/\/+$/, '') || '/';

@@ -283,7 +283,7 @@ test('Appearance audit round-trips an active custom theme independently of the r
   for await (const chunk of await download.createReadStream()) exported += chunk;
   await choice(tab, 'Design system', 'Glide').check();
   await choice(tab, 'Font', 'Theme default').check();
-  await tab.getByRole('button', { name: 'Reset accent' }).click();
+  await tab.getByRole('button', { name: 'Reset to default accent' }).click();
   await tab.getByLabel('Theme name').fill('Round trip');
   await tab.getByLabel('Theme CSS').fill(exported);
   await tab.getByRole('button', { name: 'Import theme.css', exact: true }).click();

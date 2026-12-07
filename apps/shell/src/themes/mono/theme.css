@@ -10,6 +10,8 @@
   --font-mono: 'Geist Mono', ui-monospace, Menlo, monospace;
   --weight-display: 600;
   --weight-strong: 600;
+  --weight-heading: 700;
+  --weight-body: 500;
   --tracking-display: -0.035em;
 
   /* Type scale. --text-display is the page title. */

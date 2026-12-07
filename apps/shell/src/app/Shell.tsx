@@ -12,12 +12,13 @@ import { Settings } from '../features/settings';
 import { Secrets } from '../features/secrets';
 import { Trash } from '../features/trash';
 import { Appearance } from '../features/appearance';
+import { SidebarLinks, filterNav, useSidebarLinks } from '../features/sidebar-links';
 import { useColorMode } from '../features/appearance/hooks';
 import { useInterfaceSettings } from '../features/settings/hooks';
 import { stepPageHistory, useHistoryNav } from './history.hooks';
 import { PageHeader } from '../shared/PageHeader';
 import { invoke } from '../shared/api';
-import { navigation, themeEnvironment, useLocalSession, useShell, useShellDock, useShellTheme, useTranslatedNav } from './hooks';
+import { navigation, themeEnvironment, useLocalSession, useShell, useShellDock, useShellTheme, useSkipLinkFocus, useTranslatedNav } from './hooks';
 
 const shellLabels: AdminShellLabels = {
   navigation: 'Jenzi navigation', openNavigation: 'Open navigation', closeNavigation: 'Close navigation',
@@ -77,14 +78,18 @@ function SidebarItems({ groups, openChat }: Pick<SidebarNavProps, 'groups'> & { 
 /** Compose Jini's sidebar slots in the order used by Tovu's admin shell. */
 function ShellSidebar({ sidebarProps, setDrawerOpen, nav, openChat }: AdminShellSidebarArgs & { openChat: () => void }) {
   const t = useT();
+  const links = useSidebarLinks();
   return <Sidebar {...sidebarProps}>
     <Sidebar.MobileHeader title={t("Navigation")} onClose={() => setDrawerOpen(false)} />
     <a className="sidebar-brand" href="/">
       <span className="brand-mark" aria-hidden="true"><RemixIcon name="code-s-slash-line" size={17} /></span>
       <span>Jenzi</span>
     </a>
-    <SidebarItems groups={nav} openChat={() => { setDrawerOpen(false); openChat(); }} />
-    <Sidebar.RailToggle expandLabel={t(shellLabels.expandSidebar)} collapseLabel={t(shellLabels.collapseSidebar)} />
+    <SidebarItems groups={filterNav(nav, links.hidden)} openChat={() => { setDrawerOpen(false); openChat(); }} />
+    <Sidebar.Footer className="jenzi-sidebar-foot">
+      <SidebarLinks groups={nav} links={links} />
+      <Sidebar.RailToggle expandLabel={t(shellLabels.expandSidebar)} collapseLabel={t(shellLabels.collapseSidebar)} />
+    </Sidebar.Footer>
   </Sidebar>;
 }
 
@@ -125,6 +130,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   const { dockApp, chatOpen, openChat, closeChat, expanded, toggleExpanded, workspaceReply, dockRef, fabRef, onReply, onSettled, openDesignDraft } =
     useShellDock(pathname, workspaceApp, apps.refresh);
   const colorMode = useColorMode();
+  useSkipLinkFocus();
   const interfaceSettings = useInterfaceSettings();
   const t = useT();
   const labels = Object.fromEntries(Object.entries(shellLabels).map(([key, label]) => [key, t(label)])) as unknown as AdminShellLabels;

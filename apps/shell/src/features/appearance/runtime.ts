@@ -1,9 +1,10 @@
 import { subscribeToContentRefresh } from '@jini-ai/admin/shell/lib/content-refresh-bus';
 import { invoke } from '../../shared/api';
 import {
-  accentInk, builtInThemes, defaultAppearance, defaultTheme, fonts, isAccent, isBuiltInTheme, isFont, isMode, splitThemeCss, validateThemeCss,
+  accentInk, builtInThemes, defaultAppearance, defaultTheme, fonts, isAccent, isBuiltInTheme, isFont, isMode, validateThemeCss,
   type AppearanceState, type BuiltInThemeId,
 } from '../../shared/appearance';
+import { composeThemeCss } from '../../shared/theme-package';
 import { themePackages } from '../../themes';
 import { jiniFallbackCss } from '../../themes/jini-fallback';
 
@@ -65,6 +66,7 @@ function apply(look: AppearanceState) {
   const customCss = custom && validateThemeCss(custom.css).ok ? custom.css : '';
   if (imported.textContent !== customCss) imported.textContent = customCss;
   root.dataset.jenziTheme = look.theme;
+  applyFonts(custom?.fonts?.length ? custom.id : '');
 
   const font = fonts.find(item => item.id === look.font && item.family);
   let link = document.getElementById('jenzi-font') as HTMLLinkElement | null;
@@ -92,6 +94,45 @@ function apply(look: AppearanceState) {
     root.style.removeProperty('--highlight');
     root.style.removeProperty('--highlight-ink');
   }
+}
+
+/** A package's own WOFF2 fonts, as @font-face rules Jenzi writes itself. Fetched once per theme. */
+const fontFaces = new Map<string, Promise<string>>();
+function applyFonts(id: string) {
+  const element = sheet('jenzi-theme-fonts');
+  if (!id) {
+    if (element.textContent) element.textContent = '';
+    return;
+  }
+  if (!fontFaces.has(id)) {
+    fontFaces.set(id, invoke('appearance.fonts', { id }).then(({ fonts: files }) => files.map(font =>
+      `@font-face { font-family: '${font.family}'; src: url(data:font/woff2;base64,${font.data}) format('woff2'); font-weight: ${font.weight}; font-style: ${font.style}; font-display: swap; }`).join('\n'),
+    () => { fontFaces.delete(id); return ''; }));
+  }
+  void fontFaces.get(id)!.then(css => {
+    if (document.documentElement.dataset.jenziTheme === id && element.textContent !== css) element.textContent = css;
+  });
+}
+
+/** The theme sheets in cascade order: the design system, then the imported layer. */
+export function themeSheets(look: AppearanceState) {
+  const custom = look.imported.find(theme => theme.id === look.theme);
+  return [themePackages[baseTheme(look)].css, ...(custom ? [custom.css] : [])];
+}
+
+/** The accent as painted right now, for the colour well: the owner's pick, else the active theme's, in the active scheme. */
+let canvas: CanvasRenderingContext2D | null | undefined;
+export function readAccent() {
+  const value = getComputedStyle(document.documentElement).getPropertyValue('--highlight').trim();
+  if (/^#[0-9a-f]{6}$/i.test(value)) return value.toLowerCase();
+  canvas ??= Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+  if (!canvas || !value) return '#000000';
+  canvas.clearRect(0, 0, 1, 1);
+  canvas.fillStyle = '#000000';
+  canvas.fillStyle = value;
+  canvas.fillRect(0, 0, 1, 1);
+  const [r, g, b] = canvas.getImageData(0, 0, 1, 1).data;
+  return '#' + [r, g, b].map(channel => channel.toString(16).padStart(2, '0')).join('');
 }
 
 export function setAppearance(next: AppearanceState, { cache = true } = {}) {
@@ -137,38 +178,4 @@ export function bootAppearance({ live = true } = {}) {
 }
 
 /** The theme.css the owner would get from Export: the active theme plus their font and accent picks. */
-export function exportThemeCss(look: AppearanceState) {
-  const custom = look.imported.find(theme => theme.id === look.theme);
-  const sheets = [themePackages[baseTheme(look)].css, ...(custom ? [custom.css] : [])].map(splitThemeCss);
-  const imports = new Set(sheets.flatMap(sheet => sheet.imports));
-  const font = fonts.find(item => item.id === look.font && item.family);
-  const overrides = new Map<string, string>();
-  if (font) {
-    imports.add(`@import url('https://fonts.googleapis.com/css2?family=${font.family.replace(/ /g, '+')}:wght@300;400;500;600;700&display=swap');`);
-    const family = `'${font.family}', -apple-system, BlinkMacSystemFont, system-ui, sans-serif`;
-    overrides.set('--font-ui', family);
-    overrides.set('--font-display', family);
-  }
-  if (look.accent) {
-    overrides.set('--highlight', look.accent);
-    overrides.set('--highlight-ink', accentInk(look.accent));
-  }
-  const selectors = [':root', ':root[data-color-scheme="light"]', ':root[data-color-scheme="dark"]'] as const;
-  const declarations = new Map<string, Map<string, string>>(selectors.map(selector => [selector, new Map()]));
-  const css = new CSSStyleSheet();
-  css.replaceSync(sheets.map(sheet => sheet.rules).join('\n'));
-  for (const rule of css.cssRules) {
-    if (!(rule instanceof CSSStyleRule)) continue;
-    const tokens = declarations.get(rule.selectorText);
-    if (!tokens) continue;
-    for (const name of rule.style) tokens.set(name, rule.style.getPropertyValue(name).trim());
-  }
-  // Preserve custom-property expressions, but give both mode snapshots sufficient specificity
-  // that the receiving installation's built-in mode blocks cannot change the exported look.
-  const root = declarations.get(':root')!;
-  const rules = selectors.map(selector => {
-    const effective = new Map([...root, ...declarations.get(selector)!, ...overrides]);
-    return selector + ' {\n' + Array.from(effective, ([name, value]) => '  ' + name + ': ' + value + ';').join('\n') + '\n}';
-  });
-  return [...imports, ...rules].join('\n\n') + '\n';
-}
+export const exportThemeCss = (look: AppearanceState) => composeThemeCss(themeSheets(look), look);

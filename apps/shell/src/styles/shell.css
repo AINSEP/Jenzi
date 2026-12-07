@@ -16,9 +16,12 @@ body {
   padding: var(--space-7) var(--space-8);
   container: admin-content / inline-size;
 }
-/* The skip link still focuses the landmark. Mark its heading, not the viewport-sized frame. */
+/* The skip link still focuses the landmark. Mark its heading, not the viewport-sized frame, and only
+   after the skip link (useSkipLinkFocus): route changes and clicks focus the landmark too. */
 .jini-admin-content:focus { outline: none; }
-.jini-admin-content:focus-visible h1 { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+.jini-admin-content[data-skip-target]:focus-visible h1 {
+  outline: 2px solid var(--focus-ring); outline-offset: 4px; border-radius: var(--r-sm);
+}
 .jini-admin-sidebar-backdrop { display: none; }
 .jini-admin-skip-link {
   position: absolute; z-index: 60; top: var(--space-2); left: var(--space-2);
@@ -39,7 +42,7 @@ body {
 .cms-section-items[hidden] { display: none; }
 .cms-group {
   padding: 14px 10px 6px; color: var(--muted);
-  font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  font-size: 10px; font-weight: var(--weight-heading); letter-spacing: 0.08em; text-transform: uppercase;
 }
 .cms-group-toggle {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -51,7 +54,7 @@ body {
 .cms-group-toggle.is-closed .cms-group-chevron { transform: rotate(-90deg); }
 .cms-item {
   display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--r-md);
-  font-size: var(--text-sm); font-weight: 500; color: var(--fg-2); cursor: pointer;
+  font-size: var(--text-sm); font-weight: var(--weight-body); color: var(--fg-2); cursor: pointer;
   position: relative; text-decoration: none;
 }
 .cms-item:hover { background: var(--surface-2); }
@@ -75,7 +78,7 @@ body {
 .sidebar-brand {
   display: flex; align-items: center; gap: 10px; min-height: 40px;
   padding: 0 var(--space-2); margin-bottom: var(--space-3); border-radius: var(--r-md);
-  font: 700 20px/1 var(--font-display); color: var(--fg); text-decoration: none;
+  font: var(--weight-heading) 20px/1 var(--font-display); color: var(--fg); text-decoration: none;
 }
 .brand-mark {
   display: grid; place-items: center; flex: none; width: 28px; height: 28px;
@@ -107,7 +110,7 @@ body {
   .cms-nav-mobile-head {
     display: flex; align-items: center; justify-content: space-between;
     padding: 2px 10px 12px; margin-bottom: 4px; border-bottom: 1px solid var(--border);
-    font-size: var(--text-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
+    font-size: var(--text-2xs); font-weight: var(--weight-heading); text-transform: uppercase; letter-spacing: 0.08em;
   }
   .jini-admin-content { padding: var(--space-5) var(--space-4); }
 }
@@ -115,8 +118,8 @@ body {
 /* DoItForMe ShellChrome page-bar arrangement on Tovu's existing AdminShell surface. */
 .jini-admin-topbar {
   display: flex; align-items: center; flex: none; gap: var(--space-1);
-  padding: var(--space-0-5, 2px) var(--space-2); background: var(--surface);
-  border-block-end: 1px solid var(--border);
+  padding: var(--space-0-5, 2px) var(--space-2); background: var(--nav-bg);
+  border-block-end: 1px solid var(--nav-border);
 }
 .jini-admin-topbar-title { display: none; }
 .jenzi-page-bar { display: flex; flex: 1; justify-content: space-between; min-width: 0; }

@@ -20,7 +20,13 @@ export type FontId = typeof fonts[number]['id'];
 export const modes = ['light', 'dark', 'system'] as const;
 export type ColorMode = typeof modes[number];
 
-export type ImportedTheme = { id: string; name: string; base: BuiltInThemeId; css: string };
+type Swatch = { bg: string; surface: string; text: string; accent: string; border: string };
+/** A pasted theme.css, or a design-system package (description, preview and font files from its manifest.json). */
+export type ImportedTheme = {
+  id: string; name: string; base: BuiltInThemeId; css: string;
+  description?: string; preview?: { light: Swatch; dark: Swatch };
+  fonts?: { family: string; weight: string; style: 'normal' | 'italic'; file: string }[];
+};
 export type AppearanceSettings = { theme: string; mode: ColorMode; font: FontId; accent: string | null };
 export type AppearanceState = AppearanceSettings & {
   imported: ImportedTheme[];

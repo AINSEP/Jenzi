@@ -31,7 +31,8 @@ const { fonts, radius } = defaultAdminTheme;
 
 export const jiniFallbackCss = `:root {
   --font-ui: ${fonts.body}; --font-display: ${fonts.heading}; --font-mono: ${fonts.mono};
-  --weight-display: var(--jini-font-weight-semibold); --weight-strong: var(--jini-font-weight-semibold); --tracking-display: normal;
+  --weight-display: var(--jini-font-weight-semibold); --weight-strong: var(--jini-font-weight-semibold);
+  --weight-heading: var(--jini-font-weight-bold); --weight-body: var(--jini-font-weight-medium); --tracking-display: normal;
   --text-2xs: var(--jini-font-size-2xs); --text-xs: var(--jini-font-size-xs); --text-sm: var(--jini-font-size-sm);
   --text-base: var(--jini-font-size-base); --text-md: var(--jini-font-size-md); --text-lg: var(--jini-font-size-lg);
   --text-xl: var(--jini-font-size-xl); --text-display: var(--jini-font-size-xl);
