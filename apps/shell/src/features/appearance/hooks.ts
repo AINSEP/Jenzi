@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type RefObject } from 'react';
 import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
 import { invoke } from '../../shared/api';
 import type { AppearanceSettings, AppearanceState } from '../../shared/appearance';
@@ -294,7 +294,9 @@ export function useAppearance() {
 /** The guide's modal lifecycle from Jini's native dialog: showModal, Escape, backdrop click, focus return.
  *  The page renders the <dialog> itself, in place, so it gets Jenzi's button and theme rules; the kit's
  *  Dialog facade portals out of the page and appends a second "Close" button. */
-export function useGuideDialog(open: boolean, title: string, onClose: () => void, closeLabel: string) {
+type GuideDialog = ReturnType<typeof useNativeDialog> & { bodyRef: RefObject<HTMLDivElement | null> };
+
+export function useGuideDialog(open: boolean, title: string, onClose: () => void, closeLabel: string): GuideDialog {
   const dialog = useNativeDialog({ open, title, onClose, closeLabel, className: 'appearance-guide' });
   const bodyRef = useRef<HTMLDivElement>(null);
   // The dialog stays mounted, so its body keeps the last scroll position. Runs after showModal above,
