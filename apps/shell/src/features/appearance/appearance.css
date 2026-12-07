@@ -103,8 +103,24 @@
 .appearance-note { margin: 0; font-size: var(--text-sm); color: var(--muted); }
 
 /* What a design system needs: the package guide. */
-.appearance-guide { width: min(44rem, calc(100vw - 2rem)); }
-.appearance-guide-body { display: grid; gap: var(--space-4); max-height: min(62vh, 40rem); overflow-y: auto; padding-inline-end: var(--space-2); }
+/* A themed modal: the header and footer stay put, only the body scrolls. */
+.appearance-guide {
+  box-sizing: border-box; width: min(44rem, calc(100vw - 2rem)); max-height: min(46rem, calc(100dvh - 2rem));
+  padding: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--r-lg);
+  background: var(--surface); color: var(--fg); box-shadow: var(--shadow-md); font: inherit;
+}
+.appearance-guide[open] { display: flex; flex-direction: column; }
+.appearance-guide::backdrop { background: var(--overlay); }
+.appearance-guide:focus { outline: none; }
+.appearance-guide-head {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-6); border-block-end: 1px solid var(--border);
+}
+.appearance-guide-head h2 { margin: 0; font: var(--weight-heading) var(--text-lg)/1.25 var(--font-display); color: var(--fg); }
+.appearance-guide-body {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  display: grid; align-content: start; gap: var(--space-5); padding: var(--space-5) var(--space-6) var(--space-6);
+}
 .appearance-guide-body p { margin: 0; max-width: 64ch; font-size: var(--text-sm); line-height: 1.55; color: var(--fg-2); }
 .appearance-guide-body code { font: 400 0.92em/1.4 var(--font-mono); color: var(--fg); }
 .appearance-guide-files { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2) var(--space-4); margin: 0; }
@@ -121,7 +137,17 @@
   grid-column: 2; grid-row: 1; justify-self: start; margin-block-end: 2px; padding: 0 var(--space-2); border-radius: 999px;
   background: var(--highlight); color: var(--highlight-ink); font: var(--weight-strong) 0.75rem/1.6 var(--font-ui);
 }
-.appearance-guide-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); padding-block-start: var(--space-4); }
+.appearance-guide-actions {
+  flex: none; display: flex; justify-content: flex-end; gap: var(--space-2);
+  padding: var(--space-3) var(--space-6); border-block-start: 1px solid var(--border);
+}
+@media (max-width: 640px) {
+  .appearance-guide-head { padding-inline-start: var(--space-4); }
+  .appearance-guide-body { padding-inline: var(--space-4); }
+  .appearance-guide-actions { padding-inline: var(--space-4); }
+  .appearance-guide-group li { grid-template-columns: minmax(0, 1fr); }
+  .appearance-guide-group li > span:last-child, .appearance-guide-required { grid-column: 1; grid-row: auto; }
+}
 
 /* Theme files. */
 .appearance-file-actions, .appearance-import-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }

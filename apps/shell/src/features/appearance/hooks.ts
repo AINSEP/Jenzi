@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ChangeEvent } from 'react';
+import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
 import { invoke } from '../../shared/api';
 import type { AppearanceSettings, AppearanceState } from '../../shared/appearance';
 import { defaultTheme, isBuiltInTheme, maxThemeCssBytes, validateThemeCss } from '../../shared/appearance';
@@ -288,6 +289,18 @@ export function useAppearance() {
     importer: { name, setName, css, setCss, error: importError, importTheme, upload, duplicate, exportTheme, remove },
     packages: { error: packageError, note: packageNote, upload: uploadPackage, exportDesignSystem, downloadTemplate },
   };
+}
+
+/** The guide's modal lifecycle from Jini's native dialog: showModal, Escape, backdrop click, focus return.
+ *  The page renders the <dialog> itself, in place, so it gets Jenzi's button and theme rules; the kit's
+ *  Dialog facade portals out of the page and appends a second "Close" button. */
+export function useGuideDialog(open: boolean, title: string, onClose: () => void, closeLabel: string) {
+  const dialog = useNativeDialog({ open, title, onClose, closeLabel, className: 'appearance-guide' });
+  const bodyRef = useRef<HTMLDivElement>(null);
+  // The dialog stays mounted, so its body keeps the last scroll position. Runs after showModal above,
+  // so every opening starts at the first line.
+  useLayoutEffect(() => { if (open && bodyRef.current) bodyRef.current.scrollTop = 0; }, [open]);
+  return { ...dialog, bodyRef };
 }
 
 /** The guide dialog and the jump from the "Add design system" card to the upload panel. */

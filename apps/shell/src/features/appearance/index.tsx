@@ -1,10 +1,10 @@
 import { RemixIcon, useT } from '@jini-ai/ui';
-import { Button, Dialog, IconButton, Notice, TextArea, TextField } from '@jini-ai/ui-kit/react';
+import { Button, IconButton, Notice, TextArea, TextField } from '@jini-ai/ui-kit/react';
 import { PageHeader } from '../../shared/PageHeader';
 import { fonts, modes, type ColorMode } from '../../shared/appearance';
 import type { Preview as Colours } from '../../shared/theme-package';
 import { themeTokens } from '../../themes/contract';
-import { useAddDesignSystem, useAppearance, useCarousel, useEffectiveAccent, useThemeCards } from './hooks';
+import { useAddDesignSystem, useAppearance, useCarousel, useEffectiveAccent, useGuideDialog, useThemeCards } from './hooks';
 import './appearance.css';
 
 const modeLabels: Record<ColorMode, string> = { light: 'Light', dark: 'Dark', system: 'System' };
@@ -34,8 +34,15 @@ const tokenGroups = [...new Set(themeTokens.map(token => token.group))];
 /** Plain-English guide to a design-system package, built from the same contract the upload checks. */
 function PackageGuide({ open, onClose, onTemplate }: { open: boolean; onClose: () => void; onTemplate: () => void }) {
   const t = useT();
-  return <Dialog open={open} title={t('What a design system needs')} onClose={onClose} className="appearance-guide">
-    <div className="appearance-guide-body">
+  const guide = useGuideDialog(open, t('What a design system needs'), onClose, t('Close'));
+  return <dialog {...guide.props}>
+    <header className="appearance-guide-head">
+      <h2 id={guide.titleId} className="jini-dialog-title">{guide.title}</h2>
+      <IconButton {...guide.closeProps} variant="ghost" label={guide.closeLabel}>
+        <RemixIcon name="close-line" size={18} />
+      </IconButton>
+    </header>
+    <div className="appearance-guide-body" ref={guide.bodyRef}>
       <p>{t('A design system is a folder with up to three kinds of file. Jenzi reads it on this computer; nothing runs, and nothing is fetched except Google Fonts named in theme.css.')}</p>
       <dl className="appearance-guide-files">
         <dt><code>manifest.json</code></dt>
@@ -56,11 +63,10 @@ function PackageGuide({ open, onClose, onTemplate }: { open: boolean; onClose: (
         </ul>
       </section>)}
     </div>
-    <div className="appearance-guide-actions">
+    <footer className="appearance-guide-actions">
       <Button variant="secondary" onPress={onTemplate}><RemixIcon name="download-2-line" size={15} /> {t('Download template')}</Button>
-      <Button variant="primary" onPress={onClose}>{t('Done')}</Button>
-    </div>
-  </Dialog>;
+    </footer>
+  </dialog>;
 }
 
 export function Appearance() {
