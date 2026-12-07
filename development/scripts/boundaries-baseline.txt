@@ -1,0 +1,34 @@
+apps/shell/server/design/store.ts:8:64 → ../trash-record.ts → apps/shell/server/trash-record.ts [feature-to-feature, import]
+apps/shell/server/design/tools.ts:2:29 → ../trash-record.ts → apps/shell/server/trash-record.ts [feature-to-feature, import]
+apps/shell/server/expo-phone.ts:6:48 → ./starter.ts → apps/shell/server/starter.ts [feature-to-feature, import]
+apps/shell/server/expo-preview.ts:14:48 → ./starter.ts → apps/shell/server/starter.ts [feature-to-feature, import]
+apps/shell/server/linked.ts:16:34 → ./starter.ts → apps/shell/server/starter.ts [feature-to-feature, import]
+apps/shell/server/projects.ts:12:35 → ./expo-cache.ts → apps/shell/server/expo-cache.ts [feature-to-feature, import]
+apps/shell/server/projects.ts:13:40 → ./expo-preview.ts → apps/shell/server/expo-preview.ts [feature-to-feature, import, type-only]
+apps/shell/server/projects.ts:15:31 → ./preview.ts → apps/shell/server/preview.ts [feature-to-feature, import]
+apps/shell/server/projects.ts:19:74 → ./linked.ts → apps/shell/server/linked.ts [feature-to-feature, import]
+apps/shell/server/secrets.ts:9:26 → ./design/store.ts → apps/shell/server/design/store.ts [feature-to-feature, import]
+apps/shell/server/terminal.ts:7:26 → ./agent.ts → apps/shell/server/agent.ts [feature-to-feature, import]
+apps/shell/server/trash.ts:8:35 → ./design/store.ts → apps/shell/server/design/store.ts [feature-to-feature, import]
+apps/shell/server/trash.ts:9:40 → ./design/tools.ts → apps/shell/server/design/tools.ts [feature-to-feature, import, type-only]
+apps/shell/server/trash.ts:10:37 → ./projects.ts → apps/shell/server/projects.ts [feature-to-feature, import, type-only]
+apps/shell/src/features/secrets/index.tsx:7:32 → ../settings/i18n → apps/shell/src/features/settings/i18n.ts [feature-to-feature, import]
+apps/shell/src/features/trash/index.tsx:9:32 → ../settings/i18n → apps/shell/src/features/settings/i18n.ts [feature-to-feature, import]
+apps/shell/src/features/workspace/hooks.ts:5:35 → ./preview.hooks → apps/shell/src/features/workspace/preview.hooks.ts [feature-to-feature, import]
+apps/shell/src/features/workspace/index.tsx:1:30 → ./phone-preview → apps/shell/src/features/workspace/phone-preview.tsx [feature-to-feature, import]
+apps/shell/src/features/workspace/index.tsx:8:32 → ./preview.hooks → apps/shell/src/features/workspace/preview.hooks.ts [feature-to-feature, import]
+apps/shell/src/features/workspace/index.tsx:9:92 → ./preview → apps/shell/src/features/workspace/preview.tsx [feature-to-feature, import]
+apps/shell/src/features/workspace/index.tsx:10:39 → ./preview-window.hooks → apps/shell/src/features/workspace/preview-window.hooks.ts [feature-to-feature, import, type-only]
+apps/shell/src/features/workspace/index.tsx:14:34 → ./preview → apps/shell/src/features/workspace/preview.tsx [feature-to-feature, re-export]
+apps/shell/src/features/workspace/index.tsx:15:34 → ./preview-window.hooks → apps/shell/src/features/workspace/preview-window.hooks.ts [feature-to-feature, re-export]
+
+23 cross-feature import sites
+  design → trash: 2
+  phone-preview → workspace: 3
+  secrets → design: 1
+  secrets → settings: 1
+  trash → design: 2
+  trash → settings: 1
+  trash → workspace: 1
+  workspace → chat: 1
+  workspace → phone-preview: 11

@@ -10,7 +10,8 @@
     "test": "vitest run --passWithNoTests",
     "typecheck": "pnpm -r --if-present run typecheck",
     "desktop:legacy": "pnpm --filter @jenzi/desktop dev",
-    "browser": "pnpm --filter @jenzi/shell browser"
+    "browser": "pnpm --filter @jenzi/shell browser",
+    "jenzi:boundaries": "node development/scripts/boundaries.mjs"
   },
   "pnpm": {
     "overrides": {
