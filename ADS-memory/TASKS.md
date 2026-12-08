@@ -538,7 +538,7 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
   - Pre-existing dock-parity flakes on both trees: native resume :562, watchdog :168, multi-agent :526.
 - [x] Offline font bug fixed (Google Fonts now load after window load). OWNER OPTION: self-host Inter Tight and JetBrains Mono WOFF2 like Tovu Glass (needs a download).
 - [x] dock-parity flakes (:168, :526, :562) were product races; fixed by locking the composer until New chat or restore settles. Only the 2 owner-held engine reds remain.
-- [ ] Pre-existing: appearance weight audit flags fixed plugin weights at apps/shell/src/styles/pages.css:234 and :251.
+- [x] Appearance weight audit fixed (plugin rows follow the theme weight tokens); appearance e2e 65/65.
   - [x] preview-status runtime-error case: an older failure (the test lacked the previewListeners opt-in). The test was fixed and the suite went 5/5 twice.
   - Run 20 STOPPED at baseline: the dock-parity gate was red BEFORE any move. Each workspace dock doesn't keep its own local CLI engine (one engine per owner profile). OWNER DECISION: per-workspace engine or one per profile? Run 21 not started; run 22 after.
     - tovu-04 (12-08): one engine per person is DELIBERATE. In Jini, the execution-settings-ledger.ts:41-45 localCli.* key is user-scoped, and Tovu behaves the same. Per-dock engines would be a Jini 0.7.10 ask (workspace-first read or per-conversation override), logged as a candidate. No app-side workaround.
