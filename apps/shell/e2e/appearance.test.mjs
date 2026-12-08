@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { defaultAdminTheme } from '@jini-ai/ui/theme';
-import { actionFixture, toolOutput } from './action-fixture.mjs';
+import { chromium, errors } from 'playwright';
+import { actionFixture, toolOutput, unseal } from './action-fixture.mjs';
+import { sandboxShell } from './sandbox-shell.mjs';
+import { startShell } from '../server/start.mjs';
 import { themeConfig } from '@jenzi/appearance/contract';
 
 const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
@@ -12,6 +17,57 @@ const computed = node => node.evaluate(el => {
 });
 const choice = (tab, group, name) => tab.getByRole('radiogroup', { name: group }).getByRole('radio', { name, exact: true });
 const checked = async (tab, group) => tab.getByRole('radiogroup', { name: group }).getByRole('radio', { checked: true }).getAttribute('aria-label');
+
+test('Plain shell finishes loading and Apps works while Glide Google Fonts stalls', { timeout: 65_000 }, async t => {
+  assert.ok(scratchRoot, 'Set JENZI_TEST_SCRATCH_ROOT to an isolated test directory');
+  await mkdir(scratchRoot, { recursive: true });
+  const scratch = await mkdtemp(join(scratchRoot, 'offline-font-'));
+  const isolated = await sandboxShell(scratch);
+  const repoRoot = join(scratch, 'fixture-repo');
+  let shell, browser;
+  t.after(async () => {
+    try { await browser?.close(); } finally {
+      try { await shell?.close(); } finally {
+        isolated.restore();
+        await unseal(scratch);
+        await rm(scratch, { recursive: true, force: true });
+      }
+    }
+  });
+  await mkdir(repoRoot);
+  shell = await startShell({ repoRoot, defaultDataDir: join(scratch, 'profile') });
+  browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
+  const tab = await browser.newPage();
+  await tab.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());
+  const intercepted = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  await tab.route('https://fonts.googleapis.com/**', async route => {
+    intercepted.resolve(route.request().url());
+    await release.promise;
+    await route.abort('internetdisconnected');
+  });
+  try {
+    await tab.goto(shell.url, { waitUntil: 'commit' });
+    const url = await Promise.race([intercepted.promise, new Promise(resolve => setTimeout(resolve, 35_000, '').unref())]);
+    assert.match(url, /family=Inter\+Tight:.*family=JetBrains\+Mono:/);
+    try {
+      await tab.waitForLoadState('load', { timeout: 4_000 });
+    } catch (error) {
+      if (!(error instanceof errors.TimeoutError)) throw error;
+      const state = await tab.evaluate(() => document.readyState);
+      assert.fail(`Expected document.readyState to reach complete within 4 seconds while Google Fonts was pending, got ${state}`);
+    }
+    assert.equal(await tab.evaluate(() => document.readyState), 'complete');
+    const font = await tab.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--font-ui'));
+    assert.match(font, /Inter Tight.*system-ui/, 'Glide keeps its fallback stack while the font request is pending');
+    await tab.getByRole('link', { name: 'Apps', exact: true }).click({ timeout: 4_000 });
+    await tab.waitForURL(shell.url + '/apps', { timeout: 4_000 });
+    await tab.getByRole('button', { name: 'New app', exact: true }).click({ timeout: 4_000 });
+    await tab.getByRole('form', { name: 'New app', exact: true }).waitFor({ timeout: 4_000 });
+  } finally {
+    release.resolve();
+  }
+});
 
 test('Appearance switches design system, mode and font on Jini components and shell pages, live and persisted per install', { timeout: 150_000 }, async t => {
   assert.ok(scratchRoot, 'Set JENZI_TEST_SCRATCH_ROOT to an isolated test directory');
