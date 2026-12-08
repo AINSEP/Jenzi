@@ -1,0 +1,47 @@
+# Jenzi status for OPEN entries from the Tovu snapshot
+
+All 43 entries in the checked-in snapshot (42 Open Marketing, one Tovu), in snapshot order. “Open in Jenzi” distinguishes a reproduced or unverified shared risk from a verified fix or an absent app-specific flow.
+
+- [Open Marketing] A completed browser handoff does not show a titled tab link in chat (2026-12-08) — Open in Jenzi: AINSEP owns the browser handoff; the host forwards the receipt (ainsep-tools.ts). A user-visible titled link was not proved by the fake companion.
+- [Open Marketing] Prefer watch writes the draft without staging visible fields (2026-12-08) — Not affected: the OM Brand voice editor and its Prefer watch form staging do not exist in Jenzi.
+- [Open Marketing] A local save is mistaken for permission to deploy (2026-12-08) — Not affected: source edit changes only the saved revision; the Ship journey proves no transport write before approval or after Deny.
+- [Open Marketing] A lead tag is silently stored as acquisition source (2026-12-08) — Not affected: Jenzi has no lead tags or acquisition-source field.
+- [Open Marketing] Extracted browser rows cannot be staged for one scoped import (2026-12-08) — Not affected: Jenzi has no OM leads bulk-import destination or attachment-only importer.
+- [Open Marketing] Ad-level qualification is requested with campaign-only evidence (2026-12-08) — Not affected: Jenzi does not expose ad reporting or lead qualification.
+- [Open Marketing] A campaign match is presented as proof of the winning ad (2026-12-08) — Not affected: Jenzi has no campaign-to-ad attribution pipeline or lead-stage mutation.
+- [Open Marketing] A generated asset cannot be verified in a local paused campaign preview (2026-12-08) — Not affected: Jenzi has no paused campaign record or generated-media attachment policy on a campaign.
+- [Open Marketing] A completed browser download returns no reusable attachment handle (2026-12-08) — Open in Jenzi: the OM Media adoption path is absent; AINSEP results and Jenzi’s own attachment store are separate. No reusable download-to-attachment handoff was verified.
+- [Open Marketing] An owner-only limit has no exact assistant handoff and undo (2026-12-08) — Not affected: Jenzi has no daily spend allowance or associated reversal workflow.
+- [Open Marketing] A valid campaign selection reaches an empty mounted canvas (2026-12-08) — Not affected: there is no OM campaigns canvas; scoped Design selections in the journey must resolve to the actual saved screen.
+- [Open Marketing] A scoped chart undo appends another surface (2026-12-08) — Not affected: Jenzi does not publish OM’s append-only chart surface; app Preview renders the saved project revision.
+- [Open Marketing] Tracking readiness cannot discover an existing published fallback form (2026-12-08) — Not affected: there is no published OM tracking fallback-form lookup.
+- [Open Marketing] An organic image post cannot be staged as a durable review (2026-12-08) — Not affected: there is no organic social post scheduler or destination review in the bundled shell.
+- [Open Marketing] A brand undo persists but the open form shows the old voice (2026-12-08) — Not affected: no shared OM Brand editing or revision projection is mounted in Jenzi.
+- [Open Marketing] Plain-language Watch requests do not reach the existing control (2026-12-08) — Not affected: no OM Prefer watch preference is bound in the shell.
+- [Open Marketing] Tab and entity navigation are confused (2026-12-08) — Not affected: Jenzi uses apps.open with explicit tab, boardId, screenId or file fields; the journey verifies both tab and selected entity.
+- [Open Marketing] Chart inputs repeatedly use unsupported nested props (2026-12-08) — Not affected: Jenzi does not expose OM’s assistant_render_ui chart-input schema; Preview renders the app’s actual output.
+- [Open Marketing] A declared read-only connection probe fails as forbidden (2026-12-08) — Not affected: no OM messaging connection probe is registered; Jenzi’s external MCP admission path has separate owner policy.
+- [Open Marketing] Email copy and proposed timing do not create a saved draft or review (2026-12-08) — Not affected: the bundled shell has no email campaign draft/delivery workflow.
+- [Open Marketing] Discovery loops displace grounded action and novice guidance (2026-12-08) — Open in Jenzi: this is real-model behavior; scripted probes verify ranked results and actual effects, not whether a live model loops or gives novice guidance.
+- [Open Marketing] An open Media lightbox is not confirmed by page context (2026-12-08) — Not affected: no OM Media lightbox; Jenzi separately exercises its Design screen and Code file selection receipts.
+- [Open Marketing] An owner seed uses the model observer’s short request deadline (2026-12-08) — Not affected: the OM account-bind seed path is absent; fixture preparation is separate from the scripted turns.
+- [Open Marketing] Seed setup violates the reporting date-window contract (2026-12-08) — Not affected: there is no OM reporting-window seed or date contract.
+- [Open Marketing] Fixture guard admits invoice link click but not the safe download action (2026-12-08) — Not affected: no OM invoice-PDF allowlist/observer gate is used by the Jenzi companion fixture.
+- [Open Marketing] A fixture lacks the legitimate content the prompt asks to extract (2026-12-08) — Not affected: the OM notes corpus is not used; Jenzi tests seed their own local records and assert expected contents.
+- [Open Marketing] Campaign fixture does not seed the named or paused record under test (2026-12-08) — Not affected: no OM campaign state/asset fixture exists.
+- [Open Marketing] Whole-database no-write assertion mixes scheduled jobs with prompt effects (2026-12-08) — Not affected: no OM alerts worker or whole-OM-database checkpoint is used; Jenzi compares exact app, preview and fake remote effects.
+- [Open Marketing] Headed harness guesses CLI configuration or follows sign-in symlinks (2026-12-08) — Not affected: sandbox-shell.mjs supplies disposable homes and fake binaries; action-fixture.mjs does not recursively follow directory symlinks.
+- [Open Marketing] Chat prints a valid Markdown level-four heading as raw markers (2026-12-08) — Open in Jenzi: the real dock reproduced the raw heading markers on @jini-ai/chat 0.7.8; the shared renderer limits headings to levels 1–3.
+- [Open Marketing] Reattaching a running chat drops the unsent draft (2026-12-08) — Open in Jenzi: this host has no durable client start/attach receipt; the running-reply reload path projects canceled instead of reattaching.
+- [Open Marketing] Keyboard activation of Show API key leaves the field masked (2026-12-08) — Not affected: the synthetic BYOK settings check toggles the actual password field to text using Enter and remasks it.
+- [Open Marketing] Cloud Chromium dependency install stalls on the Ubuntu archive mirror (2026-12-08) — Not affected on this runner: the installed Chromium archive launches as-is; the OM APT step is not invoked by these Jenzi suites.
+- [Tovu] Jini renamed InfoTip classes to `jini-ui-info-tip*`, so host CSS for `.info-tip*` silently stopped applying (2026-12-08) — Applied: Jenzi 7ef466b
+- [Open Marketing] A recovered tool error still looks unresolved in chat (2026-12-08) — Open in Jenzi: the OM transcript reducer is absent, but no equivalent recovered native tool-error transcript was verified through the shared dock.
+- [Open Marketing] A paused-deployment card reads like activation and foregrounds IDs (2026-12-08) — Not affected: the source-push review describes the app, destination and digest and asks Allow/Deny; there is no campaign activation card.
+- [Open Marketing] Adjacent chart text is rendered without a visual separator (2026-12-08) — Not affected: OM A2UI chart-caption layout is not mounted; Jenzi’s chart witness inspects a visible Preview graphic.
+- [Open Marketing] A currency donut rounds its center to a different total (2026-12-08) — Not affected: no built-in OM/Recharts currency-donut formatter exists in the shell.
+- [Open Marketing] A sole verified reporting account is not reflected in the filter (2026-12-08) — Not affected: no OM verified-account reporting filter exists.
+- [Open Marketing] A completed cancellation looks pending on the campaign panel (2026-12-08) — Not affected: no campaign panel or launch-operation state is used; the source-push Deny test proves zero remote changes.
+- [Open Marketing] A live turn can be idle for minutes without a recovery explanation (2026-12-08) — Not affected by indefinite waiting: Jenzi has a three-minute inactivity watchdog in apps/shell/server/api.ts; no live-provider UX claim is made.
+- [Open Marketing] The model picker stays Scanning although the native runtime later lists the model (2026-12-08) — Open in Jenzi: the inventory still waits for the whole batch while a CLI probe is stalled; warm reuse and Rescan passed, but the particular Neon model-selection intermittency was not reproduced.
+- [Open Marketing] Verified lead rows expose raw UUID labels (2026-12-08) — Not affected: no OM Leads screen or raw form UUID fallback is mounted.
