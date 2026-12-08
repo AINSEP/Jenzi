@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     "./contract": "./src/contract.ts",
-    "./react": "./src/react/index.tsx"
+    "./react": "./src/react/index.tsx",
+    "./server": "./src/server/index.ts"
   },
   "peerDependencies": {
     "react": "19.2.4",
@@ -14,6 +15,8 @@
   "dependencies": {
     "@excalidraw/excalidraw": "0.18.1",
     "@jini-ai/canvas": "0.7.8",
+    "@jini-ai/core": "0.7.8",
+    "@jini-ai/platform": "0.7.8",
     "@jini-ai/ui": "0.7.8",
     "html2canvas-pro": "2.4.0",
     "parse5": "7.3.0"

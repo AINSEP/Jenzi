@@ -1,8 +1,7 @@
 import { resolve, sep } from 'node:path';
 import { build } from 'vite';
-import { previewErrorScript } from '../src/shared/preview-errors.mjs';
 
-const [stage, outDir, base, api] = process.argv.slice(2);
+const [stage, outDir, base, api, previewErrorScript] = process.argv.slice(2);
 const root = resolve(stage, 'apps/web');
 const sources = [resolve(root, 'src') + sep, resolve(stage, 'packages/core') + sep];
 const allowed = new Set(['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom/client', '@jini-ai/ui/theme', 'lucide-react']);

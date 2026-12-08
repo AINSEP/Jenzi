@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import type { IncomingMessage } from 'node:http';
+import type { Readable } from 'node:stream';
+import { hasJpegSignature, hasPngSignature } from '@jini-ai/core/primitives';
 import { writeFileAtomicAsync } from '@jini-ai/platform/fs';
-import { attachmentImageType } from '../../src/shared/attachment-policy.ts';
-import { maxReferenceBytes, maxReferenceSide, referenceSize, type ImageMime, type ReferenceImage } from '../../src/shared/design.ts';
-import { type createBoardStore, designId, invalid } from './store.ts';
+import { maxReferenceBytes, maxReferenceSide, referenceSize, type ImageMime, type ReferenceImage } from '../contract.ts';
+import { type createBoardStore, invalid } from './store.ts';
 
-export async function boundedBody(request: IncomingMessage, max: number) {
+export type BodyStream = Pick<Readable, 'iterator'>;
+
+export async function boundedBody(request: BodyStream, max: number) {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request.iterator({ destroyOnReturn: false })) {
@@ -18,7 +20,7 @@ export async function boundedBody(request: IncomingMessage, max: number) {
 }
 
 export function imageHeader(bytes: Buffer): { mimeType: ImageMime; width: number; height: number } {
-  const mimeType = attachmentImageType(bytes);
+  const mimeType = hasPngSignature({ body: bytes }) ? 'image/png' : hasJpegSignature({ body: bytes }) ? 'image/jpeg' : undefined;
   let width = 0;
   let height = 0;
   if (mimeType === 'image/png' && bytes.length >= 33 && bytes.readUInt32BE(8) === 13 && bytes.toString('ascii', 12, 16) === 'IHDR') {
@@ -48,11 +50,11 @@ export function imageHeader(bytes: Buffer): { mimeType: ImageMime; width: number
 
 export function designAssets(store: ReturnType<typeof createBoardStore>) {
   async function assetPath(id: string, boardId: string, asset: ReferenceImage) {
-    return store.resolvePath(id, designId(boardId, 'board') + '.assets',
-      designId(asset.id, 'asset') + (asset.mimeType === 'image/png' ? '.png' : '.jpg'));
+    return store.resolvePath(id, store.designId(boardId, 'board') + '.assets',
+      store.designId(asset.id, 'asset') + (asset.mimeType === 'image/png' ? '.png' : '.jpg'));
   }
   return {
-    async add(id: string, boardId: string, name: string, request: IncomingMessage, signal: AbortSignal) {
+    async add(id: string, boardId: string, name: string, request: BodyStream, signal: AbortSignal) {
       const bytes = await boundedBody(request, maxReferenceBytes);
       const header = imageHeader(bytes);
       return store.change(id, boardId, signal, async board => {
@@ -69,7 +71,7 @@ export function designAssets(store: ReturnType<typeof createBoardStore>) {
       });
     },
     async read(id: string, boardId: string | undefined, assetId: unknown) {
-      const assetKey = designId(assetId, 'asset');
+      const assetKey = store.designId(assetId, 'asset');
       const boards = boardId ? [{ id: boardId }] : await store.list(id);
       for (const { id: key } of boards) {
         const asset = (await store.read(id, key)).assets?.find(item => item.id === assetKey);

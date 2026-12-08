@@ -1,25 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AppSummary } from '../../shared/contracts';
-import { livePreviewPath } from '../../shared/paths';
+import type { DesktopPreview, PreviewApp } from './host.ts';
 
-type DesktopPreview = {
-  open: (appId: string) => Promise<void>;
-  close: () => Promise<void>;
-  current: () => Promise<string | undefined>;
-  returnToJenzi: () => Promise<void>;
-  onClosed: (callback: (appId: string) => void) => () => void;
-};
-
-declare global {
-  interface Window { jenziPreview?: DesktopPreview }
+export interface PreviewWindowControls {
+  appId: string | undefined;
+  error: string;
+  open(app: PreviewApp): Promise<void>;
+  bringBack(): Promise<void>;
 }
 
 /** The shell owns one pop-out across route changes. Electron reports closure through IPC. */
-export function usePreviewWindow() {
+export function usePreviewWindow(desktop: DesktopPreview | undefined, livePreviewPath: (id: string) => string): PreviewWindowControls {
   const [appId, setAppId] = useState<string>();
   const [error, setError] = useState('');
   const child = useRef<Window | null>(null);
-  const desktop = window.jenziPreview;
 
   useEffect(() => {
     if (!desktop) return;
@@ -47,7 +40,7 @@ export function usePreviewWindow() {
     };
   }, [appId, desktop]);
 
-  async function open(app: AppSummary) {
+  async function open(app: PreviewApp) {
     setError('');
     try {
       if (desktop) await desktop.open(app.id);

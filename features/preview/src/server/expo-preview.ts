@@ -3,15 +3,11 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { stripControlSequences } from '@jini-ai/core/text';
 import { execFileBuffered } from '@jini-ai/platform/shell';
-import { preview as serveStatic } from 'vite';
-import type { Files } from '../src/shared/contracts.ts';
-import { enableStaticPreviewStorage } from '../src/shared/preview-storage.ts';
-import { startEmbeddedVite } from './embedded-vite.ts';
+import type { ExpoHost, PreviewPortPlan } from './expo-host.ts';
 import { createExpoCache, exists, expoRegistry, ExpoSetupRequired, exportBytes, maxExportCacheBytes, waitForExpoLock } from './expo-cache.ts';
 import { createPhonePreview } from './expo-phone.ts';
 import { createLinkedPreview, type LinkedPreviewListeners } from './linked.ts';
-import type { PortPlan } from './port-plan.ts';
-import { expoAppFiles, expoDependencies } from './starter.ts';
+type Files = Record<string, string>;
 
 const host = '127.0.0.1';
 const metroConfig = [
@@ -35,12 +31,15 @@ const metroConfig = [
 ].join('\n');
 
 /** Export trusted scaffolding and project source through Expo, then serve the static output on loopback. */
-export function createExpoPreview(dataDir: string, shellOrigin: string, portPlan: PortPlan, linkedPreview?: LinkedPreviewListeners) {
+export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(dataDir: string, shellOrigin: string, portPlan: PreviewPortPlan,
+  { expoAppFiles, expoDependencies }: { expoAppFiles: Files; expoDependencies: Record<string, string> & { expo: string } },
+  hostPorts: ExpoHost<Board>, linkedPreview?: LinkedPreviewListeners) {
+  const { serveStatic, runPhone, enableStaticPreviewStorage, isAppId } = hostPorts;
   const work = join(dataDir, 'expo');
   const sdk = join(work, 'sdk-' + expoDependencies.expo);
-  const cache = createExpoCache(work);
-  const linked = createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, listeners: linkedPreview });
-  const phone = createPhonePreview({ dataDir, expoModules: join(sdk, 'node_modules'), metroConfig, portPlan });
+  const cache = createExpoCache(work, isAppId);
+  const linked = createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, listeners: linkedPreview, expoVersion: expoDependencies.expo, host: hostPorts });
+  const phone = createPhonePreview({ dataDir, expoModules: join(sdk, 'node_modules'), metroConfig, runPhone, expoAppFiles, expoVersion: expoDependencies.expo });
   const shutdown = new AbortController();
   const lifecycle = process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {};
   let listener: ReturnType<typeof listen> | undefined;
@@ -52,11 +51,11 @@ export function createExpoPreview(dataDir: string, shellOrigin: string, portPlan
       const csp = "default-src 'none'; sandbox allow-scripts; frame-ancestors " + shellOrigin
         + "; script-src 'unsafe-inline' " + origin + "; style-src 'unsafe-inline' " + origin
         + '; img-src data: blob: ' + origin + '; font-src data: ' + origin + "; base-uri 'none'; form-action 'none'";
-      return startEmbeddedVite(() => serveStatic({
+      return serveStatic({
         configFile: false, root: work, publicDir: false, appType: 'mpa', build: { outDir: cache.directory },
         preview: { host, port, strictPort: true, cors: false,
           headers: { 'Content-Security-Policy': csp, 'X-Content-Type-Options': 'nosniff' } },
-      }));
+      });
     });
   }
 
@@ -164,3 +163,5 @@ export function createExpoPreview(dataDir: string, shellOrigin: string, portPlan
     }
   } };
 }
+
+export interface ExpoPreviewRuntime<Board extends { tasks: readonly unknown[] }> extends ReturnType<typeof createExpoPreview<Board>> {}

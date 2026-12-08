@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { IncomingMessage } from 'node:http';
-import { captureTileHeight, frames, maxCapturePayload, type Screen } from '../../src/shared/design.ts';
-import { boundedBody, imageHeader } from './assets.ts';
-import { type createBoardStore, designId, invalid } from './store.ts';
+import { captureTileHeight, frames, maxCapturePayload, type Screen } from '../contract.ts';
+import { boundedBody, imageHeader, type BodyStream } from './assets.ts';
+import { type createBoardStore, invalid } from './store.ts';
 
 type Result = { contentHeight: number; tiles: string[] };
 type Job = { requestId: string; id: string; boardId: string; screen: Screen; claim?: string; result?: Result | string };
@@ -70,9 +69,9 @@ export function createCaptures(store: ReturnType<typeof createBoardStore>) {
       }
       return null;
     },
-    async complete(requestId: string, viewId: string, request: IncomingMessage) {
-      const job = jobs.get(designId(requestId, 'capture'));
-      if (!job || job.claim !== designId(viewId, 'view') || job.result) return;
+    async complete(requestId: string, viewId: string, request: BodyStream) {
+      const job = jobs.get(store.designId(requestId, 'capture'));
+      if (!job || job.claim !== store.designId(viewId, 'view') || job.result) return;
       const body = await boundedBody(request, maxCapturePayload);
       let result;
       try { result = JSON.parse(body.toString('utf8')); }

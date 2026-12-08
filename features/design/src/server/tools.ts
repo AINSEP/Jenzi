@@ -1,10 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { reverseChanges } from '../../src/shared/reverse-changes.ts';
-import { designPath, frames, referenceSize, type Frame, type Screen, type SketchMark } from '../../src/shared/design.ts';
+import { frames, referenceSize, type Frame, type Screen, type SketchMark } from '../contract.ts';
 import { designAssets } from './assets.ts';
 import { createCaptures } from './captures.ts';
-import { loadSampleBoard, sampleBoardTitle } from './samples.ts';
-import { createBoardStore, designId, invalid, publicBoard, type ScreenChange, type DesignTrashFactory } from './store.ts';
+import { createBoardStore, invalid, publicBoard, type DesignStorePorts, type ScreenChange } from './store.ts';
 
 const board = { boardId: { type: 'string' } } as const;
 const target = { ...board, screenId: { type: 'string' } } as const;
@@ -51,12 +49,6 @@ function frame(value: unknown): Frame {
   if (typeof value !== 'string' || !Object.hasOwn(frames, value)) invalid('Choose phone, tablet or desktop.');
   return value as Frame;
 }
-function pick(screens: Screen[], value: unknown) {
-  const id = designId(value, 'screen');
-  const screen = screens.find(screen => screen.id === id);
-  if (!screen) invalid('Design screen not found.');
-  return screen;
-}
 function patch(input: Record<string, unknown>, previous: Screen): Screen {
   const device = input.frame === undefined ? previous.frame : frame(input.frame);
   const html = input.html === undefined ? previous.html : text(input.html, 100_000, 'HTML');
@@ -82,10 +74,28 @@ function serialized(screen: Screen | null) {
   return JSON.stringify(source);
 }
 
-export function createDesignTools(dataDir: string, trashRecord: DesignTrashFactory) {
-  const store = createBoardStore(dataDir, trashRecord);
+type DesignPorts = DesignStorePorts & {
+  loadSampleBoard: (signal: AbortSignal) => Promise<{ screens: Screen[]; sketch: SketchMark[] }>;
+  sampleBoardTitle: string;
+  designPath: (appId: string, boardId: string) => string;
+  reverseChanges: (changes: readonly { path: string; before: Screen | null; after: Screen | null }[],
+    screens: Readonly<Record<string, Screen>>, equals: (a: Screen | null, b: Screen | null) => boolean) =>
+    { conflicts: string[]; patch: Record<string, Screen>; needsDelete: string[] };
+};
+
+export function createDesignTools(dataDir: string, ports: DesignPorts) {
+  const { loadSampleBoard, sampleBoardTitle, designPath, reverseChanges, trashRecord } = ports;
+  const store = createBoardStore(dataDir, ports);
+  const { designId } = store;
   const assets = designAssets(store);
   const captures = createCaptures(store);
+
+  function pick(screens: Screen[], value: unknown) {
+    const id = designId(value, 'screen');
+    const screen = screens.find(screen => screen.id === id);
+    if (!screen) invalid('Design screen not found.');
+    return screen;
+  }
 
   async function find(id: string, boardId: unknown, screenId: unknown) {
     const screenKey = designId(screenId, 'screen');
@@ -244,7 +254,7 @@ export function createDesignTools(dataDir: string, trashRecord: DesignTrashFacto
       case 'design.undo_turn': {
         const turnId = designId(input.turnId, 'turn');
         let outcome = { revision: 0, conflicts: [] as string[] };
-        let inverse: ReturnType<typeof reverseChanges<Screen>>;
+        let inverse: ReturnType<typeof reverseChanges>;
         let target: NonNullable<Awaited<ReturnType<typeof store.read>>['turns']>[number];
         await store.change(id, boardId, signal, board => {
           const positions = new Map(board.screens.map((screen, index) => [screen.id, index]));
@@ -297,5 +307,5 @@ export function createDesignTools(dataDir: string, trashRecord: DesignTrashFacto
       default: return invalid('Unknown Design action.');
     }
   }
-  return { dispatch, readForAgent, assets, captures, beginTurn, finishTurn, listTrash: store.listTrash, settleTrash: store.settleTrash, readView: store.readView, openView: store.openView };
+  return { designId, dispatch, readForAgent, assets, captures, beginTurn, finishTurn, listTrash: store.listTrash, settleTrash: store.settleTrash, readView: store.readView, openView: store.openView };
 }

@@ -293,6 +293,9 @@ importers:
       '@jenzi/plugins':
         specifier: workspace:*
         version: link:../../features/plugins
+      '@jenzi/preview':
+        specifier: workspace:*
+        version: link:../../features/preview
       '@jenzi/secrets':
         specifier: workspace:*
         version: link:../../features/secrets
@@ -398,9 +401,6 @@ importers:
       parse5:
         specifier: 7.3.0
         version: 7.3.0
-      qrcode.react:
-        specifier: 4.2.0
-        version: 4.2.0(react@19.2.4)
       react:
         specifier: 19.2.4
         version: 19.2.4
@@ -657,6 +657,12 @@ importers:
       '@jini-ai/canvas':
         specifier: 0.7.8
         version: 0.7.8(@excalidraw/excalidraw@0.18.1(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@jini-ai/ui@0.7.8(@radix-ui/react-slot@1.5.2(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@tanstack/react-query@5.102.8(react@19.2.4))(clsx@2.1.1)(parse5@7.3.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.6.7))(grapesjs@0.23.4)(html2canvas-pro@2.4.0)(kysely@0.29.9)(parse5@7.3.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+      '@jini-ai/core':
+        specifier: 0.7.8
+        version: 0.7.8
+      '@jini-ai/platform':
+        specifier: 0.7.8
+        version: 0.7.8(kysely@0.29.9)(parse5@7.3.0)
       '@jini-ai/ui':
         specifier: 0.7.8
         version: 0.7.8(@radix-ui/react-slot@1.5.2(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@tanstack/react-query@5.102.8(react@19.2.4))(clsx@2.1.1)(parse5@7.3.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.6.7)
@@ -789,6 +795,33 @@ importers:
       vitest:
         specifier: 2.1.9
         version: 2.1.9(@types/node@22.20.1)(sass@1.51.0)
+
+  features/preview:
+    dependencies:
+      '@jini-ai/core':
+        specifier: 0.7.8
+        version: 0.7.8
+      '@jini-ai/platform':
+        specifier: 0.7.8
+        version: 0.7.8(kysely@0.29.9)(parse5@7.3.0)
+      '@jini-ai/ui':
+        specifier: 0.7.8
+        version: 0.7.8(@radix-ui/react-slot@1.5.2(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@tanstack/react-query@5.102.8(react@19.2.4))(clsx@2.1.1)(parse5@7.3.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.6.7)
+      '@jini-ai/ui-kit':
+        specifier: 0.7.8
+        version: 0.7.8(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+      esbuild:
+        specifier: 0.25.12
+        version: 0.25.12
+      qrcode.react:
+        specifier: 4.2.0
+        version: 4.2.0(react@19.2.4)
+      react:
+        specifier: 19.2.4
+        version: 19.2.4
+      vite:
+        specifier: 7.2.4
+        version: 7.2.4(@types/node@22.20.1)(sass@1.51.0)
 
   features/secrets:
     dependencies:

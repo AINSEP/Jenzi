@@ -11,13 +11,12 @@ import { appEntryRegistrations, appEntryToolCatalog, type bindAppBackend } from 
 import { integrationToolCatalog, type bindIntegrations } from './composition/slices/integrations.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
+import { bindExpoPreview, bindWorkspacePreview, ExpoSetupRequired, InvalidBoardCommand, type LinkedPreviewListeners } from './composition/slices/preview.ts';
 import { bindAppDirectory } from './composition/slices/apps.ts';
 import { bindSecrets } from './composition/slices/secrets.ts';
 import { createAppearance } from './composition/slices/appearance.ts';
-import { bindDesignTools, bindTrash } from './composition/slices/trash.ts';
-import { designCapabilities, type DesignTurn } from './design/tools.ts';
+import { bindDesignTools, bindTrash, designCapabilities, type DesignTools, type DesignTurn } from './composition/slices/trash.ts';
 import { packagePin, packageRegistry } from './dependencies.ts';
-import { designId } from './design/store.ts';
 import { ToolInputError, ToolInputNormalizationError, type AgentToolDefinition, type ToolRegistration } from '@jini-ai/core';
 import { sanitizeCustomModel } from '@jini-ai/agent-runtime';
 import { findCapabilityInputError, type CapabilityDef, type CapabilityInputSchema } from '@jini-ai/core/contracts/capabilities';
@@ -26,10 +25,7 @@ import { appPlatforms, unverifiedUndoTitle, unverifiedUndoDescription, type AppP
 import { designPath, type OpenBoard } from '../src/shared/design.ts';
 import { appAdminPath, appAdminSection, appAdminSections, pagePaths, workbenchTab, workbenchTabId, workspaceLandingPath, workspacePhonePath, type PageContext } from '../src/shared/shell-pages.ts';
 import { needsApproval, type ToolEffect } from '../src/shared/engine-policy.ts';
-import { createExpoPreview } from './expo-preview.ts';
-import { InvalidBoardCommand, type LinkedPreviewListeners } from './linked.ts';
 import type { PortPlan } from './port-plan.ts';
-import { ExpoSetupRequired } from './expo-cache.ts';
 import { createProjects, isSourcePath, maxProjectFiles, maxSourceBytes } from './projects.ts';
 import { offlineTodoFiles } from './starter.ts';
 
@@ -223,11 +219,12 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   plugins: Awaited<ReturnType<typeof bindPlugins>>, agentPlugins: Awaited<ReturnType<typeof bindAgentPlugins>>, observability: ShellObservability,
   execution: ExecutionSettings, skillsTools: SkillsManagementTools, appBackend: ReturnType<typeof bindAppBackend>,
   integrations: ReturnType<typeof bindIntegrations> | undefined, ownerId: string, shippingTransport?: ShippingTransport) {
-  const expo = createExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview);
+  const expo = bindExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview);
   const apps = bindAppDirectory(dataDir, message => { throw new BadRequest(message); });
-  const projects = createProjects(apps, expo, onChanged, observability.reporter);
+  const projects = createProjects(apps, host => bindWorkspacePreview(apps.location, expo, host), onChanged, observability.reporter);
   const undoOffers = new Map<string, { id: string; turnId: string; paths: string[]; expiresAt: number }>();
-  const design = bindDesignTools(dataDir);
+  const design: DesignTools = bindDesignTools(dataDir);
+  const { designId } = design;
   const secrets = bindSecrets(dataDir, apps.list);
   const shipping = bindShipping({ projects: { summary: apps.summary, readShippingSource: projects.readShippingSource }, appBackend, origin: shellOrigin, ownerId, secrets, transport: shippingTransport });
   const appearance = createAppearance(dataDir);

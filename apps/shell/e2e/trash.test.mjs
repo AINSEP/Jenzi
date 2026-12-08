@@ -28,7 +28,7 @@ mock.module('@jini-ai/platform/shell', { namedExports: { ...shell, async execFil
   return { ok: true, stdout: '', stderr: '' };
 } } });
 
-mock.module(new URL('../server/expo-phone-lan.ts', import.meta.url).href, { namedExports: { async runPhonePreview({ signal, portPlan, send, stage }) {
+mock.module(new URL('../server/composition/phone-runtime.ts', import.meta.url).href, { namedExports: { bindExpoPhoneRuntime: portPlan => async ({ signal, send, stage }) => {
   const host = '127.0.0.1';
   const prefix = '/phone/fixture-' + randomUUID() + '/';
   const server = createServer((req, res) => {

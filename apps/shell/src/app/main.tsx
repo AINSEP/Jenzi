@@ -19,7 +19,7 @@ import { Shell } from './Shell';
 import { dictionaries, initialLocale, localePersistence } from '../composition/slices/settings';
 import { themeEnvironment } from './hooks';
 import { bootAppearance, getAppearance } from '../composition/slices/appearance';
-import { LivePreviewEntry } from '../features/workspace';
+import { LivePreview } from '../composition/slices/preview';
 import { livePreviewRoute } from '../shared/paths';
 import { installRendererTelemetry, rendererReporter } from './browser-telemetry';
 
@@ -46,7 +46,7 @@ mountRecoveringRenderer({
   renderIncident: { step: 'Render Jenzi', operation: 'jenzi.ui.root' },
   bootIncident: { step: 'Open Jenzi', operation: 'jenzi.ui.boot' },
   app: <KitProvider kit={kit}><UiKitProvider kit={uiKit}>
-    {isPreview ? <LivePreviewEntry id={location.searchParams.get('app') ?? ''} /> : <I18nProvider dictionaries={dictionaries} initialLocale={initialLocale()} persistence={localePersistence}>
+    {isPreview ? <LivePreview id={location.searchParams.get('app') ?? ''} /> : <I18nProvider dictionaries={dictionaries} initialLocale={initialLocale()} persistence={localePersistence}>
       <Shell />
     </I18nProvider>}
     <TooltipLayer />

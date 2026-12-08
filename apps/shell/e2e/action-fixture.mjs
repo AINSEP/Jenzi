@@ -9,15 +9,17 @@ import { decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
 import { startShell } from '../server/start.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';
 
-async function unseal(path) {
+export async function unseal(path) {
   await chmod(path, 0o700);
   for (const entry of await readdir(path, { withFileTypes: true })) {
     if (entry.isDirectory()) await unseal(join(path, entry.name));
   }
 }
 
-export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = false, sandbox = false, shellOptions, outsideRepoAgent = false, outsideRepoWorkspace = false, selectFixtureModel = false, executionReadyTimeoutMs = 25_000 } = {}) {
+export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = false, sandbox = false, shellOptions, outsideRepoAgent = false, outsideRepoWorkspace = false, selectFixtureModel = false, executionReadyTimeoutMs = 25_000, previewListeners = false } = {}) {
   const repoLocal = process.env.JENZI_E2E_REPO_LOCAL === '1';
+  const previewRange = repoLocal && previewListeners ? /^([0-9]+)-([0-9]+)$/.exec(process.env.JENZI_PORT_RANGE ?? '') : null;
+  if (repoLocal && previewListeners) assert.ok(previewRange, 'Set an explicit JENZI_PORT_RANGE for the Preview fixtures');
   if (repoLocal && !relative(fileURLToPath(new URL('../../../', import.meta.url)), scratchRoot).startsWith('ADS-memory/.local-artifacts/')) {
     throw new Error('A repo-local scripted engine requires a sandbox and repository scratch root.');
   }
@@ -95,7 +97,21 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
   async function page(route = '/agent-chat', navigationOptions) {
     browser ??= await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
     const context = await browser.newContext({ viewport: { width: 1440, height: 950 } });
-    if (repoLocal) await context.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());
+    if (repoLocal) await context.route('**/*', route => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.origin === shell.url) return route.fallback();
+      // The real linked web export and Board API have dedicated loopback listeners.
+      if (previewRange && url.protocol === 'http:' && (url.hostname === '127.0.0.1' || url.hostname === '[::1]') &&
+        Number(url.port) >= Number(previewRange[1]) && Number(url.port) <= Number(previewRange[2])) return route.fallback();
+      // Resolve the shell's optional stylesheet locally. No font downloads or
+      // console errors from the intentional offline fallback.
+      if (request.resourceType() === 'stylesheet' && url.href ===
+        'https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap') {
+        return route.fulfill({ contentType: 'text/css', body: '' });
+      }
+      return route.abort();
+    });
     const tab = await context.newPage();
     if (selectFixtureModel) {
       // Same deterministic inventory as the AI Providers browser fixture. Agent replies

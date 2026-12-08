@@ -1,17 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, readdir, readFile, realpath, rm } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { ToolInputError } from '@jini-ai/core';
 import { withFileLock, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
-import { appIdPattern } from '../../src/shared/contracts.ts';
-import type { DesignBoard, Screen } from '../../src/shared/design.ts';
+import type { DesignBoard, Screen } from '../contract.ts';
 
 export function invalid(message: string): never { throw new ToolInputError({ message }); }
-export function designId(value: unknown, label: string) {
-  if (typeof value !== 'string' || !appIdPattern.test(value)) invalid('Invalid ' + label + ' ID.');
-  return value;
-}
 export type ScreenChange = { screenId: string; before: Screen | null; after: Screen | null; interleaved?: true };
 type BoardTurn = { turnId: string; at: string; changes: ScreenChange[]; undone?: boolean };
 // The persisted tombstone shape consumed by Design; the host provides its factory.
@@ -27,7 +21,6 @@ export const publicBoard = ({ removed: _removed, updatedAt: _updatedAt, trashed:
   turns: (turns ?? []).map(({ changes, ...turn }) => ({ ...turn, changed: changes.length })),
 });
 
-const checkout = fileURLToPath(new URL('../../../../', import.meta.url));
 const storageError = 'Design storage must be inside the app’s Design folder and outside the checkout.';
 
 function contains(parent: string, path: string) {
@@ -51,7 +44,17 @@ async function child(dir: string, name: string) {
   return path;
 }
 
-export function createBoardStore(dataDir: string, trashRecord: DesignTrashFactory) {
+export type DesignStorePorts = {
+  checkout: string;
+  isId: (value: string) => boolean;
+  trashRecord: DesignTrashFactory;
+};
+
+export function createBoardStore(dataDir: string, { checkout, isId, trashRecord }: DesignStorePorts) {
+  function designId(value: unknown, label: string) {
+    if (typeof value !== 'string' || !isId(value)) invalid('Invalid ' + label + ' ID.');
+    return value;
+  }
   async function resolveDesignPath(id: string, ...parts: string[]) {
     const appId = designId(id, 'app');
     const [profile, repo] = await Promise.all([missing(realpath(dataDir)), realpath(checkout)]);
@@ -85,7 +88,7 @@ export function createBoardStore(dataDir: string, trashRecord: DesignTrashFactor
       if (error.code === 'ENOENT') return [];
       throw error;
     });
-    const boards = await Promise.all(files.filter(file => file.endsWith('.json') && appIdPattern.test(file.slice(0, -5)))
+    const boards = await Promise.all(files.filter(file => file.endsWith('.json') && isId(file.slice(0, -5)))
       .map(async file => missing(readPath(await child(dir, file), true))));
     return boards.filter((board): board is StoredBoard => !!board && (includeTrash || !board.trashed)).sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
   }
@@ -117,13 +120,13 @@ export function createBoardStore(dataDir: string, trashRecord: DesignTrashFactor
     };
   }
   return {
-    readAll,
+    designId, readAll,
     async list(id: string) { return (await readAll(id)).map(boardSummary); },
     async readView(id: string) {
       const file = await resolveDesignPath(id, 'view.json');
       const raw = await missing(readFile(file, 'utf8'));
       const lastBoardId: unknown = raw === undefined ? null : JSON.parse(raw)?.lastBoardId;
-      return { lastBoardId: typeof lastBoardId === 'string' && appIdPattern.test(lastBoardId) ? lastBoardId : null };
+      return { lastBoardId: typeof lastBoardId === 'string' && isId(lastBoardId) ? lastBoardId : null };
     },
     async openView(id: string, boardId: unknown, signal: AbortSignal) {
       const board = await read(id, boardId);

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { usePageDetails } from '../../app/page-context';
 import { changedFiles, isEditableSourcePath, type AgentReply, type AppSummary, type Invoke, type WorkspaceSource, type WorkspaceTurn } from '../../shared/contracts';
 import { workspaceLandingPath, workbenchTab, workbenchTabId, workbenchTabs } from '../../shared/shell-pages';
-import { usePreviewChanges } from './preview.hooks';
 
 export { workbenchTabs as tabs };
 type Tab = typeof workbenchTabs[number];
@@ -40,8 +39,8 @@ export function useAppNameEditor(app: AppSummary, renameApp: (id: string, name: 
     start: () => setDraft(app.name), change: (value: string) => setDraft(value.slice(0, 80)) };
 }
 
-export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace }: {
-  id: string; invoke: Invoke; route?: string; replaceRoute?: (path: string) => void; initialWorkspace?: WorkspaceSource;
+export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace, previewRevision }: {
+  id: string; invoke: Invoke; route?: string; replaceRoute?: (path: string) => void; initialWorkspace?: WorkspaceSource; previewRevision: number;
 }) {
   const query = new URLSearchParams(route?.split('?')[1]);
   const landingFile = query.get('file') ?? undefined;
@@ -61,8 +60,6 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
   const [undoOffer, setUndoOffer] = useState<{ turnId: string; paths: string[]; token: string }>();
   const [turnStatus, setTurnStatus] = useState('');
   const [buildError, setBuildError] = useState<{ message: string; revisionId: string }>();
-  const previewConnection = usePreviewChanges(id);
-  const { revision: previewRevision } = previewConnection;
   const readOnce = useRef(false);
   const pickedTab = useRef(Boolean(landingTab));
   const preferredPath = snapshot?.platform === 'linked' ? 'packages/core/logic.ts' : snapshot?.platform === 'expo' ? 'src/App.tsx' : 'src/App.jsx';
@@ -238,6 +235,6 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
 
   const currentBuildError = buildError?.revisionId === snapshot?.revision.revisionId ? buildError?.message : undefined;
   return { snapshot, tab, setTab, path, select, draft: draft?.content ?? null, setDraft, saving, save, error: error || currentBuildError || '',
-    buildStatus, runPreviewAction, loadStarter, busy, previewConnection, phonePrompted, onReply, turns, undoTurn, undoing, turnStatus,
+    buildStatus, runPreviewAction, loadStarter, busy, phonePrompted, onReply, turns, undoTurn, undoing, turnStatus,
     undoOffer, cancelUndo };
 }

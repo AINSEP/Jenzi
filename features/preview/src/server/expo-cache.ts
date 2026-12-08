@@ -4,8 +4,7 @@ import { dirname, join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { withFileLock, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { createNodeDurableJsonPorts } from '@jini-ai/platform/fs/durable-json';
-import type { RevisionToken } from '@jini-ai/vibecoding/core';
-import { appIdPattern } from '../src/shared/contracts.ts';
+import type { PreviewRevision as RevisionToken } from '../contract.ts';
 
 export const maxExportCacheBytes = 64 * 1024 * 1024;
 export const expoRegistry = 'https://registry.npmjs.org/';
@@ -47,16 +46,16 @@ export function waitForExpoLock<T>({ lockPath, signal, run, timeoutMs }: {
     { createParent: true, timeoutMs, sleep: ({ durationMs }) => setTimeout(durationMs, undefined, { signal }) });
 }
 
-function keyFromUrl(url: string) {
+function keyFromUrl(url: string, isAppId: (value: string) => boolean) {
   const [, id, hash, filename, extra] = new URL(url).pathname.split('/');
-  if (!appIdPattern.test(id) || !hashPattern.test(hash) || filename !== 'index.html' || extra !== undefined) {
+  if (!isAppId(id) || !hashPattern.test(hash) || filename !== 'index.html' || extra !== undefined) {
     throw new Error('Invalid Expo preview URL.');
   }
   return id + '/' + hash;
 }
 
 /** Keep last-good and active view pins visible to every shell sharing this profile. */
-export function createExpoCache(work: string) {
+export function createExpoCache(work: string, isAppId: (value: string) => boolean) {
   const directory = join(work, 'exports');
   const manifest = join(work, 'pins.json');
   const owner = randomUUID();
@@ -86,7 +85,7 @@ export function createExpoCache(work: string) {
     let total = bytes;
     let previous = 0;
     for (const app of apps) {
-      if (!app.isDirectory() || !appIdPattern.test(app.name)) continue;
+      if (!app.isDirectory() || !isAppId(app.name)) continue;
       for (const entry of await readdir(join(directory, app.name), { withFileTypes: true })) {
         if (!entry.isDirectory() || !hashPattern.test(entry.name)) continue;
         const existing = app.name + '/' + entry.name;
@@ -184,7 +183,7 @@ export function createExpoCache(work: string) {
 
   /** Revoke an app's published exports, including pins held by still-connected views. */
   function removeApp(id: string) {
-    if (!appIdPattern.test(id)) throw new Error('Invalid app ID.');
+    if (!isAppId(id)) throw new Error('Invalid app ID.');
     return lock(cleanupSignal, async () => {
       const pins = await read();
       let changed = Object.hasOwn(pins.lastGood, id);
@@ -211,7 +210,7 @@ export function createExpoCache(work: string) {
     return {
       offer: (url: string | undefined, signal: AbortSignal) => lock(signal, async () => {
         if (closed) throw new Error('The preview view closed.');
-        const key = url && keyFromUrl(url);
+        const key = url && keyFromUrl(url, isAppId);
         if (key && !await exists(join(directory, key, 'index.html'))) throw new Error('The Expo export changed. Refresh the preview.');
         if (key) {
           const pins = await read();

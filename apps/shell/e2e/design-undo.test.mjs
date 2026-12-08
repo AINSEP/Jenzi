@@ -4,6 +4,25 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
+test('removing a screen and undoing an AI screen creation record restorable Trash items', { timeout: 60_000 }, async t => {
+  const { call, turn } = await actionFixture(t);
+  const { id } = await call('apps.create', { name: 'Design Trash fixture', platform: 'react' });
+  const { id: boardId } = await call('design.board.create', { id, title: 'Design Trash' });
+  const input = { boardId, frame: 'phone', html: '<h1>Restore me</h1>' };
+  const owner = await call('design.screen.add', { id, ...input, title: 'Owner screen' });
+  const added = await turn([{ toolId: 'design.screen.add', input: { ...input, title: 'AI screen' } }], id);
+  const agent = toolOutput(added.results[0], 'design.screen.add');
+  const read = () => call('design.board.open', { id, boardId });
+  await call('design.screen.remove', { id, boardId, screenId: owner.id, revision: owner.revision });
+  await call('design.undo_turn', { id, boardId, turnId: (await read()).turns[0].turnId });
+  assert.deepEqual((await read()).screens, []);
+  const { items } = await call('trash.list', {});
+  assert.deepEqual(items.map(({ entityType, entityId }) => [entityType, entityId]).sort(),
+    [['Screen', owner.id], ['Screen', agent.id]].sort());
+  assert.equal((await call('trash.restore', { items: items.map(({ entityId, entityType }) => ({ entityId, entityType })) })).restored, 2);
+  assert.deepEqual((await read()).screens.map(screen => screen.id).sort(), [owner.id, agent.id].sort());
+});
+
 test("undo an AI turn without losing the owner's board edit", { timeout: 150_000 }, async t => {
   const { call, page, turn } = await actionFixture(t);
   const { id } = await call('apps.create', { name: 'Undo fixture', platform: 'react' });

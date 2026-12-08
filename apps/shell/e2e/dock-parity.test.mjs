@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { chmod, mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { buildCodexArgs } from '@jini-ai/agent-runtime';
 import { startShell } from '../server/start.mjs';
 import { launchOptions } from '../src/shared/engine-policy.ts';
+import { unseal } from './action-fixture.mjs';
+import { sandboxShell } from './sandbox-shell.mjs';
 
 import { chromium } from 'playwright';
 const out = process.env.JENZI_E2E_SCREENSHOTS;
@@ -17,10 +19,15 @@ const launches = join(scratch, 'launches.jsonl');
 const logRows = async () => (await readFile(launches, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map(JSON.parse);
 const longTitle = 'The longest migration title you can imagine';
 const hint = /PNG, JPEG, GIF or WebP up to 4 MB/;
-let shell, browser;
+const repoLocal = process.env.JENZI_E2E_REPO_LOCAL === '1';
+let shell, browser, isolated;
 before(async () => {
   const port = Number(process.env.JENZI_PORT ?? '5418');
   assert.ok((port >= 5411 && port <= 5419) || (port >= 5421 && port <= 5429), 'Use an isolated test port.');
+  if (repoLocal) assert.ok(port >= 5421 && port <= 5429, 'Use the alternative range for repo-local dock parity.');
+  isolated = repoLocal ? await sandboxShell(scratch) : undefined;
+  const repoRoot = repoLocal ? join(scratch, 'fixture-repo') : undefined;
+  if (repoRoot) await mkdir(repoRoot);
   process.env.JENZI_PORT = String(port);
   process.env.JENZI_SHELL_DATA_DIR = join(scratch, 'profile');
   await mkdir(chosen);
@@ -31,7 +38,7 @@ before(async () => {
   process.env.PATH = bin + ':' + process.env.PATH;
   if (out) await mkdir(out, { recursive: true });
   const host = process.env.JENZI_DOCK_E2E_IPV6 ? '::1' : '127.0.0.1';
-  shell = await startShell({ host, folderPicker: { available: true, pick: async () => chosen } });
+  shell = await startShell({ host, repoRoot, folderPicker: { available: true, pick: async () => chosen } });
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
 });
 after(async () => {
@@ -39,17 +46,8 @@ after(async () => {
   await shell?.close();
   const profileHash = createHash('sha256').update(join(scratch, 'profile')).digest('hex').slice(0, 24);
   await rm(join(homedir(), '.jenzi-agent-' + profileHash), { recursive: true, force: true });
-  // The plugin lifecycle deliberately makes installed revisions read-only.
-  async function unlockGuidance(dir) {
-    const children = await readdir(dir, { withFileTypes: true }).catch(error => {
-      if (error.code === 'ENOENT') return null;
-      throw error;
-    });
-    if (!children) return;
-    await chmod(dir, 0o700);
-    for (const child of children) if (child.isDirectory()) await unlockGuidance(join(dir, child.name));
-  }
-  await unlockGuidance(join(scratch, 'profile', 'agent', 'guidance'));
+  isolated?.restore();
+  await unseal(scratch);
   await rm(scratch, { recursive: true, force: true });
 });
 
@@ -238,6 +236,7 @@ test('a form built on a blank React workspace submits by click and Enter in the 
 test('changing a workspace engine does not change another workspace’s reloaded follow-up', { timeout: 55_000 }, async t => {
   const sharedContext = await browser.newContext();
   t.after(() => sharedContext.close());
+  if (repoLocal) await sharedContext.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());
   const setupPage = async page => {
     await stubInventory(page);
     await page.route('**/api/tools/call', route => route.request().postDataJSON()?.tool === 'agent.reply'
@@ -255,17 +254,60 @@ test('changing a workspace engine does not change another workspace’s reloaded
   await choose(a.page, /Claude Code/);
   const first = await send(a.page, 'First task in A');
   assert.equal(first.selection.agentId, 'claude');
+  const saveB = b.page.waitForResponse(response => response.ok() && response.url().endsWith('/api/ai-providers/settings')
+    && response.request().postDataJSON()?.next?.localCli?.agentId === 'codex');
+  void saveB.catch(() => {});
   await choose(b.page, /Codex/);
   assert.equal((await send(b.page, 'First task in B')).selection.agentId, 'codex');
+  await saveB;
+  const loadExecution = page => page.waitForResponse(response => response.ok()
+    && response.request().method() === 'GET' && response.url().endsWith('/api/ai-providers/settings'));
+  const readyA = loadExecution(a.page);
+  void readyA.catch(() => {});
   await a.page.reload();
+  const persistedA = await (await readyA).json();
+  t.diagnostic('Reloaded execution ledger agent: ' + persistedA.localCli.agentId);
   await visible(a.page.getByRole('heading', { name: 'Engine A', level: 1 }));
-  const next = await send(a.page, 'Follow up in A after reloading');
+  const next = await send(a.page, 'Follow up in A after reloading').catch(async error => {
+    t.diagnostic((await dock(a.page).getByRole('alert').allTextContents()).join(' '));
+    throw error;
+  });
   assert.equal(next.selection.agentId, 'claude', 'A was silently switched to B’s engine');
   assert.ok(first.threadId);
   assert.equal(next.threadId, first.threadId);
+  const readyB = loadExecution(b.page);
+  void readyB.catch(() => {});
   await b.page.reload();
+  await readyB;
   await visible(b.page.getByRole('heading', { name: 'Engine B', level: 1 }));
   assert.equal((await send(b.page, 'Follow up in B after reloading')).selection.agentId, 'codex');
+});
+
+test('a reloaded Workspace retains its own selected local CLI engine in the dock', { timeout: 60_000 }, async t => {
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  if (repoLocal) await context.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());
+  const a = await workspace(t, { name: 'Engine owner A', sharedContext: context, setupPage: stubInventory });
+  const b = await workspace(t, { name: 'Engine owner B', sharedContext: context, setupPage: stubInventory });
+  const picker = page => dock(page).getByRole('button', { name: 'Choose AI runtime' });
+  await picker(a.page).click();
+  await a.page.getByRole('radio', { name: /Claude Code/ }).click();
+  const saveB = b.page.waitForResponse(response => response.ok() && response.url().endsWith('/api/ai-providers/settings')
+    && response.request().postDataJSON()?.next?.localCli?.agentId === 'codex');
+  void saveB.catch(() => {});
+  await picker(b.page).click();
+  await b.page.getByRole('radio', { name: /Codex/ }).click();
+  await saveB;
+  const readyA = a.page.waitForResponse(response => response.ok()
+    && response.request().method() === 'GET' && response.url().endsWith('/api/ai-providers/settings'));
+  void readyA.catch(() => {});
+  await a.page.reload();
+  await readyA;
+  await picker(a.page).click();
+  const selected = a.page.getByRole('radio', { name: /Claude Code|Codex/, checked: true });
+  await selected.waitFor({ timeout: 6000 });
+  const chosen = await selected.getAttribute('aria-label');
+  assert.match(chosen, /Claude Code/, 'Workspace A must still select Claude Code after Workspace B selects Codex');
 });
 
 test('attachment limits are only shown on refusal', async (t) => {

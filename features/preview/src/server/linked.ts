@@ -5,17 +5,11 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import { transform } from 'esbuild';
-import { parseAst, preview as serveStatic } from 'vite';
-import type { Files } from '../src/shared/contracts.ts';
-import { enableStaticPreviewStorage } from '../src/shared/preview-storage.ts';
-import { initialBoard, maxTitleLength, reduceBoard } from '../../../examples/linked-task-list/packages/core/logic.ts';
-import type { Board, Command } from '../../../examples/linked-task-list/packages/core/types.ts';
+import { parseAst } from 'vite';
+import type { ExpoHost, PreviewPortPlan } from './expo-host.ts';
 import { exists, expoRegistry, ExpoSetupRequired, exportBytes, maxExportCacheBytes, waitForExpoLock, type createExpoCache } from './expo-cache.ts';
-import { startEmbeddedVite } from './embedded-vite.ts';
-import { listenTcp, type PortPlan } from './port-plan.ts';
-import { expoDependencies } from './starter.ts';
+type Files = Record<string, string>;
 
-const template = fileURLToPath(new URL('../../../examples/linked-task-list/', import.meta.url));
 const webBuilder = fileURLToPath(new URL('./linked-web-build.mjs', import.meta.url));
 type Loopback = '127.0.0.1' | '::1';
 export type LinkedPreviewListeners = { staticHost: Loopback; staticPort: number; apiHost: Loopback; apiPort: number };
@@ -27,7 +21,7 @@ const relativeSource = /^(?:apps\/(?:web|mobile)\/src\/|packages\/core\/)(?:[\w-
 export function isLinkedSourcePath(path: string) { return relativeSource.test(path); }
 export function isLinkedScaffold(path: string) { return pinned.some((entry) => entry === path); }
 
-export async function linkedStarterFiles(): Promise<Files> {
+export async function linkedStarterFiles(template: string): Promise<Files> {
   async function walk(dir: string): Promise<string[]> {
     const entries = await readdir(dir, { withFileTypes: true });
     return (await Promise.all(entries.map((entry) => {
@@ -69,7 +63,7 @@ export class InvalidBoardCommand extends Error {
   constructor(message: string, status = 400) { super(message); this.status = status; }
 }
 
-type BoardRecord = { token?: string; board: Board; titleLimit: number };
+type BoardRecord<Board> = { token?: string; board: Board; titleLimit: number };
 
 /** Read the starter's declared rule as data, without evaluating agent-editable source in Jenzi. */
 async function previewTitleLimit(files: Files): Promise<number> {
@@ -91,17 +85,20 @@ async function previewTitleLimit(files: Files): Promise<number> {
   throw fail();
 }
 
-export function createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, listeners }: {
-  dataDir: string; shellOrigin: string; cache: Cache; portPlan: PortPlan; listeners?: LinkedPreviewListeners;
+export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>({ dataDir, shellOrigin, cache, portPlan, listeners, expoVersion, host }: {
+  dataDir: string; shellOrigin: string; cache: Cache; portPlan: PreviewPortPlan;
+  listeners?: LinkedPreviewListeners; expoVersion: string; host: ExpoHost<Board>;
 }) {
+  const { linkedTemplate: template, linkedBoard, listenTcp, serveStatic, enableStaticPreviewStorage, previewErrorScript } = host;
+  const { initialBoard, maxTitleLength, reduceBoard } = linkedBoard;
   const staticHost = listeners?.staticHost ?? '127.0.0.1';
   const apiHost = listeners?.apiHost ?? '127.0.0.1';
-  const boards = new Map<string, BoardRecord>();
-  const tokens = new Map<string, BoardRecord>();
+  const boards = new Map<string, BoardRecord<Board>>();
+  const tokens = new Map<string, BoardRecord<Board>>();
   let pair: ReturnType<typeof listen> | undefined;
   const shutdown = new AbortController();
   const templateModules = join(template, 'node_modules');
-  const batch = join(dataDir, 'expo', 'linked-sdk-' + expoDependencies.expo);
+  const batch = join(dataDir, 'expo', 'linked-sdk-' + expoVersion);
   const expoCli = 'expo/bin/cli';
 
   async function installedModules() {
@@ -145,9 +142,9 @@ export function createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, lis
     if (permanent) boards.delete(id);
   }
 
-  function applyBoardCommand(record: BoardRecord, command: unknown, titleLimit = record.titleLimit): Board {
+  function applyBoardCommand(record: BoardRecord<Board>, command: unknown, titleLimit = record.titleLimit): Board {
     if (!command || typeof command !== 'object' || Array.isArray(command)) throw new InvalidBoardCommand('Invalid task command.');
-    const typed = command as Command;
+    const typed = command as { type?: unknown };
     if (typed.type === 'add' && record.board.tasks.length >= 100) throw new InvalidBoardCommand('The Board is full.', 409);
     try { record.board = reduceBoard({ board: record.board, command: typed, newId: randomUUID(), titleLimit }); }
     catch (error) {
@@ -162,7 +159,7 @@ export function createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, lis
     return command === undefined ? record.board : applyBoardCommand(record, command);
   }
 
-  async function handleBoard(record: BoardRecord, request: IncomingMessage, response: ServerResponse, allowedOrigin: string,
+  async function handleBoard(record: BoardRecord<Board>, request: IncomingMessage, response: ServerResponse, allowedOrigin: string,
     { allowSandbox = false, titleLimit = record.titleLimit, token }: { allowSandbox?: boolean; titleLimit?: number; token?: string } = {}) {
     const origin = request.headers.origin;
     if (origin && origin !== allowedOrigin && !(allowSandbox && origin === 'null')) { response.writeHead(403).end(); return; }
@@ -220,7 +217,7 @@ export function createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, lis
     try {
       const assets = await portPlan.bind('linked web', (port) => {
         const origin = loopbackOrigin(staticHost, port);
-        return startEmbeddedVite(() => serveStatic({
+        return serveStatic({
           root: dataDir, configFile: false, publicDir: false, appType: 'mpa', build: { outDir: cache.directory },
           preview: { host: staticHost, port, strictPort: true, cors: false, headers: {
             // Let React submit handlers run. form-action still prevents a network form submission.
@@ -230,7 +227,7 @@ export function createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, lis
               + "; base-uri 'none'; form-action 'none'",
             'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
           } },
-        }));
+        });
       }, listeners?.staticPort);
       staticOrigin = loopbackOrigin(staticHost, assets.port);
       return { staticOrigin, apiOrigin, async close() {
@@ -317,7 +314,7 @@ export function createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, lis
       const phone = join(stage, 'phone-dist');
       const web = join(stage, 'web-dist');
       const results = await Promise.allSettled([
-        compile('Web', [webBuilder, stage, web, '/' + key + '/', api], stage),
+        compile('Web', [webBuilder, stage, web, '/' + key + '/', api, previewErrorScript], stage),
         compile('Expo', [expoBin, 'export', '--platform', 'web', '--output-dir', phone, '--max-workers', '2'], join(stage, 'apps/mobile')),
       ]);
       for (const result of results) if (result.status === 'rejected') throw result.reason;

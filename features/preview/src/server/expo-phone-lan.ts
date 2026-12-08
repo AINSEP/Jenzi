@@ -4,7 +4,7 @@ import { createServer, request, type IncomingMessage, type Server, type ServerRe
 import { networkInterfaces } from 'node:os';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { listenTcp, type PortPlan } from './port-plan.ts';
+import type { ListenTcp, PreviewPortPlan } from './expo-host.ts';
 
 const loopback = '127.0.0.1';
 export const phoneStopped = 'Phone preview stopped. Open a new QR code in Jenzi.';
@@ -108,8 +108,8 @@ function proxyMetro(req: IncomingMessage, res: ServerResponse, path: string, aut
 }
 
 /** Only this listener binds to the LAN. Metro remains loopback-only and gets an allowlisted path. */
-export async function runPhonePreview({ signal, name, sdk, portPlan, send, stage }: {
-  signal: AbortSignal; name: string; sdk: string; portPlan: PortPlan; send: (url: string) => void;
+export async function runPhonePreview({ signal, name, sdk, portPlan, listenTcp, send, stage }: {
+  signal: AbortSignal; name: string; sdk: string; portPlan: PreviewPortPlan; listenTcp: ListenTcp; send: (url: string) => void;
   stage: (input: { prefix: string; origin: string; signal: AbortSignal }) => Promise<PhoneBuild>;
 }) {
   signal.throwIfAborted();

@@ -1,0 +1,60 @@
+import { channel } from 'node:diagnostics_channel';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { preview as serveStatic } from 'vite';
+import {
+  createExpoPreview, createPreviewBuildCache, ExpoSetupRequired, isLinkedScaffold, isLinkedSourcePath, linkedStarterFiles,
+  renderReactPreview, type ExpoPreviewRuntime, type LinkedPreviewListeners,
+} from '@jenzi/preview/server';
+import { listenTcp, type PortPlan } from '../../port-plan.ts';
+import { bindExpoPhoneRuntime } from '../phone-runtime.ts';
+import { startEmbeddedVite } from '../../embedded-vite.ts';
+import { expoAppFiles, expoDependencies } from '../../starter.ts';
+import { dependencyNames, packageNameForImport } from '../../dependencies.ts';
+import { previewErrorScript } from '../../../src/shared/preview-errors.mjs';
+import { enableStaticPreviewStorage, previewStorageScript } from '../../../src/shared/preview-storage.ts';
+import { appIdPattern } from '../../../src/shared/contracts.ts';
+import { initialBoard, maxTitleLength, reduceBoard } from '../../../../../examples/linked-task-list/packages/core/logic.ts';
+import type { Board, Command } from '../../../../../examples/linked-task-list/packages/core/types.ts';
+import type { WorkspacePreviewHost, WorkspacePreviewPort } from '../../projects.ts';
+
+export { ExpoSetupRequired, expoRegistry, InvalidBoardCommand, observePreview, type LinkedPreviewListeners } from '@jenzi/preview/server';
+
+const linkedTemplate = fileURLToPath(new URL('../../../../../examples/linked-task-list/', import.meta.url));
+export const provisionLinkedStarter = () => linkedStarterFiles(linkedTemplate);
+
+export function bindExpoPreview(dataDir: string, origin: string, portPlan: PortPlan, linkedPreview?: LinkedPreviewListeners): ExpoPreviewRuntime<Board> {
+  return createExpoPreview(dataDir, origin, portPlan, { expoAppFiles, expoDependencies }, {
+    linkedTemplate, listenTcp, runPhone: bindExpoPhoneRuntime(portPlan), enableStaticPreviewStorage, previewErrorScript,
+    serveStatic: config => startEmbeddedVite(() => serveStatic(config)),
+    isAppId: id => appIdPattern.test(id),
+    linkedBoard: { initialBoard, maxTitleLength, reduceBoard: ({ command, ...input }) => reduceBoard({ ...input, command: command as Command }) },
+  }, linkedPreview);
+}
+
+const previewBuilds = channel('jenzi.preview.build');
+const reactRenderHost = {
+  root: fileURLToPath(new URL('../../../', import.meta.url)),
+  resolveRuntime: (specifier: string) => fileURLToPath(import.meta.resolve(specifier)),
+  dependencyNames, packageNameForImport, errorScript: previewErrorScript, storageScript: previewStorageScript,
+};
+
+export function bindWorkspacePreview(location: (id: string) => string, expo: ExpoPreviewRuntime<Board>,
+  host: WorkspacePreviewHost): WorkspacePreviewPort {
+  const compiler: Parameters<typeof createPreviewBuildCache>[1] = {
+    lastGoodExpo: expo.lastGood,
+    isSetupRequired: (error): error is Error => error instanceof ExpoSetupRequired,
+    async assertExpoInstalled() { if (!await expo.installed()) throw new ExpoSetupRequired(); },
+    async build(id, platform, files, signal) {
+      if (Object.keys(files).length) previewBuilds.publish({ appId: id, platform });
+      if (platform === 'linked') return { preview: null, reservation: await expo.linked.render(id, files, signal) };
+      if (platform === 'react') return { preview: await renderReactPreview(reactRenderHost, files, join(location(id), 'deps')) };
+      if (!Object.keys(files).length) return { preview: null };
+      return { preview: null, reservation: await expo.render(id, files, signal) };
+    },
+  };
+  return {
+    ...createPreviewBuildCache(host, compiler), build: compiler.build, close: expo.close, removeApp: expo.removeApp,
+    isLinkedScaffold, isLinkedSourcePath,
+  };
+}

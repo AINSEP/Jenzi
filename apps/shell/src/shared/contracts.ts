@@ -1,3 +1,5 @@
+import type { PreviewView, PreviewRuntimeReport } from '../../composition/preview-contract.ts';
+export type { BuiltPreview, PreviewView, PreviewArtifact, PreviewBuildStatus, PreviewObservation, PreviewRuntimeReport, PreviewStatus } from '../../composition/preview-contract.ts';
 import type { AppPlatform, AppSummary } from '../../composition/app-catalog.ts';
 export { appIdPattern, appPlatforms, type AppPlatform, type AppSummary } from '../../composition/app-catalog.ts';
 import type { ShippingBackupPort, ShippingConnectionsPort as ShippingPort } from '../composition/slices/shipping';
@@ -52,13 +54,6 @@ export type WorkspaceSnapshot = WorkspaceSource & {
   expoPreviewUrl?: string;
   webPreviewUrl?: string;
 };
-export type PreviewArtifact = { key: string; revision: string } & ({ html: string } | { expoUrl: string; webUrl?: string; nativeCommand?: string });
-export type PreviewRuntimeReport = { kind: 'error' | 'unhandledrejection' | 'render'; message: string };
-// A rejected build-gated edit never receives a committed revision.
-export type PreviewBuildStatus = { revision: string | null; ok: boolean; error?: string };
-export type PreviewObservation = { shownRevision: string | null; runtimeErrors: PreviewRuntimeReport[]; observed: boolean };
-export type PreviewStatus = PreviewObservation & { lastBuild: PreviewBuildStatus | null };
-export type PreviewView = { artifact: PreviewArtifact | null; error?: string; needsExpoSdk?: true; leaseVersion?: number };
 export const engineNames = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' } as const;
 export type EngineId = keyof typeof engineNames;
 export type EngineSelection = { agentId: EngineId; model?: string; reasoning?: string };

@@ -1,11 +1,17 @@
 import { fileURLToPath } from 'node:url';
 import { createTrash, trashRecord } from '@jenzi/trash/server';
 import { appIdPattern } from '../../../src/shared/contracts.ts';
-import { createDesignTools } from '../../design/tools.ts';
+import { createDesignTools, type DesignTools } from '@jenzi/design/server';
+export { designCapabilities, type DesignTools, type DesignTurn } from '@jenzi/design/server';
+import { designPath } from '../../../src/shared/design.ts';
+import { reverseChanges } from '../../../src/shared/reverse-changes.ts';
+import { loadSampleBoard, sampleBoardTitle } from '../../design/samples.ts';
 
 const checkout = fileURLToPath(new URL('../../../../../', import.meta.url));
 
-export const bindDesignTools = (dataDir: string) => createDesignTools(dataDir, trashRecord);
+export const bindDesignTools = (dataDir: string): DesignTools => createDesignTools(dataDir, {
+  checkout, trashRecord, isId: value => appIdPattern.test(value), designPath, reverseChanges, loadSampleBoard, sampleBoardTitle,
+});
 
 type TrashPorts = Parameters<typeof createTrash>[1];
 export function bindTrash(dataDir: string, { design, ...ports }:

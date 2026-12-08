@@ -6,7 +6,8 @@ import { IconButton } from '@jini-ai/ui-kit/react';
 import { AppRows, AppsPage } from '../composition/slices/apps';
 import { AssistantDock } from '../features/chat';
 import { DockKit } from '../features/chat/kit';
-import { Workspace, usePreviewWindow, useWorkspace } from '../features/workspace';
+import { WorkspaceWithPreview } from '../composition/slices/workspace';
+import { useShellPreviewWindow } from '../composition/slices/preview';
 import { SettingsPage, useInterfaceSettings } from '../composition/slices/settings';
 import { Secrets } from '../composition/slices/secrets';
 import { Trash } from '../composition/slices/trash';
@@ -21,7 +22,6 @@ import { ShellSidebar, assistantIcon, navIcons } from '../composition/sidebar';
 import { panelNavigation, stepPageHistory, useHistoryNav } from './history.hooks';
 import { PageHeader } from '../shared/PageHeader';
 import { appAdminSection } from '../shared/shell-pages';
-import { invoke } from '../shared/api';
 import { navigation, themeEnvironment, useLocalSession, useShell, useShellDock, useShellTheme, useSkipLinkFocus, useTranslatedNav, subscribePluginRefresh } from './hooks';
 
 const shellLabels: AdminShellLabels = {
@@ -110,7 +110,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   const query = new URLSearchParams(route.split('?')[1]);
   const workspaceApp = ['/workspace', '/design'].includes(pathname) ||
     ((pathname === '/app-admin' || pathname === '/ship') && query.get('app') === activeApp?.id) ? activeApp : undefined;
-  const previewWindow = usePreviewWindow();
+  const previewWindow = useShellPreviewWindow();
   const { dockApp, chatOpen, openChat, closeChat, expanded, toggleExpanded, workspaceReply, dockRef, fabRef, onReply, onSettled, openDesignDraft } =
     useShellDock(pathname, workspaceApp, apps.refresh);
   const colorMode = useColorMode();
@@ -127,10 +127,10 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
     { id: 'apps', description: 'List apps', nav: { label: 'Apps', order: 2 },
       render: () => <AppsPage useAppsHook={() => apps} /> },
     { id: 'workspace', description: 'Build apps', render: () => unavailable ? <AppUnavailable title="Workspace" /> : activeApp
-      ? <Workspace key={activeApp.id} app={activeApp} previewWindow={previewWindow} renameApp={apps.rename}
+      ? <WorkspaceWithPreview key={activeApp.id} app={activeApp} previewWindow={previewWindow} renameApp={apps.rename}
           terminal={<WorkspaceTerminal appId={activeApp.id} />}
-          useWorkspaceHook={() => useWorkspace({ id: activeApp.id, invoke, route, replaceRoute,
-            initialWorkspace: workspaceReply?.id === activeApp.id ? workspaceReply.reply?.workspace : undefined })}
+          route={route} replaceRoute={replaceRoute}
+          initialWorkspace={workspaceReply?.id === activeApp.id ? workspaceReply.reply?.workspace : undefined}
           agentUpdate={workspaceReply?.id === activeApp.id ? workspaceReply : undefined}
         />
       : <section className="jini-page overview-page"><PageHeader title="Workspace" />

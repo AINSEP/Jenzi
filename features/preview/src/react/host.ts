@@ -1,0 +1,27 @@
+import type { PreviewRuntimeReport, PreviewView } from '../contract.ts';
+
+export type PreviewApp = { id: string; name: string; platform: 'react' | 'expo' | 'linked' };
+export type DesktopPreview = {
+  open: (appId: string) => Promise<void>;
+  close: () => Promise<void>;
+  current: () => Promise<string | undefined>;
+  returnToJenzi: () => Promise<void>;
+  onClosed: (callback: (appId: string) => void) => () => void;
+};
+
+export type PreviewHost = {
+  subscribeChanges: (id: string, viewId: string, onChange: () => void) => () => void;
+  render: (id: string, viewId: string, signal: AbortSignal) => Promise<PreviewView>;
+  shown: (input: { id: string; viewId: string; leaseVersion: number; visible: boolean }) => Promise<unknown>;
+  report: (input: { id: string; viewId: string; leaseVersion: number; revision: string; report: PreviewRuntimeReport }) => Promise<unknown>;
+  runtimeEvent: string;
+  maxErrorLength: number;
+  bindStorage: (id: string, frames: () => (HTMLIFrameElement | null)[], onFailure: () => void) => () => void;
+  isAppId: (id: string) => boolean;
+  listApps: (signal: AbortSignal) => Promise<PreviewApp[]>;
+  workspacePath: (id: string) => string;
+  desktop: () => DesktopPreview | undefined;
+  startPhone: (id: string, signal: AbortSignal) => Promise<NonNullable<Response['body']>>;
+  requestExpoApproval: (id: string, signal: AbortSignal) => Promise<{ html?: string }>;
+  answerExpoApproval: (id: string, token: string, decision: 'download' | 'cancel', signal: AbortSignal) => Promise<unknown>;
+};

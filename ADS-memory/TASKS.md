@@ -530,7 +530,13 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
 - [x] polish-4 DONE + committed 5de0678: Ship push names the app (ID under Details); agent_plugins.read_skill red→green.
 - [x] Restructure plan refreshed (23 runs, ~10-17 days) and APPROVED with holds (see bottom of reports/plans/feature-packages.md).
 - [x] Codex jenzi-restructure-a: runs 00-06 (boundary guard, CI gate, Sidebar Links, Observability, Add-ons, Settings, Shipping). Then batch B (07, 09-13). Run 08 unheld (local theme engine). Batch C = 14-21 on LOCAL code, except run 16 (Workspace undo) waits for Jini 0.7.9's per-scope undo. DONE, committed 24790d2 (boundary findings 235→175; tsc, ratchet and checker tests green on Coordinator recheck). Note: Corepack downloaded pnpm 9 into scratch by accident.
-- [~] Codex jenzi-restructure-b (runs 07–13 incl. 08 Appearance on the local engine), launched 2026-12-08 00:10. Then Batch C (14–21 local, run 16 waits on 0.7.9 undo).
+- [x] Codex jenzi-restructure-b (runs 07–13) DONE, committed 0d8a916 (boundaries 175→105; tsc, ratchet, secrets gate rerun green).
+- [x] Codex jenzi-trash-restore-flake DONE, committed 009aeb8. Pre-existing race (2/6 on both 24790d2 and 0d8a916): the watcher's capture recreated history/objects at the old path. Fix: drain source work before the move. Trash suite passed 8/8 twice on Coordinator rerun.
+- [~] Codex jenzi-restructure-c: runs 14, 15, 17, 18, 19 done, UNCOMMITTED (boundaries 105→55; tsc, ratchet and the Phone/Board/Trash gates re-run green).
+  - HOLD: preview-status "agent reads the running Preview's runtime error" fails 2/2 on the Coordinator rerun. Codex jenzi-preview-runtime-error is checking whether Batch C caused it, then commit.
+  - Run 20 STOPPED at baseline: the dock-parity gate was red BEFORE any move. Each workspace dock doesn't keep its own local CLI engine (one engine per owner profile). OWNER DECISION: per-workspace engine or one per profile? Run 21 not started; run 22 after.
+    - tovu-04 (12-08): one engine per person is DELIBERATE. In Jini, the execution-settings-ledger.ts:41-45 localCli.* key is user-scoped, and Tovu behaves the same. Per-dock engines would be a Jini 0.7.10 ask (workspace-first read or per-conversation override), logged as a candidate. No app-side workaround.
+    - If the owner keeps one per person: mark that dock-parity subcase todo/expected-red and resume runs 20–22.
 - RULE (owner 2026-12-08): if Codex runs out of credits, STOP coding (no Claude fallback), note where it stopped here, and wait for the owner in the morning.
 - [ ] Reply length: CANCELLED app-level default (owner correction 2026-12-08: Jini chat sets Short, apps inherit). Watch: Jenzi api.ts:365 drops anything but short/detailed. If Jini adds medium/long, Jenzi must accept them.
 - [ ] Theming check: is downloading @jini-ai/theming 0.7.8 (~99 KB, npm) OK? Waiting for the owner's yes. Then tell tovu-04 which of the 6 theming asks it already covers.

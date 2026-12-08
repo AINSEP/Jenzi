@@ -1,0 +1,28 @@
+import type { runPhonePreview } from './expo-phone-lan.ts';
+import type { Server } from 'node:net';
+import type { PreviewOptions, InlineConfig, PreviewServer } from 'vite';
+
+type Role = 'linked web' | 'Board API' | 'Expo preview' | 'phone gateway' | 'Metro';
+
+export interface PreviewPortPlan {
+  bind<T>(role: Role, start: (port: number) => T | Promise<T>, exact?: number):
+    Promise<{ port: number; value: T; release: () => void }>;
+}
+export type PreviewPhoneRunner = (input: Omit<Parameters<typeof runPhonePreview>[0], 'portPlan' | 'listenTcp'>) => Promise<void>;
+export type ListenTcp = (server: Server, port: number, host: string) => Promise<void>;
+
+export type LinkedBoardPort<Board extends { tasks: readonly unknown[] }> = {
+  initialBoard: Board;
+  maxTitleLength: number;
+  reduceBoard: (input: { board: Board; command: unknown; newId: string; titleLimit: number }) => Board;
+};
+export type ExpoHost<Board extends { tasks: readonly unknown[] }> = {
+  linkedTemplate: string;
+  linkedBoard: LinkedBoardPort<Board>;
+  listenTcp: ListenTcp;
+  runPhone: PreviewPhoneRunner;
+  serveStatic: (options: InlineConfig & { preview: PreviewOptions }) => Promise<PreviewServer>;
+  enableStaticPreviewStorage: (html: string) => string;
+  previewErrorScript: string;
+  isAppId: (value: string) => boolean;
+};

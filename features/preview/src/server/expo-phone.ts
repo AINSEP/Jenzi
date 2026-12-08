@@ -1,9 +1,8 @@
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import type { AppSummary, Files } from '../src/shared/contracts.ts';
-import { runPhonePreview, type PhoneBuild } from './expo-phone-lan.ts';
-import type { PortPlan } from './port-plan.ts';
-import { expoAppFiles, expoDependencies } from './starter.ts';
+type Files = Record<string, string>;
+import type { PhoneBuild } from './expo-phone-lan.ts';
+import type { PreviewPhoneRunner } from './expo-host.ts';
 
 type LinkedPhone = { files: Files; modules: string; metroConfig: string; board: NonNullable<PhoneBuild['board']> };
 
@@ -28,15 +27,15 @@ module.exports = (asset) => {
 `;
 }
 
-export function createPhonePreview({ dataDir, expoModules, metroConfig, portPlan }: {
-  dataDir: string; expoModules: string; metroConfig: string; portPlan: PortPlan;
+export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone, expoAppFiles, expoVersion }: {
+  dataDir: string; expoModules: string; metroConfig: string; runPhone: PreviewPhoneRunner; expoAppFiles: Files; expoVersion: string;
 }) {
   type Session = { id: string; signal: AbortSignal; controller: AbortController; ready: boolean; done: Promise<void> };
   let session: Session | undefined;
 
   async function open({ id, signal: requestSignal, send, prepare }: {
     id: string; signal: AbortSignal; send: (url: string) => void;
-    prepare: (signal: AbortSignal) => Promise<{ app: AppSummary; files: Files; linked?: LinkedPhone }>;
+    prepare: (signal: AbortSignal) => Promise<{ app: { name: string }; files: Files; linked?: LinkedPhone }>;
   }) {
     if (session) {
       if (!session.signal.aborted) throw new Error('Close the other phone preview in Jenzi before opening a new one.');
@@ -50,8 +49,8 @@ export function createPhonePreview({ dataDir, expoModules, metroConfig, portPlan
     const signal = AbortSignal.any([requestSignal, controller.signal]);
     const active: Session = { id, signal, controller, ready: false, done: Promise.resolve() };
     session = active;
-    active.done = prepare(signal).then(({ app, files, linked }) => runPhonePreview({
-      signal, name: app.name, sdk: expoDependencies.expo, portPlan,
+    active.done = prepare(signal).then(({ app, files, linked }) => runPhone({
+      signal, name: app.name, sdk: expoVersion,
       send(url) {
         signal.throwIfAborted();
         active.ready = true;

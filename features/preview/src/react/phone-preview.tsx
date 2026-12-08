@@ -1,12 +1,13 @@
 import { RemixIcon } from '@jini-ai/ui';
 import { Button } from '@jini-ai/ui-kit/react';
 import { QRCodeCanvas } from 'qrcode.react';
+import type { PreviewHost } from './host.ts';
 import { usePhonePreview } from './phone-preview.hooks';
 
-export function PhonePreview({ id, needsExpoSdk, prompted, standalone }: {
-  id: string; needsExpoSdk?: boolean; prompted?: boolean; standalone?: boolean;
+export function PhonePreview({ id, needsExpoSdk, prompted, standalone, startPhone }: {
+  id: string; needsExpoSdk?: boolean; prompted?: boolean; standalone?: boolean; startPhone: PreviewHost['startPhone'];
 }) {
-  const { preview, open, close } = usePhonePreview(id);
+  const { preview, open, close } = usePhonePreview(id, startPhone);
   const showing = preview.state === 'starting' || preview.state === 'ready';
   const ready = preview.state === 'ready';
   return <section className={`phone-share${standalone ? ' phone-share-main' : ''}`} aria-label="Real phone preview">

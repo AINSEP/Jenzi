@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@jini-ai/ui-kit/react';
-import { invoke } from '../../shared/api';
+import type { PreviewHost } from './host.ts';
 
 /** Host only the fixed server-rendered Jini approval card. App preview frames cannot answer it. */
-export function ExpoDownloadApproval({ id }: { id: string }) {
+export function ExpoDownloadApproval({ id, host }: { id: string; host: PreviewHost }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [attempt, setAttempt] = useState(1);
   const [html, setHtml] = useState<string>();
@@ -31,7 +31,7 @@ export function ExpoDownloadApproval({ id }: { id: string }) {
         const { token, decision } = params.arguments ?? {};
         if (typeof token !== 'string' || (decision !== 'download' && decision !== 'cancel')) return;
         busy = true;
-        void invoke('workspace.expo_answer', { id, token, decision }, signal).then(() => {
+        void host.answerExpoApproval(id, token, decision, signal).then(() => {
           result({});
           setHtml(undefined);
           setAttempt(0);
@@ -44,7 +44,7 @@ export function ExpoDownloadApproval({ id }: { id: string }) {
       }
     }
     window.addEventListener('message', receive);
-    void invoke('workspace.expo_offer', { id }, signal).then(({ html }) => {
+    void host.requestExpoApproval(id, signal).then(({ html }) => {
       setHtml(html);
       if (!html) setAttempt(0);
     }).catch((failure: Error) => {
@@ -53,7 +53,7 @@ export function ExpoDownloadApproval({ id }: { id: string }) {
       setAttempt(0);
     });
     return () => { controller.abort(); window.removeEventListener('message', receive); };
-  }, [id, attempt]);
+  }, [host, id, attempt]);
 
   return <div className="expo-download-approval">
     {error && <p role="alert">{error}</p>}

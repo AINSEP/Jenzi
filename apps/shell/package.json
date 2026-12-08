@@ -21,6 +21,7 @@
     "@jenzi/integrations": "workspace:^",
     "@jenzi/observability": "workspace:*",
     "@jenzi/plugins": "workspace:*",
+    "@jenzi/preview": "workspace:*",
     "@jenzi/secrets": "workspace:*",
     "@jenzi/settings": "workspace:*",
     "@jenzi/shipping": "workspace:*",
@@ -56,7 +57,6 @@
     "html2canvas-pro": "2.4.0",
     "node-pty": "1.1.0",
     "parse5": "7.3.0",
-    "qrcode.react": "4.2.0",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "vite": "7.2.4"

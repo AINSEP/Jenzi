@@ -2,6 +2,7 @@ import { adminSurfaceBootstrapHeaders } from '@jini-ai/agent-plugins/admin-surfa
 import { bindPlugins, type PluginSurfaceHandlers } from './composition/slices/plugins.ts';
 import { bindAgentPlugins } from './composition/slices/agent-plugins.ts';
 import { bindSkills } from './composition/slices/skills.ts';
+import { ExpoSetupRequired, expoRegistry, observePreview, type LinkedPreviewListeners } from './composition/slices/preview.ts';
 import { bindAppBackend } from './composition/slices/app-backend.ts';
 import { bindLocalIntegrations, describePluginRefusal } from './composition/add-ons.ts';
 import { followPluginActivation, providerActivations } from './composition/bridges/plugins-agent-plugins.ts';
@@ -16,9 +17,8 @@ import { createSseStream } from '@jini-ai/core/contracts/server';
 import { createInactivityWatchdog } from '@jini-ai/daemon';
 import { createNodeDispatcher, sendWebResponse } from '@jini-ai/http-kit/node-bridge';
 import { createConfirmationStore, renderConfirmationDocument } from '@jini-ai/ui/mcp-ui/surfaces';
-import { appIdPattern, engineNames, phonePreviewOperation, type AgentReply, type EngineId, type EngineSelection, type PreviewObservation, type PreviewRuntimeReport, type WindowEvent } from '../src/shared/contracts.ts';
+import { appIdPattern, engineNames, phonePreviewOperation, type AgentReply, type EngineId, type EngineSelection, type PreviewRuntimeReport, type WindowEvent } from '../src/shared/contracts.ts';
 import { maxPreviewErrorLength, previewRenderFailureMessage, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
-import { designId } from './design/store.ts';
 import { createAgentRuntime, operator } from './agent.ts';
 import { createChatHistory } from './chat-history.ts';
 import { attachedFolders, bindFolders, FolderPickerBusy } from './folders.ts';
@@ -28,8 +28,6 @@ import { createObservability } from './composition/observability.ts';
 import { createObservabilityRoutes } from './composition/observability-routes.ts';
 import { isShippingTool, type ShippingTransport } from './composition/slices/shipping.ts';
 import { BadRequest, createProjectTools, object, string, type AgentToolScope } from './project-tools.ts';
-import { expoRegistry, ExpoSetupRequired } from './expo-cache.ts';
-import type { LinkedPreviewListeners } from './linked.ts';
 import { turnPageContext } from './page-context.ts';
 import type { PortPlan } from './port-plan.ts';
 import { expoDependencies } from './starter.ts';
@@ -123,21 +121,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
   const previewViews = new Map<string, PreviewConnection>();
   let shownOrder = 0;
 
-  function previewObservation(id: string, windowId?: string): PreviewObservation {
-    let latest: (Shown & Pick<PreviewConnection, 'errors'>) | undefined;
-    for (const view of previewViews.values()) {
-      if (view.id !== id || !view.notify || !view.shown?.visible || !view.shown.artifact.revision
-        || (windowId !== undefined && view.windowId !== windowId)) continue;
-      // Direct callers without a window can observe only an unambiguous view.
-      if (latest && windowId === undefined) return { shownRevision: null, observed: false, runtimeErrors: [] };
-      if (!latest || view.shown.order > latest.order) latest = { ...view.shown, errors: view.errors };
-    }
-    const shownRevision = latest?.artifact.revision ?? null;
-    const observed = Boolean(latest?.artifact.reportsErrors);
-    return { shownRevision, observed, runtimeErrors: latest && observed
-      ? latest.errors.filter(row => row.revision === shownRevision).map(({ kind, message }) => ({ kind, message }))
-      : [] };
-  }
+  const previewObservation = (id: string, windowId?: string) => observePreview(previewViews.values(), id, windowId);
   const notifyWorkspace = (id: string) => {
     for (const view of previewViews.values()) if (view.id === id) view.notify?.();
   };
@@ -154,6 +138,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     ownerId: operator.id, observability, skills: skills.service, guidance: guidanceSeed, testOrigin: externalMcpTestOrigin });
   const projects = createProjectTools(dataDir, origin, notifyWorkspace, portPlan, linkedPreview, previewObservation, plugins, agentPlugins, observability, execution,
     skills.bindManagementTools(), appBackend, integrations, operator.id, shippingTransport);
+  const { designId } = projects.design;
   const history = createChatHistory(dataDir, projects.readApp);
   const folders = bindFolders(folderPicker);
   const agents = createAgentRuntime(dataDir, repoRoot, projects, portPlan, observability, { agyConfigHome, providerAdapters,

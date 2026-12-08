@@ -205,7 +205,7 @@ async function expectStopped(url) {
 
 
 test('agent shows the QR panel, LAN starts only after the owner clicks Start, agent stop revokes it', { timeout: 155_000 }, async t => {
-  const { url, call, page, send, turn } = await actionFixture(t);
+  const { url, call, page, send, turn } = await actionFixture(t, { previewListeners: true });
   const { id } = await call('apps.create', { name: 'Agent phone QR', platform: 'linked' });
   const route = '/workspace?app=' + id;
   const caller = await page(route);

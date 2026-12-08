@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { phonePreviewOperation } from '../../shared/contracts';
+import type { PreviewHost } from './host.ts';
 
 type PhonePreview = { state: 'idle' | 'starting' } | { state: 'ready'; url: string } | { state: 'stopped' | 'error'; message: string };
 const stopped = 'Phone preview stopped. Open a new QR code to reconnect.';
 
-export function usePhonePreview(id: string) {
+export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone']) {
   const [preview, setPreview] = useState<PhonePreview>({ state: 'idle' });
   const current = useRef<AbortController | null>(null);
 
@@ -26,12 +26,8 @@ export function usePhonePreview(id: string) {
     setPreview({ state: 'starting' });
     let started = false;
     try {
-      const reply = await fetch('/api/tools/call', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tool: phonePreviewOperation, input: { id } }), signal,
-      });
-      if (!reply.ok) throw new Error((await reply.json()).error);
-      const reader = reply.body!.pipeThrough(new TextDecoderStream()).getReader();
+      const body = await startPhone(id, signal);
+      const reader = body.pipeThrough(new TextDecoderStream()).getReader();
       try {
         let pending = '';
         for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {

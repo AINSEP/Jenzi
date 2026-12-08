@@ -2,13 +2,15 @@ import { build, type BuildFailure } from 'esbuild';
 import { ToolInputError } from '@jini-ai/core';
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, join, posix, relative, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { previewErrorScript } from '../src/shared/preview-errors.mjs';
-import { previewStorageScript } from '../src/shared/preview-storage.ts';
-import type { Files } from '../src/shared/contracts.ts';
-import { dependencyNames, packageNameForImport } from './dependencies.ts';
+type ReactRenderHost = {
+  root: string;
+  resolveRuntime: (specifier: string) => string;
+  dependencyNames: (directory: string) => Promise<Set<string>>;
+  packageNameForImport: (specifier: string) => string | undefined;
+  errorScript: string;
+  storageScript: string;
+};
 
-const root = fileURLToPath(new URL('..', import.meta.url));
 const bundledImports = new Set(['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom/client', '@jini-ai/ui']);
 
 const extensions = ['.jsx', '.js', '.tsx', '.ts', '.css', '.json'];
@@ -20,7 +22,8 @@ function inside(directory: string, path: string) {
 const unsupported = (path: string) => ({ errors: [{ text: `Unsupported import: ${path}` }] });
 
 /** Bundle virtual source and the app's approved direct dependencies. */
-export async function renderPreview(files: Files, deps?: string): Promise<string | null> {
+export async function renderReactPreview({ root, resolveRuntime, dependencyNames, packageNameForImport, errorScript, storageScript }: ReactRenderHost,
+  files: Record<string, string>, deps?: string): Promise<string | null> {
   if (!Object.keys(files).length) return null;
   const names = deps ? await dependencyNames(deps) : new Set<string>();
   const modules = deps && names.size ? await realpath(join(deps, 'node_modules')).catch((error: NodeJS.ErrnoException) => {
@@ -44,7 +47,7 @@ export async function renderPreview(files: Files, deps?: string): Promise<string
         // Pinned shell packages use ordinary resolution. App-installed packages may
         // share that runtime but cannot resolve other files outside deps.
         if (fromDisk && !fromPackage) return;
-        if (bundledImports.has(path)) return { path: fileURLToPath(import.meta.resolve(path)) };
+        if (bundledImports.has(path)) return { path: resolveRuntime(path) };
         const name = !fromDisk && packageNameForImport(path);
         if (modules && (fromPackage || name && names.has(name))) {
           const resolved = await builder.resolve(path, { kind, namespace: 'file',
@@ -81,5 +84,5 @@ export async function renderPreview(files: Files, deps?: string): Promise<string
   });
   const script = bundle.outputFiles.find(({ path }) => path.endsWith('.js'))?.text ?? '';
   const style = bundle.outputFiles.find(({ path }) => path.endsWith('.css'))?.text ?? '';
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>React preview</title><style>${style.replace(/<\/style/gi, '<\\/style')}</style><script>${previewErrorScript}</script>${previewStorageScript}</head><body><div id="root"></div><script type="application/x-jenzi-preview" data-jenzi-entry="classic">${script.replace(/<\/script/gi, '<\\/script')}</script></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>React preview</title><style>${style.replace(/<\/style/gi, '<\\/style')}</style><script>${errorScript}</script>${storageScript}</head><body><div id="root"></div><script type="application/x-jenzi-preview" data-jenzi-entry="classic">${script.replace(/<\/script/gi, '<\\/script')}</script></body></html>`;
 }

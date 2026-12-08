@@ -1,0 +1,23 @@
+{
+  "name": "@jenzi/preview",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    "./contract": "./src/contract.ts",
+    "./react": "./src/react/index.ts",
+    "./server": "./src/server/index.ts"
+  },
+  "peerDependencies": {
+    "react": "19.2.4"
+  },
+  "dependencies": {
+    "@jini-ai/core": "0.7.8",
+    "@jini-ai/platform": "0.7.8",
+    "@jini-ai/ui": "0.7.8",
+    "@jini-ai/ui-kit": "0.7.8",
+    "esbuild": "0.25.12",
+    "qrcode.react": "4.2.0",
+    "vite": "7.2.4"
+  }
+}

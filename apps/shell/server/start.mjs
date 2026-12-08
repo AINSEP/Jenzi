@@ -12,7 +12,7 @@ const checkoutRoot = resolve(root, '../..');
 
 /** @param {{ defaultDataDir?: string, folderPicker?: ReturnType<typeof createNativeFolderPicker>,
  * host?: '127.0.0.1' | '::1', port?: number, portPlan?: import('./port-plan.ts').PortPlan,
- * linkedPreview?: import('./linked.ts').LinkedPreviewListeners, agyConfigHome?: string, repoRoot?: string,
+ * linkedPreview?: import('./composition/slices/preview.ts').LinkedPreviewListeners, agyConfigHome?: string, repoRoot?: string,
  * pluginSurfaceHandlers?: import('./composition/slices/plugins.ts').PluginSurfaceHandlers, skillFetch?: typeof fetch, externalMcpTestOrigin?: string,
  * shippingTransport?: import('./composition/slices/shipping.ts').ShippingTransport,
  * providerAdapters?: import('@jini-ai/agent-runtime/providers/tool-turn').ProviderTurnAdapters }} options */
@@ -35,7 +35,7 @@ export async function startShell({
     // second optimizer generation with a different React module in this tab.
     // Deep Jini hook paths are listed too: one found late (after the cache was
     // built) is bundled in a new generation with its own React -> black window.
-    optimizeDeps: { include: ['@jini-ai/canvas/sketch-editor', '@jini-ai/canvas/adapters/excalidraw', '@excalidraw/excalidraw', '@jini-ai/admin/shell/hooks/use-sidebar-empty-click-toggle.hooks',
+    optimizeDeps: { include: ['@jenzi/preview > qrcode.react', '@jini-ai/canvas/sketch-editor', '@jini-ai/canvas/adapters/excalidraw', '@excalidraw/excalidraw', '@jini-ai/admin/shell/hooks/use-sidebar-empty-click-toggle.hooks',
       '@jini-ai/admin/screens/plugins/PluginRow', '@jini-ai/admin/screens/plugins/AgentPluginRow',
       '@jini-ai/admin/screens/plugins/AgentPluginSurfaceFrame', '@jini-ai/admin/screens/plugins/hooks/use-admin-surface-frame.hooks',
       '@jini-ai/admin/screens/plugins/rules', '@jini-ai/admin/screens/plugins/rules-context', '@jini-ai/ui/tab-strip', '@jini-ai/ui-kit/react', '@jini-ai/admin/react/kit', '@jini-ai/ui/admin-widgets', '@jini-ai/agent-plugins/admin-surfaces', '@jini-ai/ui/panel-kit', '@jini-ai/admin/shell/lib/execution-settings-ledger',
@@ -98,12 +98,13 @@ export async function startShell({
         resolve(checkoutRoot, 'features/appearance/src/react'), resolve(checkoutRoot, 'features/appearance/src/shared'),
         resolve(checkoutRoot, 'features/appearance/src/themes'),
         resolve(checkoutRoot, 'features/apps/src/react'), resolve(checkoutRoot, 'features/apps/src/contract.ts'),
+        resolve(checkoutRoot, 'features/preview/src/react'), resolve(checkoutRoot, 'features/preview/src/contract.ts'),
         resolve(checkoutRoot, 'features/design/src/react'), resolve(checkoutRoot, 'features/design/src/contract.ts'),
         resolve(checkoutRoot, 'features/integrations/src/react'), resolve(checkoutRoot, 'features/integrations/src/scope.ts'),
         resolve(checkoutRoot, 'features/shipping/src/react'), resolve(checkoutRoot, 'features/shipping/node_modules'),
         resolve(checkoutRoot, 'features/sidebar-links/src/react'), resolve(checkoutRoot, 'features/settings/src/react'),
         resolve(checkoutRoot, 'features/secrets/src/react'), resolve(checkoutRoot, 'features/trash/src/react')],
-        deny: ['**/.env*', '**/secrets.json*', '**/.jenzi-secrets-key*', '**/.jenzi-integrations-key*', '**/integrations.sqlite*', '**/.trash-apps/**', '*.{crt,pem}', '**/.git/**', '**/ADS-memory/**', '**/.claude/**', '**/features/app-backend/src/server/**', '**/features/appearance/src/server/**', '**/features/apps/src/server/**', '**/features/observability/src/server/**', '**/features/secrets/src/server/**', '**/features/shipping/src/server/**', '**/features/terminal/src/server/**', '**/features/trash/src/server/**'] } },
+        deny: ['**/.env*', '**/secrets.json*', '**/.jenzi-secrets-key*', '**/.jenzi-integrations-key*', '**/integrations.sqlite*', '**/.trash-apps/**', '*.{crt,pem}', '**/.git/**', '**/ADS-memory/**', '**/.claude/**', '**/features/app-backend/src/server/**', '**/features/appearance/src/server/**', '**/features/apps/src/server/**', '**/features/design/src/server/**', '**/features/preview/src/server/**', '**/features/observability/src/server/**', '**/features/secrets/src/server/**', '**/features/shipping/src/server/**', '**/features/terminal/src/server/**', '**/features/trash/src/server/**'] } },
     plugins: [{ name: 'jenzi-local-tools', configureServer(vite) { vite.middlewares.use(api.handle); } }],
   }));
   try { await server.listen(); }
