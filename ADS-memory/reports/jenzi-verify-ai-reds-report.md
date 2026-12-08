@@ -1,0 +1,12 @@
+# Jenzi AI-red verification
+- Audited `7d3ff83` against `623f03d`. All six requested fix commits are ancestors of the tested tip. No product changes.
+- One-file runs (pass/fail/TODO): ai-tool-coverage 4/0/0, cross-page-evals 5/0/1, startup-timing 7/0/2, ai-providers 7/1/0, settings-language 1/0/0, dock-parity 20/0/0. No mcp-bridge test file.
+- TypeScript and boundary CI passed. Nine reviewed findings, no allowance changes.
+- MCP — `apps/shell/server/daemon-http.ts:39,50`. Auth runs before dispatch (401 without a valid live-run bearer). Three scopes returned only static IDs and names, with no paths, env or secrets.
+- MCP origin review — Jini's read-only list route does not enforce Origin for authenticated requests. This bridge does not enable cross-origin browser reads via CORS.
+- Ship — `features/shipping/src/server/operations.ts:69,163`. Denial wrote nothing and showed no receipt. Approval showed the pinned revision in the caller and none in the open sibling. Isolation uses a same-origin, client-supplied window ID, not independent window authentication.
+- Low — `apps/shell/src/composition/slices/shipping.hooks.ts:18`. Return 503 once from the receipt subscription. The isolated watcher attempted one request and scheduled zero retries, so the receipt can be missed until remount. No watcher on base.
+- Inventory — `features/chat/src/server/agent.ts:247`. Cached Codex appeared while Claude was blocked, unlike base. Warm reuse and Rescan after abort passed. Jini detaches the aborted observer without cancelling or replacing the shared probe result.
+- Local CLI — `features/ai-providers/src/react/hooks.ts:27,86`. Saved fields are unchanged, JSON inventory still works, and the Settings/Dock model round trip passed after restart on both revisions.
+- Low (test instability) — `apps/shell/e2e/ai-providers.test.mjs:37,108`. Run the owner-picked BYOK case. Head timed out locating the AI agent tab before the model assertion. The same case passed on base, so a model regression was not established.
+- Three TODO assertion failures also reproduced on base: Markdown H4, missing native probe phase, and missing stable chat run ID.
