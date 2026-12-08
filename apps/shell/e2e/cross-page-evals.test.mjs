@@ -89,7 +89,8 @@ async function journey(t, github) {
     caller.on('request', request => {
       if (request.method() !== 'POST' || request.url() !== fx.url + '/api/tools/call') return;
       const { tool, input } = request.postDataJSON() ?? {};
-      if (tool === 'agent.reply.start') replies.push(input);
+      // Composer turns are durable; Preview Repair still launches on the legacy stream.
+      if (tool === 'agent.reply.start' || tool === 'agent.reply') replies.push(input);
       if (tool === 'workspace.confirmation_answer') answers.push(input);
     });
     const noObserverApproval = async () => {
@@ -303,6 +304,21 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   await scope.locator(`option[value="${id}"]:checked`).waitFor({ state: 'attached', ...wait });
   assert.equal(await scope.inputValue(), id, 'Secrets reload retains the selected app');
   const ship = '/ship?app=' + id;
+  let receiptSubscriptions = 0;
+  let failedSubscription = 0;
+  const callerReady = Promise.withResolvers();
+  await caller.route('**/api/tools/call', async route => {
+    if (route.request().postDataJSON()?.tool !== 'shipping.watch_push_receipt') return route.fallback();
+    const attempt = ++receiptSubscriptions;
+    // Ship can remount while restoring the selected app. Fail the settled watch, not
+    // an earlier request that is already aborted by the time it sees the response.
+    await callerReady.promise;
+    if (!failedSubscription && attempt === receiptSubscriptions) {
+      failedSubscription = attempt;
+      return route.fulfill({ status: 503 });
+    }
+    return route.fallback();
+  });
   const readSecrets = await turn('Read only secret metadata, then open the source connection form.',
     { route: secrets, page: 'secrets', appId: id }, [tools('secrets.list', {}, true), tools('shipping.connect')], () => ship);
   const metadata = toolOutput(readSecrets.results[1], 'secrets.list');
@@ -349,6 +365,10 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   assert.deepEqual(github.writeRoutes(), [], 'GitHub must not be written after Deny');
   const receiptIn = page => page.getByRole('status', { name: 'Source push receipt' });
   assert.equal(await receiptIn(caller).count(), 0, 'Deny must not produce a success receipt');
+  const unavailable = caller.waitForResponse(response => response.status() === 503
+    && response.request().postDataJSON()?.tool === 'shipping.watch_push_receipt', wait);
+  callerReady.resolve();
+  await unavailable;
   const receiptObserver = await f.page('/', { waitUntil: 'domcontentloaded' });
   const watching = receiptObserver.waitForResponse(response => response.ok()
     && response.request().postDataJSON()?.tool === 'shipping.watch_push_receipt', wait);
@@ -381,9 +401,12 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   }
   assert.deepEqual(github.unexpected, []);
 
-  await t.test('Ship sends only the approved repaired revision and shows a receipt', async () => {
+  await t.test('Ship shows the approved repaired revision receipt after one subscription 503', async () => {
     const receipt = receiptIn(caller);
-    await receipt.waitFor(wait);
+    await receipt.waitFor(wait).catch(error => {
+      throw new Error(`Expected the Ship receipt after one subscription 503, saw ${receiptSubscriptions - failedSubscription} retry request(s).`, { cause: error });
+    });
+    assert.equal(receiptSubscriptions, failedSubscription + 1, 'Ship should reconnect once after the 503 without remounting');
     assert.equal(await receipt.getByText(`Source pushed to ${pushed.repository} · ${pushed.branch}.`, { exact: true }).isVisible(), true);
     assert.equal(await receipt.getByText(marker.revision, { exact: true }).isVisible(), true);
     assert.equal(await receipt.getByRole('link', { name: `View commit ${github.commitSha}` }).getAttribute('href'), pushed.commitUrl);

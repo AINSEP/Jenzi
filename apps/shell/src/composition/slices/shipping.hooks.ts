@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
+import { createRespawnPolicy } from '@jini-ai/sidecar/respawn-policy';
 import { watchSourcePushReceipt, type ShippingBackupPort, type SourcePushReceipt } from '@jenzi/shipping/react';
 import { invoke, shellWindowId } from '../../shared/api';
 import type { WindowEvent } from '../../shared/contracts';
@@ -9,19 +10,36 @@ function useSourcePushReceipt(id: string) {
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
+    const backoffScheduleMs = [1000, 2000, 4000, 8000];
+    const backoff = createRespawnPolicy({ now: () => performance.now() }, {
+      backoffScheduleMs, crashLoopMaxFailures: backoffScheduleMs.length + 1,
+    });
+    let retriesLeft = backoffScheduleMs.length;
     let retry: ReturnType<typeof setTimeout> | undefined;
     async function watch() {
+      if (signal.aborted) return;
       try {
         const response = await fetch('/api/tools/call', { method: 'POST', signal,
           headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
           body: JSON.stringify({ tool: watchSourcePushReceipt, input: { id, windowId: shellWindowId() } }) });
-        if (!response.ok || !response.body) return;
-        const source = response.body as ReadableStream<Uint8Array> & AsyncIterable<Uint8Array>;
-        for await (const frame of decodeSseStream({ source })) {
-          if (frame.event === 'receipt' && !signal.aborted) setReceived({ id, receipt: JSON.parse(frame.data) });
+        if (!response.ok && response.status !== 429 && response.status < 500) return;
+        if (response.ok && response.body) {
+          const source = response.body as ReadableStream<Uint8Array> & AsyncIterable<Uint8Array>;
+          for await (const frame of decodeSseStream({ source })) {
+            if (frame.event !== 'receipt' || signal.aborted) continue;
+            setReceived({ id, receipt: JSON.parse(frame.data) });
+            // A live receipt frame restores the outage budget. Jini's rolling cap still
+            // stops a stream that repeatedly opens and drops in quick succession.
+            retriesLeft = backoffScheduleMs.length;
+          }
         }
       } catch { /* Reconnect if the stream was interrupted while Ship is open. */ }
-      if (!signal.aborted) retry = setTimeout(() => void watch(), 1000);
+      if (signal.aborted || retriesLeft === 0) return;
+      const decision = backoff.recordFailure({ isPortConflict: false });
+      if (decision.action === 'retry') {
+        retriesLeft--;
+        retry = setTimeout(() => void watch(), decision.delayMs);
+      }
     }
     void watch();
     return () => { controller.abort(); clearTimeout(retry); };
