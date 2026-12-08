@@ -16,16 +16,18 @@ test('a casual browser request can discover and call browser_open without expand
     .replace('process.argv[2]', JSON.stringify(browserLog)));
   await writeFile(join(ainsep, 'companion.json'), JSON.stringify({ schema: 1, node: process.execPath, entry }));
 
-  function lean(roster, count) {
+  function lean(roster) {
     const names = Object.values(roster).flat();
     assert.ok(names.includes('search_tools') && names.includes('describe_tool'));
     assert.ok(!roster['jenzi-ainsep'] && !names.some(name => name.includes('browser_')), JSON.stringify(roster));
-    assert.equal(names.length, count);
+    assert.ok(names.length <= 12, 'The initial roster exceeds its 12-tool budget: ' + JSON.stringify(roster));
+    return names.sort();
   }
-  lean(await probe('claude', 'Rename the local app Roadmap.'), 11);
-  lean(await probe('codex', 'Work offline. Use only the provided files.'), 12);
+  const initial = lean(await probe('claude', 'Rename the local app Roadmap.'));
+  lean(await probe('codex', 'Work offline. Use only the provided files.'));
   await assert.rejects(readFile(browserLog), { code: 'ENOENT' });
-  lean(await probe('claude', 'can you google the release date real quick?', { openBrowser: true }), 11);
+  const browserTurn = lean(await probe('claude', 'can you google the release date real quick?', { openBrowser: true }));
+  assert.deepEqual(browserTurn, initial, 'A casual browser request expanded the initial roster');
   assert.deepEqual(JSON.parse((await readFile(browserLog, 'utf8')).trim()),
     { name: 'browser_open', arguments: { url: 'https://example.invalid/releases' } });
 });

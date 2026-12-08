@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { promises as dns } from 'node:dns';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -202,6 +203,11 @@ test('the dock runtime picker persists both execution modes', { timeout: 90_000 
 
 test('Saved provider discovers models without returning its key', { timeout: 120_000 }, async t => {
   assert.ok(scratchRoot, 'Set JENZI_TEST_SCRATCH_ROOT to an isolated checkout directory');
+  // The real provider client validates DNS before reaching the mocked fetch.
+  const lookup = dns.lookup.bind(dns);
+  t.mock.method(dns, 'lookup', (host, options) => host === 'api.anthropic.com' || host === 'api.openai.com'
+    ? Promise.resolve([{ address: '93.184.216.34', family: 4 }])
+    : lookup(host, options));
   const key = 'sk-ant-fixture-do-not-send-anywhere-7rQx';
   const modelName = 'fixture-hosted-sonnet';
   const openAiKey = 'sk-fixture-openai-write-only';
@@ -417,15 +423,17 @@ test('Selected model handles the next Jenzi tool turn', { timeout: 120_000 }, as
   assert.ok(received.length >= 2, 'No tool result went back to the hosted model');
   const previousCalls = received.length;
   assert.equal((await select(config, next)).status, 200);
-  // The existing CLI path deliberately refuses native execution inside the Jenzi repo.
-  // The fixture is required to stay there, so prove the normal CLI admission guard ran.
+  // Boot with a checkout containing the workspace to exercise the real CLI guard.
+  // In repo-local fixture mode the initial boot uses an empty sibling checkout instead.
+  await tab.close();
+  shellOptions.repoRoot = fixture.scratch;
+  await fixture.restartShell();
   const native = await request('agent.reply', {
     id: app.id, selection: { agentId: 'claude', model: 'claude-sonnet-fixture' }, prompt: 'Read this project.',
   });
   assert.match((await native.json()).error, /Move Jenzi workspace data outside its repository/);
   // Run the existing fixture launcher too. Give the restarted fixture its own empty checkout
   // root so the profile is outside that checkout but still inside the required scratch directory.
-  await tab.close();
   shellOptions.repoRoot = join(fixture.profile, 'fixture-checkout');
   await mkdir(shellOptions.repoRoot);
   await fixture.restartShell();

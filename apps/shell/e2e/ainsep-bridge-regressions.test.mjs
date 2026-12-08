@@ -17,7 +17,7 @@ async function lane(t) {
   for (const engine of ['claude', 'codex']) {
     const file = join(dirname(profile), 'bin', engine);
     const old = await readFile(file, 'utf8');
-    const from = engine === 'claude' ? 'listMcpRoster(servers, onBrowserUse, browse)' : 'listMcpRoster(servers)';
+    const from = engine === 'claude' ? 'listMcpRoster(servers, onBrowserUse, browse)' : 'listMcpRoster(servers, undefined, external)';
     assert.ok(old.includes(from));
     await writeFile(file, old.replace(from,
       `(await import(${JSON.stringify(fixture('client.mjs').href)})).exercise(servers,prompt)`));
