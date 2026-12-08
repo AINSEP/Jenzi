@@ -3,20 +3,21 @@ import { AdminShell, type AdminShellLabels, type AdminShellPanel, type AdminShel
 import { ChatFab } from '@jini-ai/admin/shell/components/ChatFab/ChatFab';
 import { KitErrorBoundary, RemixIcon, useT } from '@jini-ai/ui';
 import { IconButton } from '@jini-ai/ui-kit/react';
-import { AppRows, AppsPage } from '../features/apps';
+import { AppRows, AppsPage } from '../composition/slices/apps';
 import { AssistantDock } from '../features/chat';
 import { DockKit } from '../features/chat/kit';
 import { Workspace, usePreviewWindow, useWorkspace } from '../features/workspace';
-import { SettingsPage, translateShell, useInterfaceSettings } from '../composition/slices/settings';
-import { Secrets } from '../features/secrets';
-import { Trash } from '../features/trash';
-import { Appearance } from '../features/appearance';
+import { SettingsPage, useInterfaceSettings } from '../composition/slices/settings';
+import { Secrets } from '../composition/slices/secrets';
+import { Trash } from '../composition/slices/trash';
+import { Appearance, useColorMode, useColorModeToggle } from '../composition/slices/appearance';
 import { ShippingPage } from '../composition/slices/shipping';
-import { AppAdminPage } from '../features/app-admin';
+import { AppAdminPage } from '../composition/slices/app-backend';
+import { Design } from '../composition/slices/design';
+import { onTerminalAction, WorkspaceTerminal } from '../composition/slices/terminal';
 import { buildAddOnPanels } from '../composition/add-ons';
 import { AppUnavailable, routeAppId, useAppNav } from '../composition/app-nav';
 import { ShellSidebar, assistantIcon, navIcons } from '../composition/sidebar';
-import { useColorMode, useColorModeToggle } from '../features/appearance/hooks';
 import { panelNavigation, stepPageHistory, useHistoryNav } from './history.hooks';
 import { PageHeader } from '../shared/PageHeader';
 import { appAdminSection } from '../shared/shell-pages';
@@ -28,7 +29,6 @@ const shellLabels: AdminShellLabels = {
   skipToContent: 'Skip to content', loading: 'Loading Jenzi…', sessionError: 'Jenzi could not open',
   retry: 'Retry', expandSidebar: 'Expand sidebar', collapseSidebar: 'Collapse sidebar', soon: 'Coming soon',
 };
-const Design = lazy(() => import('../features/design'));
 const Observability = lazy(() => import('../composition/slices/observability'));
 const openRoute = (routePath: string) => navigation.navigate({ base: '', routePath });
 const replaceRoute = (routePath: string) => navigation.navigate({ base: '', routePath }, { replace: true });
@@ -128,6 +128,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
       render: () => <AppsPage useAppsHook={() => apps} /> },
     { id: 'workspace', description: 'Build apps', render: () => unavailable ? <AppUnavailable title="Workspace" /> : activeApp
       ? <Workspace key={activeApp.id} app={activeApp} previewWindow={previewWindow} renameApp={apps.rename}
+          terminal={<WorkspaceTerminal appId={activeApp.id} />}
           useWorkspaceHook={() => useWorkspace({ id: activeApp.id, invoke, route, replaceRoute,
             initialWorkspace: workspaceReply?.id === activeApp.id ? workspaceReply.reply?.workspace : undefined })}
           agentUpdate={workspaceReply?.id === activeApp.id ? workspaceReply : undefined}
@@ -149,7 +150,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
       render: () => <Appearance /> },
     { id: 'secrets', description: 'Manage app and project credentials', nav: { label: 'Secrets', group: administration, order: 20 },
       render: () => unavailable ? <AppUnavailable title="Secrets" />
-        : <Secrets appId={appNav.status === 'ready' ? routeAppId(pathname, query) : undefined} translate={translateShell} /> },
+        : <Secrets appId={appNav.status === 'ready' ? routeAppId(pathname, query) : undefined} /> },
     { id: 'ship', description: 'Ship the saved React app',
       render: () => appNav.app?.platform === 'react' ? <ShippingPage id={appNav.app.id} appName={appNav.app.name} />
         : appNav.status === 'loading' ? <p role="status">{t('Loading…')}</p> : <AppUnavailable title="Ship" /> },
@@ -163,7 +164,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
         <Observability tabId={query.get('tab')} />
       </Suspense> },
     { id: 'trash', description: 'Restore or permanently delete removed work', nav: { label: 'Trash', group: administration, order: 30 },
-      render: () => <Trash translate={translateShell} /> },
+      render: () => <Trash /> },
     { id: 'templates', description: 'Templates',
       render: () => <section className="jini-page"><PageHeader title="Templates" /></section> },
     { id: 'dashboard', description: 'Dashboard', nav: { label: 'Dashboard', order: 0 }, render: dashboard },
@@ -180,7 +181,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
         <aside ref={dockRef} className={`admin-chat-dock${expanded ? ' is-expanded' : ''}`}
           hidden={!chatOpen} inert={!chatOpen} tabIndex={-1} aria-label="Assistant" data-jini-tip-bounds="">
           <AssistantDock key={dockApp?.id ?? 'agent'} app={dockApp} open={chatOpen} close={closeChat}
-            expand={toggleExpanded} expanded={expanded} onReply={onReply} onSettled={onSettled} />
+            expand={toggleExpanded} expanded={expanded} onReply={onReply} onSettled={onSettled} onTerminalAction={onTerminalAction} />
         </aside>
         {(!chatOpen || !interfaceSettings.hideChatFabWhileOpen) && <ChatFab ref={fabRef} open={chatOpen} onToggle={chatOpen ? closeChat : openChat} positionStorageKey="jenzi-chat-fab" avoidBottomPx={0} avoidRightPx={0} />}
       </DockKit> }}

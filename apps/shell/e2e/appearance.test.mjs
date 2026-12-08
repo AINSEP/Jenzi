@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { defaultAdminTheme } from '@jini-ai/ui/theme';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
-import { themeConfig } from '../src/themes/config.ts';
+import { themeConfig } from '@jenzi/appearance/contract';
 
 const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
 const waitFor = (tab, predicate, arg) => tab.waitForFunction(predicate, arg, { timeout: 8000 });
@@ -171,7 +171,7 @@ test('Appearance imports only token-only theme.css, applies it, and exports, dup
   assert.notEqual(holes.padding, '0px', 'Shell layout keeps its spacing when the theme leaves it out');
 });
 
-test('The default design system is the one line in src/themes/config.ts', { timeout: 60_000 }, async t => {
+test('The default design system is the one line in the theme config', { timeout: 60_000 }, async t => {
   const { call } = await actionFixture(t, { scratchRoot });
   const look = await call('appearance.get', {});
   assert.equal(look.theme, themeConfig.defaultTheme);

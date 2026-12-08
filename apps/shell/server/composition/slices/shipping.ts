@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { ToolInputError } from '@jini-ai/core';
 import { createShippingOperations, shippingCapabilities, ShippingInputError, type BackupPushResult, type ShippingTransport } from '@jenzi/shipping/server';
-import type { createSecrets } from '../../secrets.ts';
-import { appIdPattern, type Operations } from '../../../src/shared/contracts.ts';
+import type { bindSecrets } from './secrets.ts';
+import { appIdPattern, type AppSummary, type Operations } from '../../../src/shared/contracts.ts';
 import { shippingPath } from '../../../src/shared/shell-pages.ts';
 import type { createProjects } from '../../projects.ts';
 import type { bindAppBackend } from './app-backend.ts';
@@ -24,8 +24,9 @@ export interface ShippingSlice {
 }
 
 export function bindShipping({ projects, appBackend, origin, ownerId, secrets, transport }: {
-  secrets: ReturnType<typeof createSecrets>; transport?: ShippingTransport;
-  projects: ReturnType<typeof createProjects>; appBackend: ReturnType<typeof bindAppBackend>; origin: string; ownerId: string;
+  secrets: Pick<ReturnType<typeof bindSecrets>, 'shippingRows' | 'openShipping' | 'saveShipping'>; transport?: ShippingTransport;
+  projects: Pick<ReturnType<typeof createProjects>, 'readShippingSource'> & { summary: (id: string) => Promise<AppSummary> };
+  appBackend: ReturnType<typeof bindAppBackend>; origin: string; ownerId: string;
 }): ShippingSlice {
   async function app(value: unknown) {
     if (typeof value !== 'string' || !appIdPattern.test(value)) throw new ToolInputError({ message: 'Choose a React web app to ship.' });

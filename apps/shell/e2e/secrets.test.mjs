@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createSecrets } from '../server/secrets.ts';
+import { bindSecrets } from '../server/composition/slices/secrets.ts';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
 test('Secrets uses white cards and unfilled-looking fields with hairline borders in light mode', { timeout: 120_000 }, async t => {
@@ -63,7 +63,7 @@ test('Secrets are write-only in the UI, scoped to app or project and require age
     assert.ok(!JSON.stringify(await call('secrets.list', {})).includes(raw));
     assert.ok(!(await readFile(join(profile, 'secrets.json'), 'utf8')).includes(raw));
   }
-  const resolver = createSecrets(profile, () => call('apps.list', {}));
+  const resolver = bindSecrets(profile, () => call('apps.list', {}));
   assert.equal(await resolver.openForTool({ name: 'BUILD_TOKEN' }), second);
   assert.equal(await resolver.openForTool({ appId: id, name: 'PROJECT_TOKEN' }), first);
   assert.equal(await resolver.openForTool({ name: 'PROJECT_TOKEN' }), undefined);

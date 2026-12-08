@@ -1,6 +1,5 @@
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
 import { defaultExecution, useExecutionSettings } from '@jenzi/ai-providers/react';
-import { publishTerminalAction } from '@jenzi/terminal/react';
 import { publishContentRefresh } from '@jini-ai/admin/shell/lib/content-refresh-bus';
 import { EXECUTION_NAMESPACE } from '@jini-ai/admin/shell/lib/execution-settings-ledger';
 import { publishSettingsRefresh } from '@jini-ai/admin/shell/lib/settings-refresh-bus';
@@ -223,9 +222,10 @@ export function useScopedThread(appId?: string): UseAssistantChats {
 }
 
 /** Bind scoped turns and workspace refreshes to Jini's fetch SSE transport. */
-export function useScopedTransport({ appId, chats, executionMode, configLoaded, replyLength, preferSubagents, onReply, onSettled, requestAgyApproval, onConfirmation }: {
+export function useScopedTransport({ appId, chats, executionMode, configLoaded, replyLength, preferSubagents, onReply, onSettled, requestAgyApproval, onConfirmation, onTerminalAction }: {
   appId?: string; chats: Pick<UseAssistantChats, 'ensureConversationId' | 'persistUserTurn'>; replyLength: string; preferSubagents: boolean;
   onConfirmation: (event: Extract<WindowEvent, { type: 'confirmation' }>) => void;
+  onTerminalAction: (event: Extract<WindowEvent, { type: 'terminal' }>) => void;
   executionMode: ExecutionConfig['mode']; configLoaded: boolean;
   onReply?: (reply: AgentReply) => void; onSettled?: () => void; requestAgyApproval: (signal: AbortSignal) => Promise<void>;
 }) {
@@ -247,7 +247,7 @@ export function useScopedTransport({ appId, chats, executionMode, configLoaded, 
                 if (event.html) confirmations.add(event.token);
                 else confirmations.delete(event.token);
                 onConfirmation(event);
-              } else if (event.type === 'terminal') publishTerminalAction(event.appId, event.action);
+              } else if (event.type === 'terminal') onTerminalAction(event);
               else if (event.type === 'execution-settings') publishSettingsRefresh([EXECUTION_NAMESPACE]);
               else if (event.type === 'navigate' || event.type === 'history') landing = event;
             }
@@ -316,5 +316,5 @@ export function useScopedTransport({ appId, chats, executionMode, configLoaded, 
       }
       return transport.startRun({ ...input, conversationId }, handlers);
     } };
-  }, [appId, ensureConversationId, persistUserTurn, executionMode, configLoaded, replyLength, preferSubagents, onReply, onSettled, requestAgyApproval, onConfirmation]);
+  }, [appId, ensureConversationId, persistUserTurn, executionMode, configLoaded, replyLength, preferSubagents, onReply, onSettled, requestAgyApproval, onConfirmation, onTerminalAction]);
 }

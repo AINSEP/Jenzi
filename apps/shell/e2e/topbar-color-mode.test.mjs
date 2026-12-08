@@ -8,7 +8,7 @@ import { actionFixture } from './action-fixture.mjs';
 test('top bar color mode toggles the visible scheme, syncs Appearance, and survives reload', { timeout: 120_000 }, async t => {
   const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
   assert.ok(scratchRoot, 'Set JENZI_TEST_SCRATCH_ROOT to an isolated test directory');
-  const portPlan = createPortPlan(Number(process.env.JENZI_PORT ?? 5564), '5560-5569');
+  const portPlan = createPortPlan(Number(process.env.JENZI_PORT ?? 5564), process.env.JENZI_PORT_RANGE ?? '5560-5569');
   const { page, call } = await actionFixture(t, { scratchRoot, sandbox: true, shellOptions: { portPlan } });
   const tab = await page('/', { waitUntil: 'commit' });
   await tab.emulateMedia({ colorScheme: 'light' });

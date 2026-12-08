@@ -1,6 +1,8 @@
+import type { AppPlatform, AppSummary } from '../../composition/app-catalog.ts';
+export { appIdPattern, appPlatforms, type AppPlatform, type AppSummary } from '../../composition/app-catalog.ts';
 import type { ShippingBackupPort, ShippingConnectionsPort as ShippingPort } from '../composition/slices/shipping';
 import type { AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginToolRow, PluginSummary } from '../composition/add-ons';
-import type { AppBackendStatus } from '../../../../features/app-backend/src/index.ts';
+import type { AppBackendStatus } from '../../server/composition/slices/app-backend.ts';
 import type { AppAdminSection } from './shell-pages.ts';
 import type { AdminTrashPageDto, AdminTrashPurgeReportDto, AdminTrashRestoreReportDto } from '@jini-ai/core/contracts/site/cms-trash';
 import type { ReversibleChange } from './reverse-changes.ts';
@@ -10,23 +12,17 @@ import type { ChatConversation } from '@jini-ai/chat/store';
 import type { RevisionToken } from '@jini-ai/vibecoding/core';
 import type { Board } from '../../../../examples/linked-task-list/packages/core/types.ts';
 import type { PageContext } from './shell-pages.ts';
-import type { AppearanceSettings, AppearanceState } from './appearance.ts';
-import type { PackageManifest } from './theme-package.ts';
-/** A design-system package as the browser sends it: font bytes are base64, keyed by their manifest path. */
-export type ThemePackageUpload = { manifest: unknown; css: string; fonts: Record<string, string> };
+import type { AppearanceSettings, AppearanceState, PackageManifest, ThemePackageUpload } from '../../server/composition/slices/appearance.ts';
+import type { SecretMetadata } from '../../server/composition/slices/secrets.ts';
 
 export type Files = Record<string, string>;
 export type FileWrite = { path: string; content: string };
-export const appPlatforms = { react: 'React', expo: 'React Native (Expo)', linked: 'Web + Expo' } as const;
 const sourcePath = /^(?:src\/|apps\/(?:web|mobile)\/src\/|packages\/core\/)(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:jsx?|tsx?|css|json)$/;
 export function isEditableSourcePath(path: string) {
   return path.length <= 150 && sourcePath.test(path)
     && !path.split('/').some((segment) => /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(segment));
 }
 
-export type AppPlatform = keyof typeof appPlatforms;
-export type AppSummary = { id: string; name: string; createdAt: string; platform: AppPlatform };
-export const appIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 export type WorkspaceSource = {
   files: Files;
   platform: AppPlatform;
@@ -79,7 +75,6 @@ export type AgentInventory = {
   needsSetup?: true;
   models?: { id: string; label: string }[];
 };
-export type SecretMetadata = { id: string; name: string; appId?: string };
 export type Operations = DesignOperations & {
   'observability.status': { input: Record<string, never>; output: { enabled: boolean; serviceName: string | null; canSendTestError: boolean; exportEnabled: boolean; capturing: boolean } };
   'plugins.list': { input: Record<string, never>; output: { plugins: PluginSummary[] } };

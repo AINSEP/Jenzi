@@ -2,7 +2,7 @@ import { Sidebar, useSidebar, type SidebarNavProps } from '@jini-ai/admin/react'
 import type { AdminShellLabels, AdminShellSidebarArgs } from '@jini-ai/admin/react/shell';
 import { RemixIcon, useT } from '@jini-ai/ui';
 import { SidebarLinks, filterNav, useSidebarLinks } from '@jenzi/sidebar-links/react';
-import type { ColorMode } from '../shared/appearance';
+import type { ColorMode } from './slices/appearance';
 import { SidebarTabs, type AppNav } from './app-nav';
 
 /** The assistant's one icon: the top bar toggle, the sidebar row and the Dashboard action. */

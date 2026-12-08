@@ -1,0 +1,16 @@
+import type { ComponentProps } from 'react';
+import { AppsPage as Page, AppRows as Rows, useApps as useModel, type AppsPort } from '@jenzi/apps/react';
+import { invoke } from '../../shared/api';
+import { PageHeader } from '../../shared/PageHeader';
+import { workspacePath } from '../../shared/paths';
+
+const port: AppsPort = {
+  list: signal => invoke('apps.list', {}, signal),
+  create: (name, platform) => invoke('apps.create', { name, platform }),
+  rename: (id, name) => invoke('apps.rename', { id, name }),
+  remove: id => invoke('apps.delete', { id }),
+};
+
+export const useApps = (props: Omit<Parameters<typeof useModel>[0], 'port'>) => useModel({ ...props, port });
+export const AppsPage = (props: Pick<ComponentProps<typeof Page>, 'useAppsHook'>) => <Page {...props} Header={PageHeader} appHref={workspacePath} />;
+export const AppRows = (props: Pick<ComponentProps<typeof Rows>, 'apps'>) => <Rows {...props} appHref={workspacePath} />;

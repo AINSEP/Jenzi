@@ -9,8 +9,12 @@ import { createMemoryCounterStore, createRateLimiter } from '@jini-ai/http-kit/r
 import { createConfirmationStore } from '@jini-ai/ui/mcp-ui/surfaces';
 import { appIdPattern, type AppSummary } from '../../../src/shared/contracts.ts';
 import { routeHost } from '../../daemon-http.ts';
-import type { OwnerEntriesAccess } from '../../../../../features/app-backend/src/server/tools.ts';
-type Stores = ReturnType<typeof import('../../../../../features/app-backend/src/server/index.ts').createAppStores>;
+import type { AppBackendStatus } from '@jenzi/app-backend/server';
+import type { OwnerEntriesAccess } from '@jenzi/app-backend/server/tools';
+
+export { appEntryRegistrations, appEntryToolCatalog } from '@jenzi/app-backend/server/tools';
+export type { AppBackendStatus };
+type Stores = ReturnType<typeof import('@jenzi/app-backend/server').createAppStores>;
 
 // Bind the same Node/Electron driver used by chat-history.ts to Tovu's injected Jini opener.
 const openSqlite: SqliteOpener = (name, { readonly }) => {
@@ -44,25 +48,22 @@ const openSqlite: SqliteOpener = (name, { readonly }) => {
 /** Plain apps need neither a backend module load nor a storage directory at shell startup. */
 export function bindAppBackend(dataDir: string, origin: string, reporter: ErrorReporter) {
   let stores: Promise<Stores> | undefined;
-  const service = () => stores ??= import('../../../../../features/app-backend/src/server/index.ts')
+  const service = () => stores ??= import('@jenzi/app-backend/server')
     .then(({ createAppStores }) => createAppStores(dataDir, openSqlite));
   const expected = new URL(origin);
   const host = routeHost(() => Number(expected.port), reporter);
   const limiter = createRateLimiter({ profile: { max: 10, windowSeconds: 60, burst: 0 }, clock: { nowMs: Date.now }, store: createMemoryCounterStore({}) });
   const approvals = createConfirmationStore();
   return {
-    status: async (id: string) => (await service()).status(id),
+    status: async (id: string): Promise<AppBackendStatus> => (await service()).status(id),
     available: async (id: string) => (await service()).available(id),
-    enable: async (id: string) => (await service()).enable(id),
-    stop: async (id: string) => (await service()).stop(id),
+    enable: async (id: string): Promise<AppBackendStatus> => (await service()).enable(id),
+    stop: async (id: string): Promise<AppBackendStatus> => (await service()).stop(id),
     ownerEntries(id: string, cookie: string): OwnerEntriesAccess {
       const request = new Request(origin, { headers: { cookie } });
       return async run => {
         const result = await (await service()).use(id, async ({ kernel, outbox }) => {
-          const [{ ownerRoutes }, { bindEntries }] = await Promise.all([
-            import('../../../../../features/app-backend/src/server/auth.ts'),
-            import('../../../../../features/app-backend/src/server/entries.ts'),
-          ]);
+          const { ownerRoutes, bindEntries } = await import('@jenzi/app-backend/server');
           const { currentOwner } = ownerRoutes({ workspaceId: id, kernel, host, limiter, clientAddress: 'local', writeHeader: () => {} });
           const owner = await currentOwner(request);
           if (!owner || owner.kind !== 'user') throw new ToolInputError({ message: 'Sign in to this app’s local Admin as owner.' });
@@ -90,13 +91,12 @@ export function bindAppBackend(dataDir: string, origin: string, reporter: ErrorR
         const app = await readApp(id).catch(error => { if (error?.code === 'ENOENT') return undefined; throw error; });
         if (app?.id !== id || app.platform !== 'react') return answer(404, 'App Admin not found.');
         const result = await (await service()).use(id, async ({ kernel, outbox }) => {
-          const { ownerRoutes } = await import('../../../../../features/app-backend/src/server/auth.ts');
+          const { ownerRoutes, entryRoutes } = await import('@jenzi/app-backend/server');
           const dispatcher = createNodeDispatcher({}, { reporter });
           const owner = ownerRoutes({ workspaceId: id, kernel, host, limiter,
             clientAddress: incoming.socket.remoteAddress ?? 'local', writeHeader: (name, value) => { out.setHeader(name, value); } });
           let routes = owner.routes;
           if (parsed?.[2] === 'content-types' || parsed?.[2]?.startsWith('entries')) {
-            const { entryRoutes } = await import('../../../../../features/app-backend/src/server/entries.ts');
             routes = entryRoutes({ workspaceId: id, kernel, outbox, host, currentOwner: owner.currentOwner, approvals });
           }
           for (const route of routes) dispatcher.server.route(route);

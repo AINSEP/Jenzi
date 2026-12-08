@@ -7,22 +7,22 @@ import { isSkillsTool, skillsCapabilities, skillsEffects, type SkillsManagementT
 import { isPluginsTool, pluginsCapabilities, pluginsEffects, type bindPlugins } from './composition/slices/plugins.ts';
 import { agentPluginCapabilities, agentPluginEffects, isAgentPluginTool, type bindAgentPlugins } from './composition/slices/agent-plugins.ts';
 import { bindShipping, isShippingTool, shippingCapabilities, type ShippingTransport } from './composition/slices/shipping.ts';
-import type { bindAppBackend } from './composition/slices/app-backend.ts';
-import { appEntryRegistrations, appEntryToolCatalog, type OwnerEntriesAccess } from '../../../features/app-backend/src/server/tools.ts';
+import { appEntryRegistrations, appEntryToolCatalog, type bindAppBackend } from './composition/slices/app-backend.ts';
 import { integrationToolCatalog, type bindIntegrations } from './composition/slices/integrations.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
-import { createSecrets } from './secrets.ts';
-import { createAppearance } from './appearance.ts';
-import { createTrash } from './trash.ts';
-import { createDesignTools, designCapabilities, type DesignTurn } from './design/tools.ts';
+import { bindAppDirectory } from './composition/slices/apps.ts';
+import { bindSecrets } from './composition/slices/secrets.ts';
+import { createAppearance } from './composition/slices/appearance.ts';
+import { bindDesignTools, bindTrash } from './composition/slices/trash.ts';
+import { designCapabilities, type DesignTurn } from './design/tools.ts';
 import { packagePin, packageRegistry } from './dependencies.ts';
 import { designId } from './design/store.ts';
 import { ToolInputError, ToolInputNormalizationError, type AgentToolDefinition, type ToolRegistration } from '@jini-ai/core';
 import { sanitizeCustomModel } from '@jini-ai/agent-runtime';
 import { findCapabilityInputError, type CapabilityDef, type CapabilityInputSchema } from '@jini-ai/core/contracts/capabilities';
 import { DEFAULT_CONFIRMATION_TTL_MS, type ConfirmationSurfaceSpec } from '@jini-ai/ui/mcp-ui/surfaces';
-import { appIdPattern, appPlatforms, unverifiedUndoTitle, unverifiedUndoDescription, type AppPlatform, type AppSummary, type Files, type Operations, type PhonePreviewStatus, type PreviewObservation, type PreviewStatus, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { appPlatforms, unverifiedUndoTitle, unverifiedUndoDescription, type AppPlatform, type AppSummary, type Files, type Operations, type PhonePreviewStatus, type PreviewObservation, type PreviewStatus, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { designPath, type OpenBoard } from '../src/shared/design.ts';
 import { appAdminPath, appAdminSection, appAdminSections, pagePaths, workbenchTab, workbenchTabId, workspaceLandingPath, workspacePhonePath, type PageContext } from '../src/shared/shell-pages.ts';
 import { needsApproval, type ToolEffect } from '../src/shared/engine-policy.ts';
@@ -175,7 +175,7 @@ export const engineToolCatalog = (workspace: boolean, appEntries = false) => [
 export type WorkspaceScope = { id: string; snapshot: WorkspaceSource; updated?: WorkspaceSource; turnId?: string; renamedApp?: AppSummary };
 type Confirmation = Pick<ConfirmationSurfaceSpec, 'title' | 'description' | 'details' | 'detailDisclosure'> & {
   binding?: Readonly<Record<string, string | number>> };
-export type AgentToolScope = { ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; designTurn?: DesignTurn; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; onTerminal?: (event: Extract<WindowEvent, { type: 'terminal' }>) => void; onExecutionSettingsChanged?: () => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[]; appEntries?: boolean; ownerEntries?: OwnerEntriesAccess };
+export type AgentToolScope = { ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; designTurn?: DesignTurn; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; onTerminal?: (event: Extract<WindowEvent, { type: 'terminal' }>) => void; onExecutionSettingsChanged?: () => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[]; appEntries?: boolean; ownerEntries?: ReturnType<ReturnType<typeof bindAppBackend>['ownerEntries']> };
 
 /** Honor direct stay-put instructions even if the model still calls apps.open. */
 function asksToStay(message: string) {
@@ -224,13 +224,14 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   execution: ExecutionSettings, skillsTools: SkillsManagementTools, appBackend: ReturnType<typeof bindAppBackend>,
   integrations: ReturnType<typeof bindIntegrations> | undefined, ownerId: string, shippingTransport?: ShippingTransport) {
   const expo = createExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview);
-  const projects = createProjects(dataDir, expo, onChanged, observability.reporter);
+  const apps = bindAppDirectory(dataDir, message => { throw new BadRequest(message); });
+  const projects = createProjects(apps, expo, onChanged, observability.reporter);
   const undoOffers = new Map<string, { id: string; turnId: string; paths: string[]; expiresAt: number }>();
-  const design = createDesignTools(dataDir);
-  const secrets = createSecrets(dataDir, projects.list);
-  const shipping = bindShipping({ projects, appBackend, origin: shellOrigin, ownerId, secrets, transport: shippingTransport });
+  const design = bindDesignTools(dataDir);
+  const secrets = bindSecrets(dataDir, apps.list);
+  const shipping = bindShipping({ projects: { summary: apps.summary, readShippingSource: projects.readShippingSource }, appBackend, origin: shellOrigin, ownerId, secrets, transport: shippingTransport });
   const appearance = createAppearance(dataDir);
-  const trash = createTrash(dataDir, projects, design, secrets.clearProject);
+  const trash = bindTrash(dataDir, { listApps: apps.list, readApp: apps.summary, withAppRemoval: projects.withAppRemoval, design, clearProjectSecrets: secrets.clearProject });
   const registry = process.env.JENZI_NPM_REGISTRY;
 
   function offerUndo(id: string, turnId: string, paths: string[]) {
@@ -251,17 +252,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     throw new ToolInputError({ message: 'This Undo confirmation is no longer active. It was cancelled, already answered, or expired. Review the changes again.' });
   }
 
-  async function findApp(value: unknown) {
-    if (typeof value !== 'string' || !appIdPattern.test(value)) throw new BadRequest('Invalid app ID.');
-    return projects.summary(value).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') throw new BadRequest('App not found.');
-      throw error;
-    });
-  }
-
   async function openApp(args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal) {
-    if (args.id !== undefined && args.appId !== undefined && args.id !== args.appId) throw new BadRequest('Provide only one app ID.');
-    const app = await findApp(args.appId ?? args.id ?? scope.workspace?.id);
+    const app = await apps.open(args, scope.workspace?.id);
     const { id } = app;
     const tabName = typeof args.tab === 'string' ? args.tab.toLowerCase() : undefined;
     const tab = tabName === 'phone' ? 'Preview' : workbenchTab(tabName);
@@ -332,7 +324,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (typeof tool === 'string' && tool.startsWith('design.')) return design.dispatch(tool, designId(input.id, 'app'), input, signal);
     switch (tool) {
       case 'observability.status': return observability.status();
-      case 'apps.list': return projects.list();
+      case 'apps.list': return apps.list();
       case 'apps.delete': return trash.moveApp(input.id, 'owner', signal);
       case 'appearance.get': return appearance.get();
       case 'appearance.set': return appearance.set(input, signal);
@@ -350,12 +342,12 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       case 'apps.create': {
         const name = string(input.name, 80).trim();
         if (!name) throw new BadRequest('Enter an app name.');
-        return projects.create(name, platform(input.platform) ?? 'react');
+        return apps.create(name, platform(input.platform) ?? 'react');
       }
       case 'apps.rename': {
         const name = string(input.name, 80).trim();
         if (!name) throw new BadRequest('Enter an app name.');
-        return projects.rename(string(input.id, 36), name, signal);
+        return apps.rename(string(input.id, 36), name, signal);
       }
       case 'workspace.read': return projects.readWorkspace(string(input.id, 36), signal);
       case 'workspace.turns': return projects.listTurns(string(input.id, 36));
@@ -378,7 +370,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       }
       case 'workspace.read_source': return projects.readSource(string(input.id, 36), signal);
       case 'workspace.backend_admin': {
-        const app = await findApp(input.id);
+        const app = await apps.find(input.id);
         const section = input.section === undefined ? 'people' : appAdminSection(input.section);
         if (!section || app.platform !== 'react') throw new BadRequest('Choose a React app Admin section.');
         const entry = input.entry === undefined ? undefined : string(input.entry, 200);
@@ -391,7 +383,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       case 'workspace.backend_status':
       case 'workspace.backend_enable':
       case 'workspace.backend_stop': {
-        const app = await findApp(input.id);
+        const app = await apps.find(input.id);
         signal.throwIfAborted();
         if (tool === 'workspace.backend_stop') return appBackend.stop(app.id);
         if (tool === 'workspace.backend_status') return appBackend.status(app.id);
@@ -399,7 +391,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         return appBackend.enable(app.id);
       }
       case 'workspace.board': {
-        const app = await findApp(input.id);
+        const app = await apps.find(input.id);
         if (app.platform !== 'linked') throw new BadRequest('The Board is available only in linked apps.');
         return expo.linked.board(app.id);
       }
@@ -480,7 +472,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       return dispatch(tool, { id: workspace.id }, signal);
     }
     if (tool === 'workspace.board') {
-      if ((await findApp(workspace.id)).platform !== 'linked') throw new BadRequest('The Board is available only in linked apps.');
+      if ((await apps.find(workspace.id)).platform !== 'linked') throw new BadRequest('The Board is available only in linked apps.');
       try { return expo.linked.board(workspace.id, args.command); }
       catch (error) {
         if (error instanceof InvalidBoardCommand) throw new BadRequest(error.message);
@@ -589,8 +581,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (tool === 'plugins.remove') return plugins.removeConfirmation(object(args).id);
     if (tool === 'agent_plugins.uninstall') return agentPlugins.uninstallConfirmation(object(args).id);
     if (tool === 'secrets.delete') {
-      const id = designId(object(args).id, 'secret');
-      const row = (await secrets.list()).find(item => item.id === id);
+      const row = await secrets.findForRemoval(object(args).id);
       if (!row) return;
       return { title: 'Delete this secret?', description: 'The saved credential will be removed. Its value is not shown.',
         details: [{ label: 'Secret', value: row.name }, { label: 'Scope', value: row.appId ?? 'Jenzi' }] };
@@ -712,7 +703,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
           if (tool === 'workspace.add_package') {
             packagePin(object(input));
             packageRegistry(registry);
-            if (!scope.workspace || (await projects.summary(scope.workspace.id)).platform !== 'react') {
+            if (!scope.workspace || (await apps.summary(scope.workspace.id)).platform !== 'react') {
               throw new ToolInputNormalizationError({ message: 'Preview packages are not yet supported for Expo or linked apps.' });
             }
           }
@@ -738,7 +729,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
 
   function openPhonePreview(id: string, signal: AbortSignal, send: (url: string) => void) {
     return expo.phone.open({ id, signal, send, async prepare(signal) {
-      const app = await projects.summary(id);
+      const app = await apps.summary(id);
       if (app.platform !== 'expo' && app.platform !== 'linked') throw new BadRequest('This app does not use Expo.');
       const { files } = await projects.readSource(id, signal);
       if (app.platform === 'expo' && !await expo.installed()) throw new ExpoSetupRequired();
@@ -752,5 +743,5 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     expoInstalled: (platform: 'expo' | 'linked') => platform === 'linked' ? expo.linked.installed() : expo.installed(),
     installApprovedExpo: (platform: 'expo' | 'linked', signal: AbortSignal) =>
       platform === 'linked' ? expo.linked.installApproved(signal) : expo.installApproved(signal),
-    watchSource: projects.watchSource, readApp: projects.summary, root: projects.root, close: projects.close };
+    watchSource: projects.watchSource, readApp: apps.summary, root: apps.root, close: projects.close };
 }

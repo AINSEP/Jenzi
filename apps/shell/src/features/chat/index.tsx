@@ -246,8 +246,9 @@ const binding: AssistantDockBinding = {
 const BoundAssistantDock = bindAssistantDockShell(binding);
 
 /** Supply the active workspace's thread and transport to the same shared dock as Tovu. */
-export function AssistantDock({ app, open, close, expand, expanded, onReply, onSettled }: {
+export function AssistantDock({ app, open, close, expand, expanded, onReply, onSettled, onTerminalAction }: {
   app?: AppSummary; open: boolean; close: () => void; expand: () => void; expanded: boolean;
+  onTerminalAction: (event: Extract<WindowEvent, { type: 'terminal' }>) => void;
   onReply?: (reply: AgentReply) => void; onSettled?: () => void;
 }) {
   const chats = useScopedThread(app?.id);
@@ -260,7 +261,7 @@ export function AssistantDock({ app, open, close, expand, expanded, onReply, onS
     setConfirmation(current => html ? { token, html } : current?.token === token ? undefined : current), []);
   const transport = useScopedTransport({ appId: app?.id, chats, executionMode: engine.executionConfig.mode, configLoaded: engine.configLoaded,
     replyLength: preferences.runtime.preferences.replyLength, preferSubagents: preferences.runtime.preferences.preferSubagents,
-    onReply, onSettled, onConfirmation, requestAgyApproval: agyApproval.request });
+    onReply, onSettled, onConfirmation, onTerminalAction, requestAgyApproval: agyApproval.request });
   return <DockHost.Provider value={{ title: app?.name ?? 'Assistant', appId: app?.id, open, close, expand, expanded, chats, preferences, engine, transport, byokConnected: byok.connected }}>
     <ChatSurfacesProvider surfaces={surfaces}>
       <BoundAssistantDock principalId="jenzi-operator" query={null} useConversationDeepLink={noop} />

@@ -6,9 +6,8 @@ import { orFallbackSync } from '@jini-ai/core/errors/idioms';
 import { useT } from '@jini-ai/ui';
 import type { AgentReply, AppSummary } from '../shared/contracts';
 import { addonsRoute, navigation, replacePluginAlias } from './history.hooks';
-import { useApps } from '../features/apps';
+import { useApps } from '../composition/slices/apps';
 import { applyAdminTheme, defaultAdminTheme, resolveColorScheme } from '@jini-ai/ui/theme';
-import { invoke } from '../shared/api';
 import { workspacePath } from '../shared/paths';
 import { addonsPaths, pagePaths } from '../shared/shell-pages';
 
@@ -62,7 +61,7 @@ export function useSkipLinkFocus() {
 export function useShell() {
   const route = useSyncExternalStore(subscribe, readRoute);
   const pathname = new URL(route, window.location.origin).pathname.replace(/\/+$/, '') || '/';
-  const apps = useApps({ invoke, openApp, route: pathname });
+  const apps = useApps({ openApp, route: pathname });
   const query = new URL(route, window.location.origin).searchParams;
   const requestedId = query.get('app');
   const providerId = query.get('plugin');
@@ -96,7 +95,7 @@ export const themeEnvironment = {
   matchMedia: (query: string) => window.matchMedia(query),
 };
 
-// Jini applies only the color scheme; the design system comes from features/appearance.
+// Jini applies only the color scheme; the design system comes from the Appearance feature.
 const themeKit = { applyAdminTheme, defaultAdminTheme, resolveColorScheme };
 
 export const useShellTheme: typeof useAdminTheme = (scope, options) =>

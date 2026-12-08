@@ -33,7 +33,7 @@ import type { LinkedPreviewListeners } from './linked.ts';
 import { turnPageContext } from './page-context.ts';
 import type { PortPlan } from './port-plan.ts';
 import { expoDependencies } from './starter.ts';
-import { createWorkspaceTerminal } from './terminal.ts';
+import { bindWorkspaceTerminal } from './composition/slices/terminal.ts';
 import { openExecutionSettings, settingsPath } from '@jenzi/ai-providers/settings';
 import { providerRoutes, providerRoutesPrefix } from '@jenzi/ai-providers/routes';
 import { endpoint } from '@jenzi/ai-providers/vendor';
@@ -160,7 +160,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     installedSkills });
   const observabilityRoutes = createObservabilityRoutes(origin, observability, operator.id, agents.listToolGaps);
   const attachments = createChatAttachments(dataDir, origin, reporter);
-  const terminals = createWorkspaceTerminal({ origin, projectRoot: projects.root, reporter });
+  const terminals = bindWorkspaceTerminal({ origin, projectRoot: projects.root, reporter });
   const shutdown = new AbortController();
   const pending = new Set<Promise<void>>();
   const providerHost = routeHost(() => Number(new URL(origin).port), reporter);

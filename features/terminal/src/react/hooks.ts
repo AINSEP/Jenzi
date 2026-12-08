@@ -2,22 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import { stripControlSequences } from '@jini-ai/core/text';
 
 type TerminalState = { id: string; status: 'running' | 'exited' };
-const endpoint = '/api/terminals';
-const pathFor = (id: string) => '/' + encodeURIComponent(id);
-
-async function terminalRequest<T>(path: string, method: 'POST' | 'DELETE', value?: object): Promise<T> {
-  const response = await fetch(endpoint + path, {
-    method, keepalive: method === 'DELETE', headers: { 'Content-Type': 'application/json' },
-    body: value === undefined ? undefined : JSON.stringify(value),
-  });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error?.message ?? 'The terminal request failed.');
-  return result;
+export interface TerminalPort {
+  open(appId: string): Promise<TerminalState>;
+  close(id: string): Promise<{ ok: boolean }>;
+  write(id: string, data: string): Promise<{ ok: boolean }>;
+  connect(id: string): {
+    close(): void;
+    listen(onData: (text: string) => void, onExit: () => void): void;
+  };
 }
 
-type SessionLease = { id: string; stream: EventSource; ignoreExit?: boolean; closing?: Promise<void> };
-function release(lease: SessionLease) {
-  lease.closing ??= terminalRequest<{ ok: boolean }>(pathFor(lease.id), 'DELETE')
+type SessionLease = { id: string; stream: ReturnType<TerminalPort['connect']>; ignoreExit?: boolean; closing?: Promise<void> };
+function release(lease: SessionLease, port: TerminalPort) {
+  lease.closing ??= port.close(lease.id)
     .then(({ ok }) => {
       if (!ok && !lease.ignoreExit) throw new Error('The terminal did not close.');
       lease.stream.close();
@@ -30,7 +27,7 @@ function release(lease: SessionLease) {
 }
 
 /** Shell-local ownership only. The Jini daemon owns the PTY, output cursors and replay. */
-export function useWorkbenchTerminal(appId: string) {
+export function useWorkbenchTerminal(appId: string, port: TerminalPort) {
   const [session, setSession] = useState<TerminalState | null>(null);
   const [output, setOutput] = useState('');
   const [error, setError] = useState('');
@@ -44,9 +41,9 @@ export function useWorkbenchTerminal(appId: string) {
       owner.current = null;
       if (!mounted.lease) return;
       mounted.lease.stream.close();
-      void release(mounted.lease).catch(() => {});
+      void release(mounted.lease, port).catch(() => {});
     };
-  }, [appId]);
+  }, [appId, port]);
 
   async function open() {
     const mounted = owner.current;
@@ -55,24 +52,21 @@ export function useWorkbenchTerminal(appId: string) {
     setBusy(true);
     setError('');
     try {
-      const next = await terminalRequest<TerminalState>('', 'POST', { resourceRef: appId });
-      const path = pathFor(next.id);
+      const next = await port.open(appId);
       if (owner.current !== mounted) {
-        await terminalRequest(path, 'DELETE');
+        await port.close(next.id);
         return;
       }
-      const stream = new EventSource(endpoint + path + '/stream');
+      const stream = port.connect(next.id);
       const lease: SessionLease = { id: next.id, stream };
       mounted.lease = lease;
       setOutput('');
       setSession(next);
-      stream.addEventListener('data', (event: MessageEvent<string>) => {
+      stream.listen(data => {
         if (owner.current !== mounted || mounted.lease !== lease) return;
-        const { data } = JSON.parse(event.data) as { data: { data: string } };
-        const text = stripControlSequences({ text: data.data });
+        const text = stripControlSequences({ text: data });
         setOutput(previous => (previous + text).slice(-32_000));
-      });
-      stream.addEventListener('exit', () => {
+      }, () => {
         stream.close();
         lease.ignoreExit = true;
         if (owner.current === mounted && mounted.lease === lease) {
@@ -95,7 +89,7 @@ export function useWorkbenchTerminal(appId: string) {
     setBusy(true);
     setError('');
     try {
-      if (!lease.ignoreExit) await release(lease);
+      if (!lease.ignoreExit) await release(lease, port);
       if (owner.current !== mounted) return;
       mounted.lease = undefined;
       setSession(null);
@@ -113,7 +107,7 @@ export function useWorkbenchTerminal(appId: string) {
     const lease = mounted?.lease;
     if (!mounted || !lease || lease.ignoreExit || mounted.pending) return;
     try {
-      const { ok } = await terminalRequest<{ ok: boolean }>(pathFor(lease.id) + '/stdin', 'POST', { data });
+      const { ok } = await port.write(lease.id, data);
       if (!ok) throw new Error('The terminal session has ended.');
     } catch (cause) {
       if (owner.current === mounted && mounted.lease === lease) setError((cause as Error).message);

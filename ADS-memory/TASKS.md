@@ -529,7 +529,8 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
 - [x] COMMITTED 467c7da (owner "Commit and do whatever", 2026-12-07). .pnpm-store now gitignored.
 - [x] polish-4 DONE + committed 5de0678: Ship push names the app (ID under Details); agent_plugins.read_skill red→green.
 - [x] Restructure plan refreshed (23 runs, ~10-17 days) and APPROVED with holds (see bottom of reports/plans/feature-packages.md).
-- [~] Codex jenzi-restructure-a: runs 00-06 (boundary guard, CI gate, Sidebar Links, Observability, Add-ons, Settings, Shipping). Then batch B (07, 09-13). Run 08 unheld (local theme engine). Batch C = 14-21 on LOCAL code, except run 16 (Workspace undo) waits for Jini 0.7.9's per-scope undo.
+- [x] Codex jenzi-restructure-a: runs 00-06 (boundary guard, CI gate, Sidebar Links, Observability, Add-ons, Settings, Shipping). Then batch B (07, 09-13). Run 08 unheld (local theme engine). Batch C = 14-21 on LOCAL code, except run 16 (Workspace undo) waits for Jini 0.7.9's per-scope undo. DONE, committed 24790d2 (boundary findings 235→175; tsc, ratchet and checker tests green on Coordinator recheck). Note: Corepack downloaded pnpm 9 into scratch by accident.
+- [~] Codex jenzi-restructure-b (runs 07–13 incl. 08 Appearance on the local engine), launched 2026-12-08 00:10. Then Batch C (14–21 local, run 16 waits on 0.7.9 undo).
 - RULE (owner 2026-12-08): if Codex runs out of credits, STOP coding (no Claude fallback), note where it stopped here, and wait for the owner in the morning.
 - [ ] Reply length: CANCELLED app-level default (owner correction 2026-12-08: Jini chat sets Short, apps inherit). Watch: Jenzi api.ts:365 drops anything but short/detailed. If Jini adds medium/long, Jenzi must accept them.
 - [ ] Theming check: is downloading @jini-ai/theming 0.7.8 (~99 KB, npm) OK? Waiting for the owner's yes. Then tell tovu-04 which of the 6 theming asks it already covers.

@@ -5,10 +5,12 @@ import { useLogin } from '@jini-ai/user-management/react';
 
 type OwnerView = 'loading' | 'setup' | 'login' | 'owner' | 'unavailable';
 
-/** Same-origin staff transport. No credentials go through the assistant/tool dispatcher. */
-async function request<T>(id: string, part: string, body?: object, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(`/api/app-backend/${encodeURIComponent(id)}/admin/${part}`, {
-    method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin', cache: 'no-store', signal,
+export type AdminRequest = (path: string, init: RequestInit) => Promise<Response>;
+
+/** Owner credentials use the private Admin transport, never the assistant tool bridge. */
+async function send<T>(request: AdminRequest, part: string, body?: object, signal?: AbortSignal): Promise<T> {
+  const response = await request('/' + part, {
+    method: body === undefined ? 'GET' : 'POST', signal,
     ...(body !== undefined && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   });
   if (response.status === 401) throw new OwnerSignInRequired();
@@ -24,23 +26,23 @@ class OwnerSignInRequired extends Error {
 }
 
 /** Bind the same Jini password controller Tovu hands to Login, minus MFA and recovery slots. */
-export function useOwnerLogin(id: string, onLogin: (user: AdminUser) => void) {
-  const controller = useLogin({ onLogin, port: { login: body => request<{ user: AdminUser }>(id, 'login', body) },
+export function useOwnerLogin(request: AdminRequest, onLogin: (user: AdminUser) => void) {
+  const controller = useLogin({ onLogin, port: { login: body => send<{ user: AdminUser }>(request, 'login', body) },
     translate: String }, { initialUsername: 'owner' });
   return { ...controller, failure: controller.error ? formatUserFacingError({
     message: controller.error, action: 'Check the credentials and try again.', step: 'app-owner-sign-in', cause: null,
   }) : null };
 }
 
-export function useOwnerAdmin(id: string) {
+export function useOwnerAdmin(id: string, request: AdminRequest) {
   const [view, setView] = useState<OwnerView>('loading');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const me = (signal?: AbortSignal) => request<{ user: AdminUser }>(id, 'me', undefined, signal);
+  const me = (signal?: AbortSignal) => send<{ user: AdminUser }>(request, 'me', undefined, signal);
   useEffect(() => {
     const abort = new AbortController();
     const update = (next: OwnerView) => { if (!abort.signal.aborted) setView(next); };
-    void request<{ configured: boolean }>(id, 'status', undefined, abort.signal).then(async ({ configured }) => {
+    void send<{ configured: boolean }>(request, 'status', undefined, abort.signal).then(async ({ configured }) => {
       if (!configured) { update('setup'); return; }
       try { await me(abort.signal); update('owner'); }
       catch (error) { update(error instanceof OwnerSignInRequired ? 'login' : 'unavailable'); }
@@ -56,7 +58,7 @@ export function useOwnerAdmin(id: string) {
     form.reset();
     setBusy(true);
     setError('');
-    try { await request(id, 'setup', { password }); setView('login'); }
+    try { await send(request, 'setup', { password }); setView('login'); }
     catch (error) { setError((error as Error).message); }
     finally { setBusy(false); }
   }
@@ -64,7 +66,7 @@ export function useOwnerAdmin(id: string) {
     if (busy) return;
     setBusy(true);
     setError('');
-    try { await request(id, 'logout', {}); setView('login'); }
+    try { await send(request, 'logout', {}); setView('login'); }
     catch (error) { setError((error as Error).message); }
     finally { setBusy(false); }
   }

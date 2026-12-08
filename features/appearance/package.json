@@ -1,0 +1,22 @@
+{
+  "name": "@jenzi/appearance",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    "./contract": "./src/shared/index.ts",
+    "./react": "./src/react/index.tsx",
+    "./server": "./src/server/appearance.ts"
+  },
+  "peerDependencies": {
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  },
+  "dependencies": {
+    "@jini-ai/admin": "0.7.8",
+    "@jini-ai/core": "0.7.8",
+    "@jini-ai/platform": "0.7.8",
+    "@jini-ai/ui": "0.7.8",
+    "@jini-ai/ui-kit": "0.7.8"
+  }
+}

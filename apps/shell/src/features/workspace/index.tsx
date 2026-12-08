@@ -1,5 +1,5 @@
 import { PhonePreview } from './phone-preview';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
 import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button, IconButton, TextField } from '@jini-ai/ui-kit/react';
@@ -8,7 +8,6 @@ import { tabs, useAppNameEditor, type useWorkspace } from './hooks';
 import { useLivePreview } from './preview.hooks';
 import { ExpoDownloadApproval, PaneEmpty, PreviewError, PreviewFrame, PreviewStatus } from './preview';
 import type { usePreviewWindow } from './preview-window.hooks';
-import { WorkspaceTerminal } from './terminal';
 
 export { useWorkspace } from './hooks';
 export { LivePreviewEntry } from './preview';
@@ -137,8 +136,8 @@ function AppName({ app, renameApp }: { app: AppSummary; renameApp: (id: string, 
   </form>;
 }
 
-export function Workspace({ app, agentUpdate, previewWindow, renameApp, useWorkspaceHook }: {
-  app: AppSummary; agentUpdate?: { reply?: Parameters<Model['onReply']>[0] };
+export function Workspace({ app, agentUpdate, previewWindow, renameApp, useWorkspaceHook, terminal }: {
+  app: AppSummary; terminal: ReactNode; agentUpdate?: { reply?: Parameters<Model['onReply']>[0] };
   previewWindow: ReturnType<typeof usePreviewWindow>; renameApp: (id: string, name: string) => Promise<void>; useWorkspaceHook: () => Model;
 }) {
   const model = useWorkspaceHook();
@@ -204,7 +203,7 @@ export function Workspace({ app, agentUpdate, previewWindow, renameApp, useWorks
           {(model.tab !== 'Preview' && preview.updating) || model.buildStatus
             ? <span role="status" className="build-status">{model.tab !== 'Preview' && preview.updating ? 'Updating…' : model.buildStatus}</span> : null}
         </div>
-        <WorkspaceTerminal appId={app.id} />
+        {terminal}
       </section>
     </section>
   );

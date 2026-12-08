@@ -205,7 +205,7 @@ async function restartInNewProcess(fx) {
         process.send(shell.url, error => { if (error) void shell.close(); });
       } else await shell.close();
     `], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'], env: { ...process.env,
-      JENZI_PORT: new URL(fx.url).port, JENZI_PORT_RANGE: '5490-5499', JENZI_SHELL_DATA_DIR: fx.profile,
+      JENZI_PORT: new URL(fx.url).port, JENZI_PORT_RANGE: process.env.JENZI_PORT_RANGE ?? '5490-5499', JENZI_SHELL_DATA_DIR: fx.profile,
     } });
     const exited = once(child, 'exit');
     void exited.catch(() => {});

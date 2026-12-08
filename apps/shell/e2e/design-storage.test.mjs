@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createDesignTools } from '../server/design/tools.ts';
+import { bindDesignTools } from '../server/composition/slices/trash.ts';
 
 test('Design storage refuses redirected paths and checkout profiles', async t => {
   const scratch = await mkdtemp(join(tmpdir(), 'jenzi-design-storage-'));
@@ -22,7 +22,7 @@ test('Design storage refuses redirected paths and checkout profiles', async t =>
   const regular = app();
   await provision(regular);
   const id = regular.split('/').at(-1);
-  const { dispatch, assets } = createDesignTools(dataDir);
+  const { dispatch, assets } = bindDesignTools(dataDir);
   const signal = new AbortController().signal;
   const run = (tool, input, appId = id) => dispatch(tool, appId, input, signal);
   const { id: boardId } = await run('design.board.create', { title: 'Storage boundary' });
@@ -48,7 +48,7 @@ test('Design storage refuses redirected paths and checkout profiles', async t =>
   await rm(reference);
   await symlink(absent, reference, 'file');
   const checkout = fileURLToPath(new URL('../../../', import.meta.url));
-  const insideCheckout = createDesignTools(checkout);
+  const insideCheckout = bindDesignTools(checkout);
 
   const scenarios = [
     ['app directory', () => run('design.board.list', {}, appAlias.split('/').at(-1))],

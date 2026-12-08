@@ -5,7 +5,7 @@ import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
-import { validateThemeCss } from '../src/shared/appearance.ts';
+import { validateThemeCss } from '@jenzi/appearance/contract';
 
 const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
 const waitFor = (tab, predicate, arg) => tab.waitForFunction(predicate, arg, { timeout: 8000 });
@@ -88,13 +88,13 @@ function mockBuiltin(t, module, key, replacement) {
 
 fixTest('all built-ins import their own export', async t => {
   const { call } = await actionFixture(t, { scratchRoot });
-  const { effectiveTokens } = await import('../src/shared/theme-package.ts');
-  const glide = await readFile(new URL('../src/themes/glide/theme.css', import.meta.url), 'utf8');
+  const { effectiveTokens } = await import('@jenzi/appearance/contract');
+  const glide = await readFile(new URL('../../../features/appearance/src/themes/glide/theme.css', import.meta.url), 'utf8');
   for (const theme of ['glide', 'mono', 'classic']) {
     await call('appearance.set', { theme });
     const exported = await call('appearance.export', {});
     const state = await call('appearance.import', { package: exported });
-    const source = await readFile(new URL('../src/themes/' + theme + '/theme.css', import.meta.url), 'utf8');
+    const source = await readFile(new URL('../../../features/appearance/src/themes/' + theme + '/theme.css', import.meta.url), 'utf8');
     for (const scheme of ['light', 'dark']) {
       for (const hex of Object.values(exported.manifest.preview[scheme])) assert.match(hex, /^#[0-9a-f]{6}$/);
       assert.deepEqual(effectiveTokens([glide, state.imported.at(-1).css], scheme), effectiveTokens([source], scheme));
@@ -410,7 +410,8 @@ test('Appearance 2: the page heading shows a focus ring only for keyboard focus'
 });
 
 test('Appearance 2: shell and page weights follow the theme heading, strong and body weights', { timeout: 60_000 }, async t => {
-  const sources = ['src/styles/shell.css', 'src/styles/pages.css', 'src/styles/workspace.css', 'src/features/design/design.css'];
+  const sources = ['src/styles/shell.css', 'src/styles/pages.css', 'src/styles/workspace.css',
+    '../../features/terminal/src/react/terminal.css', '../../features/design/src/react/design.css'];
   for (const file of sources) {
     const css = await readFile(new URL('../' + file, import.meta.url), 'utf8');
     const fixed = css.split('\n').map((line, index) => [index + 1, line])
@@ -532,7 +533,7 @@ test('Appearance 2: export writes the same package, the template downloads, and 
   await dialog.waitFor();
   const text = await dialog.innerText();
   for (const file of ['manifest.json', 'theme.css', 'fonts/']) assert.ok(text.includes(file), 'The guide does not explain ' + file);
-  const { themeTokens } = await import('../src/themes/contract.ts');
+  const { themeTokens } = await import('@jenzi/appearance/contract');
   for (const token of themeTokens.filter(token => token.required)) assert.ok(text.includes(token.name), 'The guide does not list ' + token.name);
   await tab.evaluate(() => { delete window.showDirectoryPicker; });
   const downloads = [];

@@ -3,6 +3,10 @@ import { TurnLock } from '@jini-ai/db/kernel';
 import type { AppBackendStatus } from '../index.ts';
 import { appStoreExists, openAppStore } from './store.ts';
 
+export { ownerRoutes } from './auth.ts';
+export { bindEntries, entryRoutes } from './entries.ts';
+export type { AppBackendStatus } from '../index.ts';
+
 /** Own all app connections for this Jenzi shell. App lookup/eligibility belongs to the host. */
 export function createAppStores(profile: string, opener: SqliteOpener) {
   const stores = new Map<string, Awaited<ReturnType<typeof openAppStore>>>();

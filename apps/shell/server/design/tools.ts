@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { trashRecord } from '../trash-record.ts';
 import { reverseChanges } from '../../src/shared/reverse-changes.ts';
 import { designPath, frames, referenceSize, type Frame, type Screen, type SketchMark } from '../../src/shared/design.ts';
 import { designAssets } from './assets.ts';
 import { createCaptures } from './captures.ts';
 import { loadSampleBoard, sampleBoardTitle } from './samples.ts';
-import { createBoardStore, designId, invalid, publicBoard, type ScreenChange } from './store.ts';
+import { createBoardStore, designId, invalid, publicBoard, type ScreenChange, type DesignTrashFactory } from './store.ts';
 
 const board = { boardId: { type: 'string' } } as const;
 const target = { ...board, screenId: { type: 'string' } } as const;
@@ -83,8 +82,8 @@ function serialized(screen: Screen | null) {
   return JSON.stringify(source);
 }
 
-export function createDesignTools(dataDir: string) {
-  const store = createBoardStore(dataDir);
+export function createDesignTools(dataDir: string, trashRecord: DesignTrashFactory) {
+  const store = createBoardStore(dataDir, trashRecord);
   const assets = designAssets(store);
   const captures = createCaptures(store);
 

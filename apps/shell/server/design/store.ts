@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { ToolInputError } from '@jini-ai/core';
 import { withFileLock, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { appIdPattern } from '../../src/shared/contracts.ts';
-import { trashRecord, type TrashActor, type TrashRecord } from '../trash-record.ts';
 import type { DesignBoard, Screen } from '../../src/shared/design.ts';
 
 export function invalid(message: string): never { throw new ToolInputError({ message }); }
@@ -15,6 +14,12 @@ export function designId(value: unknown, label: string) {
 }
 export type ScreenChange = { screenId: string; before: Screen | null; after: Screen | null; interleaved?: true };
 type BoardTurn = { turnId: string; at: string; changes: ScreenChange[]; undone?: boolean };
+// The persisted tombstone shape consumed by Design; the host provides its factory.
+type TrashActor = 'owner' | 'agent';
+type TrashRecord = {
+  id: string; entityId: string; entityType: 'Design board' | 'Screen'; title: string; trashedAt: string; by: TrashActor;
+};
+export type DesignTrashFactory = (type: TrashRecord['entityType'], id: string, title: string, by: TrashActor) => TrashRecord;
 type StoredBoard = Omit<DesignBoard, 'turns'> & { removed: Screen[]; turns?: BoardTurn[]; updatedAt: string; trashed?: TrashRecord; removedTrash?: Record<string, TrashRecord> };
 const boardSummary = ({ id, title, revision, updatedAt, screens }: StoredBoard) => ({ id, title, revision, updatedAt, screenCount: screens.length });
 export const publicBoard = ({ removed: _removed, updatedAt: _updatedAt, trashed: _trashed, removedTrash: _removedTrash, turns, ...board }: StoredBoard): DesignBoard => ({
@@ -46,7 +51,7 @@ async function child(dir: string, name: string) {
   return path;
 }
 
-export function createBoardStore(dataDir: string) {
+export function createBoardStore(dataDir: string, trashRecord: DesignTrashFactory) {
   async function resolveDesignPath(id: string, ...parts: string[]) {
     const appId = designId(id, 'app');
     const [profile, repo] = await Promise.all([missing(realpath(dataDir)), realpath(checkout)]);

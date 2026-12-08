@@ -3,12 +3,12 @@ import { channel } from 'node:diagnostics_channel';
 import { addAbortListener } from 'node:events';
 import { watch, type FSWatcher } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
-import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join, sep } from 'node:path';
+import { lstat } from 'node:fs/promises';
+import { join, sep } from 'node:path';
 import { redactSecrets, ToolInputError } from '@jini-ai/core';
 import { createGuardedFileReader, createNodeGuardedReaderFilesystem, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { openFileTreeProject, ProjectError, type FileChange, type FileTreeProject, type ProjectFilesystemPort, type RevisionToken } from '@jini-ai/vibecoding/node';
-import { appIdPattern, isEditableSourcePath, type AppPlatform, type AppSummary, type Files, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { isEditableSourcePath, type AppPlatform, type AppSummary, type Files, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { ExpoSetupRequired } from './expo-cache.ts';
 import type { createExpoPreview } from './expo-preview.ts';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
@@ -16,7 +16,7 @@ import { renderPreview } from './preview.ts';
 import { dependencyPins, installPackage, type packagePin } from './dependencies.ts';
 import { createTurnChanges } from './turn-changes.ts';
 import { appFiles, expoAppFiles } from './starter.ts';
-import { isLinkedScaffold, isLinkedSourcePath, linkedStarterFiles } from './linked.ts';
+import { isLinkedScaffold, isLinkedSourcePath } from './linked.ts';
 
 export const maxSourceBytes = 64_000;
 export const maxProjectFiles = 48;
@@ -74,8 +74,10 @@ async function waitForWork<T>(work: Promise<T>, signal: AbortSignal): Promise<T>
   finally { stop?.[Symbol.dispose](); }
 }
 
-/** Compose Jini's project API with local app metadata and the preview compilers. */
-export function createProjects(dataDir: string, expo: ReturnType<typeof createExpoPreview>, onChanged: (id: string) => void, reporter: ErrorReporter) {
+/** Compose Jini's project API with the host-bound app directory and preview compilers. */
+export function createProjects({ location, summary, root }: {
+  location: (id: string) => string; summary: (id: string) => Promise<AppSummary>; root: (id: string) => Promise<string>;
+}, expo: ReturnType<typeof createExpoPreview>, onChanged: (id: string) => void, reporter: ErrorReporter) {
   const builds = new Map<string, BuildEntry>();
   const lastBuilds = new Map<string, PreviewBuildStatus>();
   const writes = new Map<string, Promise<unknown>>();
@@ -84,69 +86,7 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
   const captures = new Set<Promise<void>>();
   const lifecycle = new AbortController();
 
-  function location(id: string) {
-    if (!appIdPattern.test(id)) throw new Error('Invalid app ID.');
-    return join(dataDir, id);
-  }
-
   const turns = createTurnChanges(location);
-
-  async function summary(id: string): Promise<AppSummary> {
-    const app = JSON.parse(await readFile(join(location(id), 'app.json'), 'utf8')) as AppSummary;
-    const expoManifest = await lstat(join(location(id), 'files', 'app.json')).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== 'ENOENT') throw error;
-    });
-    return { ...app, platform: app.platform === 'linked' ? 'linked' : expoManifest?.isFile() ? 'expo' : app.platform ?? 'react' };
-  }
-
-  async function list(): Promise<AppSummary[]> {
-    await mkdir(dataDir, { recursive: true });
-    const entries = await readdir(dataDir, { withFileTypes: true });
-    const apps: AppSummary[] = [];
-    for (const entry of entries) {
-      if (!entry.isDirectory() || !appIdPattern.test(entry.name)) continue;
-      try {
-        apps.push(await summary(entry.name));
-      } catch (error) {
-        if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
-      }
-    }
-    return apps.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  }
-
-  async function create(name: string, platform: AppPlatform): Promise<AppSummary> {
-    const app = { id: randomUUID(), name, platform, createdAt: new Date().toISOString() };
-    const directory = location(app.id);
-    await mkdir(directory, { recursive: true });
-    if (platform === 'linked') {
-      const starter = await linkedStarterFiles();
-      await Promise.all(Object.entries(starter).map(async ([path, content]) => {
-        const target = join(directory, 'files', path);
-        await mkdir(dirname(target), { recursive: true });
-        await writeFile(target, content, { flag: 'wx' });
-      }));
-    }
-    await writeFile(join(directory, 'app.json'), JSON.stringify(app), { flag: 'wx' });
-    return app;
-  }
-
-  async function rename(id: string, name: string, signal: AbortSignal) {
-    const filePath = join(location(id), 'app.json');
-    await withFileLock({ lockPath: filePath + '.lock', run: async () => {
-      signal.throwIfAborted();
-      const saved = JSON.parse(await readFile(filePath, 'utf8')) as AppSummary;
-      await writeJsonFileAtomicAsync({ filePath, data: { ...saved, name } });
-    } });
-    return summary(id);
-  }
-
-  async function root(id: string) {
-    const directory = location(id);
-    await readFile(join(directory, 'app.json'), 'utf8');
-    const filesDir = join(directory, 'files');
-    await mkdir(filesDir, { recursive: true });
-    return filesDir;
-  }
 
   async function withProject<T>(id: string, use: (project: FileTreeProject) => Promise<T>): Promise<T> {
     const { platform } = await summary(id);
@@ -549,7 +489,7 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     finally { writes.delete(id); }
   }
 
-  return { list, summary, create, withAppRemoval, rename, readWorkspace, readSource, readShippingSource, readPreview, update, root, addPackage,
+  return { withAppRemoval, readWorkspace, readSource, readShippingSource, readPreview, update, addPackage,
     beginTurn: (id: string, snapshot: WorkspaceSource, cwd: string) => turns.begin(id, snapshot, cwd, () =>
       sourcePaths(sourceReader(cwd), snapshot.platform), path =>
       sourcePolicy({ relativePath: path, platform: snapshot.platform })

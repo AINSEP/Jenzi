@@ -7,7 +7,7 @@ import { basename, join } from 'node:path';
 import { mock, test } from 'node:test';
 import * as shell from '@jini-ai/platform/shell';
 import { expoDependencies } from '../server/starter.ts';
-import { trashRecord } from '../server/trash-record.ts';
+import { trashRecord } from '@jenzi/trash/server';
 
 // Stub only the exporters and the LAN/Metro runner. The shell still serves real export URLs,
 // maintains real pins and Board credentials, and owns staging and cancellation of the phone session.

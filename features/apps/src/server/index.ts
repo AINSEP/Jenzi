@@ -1,0 +1,86 @@
+import { randomUUID } from 'node:crypto';
+import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { withFileLock, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
+import { appIdPattern, type AppPlatform, type AppSummary } from '../contract.ts';
+
+export function createAppDirectory(dataDir: string, { provisionStarter, invalid }: {
+  provisionStarter: () => Promise<Record<string, string>>; invalid: (message: string) => never;
+}) {
+  function location(id: string) {
+    if (!appIdPattern.test(id)) throw new Error('Invalid app ID.');
+    return join(dataDir, id);
+  }
+
+  async function summary(id: string): Promise<AppSummary> {
+    const app = JSON.parse(await readFile(join(location(id), 'app.json'), 'utf8')) as AppSummary;
+    const expoManifest = await lstat(join(location(id), 'files', 'app.json')).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    return { ...app, platform: app.platform === 'linked' ? 'linked' : expoManifest?.isFile() ? 'expo' : app.platform ?? 'react' };
+  }
+
+  async function list(): Promise<AppSummary[]> {
+    await mkdir(dataDir, { recursive: true });
+    const entries = await readdir(dataDir, { withFileTypes: true });
+    const apps: AppSummary[] = [];
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !appIdPattern.test(entry.name)) continue;
+      try {
+        apps.push(await summary(entry.name));
+      } catch (error) {
+        if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
+      }
+    }
+    return apps.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  async function create(name: string, platform: AppPlatform): Promise<AppSummary> {
+    const app = { id: randomUUID(), name, platform, createdAt: new Date().toISOString() };
+    const directory = location(app.id);
+    await mkdir(directory, { recursive: true });
+    if (platform === 'linked') {
+      const starter = await provisionStarter();
+      await Promise.all(Object.entries(starter).map(async ([path, content]) => {
+        const target = join(directory, 'files', path);
+        await mkdir(dirname(target), { recursive: true });
+        await writeFile(target, content, { flag: 'wx' });
+      }));
+    }
+    await writeFile(join(directory, 'app.json'), JSON.stringify(app), { flag: 'wx' });
+    return app;
+  }
+
+  async function rename(id: string, name: string, signal: AbortSignal) {
+    const filePath = join(location(id), 'app.json');
+    await withFileLock({ lockPath: filePath + '.lock', run: async () => {
+      signal.throwIfAborted();
+      const saved = JSON.parse(await readFile(filePath, 'utf8')) as AppSummary;
+      await writeJsonFileAtomicAsync({ filePath, data: { ...saved, name } });
+    } });
+    return summary(id);
+  }
+
+  async function root(id: string) {
+    const directory = location(id);
+    await readFile(join(directory, 'app.json'), 'utf8');
+    const filesDir = join(directory, 'files');
+    await mkdir(filesDir, { recursive: true });
+    return filesDir;
+  }
+
+  async function find(value: unknown) {
+    if (typeof value !== 'string' || !appIdPattern.test(value)) return invalid('Invalid app ID.');
+    return summary(value).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return invalid('App not found.');
+      throw error;
+    });
+  }
+
+  async function open({ appId, id }: { appId?: unknown; id?: unknown }, current?: string) {
+    if (id !== undefined && appId !== undefined && id !== appId) return invalid('Provide only one app ID.');
+    return find(appId ?? id ?? current);
+  }
+
+  return { location, summary, list, create, rename, root, find, open };
+}

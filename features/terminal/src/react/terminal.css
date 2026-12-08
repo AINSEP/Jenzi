@@ -1,0 +1,23 @@
+/* The terminal is the workspace's bottom row, where the assistant button floats by default (Jini's
+   ChatFab: --admin-chat-fab-size, 20px in from the corner). Its controls stop short of that spot. */
+.terminal {
+  --terminal-fab-clearance: calc(var(--admin-chat-fab-size, 56px) + 20px);
+  flex: none; border-top: 1px solid var(--border); background: var(--surface-2);
+}
+.terminal-header {
+  display: flex; align-items: center; justify-content: space-between; padding-inline-end: var(--terminal-fab-clearance);
+  border-bottom: 1px solid var(--border);
+}
+.terminal label { padding: var(--space-2) var(--space-3); color: var(--fg-2); }
+.terminal pre, .terminal input { color: var(--fg-2); font: var(--text-xs)/1.5 var(--font-mono); }
+.terminal pre {
+  min-height: 18px; max-height: 54px; overflow: auto; white-space: pre-wrap;
+  margin: var(--space-2) var(--terminal-fab-clearance) 0 var(--space-3);
+}
+.terminal-prompt {
+  display: flex; align-items: center; gap: var(--space-1); color: var(--selected-text);
+  margin: 0 var(--terminal-fab-clearance) var(--space-1) var(--space-3);
+}
+.terminal input { flex: 1; min-width: 0; border: 0; background: transparent; padding: var(--space-1); }
+.terminal-prompt[hidden] { display: none; }
+.terminal input::placeholder { color: var(--muted); }
