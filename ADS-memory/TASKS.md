@@ -389,7 +389,7 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
 ## Build started (owner, 2026-12-05)
 - [ ] Codex jenzi-build-demo: Expo render proof, linked web+Expo demo, dark-glass default + swappable looks.
 - [x] Codex jenzi-build-plugin: load plugin into engines, how-Jenzi-works, observability skill. (audit 2026-12-08: done)
-- [ ] Then: self-fixing errors, undo, data/logins, download/GitHub/publish.
+- [ ] Then: self-fixing errors, undo, data/logins, download/GitHub/publish. 2026-12-08: preview-repair plan approved with cuts; Codex building (jenzi-build-preview-repair).
 - [-] npm publish of Jini agent-plugins 0.7.6: NOT confirmed; branch pushed to public GitHub only. (audit 2026-12-08: overtaken)
 
 ## Screen-layout canvas (owner, 2026-12-06) - NOW HIGH PRIORITY, in a new "Design" nav section
@@ -431,7 +431,7 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
 - [x] (owner 2026-12-06) Premium black-and-white sample mobile designs in Design (job jenzi-sample-designs: Editorial Mono, Quiet Luxury, Technical Mono); owner to pick a direction for Jenzi/starter theme
 - [x] (owner 2026-12-06) Design forgets the open board when navigating back (job jenzi-fix-design-board-memory) (audit 2026-12-08: done)
 - [x] (owner 2026-12-06) Back/forward + top bar, grouped sidebar, Settings (language), Secrets, Trash on Jini 0.7.5 screens (job jenzi-build-shell-nav-settings) (audit 2026-12-08: done)
-- [ ] (owner 2026-12-06) Drag-to-reorder sidebar: Jini is adding it in 0.7.8 (tovu-93); paused in Jenzi
+- [ ] (owner 2026-12-06) Drag-to-reorder sidebar: Jini is adding it in 0.7.8 (tovu-93); paused in Jenzi PLAN approved 2026-12-08 (reports/plans/sidebar-reorder.md); HELD: needs owner OK to download @dnd-kit/{core,sortable,utilities} (Jini UI opt-in peers).
 - [-] Owner decision 15:20 (via tovu-93): stay on Jini 0.7.5 until 0.7.8; no agentic yet. Jini lifts turn-changes, ainsep-tools/bridge, port picker, dependencies, sample boards: don't move those files; wait for tovu's Host migration list (audit 2026-12-08: overtaken)
 - [-] Proposal (doitforme-9b, 2026-12-06): restructure Jenzi to one workspace package per feature (features/<f> with exports . / ./adapters / ./tools / ./react / ./testing; packages/* engines; apps/shell = composition), as OM and DIFM do. Refs: DoItForMe/development/gemini-feature-packages-2026-12-06.md, refactor-master-plan-2026-12-06.md. Needs owner yes; do it after the Jini 0.7.8 migration so files Jini lifts aren't moved twice. (audit 2026-12-08: overtaken)
 - [ ] Open Marketing: Google Calendar plugin, nav split, Playground indent (handed to OM, waiting on owner there)
