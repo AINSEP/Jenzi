@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, realpath } from 'node:fs/promises';
 import { registerHooks } from 'node:module';
@@ -207,6 +208,7 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
     design = designRoute(id);
     const landing = toolOutput(opened, 'apps.open');
     assert.deepEqual([landing.appId, landing.route, landing.queued], [id, design, true]);
+    for (const tool of ['apps.create', 'apps.open', 'shell.page_context', 'execute_delegated_tool']) proveTool(t, tool, 'lobby');
     return design;
   });
   const actions = caller.getByRole('group', { name: 'Design actions' });
@@ -233,6 +235,7 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   });
   await selectedDesign(caller, id, board, screen);
   workspace = '/workspace?app=' + id + '&tab=preview';
+  for (const tool of ['design.board.create', 'design.screen.add', 'apps.open', 'shell.page_context']) proveTool(t, tool, 'workspace');
   const picked = { page: 'design', route: selected, appId: id, boardId: board.id, screenId: screen.id, selection: { type: 'screen', id: screen.id } };
   await turn('Open the Preview tab for this app.', picked, [open({ appId: id, tab: 'Preview' })], ([, opened]) => {
     const landing = toolOutput(opened, 'apps.open');
@@ -289,6 +292,7 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   const saved = await call('workspace.read_source', { id });
   assert.equal(saved.files[sourcePath], bytes);
   assert.notEqual(saved.revision.revisionId, failed.revision.revisionId);
+  for (const tool of ['workspace.preview_status', 'workspace.read', 'workspace.write_files']) proveTool(t, tool, 'workspace');
 
   const secrets = '/secrets?app=' + id;
   await turn('Open this app’s Secrets page.', workContext, [open({ appId: id, tab: 'Secrets' })], () => secrets);
@@ -325,6 +329,8 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   assert.deepEqual(metadata.map(row => [row.appId, row.name]), [[id, secretName]]);
   assert.ok(!JSON.stringify(readSecrets).includes(secretValue));
   assert.deepEqual(toolOutput(readSecrets.results[2], 'shipping.connect'), { href: ship, queued: true });
+  proveTool(t, 'secrets.list', 'workspace');
+  proveTool(t, 'shipping.connect', 'workspace');
 
   // Owner input only, using the real credential UI and the fake's guarded HTTP port.
   github.folder = 'jenzi-' + id;
@@ -400,6 +406,8 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
     assert.equal(createHash('sha256').update(blob).digest('hex'), file.sha256);
   }
   assert.deepEqual(github.unexpected, []);
+  proveTool(t, 'shipping.push_plan', 'workspace');
+  proveTool(t, 'shipping.push', 'workspace');
 
   await t.test('Ship shows the approved repaired revision receipt after one subscription 503', async () => {
     const receipt = receiptIn(caller);
@@ -510,6 +518,8 @@ test('Design → Workspace → app Secrets denies then approves deletion in the 
   assert.equal(await scope.inputValue(), id);
   await secretRow.waitFor({ state: 'detached', ...wait });
   assert.deepEqual(await ownerRows(), [control, global]);
+  proveTool(t, 'secrets.delete', 'workspace');
+  proveTool(t, 'secrets.list', 'workspace');
   const persisted = await call('workspace.read_source', { id });
   assert.deepEqual([persisted.revision, persisted.files], [saved.revision, saved.files]);
   assert.equal((await call('design.view.read', { id })).lastBoardId, board.id);

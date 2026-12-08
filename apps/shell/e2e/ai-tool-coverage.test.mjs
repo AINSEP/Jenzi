@@ -1,12 +1,28 @@
 import assert from 'node:assert/strict';
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { mock, test } from 'node:test';
+import { after, mock, test } from 'node:test';
 import { createToolNameMap } from '@jini-ai/core/tool-exposure';
 import * as catalogs from '@jini-ai/registry/tool-catalog-builder';
 import { launchOptions } from '../src/shared/engine-policy.ts';
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 
 const assembled = [];
+const capture = {};
+function catalog(scope, registry, mcp = [], hidden = [], plugins = null) {
+  const pluginLoaders = registry.filter(id => /^(agent_plugin_|agent_plugins\.read_skill$|skills\.)/.test(id));
+  const unavailable = hidden.map(id => ({ id, reason: 'Private browser routing gate' }));
+  if (plugins) for (const id of bundledGuidanceIds) {
+    const tool = 'agent_plugin_' + id.replaceAll('-', '_');
+    const record = plugins.find(row => row.id === id);
+    if (!pluginLoaders.includes(tool)) unavailable.push({ id: tool, ...(record ? {} : { missingReviewedPayload: true }),
+      reason: record?.enabled ? 'Not exposed in this scope' : record ? 'Bundled plugin is disabled' : 'Digest-verified payload not installed' });
+  }
+  capture[scope] = { registry, mcp, pluginLoaders, unavailable };
+}
+after(async () => {
+  if (process.env.JENZI_TOOL_CATALOG) await writeFile(process.env.JENZI_TOOL_CATALOG, JSON.stringify(capture, null, 2) + '\n');
+});
 mock.module('@jini-ai/registry/tool-catalog-builder', { namedExports: {
   ...catalogs, buildToolCatalogQuery(required, options) {
     assembled.push(required.source.list());
@@ -14,6 +30,7 @@ mock.module('@jini-ai/registry/tool-catalog-builder', { namedExports: {
   },
 } });
 const { isBrowserGate } = await import('../server/ainsep-tools.ts');
+const { bundledGuidanceIds } = await import('../server/agent-guidance.ts');
 const { actionFixture, toolOutput } = await import('./action-fixture.mjs');
 const direct = (toolId, input) => ({ toolId, input, mcp: true });
 const read = (toolId, input = {}) => ({ toolId, input, read: true });
@@ -47,13 +64,22 @@ test('Advertised tool has no scripted execution; listed tool is denied in its in
   const { revision } = await f.call('workspace.read_source', { id });
   const source = "document.getElementById('root').textContent = 'tool proof';\n// " + 'proof'.repeat(4000);
   await f.call('workspace.write_files', { id, revision, files: { [sampleFile]: source } });
+  const value = 'fixture-coverage-secret-not-for-output';
+  const global = await f.call('secrets.save', { name: 'COVERAGE_GLOBAL', value });
+  const scoped = await f.call('secrets.save', { name: 'COVERAGE_SCOPE', appId: id, value });
+  let expectedSecrets = [global];
+  let renamed = '';
+  const byId = (a, b) => a.id.localeCompare(b.id);
   const samples = {
     'apps.list': [read('apps.list'), result => assert.ok(result.some(app => app.id === id))],
     'workspace.read': [read('workspace.read', { path: sampleFile }), result => assert.deepEqual(result, { path: sampleFile, content: source })],
-    'workspace.rename_app': [{ toolId: 'workspace.rename_app', input: { name: 'Renamed by coverage' } }, result => assert.equal(result.name, 'Renamed by coverage')],
+    'workspace.rename_app': [{ toolId: 'workspace.rename_app', input: { name: '' } }, result => assert.equal(result.name, renamed)],
     'diagnostics.memory.get': [read('diagnostics.memory.get'), result => assert.deepEqual(result, snapshot)],
     'tool_gaps_list': [read('tool_gaps_list'), result => assert.ok(typeof result === 'object')],
-    'secrets.list': [read('secrets.list'), result => assert.deepEqual(result, [])],
+    'secrets.list': [read('secrets.list'), result => {
+      assert.deepEqual([...result].sort(byId), [...expectedSecrets].sort(byId));
+      assert.ok(!JSON.stringify(result).includes(value));
+    }],
     'skills.list': [read('skills.list'), result => assert.deepEqual(result, [])],
     'agent_plugins.list': [read('agent_plugins.list'), result =>
       assert.ok(result.some(row => row.id === 'how-jenzi-works' && row.enabled))],
@@ -61,6 +87,8 @@ test('Advertised tool has no scripted execution; listed tool is denied in its in
   const sampled = new Set();
   const unreachable = [];
   for (const [name, app] of [['lobby', undefined], ['workspace', id], ['opted-in entries', id]]) {
+    expectedSecrets = app ? [global, scoped] : [global];
+    renamed = samples['workspace.rename_app'][0].input.name = 'Renamed by coverage in ' + name;
     if (name === 'opted-in entries') assert.equal((await f.request('workspace.backend_enable', { id })).ok, true);
     const start = assembled.length;
     await f.turn([query('apps')], app, { message: 'Use only the local app and do not browse.' });
@@ -71,8 +99,9 @@ test('Advertised tool has no scripted execution; listed tool is denied in its in
     assert.equal(new Set(ids).size, ids.length);
     assert.equal(ids.includes('collections_entry_list'), name === 'opted-in entries');
     assert.equal(ids.includes('apps.list'), app === undefined);
-    const roster = await f.probe('claude', 'Inspect the offline roster.');
+    const roster = await f.probe('claude', 'Inspect the offline roster.', { appId: app });
     const mcp = Object.values(roster).flat().sort();
+    catalog(name, ids, mcp, hidden, await f.call('agent_plugins.list', {}));
     for (const tool of ['search_tools', 'describe_tool', 'list_agents']) assert.ok(mcp.includes(tool), tool);
     const { results: [agents] } = await f.turn([direct('list_agents', {})], app);
     if (agents.isError) unreachable.push({ scope: name, tool: 'list_agents', result: agents.content });
@@ -81,10 +110,12 @@ test('Advertised tool has no scripted execution; listed tool is denied in its in
       assert.deepEqual(rows.map(({ id }) => id).sort(), ['antigravity', 'claude', 'codex']);
       assert.ok(rows.every(row => Object.keys(row).sort().join() === 'id,name' && typeof row.name === 'string'),
         'list_agents must return only static Jini registration data');
+      proveTool(t, 'list_agents', name);
     }
     assert.ok(!ids.some(tool => tool.startsWith('ainsep.browser_')) && !roster['jenzi-ainsep'], 'Ordinary runs hide conditional browser tools');
     const describe = [...ids, ...hidden].map(id => direct('describe_tool', { id }));
     const have = ids.filter(id => Object.hasOwn(samples, id));
+    const prior = (await f.log()).length;
     const { results } = await f.turn([...describe, ...have.map(id => samples[id][0])], app, { message: 'Verify the admitted tools in this local fixture.' });
     for (const [index, id] of ids.entries()) {
       const result = results[index];
@@ -99,14 +130,24 @@ test('Advertised tool has no scripted execution; listed tool is denied in its in
       assert.ok(!result.isError, 'Listed tool is denied in its intended scope: ' + name + '/' + id + ' ' + JSON.stringify(result));
       samples[id][1](id === 'tool_gaps_list' ? data(result) : toolOutput(result, id));
       sampled.add(id);
+      if (!['tool_gaps_list', 'workspace.rename_app', 'skills.list'].includes(id)) proveTool(t, id, name);
     }
     assert.equal((await f.call('apps.list', {})).find(app => app.id === id).name,
-      app ? 'Renamed by coverage' : 'Tool proof');
+      app ? renamed : 'Tool proof');
+    const receipts = (await f.log()).slice(prior);
+    assert.ok(receipts.some(row => have.includes(row.toolId) && row.toolId !== 'tool_gaps_list' && row.wire === 'execute_readonly_delegated_tool'));
+    proveTool(t, 'execute_readonly_delegated_tool', name);
+    if (app) {
+      assert.ok(receipts.some(row => row.toolId === 'workspace.rename_app' && row.wire === 'execute_delegated_tool'));
+      proveTool(t, 'workspace.rename_app', name);
+      proveTool(t, 'execute_delegated_tool', name);
+      assert.ok(receipts.some(row => row.toolId === 'workspace.read' && row.readToolResultPages > 1),
+        'Large returned source must be reassembled from real MCP pages');
+      proveTool(t, 'read_tool_result', name);
+    }
     t.diagnostic(name + ' unexecuted registry IDs: ' + ids.filter(id => !have.includes(id)).join(', '));
     t.diagnostic(name + ' unexecuted MCP IDs: ' + mcp.filter(id => !['search_tools', 'describe_tool', 'list_agents', 'execute_readonly_delegated_tool', ...(app ? ['execute_delegated_tool', 'read_tool_result'] : [])].includes(id)).join(', '));
   }
-  assert.ok((await f.log()).some(row => row.toolId === 'workspace.read' && row.readToolResultPages > 1),
-    'Large returned source must be reassembled from real MCP pages');
   assert.deepEqual([...sampled].sort(), Object.keys(samples).sort(), 'Stale sample override');
   const beforeBrowser = assembled.length;
   const browserPrompt = 'Use the browser to inspect fixture tab 27.';
@@ -114,6 +155,7 @@ test('Advertised tool has no scripted execution; listed tool is denied in its in
   const browserIds = [...new Set(assembled.slice(beforeBrowser).flatMap(rows => rows.map(row => row.id))
     .filter(id => id.startsWith('ainsep.')))].sort();
   assert.ok(browserIds.length, 'No run-local browser catalog observed');
+  catalog('browser add-on', browserIds);
   const browserInputs = { 'ainsep.browser_snapshot': { tabId: 27 }, 'ainsep.browser_list_tabs': {} };
   const browserCases = browserIds.filter(id => Object.hasOwn(browserInputs, id));
   assert.deepEqual(browserCases, Object.keys(browserInputs).sort());
@@ -121,6 +163,7 @@ test('Advertised tool has no scripted execution; listed tool is denied in its in
   for (const [index, id] of browserCases.entries()) {
     assert.ok(!browserEffects[index].isError, 'Advertised browser tool is unreachable: ' + id);
     assert.match(JSON.stringify(browserEffects[index]), new RegExp('stub:' + id.slice('ainsep.'.length)));
+    proveTool(t, id, 'browser add-on');
   }
   t.diagnostic('Browser fixture IDs without execution: ' + browserIds.filter(id => !browserCases.includes(id)).join(', '));
   t.diagnostic('Native capabilities without fixture effects: ' + Object.entries(launchOptions(false, 'claude').nativeCapabilities)
@@ -196,11 +239,13 @@ test('Hosted tools use the actual provider projection and execute without a nati
   assert.ok(!actual.isError);
   const content = typeof actual.content === 'string' ? actual.content : actual.content[0].text;
   assert.deepEqual(JSON.parse(content), snapshot);
+  proveTool(t, memoryId, 'hosted workspace');
   const wireNames = createToolNameMap({ toolIds: expected });
   const localIds = new Map(expected.map(id => [wireNames.wireNameFor({ toolId: id }), id]));
   const hosted = tools.map(row => localIds.get(row.name) ?? row.name).sort();
   assert.ok(!hosted.some(id => id.startsWith('ainsep.') || isBrowserGate(id)));
   assert.ok(!hosted.includes('start_run') && !hosted.includes('list_agents'));
+  catalog('hosted workspace', hosted, [], [], await f.call('agent_plugins.list', {}));
   t.diagnostic('Hosted-only IDs: ' + hosted.filter(id => !expected.includes(id)).join(', '));
   t.diagnostic('CLI-only local IDs: ' + expected.filter(id => !hosted.includes(id)).join(', '));
   t.diagnostic('Hosted IDs without execution: ' + hosted.filter(id => id !== memoryId).join(', '));

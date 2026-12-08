@@ -37,3 +37,15 @@ else if (args[0] === 'login') console.log('Logged in using ChatGPT');
     },
   };
 }
+
+/** Bind each preview case to its own test range within a sequential file. */
+export function useFixturePorts(t, range) {
+  const previous = { JENZI_PORT: process.env.JENZI_PORT, JENZI_PORT_RANGE: process.env.JENZI_PORT_RANGE };
+  Object.assign(process.env, { JENZI_PORT: range.split('-')[0], JENZI_PORT_RANGE: range });
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+}

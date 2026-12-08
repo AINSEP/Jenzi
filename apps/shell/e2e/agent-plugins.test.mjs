@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import test from 'node:test';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -48,6 +49,7 @@ test('the in-app agent reads an owner-installed plugin skill only while enabled'
   const refused = (await app.turn([readSkill(id)])).results[0];
   assert.ok(refused.isError, 'Disabled owner-installed guidance must not reach the in-app agent');
   assert.doesNotMatch(JSON.stringify(refused), /# Test skill/);
+  proveTool(t, toolId, 'lobby');
 });
 
 test('the Agent plugins page lists all seven pinned Jini plugins', { timeout: 120_000 }, async t => {

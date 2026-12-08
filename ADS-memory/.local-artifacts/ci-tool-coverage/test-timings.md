@@ -4,7 +4,7 @@ Original measurement at Jenzi `25d23ae`. Follow-up timing at `b9308e0`, Jini `7e
 
 Original setup took about 6m18s (cached Jini install, full Jini build, Jenzi install; Chromium already present). The follow-up shell typecheck passed in 10.02s and boundaries passed in 3.25s with nine reviewed findings and no allowance changes.
 
-110 tracked test/spec files. 75 remeasured at `b9308e0` (test sources unchanged at `2361bdd`), 3 carried forward from `25d23ae`, 15 excluded at file level, 17 pending. 21 red and 0 timed out. Measured elapsed 1.83m unit/integration + 22.32m E2E, including reds and caps.
+110 tracked test/spec files. 95 remeasured at `b9308e0` (test sources unchanged at `2361bdd`), 0 carried forward from `25d23ae`, 15 excluded at file level, 0 pending. 23 red and 0 timed out. Measured elapsed 1.80m unit/integration + 28.58m E2E, including reds and caps.
 
 Local fake provider accounts and fake engine binaries are fixtures, not real logins. Native desktop checks go in a separate Linux-display or macOS lane. Red deterministic cases stay in the proposed inventory; establish a green baseline before requiring the check. The `cross-page-evals` file times scripted wiring against a fake engine/vendor, not real model evals.
 
@@ -27,7 +27,7 @@ Local fake provider accounts and fake engine binaries are fixtures, not real log
 | `apps/server/__tests__/sandbox/local-template.test.ts` | 0.78 | Pass |  |
 | `apps/server/__tests__/sandbox/project-root.test.ts` | 0.83 | Red | Linked Sandbox error lacks legacy category. |
 | `apps/server/__tests__/security.test.ts` | 61.76 | Red | Linked HTTP Kit no longer exports bearerTokenFromHeader; HTTP cases timed out. |
-| `apps/shell/__tests__/memory-ipc.test.ts` | 1.47 | Red | Uses node:test; rerun with Node instead of Vitest. |
+| `apps/shell/__tests__/memory-ipc.test.ts` | 0.47 | Pass | Uses node:test; rerun with Node instead of Vitest. |
 | `apps/shell/e2e/agent-plugins.test.mjs` | 91.59 | Red | Reviewed seven-plugin payload is missing. |
 | `apps/shell/e2e/agy-approval.test.mjs` | 11.99 | Pass |  |
 | `apps/shell/e2e/agy-inventory.test.mjs` | 9.71 | Pass |  |
@@ -85,34 +85,34 @@ Local fake provider accounts and fake engine binaries are fixtures, not real log
 | `apps/shell/e2e/preview-status.test.mjs` | 28.94 | Pass | Mixed runtime-error case also launches a real linked Expo web export; synthetic URL redaction is React-only and stays in CI. |
 | `apps/shell/e2e/preview-storage.test.mjs` | 15.81 | Pass |  |
 | `apps/shell/e2e/secrets.test.mjs` | 26.23 | Pass |  |
-| `apps/shell/e2e/settings-language.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/shell-nav.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/shell-typecheck.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/shipping.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/show-the-result.test.mjs` | — | Pending | Scripted caller flow still builds linked Expo via the SDK. |
+| `apps/shell/e2e/settings-language.test.mjs` | 13.12 | Pass |  |
+| `apps/shell/e2e/shell-nav.test.mjs` | 45.45 | Pass |  |
+| `apps/shell/e2e/shell-typecheck.test.mjs` | 12.21 | Pass |  |
+| `apps/shell/e2e/shipping.test.mjs` | 56.57 | Red | Red on the untouched baseline. |
+| `apps/shell/e2e/show-the-result.test.mjs` | 11.28 | Red | Scripted caller flow still builds linked Expo via the SDK. |
 | `apps/shell/e2e/sidebar-reorder.test.mjs` | — | Excluded | Native Electron/CDP/display or speech runtime; separate native job. |
-| `apps/shell/e2e/skills.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/startup-timing.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/stay-on-current-tab.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/tool-parity.test.mjs` | 50.35 | Pass | 7 pass, 0 red. |
-| `apps/shell/e2e/topbar-color-mode.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/trash.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/two-tab-nav.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/visual-polish.test.mjs` | — | Pending |  |
+| `apps/shell/e2e/skills.test.mjs` | 39.47 | Pass |  |
+| `apps/shell/e2e/startup-timing.test.mjs` | 42.75 | Pass |  |
+| `apps/shell/e2e/stay-on-current-tab.test.mjs` | 18.65 | Pass |  |
+| `apps/shell/e2e/tool-parity.test.mjs` | 19.80 | Pass | 7 pass, 0 red. |
+| `apps/shell/e2e/topbar-color-mode.test.mjs` | 9.33 | Pass |  |
+| `apps/shell/e2e/trash.test.mjs` | 31.16 | Pass |  |
+| `apps/shell/e2e/two-tab-nav.test.mjs` | 50.30 | Red | Red on the untouched baseline. |
+| `apps/shell/e2e/visual-polish.test.mjs` | 34.53 | Pass |  |
 | `apps/shell/e2e/voice-input.test.mjs` | — | Excluded | Native Electron/CDP/display or speech runtime; separate native job. |
-| `apps/shell/e2e/vue-starter.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/workbench-terminal.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/workspace-undo-native-owner.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/workspace-undo-native-receipt.test.mjs` | 23.15 | Pass | 8 pass, 0 red. |
-| `apps/shell/e2e/workspace-undo-unverified.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/workspace-undo.test.mjs` | 37.56 | Pass | 1 pass, 0 red. |
+| `apps/shell/e2e/vue-starter.test.mjs` | 17.29 | Pass |  |
+| `apps/shell/e2e/workbench-terminal.test.mjs` | 10.88 | Pass |  |
+| `apps/shell/e2e/workspace-undo-native-owner.test.mjs` | 6.87 | Pass |  |
+| `apps/shell/e2e/workspace-undo-native-receipt.test.mjs` | 12.54 | Pass | 8 pass, 0 red. |
+| `apps/shell/e2e/workspace-undo-unverified.test.mjs` | 34.56 | Pass |  |
+| `apps/shell/e2e/workspace-undo.test.mjs` | 19.22 | Pass | 1 pass, 0 red. |
 | `development/scripts/boundaries.test.mjs` | 5.75 | Pass |  |
-| `examples/linked-task-list/e2e/starter-contrast.test.mjs` | — | Pending | Linked starter contrast check depends on checked-in starter lockfile plus compatible cached deps. |
+| `examples/linked-task-list/e2e/starter-contrast.test.mjs` | 0.46 | Red | Linked starter contrast check depends on checked-in starter lockfile plus compatible cached deps. |
 | `features/agent-plugins/__tests__/conformance.test.ts` | 0.86 | Red | Red on the untouched baseline. |
 | `features/agent-plugins/__tests__/hooks.test.ts` | 0.81 | Pass |  |
 | `features/agent-plugins/__tests__/manifest.test.ts` | 0.96 | Pass |  |
 | `features/agent-plugins/__tests__/service.test.ts` | 1.47 | Pass |  |
-| `features/observability/__tests__/memory-snapshot.test.ts` | 0.87 | Red | Uses node:test; rerun with Node instead of Vitest. |
+| `features/observability/__tests__/memory-snapshot.test.ts` | 0.32 | Pass | Uses node:test; rerun with Node instead of Vitest. |
 | `features/plugins/src/__tests__/folder.test.ts` | 1.29 | Pass |  |
 | `features/plugins/src/__tests__/hooks.test.ts` | 0.80 | Pass |  |
 | `features/plugins/src/__tests__/registry.contract.test.ts` | 1.34 | Pass |  |

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import crypto from 'node:crypto';
 import fs, { mkdir, readFile, readdir, rename, symlink, writeFile } from 'node:fs/promises';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
@@ -135,12 +136,14 @@ fixTest('delegated export preserves the font bytes and the package re-imports un
   const { results } = await turn([{ toolId: 'appearance.export', input: {}, read: true }]);
   const exported = toolOutput(results[0], 'appearance.export');
   assert.deepEqual(exported.fonts, { [exported.manifest.fonts[0].file]: bytes.toString('base64') });
+  proveTool(t, 'appearance.export', 'lobby');
   await call('appearance.remove', { id: starting.theme });
   const restored = await turn([{ toolId: 'appearance.import', input: { package: exported } }]);
   const imported = toolOutput(restored.results[0], 'appearance.import');
   assert.notEqual(imported.theme, starting.theme);
   assert.equal((await call('appearance.get', {})).theme, imported.theme);
   assert.deepEqual((await call('appearance.fonts', { id: imported.theme })).fonts.map(font => font.data), Object.values(exported.fonts));
+  proveTool(t, 'appearance.import', 'lobby');
 });
 
 fixTest('agent import is delegated in both contexts and activates the design system', async t => {

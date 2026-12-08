@@ -148,18 +148,28 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     // The top bar's toggle is on every page.
     if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
     await dock.getByPlaceholder('Message Jenzi…').fill(prompt(steps, target, message));
-    // Clone the stream in the page before Jini cancels its reader at the terminal frame.
+    // Observe the terminal frame before Jini handles it and cancels the upstream fetch.
     await tab.evaluate(() => {
       const original = window.fetch;
       window.__fixtureReply = new Promise((resolve, reject) => {
         window.fetch = async (...args) => {
           const response = await original(...args);
-          if (response.headers.get('content-type')?.startsWith('text/event-stream')
-              && typeof args[1]?.body === 'string' && JSON.parse(args[1].body).tool === 'agent.reply.follow') {
-            window.fetch = original;
-            response.clone().text().then(resolve, reject);
-          }
-          return response;
+          if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')
+              || typeof args[1]?.body !== 'string' || JSON.parse(args[1].body).tool !== 'agent.reply.follow') return response;
+          window.fetch = original;
+          const signal = args[1]?.signal;
+          signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+          const decoder = new TextDecoder();
+          let text = '';
+          const body = response.body.pipeThrough(new TransformStream({
+            transform(chunk, controller) {
+              text += decoder.decode(chunk, { stream: true });
+              if (/(?:^|\n\n)event: end\n[^\n]*\n\n/.test(text)) resolve(text);
+              controller.enqueue(chunk);
+            },
+            flush() { resolve(text + decoder.decode()); },
+          }));
+          return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
         };
       });
     });
@@ -207,12 +217,12 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     assertTurn(events);
     return { events, approvals, results: await records(steps, target) };
   }
-  async function probe(engine, message, { threadId, replyId, previousReplyId, useConnector = false, openBrowser = false } = {}) {
+  async function probe(engine, message, { appId, threadId, replyId, previousReplyId, useConnector = false, openBrowser = false } = {}) {
     const target = randomUUID();
     const prompt = message + '\nFixture tool roster ' + target + (useConnector ? '\nFixture uses connector ' + target : '') +
       (openBrowser ? '\nFixture delegated browser open ' + target : '');
     const response = await request('agent.reply', {
-      selection: { agentId: engine, model: engine === 'claude' ? 'claude-sonnet-fixture' : 'gpt-6.1-sol' },
+      id: appId, selection: { agentId: engine, model: engine === 'claude' ? 'claude-sonnet-fixture' : 'gpt-6.1-sol' },
       prompt, message: prompt, threadId, replyId, previousReplyId, preferSubagents: false,
     }, 'text/event-stream');
     assert.equal(response.status, 200);

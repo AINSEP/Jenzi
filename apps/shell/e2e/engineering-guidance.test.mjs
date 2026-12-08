@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -84,12 +85,13 @@ test('scripted in-app task loads a pinned skill and classifies all five conseque
   const rows = (await readFile(launchLog, 'utf8')).trim().split('\n').map(JSON.parse);
   const result = rows.find(x => x.skillResult)?.skillResult;
   const data = JSON.stringify(result);
-  await t.test('the run bridge delivers the requested Expo skill', () => {
+  await t.test('the run bridge delivers the requested Expo skill', t => {
     assert.ok(result && !result.isError, `expected pinned expo-router tool result, received ${data?.slice(0, 550)}`);
     const envelope = result.structuredContent ?? JSON.parse(result.content[0].text);
     assert.equal(envelope.status, 'completed');
     assert.equal(envelope.output.skillName, 'expo-router');
     assert.equal(envelope.output.pluginVersion, '0.1.0');
+    proveTool(t, 'agent_plugin_expo_rn', 'lobby');
   });
   for (const effect of ['download', 'publish', 'send', 'spend', 'delete']) {
     await t.test(`${effect} requires owner approval`, () => assert.equal(needsApproval([effect]), true, `${effect} is not classified as approval-required`));
@@ -123,6 +125,7 @@ for (const [name, badPayload] of [
       assert.equal(envelope.output.pluginVersion, id === 'software-engineering' ? '0.4.0' : '0.1.0', id);
       if (id === 'operations') assert.equal(envelope.output.skillName, 'jini-observability-boundaries');
       assert.equal(installed.get(id)?.enabled, true, id);
+      proveTool(t, 'agent_plugin_' + id.replaceAll('-', '_'), 'lobby');
     }
     assert.equal(installed.get('design-taste')?.enabled, false, 'Design Taste is installed but disabled');
     assert.match(JSON.stringify(results.get('design-taste')), /UNKNOWN_TOOL/, 'Design Taste must not register by default');
@@ -152,6 +155,7 @@ test('a UI turn can read all six pinned design skills through its in-app tool br
   const installed = await readdir(join(profile, 'agent', 'guidance'), { recursive: true });
   assert.ok(installed.some(path => path.includes('ui-ux-design') && path.endsWith('/skills/interface-design/SKILL.md')));
   assert.ok(!installed.some(path => path.includes('ui-ux-design') && path.endsWith('/mcp.json')));
+  proveTool(t, 'agent_plugin_ui_ux_design', 'workspace');
 });
 
 test('an unavailable local guidance cache does not prevent an existing chat from continuing', async t => {

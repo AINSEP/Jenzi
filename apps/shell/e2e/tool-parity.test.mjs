@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { readFile, readdir } from 'node:fs/promises';
 import { test } from 'node:test';
 import { engineToolCatalog } from '../server/project-tools.ts';
@@ -108,6 +109,7 @@ test('Skills parity maps the owner controls and shell.open_page lands only in th
     await tab.waitForURL(url + destination);
     await tab.getByRole('heading', { name: heading, exact: true }).waitFor();
     assert.equal(other.url(), url + '/apps');
+    proveTool(t, 'shell.open_page', 'lobby');
   }
 });
 

@@ -30,6 +30,7 @@ const design = {
   allowPaths: ['plugin.json', 'skills', 'LICENSE', 'NOTICE'],
 } as const;
 const guide = { pluginId: 'how-jenzi-works', version: '1.4.0' } as const;
+export const bundledGuidanceIds = [guide, ...jiniPins, design].map(({ pluginId }) => pluginId);
 const require = createRequire(import.meta.url);
 
 const navigation: Partial<Record<string, string>> = {

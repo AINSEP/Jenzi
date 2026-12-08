@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { toolCoverage } from './om-gate.mjs';
+import { isE2E, planSuite } from './suite-plan.mjs';
+export const scopes = ['lobby', 'workspace', 'opted-in entries', 'browser add-on', 'hosted workspace'];
+const exact = ids => Array.isArray(ids) && ids.every(id => typeof id === 'string' && id.length && id === id.trim()) && new Set(ids).size === ids.length;
+export function checkCoverage({ catalog, evidence, allowlist, base }) {
+  assert.deepEqual(Object.keys(catalog).sort(), [...scopes].sort(), 'Missing or unexpected fixture catalog scope');
+  assert(Array.isArray(evidence) && evidence.every(({ scope }) => scopes.includes(scope)), 'Missing or invalid passing tool evidence');
+  assert([allowlist, base].every(value => value && typeof value === 'object' && !Array.isArray(value)), 'Missing current or base allowlist');
+  const union = new Map(), perScope = {}, tested = new Set();
+  for (const [index, scope] of scopes.entries()) {
+    const { registry, mcp, pluginLoaders, unavailable } = catalog[scope];
+    assert(exact(registry) && registry.length && exact(mcp) && (index >= 3 || mcp.length)
+      && exact(pluginLoaders) && Array.isArray(unavailable), 'Incomplete fixture catalog: ' + scope);
+    const executable = new Set([...registry, ...mcp, ...pluginLoaders]);
+    assert(exact(unavailable.map(row => row.id)) && unavailable.every(({ id, reason }) =>
+      !executable.has(id) && typeof reason === 'string' && reason.trim()), 'Invalid unavailable tools: ' + scope);
+    for (const { id } of unavailable) if (!union.has(id)) union.set(id, false);
+    for (const id of executable) union.set(id, true);
+    const proved = new Set(evidence.filter(row => row.scope === scope).map(row => row.id));
+    assert([...proved].every(id => executable.has(id)), 'Proof for an unavailable or unknown tool: ' + scope);
+    for (const id of proved) tested.add(id);
+    perScope[scope] = { proven: proved.size, total: executable.size, unavailable };
+  }
+  const result = toolCoverage({ catalog: [...union].map(([name, available]) => ({ name, available })), tested, allowlist, base, capabilities: [] });
+  return { ...result, perScope, total: [...union.values()].filter(Boolean).length };
+}
+
+if (import.meta.main) {
+  const [root, count = '1'] = process.argv.slice(2);
+  assert(root && Number.isInteger(+count) && +count > 0, 'Pass the fixture artifact directory and shard count');
+  const read = path => JSON.parse(readFileSync(path, 'utf8'));
+  const folder = index => join(root, `fixture-tools-${index}`);
+  const shards = planSuite(Number(count));
+  const catalogShard = shards.findIndex(({ files }) => files.includes('apps/shell/e2e/ai-tool-coverage.test.mjs'));
+  const catalog = read(join(folder(catalogShard), 'tool-catalog.json'));
+  const evidence = shards.flatMap(({ files }, i) => {
+    const receipt = read(join(folder(i), 'covered-tools.json'));
+    assert.deepEqual(receipt.files, files.filter(isE2E), 'Missing fixture evidence in shard ' + i);
+    return receipt.tools;
+  });
+  const missing = new Set(Object.values(catalog).flatMap(scope => scope.unavailable.filter(row => row.missingReviewedPayload).map(row => row.id)));
+  assert(!missing.size, 'Missing digest-verified bundled payloads: ' + [...missing].sort().join(', '));
+  const path = 'development/ci/allowlist.json';
+  const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const baseSha = process.env.BASE_SHA || git('merge-base', 'HEAD', 'origin/main');
+  let base; try { base = JSON.parse(git('show', `${baseSha}:${path}`)); }
+  catch (error) { if (!(error.status > 0)) throw error; throw new Error('The reviewed bootstrap allowlist is required before the first merge.'); }
+  const result = checkCoverage({ catalog, evidence, allowlist: read(path), base });
+  for (const [scope, { proven, total, unavailable }] of Object.entries(result.perScope)) {
+    console.log(`${scope}: ${proven}/${total}`);
+    for (const { id, reason } of unavailable) console.log(`  Unavailable ${id}: ${reason}`);
+  }
+  console.log(`Union: ${result.covered.length}/${result.total}`);
+  for (const failure of result.failures) console.error(failure);
+  process.exitCode = Number(result.failures.length > 0);
+}

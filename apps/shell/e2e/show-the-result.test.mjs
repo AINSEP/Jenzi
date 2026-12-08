@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { readFile, readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -40,6 +41,7 @@ test('a scripted app turn can read the built-app memory recipe', { timeout: 60_0
   assert.ok(lobby.appMemory?.includes(file), 'Lobby must point to the built-app memory recipe');
   assert.equal(appChat.appMemory, lobby.appMemory);
   assert.ok(lobby.tools['diagnostics.memory.get']);
+  proveTool(t, toolId, 'workspace');
   assert.equal(appChat.tools['diagnostics.memory.get'], lobby.tools['diagnostics.memory.get']);
 });
 
@@ -123,20 +125,22 @@ test('scripted agent finishes on its saved result, once and only in the caller',
     assert.equal(caller.url(), here);
   });
 
-  const linked = await call('apps.create', { name: 'Linked task result', platform: 'linked' });
-  const linkedCaller = await page('/workspace?app=' + linked.id);
-  const task = { toolId: 'workspace.board', input: { command: { type: 'add', title: 'Write the handoff' } } };
-  const linkedResult = await send(linkedCaller, [task, open({ appId: linked.id, tab: 'Preview' })], 'Add Write the handoff to my task list');
-  const saved = toolOutput(linkedResult.results[0], task.toolId).tasks.find(item => item.title === 'Write the handoff');
-  assert.ok(saved);
-  assert.ok((await call('workspace.board', { id: linked.id })).tasks.some(item => item.id === saved.id));
-  const linkedPreview = '/workspace?app=' + linked.id + '&tab=preview';
-  assert.deepEqual(nav(linkedResult.events), [{ type: 'navigate', actor: 'agent', route: linkedPreview }]);
-  await linkedCaller.waitForURL(url + linkedPreview);
-  const build = await call('workspace.preview', { id: linked.id });
-  assert.ok(build.artifact?.webUrl, build.error ?? 'The linked workspace did not build a web Preview');
-  await linkedCaller.getByRole('tabpanel', { name: 'Preview' }).frameLocator('iframe[title="React web preview"]')
-    .getByRole('checkbox', { name: 'Write the handoff', exact: true }).waitFor({ timeout: 10_000 });
+  await t.test('checks the real linked Expo export', async () => {
+    const linked = await call('apps.create', { name: 'Linked task result', platform: 'linked' });
+    const linkedCaller = await page('/workspace?app=' + linked.id);
+    const task = { toolId: 'workspace.board', input: { command: { type: 'add', title: 'Write the handoff' } } };
+    const linkedResult = await send(linkedCaller, [task, open({ appId: linked.id, tab: 'Preview' })], 'Add Write the handoff to my task list');
+    const saved = toolOutput(linkedResult.results[0], task.toolId).tasks.find(item => item.title === 'Write the handoff');
+    assert.ok(saved);
+    assert.ok((await call('workspace.board', { id: linked.id })).tasks.some(item => item.id === saved.id));
+    const linkedPreview = '/workspace?app=' + linked.id + '&tab=preview';
+    assert.deepEqual(nav(linkedResult.events), [{ type: 'navigate', actor: 'agent', route: linkedPreview }]);
+    await linkedCaller.waitForURL(url + linkedPreview);
+    const build = await call('workspace.preview', { id: linked.id });
+    assert.ok(build.artifact?.webUrl, build.error ?? 'The linked workspace did not build a web Preview');
+    await linkedCaller.getByRole('tabpanel', { name: 'Preview' }).frameLocator('iframe[title="React web preview"]')
+      .getByRole('checkbox', { name: 'Write the handoff', exact: true }).waitFor({ timeout: 10_000 });
+  });
 
   const lobby = await page();
   const reference = { toolId: 'agent_plugin_how_jenzi_works', read: true, input: { file: 'references/design.json' } };

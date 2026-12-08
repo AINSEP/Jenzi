@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -30,4 +31,5 @@ test('a casual browser request can discover and call browser_open without expand
   assert.deepEqual(browserTurn, initial, 'A casual browser request expanded the initial roster');
   assert.deepEqual(JSON.parse((await readFile(browserLog, 'utf8')).trim()),
     { name: 'browser_open', arguments: { url: 'https://example.invalid/releases' } });
+  proveTool(t, 'ainsep.browser_open', 'browser add-on');
 });

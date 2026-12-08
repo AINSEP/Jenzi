@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -186,6 +187,8 @@ test('Skills AI lists installed skills and inspects files', { timeout: 120_000 }
   const { results } = await turn(steps, undefined, { message: 'List installed skills and inspect the Round A files.' });
   assert.deepEqual(toolOutput(results[0], steps[0].toolId), [installed]);
   assert.ok(toolOutput(results[1], steps[1].toolId).files.some(file => file.relativePath === 'references/example.md'));
+  proveTool(t, 'skills.list', 'lobby');
+  proveTool(t, 'skills.files', 'lobby');
   assert.deepEqual(await list(), [installed]);
 });
 

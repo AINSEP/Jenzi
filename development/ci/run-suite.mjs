@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { isE2E, planSuite } from './suite-plan.mjs';
+
+const [index = 0, count = 1] = process.argv.slice(2).map(Number);
+const shard = planSuite(count)[index];
+assert(shard && shard.files.length, 'No such deterministic test shard');
+const workspace = resolve(process.env.JENZI_CI_WORKSPACE ?? '..');
+const root = join(workspace, '.ci');
+const artifacts = join(root, `fixture-tools-${index}`);
+const repoScratch = resolve('ADS-memory/.local-artifacts/ci-runner');
+const home = process.env.JENZI_CI_HOME ?? join(root, `home-${index}`);
+rmSync(artifacts, { force: true, recursive: true });
+mkdirSync(artifacts, { recursive: true });
+const local = new Map(Object.entries({ 'agent-plugins': 5460, 'agy-approval': 5421, 'ai-tool-coverage': 5421,
+  'dock-parity': 5421, 'iframe-isolation': 5460, observability: 5460, 'preview-phone-panel': 5421,
+  'preview-repair': 5460, 'preview-storage': 5421, 'startup-timing': 5421 }));
+const ports = new Map([...local, ['cross-page-evals', 5700], ['engineering-guidance', 5421],
+  ['observability-generated', 5460], ['preview-package', 5450], ['preview-restart', 5690]]);
+const skip = {
+  'memory-chip': '^desktop renders Memory|^modal groups App|^Stop tears down|^Memory opens by keyboard|^desktop Memory omits',
+  'observability-generated': '^linked web crash',
+  'preview-status': "^agent reads the running Preview's runtime error",
+  'show-the-result': 'checks the real linked Expo export',
+};
+const failed = [], completedFixtures = [], proven = new Map();
+console.log(`Shard ${index + 1}/${count}: ${shard.files.length} files, ${Math.round(shard.seconds / 60)} measured minutes of tests`);
+for (const file of shard.files) {
+  const name = basename(file).replace(/\.(test|spec)\.(mjs|ts)$/, '');
+  const port = ports.get(name);
+  const scratch = name === 'cross-page-evals' ? resolve('ADS-memory/.local-artifacts/cross-page-evals')
+    : join(local.has(name) ? repoScratch : root, `scratch-${index}`, name);
+  const temp = join(root, `tmp-${index}`, name);
+  const env = { ...process.env, HOME: home, CODEX_HOME: join(home, '.codex'), CLAUDE_CONFIG_DIR: join(home, '.claude'),
+    TMPDIR: temp, TMP: temp, TEMP: temp, JENZI_TEST_SCRATCH_ROOT: scratch,
+    COREPACK_HOME: process.env.COREPACK_HOME ?? join(root, 'corepack'), JENZI_CDP_PORT: 'off',
+    JENZI_AGENT_PLUGINS_DIR: join(workspace, 'jini-se-plugin/packages/agent-plugins'),
+    JENZI_TOOL_EVIDENCE: join(temp, 'covered-tools.json'), JENZI_TOOL_CATALOG: join(artifacts, 'tool-catalog.json'),
+    PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH ?? join(root, 'chromium') };
+  for (const key of ['JENZI_PLUGIN_LIVE_ENGINE', 'JENZI_E2E_REPO_LOCAL', 'JENZI_PORT', 'JENZI_PORT_RANGE', 'JENZI_SHELL_DATA_DIR']) delete env[key];
+  if (name === 'engineering-guidance') delete env.JENZI_AGENT_PLUGINS_DIR; // This file substitutes its own missing and bad digests.
+  if (local.has(name)) env.JENZI_E2E_REPO_LOCAL = '1';
+  if (port) Object.assign(env, { JENZI_PORT: String(port), JENZI_PORT_RANGE: `${port}-${Math.floor(port / 10) * 10 + 9}` });
+  for (const dir of [home, env.TMPDIR, scratch]) mkdirSync(dir, { recursive: true });
+  rmSync(env.JENZI_TOOL_EVIDENCE, { force: true });
+  const vitest = file.endsWith('.ts') && !/from ['"]node:test['"]/.test(readFileSync(file, 'utf8'));
+  const args = vitest
+    ? ['corepack', 'pnpm', 'exec', 'vitest', 'run', '--maxWorkers=1', '--minWorkers=1', file]
+    : [process.execPath, '--experimental-test-module-mocks', '--test', '--test-concurrency=1',
+      ...(skip[name] ? [`--test-skip-pattern=${skip[name]}`] : []),
+      ...(isE2E(file) ? ['--test-reporter=spec', '--test-reporter-destination=stdout',
+        `--test-reporter=${fileURLToPath(new URL('./tool-evidence.mjs', import.meta.url))}`, '--test-reporter-destination=stdout'] : []), file];
+  console.log(`\n▶ ${file}`);
+  if (spawnSync('timeout', ['--kill-after=10s', file.endsWith('.ts') ? '70s' : '480s', ...args], { env, stdio: 'inherit' }).status !== 0) failed.push(file);
+  if (isE2E(file) && existsSync(env.JENZI_TOOL_EVIDENCE)) {
+    completedFixtures.push(file);
+    for (const row of JSON.parse(readFileSync(env.JENZI_TOOL_EVIDENCE, 'utf8'))) proven.set(JSON.stringify([row.scope, row.id]), row);
+  }
+}
+writeFileSync(join(artifacts, 'covered-tools.json'), JSON.stringify({ files: completedFixtures, tools: [...proven.values()] }) + '\n');
+if (failed.length) {
+  console.error('Failed test files:\n' + failed.join('\n'));
+  process.exitCode = 1;
+}

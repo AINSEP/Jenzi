@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { useFixturePorts } from './sandbox-shell.mjs';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -61,8 +62,7 @@ const timeout = { timeout: 95000 };
 async function setup(t) {
   const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
   assert.ok(scratchRoot && process.env.JENZI_E2E_REPO_LOCAL === '1');
-  assert.equal(process.env.JENZI_PORT_RANGE, '5670-5679');
-  assert.match(process.env.JENZI_PORT, /^567[0-9]$/);
+  useFixturePorts(t, '5670-5679');
   const fixture = await actionFixture(t, { scratchRoot, selectFixtureModel: model });
   const { id } = await fixture.call('apps.create', { name: 'Preview repair fixture', platform: 'react' });
   const read = () => fixture.call('workspace.read_source', { id });
@@ -301,7 +301,7 @@ test('Undo of a repair never overwrites the last working build with an invalid d
 async function setupExpo(t, { installed = true, firstBuild = false } = {}) {
   const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
   assert.ok(scratchRoot && process.env.JENZI_E2E_REPO_LOCAL === '1');
-  assert.equal(process.env.JENZI_PORT_RANGE, '5750-5759');
+  useFixturePorts(t, '5750-5759');
   const fixture = await actionFixture(t, { scratchRoot, previewListeners: true, selectFixtureModel: model });
   const { id } = await fixture.call('apps.create', { name: 'Expo repair fixture', platform: 'expo' });
   const sdk = join(fixture.profile, 'expo', 'sdk-' + expoDependencies.expo);

@@ -12,7 +12,7 @@ import * as shellCommands from '@jini-ai/platform/shell';
 import * as platformFs from '@jini-ai/platform/fs';
 import { chromium } from 'playwright';
 import { openExpoWebExport } from './expo-web-export.fixture.mjs';
-import { sandboxShell } from './sandbox-shell.mjs';
+import { sandboxShell, useFixturePorts } from './sandbox-shell.mjs';
 import { expoDependencies } from '../server/starter.ts';
 
 // Same narrow exporter seam as trash.test.mjs. Real pins, Board routes, static exports and shell lifecycle.
@@ -60,7 +60,7 @@ const buildChannel = channel('jenzi.preview.build');
 const boundedFetch = (url, options) => fetch(url, { signal: AbortSignal.timeout(5000), ...options });
 
 async function fixture(t, { scriptedStatus = false, profileParent = scratch, portRange = ports } = {}) {
-  assert.equal(process.env.JENZI_PORT_RANGE, portRange, 'Use the isolated preview range');
+  useFixturePorts(t, portRange);
   assert.ok(!process.env.JENZI_SHELL_DATA_DIR, 'Do not run against a configured shell profile');
   await mkdir(profileParent, { recursive: true });
   const data = await mkdtemp(join(profileParent, 'profile-'));
