@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { ToolInputError } from '@jini-ai/core';
-import { createShippingOperations, shippingCapabilities, ShippingInputError, type BackupPushResult, type ShippingTransport } from '@jenzi/shipping/server';
+import { createShippingOperations, shippingCapabilities, ShippingInputError, type BackupPushResult, type ShippingTransport, type SourcePushReceipt } from '@jenzi/shipping/server';
 import type { bindSecrets } from './secrets.ts';
 import { appIdPattern, type AppSummary, type Operations } from '../../../src/shared/contracts.ts';
 import { shippingPath } from '../../../src/shared/shell-pages.ts';
@@ -8,7 +8,7 @@ import type { createProjects } from '../../projects.ts';
 import type { bindAppBackend } from './app-backend.ts';
 import type { AgentToolScope } from '../../project-tools.ts';
 
-export { isShippingTool, shippingCapabilities, type ShippingTransport } from '@jenzi/shipping/server';
+export { isShippingTool, shippingCapabilities, watchSourcePushReceipt, type ShippingTransport } from '@jenzi/shipping/server';
 
 type ShippingTool = keyof typeof shippingCapabilities;
 type OwnerShippingTool = 'shipping.credential_save' | 'shipping.providers';
@@ -20,6 +20,7 @@ type ApprovalScope = Pick<AgentToolScope, 'windowId' | 'onConfirm'>;
 export interface ShippingSlice {
   dispatch(tool: ShippingTool, input: Record<string, unknown>, signal: AbortSignal, scope?: ApprovalScope): Promise<ShippingDispatchOutput>;
   ownerDispatch(tool: OwnerShippingTool, input: Record<string, unknown>, signal: AbortSignal): Promise<OwnerShippingOutput>;
+  watchReceipt(input: Record<string, unknown>): Promise<(receive: (receipt: SourcePushReceipt | null) => void) => () => void>;
   download(request: IncomingMessage, response: ServerResponse, path: string): Promise<void>;
 }
 
@@ -83,6 +84,11 @@ export function bindShipping({ projects, appBackend, origin, ownerId, secrets, t
   return {
     dispatch: (...args) => shipping.dispatch(...args).catch(rethrow),
     ownerDispatch: (...args) => shipping.ownerDispatch(...args).catch(rethrow),
+    async watchReceipt(input) {
+      const principalId = windowBinding(input.windowId);
+      const { id } = await app(input.id);
+      return receive => shipping.watchReceipt(id, principalId, receive);
+    },
     download,
   };
 }

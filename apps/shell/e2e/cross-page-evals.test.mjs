@@ -347,6 +347,14 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   const denied = await reviewPush('Deny');
   assert.equal(toolOutput(denied.results[2], 'shipping.push').pushed, false);
   assert.deepEqual(github.writeRoutes(), [], 'GitHub must not be written after Deny');
+  const receiptIn = page => page.getByRole('status', { name: 'Source push receipt' });
+  assert.equal(await receiptIn(caller).count(), 0, 'Deny must not produce a success receipt');
+  const receiptObserver = await f.page('/', { waitUntil: 'domcontentloaded' });
+  const watching = receiptObserver.waitForResponse(response => response.ok()
+    && response.request().postDataJSON()?.tool === 'shipping.watch_push_receipt', wait);
+  void watching.catch(() => {});
+  await receiptObserver.goto(f.url + ship, { waitUntil: 'domcontentloaded' });
+  await watching;
   const { results, events, token } = await reviewPush('Allow once');
   assert.notEqual(token, denied.token);
   const plan = toolOutput(results[1], 'shipping.push_plan');
@@ -373,10 +381,13 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   }
   assert.deepEqual(github.unexpected, []);
 
-  await t.test('Ship sends only the approved repaired revision and shows a receipt',
-    { todo: 'The delegated push has an MCP receipt but no independently rendered receipt' }, async () => {
-    assert.ok(await caller.getByText(/pushed.*octo\/backups/i).first().isVisible(),
-      'Approved repaired revision reached the fake branch but no source-push receipt was visible');
+  await t.test('Ship sends only the approved repaired revision and shows a receipt', async () => {
+    const receipt = receiptIn(caller);
+    await receipt.waitFor(wait);
+    assert.equal(await receipt.getByText(`Source pushed to ${pushed.repository} · ${pushed.branch}.`, { exact: true }).isVisible(), true);
+    assert.equal(await receipt.getByText(marker.revision, { exact: true }).isVisible(), true);
+    assert.equal(await receipt.getByRole('link', { name: `View commit ${github.commitSha}` }).getAttribute('href'), pushed.commitUrl);
+    assert.equal(await receiptIn(receiptObserver).count(), 0, 'The same app in another window must not receive the receipt');
   });
 
   await caller.reload({ waitUntil: 'domcontentloaded' });

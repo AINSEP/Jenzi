@@ -11,17 +11,24 @@ import { Icon } from '@jini-ai/ui';
 import { FetchQueryProvider, useFetchQuery } from '@jini-ai/ui/fetch-query';
 import { GitBackupCard } from '@jini-ai/admin/screens/import-export/GitBackupCard';
 import { agentHandle } from '@jini-ai/core/agent-handles';
+import type { SourcePushReceipt } from '../receipt';
 import { sourceText, useShippingBackup, useSourceDownload, useShippingConnections, type ShippingBackupPort, type ShippingConnectionsPort } from './hooks';
 export type { ShippingBackupPort, ShippingConnectionsPort } from './hooks';
+export { watchSourcePushReceipt, type SourcePushReceipt } from '../receipt';
 import './tovu.css';
 
-export function ShippingView({ id, appName, header, download, port, backup, confirmation }: {
+export function ShippingView({ id, appName, header, download, port, backup, confirmation, receipt }: {
   id: string; appName: string; header: ReactNode; download: Parameters<typeof SourceDownload>[0]['download'];
-  port: ShippingConnectionsPort; backup: ShippingBackupPort; confirmation?: ReactNode;
+  port: ShippingConnectionsPort; backup: ShippingBackupPort; confirmation?: ReactNode; receipt?: SourcePushReceipt;
 }) {
   return <section className="jini-page jenzi-ship">
     {header}
     <SourceDownload key={id} download={download} />
+    {receipt && <div role="status" aria-label="Source push receipt"><Notice tone="success">
+      <p>Source pushed to {receipt.repository} · {receipt.branch}.</p>
+      <p>Source revision <code>{receipt.revision}</code></p>
+      <a href={receipt.commitUrl} target="_blank" rel="noreferrer">View commit {receipt.commitSha}</a>
+    </Notice></div>}
     <ShippingConnections key={id + ':connections'} port={port} backup={backup} appName={appName} />
     {confirmation}
   </section>;

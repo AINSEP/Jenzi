@@ -24,7 +24,7 @@ import { attachedFolders, bindFolders, FolderPickerBusy } from './composition/sl
 import { routeHost } from './daemon-http.ts';
 import { createObservability, type MemoryPreviews, type ReadMemorySnapshot } from './composition/observability.ts';
 import { createObservabilityRoutes } from './composition/observability-routes.ts';
-import { isShippingTool, type ShippingTransport } from './composition/slices/shipping.ts';
+import { isShippingTool, watchSourcePushReceipt, type ShippingTransport } from './composition/slices/shipping.ts';
 import { BadRequest, createProjectTools, object, string, type AgentToolScope } from './project-tools.ts';
 import { turnPageContext } from './page-context.ts';
 import type { PortPlan } from './port-plan.ts';
@@ -611,6 +611,19 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     }
   }
 
+  async function streamSourcePushReceipt(input: Record<string, unknown>, response: ServerResponse, signal: AbortSignal) {
+    const watch = await projects.shipping.watchReceipt(input);
+    signal.throwIfAborted();
+    const stream = openToolStream(response, signal);
+    const unwatch = watch(receipt => { if (!signal.aborted) stream.send('receipt', receipt); });
+    try {
+      if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+    } finally {
+      unwatch();
+      await stream.close();
+    }
+  }
+
   async function pluginSurfaceRequest(request: IncomingMessage, response: ServerResponse, path: string, asset: boolean) {
     if (request.headers.host !== new URL(origin).host) return json(response, 403, { error: 'This action requires the local Jenzi shell.' });
     if (asset) {
@@ -802,10 +815,15 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
         const input = object(value);
         if (typeof tool === 'string' && /^(workspace|design)\./.test(tool)
           && typeof input.id === 'string' && appIdPattern.test(input.id)) failedApp = input.id;
-        if (isShippingTool(tool) || tool === 'shipping.credential_save' || tool === 'shipping.providers') response.setHeader('Cache-Control', 'no-store');
-        if ((isShippingTool(tool) || tool === 'shipping.credential_save' || tool === 'shipping.providers') &&
+        const shipRequest = isShippingTool(tool) || tool === 'shipping.credential_save' || tool === 'shipping.providers' || tool === watchSourcePushReceipt;
+        if (shipRequest) response.setHeader('Cache-Control', 'no-store');
+        if (shipRequest &&
             (request.headers['sec-fetch-site'] !== 'same-origin' || request.headers.authorization !== undefined)) {
           return json(response, 403, { error: 'Open Ship in the local Jenzi shell.' });
+        }
+        if (tool === watchSourcePushReceipt) {
+          await streamSourcePushReceipt(input, response, signal);
+          return;
         }
         if (tool === 'shipping.push' && request.headers.accept === 'text/event-stream') {
           await streamSourcePush(input, response, signal);

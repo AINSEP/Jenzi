@@ -1,5 +1,7 @@
+import { EventEmitter } from 'node:events';
 import { ToolInputError } from '@jini-ai/core';
 import type { ConfirmationSurfaceSpec } from '@jini-ai/ui/mcp-ui/surfaces';
+import type { SourcePushReceipt } from '../receipt.ts';
 import { createShippingGitHub, shippingProviders, slot, type ProviderId, type ShippingTransport } from './github.ts';
 import { packageSource, sourceInventory } from './artifacts.ts';
 import { SiteBackupPlanStore, SiteBackupPushJobs, formatByteSize, type BackupPushResult } from './store.ts';
@@ -62,6 +64,15 @@ export function createShippingOperations({
   const files = new SiteBackupPlanStore<{ archive: File }>({}, { ttlMs: 5 * 60_000 });
   const pushes = new SiteBackupPlanStore<ReviewedPush>({}, { ttlMs: 5 * 60_000 });
   const jobs = new SiteBackupPushJobs<BackupPushResult>({});
+  const receipts = new Map<string, SourcePushReceipt>();
+  const receiptEvents = new EventEmitter();
+  const receiptKey = (appId: string, principalId: string) => JSON.stringify([appId, principalId]);
+  function watchReceipt(appId: string, principalId: string, receive: (receipt: SourcePushReceipt | null) => void) {
+    const key = receiptKey(appId, principalId);
+    receive(receipts.get(key) ?? null);
+    receiptEvents.on(key, receive);
+    return () => { receiptEvents.off(key, receive); };
+  }
   async function inventory(id: string, signal: AbortSignal) {
     const saved = await readSource(id, signal);
     return sourceInventory(saved.files, id, saved.revision);
@@ -147,7 +158,17 @@ export function createShippingOperations({
       const slot = (await secrets.shippingRows(id)).find(row => row.id === plan.credentialId);
       if (!slot || slot.savedAt !== plan.savedAt) return refuse('The GitHub source connection changed. Plan again.');
       active.throwIfAborted();
-      return backup.commit(plan.remote, plan.inventory, progress);
+      const result = await backup.commit(plan.remote, plan.inventory, progress);
+      const { repository, branch, commitSha, commitUrl } = result;
+      const receipt = { repository, branch, commitSha, commitUrl, revision: plan.inventory.revision };
+      const receiptId = receiptKey(id, principalId);
+      // Keep a bounded replay for this window when Ship is reopened. The job can publish
+      // as soon as GitHub confirms the commit, independently of the assistant's final reply.
+      receipts.delete(receiptId);
+      receipts.set(receiptId, receipt);
+      if (receipts.size > 128) receipts.delete(receipts.keys().next().value!);
+      receiptEvents.emit(receiptId, receipt);
+      return result;
     } });
     const outcome = await jobs.wait({ job, signal, budgetMs: 180_000 });
     if (outcome.state === 'done') return outcome.result;
@@ -200,6 +221,7 @@ export function createShippingOperations({
   return {
     dispatch,
     ownerDispatch,
+    watchReceipt,
     takeDownload: (id: string, planId: string) => files.take({ planId, principalId: ownerId, workspaceId: id }),
   };
 }
