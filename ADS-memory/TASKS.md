@@ -525,7 +525,7 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
 
 ## Cross-check of today's work (Codex jenzi-verify-today, 2026-12-07 evening)
 - [x] All report claims confirmed or fixed with red→green: tsc 22 errors → 0 (Coordinator re-ran: exit 0), push approval card is one unclipped card with Details, dock mode persists, trash flag, parity, two-tab-nav fixtures. Report: reports/jenzi-verify-today-report.md.
-- [ ] Known red, outside scope: Pages step 4 ("shipping.publish_plan is not available"), app-backend members (no data endpoint), native observability, agent_plugins.read_skill.
+- [ ] Known red, outside scope: Pages step 4 ("shipping.publish_plan is not available"), app-backend members (no data endpoint), native observability. 2026-12-08 triage (reports/jenzi-known-reds-report.md): Pages and members are unbuilt features, blocked on Jini/Tovu answers (non-force Pages ref update; no-mail member provisioning + origin/cookie isolation). Plans: reports/plans/known-red-{pages,app-backend-members}.md.
 - [x] Polish nit: the Ship page's Push section still shows the raw folder UUID ("Creates folder jenzi-<uuid>"). (audit 2026-12-08: done)
 - [x] COMMITTED 467c7da (owner "Commit and do whatever", 2026-12-07). .pnpm-store now gitignored.
 - [x] polish-4 DONE + committed 5de0678: Ship push names the app (ID under Details); agent_plugins.read_skill red→green.
