@@ -389,7 +389,7 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
 ## Build started (owner, 2026-12-05)
 - [ ] Codex jenzi-build-demo: Expo render proof, linked web+Expo demo, dark-glass default + swappable looks.
 - [x] Codex jenzi-build-plugin: load plugin into engines, how-Jenzi-works, observability skill. (audit 2026-12-08: done)
-- [ ] Then: self-fixing errors, undo, data/logins, download/GitHub/publish. 2026-12-08: preview-repair plan approved with cuts; Codex building (jenzi-build-preview-repair).
+- [ ] Then: self-fixing errors, undo, data/logins, download/GitHub/publish. 2026-12-08: preview "Fix it" bounded repair SHIPPED (see git log; report reports/jenzi-preview-repair-build-report.md). Left: Expo repair, data/logins, publish.
 - [-] npm publish of Jini agent-plugins 0.7.6: NOT confirmed; branch pushed to public GitHub only. (audit 2026-12-08: overtaken)
 
 ## Screen-layout canvas (owner, 2026-12-06) - NOW HIGH PRIORITY, in a new "Design" nav section
