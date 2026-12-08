@@ -569,3 +569,4 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
   - reply-reattach plan: 6b1859af-68a4-83e9-8661-ece29a1371aa.
 - Jini h4 Markdown went to tovu-86.
 
+- [ ] (owner order relayed by tovu-86, 2026-12-08) CI on push and PR, plus the every-tool coverage gate (shrink-only exceptions, target 0). Plan running in the cloud: 6b186b1f-18ec-83e8-bf17-3ce71a15418a. Approve it, then build, then report proven/total to tovu-86. Running alongside: fix-verify-lows 6b18666d and verify-reply-reattach 6b186693.
