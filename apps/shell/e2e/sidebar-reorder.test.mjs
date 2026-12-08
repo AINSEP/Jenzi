@@ -8,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import electron from 'electron';
 import { chromium } from 'playwright';
-import { actionFixture } from './action-fixture.mjs';
+import { actionFixture, unseal } from './action-fixture.mjs';
 
 // Vite rejects optimized browser modules beneath ADS-memory. Use the isolated checkout workspace.
 const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
@@ -37,12 +37,25 @@ async function pickup(nav, name, red) {
   await row.focus();
   await row.press('Space');
   assert.equal(await nav.locator('[data-part="root"][data-dragging="item"]').count(), 1, red);
+  // dnd-kit can announce the starting slot in the same frame as pickup. Wait for its live
+  // region so the next keystroke comes after the sensor's document listener and measurement.
+  await announcement(nav, new RegExp(`(?:Picked up ${name}\\.|${name} is over ${name}\\.)`));
   return row;
 }
 
-async function moveUp(nav, name, red) {
+async function announcement(nav, text) {
+  const regions = nav.locator('[aria-live]');
+  try {
+    await regions.filter({ hasText: text }).first().waitFor({ state: 'attached', timeout: visible.timeout });
+  } catch (error) {
+    throw new Error(`Expected sidebar announcement ${text}, got ${JSON.stringify(await regions.allTextContents())}`, { cause: error });
+  }
+}
+
+async function moveUp(nav, name, above, red) {
   await pickup(nav, name, red);
   await nav.page().keyboard.press('ArrowUp');
+  await announcement(nav, `${name} is over ${above}.`);
   await nav.page().keyboard.press('Space');
 }
 
@@ -89,7 +102,10 @@ async function desktopFixture(t) {
   const cdpURL = `http://127.0.0.1:${first + 1}`;
   let stopCurrent;
   t.after(async () => {
-    try { await stopCurrent?.(); } finally { await rm(scratch, { recursive: true, force: true, maxRetries: 5 }); }
+    try { await stopCurrent?.(); } finally {
+      await unseal(scratch);
+      await rm(scratch, { recursive: true, force: true, maxRetries: 5 });
+    }
   });
   async function launch() {
     const flags = process.platform === 'linux' && !process.env.DISPLAY ? ['--ozone-platform=headless', '--no-sandbox', '--disable-gpu'] : [];
@@ -167,16 +183,17 @@ test('Sidebar keyboard pickup and drop reorders, Escape cancels, and Enter still
   const nav = shellNav(page);
   await link(nav, 'Apps').waitFor(visible);
   const apps = await pickup(nav, 'Apps', 'Space must pick up the focused Apps link');
-  await nav.getByRole('status').filter({ hasText: 'Picked up Apps.' }).first().waitFor(visible);
   await page.keyboard.press('ArrowUp');
+  await announcement(nav, 'Apps is over Dashboard.');
   await page.keyboard.press('Space');
   await waitForOrder(nav, ['Apps', 'Dashboard']);
-  await nav.getByRole('status').filter({ hasText: 'Dropped Apps.' }).first().waitFor(visible);
+  await announcement(nav, /(?:Dropped|Moved) Apps\./);
   assert.equal(await apps.evaluate(node => node === document.activeElement), true);
   await pickup(nav, 'Apps');
   await page.keyboard.press('ArrowDown');
+  await announcement(nav, 'Apps is over Dashboard.');
   await page.keyboard.press('Escape');
-  await nav.getByRole('status').filter({ hasText: 'Stopped moving Apps.' }).first().waitFor(visible);
+  await announcement(nav, 'Stopped moving Apps.');
   await waitForOrder(nav, ['Apps', 'Dashboard']);
   assert.equal(await apps.evaluate(node => node === document.activeElement), true);
   await page.keyboard.press('Enter');
@@ -191,8 +208,11 @@ test('Migrated hidden links and reordered rows survive a full restart in the sam
   const nav = shellNav(first.page);
   await link(nav, 'Apps').waitFor(visible);
   assert.equal(await link(nav, 'Trash').count(), 0, 'The legacy hidden link must be migrated');
-  await moveUp(nav, 'Apps', 'Reordered rows cannot be saved without sortable pickup');
-  assert.deepEqual((await movedPrefs(first.page, 'apps')).hiddenItemIds, ['trash']);
+  await moveUp(nav, 'Apps', 'Dashboard', 'Reordered rows cannot be saved without sortable pickup');
+  const prefs = await movedPrefs(first.page, 'apps');
+  assert.equal(prefs.version, 1);
+  assert.deepEqual(prefs.hiddenItemIds, ['trash']);
+  assert.equal(prefs.order.groups.find(group => group.id === 'administration').items.at(-1), 'trash');
   await first.stop();
   const second = await fixture.launch();
   const restored = shellNav(second.page);
@@ -214,13 +234,17 @@ test('Reset sidebar links restores defaults after relaunch and leaves rail colla
   const reset = nav.getByRole('button', { name: 'Reset sidebar links', exact: true });
   assert.equal(await reset.count(), 1, 'Reset sidebar links must be available in the disclosure');
   await disclosure.click();
-  await moveUp(nav, 'Apps');
+  await moveUp(nav, 'Apps', 'Dashboard');
   await movedPrefs(page, 'apps');
+  const collapse = nav.getByRole('button', { name: 'Collapse sidebar', exact: true });
+  await collapse.click();
+  await nav.getByRole('button', { name: 'Expand sidebar', exact: true }).click();
   await disclosure.click();
   await nav.getByRole('checkbox', { name: 'Settings', exact: true }).uncheck();
   assert.equal(await link(nav, 'Settings').count(), 0);
   const rail = () => page.evaluate(() => localStorage.getItem('jenzi-shell-sidebar'));
   const railBefore = await rail();
+  assert.equal(railBefore, '0', 'The expanded rail preference must be explicitly saved');
   await reset.click();
   await waitForOrder(nav, ['Dashboard', 'Apps']);
   assert.equal(await rail(), railBefore, 'Reset must not rewrite the independent rail preference');
@@ -228,7 +252,7 @@ test('Reset sidebar links restores defaults after relaunch and leaves rail colla
   await link(nav, 'Settings').waitFor(visible);
   assert.deepEqual((await readPrefs(page)).hiddenItemIds, []);
   await disclosure.click();
-  await nav.getByRole('button', { name: 'Collapse sidebar', exact: true }).click();
+  await collapse.click();
   await stop();
   const second = await fixture.launch();
   const restored = shellNav(second.page);
@@ -275,7 +299,7 @@ test('Sidebar registry commands and drag share saved preferences, with no stale 
   await assert.rejects(invoke(tools[0], { itemId: 'not-a-sidebar-item', index: 0 }));
   await assert.rejects(invoke(tools[1], { itemId: 'trash', visible: 'yes' }));
   assert.deepEqual(await readPrefs(page), before);
-  await moveUp(nav, 'Dashboard');
+  await moveUp(nav, 'Dashboard', 'Apps');
   await waitForOrder(nav, ['Dashboard', 'Apps']);
   const after = await movedPrefs(page, 'dashboard');
   assert.deepEqual(after.hiddenItemIds, ['trash']);
