@@ -32,6 +32,9 @@ const shellLabels: AdminShellLabels = {
 const openRoute = (routePath: string) => navigation.navigate({ base: '', routePath });
 const replaceRoute = (routePath: string) => navigation.navigate({ base: '', routePath }, { replace: true });
 const administration = 'Administration';
+const sidebarGroupIds = new Map<string | undefined, string>([
+  [undefined, 'workshop'], ['Add-ons', 'add-ons'], [administration, 'administration'],
+]);
 const workspaceScope = { id: 'local' };
 function PageBar({ chatOpen, toggleChat, memory }: { chatOpen: boolean; toggleChat: () => void; memory: ReactNode }) {
   const t = useT();
@@ -129,7 +132,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   const interfaceSettings = useInterfaceSettings();
   const t = useT();
   const labels = Object.fromEntries(Object.entries(shellLabels).map(([key, label]) => [key, t(label)])) as unknown as AdminShellLabels;
-  const translateNav = useTranslatedNav();
+  const translateNav = useTranslatedNav(sidebarGroupIds);
   const dashboard = () => <Dashboard apps={apps} openChat={openChat} />;
   const appNav = useAppNav({ apps: apps.apps, loading: apps.loading, activeApp, pathname, route, navigate: openRoute });
   // A deep link to an unknown or trashed app never falls back to another app.

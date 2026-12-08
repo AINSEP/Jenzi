@@ -120,7 +120,7 @@ test('checkboxes follow Mono’s black and white, not the browser’s default bl
   tab.on('pageerror', error => t.diagnostic(error.stack ?? String(error)));
   for (const mode of ['light', 'dark']) {
     await look(tab, call, 'mono', mode);
-    const links = tab.locator('.jenzi-sidebar-links');
+    const links = tab.locator('.jini-admin-sidebar-links');
     await links.waitFor(visible);
     if (!await links.evaluate(el => el.open)) await links.locator('summary').click();
     const box = links.getByRole('checkbox').first();

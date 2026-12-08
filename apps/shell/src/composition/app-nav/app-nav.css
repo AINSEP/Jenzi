@@ -1,5 +1,5 @@
 /* Jenzi | <app> sidebar tabs. A two-segment switch on the sidebar's own surface, then the panel's rows. */
-.jenzi-app-nav { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.jenzi-app-nav { display: flex; flex: 1; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .jenzi-app-nav .jini-ui-tab-bar {
   display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px; margin: 0 0 var(--space-1); padding: 3px;
   background: var(--surface-2); border: 1px solid var(--nav-border); border-radius: var(--r-md);
@@ -28,7 +28,8 @@
 /* The unavailable message may wrap. Real app names still end in an ellipsis when needed. */
 .jenzi-app-nav[data-app-status="unavailable"] .jini-ui-tab-bar-item { white-space: normal; overflow-wrap: anywhere; }
 .jenzi-app-nav .jini-ui-tab-bar-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.jenzi-app-nav-panel { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.jenzi-app-nav-panel { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.jenzi-app-nav[data-app-tab] .jini-sortable { display: none; }
 
 /* The app tab opens on the app's name, which is also its switcher, and where it runs. */
 .jenzi-app-nav-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: 2px 0 var(--space-2); }
@@ -71,3 +72,4 @@
   font-size: var(--text-2xs); font-weight: var(--weight-strong); line-height: 16px; color: var(--muted);
 }
 .jenzi-app-nav-panel .cms-item.active[data-soon]::after { border-color: currentColor; color: inherit; opacity: .7; }
+.cms-nav.is-rail .jenzi-app-nav-panel .cms-item[data-soon]::after { display: none; }

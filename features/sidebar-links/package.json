@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "exports": {
-    "./react": "./src/react/index.tsx"
+    "./react": "./src/react/hooks.ts"
   },
   "peerDependencies": {
     "react": "19.2.4",

@@ -1,28 +1,35 @@
 /* Sidebar links: pinned to the foot of the sidebar, on the sidebar's own surface. One compact row:
    the Sidebar links disclosure, then the rail toggle as an icon button. Its options open beneath. */
-.cms-foot.jenzi-sidebar-foot {
-  position: sticky; bottom: -10px; z-index: 1; display: flex; align-items: flex-start; gap: var(--space-1);
+.jenzi-app-nav-panel > .cms-foot {
+  position: sticky; bottom: -10px; z-index: 1; order: 1;
   margin-block-end: -10px; padding-block: var(--space-2) 10px; background: var(--nav-bg);
 }
-.jenzi-sidebar-foot .jenzi-sidebar-links { flex: 1; min-width: 0; }
-.cms-foot.jenzi-sidebar-foot .cms-rail-toggle-row { flex: none; margin: 0; }
-.cms-foot.jenzi-sidebar-foot .cms-rail-toggle { width: 32px; height: 32px; padding: 0; border-color: transparent; }
-.cms-nav.is-rail .cms-foot.jenzi-sidebar-foot { justify-content: center; }
-.jenzi-sidebar-links { font-size: var(--text-sm); color: var(--muted); }
-.jenzi-sidebar-links summary {
+.jini-admin-sidebar-controls { display: flex; align-items: flex-start; gap: var(--space-1); }
+.jini-admin-sidebar-controls .jini-admin-sidebar-links { flex: 1; min-width: 0; }
+.jini-admin-sidebar-controls .cms-rail-toggle-row { flex: none; margin: 0; }
+.jini-admin-sidebar-controls .cms-rail-toggle { width: 32px; height: 32px; padding: 0; border-color: transparent; }
+.cms-nav.is-rail .jini-admin-sidebar-controls { justify-content: center; }
+.jini-admin-sidebar-links { font-size: var(--text-sm); color: var(--muted); }
+.jini-admin-sidebar-links summary {
   display: flex; align-items: center; gap: var(--space-2); min-height: 32px; padding: 6px 10px; border-radius: var(--r-md);
   font-weight: var(--weight-body); cursor: pointer; list-style: none;
 }
-.jenzi-sidebar-links summary::-webkit-details-marker { display: none; }
+.jini-admin-sidebar-links summary::-webkit-details-marker { display: none; }
 /* "▸ Sidebar links": the disclosure triangle leads, pointing down while open. */
-.jenzi-sidebar-links summary::before {
+.jini-admin-sidebar-links summary::before {
   content: ''; flex: none; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
   transform: rotate(-45deg); transition: transform 120ms ease;
 }
-.jenzi-sidebar-links[open] summary::before { transform: translateY(-2px) rotate(45deg); }
-.jenzi-sidebar-links summary:hover { background: var(--surface-2); color: var(--fg); }
-.jenzi-sidebar-link-options {
+.jini-admin-sidebar-links[open] summary::before { transform: translateY(-2px) rotate(45deg); }
+.jini-admin-sidebar-links summary:hover { background: var(--surface-2); color: var(--fg); }
+.jini-admin-sidebar-link-options {
   display: grid; gap: 2px; max-height: 30vh; overflow-y: auto; padding: var(--space-1) 10px var(--space-2);
   color: var(--fg-2);
 }
-@media (prefers-reduced-motion: reduce) { .jenzi-sidebar-links summary::before { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .jini-admin-sidebar-links summary::before { transition: none; } }
+.jini-admin-sidebar-link-options label { display: flex; align-items: center; gap: var(--space-1); }
+.jini-admin-sidebar-link-options button {
+  justify-self: start; border: 0; border-radius: var(--r-sm); padding: 5px 6px;
+  background: transparent; color: var(--fg); font: inherit; cursor: pointer;
+}
+.jini-admin-sidebar-link-options button:hover:not(:disabled) { background: var(--surface-2); }

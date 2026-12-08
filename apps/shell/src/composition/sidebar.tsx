@@ -1,7 +1,9 @@
 import { Sidebar, useSidebar, type SidebarNavProps } from '@jini-ai/admin/react';
 import type { AdminShellLabels, AdminShellSidebarArgs } from '@jini-ai/admin/react/shell';
 import { RemixIcon, useT } from '@jini-ai/ui';
-import { SidebarLinks, filterNav, useSidebarLinks } from '@jenzi/sidebar-links/react';
+import { useExpandRailOnEmptyClick, useJenziSidebarCustomization } from '@jenzi/sidebar-links/react';
+import '@jini-ai/ui/sortable/style.css';
+import { useOwnerSidebarAgent } from '../app/hooks';
 import type { ColorMode } from './slices/appearance';
 import { SidebarTabs, type AppNav } from './app-nav';
 
@@ -16,24 +18,30 @@ export const navIcons: Readonly<Record<string, string>> = {
  * Use the shared sidebar's active and rail behavior with Jini's RemixIcon renderer. "Soon" rows get
  * the same CSS pill as the App admin rows, so it stays out of the row's accessible name.
  */
-function SidebarItems({ groups }: Pick<SidebarNavProps, 'groups'>) {
+function SidebarItems({ groups, customization, railLabels, navId }: Pick<SidebarNavProps, 'groups'> & {
+  customization: ReturnType<typeof useJenziSidebarCustomization>;
+  railLabels: Pick<AdminShellLabels, 'expandSidebar' | 'collapseSidebar'>;
+  navId: string;
+}) {
   const t = useT();
   const { railTooltipProps } = useSidebar();
+  useExpandRailOnEmptyClick(navId);
   const renderItem: NonNullable<SidebarNavProps['renderItem']> = (item, { active, href }) =>
     <a className={active ? 'cms-item active' : 'cms-item'} href={href}
       aria-current={active ? 'page' : undefined} data-soon={item.soon ? t('Soon') : undefined} {...railTooltipProps(item.label)}>
       <RemixIcon name={navIcons[item.id] ?? 'file-line'} size={16} /><span>{item.label}</span>
     </a>;
-  return <Sidebar.Nav groups={groups} renderItem={renderItem} />;
+  return <Sidebar.CustomizableNav groups={groups} renderItem={renderItem} customization={customization}
+    expandLabel={t(railLabels.expandSidebar)} collapseLabel={t(railLabels.collapseSidebar)} />;
 }
 
 /** Compose Jini's sidebar slots in the order used by Tovu's admin shell. */
-export function ShellSidebar({ sidebarProps, setDrawerOpen, nav, appNav, colorMode, railLabels }: AdminShellSidebarArgs & {
+export function ShellSidebar({ sidebarProps, setDrawerOpen, nav, session, appNav, colorMode, railLabels }: AdminShellSidebarArgs & {
   appNav: AppNav; colorMode: ColorMode;
   railLabels: Pick<AdminShellLabels, 'expandSidebar' | 'collapseSidebar'>;
 }) {
   const t = useT();
-  const links = useSidebarLinks();
+  const customization = useJenziSidebarCustomization(useOwnerSidebarAgent(session.user.id));
   return <Sidebar {...sidebarProps}>
     <Sidebar.MobileHeader title={t("Navigation")} onClose={() => setDrawerOpen(false)} />
     <a className="sidebar-brand" href="/">
@@ -44,10 +52,6 @@ export function ShellSidebar({ sidebarProps, setDrawerOpen, nav, appNav, colorMo
       <span>Jenzi</span>
     </a>
     <SidebarTabs nav={appNav}
-      jenzi={<SidebarItems groups={filterNav(nav, links.hidden)} />} />
-    <Sidebar.Footer className="jenzi-sidebar-foot">
-      <SidebarLinks groups={nav} links={links} navId={sidebarProps.id} />
-      <Sidebar.RailToggle expandLabel={t(railLabels.expandSidebar)} collapseLabel={t(railLabels.collapseSidebar)} />
-    </Sidebar.Footer>
+      jenzi={<SidebarItems groups={nav} customization={customization} railLabels={railLabels} navId={sidebarProps.id} />} />
   </Sidebar>;
 }

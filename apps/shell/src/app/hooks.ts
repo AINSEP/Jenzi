@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useAdminTheme, type AdminShellSessionController } from '@jini-ai/admin/react/shell';
+import { getAgentModelContext } from '@jini-ai/agentic/dom';
 import { requestAssistantPrompt } from '@jini-ai/admin/shell/lib/assistant-prompt-bus';
 import { isEscapeOwnedByInnerLayer } from '@jini-ai/admin/shell/lib/escape-owned-by-inner-layer';
 import { orFallbackSync } from '@jini-ai/core/errors/idioms';
@@ -22,6 +23,19 @@ const localSession: AdminShellSessionController = {
 };
 
 export function useLocalSession() { return localSession; }
+
+export function useOwnerSidebarAgent(userId: string) {
+  return useMemo(() => {
+    const isEnabled = () => userId === 'local' && window.top === window &&
+      ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname);
+    if (!isEnabled()) return undefined;
+    const modelContext = getAgentModelContext({ host: { candidates: () => [
+      'modelContext' in document ? document.modelContext : undefined,
+      'modelContext' in navigator ? navigator.modelContext : undefined,
+    ] } });
+    return modelContext ? { modelContext, isEnabled } : undefined;
+  }, [userId]);
+}
 
 const dockOpenKey = 'jenzi-shell-dock-open';
 
@@ -101,12 +115,12 @@ const themeKit = { applyAdminTheme, defaultAdminTheme, resolveColorScheme };
 export const useShellTheme: typeof useAdminTheme = (scope, options) =>
   useAdminTheme(scope, { ...options, useThemeKit: () => themeKit });
 
-export function useTranslatedNav() {
+export function useTranslatedNav(groupIds: ReadonlyMap<string | undefined, string>) {
   const t = useT();
   return useCallback<NonNullable<import('@jini-ai/admin/react/shell').AdminShellHostProps['translateNav']>>(({ groups }) =>
-    groups.map(({ label, items }) => ({ label: label && t(label), items: items.map(item => ({
+    groups.map(({ label, items }) => ({ id: groupIds.get(label) ?? `group:${label}`, label: label && t(label), items: items.map(item => ({
       ...item, label: t(item.label), href: Object.hasOwn(addonsPaths, item.id) ? addonsPaths[item.id as keyof typeof addonsPaths] : item.href,
-    })) })), [t]);
+    })) })), [groupIds, t]);
 }
 
 const visibleLayers = {

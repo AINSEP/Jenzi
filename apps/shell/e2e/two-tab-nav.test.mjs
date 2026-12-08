@@ -60,7 +60,7 @@ test('two-tab sidebar: Jenzi holds the workshop, the app tab holds the selected 
   assert.equal(await selectedTab(tabs), 'Jenzi');
   assert.deepEqual(await linkNames(panel), ['Dashboard', 'Apps', 'Plugins', 'Agent plugins', 'Skills', 'Integrations', 'Settings', 'Appearance', 'Secrets', 'Observability', 'Trash'],
     'The Jenzi tab lists only workshop links; Design and Workspace belong to an app');
-  await nav.locator('.jenzi-sidebar-links').waitFor(visible);
+  await nav.locator('.jini-admin-sidebar-links').waitFor(visible);
 
   // No app: the app tab offers just the switcher. The old "Pick an app to see its Build, Design
   // and Preview." hint was removed on the owner's call.
@@ -69,7 +69,7 @@ test('two-tab sidebar: Jenzi holds the workshop, the app tab holds the selected 
   assert.equal(await panel.getByText(/to see its Build, Design and Preview/).count(), 0, 'The pick-an-app hint is gone');
   assert.equal(await panel.getByText('Pick an app', { exact: true }).count(), 0, 'The pick-an-app hint is gone');
   assert.equal(tab.url(), url + '/', 'Switching sidebar tabs must not navigate');
-  await nav.locator('.jenzi-sidebar-links').waitFor(visible);
+  await nav.locator('.jini-admin-sidebar-links').waitFor(visible);
   const options = await switcher.locator('option').allInnerTexts();
   assert.ok(options.includes('All apps') && options.includes('Chore Board') && options.includes('Garden Log'),
     `The switcher lists every app and All apps (${options})`);
@@ -118,7 +118,7 @@ test('two-tab sidebar: Jenzi holds the workshop, the app tab holds the selected 
   await panel.getByRole('link', { name: 'Settings', exact: true }).click();
   await tab.waitForURL(url + '/settings');
   assert.equal(await selectedTab(tabs), 'Jenzi');
-  await nav.locator('.jenzi-sidebar-links').waitFor(visible);
+  await nav.locator('.jini-admin-sidebar-links').waitFor(visible);
   // Jenzi-wide Secrets list every scope.
   await panel.getByRole('link', { name: 'Secrets', exact: true }).click();
   await tab.waitForURL(url + '/secrets');
@@ -126,7 +126,7 @@ test('two-tab sidebar: Jenzi holds the workshop, the app tab holds the selected 
   assert.equal(await main.getByRole('combobox', { name: 'Scope' }).inputValue(), '');
   await tabs.getByRole('tab', { name: 'Garden Log', exact: true }).click();
   await panel.getByRole('link', { name: 'Expo preview', exact: true }).waitFor(visible);
-  await nav.locator('.jenzi-sidebar-links').waitFor(visible);
+  await nav.locator('.jini-admin-sidebar-links').waitFor(visible);
 
   // All apps is the exit to the app cards.
   await switcher.selectOption({ label: 'All apps' });
@@ -266,14 +266,14 @@ test('two-tab sidebar: the agent switches app and tab with apps.open and shell.o
 
 test('two-tab sidebar: the foot is one compact row, Sidebar links on the left and the rail toggle on the right, pinned to the bottom', { timeout: 120_000 }, async t => {
   const { tab, nav } = await sidebarPage(t, () => '/');
-  const links = nav.locator('.jenzi-sidebar-links summary', { hasText: 'Sidebar links' });
+  const links = nav.locator('.jini-admin-sidebar-links summary', { hasText: 'Sidebar links' });
   const collapse = nav.getByRole('button', { name: 'Collapse sidebar', exact: true });
   await links.waitFor(visible);
   await collapse.waitFor(visible);
   const geometry = () => tab.evaluate(() => {
     const box = element => { const r = element.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, mid: r.top + r.height / 2, centre: r.left + r.width / 2 }; };
     const sidebar = document.querySelector('.cms-nav');
-    const summary = sidebar.querySelector('.jenzi-sidebar-links summary');
+    const summary = sidebar.querySelector('.jini-admin-sidebar-links summary');
     const toggle = sidebar.querySelector('.cms-rail-toggle');
     const marker = summary && getComputedStyle(summary, '::before').content;
     const trailing = summary && getComputedStyle(summary, '::after').content;

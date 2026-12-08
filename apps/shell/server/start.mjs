@@ -37,6 +37,7 @@ export async function startShell({
     // Deep Jini hook paths are listed too: one found late (after the cache was
     // built) is bundled in a new generation with its own React -> black window.
     optimizeDeps: { include: ['@jenzi/preview > qrcode.react', '@jini-ai/canvas/sketch-editor', '@jini-ai/canvas/adapters/excalidraw', '@excalidraw/excalidraw', '@jini-ai/admin/shell/hooks/use-sidebar-empty-click-toggle.hooks',
+      '@jini-ai/admin/react/sidebar-customization', '@jini-ai/agentic/dom', '@jini-ai/ui/sortable', '@jini-ai/ui/sortable/react',
       '@jini-ai/admin/screens/plugins/PluginRow', '@jini-ai/admin/screens/plugins/AgentPluginRow',
       '@jini-ai/admin/screens/plugins/AgentPluginSurfaceFrame', '@jini-ai/admin/screens/plugins/hooks/use-admin-surface-frame.hooks',
       '@jini-ai/admin/screens/plugins/rules', '@jini-ai/admin/screens/plugins/rules-context', '@jini-ai/ui/tab-strip', '@jini-ai/ui-kit/react', '@jini-ai/admin/react/kit', '@jini-ai/ui/admin-widgets', '@jini-ai/agent-plugins/admin-surfaces', '@jini-ai/ui/panel-kit', '@jini-ai/admin/shell/lib/execution-settings-ledger',
