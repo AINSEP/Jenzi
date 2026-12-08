@@ -1,9 +1,15 @@
 # Jenzi E2E sweep
-HEAD `aae1d24` baseline is in progress. [Live counts and log names](../.local-artifacts/suite-sweep/results.tsv)
-- AI Providers — CLI admission-check fixture gets `undefined` instead of a refusal after repo-local setup in `24790d2`. Candidate staged in scratch.
-- AINSEP bridge — four cases hit `old.includes(from)`. The Codex roster call changed in `467c7da`. Candidate staged in scratch.
-- App Backend — member visibility and publish-one-record both stop at `generated app has no data endpoint`. Too big. [Plan](plans/sweep-app-backend-members.md)
-- Appearance modal — obsolete Agent chat locator after `2ee94a1`. Candidate staged in scratch.
-- Browser intent — initial roster has 10 tools, not 11, after the Jini 0.7.8 update in `467c7da`. Candidate staged in scratch.
-- Design controls — obsolete theme-toggle label after `467c7da`. Candidate staged in scratch.
-- Design export — React iframe blocked by the repo-local fixture before the heading assertion. Opt-in candidate staged in scratch using `4367cd3`.
+- Baseline `07e2519` — all 72 files accounted for (57 run, 15 excluded), 312 TAP results, 251 pass, 55 fail, 6 built-in skips. See [exact exclusions and setup follow-up](plans/sweep-environment.md).
+- TypeScript passed and boundary CI passed with nine reviewed findings. No allowance edits. Fix verification used `d721958` and the final rebase onto `e8ccb38`.
+- AI Providers — combobox timed out at live DNS and CLI refusal was `undefined`; stubbed only fixture DNS and exercised the real checkout guard (`467c7da`, `24790d2)). Both 2/2 twice, then 8/8.
+- AINSEP bridge — four `old.includes(from)` failures and a no-match payload that was not an array. Updated the v0.7.8 stub and asserted ranked hits (`467c7da)). 4/4 twice.
+- Browser intent — `10 !== 11` after `467c7da`; assert the initial budget and identical rosters before browser delegation. 1/1 twice.
+- Appearance — retired Agent chat locator in modal and sidebar `null.closest`. Upstream `c2bb5ed` refreshed selectors. Modal 1/1 twice. Sidebar 1/1 twice after rebase. Stay-on-tab had two Code matches after the sidebar wrapper (`a5f0944`), then 1/1 twice with an exact label.
+- Design controls — obsolete theme-toggle label and inner picker expected an opaque surface (`467c7da`, `8262aad)). Assert the current labels, themed wrapper and transparent select. 1/1 twice.
+- Design samples — missing old title heading, then font failures and four local HTTP 400s after a locator probe. Left the test unchanged. [Plan](plans/sweep-design-samples.md).
+- Design and Workspace Undo — premature AI completion and missing native source write. Use the existing fixture checkpoint and current delegated trace (`5c9386e`, `7ef466b)). Design targeted 1/1 twice, then 3/3. Native owner and Workspace each 1/1 twice.
+- Native receipts and unverified edits — Antigravity ended with `event: error` because fixtures used CommonJS in Node ESM. Mirrored upstream `4a68f58` in the unverified fixture. 8/8 and 12/12, each twice.
+- Guidance and Agent Plugins — staged the simulated cache outage after `EISDIR` (1/1 twice). The reviewed payload remains unavailable. Agent Plugins 17/19 on the corrected run. Engineering Guidance full rerun had 7 passes, 5 fails and 3 skips.
+- App Backend — member and publish-one-record both stopped at `generated app has no data endpoint`. [Existing plan](plans/sweep-app-backend-members.md).
+- Shipping — baseline Pages stopped at `shipping.publish_plan is not available`. [Existing plan](plans/sweep-shipping-pages.md). Download ZIP was red on the sweep and passed 3/3 isolated retries (3/4 overall), so no change.
+- Fixture setup reruns and checks added upstream — Design board files, generated Observability, Preview packages and storage, two-tab navigation and Cross-page passed after setup corrections. [Details](plans/sweep-environment.md). Supplemental upstream files: Vue 2/2 with offline npm on PATH, AI tool coverage 4/4 after `4009601`, startup timing 5 passes and 3 TODOs..
