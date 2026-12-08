@@ -1,0 +1,12 @@
+# Jenzi Vue starter build
+- `jenzi/visible-shell` from `07e2519`; Vue only. Pushed `267b734` (red cases), `c087707` (implementation), `6aa99e6` (vendor asset typecheck scope), and `40df9b3` (isolated linked test ports).
+- Managed Vue uses the existing New App picker, app ID provisioning, and esbuild/iframe Preview. No install, CDN, sibling lookup, or Expo phone UI. Angular was not added.
+- npm `vue-3.5.43.tgz` matched registry SHA-512 integrity; 673,182 B; SHA-256 `9ab4d3b320a0ef7f0174039a622bb3a81c2c59d8808824250723b3b3f94511c6`.
+- Unmodified `vue.runtime.esm-browser.prod.js` 111,433 B; SHA-256 `41cd1dce54e6396e7aa3fa8a4b60182f383ef73ae448d3f4a352522199dc4a44`. MIT `LICENSE` 1,091 B; SHA-256 `1bb85cc9b13b81ef41c81c51866172fc345e0503c86726a6755b796590b70175`. Both in shell package dry run.
+- Red: “New App has no Vue radio” (0 vs 1); `apps.create` returned 400, “Choose React, React Native (Expo), or Web + Expo.”
+- Green twice each (`pnpm -C apps/shell e2e --test-name-pattern=… e2e/vue-starter.test.mjs`): “✔ Vue New App seeds source and renders an interactive Preview offline”; “✔ Vue starter dev binds the assigned PORT offline.”
+- `pnpm -C apps/shell exec tsc --noEmit`: baseline green; vendor asset produced “TS7034: Variable 'n' implicitly has type 'any'”; narrow asset exclusion green twice. `pnpm -s jenzi:boundaries:ci`: green, 9 reviewed findings, no allowance changes.
+- Regression suites: `appearance` 13/13 (including New App), `app-actions` 1/1 (including named starter), `preview-phone-panel` 1/1.
+- `preview-status` 4/5; the linked tail stopped at “Use the preview approval card to download the Expo dependencies.” Offline fixture setup returned `ENOTCACHED`; cold Expo fetch approval is pending.
+- `linked-preview-browser` port red: “JENZI_PORT must be between 5540 and 5549.” Isolated boot and app creation passed twice after the fix; the full browser smoke still waited for the unavailable linked Preview.
+- Both Vue cases and both gates also passed after updating to shared branch tip `f2559bc`.
