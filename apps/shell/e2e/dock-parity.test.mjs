@@ -92,7 +92,7 @@ async function workspace(t, { name = 'Dock workspace', messages, viewport = { wi
   await setupPage?.(page);
   await page.goto(shell.url + '/workspace?app=' + id);
   await visible(page.getByRole('heading', { level: 1, name, exact: true }));
-  // Workspace shows the sidebar's app tab, which has no Agent chat row; the top bar toggle is on every page.
+  // Open the dock from the top bar without leaving the workspace.
   if (!await dock(page).isVisible()) await page.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
   await visible(dock(page).getByPlaceholder('Message Jenzi…'));
   return { page, id, legacyId };

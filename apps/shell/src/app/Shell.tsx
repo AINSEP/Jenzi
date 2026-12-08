@@ -170,14 +170,13 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
     { id: 'templates', description: 'Templates',
       render: () => <section className="jini-page"><PageHeader title="Templates" /></section> },
     { id: 'dashboard', description: 'Dashboard', nav: { label: 'Dashboard', order: 0 }, render: dashboard },
-    { id: 'agent-chat', description: 'Chat with the Jenzi agent', nav: { label: 'Agent chat', order: 1 },
-      render: dashboard },
+    { id: 'agent-chat', description: 'Chat with the Jenzi agent', render: dashboard },
   ];
   return <AdminShell title="Jenzi" apiBase="/api" workspace={workspaceScope} adminBase=""
     defaultPanelId="dashboard" railStorageKey="jenzi-shell-sidebar" navigation={panelNavigation} panels={panels.map(recoverPanel)} labels={labels} translateNav={translateNav} colorScheme={colorMode}
     useHostSession={useLocalSession} useThemeHook={useShellTheme}
     themeEnvironment={themeEnvironment}
-    slots={{ login: () => null, sidebar: (args) => <ShellSidebar {...args} openChat={openChat} appNav={appNav} colorMode={colorMode} railLabels={shellLabels} />,
+    slots={{ login: () => null, sidebar: (args) => <ShellSidebar {...args} appNav={appNav} colorMode={colorMode} railLabels={shellLabels} />,
       topbar: <PageBar chatOpen={chatOpen} toggleChat={chatOpen ? closeChat : openChat}
         memory={<ObservabilityMemorySlot apps={apps.apps} />} />,
       assistantAside: <DockKit>

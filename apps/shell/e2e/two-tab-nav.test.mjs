@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
@@ -28,6 +29,30 @@ const linkNames = async panel => (await panel.getByRole('link').allInnerTexts())
 const sectionRow = (panel, label) => panel.getByRole('link', { name: new RegExp(`^${label}(?: Soon)?$`) });
 const selectedTab = async tabs => (await tabs.getByRole('tab', { selected: true }).innerText()).trim();
 
+test('two-tab sidebar: Agent chat stays off the sidebar but opens from Dashboard, the top bar and a bookmark', { timeout: 120_000 }, async t => {
+  const { tab, nav, tabs, url, page } = await sidebarPage(t, () => '/');
+  const main = tab.locator('main');
+  await tabs.getByRole('tab', { name: 'Jenzi', exact: true, selected: true }).waitFor(visible);
+  assert.equal(await nav.getByText('Agent chat', { exact: true }).count(), 0, 'Agent chat must not have a sidebar row');
+
+  const toggle = tab.getByRole('group', { name: 'App controls' }).getByRole('button', { name: 'Toggle assistant', exact: true });
+  const composer = tab.getByRole('complementary', { name: 'Assistant' }).getByPlaceholder('Message Jenzi…');
+  await composer.waitFor({ ...visible, state: 'hidden' });
+  await main.getByRole('button', { name: /^Agent chat\b/ }).click();
+  await composer.waitFor(visible);
+  assert.equal(tab.url(), url + '/');
+  await toggle.click();
+  await composer.waitFor({ ...visible, state: 'hidden' });
+  await toggle.click();
+  await composer.waitFor(visible);
+  assert.equal(tab.url(), url + '/');
+
+  const bookmark = await page('/agent-chat');
+  await bookmark.getByRole('complementary', { name: 'Assistant' }).getByPlaceholder('Message Jenzi…').waitFor(visible);
+  assert.equal(bookmark.url(), url + '/agent-chat');
+  await tab.screenshot({ path: join(scratchRoot, 'agent-chat-after.png') });
+});
+
 test('two-tab sidebar: Jenzi holds the workshop, the app tab holds the selected app, with a switcher and Local label', { timeout: 120_000 }, async t => {
   const { apps, tab, nav, tabs, panel, switcher, url, call } = await sidebarPage(t, () => '/');
   await tabs.waitFor(visible);
@@ -35,7 +60,6 @@ test('two-tab sidebar: Jenzi holds the workshop, the app tab holds the selected 
   assert.equal(await selectedTab(tabs), 'Jenzi');
   assert.deepEqual(await linkNames(panel), ['Dashboard', 'Apps', 'Plugins', 'Agent plugins', 'Skills', 'Integrations', 'Settings', 'Appearance', 'Secrets', 'Observability', 'Trash'],
     'The Jenzi tab lists only workshop links; Design and Workspace belong to an app');
-  await panel.getByRole('button', { name: 'Agent chat', exact: true }).waitFor(visible);
   await nav.locator('.jenzi-sidebar-links').waitFor(visible);
 
   // No app: the app tab offers just the switcher. The old "Pick an app to see its Build, Design

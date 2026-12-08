@@ -67,7 +67,6 @@
 @media (min-width: 641px) {
   .admin-chat-dock.is-expanded { flex-basis: min(680px, 62vw); width: min(680px, 62vw); }
 }
-.cms-chat-action { border: 0; background: transparent; font-family: inherit; text-align: start; }
 .dashboard-chat-action { font: inherit; text-align: start; cursor: pointer; color: inherit; }
 .admin-chat-dock-drop > .jini-chat-pane { width: 100%; }
 

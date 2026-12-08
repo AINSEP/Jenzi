@@ -5,25 +5,22 @@ import { SidebarLinks, filterNav, useSidebarLinks } from '@jenzi/sidebar-links/r
 import type { ColorMode } from './slices/appearance';
 import { SidebarTabs, type AppNav } from './app-nav';
 
-/** The assistant's one icon: the top bar toggle, the sidebar row and the Dashboard action. */
+/** Shared by the top bar toggle and Dashboard action. */
 export const assistantIcon = 'sparkling-2-line';
 export const navIcons: Readonly<Record<string, string>> = {
   design: 'palette-line', apps: 'apps-2-line', workspace: 'code-box-line',
-  dashboard: 'dashboard-line', 'agent-chat': assistantIcon, settings: 'settings-3-line', appearance: 'brush-3-line', secrets: 'key-2-line', trash: 'delete-bin-line',
+  dashboard: 'dashboard-line', settings: 'settings-3-line', appearance: 'brush-3-line', secrets: 'key-2-line', trash: 'delete-bin-line',
   observability: 'pulse-line', plugins: 'plug-line', 'agent-plugins': 'box-3-line', skills: 'file-list-3-line', integrations: 'links-line',
 };
 /**
  * Use the shared sidebar's active and rail behavior with Jini's RemixIcon renderer. "Soon" rows get
  * the same CSS pill as the App admin rows, so it stays out of the row's accessible name.
  */
-function SidebarItems({ groups, openChat }: Pick<SidebarNavProps, 'groups'> & { openChat: () => void }) {
+function SidebarItems({ groups }: Pick<SidebarNavProps, 'groups'>) {
   const t = useT();
   const { railTooltipProps } = useSidebar();
   const renderItem: NonNullable<SidebarNavProps['renderItem']> = (item, { active, href }) =>
-    item.id === 'agent-chat' ? <button type="button" className="cms-item cms-chat-action"
-      onClick={openChat} {...railTooltipProps(item.label)}>
-      <RemixIcon name={navIcons[item.id]} size={16} /><span>{item.label}</span>
-    </button> : <a className={active ? 'cms-item active' : 'cms-item'} href={href}
+    <a className={active ? 'cms-item active' : 'cms-item'} href={href}
       aria-current={active ? 'page' : undefined} data-soon={item.soon ? t('Soon') : undefined} {...railTooltipProps(item.label)}>
       <RemixIcon name={navIcons[item.id] ?? 'file-line'} size={16} /><span>{item.label}</span>
     </a>;
@@ -31,8 +28,8 @@ function SidebarItems({ groups, openChat }: Pick<SidebarNavProps, 'groups'> & { 
 }
 
 /** Compose Jini's sidebar slots in the order used by Tovu's admin shell. */
-export function ShellSidebar({ sidebarProps, setDrawerOpen, nav, openChat, appNav, colorMode, railLabels }: AdminShellSidebarArgs & {
-  openChat: () => void; appNav: AppNav; colorMode: ColorMode;
+export function ShellSidebar({ sidebarProps, setDrawerOpen, nav, appNav, colorMode, railLabels }: AdminShellSidebarArgs & {
+  appNav: AppNav; colorMode: ColorMode;
   railLabels: Pick<AdminShellLabels, 'expandSidebar' | 'collapseSidebar'>;
 }) {
   const t = useT();
@@ -47,7 +44,7 @@ export function ShellSidebar({ sidebarProps, setDrawerOpen, nav, openChat, appNa
       <span>Jenzi</span>
     </a>
     <SidebarTabs nav={appNav}
-      jenzi={<SidebarItems groups={filterNav(nav, links.hidden)} openChat={() => { setDrawerOpen(false); openChat(); }} />} />
+      jenzi={<SidebarItems groups={filterNav(nav, links.hidden)} />} />
     <Sidebar.Footer className="jenzi-sidebar-foot">
       <SidebarLinks groups={nav} links={links} navId={sidebarProps.id} />
       <Sidebar.RailToggle expandLabel={t(railLabels.expandSidebar)} collapseLabel={t(railLabels.collapseSidebar)} />

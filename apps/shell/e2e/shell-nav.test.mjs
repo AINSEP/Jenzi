@@ -190,11 +190,12 @@ test('the page bar right-aligns the app controls on the history row, sits tight 
   assert.ok(topbar.bottom - topbar.top <= 34, `The page bar is ${topbar.bottom - topbar.top}px tall`);
   assert.ok(title.top - topbar.bottom <= 24, `The page heading sits ${title.top - topbar.bottom}px under the page bar`);
 
-  // One sparkle icon for the assistant: the toggle, the sidebar row and the Dashboard action.
+  // The top bar and Dashboard share the assistant sparkle icon.
   const toggle = tab.getByRole('group', { name: 'App controls' }).getByRole('button', { name: 'Toggle assistant' });
   assert.equal(await toggle.locator('i.ri-sparkling-2-line').count(), 1, 'The assistant toggle is not the sparkle');
   assert.equal(await toggle.locator('i.ri-chat-3-line').count(), 0);
-  assert.equal(await nav.getByRole('button', { name: 'Agent chat', exact: true }).locator('i.ri-sparkling-2-line').count(), 1);
+  const chatAction = tab.locator('main').getByRole('button', { name: /^Agent chat\b/ });
+  assert.equal(await chatAction.locator('i.ri-sparkling-2-line').count(), 1);
   assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
   await toggle.click();
   const dock = tab.getByRole('complementary', { name: 'Assistant' });

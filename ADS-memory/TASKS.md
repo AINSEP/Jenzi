@@ -222,7 +222,7 @@ tools at all.
 
 ## In flight
 
-- [ ] **Wave 1, Codex (2026-12-07).** Every brief carries the REUSE RULE (Tovu first, then Jini).
+- [x] **Wave 1, Codex (2026-12-07).** (audit 2026-12-08: all three shell fixes landed; Agent chat row removed) Every brief carries the REUSE RULE (Tovu first, then Jini).
   - **Cloud build, shell fixes:** https://chatgpt.com/local/6b16f65f-1db8-83e9-af57-d25c4bae7035. Branch base `jenzi/cloud-base` (ea0b4c8 + brief). Fixes:
     - remove the Agent chat sidebar row;
     - app names cut off in the sidebar;
