@@ -85,14 +85,21 @@
         "jenzi.bridge_action"
       ],
       "executable": 57,
-      "proven": 7,
+      "proven": 14,
       "provenIds": [
         "agent_plugins.list",
+        "appearance.export",
+        "appearance.import",
+        "apps.create",
         "apps.list",
+        "apps.open",
         "diagnostics.memory.get",
+        "execute_delegated_tool",
         "execute_readonly_delegated_tool",
         "list_agents",
         "secrets.list",
+        "shell.open_page",
+        "shell.page_context",
         "skills.list"
       ]
     },
@@ -197,17 +204,30 @@
         "jenzi.bridge_action"
       ],
       "executable": 91,
-      "proven": 9,
+      "proven": 22,
       "provenIds": [
         "agent_plugins.list",
+        "apps.open",
+        "design.board.create",
+        "design.screen.add",
         "diagnostics.memory.get",
         "execute_delegated_tool",
         "execute_readonly_delegated_tool",
         "list_agents",
+        "secrets.delete",
         "secrets.list",
+        "shell.page_context",
+        "shipping.connect",
+        "shipping.push",
+        "shipping.push_plan",
         "skills.list",
+        "workspace.delete_files",
+        "workspace.preview_status",
         "workspace.read",
-        "workspace.rename_app"
+        "workspace.rename_app",
+        "workspace.turns",
+        "workspace.undo_turn",
+        "workspace.write_files"
       ]
     },
     "opted-in entries": {
@@ -346,9 +366,10 @@
       "mcp": [],
       "unavailable": [],
       "executable": 11,
-      "proven": 2,
+      "proven": 3,
       "provenIds": [
         "ainsep.browser_list_tabs",
+        "ainsep.browser_open",
         "ainsep.browser_snapshot"
       ]
     },
@@ -446,22 +467,40 @@
     }
   },
   "union": {
-    "proven": 13,
+    "proven": 31,
     "executable": 111,
     "provenIds": [
       "agent_plugins.list",
       "ainsep.browser_list_tabs",
+      "ainsep.browser_open",
       "ainsep.browser_snapshot",
+      "appearance.export",
+      "appearance.import",
+      "apps.create",
       "apps.list",
+      "apps.open",
+      "design.board.create",
+      "design.screen.add",
       "diagnostics.memory.get",
       "execute_delegated_tool",
       "execute_readonly_delegated_tool",
       "list_agents",
       "read_tool_result",
+      "secrets.delete",
       "secrets.list",
+      "shell.open_page",
+      "shell.page_context",
+      "shipping.connect",
+      "shipping.push",
+      "shipping.push_plan",
       "skills.list",
+      "workspace.delete_files",
+      "workspace.preview_status",
       "workspace.read",
-      "workspace.rename_app"
+      "workspace.rename_app",
+      "workspace.turns",
+      "workspace.undo_turn",
+      "workspace.write_files"
     ],
     "uncoveredIds": [
       "agent_plugin_how_jenzi_works",
@@ -473,20 +512,15 @@
       "agent_plugins.uninstall",
       "ainsep.browser_extract",
       "ainsep.browser_handoff",
-      "ainsep.browser_open",
       "ainsep.browser_record",
       "ainsep.browser_screenshot",
       "ainsep.browser_upload",
       "ainsep.list_connected_browsers",
       "ainsep.select_browser",
       "ainsep.switch_browser",
-      "appearance.export",
       "appearance.get",
-      "appearance.import",
       "appearance.set",
-      "apps.create",
       "apps.delete",
-      "apps.open",
       "cancel_run",
       "collections_entry_create",
       "collections_entry_list",
@@ -495,12 +529,10 @@
       "collections_entry_update",
       "describe_tool",
       "design.board.add_sample",
-      "design.board.create",
       "design.board.list",
       "design.board.open",
       "design.board.remove",
       "design.image.read",
-      "design.screen.add",
       "design.screen.capture",
       "design.screen.duplicate",
       "design.screen.read",
@@ -521,19 +553,13 @@
       "plugins.list",
       "plugins.remove",
       "search_tools",
-      "secrets.delete",
       "settings_get_effective",
       "settings_list_definitions",
       "settings_set_value",
       "shell.back",
       "shell.forward",
-      "shell.open_page",
-      "shell.page_context",
-      "shipping.connect",
       "shipping.connections",
       "shipping.download",
-      "shipping.push",
-      "shipping.push_plan",
       "shipping.verify",
       "skills.files",
       "skills.remove",
@@ -554,14 +580,9 @@
       "workspace.backend_stop",
       "workspace.board",
       "workspace.build",
-      "workspace.delete_files",
       "workspace.phone_qr",
-      "workspace.preview_status",
       "workspace.refresh_preview",
-      "workspace.terminal",
-      "workspace.turns",
-      "workspace.undo_turn",
-      "workspace.write_files"
+      "workspace.terminal"
     ]
   },
   "cases": [
@@ -635,6 +656,152 @@
         "read_tool_result"
       ],
       "case": "Advertised tool has no scripted execution (large returned source reassembled from real MCP pages)"
+    },
+    {
+      "file": "apps/shell/e2e/cross-page-evals.test.mjs",
+      "case": "Dashboard \u2192 Design \u2192 Workspace \u2192 Ship reviews and pushes only the approved saved revision.",
+      "ids": [
+        "apps.create",
+        "apps.open",
+        "shell.page_context",
+        "execute_delegated_tool"
+      ],
+      "check": "Created named React app, route receipt and caller page context.",
+      "scope": "lobby"
+    },
+    {
+      "file": "apps/shell/e2e/cross-page-evals.test.mjs",
+      "case": "Dashboard \u2192 Design \u2192 Workspace \u2192 Ship reviews and pushes only the approved saved revision.",
+      "ids": [
+        "apps.open",
+        "shell.page_context",
+        "design.board.create",
+        "design.screen.add",
+        "workspace.read",
+        "workspace.write_files",
+        "workspace.preview_status",
+        "secrets.list",
+        "shipping.connect",
+        "shipping.push_plan",
+        "shipping.push"
+      ],
+      "check": "Matches selected Design IDs, saved repaired source and rendered Preview, redacted Secrets and approved fake ref receipt with exact bytes.",
+      "scope": "workspace"
+    },
+    {
+      "file": "apps/shell/e2e/cross-page-evals.test.mjs",
+      "case": "Design \u2192 Workspace \u2192 app Secrets denies then approves deletion in the selected app only.",
+      "ids": [
+        "secrets.delete",
+        "secrets.list"
+      ],
+      "check": "Deny retains the app secret; approval deletes only the selected app secret, no sibling/global changes.",
+      "scope": "workspace"
+    },
+    {
+      "file": "apps/shell/e2e/browser-intent.test.mjs",
+      "case": "a casual browser request can discover and call browser_open without expanding the initial roster",
+      "ids": [
+        "ainsep.browser_open"
+      ],
+      "check": "Exact browser fixture invocation and URL from the companion log.",
+      "scope": "browser add-on"
+    },
+    {
+      "file": "apps/shell/e2e/workspace-undo.test.mjs",
+      "case": "undo reverses only the AI turn and keeps the owner's edit",
+      "ids": [
+        "workspace.write_files",
+        "workspace.read",
+        "workspace.delete_files",
+        "workspace.undo_turn",
+        "workspace.turns",
+        "apps.open"
+      ],
+      "check": "Source/journal checks, preserved owner changes, exact delete receipt, conflict and correct Diff landing.",
+      "scope": "workspace"
+    },
+    {
+      "file": "apps/shell/e2e/appearance-2.test.mjs",
+      "case": "Appearance package fixes: delegated export preserves the font bytes and the package re-imports unchanged",
+      "ids": [
+        "appearance.export",
+        "appearance.import"
+      ],
+      "check": "Exact font bytes survive delegated package round-trip and imported theme is active.",
+      "scope": "lobby"
+    },
+    {
+      "file": "apps/shell/e2e/appearance-2.test.mjs",
+      "case": "Appearance package fixes: agent import is delegated in both contexts and activates the design system",
+      "ids": [
+        "appearance.import"
+      ],
+      "check": "Delegated lobby call changes saved theme. Workspace roster membership alone adds no proof.",
+      "scope": "lobby"
+    },
+    {
+      "file": "apps/shell/e2e/appearance-2.test.mjs",
+      "case": "Appearance 2: agents can export the active design system, and the guide documents it",
+      "ids": [
+        "appearance.export"
+      ],
+      "check": "Delegated export compared to the active package.",
+      "scope": "lobby"
+    },
+    {
+      "file": "apps/shell/e2e/tool-parity.test.mjs",
+      "case": "Skills parity maps the owner controls and shell.open_page lands only in the calling window",
+      "ids": [
+        "shell.open_page"
+      ],
+      "check": "Exact Skills and Integrations landing; observer is unchanged.",
+      "scope": "lobby"
+    },
+    {
+      "file": "apps/shell/e2e/workspace-undo-native-receipt.test.mjs",
+      "case": "codex apply_patch",
+      "ids": [
+        "codex:apply_patch"
+      ],
+      "check": "Fake engine native mutation is observed and journaled; Undo restores the original bytes.",
+      "scope": "nonbaseline"
+    },
+    {
+      "file": "apps/shell/e2e/workspace-undo-native-receipt.test.mjs",
+      "case": "antigravity Edit",
+      "ids": [
+        "antigravity:Edit"
+      ],
+      "check": "Fake engine native mutation is observed and journaled; Undo restores the original bytes.",
+      "scope": "nonbaseline"
+    },
+    {
+      "file": "apps/shell/e2e/workspace-undo-native-receipt.test.mjs",
+      "case": "claude Write",
+      "ids": [
+        "claude:Write"
+      ],
+      "check": "Fake engine native mutation is observed and journaled; Undo restores the original bytes.",
+      "scope": "nonbaseline"
+    },
+    {
+      "file": "apps/shell/e2e/workspace-undo-native-receipt.test.mjs",
+      "case": "claude Edit",
+      "ids": [
+        "claude:Edit"
+      ],
+      "check": "Fake engine native mutation is observed and journaled; Undo restores the original bytes.",
+      "scope": "nonbaseline"
+    },
+    {
+      "file": "apps/shell/e2e/workspace-undo-native-receipt.test.mjs",
+      "case": "claude MultiEdit",
+      "ids": [
+        "claude:MultiEdit"
+      ],
+      "check": "Fake engine native mutation is observed and journaled; Undo restores the original bytes.",
+      "scope": "nonbaseline"
     }
   ]
 }
