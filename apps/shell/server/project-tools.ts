@@ -186,6 +186,24 @@ function asksToStay(message: string) {
     || /\b(?:keep me here|keep (?:this|the current) (?:tab|page|view|screen|window) (?:open|selected))\b/i.test(request);
 }
 
+function openShellPage({ args, scope, queued }: { args: Record<string, unknown>; scope: AgentToolScope; queued: boolean }) {
+  const page = args.page as typeof openablePages[number];
+  if (args.tab !== undefined && page !== 'settings') throw new BadRequest('The AI agent tab belongs to Settings.');
+  const route = pagePaths[page] + (args.tab === 'agents' ? '?tab=agents' : '');
+  if (queued) scope.onLanding?.({ type: 'navigate', route, actor: 'agent' });
+  return { route, page, queued };
+}
+
+function runShellNavigation({ tool, args, scope }: {
+  tool: 'shell.open_page' | 'shell.back' | 'shell.forward'; args: Record<string, unknown>; scope: AgentToolScope;
+}) {
+  const queued = Boolean(scope.windowId && scope.onLanding && !asksToStay(scope.userMessage ?? ''));
+  if (tool === 'shell.open_page') return openShellPage({ args, scope, queued });
+  const direction = tool === 'shell.back' ? 'back' : 'forward';
+  if (queued) scope.onLanding?.({ type: 'history', direction, actor: 'agent' });
+  return { direction, queued };
+}
+
 function fileEntries(value: unknown): unknown[] {
   return Array.isArray(value) ? value : Object.entries(object(value)).map(([path, content]) => ({ path, content }));
 }
@@ -256,43 +274,82 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     throw new ToolInputError({ message: 'This Undo confirmation is no longer active. It was cancelled, already answered, or expired. Review the changes again.' });
   }
 
-  async function openApp(args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal) {
-    const app = await apps.open(args, scope.workspace?.id);
-    const { id } = app;
+  function pageForTab({ tabName, tab }: { tabName: string | undefined; tab: ReturnType<typeof workbenchTab> }) {
+    return tabName === 'design' ? 'design' : tabName === 'secrets' ? 'secrets' : tab ? 'workspace' : undefined;
+  }
+
+  function appOpenTab({ args, platform }: { args: Record<string, unknown>; platform: AppPlatform }) {
     const tabName = typeof args.tab === 'string' ? args.tab.toLowerCase() : undefined;
     const tab = tabName === 'phone' ? 'Preview' : workbenchTab(tabName);
-    const namedPage = tabName === 'design' ? 'design' : tabName === 'secrets' ? 'secrets' : tab ? 'workspace' : undefined;
+    const namedPage = pageForTab({ tabName, tab });
     if (tabName !== undefined && !namedPage) throw new BadRequest('Choose Code, Diff, Preview, Design, Phone, or Secrets.');
-    if (tabName === 'phone' && app.platform !== 'expo' && app.platform !== 'linked') throw new BadRequest('This app does not use Expo.');
-    const page = args.page ?? namedPage ?? (args.boardId !== undefined || args.screenId !== undefined ? 'design' : 'workspace');
+    if (tabName === 'phone' && platform !== 'expo' && platform !== 'linked') throw new BadRequest('This app does not use Expo.');
+    return { tabName, tab, namedPage };
+  }
+
+  function appOpenPage({ args, nav }: { args: Record<string, unknown>; nav: ReturnType<typeof appOpenTab> }) {
+    const selectsDesign = args.boardId !== undefined || args.screenId !== undefined;
+    const page = args.page ?? nav.namedPage ?? (selectsDesign ? 'design' : 'workspace');
     if (page !== 'workspace' && page !== 'design' && page !== 'secrets') throw new BadRequest('Choose Workspace, Design, or Secrets.');
-    if (namedPage && namedPage !== page) throw new BadRequest('The page and tab must match.');
-    if ((args.boardId !== undefined || args.screenId !== undefined) && page !== 'design'
-      || args.file !== undefined && (page !== 'workspace' || tab && tab !== 'Code')) {
+    if (nav.namedPage && nav.namedPage !== page) throw new BadRequest('The page and tab must match.');
+    validateOpenSelection({ page, selectsDesign, file: args.file, tab: nav.tab });
+    return page;
+  }
+
+  function validateOpenSelection({ page, selectsDesign, file, tab }: {
+    page: string; selectsDesign: boolean; file: unknown; tab: ReturnType<typeof appOpenTab>['tab'];
+  }) {
+    const codePage = page === 'workspace' && (!tab || tab === 'Code');
+    if (selectsDesign && page !== 'design' || file !== undefined && !codePage) {
       throw new BadRequest('Choose a selection that belongs to the destination page.');
     }
-    let destination: PageContext;
-    let item = app.name;
-    if (page === 'secrets') {
-      destination = { page, route: `${pagePaths.secrets}?app=${encodeURIComponent(id)}`, appId: id };
-    } else if (page === 'design') {
-      const boardId = args.boardId === undefined ? undefined : designId(args.boardId, 'board');
-      const screenId = args.screenId === undefined ? undefined : designId(args.screenId, 'screen');
-      if (screenId && !boardId) throw new BadRequest('Provide the Design board ID for this screen.');
-      const board = boardId ? await design.dispatch('design.board.open', id, { boardId }, signal) as OpenBoard : undefined;
-      const screen = screenId ? board?.screens.find(screen => screen.id === screenId) : undefined;
-      if (screenId && !screen) throw new BadRequest('Design screen not found on this board.');
-      destination = { page, route: designPath(id, boardId, screenId), appId: id, boardId, screenId,
-        selection: screenId ? { type: 'screen', id: screenId } : boardId ? { type: 'board', id: boardId } : undefined };
-      item = screen?.title ?? board?.title ?? item;
-    } else {
-      const file = args.file === undefined ? undefined : string(args.file, 150);
-      if (file !== undefined && !Object.hasOwn((await projects.readSource(id, signal)).files, file)) throw new BadRequest('File not found in this project.');
-      const landingTab = tab ?? (file ? 'Code' : undefined);
-      destination = { page: 'workspace', route: tabName === 'phone' ? workspacePhonePath(id) : workspaceLandingPath(id, landingTab, file), appId: id,
-        tab: landingTab && workbenchTabId(landingTab), file, selection: file ? { type: 'file', id: file } : undefined };
-      item = file ?? item;
-    }
+  }
+
+  function designSelection({ boardId, screenId }: { boardId: string | undefined; screenId: string | undefined }) {
+    return screenId ? { type: 'screen' as const, id: screenId } : boardId ? { type: 'board' as const, id: boardId } : undefined;
+  }
+
+  function designOpenIds(args: Record<string, unknown>) {
+    const boardId = args.boardId === undefined ? undefined : designId(args.boardId, 'board');
+    const screenId = args.screenId === undefined ? undefined : designId(args.screenId, 'screen');
+    if (screenId && !boardId) throw new BadRequest('Provide the Design board ID for this screen.');
+    return { boardId, screenId };
+  }
+
+  async function designDestination({ id, args, name, signal }: { id: string; args: Record<string, unknown>; name: string; signal: AbortSignal }) {
+    const { boardId, screenId } = designOpenIds(args);
+    const board = boardId ? await design.dispatch('design.board.open', id, { boardId }, signal) as OpenBoard : undefined;
+    const screen = screenId ? board?.screens.find(screen => screen.id === screenId) : undefined;
+    if (screenId && !screen) throw new BadRequest('Design screen not found on this board.');
+    const destination: PageContext = { page: 'design', route: designPath(id, boardId, screenId), appId: id, boardId, screenId,
+      selection: designSelection({ boardId, screenId }) };
+    return { destination, item: screen?.title ?? board?.title ?? name };
+  }
+
+  async function workspaceDestination({ id, args, name, nav, signal }: {
+    id: string; args: Record<string, unknown>; name: string; nav: ReturnType<typeof appOpenTab>; signal: AbortSignal;
+  }) {
+    const file = args.file === undefined ? undefined : string(args.file, 150);
+    if (file !== undefined && !Object.hasOwn((await projects.readSource(id, signal)).files, file)) throw new BadRequest('File not found in this project.');
+    const landingTab = nav.tab ?? (file ? 'Code' : undefined);
+    const destination: PageContext = { page: 'workspace', route: nav.tabName === 'phone' ? workspacePhonePath(id) : workspaceLandingPath(id, landingTab, file),
+      appId: id, tab: landingTab && workbenchTabId(landingTab), file, selection: file ? { type: 'file', id: file } : undefined };
+    return { destination, item: file ?? name };
+  }
+
+  async function selectAppDestination({ app, args, signal }: { app: AppSummary; args: Record<string, unknown>; signal: AbortSignal }) {
+    const { id, name, platform } = app;
+    const nav = appOpenTab({ args, platform });
+    const page = appOpenPage({ args, nav });
+    if (page === 'design') return designDestination({ id, args, name, signal });
+    if (page === 'workspace') return workspaceDestination({ id, args, name, nav, signal });
+    const destination: PageContext = { page, route: `${pagePaths.secrets}?app=${encodeURIComponent(id)}`, appId: id };
+    return { destination, item: name };
+  }
+
+  async function openApp({ args, scope, signal }: { args: Record<string, unknown>; scope: AgentToolScope; signal: AbortSignal }) {
+    const app = await apps.open(args, scope.workspace?.id);
+    const { destination, item } = await selectAppDestination({ app, args, signal });
     signal.throwIfAborted();
     const legacy = Object.keys(args).length === 1 && args.id !== undefined;
     const queued = Boolean(scope.windowId && scope.onLanding && !asksToStay(scope.userMessage ?? ''));
@@ -428,21 +485,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (error) throw new BadRequest(error);
     if (isPluginsTool(tool) || isAgentPluginTool(tool)) return dispatch(tool, input, signal);
     if (tool === 'observability.status') return observability.status();
-    if (tool === 'apps.open') return openApp(args, scope, signal);
+    if (tool === 'apps.open') return openApp({ args, scope, signal });
     if (tool === 'shell.page_context') return scope.pageContext ?? null;
-    if (tool === 'shell.open_page' || tool === 'shell.back' || tool === 'shell.forward') {
-      const queued = Boolean(scope.windowId && scope.onLanding && !asksToStay(scope.userMessage ?? ''));
-      if (tool === 'shell.open_page') {
-        const page = args.page as typeof openablePages[number];
-        if (args.tab !== undefined && page !== 'settings') throw new BadRequest('The AI agent tab belongs to Settings.');
-        const route = pagePaths[page] + (args.tab === 'agents' ? '?tab=agents' : '');
-        if (queued) scope.onLanding?.({ type: 'navigate', route, actor: 'agent' });
-        return { route, page, queued };
-      }
-      const direction = tool === 'shell.back' ? 'back' : 'forward';
-      if (queued) scope.onLanding?.({ type: 'history', direction, actor: 'agent' });
-      return { direction, queued };
-    }
+    if (tool === 'shell.open_page' || tool === 'shell.back' || tool === 'shell.forward') return runShellNavigation({ tool, args, scope });
     if (tool === 'apps.delete') return trash.moveApp(args.id, 'agent', signal);
     if (tool === 'appearance.get') {
       const { imported: _css, ...look } = await appearance.get();

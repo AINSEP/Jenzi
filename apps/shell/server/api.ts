@@ -57,15 +57,16 @@ function engineSelection(value: unknown): EngineSelection {
     reasoning: reasoning === undefined ? undefined : string(reasoning, 40) };
 }
 
-function executionSelection(value: unknown): ExecutionConfig {
-  const { localCli, byok, mode } = object(value);
-  const local = object(localCli);
-  const hosted = object(byok);
-  if ((mode !== 'local-cli' && mode !== 'byok') || local.agentId == null) throw new BadRequest('Invalid execution selection.');
+function localExecutionSelection(local: Record<string, unknown>): ExecutionConfig['localCli'] {
   const models = local.modelByAgentId === undefined ? {} : object(local.modelByAgentId);
   const efforts = local.reasoningByAgentId === undefined ? {} : object(local.reasoningByAgentId);
   const { agentId, model, reasoning } = engineSelection({ agentId: local.agentId,
     model: models[String(local.agentId)], reasoning: efforts[String(local.agentId)] });
+  return { agentId, modelByAgentId: model ? { [agentId]: model } : {},
+    reasoningByAgentId: reasoning ? { [agentId]: reasoning } : {} };
+}
+
+function hostedExecutionSelection(hosted: Record<string, unknown>): ExecutionConfig['byok'] {
   if ((hosted.protocol !== 'anthropic' && hosted.protocol !== 'openai') || hosted.providerId !== hosted.protocol) {
     throw new BadRequest('Choose a supported provider.');
   }
@@ -75,10 +76,16 @@ function executionSelection(value: unknown): ExecutionConfig {
   if (maxTokens !== undefined && (typeof maxTokens !== 'number' || !Number.isSafeInteger(maxTokens) || maxTokens <= 0)) {
     throw new BadRequest('Invalid output token limit.');
   }
-  return { mode, localCli: { agentId, modelByAgentId: model ? { [agentId]: model } : {},
-    reasoningByAgentId: reasoning ? { [agentId]: reasoning } : {} },
-  byok: { apiKey: '', protocol: hosted.protocol, providerId: hosted.protocol,
-    baseUrl, model: string(hosted.model, 130), maxTokens } };
+  return { apiKey: '', protocol: hosted.protocol, providerId: hosted.protocol,
+    baseUrl, model: string(hosted.model, 130), maxTokens };
+}
+
+function executionSelection(value: unknown): ExecutionConfig {
+  const { localCli, byok, mode } = object(value);
+  const local = object(localCli);
+  const hosted = object(byok);
+  if ((mode !== 'local-cli' && mode !== 'byok') || local.agentId == null) throw new BadRequest('Invalid execution selection.');
+  return { mode, localCli: localExecutionSelection(local), byok: hostedExecutionSelection(hosted) };
 }
 
 function json(response: ServerResponse, status: number, value: unknown) {
@@ -547,7 +554,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
       const turn = { workspaceId: id, prompt: prompt + note,
         message: message === undefined ? undefined : message + note, attachments: approved,
         conversationId, previousReplyId, replyId, receivedAt, scope, signal, onEvent, onProgress };
-      const text = credential ? await agents.runProvider(turn, credential) : await agents.run({ ...turn, selection: selection! });
+      const text = credential ? await agents.runProvider({ turn, credential }) : await agents.run({ ...turn, selection: selection! });
       result = { text, workspace: scope.workspace?.updated, app: scope.workspace?.renamedApp };
     } catch (error) {
       const failure = requestSignal.aborted ? { error: 'The chat request was cancelled.' }
@@ -603,58 +610,57 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     return { id, key: { owner: operator.id, scope, thread, replyId } };
   }
 
-  async function durableReply(tool: string, input: Record<string, unknown>, request: IncomingMessage,
-    response: ServerResponse, signal: AbortSignal, receivedAt: number) {
-    if (request.headers['sec-fetch-site'] !== 'same-origin' || request.headers.authorization !== undefined) {
-      return json(response, 403, { error: 'Use the local Jenzi chat.' });
+  type DurableRun = NonNullable<ReturnType<typeof history.runs.byId>>;
+
+  function replyFingerprint(input: Record<string, unknown>) {
+    return createHash('sha256').update(JSON.stringify(input, (_key, value: unknown) =>
+      value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))) : value)).digest('hex');
+  }
+
+  async function startDurableReply({ input, request, response, receivedAt }: {
+    input: Record<string, unknown>; request: IncomingMessage; response: ServerResponse; receivedAt: number;
+  }) {
+    if (input.previewRepair !== undefined) throw new BadRequest('Use Fix it in the current Workspace Preview.');
+    const { id, key } = runScope(input);
+    const { windowId } = replyInput(input);
+    const fingerprint = replyFingerprint(input);
+    const prior = () => history.runs.lookup(key);
+    function acknowledge(row: DurableRun) {
+      if (response.destroyed) return;
+      if (row.fingerprint !== fingerprint) json(response, 409, { error: 'This reply ID already belongs to different input.' });
+      else json(response, 202, runReceipt(row));
     }
-    if (tool === 'agent.reply.start') {
-      if (input.previewRepair !== undefined) throw new BadRequest('Use Fix it in the current Workspace Preview.');
-      const { id, key } = runScope(input);
-      const { windowId } = replyInput(input);
-      const fingerprint = createHash('sha256').update(JSON.stringify(input, (_key, value: unknown) =>
-        value && typeof value === 'object' && !Array.isArray(value)
-          ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))) : value)).digest('hex');
-      const prior = () => history.runs.lookup(key);
-      function acknowledge(row: NonNullable<ReturnType<typeof prior>>) {
-        if (!response.destroyed) {
-          if (row.fingerprint !== fingerprint) json(response, 409, { error: 'This reply ID already belongs to different input.' });
-          else json(response, 202, runReceipt(row));
-        }
-      }
-      const duplicate = prior();
-      if (duplicate) return acknowledge(duplicate);
-      if (id) await projects.readApp(id);
-      // Finishing admission after a lost response gives status lookup an authoritative answer.
-      const admitted = await replyExecution(input, shutdown.signal);
-      const concurrent = prior();
-      if (concurrent) return acknowledge(concurrent);
-      const runKey = `${id ?? 'jenzi'}/${key.thread}`;
-      checkReplySlot(runKey);
-      const { row, won } = history.runs.claim(key, fingerprint, admitted.selection?.agentId);
-      if (won) {
-        activeRuns.set(runKey, windowId);
-        const task = chatRuns.launch(row, windowId, (runSignal, event, effect) => reply(input, runSignal, event, receivedAt,
-          input.windowEvents === true && windowId ? effect : undefined, request.headers.cookie, undefined, admitted),
-        () => { activeRuns.delete(runKey); });
-        pending.add(task);
-        void task.finally(() => pending.delete(task));
-      }
-      return acknowledge(row);
+    const duplicate = prior();
+    if (duplicate) return acknowledge(duplicate);
+    if (id) await projects.readApp(id);
+    // Finishing admission after a lost response gives status lookup an authoritative answer.
+    const admitted = await replyExecution(input, shutdown.signal);
+    const concurrent = prior();
+    if (concurrent) return acknowledge(concurrent);
+    const runKey = `${id ?? 'jenzi'}/${key.thread}`;
+    checkReplySlot(runKey);
+    const { row, won } = history.runs.claim(key, fingerprint, admitted.selection?.agentId);
+    if (won) {
+      activeRuns.set(runKey, windowId);
+      const task = chatRuns.launch(row, windowId, (runSignal, event, effect) => reply(input, runSignal, event, receivedAt,
+        input.windowEvents === true && windowId ? effect : undefined, request.headers.cookie, undefined, admitted),
+      () => { activeRuns.delete(runKey); });
+      pending.add(task);
+      void task.finally(() => pending.delete(task));
     }
-    function lookupRun() {
-      if (tool === 'agent.reply.status' && input.runId === undefined) return history.runs.lookup(runScope(input).key);
-      const { scope, thread } = runThreadScope(input);
-      return history.runs.byId(operator.id, string(input.runId, 36), scope, thread);
-    }
-    const run = lookupRun();
-    if (!run) return json(response, 404, { error: 'Reply not found.' });
-    if (tool === 'agent.reply.status') return json(response, 200, runReceipt(run));
-    if (tool === 'agent.reply.stop') {
-      const settled = await chatRuns.stop(run);
-      if (!response.destroyed) json(response, settled ? 200 : 503, settled ?? { error: 'Stop was not confirmed.' });
-      return;
-    }
+    return acknowledge(row);
+  }
+
+  function lookupDurableReply({ tool, input }: { tool: string; input: Record<string, unknown> }) {
+    if (tool === 'agent.reply.status' && input.runId === undefined) return history.runs.lookup(runScope(input).key);
+    const { scope, thread } = runThreadScope(input);
+    return history.runs.byId(operator.id, string(input.runId, 36), scope, thread);
+  }
+
+  async function followDurableReply({ run, input, request, response, signal }: {
+    run: DurableRun; input: Record<string, unknown>; request: IncomingMessage; response: ServerResponse; signal: AbortSignal;
+  }) {
     const after = input.after ?? 0;
     if (request.headers.accept !== 'text/event-stream' || typeof after !== 'number' ||
         !Number.isSafeInteger(after) || after < 0 || after > run.seq) throw new BadRequest('Invalid reply stream cursor.');
@@ -664,6 +670,24 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
       await chatRuns.follow(run, after, after === 0 && input.live === true ? string(input.windowId, 36) : undefined, signal,
         (kind, data, seq, backlog) => stream.send(kind, data, seq ?? 0, backlog));
     } finally { await stream.close(); }
+  }
+
+  async function durableReply(context: { tool: string; input: Record<string, unknown>; request: IncomingMessage;
+    response: ServerResponse; signal: AbortSignal; receivedAt: number }) {
+    const { tool, input, request, response } = context;
+    if (request.headers['sec-fetch-site'] !== 'same-origin' || request.headers.authorization !== undefined) {
+      return json(response, 403, { error: 'Use the local Jenzi chat.' });
+    }
+    if (tool === 'agent.reply.start') return startDurableReply(context);
+    const run = lookupDurableReply({ tool, input });
+    if (!run) return json(response, 404, { error: 'Reply not found.' });
+    if (tool === 'agent.reply.status') return json(response, 200, runReceipt(run));
+    if (tool === 'agent.reply.stop') {
+      const settled = await chatRuns.stop(run);
+      if (!response.destroyed) json(response, settled ? 200 : 503, settled ?? { error: 'Stop was not confirmed.' });
+      return;
+    }
+    return followDurableReply({ ...context, run });
   }
 
   async function streamReply(input: Record<string, unknown>, response: ServerResponse, signal: AbortSignal, receivedAt: number, ownerCookie?: string, repair?: AdmittedRepair) {
@@ -993,7 +1017,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
           return;
         }
         if (tool === 'agent.reply.start' || tool === 'agent.reply.status' || tool === 'agent.reply.follow' || tool === 'agent.reply.stop') {
-          await durableReply(tool, input, request, response, signal, receivedAt);
+          await durableReply({ tool, input, request, response, signal, receivedAt });
           return;
         }
         if (tool === 'agent.reply' && request.headers.accept === 'text/event-stream') {

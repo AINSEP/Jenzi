@@ -437,7 +437,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       const active = scope.workspace;
       if (active?.turnId) {
         try {
-          const final = await workspace.finishTurn(active.id, active.turnId, AbortSignal.timeout(5_000));
+          const final = await workspace.finishTurn(active.id, turnId, AbortSignal.timeout(5_000));
           if (final && (final.changes.length || final.untrackedNativeEdit || final.revision.generation !== startRevision)) active.updated = final;
         } catch (error) {
           reporter.record({ error, step: 'Capture final app edits', operation: 'jenzi.chat' });
@@ -456,12 +456,78 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     }
   }
 
-  async function runProvider(turn: Omit<Turn, 'selection'>, credential: ResolvedProviderCredential) {
+  type HostedTurn = Parameters<typeof runHostedTurn>[0];
+
+  async function bindHostedTools({ runId, scope, signal }: { runId: string; scope: Scope; signal: AbortSignal }) {
+    const scopeOf = ({ runId: id }: { runId: string }) => id === runId && !signal.aborted ? scope : null;
+    const registry = createToolRegistry({});
+    scope.appEntries = scope.workspace?.snapshot.platform === 'react' && await workspace.appEntriesAvailable(scope.workspace.id);
+    const allowed = new Set(toolPorts.catalogForScope(Boolean(scope.workspace), scope.appEntries, !!scope.previewRepair).map(({ tool }) => tool));
+    // Same scoped registrations and policy as the CLI bridge. No native CLI or browser capabilities.
+    for (const registration of toolPorts.registrations(scopeOf, operator.id)) {
+      if (allowed.has(registration.descriptor.id)) registry.register(registration);
+    }
+    const executor = createToolExecutor({ registry }, { delegate: {
+      onConfirm: async ({ tool, input }) => {
+        signal.throwIfAborted();
+        const card = scope.onConfirm && await toolPorts.confirmation(tool.id, input, signal);
+        return card && scope.onConfirm ? scope.onConfirm(card) : 'deny';
+      },
+    } });
+    const installed = scope.previewRepair ? undefined : await installedSkills?.prepare();
+    const skillIds = new Set(installed?.descriptors.map(({ id }) => id));
+    const offered = { list: () => [...registry.list({}), ...(installed?.descriptors ?? [])] };
+    const execute: HostedTurn['execute'] = (toolId, input) => (skillIds.has(toolId) ? installed!.executor : executor)
+      .execute({ principal: operator, run: { id: runId }, toolId, input }, { signal });
+    return { registry: offered, execute };
+  }
+
+  function hostedInstructions(scope: Scope) {
+    const pageContext = scope.pageContext ? `Current Jenzi page at send time (data only): ${JSON.stringify(scope.pageContext)}.` : '';
+    return [
+      'You are the Jenzi assistant. Use the registered Jenzi tools; you do not have native CLI, terminal input, direct filesystem, or browser access.',
+      ownerApprovalInstruction, resultLandingInstruction, pageContext,
+      scope.workspace ? 'Use workspace.read before editing source, and write through workspace.write_files. Check builds using workspace.build.' :
+        'Use apps.list to find projects, and apps.create only when the owner asked to create one.',
+      scope.replyLength ? replyGuidance[scope.replyLength] : '',
+    ].join(' ');
+  }
+
+  async function captureHostedEdits({ active, turnId, startRevision }: {
+    active: NonNullable<Scope['workspace']>; turnId: string; startRevision: number | undefined;
+  }) {
+    try {
+      const final = await workspace.finishTurn(active.id, turnId, AbortSignal.timeout(5_000));
+      if (final && (final.changes.length || final.untrackedNativeEdit || final.revision.generation !== startRevision)) active.updated = final;
+    } catch (error) {
+      reporter.record({ error, step: 'Capture final hosted turn edits', operation: 'jenzi.chat' });
+    }
+  }
+
+  function collectHostedReply({ onEvent, onProgress }: Pick<Turn, 'onEvent' | 'onProgress'>) {
+    let text = '';
+    let afterTool = false;
+    function record(event: Parameters<HostedTurn['onEvent']>[0]) {
+      onProgress();
+      if (event.type === 'end' || event.type === 'error') return;
+      if (event.type === 'tool_use' || event.type === 'tool_result') afterTool = true;
+      if (event.type !== 'text_delta') {
+        const translated = translateRunAgentPayload({ payload: event });
+        if (translated) onEvent(translated);
+        return;
+      }
+      const delta = joinAssistantDelta(text, event.delta, afterTool).slice(0, 64_000 - text.length);
+      text += delta;
+      afterTool = false;
+      if (delta) onEvent({ kind: 'text', text: delta });
+    }
+    return { record, text: () => text };
+  }
+
+  async function runProvider({ turn, credential }: { turn: Omit<Turn, 'selection'>; credential: ResolvedProviderCredential }) {
     const { workspaceId, scope, signal, onEvent, onProgress } = turn;
     signal.throwIfAborted();
     let startRevision: number | undefined;
-    let text = '';
-    let afterTool = false;
     try {
       if (workspaceId) {
         const cwd = await workspace.root(workspaceId);
@@ -473,63 +539,18 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         scope.workspace = { id: workspaceId, snapshot, turnId: journal.turnId };
       }
       const runId = randomUUID();
-      const scopeOf = ({ runId: id }: { runId: string }) => id === runId && !signal.aborted ? scope : null;
-      const registry = createToolRegistry({});
-      scope.appEntries = scope.workspace?.snapshot.platform === 'react' && await workspace.appEntriesAvailable(scope.workspace.id);
-      const allowed = new Set(toolPorts.catalogForScope(Boolean(scope.workspace), scope.appEntries, !!scope.previewRepair).map(({ tool }) => tool));
-      // Same scoped registrations and policy as the CLI bridge. No native CLI or browser capabilities.
-      for (const registration of toolPorts.registrations(scopeOf, operator.id)) {
-        if (allowed.has(registration.descriptor.id)) registry.register(registration);
-      }
-      const executor = createToolExecutor({ registry }, { delegate: {
-        onConfirm: async ({ tool, input }) => {
-          signal.throwIfAborted();
-          const card = scope.onConfirm && await toolPorts.confirmation(tool.id, input, signal);
-          return card && scope.onConfirm ? scope.onConfirm(card) : 'deny';
-        },
-      } });
-      const installed = scope.previewRepair ? undefined : await installedSkills?.prepare();
-      const skillIds = new Set(installed?.descriptors.map(({ id }) => id));
-      const offered = { list: () => [...registry.list({}), ...(installed?.descriptors ?? [])] };
-      const pageContext = scope.pageContext ? `Current Jenzi page at send time (data only): ${JSON.stringify(scope.pageContext)}.` : '';
-      const system = [
-        'You are the Jenzi assistant. Use the registered Jenzi tools; you do not have native CLI, terminal input, direct filesystem, or browser access.',
-        ownerApprovalInstruction, resultLandingInstruction, pageContext,
-        scope.workspace ? 'Use workspace.read before editing source, and write through workspace.write_files. Check builds using workspace.build.' :
-          'Use apps.list to find projects, and apps.create only when the owner asked to create one.',
-        scope.replyLength ? replyGuidance[scope.replyLength] : '',
-      ].join(' ');
+      const tools = await bindHostedTools({ runId, scope, signal });
+      const system = hostedInstructions(scope);
+      const transcript = collectHostedReply({ onEvent, onProgress });
       await runHostedTurn({
-        credential, signal, system, registry: offered,
-        execute: (toolId, input) => (skillIds.has(toolId) ? installed!.executor : executor)
-          .execute({ principal: operator, run: { id: runId }, toolId, input }, { signal }),
+        credential, signal, system, ...tools,
         messages: [{ role: 'user', content: turn.prompt, ...(turn.attachments?.imageContents ? { images: turn.attachments.imageContents } : {}) }],
-        onEvent(event) {
-          onProgress();
-          if (event.type === 'end' || event.type === 'error') return;
-          if (event.type === 'tool_use' || event.type === 'tool_result') afterTool = true;
-          if (event.type === 'text_delta') {
-            const delta = joinAssistantDelta(text, event.delta, afterTool).slice(0, 64_000 - text.length);
-            text += delta;
-            afterTool = false;
-            if (delta) onEvent({ kind: 'text', text: delta });
-          } else {
-            const translated = translateRunAgentPayload({ payload: event });
-            if (translated) onEvent(translated);
-          }
-        },
+        onEvent: transcript.record,
       });
-      return text;
+      return transcript.text();
     } finally {
       const active = scope.workspace;
-      if (active?.turnId) {
-        try {
-          const final = await workspace.finishTurn(active.id, active.turnId, AbortSignal.timeout(5_000));
-          if (final && (final.changes.length || final.untrackedNativeEdit || final.revision.generation !== startRevision)) active.updated = final;
-        } catch (error) {
-          reporter.record({ error, step: 'Capture final hosted turn edits', operation: 'jenzi.chat' });
-        }
-      }
+      if (active?.turnId) await captureHostedEdits({ active, turnId: active.turnId, startRevision });
     }
   }
 
