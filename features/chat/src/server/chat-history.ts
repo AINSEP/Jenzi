@@ -4,8 +4,9 @@ import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import type { SqliteClient } from '@jini-ai/core/contracts/storage';
 import { assistantContentFromEvents, deriveConversationTitle, type AgentEvent, type ChatMessage, type ChatRunStatus } from '@jini-ai/chat/core';
-import { createSqliteChatStore, ensureChatHistoryTables, type ChatDatabase } from '@jini-ai/chat/store/sqlite';
+import { createSqliteChatStore, type ChatDatabase } from '@jini-ai/chat/store/sqlite';
 import { sqliteKernel } from '@jini-ai/db/kernel/sqlite';
+import { migrateChatHistory } from './chat-history-migrations.ts';
 
 // Bind Jini's SQLite port to the Node/Electron runtime's built-in driver.
 function openDatabase(dataDir: string) {
@@ -14,7 +15,7 @@ function openDatabase(dataDir: string) {
   const db = new DatabaseSync(name);
   try {
     db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;');
-    ensureChatHistoryTables({ db });
+    migrateChatHistory(db);
     // Keep the older marker as a reservation for profiles that already ran the first implementation.
     db.exec('CREATE TABLE IF NOT EXISTS jenzi_chat_imports (id TEXT PRIMARY KEY, scope TEXT NOT NULL)');
     db.exec(`CREATE TABLE IF NOT EXISTS jenzi_chat_import_receipts (
