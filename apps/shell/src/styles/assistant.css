@@ -102,11 +102,11 @@
 .jini-dock-settings-menu > * { flex-shrink: 0; }
 .jini-dock-settings-menu-row { display: flex; align-items: center; }
 .jini-dock-settings-menu-row > .jini-row-menu-item { flex: 1; min-width: 0; }
-.jini-dock-settings-menu-row > .info-tip { flex: none; margin-inline: 0 0.35rem; }
+.jini-dock-settings-menu-row > .jini-ui-info-tip { flex: none; margin-inline: 0 0.35rem; }
 /* A radio group's one ⓘ (`groupOptionTooltips`) follows its heading's text. */
 .jini-dock-settings-menu-heading-row { display: flex; align-items: center; }
 .jini-dock-settings-menu-heading-row > .jini-dock-settings-menu-heading { padding-right: 0; }
-.jini-dock-settings-menu-heading-row > .info-tip { flex: none; margin: 0.075rem 0 0 0.3rem; }
+.jini-dock-settings-menu-heading-row > .jini-ui-info-tip { flex: none; margin: 0.075rem 0 0 0.3rem; }
 .jini-dock-settings-menu-heading {
   padding: 0.35rem 0.65rem 0.2rem;
   font-size: var(--text-xs);

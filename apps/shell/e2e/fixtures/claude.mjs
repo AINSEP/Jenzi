@@ -115,8 +115,16 @@ if (scripted || repairSteps) {
       });
       await request('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'jenzi-action-fixture', version: '1' } });
       mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
-      const list = await request('tools/list', {});
+      const advertised = [];
+      let cursor;
+      do {
+        const page = await request('tools/list', cursor ? { cursor } : {});
+        advertised.push(...page.tools);
+        cursor = page.nextCursor;
+      } while (cursor);
+      let readToolResultPages = 0;
       async function readSavedResults(result) {
+        readToolResultPages = 0;
         if (result?.isError || !result?.content) return result;
         const content = [];
         for (const block of result.content) {
@@ -128,6 +136,7 @@ if (scripted || repairSteps) {
           let offset = 0;
           do {
             const page = await request('tools/call', { name: 'read_tool_result', arguments: { resultId, offset } });
+            readToolResultPages++;
             const text = page?.content?.[0]?.text;
             const split = typeof text === 'string' ? text.indexOf('\n') : -1;
             if (page?.isError || split < 0) throw new Error('The MCP host did not return a saved result page.');
@@ -144,7 +153,7 @@ if (scripted || repairSteps) {
         return { ...result, content };
       }
       const outputs = [];
-      for (const { toolId, input, read, target, waitForFixture } of steps) {
+      for (const { toolId, input, read, mcp: direct, target, waitForFixture } of steps) {
         if (waitForFixture) {
           const deadline = Date.now() + 15_000;
           while (true) {
@@ -153,16 +162,18 @@ if (scripted || repairSteps) {
             await wait(25);
           }
         }
-        if (toolId === 'search_tools') {
-          const result = await request('tools/call', { name: toolId, arguments: input });
-          outputs.push(result.structuredContent ?? JSON.parse(result.content[0].text));
-          record({ target, toolId, input, result });
+        if (direct || toolId === 'search_tools') {
+          if (!advertised.some(tool => tool.name === toolId)) throw new Error('Missing advertised MCP tool: ' + toolId);
+          const result = await readSavedResults(await request('tools/call', { name: toolId, arguments: input }));
+          const body = result?.content?.find(block => block.type === 'text')?.text;
+          outputs.push(result?.structuredContent ?? (!result?.isError && /^[{[]/.test(body ?? '') ? JSON.parse(body) : undefined));
+          record({ target, toolId, input, result, wire: toolId, readToolResultPages });
           continue;
         }
         const resolved = Object.fromEntries(Object.entries(input).map(([key, value]) => [key,
           typeof value === 'string' && /^\$step\d+\./.test(value) ? value.slice(5).split('.').reduce((at, path) => at?.[path], outputs) : value]));
         const name = read ? 'execute_readonly_delegated_tool' : 'execute_delegated_tool';
-        const tool = list.tools.find(x => x.name === name);
+        const tool = advertised.find(x => x.name === name);
         if (!tool) throw new Error('Missing bridge tool: ' + name);
         const params = Object.fromEntries(Object.keys(tool.inputSchema.properties).flatMap(key =>
           /^(tool|toolId|toolName|tool_id|name)$/.test(key) ? [[key, toolId]]
@@ -170,7 +181,7 @@ if (scripted || repairSteps) {
         const result = await readSavedResults(await request('tools/call', { name, arguments: params }));
         const raw = result?.content?.find(block => block.type === 'text')?.text;
         outputs.push(result?.structuredContent?.output ?? (raw?.startsWith('{') ? JSON.parse(raw).output : undefined));
-        record({ target, toolId, input, result });
+        record({ target, toolId, input, result, wire: name, readToolResultPages });
       }
     } finally { mcp.kill(); }
   } catch (error) { record({ fixtureError: error.message }); }
@@ -204,7 +215,9 @@ if (prompt.includes('Fixture call rename tool')) {
     } finally { mcp.kill(); }
   } catch (error) { record({ renameToolResult: { isError: true, message: error.message } }); }
 }
-const answer = prompt.includes('Fixture long reply') ? 'Fixture long response: ' + 'x'.repeat(70_000) : 'Fixture engine replied.';
+const answer = prompt.includes('Fixture long reply') ? 'Fixture long response: ' + 'x'.repeat(70_000)
+  : prompt.includes('Fixture markdown depth') ? '#### Before Sending (Checklist)\n\n- Verify the preview'
+  : 'Fixture engine replied.';
 emit({ type: 'assistant', session_id: session, message: {
   id: randomUUID(), role: 'assistant', model: 'claude-sonnet-fixture', stop_reason: 'end_turn',
   content: [{ type: 'text', text: answer }], usage: { input_tokens: 1, output_tokens: 1 },

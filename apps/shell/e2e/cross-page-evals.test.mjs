@@ -241,9 +241,12 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   await caller.getByRole('heading', { name, exact: true }).waitFor(wait);
   await caller.getByRole('tabpanel', { name: 'Preview' }).waitFor(wait);
   const workContext = { route: workspace, page: 'workspace', appId: id, tab: 'preview' };
-  const bytes = source(label + ' (repaired)');
+  const table = '<table aria-label="Fixture comparison"><tbody><tr><th>Alpha</th><td>4</td></tr></tbody></table>';
+  const graphic = '<svg role="img" aria-label="Fixture comparison" width="70" height="25"><rect width="40" height="20"/></svg>';
+  const display = html => '\ndocument.body.insertAdjacentHTML("beforeend", ' + JSON.stringify(html) + ');';
+  const bytes = source(label + ' (repaired)') + display(graphic);
   const runtimeError = 'Fixture saved runtime error';
-  const broken = source(label) + '\nthrow new Error(' + JSON.stringify(runtimeError) + ');';
+  const broken = source(label) + display(table) + '\nthrow new Error(' + JSON.stringify(runtimeError) + ');';
   const preview = caller.frameLocator('iframe[title="React app preview"]');
   const initial = await call('workspace.read_source', { id });
   const reported = caller.waitForResponse(res => res.ok() && res.request().postDataJSON()?.tool === 'workspace.preview_errors', wait);
@@ -261,6 +264,9 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   assert.notEqual(failed.revision.revisionId, initial.revision.revisionId, 'Edited Preview refreshes in place');
   assert.equal(failed.files[sourcePath], broken);
   await preview.getByRole('heading', { name: label, exact: true }).waitFor(wait);
+  const chart = preview.getByRole('img', { name: 'Fixture comparison', exact: true });
+  await preview.getByRole('table', { name: 'Fixture comparison', exact: true }).waitFor(wait);
+  assert.equal(await chart.count(), 0, 'A visible data table does not satisfy the chart witness');
   assert.equal(caller.url(), f.url + workspace);
   assert.equal((await reported).request().postDataJSON().input.report.message, 'Uncaught Error: ' + runtimeError);
   const error = caller.getByRole('tabpanel', { name: 'Preview' }).getByRole('alert').filter({ hasText: runtimeError });
@@ -274,6 +280,10 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   assert.equal(toolOutput(rows[1].result, rows[1].toolId).content, broken);
   assert.equal(toolOutput(rows[2].result, rows[2].toolId).built, true);
   await preview.getByRole('heading', { name: label + ' (repaired)', exact: true }).waitFor(wait);
+  await chart.waitFor(wait);
+  const bar = await chart.locator('rect').boundingBox();
+  assert.ok(bar?.width > 0 && bar.height > 0, 'The repaired Preview renders the chart, not a fallback table');
+  assert.equal(await preview.getByRole('table', { name: 'Fixture comparison', exact: true }).count(), 0);
   await error.waitFor({ state: 'hidden', ...wait });
   const saved = await call('workspace.read_source', { id });
   assert.equal(saved.files[sourcePath], bytes);
@@ -489,4 +499,31 @@ test('Reloading app Secrets keeps the selected app in the next assistant turn.',
   await caller.reload({ waitUntil: 'domcontentloaded' });
   await selected();
   await turn('Read the current Secrets page context.', { route, page: 'secrets', appId: id }, []);
+});
+
+test('Shared chat renders a level-four heading instead of raw Markdown markers',
+  { timeout: 90_000, todo: 'The shared Jini renderer only recognizes levels 1–3' }, async t => {
+  const f = await journey(t);
+  const caller = await f.page('/agent-chat', { waitUntil: 'domcontentloaded' });
+  await f.send(caller, [], 'Fixture markdown depth');
+  const dock = caller.getByRole('complementary', { name: 'Assistant' });
+  await dock.getByText(/Before Sending.*Checklist/).waitFor(wait);
+  assert.ok(await dock.getByRole('heading', { level: 4, name: 'Before Sending (Checklist)' }).isVisible(),
+    'Jini rendered the level-four heading as raw Markdown instead of a heading');
+});
+
+test('The assistant menu still applies layout to Jini InfoTip wrappers', { timeout: 90_000 }, async t => {
+  const f = await journey(t);
+  const caller = await f.page('/agent-chat', { waitUntil: 'domcontentloaded' });
+  const dock = caller.getByRole('complementary', { name: 'Assistant' });
+  if (!await dock.isVisible()) await caller.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
+  await dock.getByRole('button', { name: 'Settings', exact: true }).click();
+  const tips = caller.locator('.jini-dock-settings-menu-row > .jini-ui-info-tip, .jini-dock-settings-menu-heading-row > .jini-ui-info-tip');
+  await tips.first().waitFor(wait);
+  const margins = await tips.evaluateAll(nodes => nodes.map(node => {
+    const { marginInlineStart, marginInlineEnd, flexShrink } = getComputedStyle(node);
+    return { margin: Math.max(parseFloat(marginInlineStart), parseFloat(marginInlineEnd)), flexShrink };
+  }));
+  assert.ok(margins.length && margins.every(({ margin, flexShrink }) => margin > 0 && flexShrink === '0'),
+    'The visible InfoTip wrappers lost the assistant menu’s spacing and flex rule: ' + JSON.stringify(margins));
 });

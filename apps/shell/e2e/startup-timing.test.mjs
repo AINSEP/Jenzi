@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { channel } from 'node:diagnostics_channel';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
 import { chromium } from 'playwright';
+import { pluginArchive } from './fixtures/agent-plugins/archive.mjs';
 
 const bootChannel = channel('jenzi.startup');
 const cliChannel = channel('jenzi.inventory.cli');
@@ -136,7 +138,8 @@ async function stalledVersion(t, f) {
   const path = join(f.scratch, 'bin/claude');
   const original = await readFile(path, 'utf8');
   await writeFile(path, original.replace('\n', "\nif (process.argv.includes('--version')) await (await fetch('http://127.0.0.1:5709/version')).text();\n"));
-  return { get pending() { return hold.entered.promise; }, release: () => { hold.release.resolve(); hold = undefined; },
+  return { arm: () => { hold = gate(); }, get pending() { return hold.entered.promise; },
+    release: () => { hold.release.resolve(); hold = undefined; },
     get calls() { return calls; } };
 }
 
@@ -182,10 +185,19 @@ test('Settings stays usable during slow inventory / model discovery; inventory n
   assert.ok(warm.some(row => row.id === 'claude' && row.available));
   timed(t, 'warm inventory response', performance.now() - warmStart, 300);
   assert.equal(version.calls, probes, 'Warm inventory must reuse the version probe');
+  version.arm();
+  const interrupted = new AbortController();
+  const dropped = f.request('agent.inventory', { rescan: true }, 'application/json', interrupted.signal);
+  void dropped.catch(() => {});
+  await version.pending;
+  interrupted.abort();
+  await assert.rejects(dropped, { name: 'AbortError' });
+  version.release();
+  const beforeRescan = version.calls;
   const rescan = page.waitForResponse(response => inv(response) && response.request().postDataJSON().input.rescan);
   await page.getByRole('button', { name: /Rescan/ }).first().click();
   assert.ok((await rescan).ok());
-  assert.ok(version.calls > probes, 'Rescan uses a new CLI probe without a reload');
+  assert.ok(version.calls > beforeRescan, 'Rescan uses a new CLI probe without a reload');
   await modes.getByRole('tab', { name: /BYOK/ }).click();
   const save = page.getByRole('button', { name: 'Save key' });
   await save.waitFor();
@@ -213,4 +225,70 @@ test('Settings stays usable during slow inventory / model discovery; inventory n
   const model = page.getByTestId('jini-byok-model-select');
   await model.getByRole('combobox').click();
   await page.getByRole('option', { name: 'fixture-model-after-wait' }).waitFor();
+});
+
+test('Settings reads and saves with thirty enabled add-ons; toggling updates the open list and next run', timeout, async t => {
+  const f = await fixture(t);
+  const settings = method => fetch(f.url + '/api/ai-providers/settings', {
+    ...method, headers: { origin: f.url, 'content-type': 'application/json' },
+  });
+  async function measure(label, mode) {
+    let start = performance.now();
+    const loaded = await settings();
+    assert.ok(loaded.ok);
+    const previous = await loaded.json();
+    timed(t, label + ' settings read', performance.now() - start);
+    const next = { ...previous, mode };
+    start = performance.now();
+    const saved = await settings({ method: 'POST', body: JSON.stringify({ next, previous }) });
+    assert.ok(saved.ok, await saved.text());
+    timed(t, label + ' settings save', performance.now() - start);
+    assert.equal((await (await settings()).json()).mode, mode);
+  }
+  await measure('baseline', 'byok');
+  const addonIds = Array.from({ length: 30 }, (_, i) => 'timing-addon-' + i);
+  for (const id of addonIds) {
+    await f.call('agent_plugins.install', { zipBase64: (await pluginArchive(id)).toString('base64') });
+    await f.call('agent_plugins.enable', { id });
+  }
+  assert.deepEqual((await f.call('agent_plugins.list', {})).filter(row => addonIds.includes(row.id) && row.enabled).map(row => row.id).sort(),
+    [...addonIds].sort());
+  await measure('30 enabled add-ons', 'local-cli');
+  const toolId = 'agent_plugin_how_jenzi_works';
+  async function hasTool() {
+    const { results: [result] } = await f.turn([{ toolId: 'search_tools', input: { query: toolId } }]);
+    assert.ok(!result.isError);
+    const hits = JSON.parse(result.content[0].text);
+    assert.ok(Array.isArray(hits), 'search_tools must return ranked hits');
+    return hits.some(hit => hit.id === toolId);
+  }
+  assert.equal(await hasTool(), true);
+  const page = await f.page('/agent-plugins');
+  const row = page.getByRole('listitem', { name: 'How Jenzi works', exact: true });
+  await row.getByRole('switch', { checked: true }).click();
+  await row.getByRole('switch', { checked: false }).waitFor();
+  assert.equal(await hasTool(), false, 'Turning off the add-on must revoke the next run’s tool without a restart');
+});
+
+test('Starting chat returns a run ID that can reattach without a second submission',
+  { ...timeout, todo: 'The streaming reply has no durable client-facing start/attach contract' }, async t => {
+  const f = await fixture(t);
+  const step = { toolId: 'apps.list', input: {}, read: true, waitForFixture: 'allow-chat-tool' };
+  const prompt = 'Fixture tool calls ' + Buffer.from(JSON.stringify([step])).toString('base64url');
+  const client = new AbortController();
+  const signal = AbortSignal.any([client.signal, AbortSignal.timeout(3000)]);
+  const start = performance.now();
+  try {
+    const response = await f.request('agent.reply', { prompt, threadId: randomUUID(), replyId: randomUUID(),
+      selection: { agentId: 'claude', model: 'claude-sonnet-fixture' }, preferSubagents: false }, 'text/event-stream', signal);
+    assert.ok(response.ok);
+    timed(t, 'chat response headers', performance.now() - start, 500);
+    const first = await response.body.getReader().read().then(({ value }) => new TextDecoder().decode(value),
+      error => { if (error.name !== 'TimeoutError') throw error; return ''; });
+    assert.ok(response.headers.has('x-jenzi-run-id') || /"runId":"[^"]+"/.test(first),
+      'The started chat stream has no stable run ID to reattach after client timeout');
+  } finally {
+    client.abort();
+    await writeFile(join(f.scratch, 'allow-chat-tool'), '');
+  }
 });
