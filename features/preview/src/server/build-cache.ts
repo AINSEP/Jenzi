@@ -1,9 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { redactSecrets } from '@jini-ai/core';
 import type { ActiveLinkedExport, BuiltPreview, PreviewArtifact, PreviewBuildStatus, PreviewPlatform, PreviewRevision, PreviewView, ReactPreviewArtifact } from '../contract.ts';
+import { ExpoWebExportFailure } from './expo-preview.ts';
 
 type PendingBuild = { view: Promise<PreviewView>; forced: boolean; abort: AbortController; waiters: number };
-type BuildEntry = { revisionId?: string; lastGood: PreviewView['artifact']; result?: PreviewView; pending?: PendingBuild; restored?: 'linked' | 'react' };
+type BuildEntry = {
+  revisionId?: string; lastGood: PreviewView['artifact']; result?: PreviewView; pending?: PendingBuild; restored?: 'linked' | 'react';
+  expoGeneration?: number; expoFailure?: { revision: PreviewRevision; error: string }; verifiedExpo?: PreviewRevision;
+};
 
 type Files = Record<string, string>;
 type PreviewBuildHost = {
@@ -18,6 +22,7 @@ type PreviewCompiler = {
   build: (id: string, platform: PreviewPlatform, files: Files, signal: AbortSignal) => Promise<BuiltPreview>;
   assertExpoInstalled: () => Promise<void>;
   isSetupRequired: (error: unknown) => error is Error;
+  redactBuildDiagnostic: (message: string) => string;
   lastGoodExpo: (id: string) => Promise<{ key: string; url: string; revision: PreviewRevision } | undefined>;
 };
 
@@ -55,6 +60,7 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
     const entry = buildEntry(id);
     const key = randomUUID();
     const before = entry.lastGood;
+    entry.verifiedExpo = undefined;
     lastBuilds.set(id, { revision: revision.revisionId, ok: true });
     if (output.reservation && !await output.reservation.activate(revision)) {
       if (!output.reservation.webUrl) {
@@ -70,6 +76,11 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
       } : pair ? { key, expoUrl: pair.url, revision: revision.revisionId }
         : output.preview ? { key, html: output.preview, revision: revision.revisionId } : null;
       entry.revisionId = revision.revisionId;
+      if (pair && !pair.webUrl) {
+        entry.expoGeneration = revision.generation;
+        entry.verifiedExpo = revision;
+        entry.expoFailure = undefined;
+      }
       if (pair?.linked && entry.lastGood) linkedExports.set(entry.lastGood, { ...pair.linked, revision: revision.revisionId });
       entry.restored = undefined;
     }
@@ -81,7 +92,10 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
   function rememberBuildFailure(id: string, revision: string | null, error: unknown) {
     if (preview.isSetupRequired(error)) return;
     const message = error instanceof Error ? error.message : 'The build failed.';
-    lastBuilds.set(id, { revision, ok: false, error: redactSecrets({ input: message }).slice(0, 2000) });
+    const clean = redactSecrets({ input: message }).slice(0, 2000);
+    const diagnostic = error instanceof ExpoWebExportFailure ? preview.redactBuildDiagnostic(clean) : clean;
+    lastBuilds.set(id, { revision, ok: false, error: diagnostic });
+    return diagnostic;
   }
 
   async function generatePreview(id: string, entry: BuildEntry, force: boolean, signal: AbortSignal): Promise<PreviewView> {
@@ -93,7 +107,8 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
         if (good) entry.lastGood = { key: good.key, expoUrl: good.url, revision: good.revision.revisionId };
       }
       if (platform === 'expo') await preview.assertExpoInstalled();
-      if (!force && entry.revisionId === revision.revisionId && entry.result) return entry.result;
+      if (!force && entry.revisionId === revision.revisionId && entry.result &&
+          (platform !== 'expo' || entry.expoGeneration === revision.generation)) return entry.result;
       try {
         output = await build(id, platform, files, signal);
         signal.throwIfAborted();
@@ -101,7 +116,14 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
       } catch (error) {
         signal.throwIfAborted();
         entry.revisionId = revision.revisionId;
-        rememberBuildFailure(id, revision.revisionId, error);
+        const diagnostic = rememberBuildFailure(id, revision.revisionId, error);
+        if (platform === 'expo') {
+          entry.expoGeneration = revision.generation;
+          if (error instanceof ExpoWebExportFailure && diagnostic) {
+            entry.expoFailure = { revision, error: diagnostic };
+            return (entry.result = { artifact: entry.lastGood, error: diagnostic });
+          }
+        }
         throw error;
       }
     } catch (error) {
@@ -154,6 +176,11 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
     },
     linkedMarker: (artifact: PreviewArtifact) => linkedExports.get(artifact),
     lastBuild: (id: string) => lastBuilds.get(id) ?? null,
+    expoExportFailure: (id: string) => builds.get(id)?.expoFailure,
+    verifiedExpoExport(id: string, view: PreviewView) {
+      const entry = builds.get(id);
+      return entry?.result === view && !view.error && !view.needsExpoSdk ? entry.verifiedExpo : undefined;
+    },
     pendingBuild: (id: string) => builds.get(id)?.pending?.view,
     pendingBuilds: () => [...builds.values()].flatMap(entry => entry.pending ? [entry.pending.view] : []),
     sourceChanged(id: string) {

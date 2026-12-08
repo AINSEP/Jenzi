@@ -16,7 +16,7 @@ import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/tran
 
 const newChatDrafts = new Map<string, string>();
 export type SendPreviewRepair = (viewId: string, offer: string) => Promise<void>;
-const repairMessage = 'Fix the current React Preview failure.';
+const repairMessage = 'Fix the current Preview failure.';
 
 /** Jini already caches saved conversations. Keep drafts that don't have a conversation ID yet
  * in this window, where they can survive the shell replacing the dock on a scope change. */

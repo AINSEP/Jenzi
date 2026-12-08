@@ -10,6 +10,8 @@ import { createLinkedPreview, type LinkedPreviewListeners } from './linked.ts';
 type Files = Record<string, string>;
 
 const host = '127.0.0.1';
+export class ExpoWebExportFailure extends Error {}
+
 const metroConfig = [
   "const { getDefaultConfig } = require('expo/metro-config');",
   "const { dirname, resolve, sep } = require('node:path');",
@@ -108,11 +110,15 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
       signal.throwIfAborted();
       if (!result.ok) {
         const lines = stripControlSequences({ text: `${result.stderr}\n${result.stdout}` }).split('\n');
-        const diagnostic = lines.find((line) => /\bSyntaxError:|Unable to resolve|\bTransformError:/.test(line))
-          ?? lines.find((line) => /\bError:/.test(line)) ?? result.error?.message;
+        const sourceDiagnostic = lines.find((line) => /\bSyntaxError:|Unable to resolve|\bTransformError:|Unsupported Expo import:/.test(line));
+        const diagnostic = sourceDiagnostic ?? lines.find((line) => /\bError:/.test(line)) ?? result.error?.message;
         // Expo prints a long stack after the source diagnostic. Show the useful line without the staging path.
         const detail = diagnostic?.trim().replaceAll(stage + '/', '').replaceAll(sdk + '/', '').slice(0, 700);
-        throw new Error(detail ? `Expo web export failed. ${detail}` : 'Expo web export failed.');
+        const message = detail ? `Expo web export failed. ${detail}` : 'Expo web export failed.';
+        // Generic process errors, including a Node bootstrap failure with exit code 1, aren't source diagnostics.
+        if (typeof result.code === 'number' && result.code > 0 && sourceDiagnostic &&
+            !lines.some(line => /^Node\.js v\d/.test(line.trim()))) throw new ExpoWebExportFailure(message);
+        throw new Error(message);
       }
       const distribution = join(stage, 'dist');
       const index = join(distribution, 'index.html');

@@ -53,6 +53,8 @@ export type WorkspacePreviewPort = {
   rememberBuildFailure: (id: string, revision: string | null, error: unknown) => void;
   readPreview: (id: string, options?: { force?: boolean; signal?: AbortSignal }) => Promise<PreviewView>;
   lastBuild: (id: string) => PreviewBuildStatus | null;
+  expoExportFailure: (id: string) => { revision: RevisionToken; error: string } | undefined;
+  verifiedExpoExport: (id: string, view: PreviewView) => RevisionToken | undefined;
   pendingBuild: (id: string) => Promise<PreviewView> | undefined;
   pendingBuilds: () => Promise<PreviewView>[];
   invalidate: (id: string) => void;
@@ -447,7 +449,8 @@ export function createProjects({ location, summary, root }: {
         ? path === 'package-lock.json' ? maxLockBytes : maxSourceBytes
         : undefined, previewRepair),
     finishTurn, undoTurn, async listTurns(id: string) { await summary(id); return turns.list(id); },
-    lastBuild: preview.lastBuild, async close() {
+    lastBuild: preview.lastBuild, expoExportFailure: preview.expoExportFailure,
+    verifiedExpoExport: preview.verifiedExpoExport, async close() {
     lifecycle.abort();
     for (const entry of watched.values()) entry.stop();
     watched.clear();

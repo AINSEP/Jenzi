@@ -144,7 +144,15 @@ if (scripted || repairSteps) {
         return { ...result, content };
       }
       const outputs = [];
-      for (const { toolId, input, read, target } of steps) {
+      for (const { toolId, input, read, target, waitForFixture } of steps) {
+        if (waitForFixture) {
+          const deadline = Date.now() + 15_000;
+          while (true) {
+            try { readFileSync(join(dirname(launchLog), waitForFixture)); break; }
+            catch (error) { if (error.code !== 'ENOENT' || Date.now() >= deadline) throw error; }
+            await wait(25);
+          }
+        }
         if (toolId === 'search_tools') {
           const result = await request('tools/call', { name: toolId, arguments: input });
           outputs.push(result.structuredContent ?? JSON.parse(result.content[0].text));

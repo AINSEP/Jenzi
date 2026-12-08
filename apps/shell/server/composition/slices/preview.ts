@@ -11,7 +11,7 @@ import { bindExpoPhoneRuntime } from '../phone-runtime.ts';
 import { startEmbeddedVite } from '../../embedded-vite.ts';
 import { expoAppFiles, expoDependencies } from '../../starter.ts';
 import { dependencyNames, packageNameForImport } from '../../dependencies.ts';
-import { previewErrorScript } from '../../../src/shared/preview-errors.mjs';
+import { maxPreviewErrorLength, previewErrorScript, redactPreviewMessage } from '../../../src/shared/preview-errors.mjs';
 import { enableStaticPreviewStorage, previewStorageScript } from '../../../src/shared/preview-storage.ts';
 import { appIdPattern } from '../../../src/shared/contracts.ts';
 import { initialBoard, maxTitleLength, reduceBoard } from '../../../../../examples/linked-task-list/packages/core/logic.ts';
@@ -52,6 +52,7 @@ export function bindWorkspacePreview(location: (id: string) => string, expo: Exp
   const compiler: Parameters<typeof createPreviewBuildCache>[1] = {
     lastGoodExpo: expo.lastGood,
     isSetupRequired: (error): error is Error => error instanceof ExpoSetupRequired,
+    redactBuildDiagnostic: message => redactPreviewMessage(message, maxPreviewErrorLength),
     async assertExpoInstalled() { if (!await expo.installed()) throw new ExpoSetupRequired(); },
     async build(id, platform, files, signal) {
       if (Object.keys(files).length) previewBuilds.publish({ appId: id, platform });

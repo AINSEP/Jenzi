@@ -22,7 +22,7 @@ type WorkspaceTurn<S extends Snapshot> = {
 };
 export type RunScope<S extends Snapshot, B extends BrowserSession> = {
   workspace?: WorkspaceTurn<S>;
-  previewRepair?: { revision: { revisionId: string; generation: number } };
+  previewRepair?: { platform: 'react' | 'expo'; revision: { revisionId: string; generation: number } };
   cwd?: string;
   ainsep?: B;
   pageContext?: unknown;

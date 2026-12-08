@@ -16,9 +16,9 @@ export function useWorkspacePreview({ app, active, platform, phonePrompted, show
   onRepair: (viewId: string, offer: string) => Promise<void>;
 }) {
   const poppedOut = previewWindow.appId === app.id;
-  const preview = useLivePreview(app.id, connection, host, active && !poppedOut && app.platform !== 'expo');
+  const preview = useLivePreview(app.id, connection, host, active && !poppedOut);
   const reactWorkspace = !poppedOut && platform === 'react';
-  const repair = usePreviewRepair(active && reactWorkspace, preview, host);
+  const repair = usePreviewRepair(active && !poppedOut && platform !== 'linked', preview, host);
   const [skipped, setSkipped] = useState<string>();
   const [repairError, setRepairError] = useState<{ offer: string; message: string }>();
   const sending = useRef(false);

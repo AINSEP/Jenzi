@@ -763,5 +763,6 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     installApprovedExpo: (platform: 'expo' | 'linked', signal: AbortSignal) =>
       platform === 'linked' ? expo.linked.installApproved(signal) : expo.installApproved(signal),
     watchSource: projects.watchSource, readApp: apps.summary, lastBuild: projects.lastBuild, root: apps.root, close: projects.close,
-    reconcilePreview: projects.reconcilePreview, linkedMarker: projects.linkedMarker };
+    reconcilePreview: projects.reconcilePreview, linkedMarker: projects.linkedMarker,
+    expoExportFailure: projects.expoExportFailure, verifiedExpoExport: projects.verifiedExpoExport };
 }
