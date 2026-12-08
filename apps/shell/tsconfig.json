@@ -13,5 +13,6 @@
       "react/*": ["./node_modules/@types/react/*"]
     }
   },
-  "include": ["src", "server", "composition/desktop", "desktop.mjs"]
+  "include": ["src", "server", "composition/desktop", "desktop.mjs"],
+  "exclude": ["server/assets/vue/vue.runtime.esm-browser.prod.js"]
 }
