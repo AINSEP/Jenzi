@@ -389,7 +389,7 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
 ## Build started (owner, 2026-12-05)
 - [ ] Codex jenzi-build-demo: Expo render proof, linked web+Expo demo, dark-glass default + swappable looks.
 - [x] Codex jenzi-build-plugin: load plugin into engines, how-Jenzi-works, observability skill. (audit 2026-12-08: done)
-- [ ] Then: self-fixing errors, undo, data/logins, download/GitHub/publish. 2026-12-08: preview "Fix it" bounded repair SHIPPED (see git log; report reports/jenzi-preview-repair-build-report.md). Left: Expo repair, data/logins, publish.
+- [ ] Then: self-fixing errors, undo, data/logins, download/GitHub/publish. 2026-12-08: preview "Fix it" bounded repair SHIPPED (see git log; report reports/jenzi-preview-repair-build-report.md). Expo repair SHIPPED 2026-12-08 too. Left: data/logins, publish (both wait on Jini 0.7.9).
 - [-] npm publish of Jini agent-plugins 0.7.6: NOT confirmed; branch pushed to public GitHub only. (audit 2026-12-08: overtaken)
 
 ## Screen-layout canvas (owner, 2026-12-06) - NOW HIGH PRIORITY, in a new "Design" nav section
@@ -551,3 +551,4 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
 - Jini overnight (tovu-04, 2026-12-07, branch codex/jini-bugs-1207): Pages fast-forward-only opt-in, owner-set ACTIVE member, BYOK presetCredentials fill-when-empty. When they land: unblock Ship step 4 and app-backend members, and drop Jenzi's local BYOK copy.
   - MCP OAuth redesign (owner rule relayed by tovu-04, 12-07): third-party sign-ins open in the DEFAULT browser, never an in-app window, with a loopback or deep-link callback. Round C must be planned that way.
   - Held for the Jini 0.7.10 plan: incident ID, admin-surfaces gaps. No HTML/JS plugin runtime in 0.7.9.
+- [ ] Pre-existing reds found 2026-12-08 (reports/jenzi-verify-expo-repair-report.md, red at HEAD too): dock engine-scope follow-up + picker (2), Expo download approval never enables "Show phone preview", Antigravity inventory misses post-approval `--version` probe.
