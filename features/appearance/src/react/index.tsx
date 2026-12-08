@@ -4,7 +4,7 @@ import type { ComponentType } from 'react';
 import type { AppearancePort } from './ports';
 import { fonts, modes, type ColorMode } from '../shared/appearance';
 import type { Preview as Colours } from '../shared/theme-package';
-import { themeTokens } from '../themes/contract';
+import { themeTokens } from '@jini-ai/theming';
 import { modeIcons, useAddDesignSystem, useAppearance, useCarousel, useEffectiveAccent, useGuideDialog, useThemeCards } from './hooks';
 import './appearance.css';
 

@@ -9,7 +9,7 @@ import {
   type CheckedPackage, type LookOptions, type Preview, type Scheme, type Swatch, type ThemeFont,
   type ThemePackageUpload as JiniThemePackageUpload,
 } from '@jini-ai/theming';
-import { requiredTokens, themeTokens } from '../themes/contract.ts';
+import { requiredTokens, themeTokens } from '@jini-ai/theming';
 import { fonts, splitThemeCss, themeCssOptions, validateThemeCss, type AppearanceSettings } from './appearance.ts';
 
 export { maxManifestBytes, maxPackageFonts, type PackageManifest, type Preview, type Scheme, type Swatch, type ThemeFont } from '@jini-ai/theming';
