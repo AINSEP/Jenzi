@@ -18,3 +18,5 @@ Use the environment's start skill for env vars (TMPDIR, JENZI_TEST_SCRATCH_ROOT 
 4. Run the full workflow command list locally in the cloud twice, as CI would. Report the final proven/total per scope and the union.
 
 Report in ADS-memory/reports/jenzi-ci-tool-coverage-build-report.md, 10 lines or fewer, including estimated minutes per run.
+
+**Addendum (owner via tovu-86, 12-08):** AINSEP/Jini is PUBLIC. Use a plain actions/checkout of AINSEP/Jini at the pinned SHA, with NO token and NO JINI_READ_TOKEN. If something truly needs auth, stop and say exactly what and why. The ~6 min/run is approved.
