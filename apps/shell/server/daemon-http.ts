@@ -1,12 +1,14 @@
 import { timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
-import { createLocalSameOriginPolicy } from '@jini-ai/core/contracts/server';
+import { AGENT_DEFS } from '@jini-ai/agent-runtime';
+import { createLocalSameOriginPolicy, hostedJsonRoute } from '@jini-ai/core/contracts/server';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import type { ShellObservability } from './composition/observability.ts';
 import type { AssistantBridgeAppPort } from '@jini-ai/daemon/host';
-import type { DaemonRouteHost } from '@jini-ai/daemon/http';
+import { agentListRoute, type DaemonRouteHost } from '@jini-ai/daemon/http';
 import { createReporterRouteInternalError } from '@jini-ai/http-kit';
 import { createNodeDispatcher } from '@jini-ai/http-kit/node-bridge';
+import { engineNames } from '../src/shared/contracts.ts';
 import { listenTcp, type PortPlan } from './port-plan.ts';
 import { withAinsepCatalog } from './ainsep-bridge.ts';
 
@@ -32,6 +34,11 @@ export function createAssistantBridge(portPlan: PortPlan, scopeOf: Parameters<ty
       const dispatcher = createNodeDispatcher({}, { reporter });
       let boundPort = 0;
       const hostRoutes = routeHost(() => boundPort, reporter);
+      // RUN_TOOLS advertises list_agents against this bridge. Serve the static, host-supported
+      // registration only; CLI discovery and rescan are not part of the MCP contract.
+      dispatcher.server.route(hostedJsonRoute({ spec: agentListRoute, host: hostRoutes, deps: {
+        listAgents: () => AGENT_DEFS.filter(({ id }) => Object.hasOwn(engineNames, id)).map(({ id, name }) => ({ id, name })),
+      } }));
       return {
         routeHost: hostRoutes,
         mount: ({ routes }) => {

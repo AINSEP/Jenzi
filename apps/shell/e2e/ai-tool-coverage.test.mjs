@@ -76,7 +76,12 @@ test('Advertised tool has no scripted execution; listed tool is denied in its in
     for (const tool of ['search_tools', 'describe_tool', 'list_agents']) assert.ok(mcp.includes(tool), tool);
     const { results: [agents] } = await f.turn([direct('list_agents', {})], app);
     if (agents.isError) unreachable.push({ scope: name, tool: 'list_agents', result: agents.content });
-    else assert.ok(JSON.stringify(data(agents)).includes('claude'), 'list_agents must return the actual Claude runtime');
+    else {
+      const rows = data(agents).agents;
+      assert.deepEqual(rows.map(({ id }) => id).sort(), ['antigravity', 'claude', 'codex']);
+      assert.ok(rows.every(row => Object.keys(row).sort().join() === 'id,name' && typeof row.name === 'string'),
+        'list_agents must return only static Jini registration data');
+    }
     assert.ok(!ids.some(tool => tool.startsWith('ainsep.browser_')) && !roster['jenzi-ainsep'], 'Ordinary runs hide conditional browser tools');
     const describe = [...ids, ...hidden].map(id => direct('describe_tool', { id }));
     const have = ids.filter(id => Object.hasOwn(samples, id));
