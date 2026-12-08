@@ -300,7 +300,7 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   await caller.getByRole('button', { name: 'Save secret' }).click();
   await caller.getByRole('row', { name: new RegExp(secretName) }).waitFor(wait);
   await reloadCaller();
-  await scope.locator(`option[value="${id}"]`).waitFor({ state: 'attached', ...wait });
+  await scope.locator(`option[value="${id}"]:checked`).waitFor({ state: 'attached', ...wait });
   assert.equal(await scope.inputValue(), id, 'Secrets reload retains the selected app');
   const ship = '/ship?app=' + id;
   const readSecrets = await turn('Read only secret metadata, then open the source connection form.',
