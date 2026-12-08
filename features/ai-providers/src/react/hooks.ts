@@ -1,5 +1,6 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
-import type { ByokConfig, ExecutionConfig, ExecutionPort } from '@jini-ai/core/contracts/execution';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ByokConfig, ExecutionCardAgent, ExecutionConfig, ExecutionPort } from '@jini-ai/core/contracts/execution';
+import { decodeSseStream } from '@jini-ai/core/primitives';
 import { EXECUTION_NAMESPACE, reconcileExecutionConfigRefresh } from '@jini-ai/admin/shell/lib/execution-settings-ledger';
 import { publishSettingsRefresh, subscribeToSettingsRefresh } from '@jini-ai/admin/shell/lib/settings-refresh-bus';
 import { useSettingsSlice, type SettingsSliceRefreshPort } from '@jini-ai/ui/panel-kit';
@@ -74,12 +75,67 @@ export function useByokModelDiscovery(config: ExecutionConfig, change: (next: Ex
 type Inventory = { id: string; name: string; available: boolean; needsSetup?: boolean;
   authStatus?: 'ok' | 'missing' | 'unknown'; models?: { id: string; label: string }[] };
 
-export function bindExecutionPort(list: (rescan: boolean) => Promise<Inventory[]>): ExecutionPort {
-  const detect = async (rescan: boolean) => (await list(rescan)).map(row => ({
-    ...row, label: row.name, installed: row.available,
-  }));
-  return {
-    detectLocalAgents: () => detect(false), rescanLocalAgents: () => detect(true),
-    testConnection: async () => ({ ok: false, message: 'No hosted credential is connected.' }),
-  };
+async function streamInventory(rescan: boolean, signal: AbortSignal, onAgent: (row: ExecutionCardAgent) => void) {
+  const response = await fetch('/api/tools/call', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    body: JSON.stringify({ tool: 'agent.inventory', input: { rescan } }), signal,
+  });
+  const failure = 'Could not scan local CLIs.';
+  if (!response.ok || !response.body) throw new Error(failure);
+  const source = response.body as ReadableStream<Uint8Array> & AsyncIterable<Uint8Array>;
+  for await (const frame of decodeSseStream({ source })) {
+    if (frame.event === 'end') return;
+    if (frame.event === 'error') throw new Error(JSON.parse(frame.data).message || failure);
+    if (frame.event === 'agent') {
+      const row: Inventory = JSON.parse(frame.data);
+      onAgent({ ...row, label: row.name, installed: row.available });
+    }
+  }
+  throw new Error(failure);
+}
+
+type Rows = readonly ExecutionCardAgent[];
+type Scan = { controller: AbortController; firstRows: Promise<Rows> };
+type Snapshot = { scan: Scan } & ({ rows: Rows } | { error: unknown });
+
+export function useLocalAgentInventory(enabled: boolean) {
+  const active = useRef<Scan | null>(null);
+  const [snapshot, setSnapshot] = useState<Snapshot>();
+  useLayoutEffect(() => () => {
+    active.current?.controller.abort();
+    active.current = null;
+  }, [enabled]);
+
+  const start = useCallback((rescan: boolean): Promise<Rows> => {
+    const controller = new AbortController();
+    const first = Promise.withResolvers<Rows>();
+    const scan = { controller, firstRows: first.promise };
+    active.current?.controller.abort();
+    active.current = scan;
+    const rows = new Map<string, ExecutionCardAgent>();
+    const stillCurrent = () => active.current === scan && !controller.signal.aborted;
+    void streamInventory(rescan, controller.signal, row => {
+      if (!stillCurrent()) return;
+      rows.set(row.id, row);
+      const found = [...rows.values()];
+      first.resolve(found);
+      setSnapshot({ scan, rows: found });
+    }).then(() => first.resolve([...rows.values()]), error => {
+      first.reject(error);
+      if (stillCurrent()) setSnapshot({ scan, error });
+    });
+    return first.promise;
+  }, []);
+
+  // ExecutionTab refreshes its existing Jini cards when the port changes. Hand it the latest
+  // snapshot without launching another probe, polling, or replacing any of its controls.
+  return useMemo((): Pick<ExecutionPort, 'detectLocalAgents' | 'rescanLocalAgents'> => ({
+    detectLocalAgents() {
+      const scan = active.current;
+      if (!scan) return start(false);
+      if (snapshot?.scan !== scan) return scan.firstRows;
+      return 'rows' in snapshot ? Promise.resolve(snapshot.rows) : Promise.reject(snapshot.error);
+    },
+    rescanLocalAgents: () => start(true),
+  }), [snapshot, start]);
 }

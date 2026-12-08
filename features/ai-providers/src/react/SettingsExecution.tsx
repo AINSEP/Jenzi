@@ -3,25 +3,25 @@ import { AgentIcon, ExecutionTab, useT } from '@jini-ai/ui';
 import { Button, Notice } from '@jini-ai/ui-kit/react';
 import { resolveByokFooterStatusLine } from '@jini-ai/integrations/react/admin-credentials/byok-footer-status';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
-import { bindExecutionPort, useByokModelDiscovery } from './hooks.ts';
+import { useByokModelDiscovery, useLocalAgentInventory } from './hooks.ts';
 import { providerProbes, useSettingsCredential } from './settings-credential.hooks.ts';
 import { presets } from '../vendor.ts';
 import './settings-footer.css';
 
-export function SettingsExecution({ value, onChange, list }: {
+export function SettingsExecution({ value, onChange }: {
   value: ExecutionConfig; onChange: (next: ExecutionConfig) => void;
-  list: Parameters<typeof bindExecutionPort>[0];
 }) {
   const t = useT();
   const { config, change, credential, connected, disconnect, remove } = useSettingsCredential(value, onChange);
   const canDiscover = connected && !config.byok.apiKey.trim() && !disconnect.busy;
   const listModels = useByokModelDiscovery(config, change, canDiscover);
+  const inventory = useLocalAgentInventory(config.mode === 'local-cli');
   // The Jini tab rechecks discovery when the port changes. Only a matching committed key (not the
   // draft) enables it. A keyless mount still uses the provider's normal local CLI controls.
   const port = useMemo(() => ({
-    ...bindExecutionPort(list), testConnection: providerProbes.testConnection,
+    ...inventory, testConnection: providerProbes.testConnection,
     ...(listModels ? { listModels } : {}),
-  }), [list, listModels]);
+  }), [inventory, listModels]);
   const { saveState, canSaveKey, stored, storedKeyIsForOtherEndpoint, saveKey } = credential;
   const saving = saveState.status === 'saving';
   const statusLine = resolveByokFooterStatusLine({ status: saveState.status, isStored: stored?.isSet ?? false, copy: {

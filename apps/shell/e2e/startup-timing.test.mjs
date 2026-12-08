@@ -168,12 +168,10 @@ test('Settings stays usable during slow inventory / model discovery; inventory n
       assert.ok(events.some(({ agent, phase, state }) => agent === 'claude' && phase === 'version' && state === 'start'),
         'A real Claude --version subprocess is blocked but inventory does not name that phase');
     });
-    await t.test('Cold inventory renders ready agents before the stalled agent', { todo: 'The host returns a single inventory batch' }, async () => {
-      const observed = await Promise.race([
-        page.getByText('Codex', { exact: true }).first().waitFor({ timeout: 1400 }).then(() => true, () => false),
-        cold.then(() => false),
-      ]);
-      assert.equal(observed, true, 'The ready Codex row is not visible while the real Claude version probe is in flight');
+    await t.test('Cold inventory renders ready agents before the stalled agent', async () => {
+      await page.getByText('Codex', { exact: true }).first().waitFor({ timeout: 1400 }).catch(() =>
+        assert.fail('The ready Codex row is not visible while the real Claude version probe is in flight'));
+      assert.equal(await page.getByText('Claude Code', { exact: true }).first().isVisible(), false);
     });
   } finally { version.release(); }
   assert.ok((await cold).ok());
@@ -196,7 +194,9 @@ test('Settings stays usable during slow inventory / model discovery; inventory n
   const beforeRescan = version.calls;
   const rescan = page.waitForResponse(response => inv(response) && response.request().postDataJSON().input.rescan);
   await page.getByRole('button', { name: /Rescan/ }).first().click();
-  assert.ok((await rescan).ok());
+  const rescanned = await rescan;
+  assert.ok(rescanned.ok());
+  assert.equal(await rescanned.finished(), null);
   assert.ok(version.calls > beforeRescan, 'Rescan uses a new CLI probe without a reload');
   await modes.getByRole('tab', { name: /BYOK/ }).click();
   const save = page.getByRole('button', { name: 'Save key' });

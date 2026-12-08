@@ -5,13 +5,10 @@ import { useExecutionSettings } from '@jenzi/ai-providers/react';
 import { SettingsExecution } from '@jenzi/ai-providers/react/settings';
 import { Settings } from '@jenzi/settings/react';
 import { version } from '../../../package.json';
-import { invoke } from '../../shared/api';
 import { PageHeader } from '../../shared/PageHeader';
 import { pagePaths, settingsTab } from '../../shared/shell-pages';
 
 export { dictionaries, initialLocale, localePersistence, translateShell, useInterfaceSettings } from '@jenzi/settings/react';
-
-const listAgents = (rescan: boolean) => invoke('agent.inventory', { rescan });
 
 function LocalAgents() {
   const t = useT();
@@ -19,7 +16,7 @@ function LocalAgents() {
   return <>
     {settings.loadError && <Notice>{settings.loadError}</Notice>}
     {settings.saveState.status === 'error' && <Notice>{t('Could not save execution settings.')}</Notice>}
-    {settings.value && <SettingsExecution value={settings.value} onChange={settings.onChange} list={listAgents} />}
+    {settings.value && <SettingsExecution value={settings.value} onChange={settings.onChange} />}
   </>;
 }
 

@@ -891,6 +891,18 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
           if (!response.destroyed) json(response, 200, result);
           return;
         }
+        if (tool === 'agent.inventory' && request.headers.accept === 'text/event-stream') {
+          response.setHeader('Cache-Control', 'no-store');
+          const stream = openToolStream(response, signal);
+          try {
+            await agents.inventory(input.rescan === true, signal, row => stream.send('agent', row));
+            stream.send('end', {});
+          } catch (error) {
+            if (!signal.aborted) stream.send('error', { message: incident(error, 'Scan local CLIs', 'jenzi.inventory',
+              'Jenzi could not scan local CLIs.', 'Try Rescan again.').error });
+          } finally { await stream.close(); }
+          return;
+        }
         const result = tool === 'agent.inventory' ? await agents.inventory(input.rescan === true, signal)
           : tool === 'agent.reply' ? await reply(input, signal, () => {}, receivedAt)
           : typeof tool === 'string' && tool.startsWith('chat.') ? await history.dispatch(tool, input)

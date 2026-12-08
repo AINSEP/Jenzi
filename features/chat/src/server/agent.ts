@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, realpath, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, sep } from 'node:path';
-import { createAgentRuntimeBindings, createNativeAgentRuntime } from '@jini-ai/agent-runtime';
+import { createAgentRuntimeBindings, createNativeAgentRuntime, detectAgentsStream } from '@jini-ai/agent-runtime';
 import type { ResolvedProviderCredential } from '@jini-ai/agent-runtime/providers/credentials';
 import { createToolRegistry, redactSecrets, type ToolRegistry } from '@jini-ai/core';
 import { pathContains } from '@jini-ai/core/primitives';
@@ -230,17 +230,27 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     return createAssistantHost(bindings);
   }
 
-  async function inventory(rescan: boolean, signal: AbortSignal): Promise<AgentInventory[]> {
+  async function inventory(rescan: boolean, signal: AbortSignal, onAgent?: (row: AgentInventory) => void): Promise<AgentInventory[]> {
     const needsAgySetup = !await agySetup.approved();
+    signal.throwIfAborted();
     const agentIds = needsAgySetup ? engineIds.filter(id => id !== 'antigravity') : engineIds;
-    // Detection itself launches vendor executables. Do not pass agy to Jini until setup is approved.
-    const detected = await runtime.detectAgents({ agentIds }, { force: rescan, signal });
-    const agents: AgentInventory[] = detected.flatMap(({ id, available, authStatus, models, fullCliAccessNote: _note, ...info }) => !Object.hasOwn(engineNames, id) ? [] : [{
-      ...info, id: id as EngineId, name: engineNames[id as EngineId], available, authStatus, models,
-    }]);
+    const agents = new Map<EngineId, AgentInventory>();
+    function publish(row: AgentInventory) {
+      signal.throwIfAborted();
+      agents.set(row.id, row);
+      onAgent?.(row);
+    }
     // Selectable so a first message can open the owner card, not a claim that agy is installed.
-    if (needsAgySetup) agents.push({ id: 'antigravity', name: engineNames.antigravity, available: true, needsSetup: true });
-    return agents;
+    if (needsAgySetup) publish({ id: 'antigravity', name: engineNames.antigravity, available: true, needsSetup: true });
+    // Detection itself launches vendor executables. Do not pass agy to Jini until setup is approved.
+    // Give the Jini iterator the existing host state so runs, warm inventory, and Rescan share its cache.
+    const detected = detectAgentsStream({ agentIds }, { force: rescan, signal, state: runtime.state, env: runtime.hostEnv });
+    for await (const { id, available, authStatus, models, fullCliAccessNote: _note, ...info } of detected) {
+      if (Object.hasOwn(engineNames, id)) publish({
+        ...info, id: id as EngineId, name: engineNames[id as EngineId], available, authStatus, models,
+      });
+    }
+    return engineIds.flatMap(id => agents.get(id) ?? []);
   }
 
   /** Use Tovu's concrete-model projection, with the verified Sonnet ID as Claude's fallback. */
