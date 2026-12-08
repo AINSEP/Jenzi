@@ -563,7 +563,7 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
 - Copy reports/bug-inbox-drafts.md into the Tovu bug-inbox after the AI suites and sweep land.
 - [x] 2026-12-08 Vue starter shipped (c087707, 6aa99e6, 40df9b3). The two Vue cases pass twice, gates green.
 - [x] 2026-12-08 AI suites built (63d513a). 13 [Jenzi] entries and the status of all 43 OPEN entries were copied into the Tovu bug-inbox.
-- [x] Kept-red AI cases fixed 2026-12-08: list_agents route 4009601, Ship receipt 53666ca, progressive inventory 4e88681. The per-phase probe red waits on a Jini ask (reports/jenzi-jini-asks-inventory.md). Reply-reattach plan APPROVED. Cloud build 6b185eaf-6458-83e9-b77b-9625851701be and verify 6b185ed3-89b4-83ea-a27d-96d20aedf186 are running. Earlier thread ids:
+- [x] Kept-red AI cases fixed 2026-12-08: list_agents route 4009601, Ship receipt 53666ca, progressive inventory 4e88681. The per-phase probe red waits on a Jini ask (reports/jenzi-jini-asks-inventory.md). Reply-reattach plan APPROVED. Reattach BUILT, 012ef6c (4 reds went green twice). AI-red fixes VERIFIED with 0 High and 2 Low; fix-verify-lows and verify-reply-reattach queued. Earlier thread ids:
   - reds-a (list_agents 404, Ship receipt): 6b18596f-84f4-83e8-80f2-f0753f7111a4;
   - reds-b (progressive inventory): 6b185991-6e0c-83ea-bd3b-3151085e3192;
   - reply-reattach plan: 6b1859af-68a4-83e9-8661-ece29a1371aa.
