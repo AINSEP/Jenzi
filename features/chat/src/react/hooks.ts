@@ -7,9 +7,9 @@ import { PREFER_SUBAGENTS_KEY, REPLY_LENGTH_KEY, readAssistantRuntimePreferences
 import { CHAT_AGENT_PLUGINS_KEY, readChatAgentPlugins } from '@jini-ai/admin/shell/components/AssistantDock/chat-agent-plugin-preferences';
 import { isSelectionNormalizationEcho } from '@jini-ai/admin/shell/components/AssistantDock/local-cli-selection-echo';
 import { useAssistantChats, type UseAssistantChats } from '@jini-ai/admin/shell/hooks/use-assistant-chats.hooks';
-import { decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
+import { decodeSseFrames, decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
 import { createBrowserSessionStore } from '@jini-ai/chat/browser/session-store';
-import { buildTranscript, type AgentEvent, type ChatMessage, type ChatTransport } from '@jini-ai/chat/core';
+import { buildTranscript, type AgentEvent, type ChatMessage, type ChatRunStatus, type ChatTransport, type RunHandlers, type StartRunInput, type TurnTerminalEvent } from '@jini-ai/chat/core';
 import { createAssistantChatsClient, createLastConversationStore, resolveChatPaneSelection, type ChatPaneAgentSelection } from '@jini-ai/chat/react';
 import { useChatPane, type UseChatPaneOptions } from '@jini-ai/chat/react/chat-pane';
 import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/transports/fetch-sse';
@@ -17,6 +17,25 @@ import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/tran
 const newChatDrafts = new Map<string, string>();
 export type SendPreviewRepair = (viewId: string, offer: string) => Promise<void>;
 const repairMessage = 'Fix the current Preview failure.';
+type ScopedTransport = ChatTransport & { follow: (runId: string, handlers: RunHandlers, after: number, signal?: AbortSignal, windowId?: string) => Promise<void> };
+type Receipt = { runId: string; status: ChatRunStatus };
+type SavedTerminal = { status: TurnTerminalEvent['status']; error?: string; events?: AgentEvent[] };
+
+class ReplyHttpError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
+async function replyRequest(action: string, input: object, signal?: AbortSignal) {
+  const response = await fetch('/api/tools/call', { method: 'POST', signal,
+    headers: { 'Content-Type': 'application/json', Accept: action === 'follow' ? 'text/event-stream' : 'application/json' },
+    body: JSON.stringify({ tool: 'agent.reply.' + action, input }) });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new ReplyHttpError(response.status, body?.error ?? `The agent request failed (${response.status}).`);
+  }
+  return response;
+}
+const pauseReply = () => new Promise<void>(resolve => setTimeout(resolve, 300));
 
 /** Jini already caches saved conversations. Keep drafts that don't have a conversation ID yet
  * in this window, where they can survive the shell replacing the dock on a scope change. */
@@ -32,7 +51,16 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
     onSelectionChange?.(incoming);
   }, [requested, agents, onSelectionChange]);
   const repair = useRef<PreviewRepairIntent | undefined>(undefined);
-  const pane = useChatPane({ ...options, runContext: (input) => {
+  const saved = options.initialMessages?.at(-1);
+  const transport = useMemo((): ChatTransport => {
+    const base = options.transport as ScopedTransport;
+    return { ...base, reattachRun(runId, handlers, opts) {
+      return saved?.runId === runId && base.follow
+        ? base.follow(runId, handlers, Number(saved.lastRunEventId ?? 0), opts?.signal)
+        : base.reattachRun(runId, handlers, opts);
+    } };
+  }, [options.transport, saved]);
+  const pane = useChatPane({ ...options, transport, runContext: (input) => {
     const context = typeof options.runContext === 'function' ? options.runContext(input) : options.runContext;
     return repair.current && input.prompt === repairMessage ? { ...context, previewRepair: repair.current } : context;
   }, onSelectionChange: choose, initialDraft: options.conversationId == null
@@ -71,7 +99,13 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
     } else if (draft) newChatDrafts.set(scope, draft);
     else newChatDrafts.delete(scope);
   }, [scope, options.conversationId, draft]);
-  return pane;
+  // Jini's eager cancel stamps a local result. Durable Stop instead waits for the owner's receipt.
+  const cancel = useCallback(() => {
+    const current = latest.current.conversation;
+    if (repair.current) current.cancel();
+    else void current.cancelAndWait().catch(error => console.error('Jenzi Stop was not confirmed', error));
+  }, []);
+  return { ...pane, conversation: { ...pane.conversation, cancel } };
 }
 
 export function readLocal<T>(key: string, fallback: T): T {
@@ -251,9 +285,9 @@ export function bindScopedThread({ invoke, isAppId, statusOf }: Pick<ChatDockPor
         async createConversation() { await migrate(); return invoke('chat.create', { appId }); },
         async loadMessages({ conversationId }: { conversationId: string }) {
           const messages = await invoke('chat.messages', { appId, id: conversationId });
-          // This transport cannot reattach to a run after navigation. Keep its receipt but end the stale spinner.
-          return messages.map((message) => message.runStatus === 'queued' || message.runStatus === 'running'
-            ? { ...message, runStatus: 'canceled' as const } : message);
+          // Legacy stream-only messages have no server checkpoint to resume.
+          return messages.map(message => (message.runStatus === 'queued' || message.runStatus === 'running') &&
+            message.lastRunEventId === undefined ? { ...message, runStatus: 'canceled' as const } : message);
         },
         async saveMessage({ conversationId, message }: { conversationId: string; message: ChatMessage }) {
           await invoke('chat.save', { appId, id: conversationId, message });
@@ -287,64 +321,66 @@ export function useScopedTransport(ports: ChatDockPorts, { appId, chats, executi
   onResult?: (kind: 'app' | 'workspace', data: string) => void; onSettled?: () => void; requestAgyApproval: (signal: AbortSignal) => Promise<void>;
 }) {
   const { ensureConversationId, persistUserTurn } = chats;
-  return useMemo((): ChatTransport => {
+  return useMemo((): ScopedTransport => {
+    function replyInput(input: StartRunInput, message: string) {
+      if (executionMode === 'local-cli' && (!input.agentId || !Object.hasOwn(engineNames, input.agentId))) throw new Error('Choose an available engine.');
+      const previewRepair = input.context?.previewRepair as PreviewRepairIntent | undefined;
+      const lastUserIndex = input.history.map(({ role }) => role).lastIndexOf('user');
+      const previous = input.history[lastUserIndex - 1];
+      const previousReplyId = previous?.role === 'assistant' && previous.runStatus === 'succeeded' ? previous.id : undefined;
+      const history = input.history.slice(0, lastUserIndex).filter(item => item.role === 'user'
+        || (item.content && item.runStatus !== 'failed' && item.runStatus !== 'canceled')).slice(-12);
+      const context = buildTranscript({ history }, { maxMessageChars: 1600 });
+      const prompt = context && context.length + message.length + 20 <= 60_000 ? `${context}\n\nCurrent request:\n${message}` : message;
+      return {
+        id: appId, windowId: ports.shellWindowId(), windowEvents: true, threadId: input.conversationId ?? undefined, prompt, message, replyLength,
+        pageContext: ports.readPageContext(), requestedMode: executionMode,
+        previewRepair, preferSubagents: previewRepair ? false : preferSubagents,
+        previousReplyId: previewRepair ? undefined : previousReplyId, replyId: input.assistantMessageId,
+        folders: previewRepair ? undefined : input.folders,
+        attachmentRefs: previewRepair ? undefined : input.attachments?.map(({ path }) => path),
+        selection: { agentId: input.agentId, model: input.context?.model, reasoning: input.context?.reasoning },
+      };
+    }
+
+    async function* decodeWindow<F extends { event: string | null; data: string }>(frames: AsyncIterable<F>) {
+      // A navigation may replace the dock. Let Jini settle this reply before applying it.
+      let landing: Landing | undefined;
+      const confirmations = new Set<string>();
+      let complete = false;
+      try {
+        for await (const frame of frames) {
+          if (frame.event === 'window') {
+            const event = JSON.parse(frame.data) as WindowEvent;
+            if (event.type === 'confirmation') {
+              if (event.html) confirmations.add(event.token);
+              else confirmations.delete(event.token);
+              onConfirmation(event);
+            } else if (event.type === 'terminal') onTerminalAction(event);
+            else if (event.type === 'execution-settings') ports.refreshExecution();
+            else if (event.type === 'navigate' || event.type === 'history') landing = event;
+          }
+          else {
+            if (frame.event === 'end') complete = true;
+            yield frame;
+          }
+        }
+      } finally {
+        for (const token of confirmations) onConfirmation({ type: 'confirmation', token });
+        if (complete) {
+          ports.completeWindowTurn(appId, landing);
+        }
+      }
+    }
+
     const transport = createFetchSseTransport({
       endpoint: '/api/tools/call', agentId: 'jenzi',
       fetch: (url, request) => fetch(url, request), ids: () => crypto.randomUUID(),
-      async *decode({ source }) {
-        // A navigation may replace the dock. Let Jini settle this reply before applying it.
-        let landing: Landing | undefined;
-        const confirmations = new Set<string>();
-        let complete = false;
-        try {
-          for await (const frame of decodeSseStream({ source })) {
-            if (frame.event === 'window') {
-              const event = JSON.parse(frame.data) as WindowEvent;
-              if (event.type === 'confirmation') {
-                if (event.html) confirmations.add(event.token);
-                else confirmations.delete(event.token);
-                onConfirmation(event);
-              } else if (event.type === 'terminal') onTerminalAction(event);
-              else if (event.type === 'execution-settings') ports.refreshExecution();
-              else if (event.type === 'navigate' || event.type === 'history') landing = event;
-            }
-            else {
-              if (frame.event === 'end') complete = true;
-              yield frame;
-            }
-          }
-        } finally {
-          for (const token of confirmations) onConfirmation({ type: 'confirmation', token });
-          if (complete) {
-            ports.completeWindowTurn(appId, landing);
-          }
-        }
-      },
+      decode: ({ source }) => decodeWindow(decodeSseStream({ source })),
       maxHistoryMessages: 0, maxHistoryMessageChars: 0,
       requestBuilder({ input, message }) {
-        if (executionMode === 'local-cli' && (!input.agentId || !Object.hasOwn(engineNames, input.agentId))) throw new Error('Choose an available engine.');
-        const previewRepair = input.context?.previewRepair as PreviewRepairIntent | undefined;
-        let lastUserIndex = input.history.length - 1;
-        while (lastUserIndex >= 0 && input.history[lastUserIndex]?.role !== 'user') lastUserIndex--;
-        const previous = input.history[lastUserIndex - 1];
-        const previousReplyId = previous?.role === 'assistant' && previous.runStatus === 'succeeded' ? previous.id : undefined;
-        const history = input.history.slice(0, lastUserIndex).filter((item) => item.role === 'user'
-          || (item.content && item.runStatus !== 'failed' && item.runStatus !== 'canceled')).slice(-12);
-        const context = buildTranscript({ history }, { maxMessageChars: 1600 });
-        const prompt = context && context.length + message.length + 20 <= 60_000
-          ? `${context}\n\nCurrent request:\n${message}` : message;
-        return {
-          method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-          body: JSON.stringify({ tool: 'agent.reply', input: {
-            id: appId, windowId: ports.shellWindowId(), windowEvents: true, threadId: input.conversationId ?? undefined, prompt, message, replyLength,
-            pageContext: ports.readPageContext(), requestedMode: executionMode,
-            previewRepair, preferSubagents: previewRepair ? false : preferSubagents,
-            previousReplyId: previewRepair ? undefined : previousReplyId, replyId: input.assistantMessageId,
-            folders: previewRepair ? undefined : input.folders,
-            attachmentRefs: previewRepair ? undefined : input.attachments?.map(({ path }) => path),
-            selection: { agentId: input.agentId, model: input.context?.model, reasoning: input.context?.reasoning },
-          } }),
-        };
+        return { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+          body: JSON.stringify({ tool: 'agent.reply', input: replyInput(input, message) }) };
       },
       frameMapper({ frame }) {
         if (frame.event === 'agent') return { event: JSON.parse(frame.data) as AgentEvent };
@@ -362,17 +398,100 @@ export function useScopedTransport(ports: ChatDockPorts, { appId, chats, executi
         requestFailed: ({ status }) => `The agent request failed (${status}).` },
     }, { onLifecycle: ({ phase }) => { if (phase === 'aborted' || !appId && phase === 'settled') onSettled?.(); } });
 
-    return { ...transport, async startRun(input, handlers) {
-      if (!configLoaded) throw new Error('Wait for AI agent settings to load.');
-      if (executionMode === 'local-cli' && input.agentId === 'antigravity') await requestAgyApproval(input.signal);
-      const conversationId = input.conversationId ?? await ensureConversationId();
-      input.signal.throwIfAborted();
-      const user = input.history[input.history.map(({ role }) => role).lastIndexOf('user')];
-      if (conversationId && user) {
-        const { inputPending: _pending, ...accepted } = user;
-        await persistUserTurn({ conversationId, message: accepted });
+    const terminals = new Map<string, (end: SavedTerminal) => void>();
+    async function follow(runId: string, handlers: RunHandlers, after: number, signal?: AbortSignal, windowId?: string) {
+      let terminal = false;
+      const settle = (end: SavedTerminal) => {
+        if (terminal || signal?.aborted) return;
+        terminal = true;
+        handlers.onTerminal?.({ runId, status: end.status, events: end.events ?? [],
+          ...(end.error ? { error: new Error(end.error) } : {}) });
+        if (!appId) onSettled?.();
+      };
+      terminals.set(runId, settle);
+      let reconnecting = false;
+      try {
+        while (!signal?.aborted && !terminal) {
+          try {
+            const body = (await replyRequest('follow', { runId, after, windowId, live: !!windowId }, signal)).body;
+            if (!body) throw new Error('The agent response was empty.');
+            for await (const frame of decodeWindow(decodeSseFrames({ source: body as typeof body & AsyncIterable<Uint8Array> }))) {
+              const seq = Number(frame.id);
+              if (seq > 0) {
+                if (seq <= after) continue;
+                after = seq;
+                reconnecting = false;
+              }
+              if (frame.event === 'agent') handlers.onEvent(JSON.parse(frame.data) as AgentEvent);
+              else if (frame.event === 'end') settle(JSON.parse(frame.data) as SavedTerminal);
+              else if (frame.event === 'app' || frame.event === 'workspace') onResult?.(frame.event, frame.data);
+            }
+          } catch (error) {
+            if (error instanceof ReplyHttpError && error.status < 500) throw error;
+          }
+          windowId = undefined; // Window changes and approvals belong only to the original attachment.
+          if (!terminal && !signal?.aborted) {
+            if (!reconnecting) handlers.onEvent({ kind: 'status', label: 'Reconnecting…' });
+            reconnecting = true;
+            await pauseReply();
+          }
+        }
+      } finally {
+        if (terminals.get(runId) === settle) terminals.delete(runId);
       }
-      return transport.startRun({ ...input, conversationId }, handlers);
-    } };
+    }
+
+    return { ...transport, follow,
+      reattachRun: (runId, handlers, options) => follow(runId, handlers, 0, options?.signal),
+      requiresTerminalConfirmation: () => true,
+      async fetchRunStatus(runId) {
+        try {
+          const receipt: Receipt = await (await replyRequest('status', { runId }, AbortSignal.timeout(3000))).json();
+          return receipt.status;
+        } catch { return null; }
+      },
+      async stopRun(runId) {
+        const end: SavedTerminal = await (await replyRequest('stop', { runId }, AbortSignal.timeout(12_000))).json();
+        terminals.get(runId)?.(end);
+      },
+      async startRun(input, handlers) {
+        if (!configLoaded) throw new Error('Wait for AI agent settings to load.');
+        if (executionMode === 'local-cli' && input.agentId === 'antigravity') await requestAgyApproval(input.signal);
+        const conversationId = input.conversationId ?? await ensureConversationId();
+        input.signal.throwIfAborted();
+        const user = input.history[input.history.map(({ role }) => role).lastIndexOf('user')];
+        if (conversationId && user) {
+          const { inputPending: _pending, ...accepted } = user;
+          await persistUserTurn({ conversationId, message: accepted });
+        }
+        const turn = { ...input, conversationId };
+        if (input.context?.previewRepair) return transport.startRun(turn, handlers);
+        input.signal.throwIfAborted();
+        if (!user?.content || !conversationId || !input.assistantMessageId) throw new Error('Enter a message in an open chat.');
+        const payload = replyInput(turn, user.content);
+        let receipt: Receipt | undefined;
+        let live = true;
+        try {
+          const response = await replyRequest('start', payload, AbortSignal.any([input.signal, AbortSignal.timeout(4000)]));
+          receipt = await response.json();
+        } catch (error) {
+          input.signal.throwIfAborted();
+          if (error instanceof ReplyHttpError) throw error;
+          live = false;
+          const deadline = AbortSignal.any([input.signal, AbortSignal.timeout(5500)]);
+          do {
+            try {
+              receipt = await (await replyRequest('status', { id: appId, threadId: conversationId, replyId: payload.replyId }, deadline)).json();
+              break;
+            } catch { if (!deadline.aborted) await pauseReply(); }
+          } while (!deadline.aborted);
+        }
+        if (!receipt?.runId) throw new Error('Start not confirmed');
+        const { runId } = receipt;
+        void follow(runId, handlers, 0, input.signal, live ? payload.windowId : undefined)
+          .catch(error => { if (!input.signal.aborted) handlers.onError(error); });
+        return { runId };
+      },
+    };
   }, [ports, appId, ensureConversationId, persistUserTurn, executionMode, configLoaded, replyLength, preferSubagents, onResult, onSettled, requestAgyApproval, onConfirmation, onTerminalAction]);
 }

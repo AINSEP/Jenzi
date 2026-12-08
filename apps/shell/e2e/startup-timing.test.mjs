@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
 import { chromium } from 'playwright';
-import { decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
+import { decodeSseFrames } from '@jini-ai/agent-runtime/providers/sse-decode';
 import { pluginArchive } from './fixtures/agent-plugins/archive.mjs';
 
 const bootChannel = channel('jenzi.startup');
@@ -316,7 +316,7 @@ async function heldReply(t, options) {
     async *follow(runId, after = 0, signal = AbortSignal.timeout(10_000)) {
       const response = await f.request('agent.reply.follow', { runId, after }, 'text/event-stream', signal);
       assert.equal(response.status, 200, 'An accepted reply must have an attachable SSE stream');
-      for await (const { id, event, data } of decodeSseStream({ source: response.body })) {
+      for await (const { id, event, data } of decodeSseFrames({ source: response.body })) {
         yield { seq: Number(id), event, data: JSON.parse(data) };
       }
     },
@@ -343,7 +343,7 @@ test('Starting chat returns a run ID that can reattach without a second submissi
     const first = await stream.next();
     assert.ok(first.value?.seq > 0, 'First attachment must receive a sequenced checkpoint');
     client.abort();
-    await stream.return();
+    await stream.return().catch(error => assert.equal(error.name, 'AbortError'));
     await f.release();
     const replay = await drain(f.follow(runId, first.value.seq));
     assert.ok(replay.every(({ seq }) => seq > first.value.seq), 'Follow must replay only unseen checkpoints');
@@ -423,11 +423,12 @@ test('Stop cancels the run, disconnect only detaches', timeout, async t => {
     const stream = f.follow(runId, 0, AbortSignal.any([follower.signal, AbortSignal.timeout(8000)]));
     assert.equal((await stream.next()).done, false);
     follower.abort();
-    await stream.return();
+    await stream.return().catch(error => assert.equal(error.name, 'AbortError'));
     const before = await f.call('agent.reply.status', { runId });
     assert.ok(['queued', 'running'].includes(before.status), 'Closing a follower must not cancel the run');
     await f.call('agent.reply.stop', { runId });
     assert.equal(terminal(await drain(f.follow(runId)))[0].data.status, 'canceled');
+    await f.restartShell();
     const messages = await f.call('chat.messages', { id: f.input.threadId });
     const saved = messages.find(message => message.id === f.input.replyId);
     assert.equal(saved?.runId, runId);

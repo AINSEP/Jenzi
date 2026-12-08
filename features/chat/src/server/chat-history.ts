@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import type { SqliteClient } from '@jini-ai/core/contracts/storage';
-import { deriveConversationTitle, type ChatMessage } from '@jini-ai/chat/core';
+import { assistantContentFromEvents, deriveConversationTitle, type AgentEvent, type ChatMessage, type ChatRunStatus } from '@jini-ai/chat/core';
 import { createSqliteChatStore, ensureChatHistoryTables, type ChatDatabase } from '@jini-ai/chat/store/sqlite';
 import { sqliteKernel } from '@jini-ai/db/kernel/sqlite';
 
@@ -21,6 +21,24 @@ function openDatabase(dataDir: string) {
       scope TEXT NOT NULL, legacy_id TEXT NOT NULL, fingerprint TEXT NOT NULL, conversation_id TEXT NOT NULL UNIQUE,
       PRIMARY KEY (scope, legacy_id, fingerprint)
     )`);
+    db.exec(`CREATE TABLE IF NOT EXISTS jenzi_chat_runs (
+      runId TEXT PRIMARY KEY, owner TEXT NOT NULL, scope TEXT NOT NULL,
+      thread TEXT NOT NULL REFERENCES ai_chats(id) ON DELETE CASCADE, replyId TEXT NOT NULL,
+      fingerprint TEXT NOT NULL, status TEXT NOT NULL, seq INTEGER NOT NULL DEFAULT 0,
+      UNIQUE(owner, scope, thread, replyId)
+    );
+    CREATE TABLE IF NOT EXISTS jenzi_chat_run_frames (
+      runId TEXT NOT NULL REFERENCES jenzi_chat_runs(runId) ON DELETE CASCADE,
+      seq INTEGER NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (runId, seq)
+    );
+    BEGIN IMMEDIATE;
+    INSERT INTO jenzi_chat_run_frames
+      SELECT runId, seq + 1, 'end', '{"status":"failed","error":"The shell restarted before this reply finished."}'
+      FROM jenzi_chat_runs WHERE status IN ('queued','running');
+    UPDATE ai_chat_messages SET run_status = 'failed', ended_at = unixepoch() * 1000
+      WHERE id IN (SELECT runId FROM jenzi_chat_runs WHERE status IN ('queued','running'));
+    UPDATE jenzi_chat_runs SET status = 'failed', seq = seq + 1 WHERE status IN ('queued','running');
+    COMMIT;`);
   } catch (error) {
     db.close();
     throw error;
@@ -45,6 +63,7 @@ function openDatabase(dataDir: string) {
   };
   return { db, client, kernel: sqliteKernel<ChatDatabase>({ source: client }) };
 }
+
 
 export function createChatHistory(dataDir: string, readApp: (id: string) => Promise<unknown>, {
   isAppId, invalidInput, object, string,
@@ -71,16 +90,85 @@ export function createChatHistory(dataDir: string, readApp: (id: string) => Prom
   }
 
   let connection: ReturnType<typeof openDatabase> | undefined;
+  const database = () => (connection ??= openDatabase(dataDir)).db;
+  function transaction<T>(work: (db: DatabaseSync) => T): T {
+    const db = database();
+    db.exec('BEGIN IMMEDIATE');
+    try { const value = work(db); db.exec('COMMIT'); return value; }
+    catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
+  function lookup(key: { owner: string; scope: string; thread: string; replyId: string }) {
+    return database().prepare('SELECT * FROM jenzi_chat_runs WHERE owner = ? AND scope = ? AND thread = ? AND replyId = ?')
+      .get(key.owner, key.scope, key.thread, key.replyId) as ReturnType<typeof byId>;
+  }
+  function byId(owner: string, runId: string) {
+    return database().prepare('SELECT * FROM jenzi_chat_runs WHERE owner = ? AND runId = ?').get(owner, runId) as {
+      owner: string; replyId: string; runId: string; fingerprint: string; status: ChatRunStatus; seq: number;
+    } | undefined;
+  }
+  function frames(runId: string, after: number) {
+    const rows = database().prepare('SELECT seq, kind, data FROM jenzi_chat_run_frames WHERE runId = ? AND seq > ? ORDER BY seq').all(runId, after);
+    return rows.map(row => ({ seq: Number(row.seq), kind: String(row.kind), data: JSON.parse(String(row.data)) as unknown }));
+  }
+  function events(runId: string): AgentEvent[] {
+    return database().prepare("SELECT data FROM jenzi_chat_run_frames WHERE runId = ? AND kind = 'agent' ORDER BY seq")
+      .all(runId).map(row => JSON.parse(String(row.data)) as AgentEvent);
+  }
+  const runs = {
+    lookup, byId, frames, events,
+    claim(key: Parameters<typeof lookup>[0], fingerprint: string, agentId?: string) {
+      return transaction(db => {
+        const existing = lookup(key);
+        if (existing) return { row: existing, won: false };
+        if (!db.prepare("SELECT 1 FROM ai_chats WHERE id = ? AND scope_id = ? AND owner_kind = 'user' AND owner_id = ?")
+          .get(key.thread, key.scope, key.owner)) throw invalidInput('This chat is no longer available.');
+        const runId = randomUUID();
+        db.prepare("INSERT INTO jenzi_chat_runs (runId, owner, scope, thread, replyId, fingerprint, status) VALUES (?, ?, ?, ?, ?, ?, 'queued')")
+          .run(runId, key.owner, key.scope, key.thread, key.replyId, fingerprint);
+        // Jini's message IDs are globally unique. Store the run UUID internally and
+        // project the scoped client reply ID at the host's history boundary.
+        const now = Date.now();
+        db.prepare(`INSERT INTO ai_chat_messages (id, conversation_id, role, content, agent_id, run_id, run_status, position, created_at)
+          VALUES (?, ?, 'assistant', '', ?, ?, 'queued', (SELECT COALESCE(MAX(position), -1) + 1
+            FROM ai_chat_messages WHERE conversation_id = ?), ?)`).run(runId, key.thread, agentId ?? null, runId, key.thread, now);
+        db.prepare('UPDATE ai_chats SET updated_at = ? WHERE id = ?').run(now, key.thread);
+        return { row: byId(key.owner, runId)!, won: true };
+      });
+    },
+    checkpoint(runId: string, kind: 'status' | 'agent' | 'end', data: unknown, status?: Exclude<ChatRunStatus, 'queued'>) {
+      transaction(db => {
+        db.prepare('UPDATE jenzi_chat_runs SET seq = seq + 1, status = COALESCE(?, status) WHERE runId = ?').run(status ?? null, runId);
+        db.prepare('INSERT INTO jenzi_chat_run_frames SELECT runId, seq, ?, ? FROM jenzi_chat_runs WHERE runId = ?')
+          .run(kind, JSON.stringify(data), runId);
+        if (status === 'running') {
+          db.prepare('UPDATE ai_chat_messages SET run_status = ?, started_at = ? WHERE id = ?').run(status, Date.now(), runId);
+        } else if (status) {
+          db.prepare('UPDATE ai_chat_messages SET run_status = ?, content = ?, ended_at = ? WHERE id = ?')
+            .run(status, assistantContentFromEvents({ events: events(runId) }), Date.now(), runId);
+        }
+      });
+    },
+  };
   async function dispatch(tool: string, input: Record<string, unknown>) {
     const appId = input.appId === undefined ? undefined : chatId(input.appId);
     if (appId) await readApp(appId);
     const scopeId = appId ?? 'agent';
     const { db, kernel } = connection ??= openDatabase(dataDir);
-    const store = createSqliteChatStore({ kernel, scope: { scopeId, ownerKind: 'user', ownerId: 'jenzi-operator' }, clock: { nowMs: Date.now } });
+    const owner = 'jenzi-operator';
+    const store = createSqliteChatStore({ kernel, scope: { scopeId, ownerKind: 'user', ownerId: owner }, clock: { nowMs: Date.now } });
     switch (tool) {
       case 'chat.list': return store.list();
       case 'chat.create': return store.create({ id: randomUUID() });
-      case 'chat.messages': return store.messages({ conversationId: chatId(input.id) });
+      case 'chat.messages': {
+        const messages = await store.messages({ conversationId: chatId(input.id) });
+        return messages.map(message => {
+          const row = message.runId && message.id === message.runId ? byId(owner, message.runId) : undefined;
+          if (!row) return message;
+          const savedEvents = events(row.runId);
+          return { ...message, id: row.replyId, events: savedEvents, runStatus: row.status, lastRunEventId: String(row.seq),
+            content: assistantContentFromEvents({ events: savedEvents }) };
+        });
+      }
       case 'chat.rename': {
         const title = string(input.title, 50).trim();
         if (!title) throw invalidInput('Enter a chat title.');
@@ -88,12 +176,18 @@ export function createChatHistory(dataDir: string, readApp: (id: string) => Prom
         return {};
       }
       case 'chat.delete': {
-        await store.delete({ id: chatId(input.id) });
+        const id = chatId(input.id);
+        if (db.prepare("SELECT 1 FROM jenzi_chat_runs WHERE owner = ? AND scope = ? AND thread = ? AND status IN ('queued','running')")
+          .get(owner, scopeId, id)) throw invalidInput('Wait for the reply to finish or stop it before deleting this chat.');
+        await store.delete({ id });
         return {};
       }
       case 'chat.save': {
         const conversationId = chatId(input.id);
         const message = chatMessage(input.message);
+        // A detached or stale browser can never overwrite the runner's projection.
+        if (lookup({ owner, scope: scopeId, thread: conversationId, replyId: message.id }) ||
+            byId(owner, message.id)) return {};
         const saved = await store.appendMessage({ conversationId, message });
         if (!saved) throw invalidInput('This chat is no longer available.');
         if (saved.role === 'user' && (await store.get({ id: conversationId }))?.titleSource === 'fallback') {
@@ -137,5 +231,5 @@ export function createChatHistory(dataDir: string, readApp: (id: string) => Prom
       default: throw invalidInput('Unknown chat action.');
     }
   }
-  return { dispatch, close: () => connection?.client.close() };
+  return { dispatch, runs, close: () => connection?.client.close() };
 }
