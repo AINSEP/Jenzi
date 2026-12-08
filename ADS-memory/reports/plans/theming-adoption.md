@@ -26,3 +26,10 @@ Run parity cases against the initial package wiring before adding the compatibil
 - **A delayed imported font never paints on the next theme** — hold the font reply, switch to another theme, release it, and assert only the active theme's fonts remain.
 
 Keep `appearance.test.mjs` (six looks, token/UTF-8 rejection, round-trip, migration, multi-window sync, agent permissions) and `appearance-2.test.mjs` (cards, folder/loose files, WOFF2, export/template and parity) green. Also keep `appearance-modal.test.mjs` (themed dialog/focus), `topbar-color-mode.test.mjs` (sync/reload), `visual-polish.test.mjs` (shell themes), `tool-parity.test.mjs` and `shell-typecheck.test.mjs` (wiring and types) green. All live under `apps/shell/e2e`.
+
+## Coordinator decision (2026-12-08): APPROVED, phase 1 only
+Build rows 1–3 now: shared/contract re-exports, theme-package helpers, and the `/fallback` swap. Keep Jenzi's stricter rules wherever they differ, including the 300 KB aggregate font cap. Hold back:
+- server `createAppearance` (row 5): it lacks migration, the duplicate-name check and the aggregate cap;
+- the `Appearance` UI (row 4): it drops loose-file and folder save;
+- runtime and first paint: Jini has no runtime and no first-paint bootstrap (asks 5–6 are MISSING, reported to Tovu).
+Phase 1 red→green: "browser and agent export the same saved look" and "oversized multi-font packages refused on both surfaces".
