@@ -14,7 +14,7 @@ import type { CreateProjectInput, Project, JenziApi } from '../types';
  *  `"projects.start"`), for a caller that wants to react to more than the message. */
 export class JenziBridgeError extends Error {
   readonly op: string;
-  constructor(op: string, detail: string) {
+  constructor({ op, detail }: { op: string; detail: string }) {
     super(detail);
     this.name = 'JenziBridgeError';
     this.op = op;
@@ -27,35 +27,37 @@ const BRIDGE_MISSING_DETAIL =
 /**
  * Runs one `window.jenzi` call, turning both "the bridge is missing" and "the call rejected" into a
  * {@link JenziBridgeError}.
- * @param op - Contract method name, for the error's `op` and for anyone reading a stack trace.
- * @param fn - The call itself, given the live bridge.
+ * @param input - The contract method name and the call, given the live bridge.
  * @throws {@link JenziBridgeError}.
- * @complexity O(1) plus whatever `fn` costs.
+ * @complexity O(1) plus whatever `run` costs.
  * @overallScore 100/100
  */
-async function call<T>(op: string, fn: (api: JenziApi) => Promise<T>): Promise<T> {
+async function call<T>({ op, run }: {
+  op: string;
+  run: (api: JenziApi) => Promise<T>;
+}): Promise<T> {
   const api = window.jenzi;
-  if (!api) throw new JenziBridgeError(op, BRIDGE_MISSING_DETAIL);
+  if (!api) throw new JenziBridgeError({ op, detail: BRIDGE_MISSING_DETAIL });
   try {
-    return await fn(api);
+    return await run(api);
   } catch (cause) {
-    throw new JenziBridgeError(op, cause instanceof Error ? cause.message : String(cause));
+    throw new JenziBridgeError({ op, detail: cause instanceof Error ? cause.message : String(cause) });
   }
 }
 
-export const listProjects = (): Promise<Project[]> => call('projects.list', (api) => api.projects.list());
+export const listProjects = (): Promise<Project[]> => call({ op: 'projects.list', run: (api) => api.projects.list() });
 export const createProject = (input: CreateProjectInput): Promise<Project> =>
-  call('projects.create', (api) => api.projects.create(input));
-export const startProject = (id: string): Promise<Project> => call('projects.start', (api) => api.projects.start(id));
-export const stopProject = (id: string): Promise<Project> => call('projects.stop', (api) => api.projects.stop(id));
+  call({ op: 'projects.create', run: (api) => api.projects.create(input) });
+export const startProject = (id: string): Promise<Project> => call({ op: 'projects.start', run: (api) => api.projects.start(id) });
+export const stopProject = (id: string): Promise<Project> => call({ op: 'projects.stop', run: (api) => api.projects.stop(id) });
 /** Irreversible — see `components/ProjectsGrid.hooks.ts`'s `useDeleteConfirmation`, the one caller,
  *  for the typed-name gate that stands between a click and this call. */
-export const removeProject = (id: string): Promise<void> => call('projects.remove', (api) => api.projects.remove(id));
+export const removeProject = (id: string): Promise<void> => call({ op: 'projects.remove', run: (api) => api.projects.remove(id) });
 /** Display-name only. See `project-contracts.ts`'s `rename` channel doc for why this never touches
  *  a project's id, port, or directory. */
-export const renameProject = (id: string, name: string): Promise<Project> =>
-  call('projects.rename', (api) => api.projects.rename(id, name));
-export const openExternal = (url: string): Promise<void> => call('shell.openExternal', (api) => api.shell.openExternal(url));
+export const renameProject = ({ id, name }: { id: string; name: string }): Promise<Project> =>
+  call({ op: 'projects.rename', run: (api) => api.projects.rename(id, name) });
+export const openExternal = (url: string): Promise<void> => call({ op: 'shell.openExternal', run: (api) => api.shell.openExternal(url) });
 
 /**
  * Subscribes to project-list pushes. The renderer's only source of truth after the first

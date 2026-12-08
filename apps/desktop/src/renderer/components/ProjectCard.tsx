@@ -64,15 +64,12 @@ export function ProjectCard({ project, starting, busy, onActivate, onToggleRunni
           <div className="project-card__name">{project.name}</div>
           <ProjectCardMenu name={project.name} menu={menu} onEdit={onEdit} onDelete={onDelete} />
         </div>
-        <div className="project-card__status">
-          <StatusDot
-            status={project.status}
-            onClick={onToggleRunning}
-            disabled={actionDisabled}
-            title={project.status === 'running' ? 'Click to stop' : 'Click to start'}
-          />
-          <span>{isStarting ? `Starting… ${elapsed}s` : describeStatus(project.status)}</span>
-        </div>
+        <ProjectCardStatus
+          status={project.status}
+          pendingLabel={isStarting ? `Starting… ${elapsed}s` : null}
+          onToggleRunning={onToggleRunning}
+          disabled={actionDisabled}
+        />
         {project.status === 'failed' && detail && <div className="project-card__detail">{detail}</div>}
         {/* Same stopPropagation guard as the kebab menu above, and for the same reason: this button
             sits inside the card's own click/Enter/Space target. Mirrors `ProjectView.tsx`'s own
@@ -88,7 +85,7 @@ export function ProjectCard({ project, starting, busy, onActivate, onToggleRunni
           {actionLabel}
         </button>
         <div className="project-card__meta">
-          Created {formatRelativeTime(project.createdAt)} · Jenzi v{__JENZI_APP_VERSION__}
+          Created {formatRelativeTime({ iso: project.createdAt })} · Jenzi v{__JENZI_APP_VERSION__}
         </div>
       </div>
     </div>
@@ -143,6 +140,26 @@ function ProjectCardMenu({
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+function ProjectCardStatus({
+  status, pendingLabel, onToggleRunning, disabled,
+}: Pick<ProjectCardProps, 'onToggleRunning'> & {
+  status: Project['status'];
+  pendingLabel: string | null;
+  disabled: boolean;
+}) {
+  return (
+    <div className="project-card__status">
+      <StatusDot
+        status={status}
+        onClick={onToggleRunning}
+        disabled={disabled}
+        title={status === 'running' ? 'Click to stop' : 'Click to start'}
+      />
+      <span>{pendingLabel ?? describeStatus(status)}</span>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import {
   createProject, describeJenziError, listProjects, openExternal as bridgeOpenExternal,
   removeProject as bridgeRemoveProject, renameProject as bridgeRenameProject,
@@ -65,7 +65,7 @@ export interface UseProjectSupervisorResult {
  *  needless re-render from a `Set` update that changed nothing.
  *  @complexity O(n) to clone; O(1) on the already-absent fast path.
  *  @overallScore 100/100 */
-function without(set: ReadonlySet<string>, id: string): ReadonlySet<string> {
+function without({ set, id }: { set: ReadonlySet<string>; id: string }): ReadonlySet<string> {
   if (!set.has(id)) return set;
   const next = new Set(set);
   next.delete(id);
@@ -73,15 +73,30 @@ function without(set: ReadonlySet<string>, id: string): ReadonlySet<string> {
 }
 
 export function useProjectSupervisor(): UseProjectSupervisorResult {
+  const [actionError, setActionError] = useState<string | null>(null);
+  const { projects, bridgeError, refresh, refreshing, isMounted } = useProjectRoster(setActionError);
+  const {
+    openTabs, activeTabId, selectTab, closeTab, expanded, toggleExpand, setOpenTabs, setActiveTabId,
+  } = useProjectTabs();
+  const { startingIds, busyIds, runAction, openOrStartProject, toggleRunning } = useProjectRunControls({
+    isMounted, setActionError, setOpenTabs, setActiveTabId,
+  });
+  const mutations = useProjectCommands({ closeTab, runAction, setOpenTabs, setActiveTabId, setActionError });
+  const assistant = useAssistantDock();
+  const dismissActionError = useCallback(() => setActionError(null), []);
+
+  return {
+    projects, bridgeError, refresh, refreshing,
+    openTabs, activeTabId, selectTab, closeTab, startingIds, busyIds, openOrStartProject, toggleRunning,
+    actionError, dismissActionError, expanded, toggleExpand,
+    ...mutations, ...assistant,
+  };
+}
+
+function useProjectRoster(setActionError: (message: string) => void) {
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [bridgeError, setBridgeError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [openTabs, setOpenTabs] = useState<string[]>([]);
-  const [activeTabId, setActiveTabId] = useState('all');
-  const [startingIds, setStartingIds] = useState<ReadonlySet<string>>(new Set());
-  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState(false);
 
   // Sets `true` again in the effect body, not just the `useRef(true)` initializer: React's
   // development StrictMode double-invokes this effect (mount, cleanup, mount) on purpose, and
@@ -114,52 +129,20 @@ export function useProjectSupervisor(): UseProjectSupervisorResult {
         if (hasLoadedOnce.current) setActionError(message); else setBridgeError(message);
       })
       .finally(() => { if (isMounted.current) setRefreshing(false); });
-  }, []);
+  }, [setActionError]);
 
   useEffect(() => {
     refresh();
     return subscribeToProjects((next) => { if (isMounted.current) setProjects(next); });
   }, [refresh]);
 
-  /**
-   * Starts or stops one project, tracking it as "busy" for the whole round trip and, for a start,
-   * as "starting" until the promise settles — the optimistic half of the pending state. Real state
-   * (`project.status === 'starting'`) takes over the instant the daemon's own push says so; both are
-   * ORed together wherever the UI reads "is this booting" (`ProjectCard.tsx`, `ProjectView.tsx`).
-   * @param id - The project's id.
-   * @param action - Which contract call to make.
-   * @complexity O(1) plus one round trip through `window.jenzi.projects.{start,stop}`.
-   * @overallScore 100/100
-   */
-  const runAction = useCallback((id: string, action: 'start' | 'stop') => {
-    setBusyIds((prev) => new Set(prev).add(id));
-    if (action === 'start') setStartingIds((prev) => new Set(prev).add(id));
-    const call = action === 'start' ? startProject : stopProject;
-    call(id)
-      .catch((error: unknown) => { if (isMounted.current) setActionError(describeJenziError(error)); })
-      .finally(() => {
-        if (!isMounted.current) return;
-        setBusyIds((prev) => without(prev, id));
-        if (action === 'start') setStartingIds((prev) => without(prev, id));
-      });
-  }, []);
+  return { projects, bridgeError, refresh, refreshing, isMounted };
+}
 
-  /** Opens a project's tab. If it is `stopped`, this is also the click that starts it — the exact
-   *  behaviour asked for: clicking a stopped card starts it and opens its tab. A `failed` card only
-   *  opens the tab (to show why); retrying is the status dot's job (`toggleRunning`), not an
-   *  implicit side effect of viewing the failure. */
-  const openOrStartProject = useCallback((project: Project) => {
-    setOpenTabs((tabs) => (tabs.includes(project.id) ? tabs : [...tabs, project.id]));
-    setActiveTabId(project.id);
-    if (project.status === 'stopped') runAction(project.id, 'start');
-  }, [runAction]);
-
-  /** The status dot's click handler, shared by the grid card and a project's own toolbar: stop a
-   *  running project, (re)start a stopped or failed one. A no-op mid-transition. */
-  const toggleRunning = useCallback((project: Project) => {
-    if (project.status === 'starting') return;
-    runAction(project.id, project.status === 'running' ? 'stop' : 'start');
-  }, [runAction]);
+function useProjectTabs() {
+  const [openTabs, setOpenTabs] = useState<string[]>([]);
+  const [activeTabId, setActiveTabId] = useState('all');
+  const [expanded, setExpanded] = useState(false);
 
   const selectTab = useCallback((id: string) => setActiveTabId(id), []);
 
@@ -169,6 +152,82 @@ export function useProjectSupervisor(): UseProjectSupervisorResult {
     setActiveTabId((current) => (current === id ? 'all' : current));
   }, []);
 
+  const toggleExpand = useCallback(() => setExpanded((value) => !value), []);
+
+  // Expand mode's only exit besides the corner button ProjectView renders — see that component.
+  useEffect(() => {
+    if (!expanded) return;
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') setExpanded(false); };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [expanded]);
+
+  return { openTabs, activeTabId, selectTab, closeTab, expanded, toggleExpand, setOpenTabs, setActiveTabId };
+}
+
+type ProjectTabUpdates = {
+  setOpenTabs: Dispatch<SetStateAction<string[]>>;
+  setActiveTabId: Dispatch<SetStateAction<string>>;
+};
+
+function useProjectRunControls({
+  isMounted, setActionError, setOpenTabs, setActiveTabId,
+}: ProjectTabUpdates & {
+  isMounted: RefObject<boolean>;
+  setActionError: (message: string) => void;
+}) {
+  const [startingIds, setStartingIds] = useState<ReadonlySet<string>>(new Set());
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
+
+  /**
+   * Starts or stops one project, tracking it as "busy" for the whole round trip and, for a start,
+   * as "starting" until the promise settles — the optimistic half of the pending state. Real state
+   * (`project.status === 'starting'`) takes over the instant the daemon's own push says so; both are
+   * ORed together wherever the UI reads "is this booting" (`ProjectCard.tsx`, `ProjectView.tsx`).
+   * @param input - The project's id and which contract call to make.
+   * @complexity O(1) plus one round trip through `window.jenzi.projects.{start,stop}`.
+   * @overallScore 100/100
+   */
+  const runAction = useCallback(({ id, action }: { id: string; action: 'start' | 'stop' }) => {
+    setBusyIds((prev) => new Set(prev).add(id));
+    if (action === 'start') setStartingIds((prev) => new Set(prev).add(id));
+    const call = action === 'start' ? startProject : stopProject;
+    call(id)
+      .catch((error: unknown) => { if (isMounted.current) setActionError(describeJenziError(error)); })
+      .finally(() => {
+        if (!isMounted.current) return;
+        setBusyIds((prev) => without({ set: prev, id }));
+        if (action === 'start') setStartingIds((prev) => without({ set: prev, id }));
+      });
+  }, [isMounted, setActionError]);
+
+  /** Opens a project's tab. If it is `stopped`, this is also the click that starts it — the exact
+   *  behaviour asked for: clicking a stopped card starts it and opens its tab. A `failed` card only
+   *  opens the tab (to show why); retrying is the status dot's job (`toggleRunning`), not an
+   *  implicit side effect of viewing the failure. */
+  const openOrStartProject = useCallback((project: Project) => {
+    setOpenTabs((tabs) => (tabs.includes(project.id) ? tabs : [...tabs, project.id]));
+    setActiveTabId(project.id);
+    if (project.status === 'stopped') runAction({ id: project.id, action: 'start' });
+  }, [runAction, setActiveTabId, setOpenTabs]);
+
+  /** The status dot's click handler, shared by the grid card and a project's own toolbar: stop a
+   *  running project, (re)start a stopped or failed one. A no-op mid-transition. */
+  const toggleRunning = useCallback((project: Project) => {
+    if (project.status === 'starting') return;
+    runAction({ id: project.id, action: project.status === 'running' ? 'stop' : 'start' });
+  }, [runAction]);
+
+  return { startingIds, busyIds, runAction, openOrStartProject, toggleRunning };
+}
+
+function useProjectCommands({
+  closeTab, runAction, setOpenTabs, setActiveTabId, setActionError,
+}: ProjectTabUpdates & {
+  closeTab: UseProjectSupervisorResult['closeTab'];
+  runAction: ReturnType<typeof useProjectRunControls>['runAction'];
+  setActionError: (message: string) => void;
+}) {
   /**
    * Deletes a project outright. The list itself needs no local update here — `supervisor.remove()`
    * pushes a fresh snapshot through `subscribeToProjects` the moment the row is gone, the same push
@@ -187,7 +246,7 @@ export function useProjectSupervisor(): UseProjectSupervisorResult {
   /** Renames a project. No local list update needed for the same reason {@link removeProject} has
    *  none — the push from `supervisor.rename()` is the one source of truth. */
   const renameProject = useCallback(async (id: string, name: string): Promise<void> => {
-    await bridgeRenameProject(id, name);
+    await bridgeRenameProject({ id, name });
   }, []);
 
   /**
@@ -208,24 +267,17 @@ export function useProjectSupervisor(): UseProjectSupervisorResult {
     const created = await createProject(input); // rejection left to the form's own inline error
     setOpenTabs((tabs) => [...tabs, created.id]);
     setActiveTabId(created.id);
-    runAction(created.id, 'start');
-  }, [runAction]);
-
-  const toggleExpand = useCallback(() => setExpanded((value) => !value), []);
-  const dismissActionError = useCallback(() => setActionError(null), []);
-
-  // Expand mode's only exit besides the corner button ProjectView renders — see that component.
-  useEffect(() => {
-    if (!expanded) return;
-    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') setExpanded(false); };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [expanded]);
+    runAction({ id: created.id, action: 'start' });
+  }, [runAction, setActiveTabId, setOpenTabs]);
 
   const openExternal = useCallback((url: string) => {
     bridgeOpenExternal(url).catch((error: unknown) => setActionError(describeJenziError(error)));
-  }, []);
+  }, [setActionError]);
 
+  return { removeProject, renameProject, createAndOpenProject, openExternal };
+}
+
+function useAssistantDock() {
   // --- Assistant ChatFab/dock ------------------------------------------------------------------
   // Ports Tovu's own `useChatDockLayout` (`Tovu/apps/admin/src/App.hooks.tsx`) down to what this
   // shell actually needs: Jenzi's supervisor is a fixed desktop window, never a responsive mobile
@@ -269,15 +321,5 @@ export function useProjectSupervisor(): UseProjectSupervisorResult {
     assistantWasOpen.current = assistantOpen;
   }, [assistantOpen]);
 
-  return {
-    projects, bridgeError, refresh, refreshing,
-    openTabs, activeTabId, selectTab, closeTab,
-    startingIds, busyIds, openOrStartProject, toggleRunning,
-    actionError, dismissActionError,
-    createAndOpenProject,
-    removeProject, renameProject,
-    expanded, toggleExpand,
-    openExternal,
-    assistantOpen, toggleAssistant, assistantDockRef, assistantDockWidthPx,
-  };
+  return { assistantOpen, toggleAssistant, assistantDockRef, assistantDockWidthPx };
 }

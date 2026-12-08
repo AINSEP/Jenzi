@@ -20,7 +20,10 @@ export function readProjectHistory(guest: WebviewTag | null | undefined): Projec
 }
 
 /** Moves one step in the guest's own history when that step currently exists. */
-export function stepProjectHistory(guest: WebviewTag | null | undefined, direction: 'back' | 'forward'): boolean {
+export function stepProjectHistory({ guest, direction }: {
+  guest: WebviewTag | null | undefined;
+  direction: 'back' | 'forward';
+}): boolean {
   if (!guest) return false;
   const history = readProjectHistory(guest);
   if (direction === 'back' ? !history.canGoBack : !history.canGoForward) return false;

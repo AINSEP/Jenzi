@@ -120,19 +120,7 @@ export function useProjectFrame({ view, onNavigation, onGuestChange }: UseProjec
     element.addEventListener('did-navigate-in-page', handleNavigate);
     element.addEventListener('did-frame-navigate', handleFrameNavigate);
 
-    // A local project can finish its first navigation between React committing the <webview> and
-    // this effect subscribing to Electron's guest events. Reconcile the current guest after the
-    // listeners are attached so a missed `did-stop-loading` cannot leave the loading veil up over
-    // a page that Chromium has already rendered.
-    try {
-      const currentUrl = element.getURL();
-      if (currentUrl) {
-        setLoading(element.isLoading());
-        onNavigation(view, currentUrl, readProjectHistory(element));
-      }
-    } catch {
-      // The guest has not attached yet. Its normal load events will establish state instead.
-    }
+    reconcileGuest({ element, view, onNavigation, setLoading });
 
     return () => {
       element.removeEventListener('did-start-loading', handleStart);
@@ -147,4 +135,25 @@ export function useProjectFrame({ view, onNavigation, onGuestChange }: UseProjec
   }, [element, onGuestChange, onNavigation, view]);
 
   return { webviewRef, loading, failure };
+}
+
+function reconcileGuest({
+  element, view, onNavigation, setLoading,
+}: Pick<UseProjectFrameOptions, 'view' | 'onNavigation'> & {
+  element: WebviewTag;
+  setLoading: (loading: boolean) => void;
+}) {
+  // A local project can finish its first navigation between React committing the <webview> and
+  // this effect subscribing to Electron's guest events. Reconcile the current guest after the
+  // listeners are attached so a missed `did-stop-loading` cannot leave the loading veil up over
+  // a page that Chromium has already rendered.
+  try {
+    const currentUrl = element.getURL();
+    if (currentUrl) {
+      setLoading(element.isLoading());
+      onNavigation(view, currentUrl, readProjectHistory(element));
+    }
+  } catch {
+    // The guest has not attached yet. Its normal load events will establish state instead.
+  }
 }

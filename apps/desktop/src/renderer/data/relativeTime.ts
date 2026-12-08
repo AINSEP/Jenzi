@@ -11,14 +11,17 @@ const UNITS: ReadonlyArray<readonly [Intl.RelativeTimeFormatUnit, number]> = [
 const formatter = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
 
 /**
- * @param iso - {@link Project.createdAt}.
- * @param now - Injectable for tests; defaults to the real current time.
+ * @param input - `iso`, {@link Project.createdAt}.
+ * @param options - `now` defaults to the real current time.
  * @returns A relative-time sentence, or `iso` back unchanged when it does not parse as a date — an
  *  honest fallback rather than a hidden `NaN`-driven "in NaN years".
  * @complexity O(1) — a fixed six-entry unit table.
  * @overallScore 100/100
  */
-export function formatRelativeTime(iso: string, now: number = Date.now()): string {
+export function formatRelativeTime(
+  { iso }: { iso: string },
+  { now = Date.now() }: { now?: number } = {},
+): string {
   const then = Date.parse(iso);
   if (Number.isNaN(then)) return iso;
   const seconds = Math.round((then - now) / 1000);

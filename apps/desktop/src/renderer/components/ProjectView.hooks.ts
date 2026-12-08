@@ -50,6 +50,18 @@ export interface UseProjectViewResult {
 export function useProjectView(project: Project): UseProjectViewResult {
   const [activeView, setActiveViewState] = useState<ViewKind>('vibecoding');
   const [visitedViews, setVisitedViews] = useState<ReadonlySet<ViewKind>>(new Set<ViewKind>(['vibecoding']));
+  const setActiveView = useCallback((view: ViewKind) => {
+    setActiveViewState(view);
+    setVisitedViews((prev) => (prev.has(view) ? prev : new Set(prev).add(view)));
+  }, []);
+
+  const navigation = useGuestNavigation(activeView);
+  const startingElapsed = useElapsedSeconds(project.status === 'starting');
+
+  return { activeView, setActiveView, visitedViews, startingElapsed, ...navigation };
+}
+
+function useGuestNavigation(activeView: ViewKind) {
   const [liveUrls, setLiveUrls] = useState<Partial<Record<ViewKind, string>>>({});
   const [historyByView, setHistoryByView] = useState<Record<ViewKind, ProjectHistory>>({
     admin: NO_PROJECT_HISTORY,
@@ -57,21 +69,16 @@ export function useProjectView(project: Project): UseProjectViewResult {
   });
   const guests = useRef<Partial<Record<ViewKind, WebviewTag>>>({});
 
-  const setActiveView = useCallback((view: ViewKind) => {
-    setActiveViewState(view);
-    setVisitedViews((prev) => (prev.has(view) ? prev : new Set(prev).add(view)));
-  }, []);
-
   const reloadActiveView = useCallback(() => {
     reloadProjectGuest(guests.current[activeView]);
   }, [activeView]);
 
   const goBackActiveView = useCallback(() => {
-    stepProjectHistory(guests.current[activeView], 'back');
+    stepProjectHistory({ guest: guests.current[activeView], direction: 'back' });
   }, [activeView]);
 
   const goForwardActiveView = useCallback(() => {
-    stepProjectHistory(guests.current[activeView], 'forward');
+    stepProjectHistory({ guest: guests.current[activeView], direction: 'forward' });
   }, [activeView]);
 
   const reportNavigation = useCallback((view: ViewKind, url: string, history: ProjectHistory) => {
@@ -91,19 +98,8 @@ export function useProjectView(project: Project): UseProjectViewResult {
     setHistoryByView((prev) => ({ ...prev, [view]: history }));
   }, []);
 
-  const startingElapsed = useElapsedSeconds(project.status === 'starting');
-
   return {
-    activeView,
-    setActiveView,
-    visitedViews,
-    startingElapsed,
-    reloadActiveView,
-    goBackActiveView,
-    goForwardActiveView,
-    historyByView,
-    liveUrls,
-    reportNavigation,
-    registerGuest,
+    reloadActiveView, goBackActiveView, goForwardActiveView, historyByView,
+    liveUrls, reportNavigation, registerGuest,
   };
 }

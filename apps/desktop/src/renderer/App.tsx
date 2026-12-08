@@ -68,14 +68,7 @@ export function App() {
         </div>
       )}
       <OpenProjectViews state={s} />
-      {/* Hidden in expand mode along with the rest of the chrome — a floating assistant button over
-          a project's own full-window view would defeat the point of expanding it. */}
-      {!s.expanded && (
-        <>
-          <AssistantDock open={s.assistantOpen} dockRef={s.assistantDockRef} onClose={s.toggleAssistant} />
-          <ChatFab open={s.assistantOpen} onToggle={s.toggleAssistant} label="assistant" />
-        </>
-      )}
+      <AssistantControls state={s} />
     </div>
   );
 }
@@ -118,4 +111,15 @@ function OpenProjectViews({ state: s }: { state: UseProjectSupervisorResult }) {
       onOpenExternal={s.openExternal}
     />
   ));
+}
+
+function AssistantControls({ state: s }: { state: UseProjectSupervisorResult }) {
+  // A floating assistant button over a project's full-window view would defeat expand mode.
+  if (s.expanded) return null;
+  return (
+    <>
+      <AssistantDock open={s.assistantOpen} dockRef={s.assistantDockRef} onClose={s.toggleAssistant} />
+      <ChatFab open={s.assistantOpen} onToggle={s.toggleAssistant} label="assistant" />
+    </>
+  );
 }
