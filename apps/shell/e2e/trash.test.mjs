@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import fs from 'node:fs';
+import fsPromises from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { access, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { basename, join } from 'node:path';
@@ -128,6 +131,55 @@ test('Trash detaches the React preview already running in another window', { tim
   await app.waitFor({ state: 'detached' });
   await frame.waitFor({ state: 'detached' });
   assert.equal((await call('workspace.preview', { id })).artifact, null);
+});
+
+test('Trash restores an app with an in-flight preview source capture', { timeout: 30_000 }, async t => {
+  const { call, profile, url } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
+  const { id } = await call('apps.create', { name: 'Capturing preview', platform: 'react' });
+  const appDir = join(profile, id);
+  const src = join(appDir, 'files', 'src');
+  await mkdir(src, { recursive: true });
+  await writeFile(join(src, 'main.jsx'), 'export default function App() { return null; }');
+  const entered = Promise.withResolvers();
+  const released = Promise.withResolvers();
+  const mkdirFinished = Promise.withResolvers();
+  const stop = new AbortController();
+  const originalWatch = fs.watch;
+  const originalMkdir = fsPromises.mkdir;
+
+  // Pause Jini's capture at the recursive mkdir for a source object in its journal.
+  // Release it when the shell stops that watcher, regardless of which side of the move it stops on.
+  const watch = t.mock.method(fs, 'watch', (path, options, listener) => {
+    if (path === join(appDir, 'files')) options.signal.addEventListener('abort', released.resolve, { once: true });
+    return originalWatch(path, options, listener);
+  });
+  const mkdirMock = t.mock.method(fsPromises, 'mkdir', async (path, options) => {
+    if (path !== join(appDir, 'history', 'objects')) return originalMkdir(path, options);
+    entered.resolve();
+    await released.promise;
+    try { return await originalMkdir(path, options); }
+    finally { mkdirFinished.resolve(); }
+  });
+  syncBuiltinESMExports();
+  t.signal.addEventListener('abort', released.resolve, { once: true });
+  try {
+    const changes = await fetch(`${url}/api/preview/changes?app=${id}&view=${randomUUID()}`, {
+      headers: { origin: url }, signal: stop.signal,
+    });
+    assert.equal(changes.status, 200);
+    await entered.promise;
+    await call('apps.delete', { id });
+    await mkdirFinished.promise;
+    const { restored, results } = await call('trash.restore', { items: [{ entityType: 'App', entityId: id }] });
+    assert.equal(restored, 1, `Restore after an in-flight capture returned ${JSON.stringify(results)}`);
+    assert.ok((await call('apps.list', {})).some(app => app.id === id));
+  } finally {
+    released.resolve();
+    stop.abort();
+    watch.mock.restore();
+    mkdirMock.mock.restore();
+    syncBuiltinESMExports();
+  }
 });
 
 test('moving or purging an app revokes its running phone session, exports, pins and linked Board URL', { timeout: 120_000 }, async t => {

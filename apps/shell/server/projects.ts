@@ -83,17 +83,32 @@ export function createProjects({ location, summary, root }: {
   const writes = new Map<string, Promise<unknown>>();
   const committing = new Map<string, Pick<WorkspaceSource, 'files' | 'platform'>>();
   const watched = new Map<string, { users: number; stop: () => void }>();
-  const captures = new Set<Promise<void>>();
+  const sourceWork = new Map<string, Set<Promise<unknown>>>();
+  const removing = new Set<string>();
   const lifecycle = new AbortController();
 
   const turns = createTurnChanges(location);
 
-  async function withProject<T>(id: string, use: (project: FileTreeProject) => Promise<T>): Promise<T> {
-    const { platform } = await summary(id);
-    const project = await openFileTreeProject({ filesystem, root: await root(id), stateDir: join(location(id), 'history'),
-      policy: { allows: ({ relativePath }) => sourcePolicy({ relativePath, platform }) },
-    }, { limits: { maxFileBytes: platform === 'linked' ? maxLockBytes : maxSourceBytes, maxFiles: maxProjectFiles }, historyLimit: 10 });
-    try { return await use(project); } finally { await project.close(); }
+  function trackSourceWork<T>(id: string, run: () => Promise<T>): Promise<T> {
+    if (removing.has(id)) return Promise.reject(new ToolInputError({ message: 'This app is being removed.' }));
+    const active = sourceWork.get(id) ?? new Set<Promise<unknown>>();
+    const task = Promise.resolve().then(run).finally(() => {
+      active.delete(task);
+      if (!active.size) sourceWork.delete(id);
+    });
+    active.add(task);
+    sourceWork.set(id, active);
+    return task;
+  }
+
+  function withProject<T>(id: string, use: (project: FileTreeProject) => Promise<T>): Promise<T> {
+    return trackSourceWork(id, async () => {
+      const { platform } = await summary(id);
+      const project = await openFileTreeProject({ filesystem, root: await root(id), stateDir: join(location(id), 'history'),
+        policy: { allows: ({ relativePath }) => sourcePolicy({ relativePath, platform }) },
+      }, { limits: { maxFileBytes: platform === 'linked' ? maxLockBytes : maxSourceBytes, maxFiles: maxProjectFiles }, historyLimit: 10 });
+      try { return await use(project); } finally { await project.close(); }
+    });
   }
 
   async function scanSource(id: string, signal: AbortSignal) {
@@ -187,6 +202,7 @@ export function createProjects({ location, summary, root }: {
 
   /** Coalesce native notifications. Poll the Jini revision only if the OS watcher is unavailable. */
   function watchSource(id: string) {
+    if (removing.has(id)) return () => {};
     let entry = watched.get(id);
     if (!entry) {
       const controller = new AbortController();
@@ -208,7 +224,7 @@ export function createProjects({ location, summary, root }: {
           dirty = false;
           capturing = true;
           // Opening the Jini project captures external source changes without rewriting them.
-          const task = withProject(id, (project) => project.getRevision()).then((next) => {
+          void withProject(id, (project) => project.getRevision()).then((next) => {
             const changed = next.generation !== generation || captureFailed;
             generation = next.generation;
             captureFailed = false;
@@ -220,11 +236,9 @@ export function createProjects({ location, summary, root }: {
             }
             captureFailed = true;
           }).finally(() => {
-            captures.delete(task);
             capturing = false;
             schedule();
           });
-          captures.add(task);
         }, polling ? 750 : 120).unref();
       }
       function fallBack(error: unknown) {
@@ -234,7 +248,7 @@ export function createProjects({ location, summary, root }: {
         polling = true;
         schedule();
       }
-      void root(id).then((path) => {
+      void trackSourceWork(id, () => root(id)).then((path) => {
         if (signal.aborted) return;
         try {
           watcher = watch(path, { recursive: true, persistent: false, signal }, (event, name) => {
@@ -256,7 +270,7 @@ export function createProjects({ location, summary, root }: {
     return () => {
       if (--current.users !== 0) return;
       current.stop();
-      watched.delete(id);
+      if (watched.get(id) === current) watched.delete(id);
     };
   }
 
@@ -470,12 +484,16 @@ export function createProjects({ location, summary, root }: {
 
   async function withAppRemoval<T>({ id, permanent }: { id: string; permanent: boolean }, action: () => Promise<T>) {
     if (writes.has(id) || builds.get(id)?.pending) throw new ToolInputError({ message: 'Wait for the current app work to finish.' });
+    removing.add(id);
     const working = Promise.resolve().then(async () => {
+      // Jini's capture can create journal parents. Stop the watcher and drain app-local
+      // source work before renaming so it cannot recreate the live path after the move.
+      watched.get(id)?.stop();
+      watched.delete(id);
+      await Promise.allSettled(sourceWork.get(id) ?? []);
       // A purged item is already inactive. Keep its Trash record if preview cleanup fails.
       if (permanent) await expo.removeApp(id, true);
       const result = await action();
-      watched.get(id)?.stop();
-      watched.delete(id);
       builds.delete(id);
       lastBuilds.delete(id);
       try {
@@ -486,7 +504,7 @@ export function createProjects({ location, summary, root }: {
     });
     writes.set(id, working);
     try { return await working; }
-    finally { writes.delete(id); }
+    finally { writes.delete(id); removing.delete(id); }
   }
 
   return { withAppRemoval, readWorkspace, readSource, readShippingSource, readPreview, update, addPackage,
@@ -500,7 +518,8 @@ export function createProjects({ location, summary, root }: {
     lifecycle.abort();
     for (const entry of watched.values()) entry.stop();
     watched.clear();
-    await Promise.allSettled([...captures, ...writes.values(), ...[...builds.values()].flatMap((entry) => entry.pending ? [entry.pending.view] : [])]);
+    await Promise.allSettled([...sourceWork.values()].flatMap(tasks => [...tasks]).concat(
+      [...writes.values()], [...builds.values()].flatMap((entry) => entry.pending ? [entry.pending.view] : [])));
     await expo.close();
   }, watchSource };
 }
