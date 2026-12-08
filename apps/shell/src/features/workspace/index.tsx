@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, type ComponentType, type ReactNode } from 'react';
+import { useCallback, useRef, type ComponentType, type ReactNode } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
 import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button, TextField } from '@jini-ai/ui-kit/react';
 import { isEditableSourcePath, unverifiedUndoTitle, unverifiedUndoDescription, type AppSummary } from '../../shared/contracts';
-import { tabs, useAppNameEditor, type useWorkspace } from './hooks';
+import { tabs, useAgentWorkspaceUpdate, useAppNameEditor, useUndoDialog, type AgentWorkspaceUpdate, type useWorkspace } from './hooks';
 
 type Model = ReturnType<typeof useWorkspace>;
 type View = typeof tabs[number];
@@ -67,12 +67,7 @@ function Code({ model, EmptyPane }: { model: Model; EmptyPane: EmptyPane }) {
 }
 
 function UndoConfirmation({ model, offer }: { model: Model; offer: NonNullable<Model['undoOffer']> }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
+  const dialog = useUndoDialog();
   return <dialog ref={dialog} className="jenzi-agy-approval" aria-label={unverifiedUndoTitle}
     onCancel={event => { event.preventDefault(); model.cancelUndo(); }}>
     <h2>{unverifiedUndoTitle}</h2>
@@ -135,7 +130,7 @@ function AppName({ app, renameApp }: { app: AppSummary; renameApp: (id: string, 
 }
 
 export function Workspace({ app, agentUpdate, renameApp, useWorkspaceHook, usePreview, EmptyPane, terminal }: {
-  app: AppSummary; terminal: ReactNode; agentUpdate?: { reply?: Parameters<Model['onReply']>[0] };
+  app: AppSummary; terminal: ReactNode; agentUpdate?: AgentWorkspaceUpdate;
   renameApp: (id: string, name: string) => Promise<void>; useWorkspaceHook: () => Model;
   usePreview: UsePreview; EmptyPane: EmptyPane;
 }) {
@@ -144,12 +139,7 @@ export function Workspace({ app, agentUpdate, renameApp, useWorkspaceHook, usePr
   const showPreview = useCallback(() => setTab('Preview'), [setTab]);
   const preview = usePreview({ active: model.tab === 'Preview', phonePrompted,
     platform: model.snapshot?.platform ?? app.platform, showPreview });
-  const appliedUpdate = useRef(agentUpdate);
-  useEffect(() => {
-    if (!agentUpdate || appliedUpdate.current === agentUpdate) return;
-    appliedUpdate.current = agentUpdate;
-    if (agentUpdate.reply) onReply(agentUpdate.reply);
-  }, [agentUpdate, onReply]);
+  useAgentWorkspaceUpdate({ agentUpdate, onReply });
   return (
     <section className="workspace-page">
       <header className="workspace-heading">

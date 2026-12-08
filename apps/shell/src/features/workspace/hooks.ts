@@ -239,3 +239,26 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
     buildStatus, runPreviewAction, loadStarter, busy, phonePrompted, onReply, turns, undoTurn, undoing, turnStatus,
     undoOffer, cancelUndo };
 }
+
+export function useUndoDialog() {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
+  return dialog;
+}
+
+export type AgentWorkspaceUpdate = { reply?: Parameters<ReturnType<typeof useWorkspace>['onReply']>[0] };
+
+export function useAgentWorkspaceUpdate({ agentUpdate, onReply }: {
+  agentUpdate: AgentWorkspaceUpdate | undefined; onReply: ReturnType<typeof useWorkspace>['onReply'];
+}) {
+  const appliedUpdate = useRef(agentUpdate);
+  useEffect(() => {
+    if (!agentUpdate || appliedUpdate.current === agentUpdate) return;
+    appliedUpdate.current = agentUpdate;
+    if (agentUpdate.reply) onReply(agentUpdate.reply);
+  }, [agentUpdate, onReply]);
+}
