@@ -18,8 +18,10 @@ test('the selected browser creates a Web + Expo app and renders Preview', { time
     try { await shell?.close(); }
     finally { await rm(scratch, { recursive: true, force: true }); }
   });
-  shell = await startShell({ defaultDataDir: scratch, host: '::1', port: 5418,
-    linkedPreview: { staticHost: '::1', staticPort: 5419, apiHost: '127.0.0.1', apiPort: 5419 } });
+  const port = Number(process.env.JENZI_PORT ?? 5418);
+  const linkedPort = port + 1;
+  shell = await startShell({ defaultDataDir: scratch, host: '::1', port,
+    linkedPreview: { staticHost: '::1', staticPort: linkedPort, apiHost: '127.0.0.1', apiPort: linkedPort } });
   const page = await browser.open(t, `${shell.url}/apps`);
   await page.click('button', 'New app');
   await page.fill('App name', 'AINSEP scratch preview');
