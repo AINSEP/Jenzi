@@ -111,7 +111,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   const { apps, activeApp, pathname, route } = useShellHook();
   const query = new URLSearchParams(route.split('?')[1]);
   const workspaceApp = ['/workspace', '/design'].includes(pathname) ||
-    ((pathname === '/app-admin' || pathname === '/ship') && query.get('app') === activeApp?.id) ? activeApp : undefined;
+    (['/app-admin', '/ship', '/secrets'].includes(pathname) && query.get('app') === activeApp?.id) ? activeApp : undefined;
   const previewWindow = useShellPreviewWindow();
   const { dockApp, chatOpen, openChat, closeChat, expanded, toggleExpanded, workspaceReply, dockRef, fabRef, onReply, onSettled, openDesignDraft } =
     useShellDock(pathname, workspaceApp, apps.refresh);

@@ -396,3 +396,20 @@ test('Design → Workspace → app Secrets denies then approves deletion in the 
   assert.deepEqual(persistedBoard.screens, [screen]);
   assert.deepEqual(await call('design.screen.read', { id, boardId: board.id, screenId: screen.id }), screen);
 });
+
+test('Reloading app Secrets keeps the selected app in the next assistant turn.', { timeout: 120_000 }, async t => {
+  const { call, windows } = await journey(t);
+  const { id } = await call('apps.create', { name: 'Reloaded Secrets app', platform: 'react' });
+  const control = await call('apps.create', { name: 'Other Secrets app', platform: 'react' });
+  const route = '/secrets?app=' + id;
+  const { caller, turn } = await windows(route, '/secrets?app=' + control.id);
+  const scope = caller.getByRole('combobox', { name: 'Scope', exact: true });
+  const selected = async () => {
+    await scope.locator(`option[value="${id}"]`).waitFor({ state: 'attached', ...wait });
+    assert.equal(await scope.inputValue(), id);
+  };
+  await selected();
+  await caller.reload({ waitUntil: 'domcontentloaded' });
+  await selected();
+  await turn('Read the current Secrets page context.', { route, page: 'secrets', appId: id }, []);
+});
