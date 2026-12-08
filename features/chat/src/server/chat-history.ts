@@ -102,8 +102,9 @@ export function createChatHistory(dataDir: string, readApp: (id: string) => Prom
     return database().prepare('SELECT * FROM jenzi_chat_runs WHERE owner = ? AND scope = ? AND thread = ? AND replyId = ?')
       .get(key.owner, key.scope, key.thread, key.replyId) as ReturnType<typeof byId>;
   }
-  function byId(owner: string, runId: string) {
-    return database().prepare('SELECT * FROM jenzi_chat_runs WHERE owner = ? AND runId = ?').get(owner, runId) as {
+  function byId(owner: string, runId: string, scope: string, thread: string) {
+    return database().prepare('SELECT * FROM jenzi_chat_runs WHERE owner = ? AND runId = ? AND scope = ? AND thread = ?')
+      .get(owner, runId, scope, thread) as {
       owner: string; replyId: string; runId: string; fingerprint: string; status: ChatRunStatus; seq: number;
     } | undefined;
   }
@@ -133,7 +134,7 @@ export function createChatHistory(dataDir: string, readApp: (id: string) => Prom
           VALUES (?, ?, 'assistant', '', ?, ?, 'queued', (SELECT COALESCE(MAX(position), -1) + 1
             FROM ai_chat_messages WHERE conversation_id = ?), ?)`).run(runId, key.thread, agentId ?? null, runId, key.thread, now);
         db.prepare('UPDATE ai_chats SET updated_at = ? WHERE id = ?').run(now, key.thread);
-        return { row: byId(key.owner, runId)!, won: true };
+        return { row: byId(key.owner, runId, key.scope, key.thread)!, won: true };
       });
     },
     checkpoint(runId: string, kind: 'status' | 'agent' | 'end', data: unknown, status?: Exclude<ChatRunStatus, 'queued'>) {
@@ -161,9 +162,10 @@ export function createChatHistory(dataDir: string, readApp: (id: string) => Prom
       case 'chat.list': return store.list();
       case 'chat.create': return store.create({ id: randomUUID() });
       case 'chat.messages': {
-        const messages = await store.messages({ conversationId: chatId(input.id) });
+        const conversationId = chatId(input.id);
+        const messages = await store.messages({ conversationId });
         return messages.map(message => {
-          const row = message.runId && message.id === message.runId ? byId(owner, message.runId) : undefined;
+          const row = message.runId && message.id === message.runId ? byId(owner, message.runId, scopeId, conversationId) : undefined;
           if (!row) return message;
           const savedEvents = events(row.runId);
           return { ...message, id: row.replyId, events: savedEvents, runStatus: row.status, lastRunEventId: String(row.seq),
@@ -188,7 +190,7 @@ export function createChatHistory(dataDir: string, readApp: (id: string) => Prom
         const message = chatMessage(input.message);
         // A detached or stale browser can never overwrite the runner's projection.
         if (lookup({ owner, scope: scopeId, thread: conversationId, replyId: message.id }) ||
-            byId(owner, message.id)) return {};
+            byId(owner, message.id, scopeId, conversationId)) return {};
         const saved = await store.appendMessage({ conversationId, message });
         if (!saved) throw invalidInput('This chat is no longer available.');
         if (saved.role === 'user' && (await store.get({ id: conversationId }))?.titleSource === 'fallback') {

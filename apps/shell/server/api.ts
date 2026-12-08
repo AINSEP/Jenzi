@@ -589,12 +589,18 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     return { send, async close() { stream.end(); await output; } };
   }
 
-  function runScope(input: Record<string, unknown>) {
+  function runThreadScope(input: Record<string, unknown>) {
     const id = input.id === undefined ? undefined : designId(input.id, 'app');
     const thread = string(input.threadId, 36);
+    if (!appIdPattern.test(thread)) throw new BadRequest('A chat thread is required.');
+    return { id, scope: id ?? 'agent', thread };
+  }
+
+  function runScope(input: Record<string, unknown>) {
+    const { id, scope, thread } = runThreadScope(input);
     const replyId = string(input.replyId, 128);
-    if (!appIdPattern.test(thread) || !replyId) throw new BadRequest('A reply ID and chat thread are required.');
-    return { id, key: { owner: operator.id, scope: id ?? 'agent', thread, replyId } };
+    if (!replyId) throw new BadRequest('A reply ID is required.');
+    return { id, key: { owner: operator.id, scope, thread, replyId } };
   }
 
   async function durableReply(tool: string, input: Record<string, unknown>, request: IncomingMessage,
@@ -636,8 +642,12 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
       }
       return acknowledge(row);
     }
-    const run = tool === 'agent.reply.status' && input.runId === undefined ? history.runs.lookup(runScope(input).key)
-      : history.runs.byId(operator.id, string(input.runId, 36));
+    function lookupRun() {
+      if (tool === 'agent.reply.status' && input.runId === undefined) return history.runs.lookup(runScope(input).key);
+      const { scope, thread } = runThreadScope(input);
+      return history.runs.byId(operator.id, string(input.runId, 36), scope, thread);
+    }
+    const run = lookupRun();
     if (!run) return json(response, 404, { error: 'Reply not found.' });
     if (tool === 'agent.reply.status') return json(response, 200, runReceipt(run));
     if (tool === 'agent.reply.stop') {

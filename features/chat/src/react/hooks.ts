@@ -18,7 +18,7 @@ const newChatDrafts = new Map<string, string>();
 export type SendPreviewRepair = (viewId: string, offer: string) => Promise<void>;
 const repairMessage = 'Fix the current Preview failure.';
 const legacyRunPrefix = 'preview-repair:';
-type ScopedTransport = ChatTransport & { follow: (runId: string, handlers: RunHandlers, after: number, signal?: AbortSignal, windowId?: string) => Promise<void> };
+type ScopedTransport = ChatTransport & { follow: (runId: string, threadId: string, handlers: RunHandlers, after: number, signal?: AbortSignal, windowId?: string) => Promise<void> };
 type Receipt = { runId: string; status: ChatRunStatus };
 type SavedTerminal = { status: TurnTerminalEvent['status']; error?: string; events?: AgentEvent[] };
 
@@ -53,14 +53,15 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
   }, [requested, agents, onSelectionChange]);
   const repair = useRef<PreviewRepairIntent | undefined>(undefined);
   const saved = options.initialMessages?.at(-1);
+  const threadId = options.conversationId;
   const transport = useMemo((): ChatTransport => {
     const base = options.transport as ScopedTransport;
     return { ...base, reattachRun(runId, handlers, opts) {
-      return saved?.runId === runId && base.follow
-        ? base.follow(runId, handlers, Number(saved.lastRunEventId ?? 0), opts?.signal)
+      return threadId && saved?.runId === runId && base.follow && !runId.startsWith(legacyRunPrefix)
+        ? base.follow(runId, threadId, handlers, Number(saved.lastRunEventId ?? 0), opts?.signal)
         : base.reattachRun(runId, handlers, opts);
     } };
-  }, [options.transport, saved]);
+  }, [options.transport, saved, threadId]);
   const pane = useChatPane({ ...options, transport, runContext: (input) => {
     const context = typeof options.runContext === 'function' ? options.runContext(input) : options.runContext;
     return repair.current && input.prompt === repairMessage ? { ...context, previewRepair: repair.current } : context;
@@ -315,13 +316,15 @@ export function bindScopedThread({ invoke, isAppId, statusOf }: Pick<ChatDockPor
 
 /** Bind scoped turns and workspace refreshes to Jini's fetch SSE transport. */
 export function useScopedTransport(ports: ChatDockPorts, { appId, chats, executionMode, configLoaded, replyLength, preferSubagents, onResult, onSettled, requestAgyApproval, onConfirmation, onTerminalAction }: {
-  appId?: string; chats: Pick<UseAssistantChats, 'ensureConversationId' | 'persistUserTurn'>; replyLength: string; preferSubagents: boolean;
+  appId?: string; chats: Pick<UseAssistantChats, 'activeId' | 'ensureConversationId' | 'persistUserTurn'>; replyLength: string; preferSubagents: boolean;
   onConfirmation: (event: Extract<WindowEvent, { type: 'confirmation' }>) => void;
   onTerminalAction: (event: Extract<WindowEvent, { type: 'terminal' }>) => void;
   executionMode: ExecutionConfig['mode']; configLoaded: boolean;
   onResult?: (kind: 'app' | 'workspace', data: string) => void; onSettled?: () => void; requestAgyApproval: (signal: AbortSignal) => Promise<void>;
 }) {
   const { ensureConversationId, persistUserTurn } = chats;
+  const activeThread = useRef(chats.activeId);
+  activeThread.current = chats.activeId;
   return useMemo((): ScopedTransport => {
     function replyInput(input: StartRunInput, message: string) {
       if (executionMode === 'local-cli' && (!input.agentId || !Object.hasOwn(engineNames, input.agentId))) throw new Error('Choose an available engine.');
@@ -400,7 +403,12 @@ export function useScopedTransport(ports: ChatDockPorts, { appId, chats, executi
     }, { onLifecycle: ({ phase }) => { if (phase === 'aborted' || !appId && phase === 'settled') onSettled?.(); } });
 
     const terminals = new Map<string, (end: SavedTerminal) => void>();
-    async function follow(runId: string, handlers: RunHandlers, after: number, signal?: AbortSignal, windowId?: string) {
+    function currentThread() {
+      if (!activeThread.current) throw new Error('Open the chat thread for this reply.');
+      return activeThread.current;
+    }
+
+    async function follow(runId: string, threadId: string, handlers: RunHandlers, after: number, signal?: AbortSignal, windowId?: string) {
       let terminal = false;
       const settle = (end: SavedTerminal) => {
         if (terminal || signal?.aborted) return;
@@ -414,7 +422,7 @@ export function useScopedTransport(ports: ChatDockPorts, { appId, chats, executi
       try {
         while (!signal?.aborted && !terminal) {
           try {
-            const body = (await replyRequest('follow', { runId, after, windowId, live: !!windowId }, signal)).body;
+            const body = (await replyRequest('follow', { id: appId, threadId, runId, after, windowId, live: !!windowId }, signal)).body;
             if (!body) throw new Error('The agent response was empty.');
             for await (const frame of decodeWindow(decodeSseFrames({ source: body as typeof body & AsyncIterable<Uint8Array> }))) {
               const seq = Number(frame.id);
@@ -443,18 +451,21 @@ export function useScopedTransport(ports: ChatDockPorts, { appId, chats, executi
     }
 
     return { ...transport, follow,
-      reattachRun: (runId, handlers, options) => follow(runId, handlers, 0, options?.signal),
+      async reattachRun(runId, handlers, options) {
+        if (runId.startsWith(legacyRunPrefix)) return transport.reattachRun(runId, handlers, options);
+        return follow(runId, currentThread(), handlers, 0, options?.signal);
+      },
       requiresTerminalConfirmation: runId => !runId.startsWith(legacyRunPrefix),
       async fetchRunStatus(runId) {
         if (runId.startsWith(legacyRunPrefix)) return transport.fetchRunStatus(runId);
         try {
-          const receipt: Receipt = await (await replyRequest('status', { runId }, AbortSignal.timeout(3000))).json();
+          const receipt: Receipt = await (await replyRequest('status', { id: appId, threadId: currentThread(), runId }, AbortSignal.timeout(3000))).json();
           return receipt.status;
         } catch { return null; }
       },
       async stopRun(runId) {
         if (runId.startsWith(legacyRunPrefix)) return transport.stopRun(runId);
-        const end: SavedTerminal = await (await replyRequest('stop', { runId }, AbortSignal.timeout(12_000))).json();
+        const end: SavedTerminal = await (await replyRequest('stop', { id: appId, threadId: currentThread(), runId }, AbortSignal.timeout(12_000))).json();
         terminals.get(runId)?.(end);
       },
       async startRun(input, handlers) {
@@ -491,7 +502,7 @@ export function useScopedTransport(ports: ChatDockPorts, { appId, chats, executi
         }
         if (!receipt?.runId) throw new Error('Start not confirmed');
         const { runId } = receipt;
-        void follow(runId, handlers, 0, input.signal, live ? payload.windowId : undefined)
+        void follow(runId, conversationId, handlers, 0, input.signal, live ? payload.windowId : undefined)
           .catch(error => { if (!input.signal.aborted) handlers.onError(error); });
         return { runId };
       },

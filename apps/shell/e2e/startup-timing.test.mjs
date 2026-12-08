@@ -313,8 +313,8 @@ async function heldReply(t, options) {
   return { ...f, target, release, input: { prompt, message: prompt, threadId, replyId: randomUUID(),
     selection: { agentId: 'claude', model: 'claude-sonnet-fixture' }, preferSubagents: false },
     start: (input, signal = bounded) => f.request('agent.reply.start', input, 'application/json', signal),
-    async *follow(runId, after = 0, signal = AbortSignal.timeout(10_000)) {
-      const response = await f.request('agent.reply.follow', { runId, after }, 'text/event-stream', signal);
+    async *follow(runId, { after = 0, signal = AbortSignal.timeout(10_000), thread = threadId } = {}) {
+      const response = await f.request('agent.reply.follow', { runId, threadId: thread, after }, 'text/event-stream', signal);
       assert.equal(response.status, 200, 'An accepted reply must have an attachable SSE stream');
       for await (const { id, event, data } of decodeSseFrames({ source: response.body })) {
         yield { seq: Number(id), event, data: JSON.parse(data) };
@@ -339,13 +339,13 @@ test('Starting chat returns a run ID that can reattach without a second submissi
     assert.match(runId, /^[0-9a-f-]{36}$/);
     assert.equal((await actualCalls(f)).length, 0);
     const client = new AbortController();
-    const stream = f.follow(runId, 0, AbortSignal.any([client.signal, AbortSignal.timeout(8000)]));
+    const stream = f.follow(runId, { signal: AbortSignal.any([client.signal, AbortSignal.timeout(8000)]) });
     const first = await stream.next();
     assert.ok(first.value?.seq > 0, 'First attachment must receive a sequenced checkpoint');
     client.abort();
     await stream.return().catch(error => assert.equal(error.name, 'AbortError'));
     await f.release();
-    const replay = await drain(f.follow(runId, first.value.seq));
+    const replay = await drain(f.follow(runId, { after: first.value.seq }));
     assert.ok(replay.every(({ seq }) => seq > first.value.seq), 'Follow must replay only unseen checkpoints');
     assert.equal(terminal(replay).length, 1);
     assert.equal(terminal(replay)[0].data.status, 'succeeded');
@@ -404,7 +404,7 @@ if (scripted || repairSteps) {`));
     await f.release();
     const { threadId, replyId } = requests[0].input;
     const { runId } = await (await f.request('agent.reply.status', { threadId, replyId })).json();
-    assert.equal(terminal(await drain(f.follow(runId)))[0].data.status, 'succeeded');
+    assert.equal(terminal(await drain(f.follow(runId, { thread: threadId })))[0].data.status, 'succeeded');
     await page.goto(f.url + '/agent-chat');
     await dock.getByText('Fixture engine replied.', { exact: false }).waitFor({ timeout: 8000 });
     assert.equal(await composer.inputValue(), 'Keep this unsent draft');
@@ -420,13 +420,14 @@ test('Stop cancels the run, disconnect only detaches', timeout, async t => {
     assert.equal(response.status, 202, 'Stop needs a run owned by the shell, not by the follower connection');
     const { runId } = await response.json();
     const follower = new AbortController();
-    const stream = f.follow(runId, 0, AbortSignal.any([follower.signal, AbortSignal.timeout(8000)]));
+    const stream = f.follow(runId, { signal: AbortSignal.any([follower.signal, AbortSignal.timeout(8000)]) });
     assert.equal((await stream.next()).done, false);
     follower.abort();
     await stream.return().catch(error => assert.equal(error.name, 'AbortError'));
-    const before = await f.call('agent.reply.status', { runId });
+    const { threadId } = f.input;
+    const before = await f.call('agent.reply.status', { runId, threadId });
     assert.ok(['queued', 'running'].includes(before.status), 'Closing a follower must not cancel the run');
-    await f.call('agent.reply.stop', { runId });
+    await f.call('agent.reply.stop', { runId, threadId });
     assert.equal(terminal(await drain(f.follow(runId)))[0].data.status, 'canceled');
     await f.restartShell();
     const messages = await f.call('chat.messages', { id: f.input.threadId });
