@@ -66,14 +66,19 @@ export function SidebarTabs({ nav, jenzi }: { nav: AppNav; jenzi: ReactNode }) {
   const t = useT();
   const { collapsed } = useSidebar();
   if (collapsed) return <>{jenzi}{nav.status === 'ready' && <AppSections nav={nav} />}</>;
+  const appLabel = t(nav.appLabel);
   const tabs = [
     { id: 'jenzi', label: 'Jenzi', icon: <RemixIcon name="code-s-slash-line" size={15} /> },
-    { id: 'app', label: t(nav.appLabel), icon: <RemixIcon name={nav.status === 'unavailable' ? 'error-warning-line' : 'apps-2-line'} size={15} /> },
+    { id: 'app', label: appLabel, icon: <RemixIcon name={nav.status === 'unavailable' ? 'error-warning-line' : 'apps-2-line'} size={15} /> },
   ];
-  return <div className="jenzi-app-nav" data-app-status={nav.status}>
+  return <div className="jenzi-app-nav" data-app-status={nav.status} ref={node => {
+    // Jini 0.7.8's TabBar does not expose a title prop for individual buttons.
+    const appTab = node?.querySelector<HTMLButtonElement>(':scope > [role="tablist"] > [role="tab"]:last-child');
+    if (appTab) appTab.title = nav.status === 'ready' ? appLabel : '';
+  }}>
     <TabBar tabs={tabs} activeId={nav.tab} ariaLabel={t('Sidebar sections')}
       onChange={(id) => nav.selectTab(id as SidebarTab)} />
-    <div className="jenzi-app-nav-panel" role="tabpanel" aria-label={nav.tab === 'jenzi' ? 'Jenzi' : t(nav.appLabel)}>
+    <div className="jenzi-app-nav-panel" role="tabpanel" aria-label={nav.tab === 'jenzi' ? 'Jenzi' : appLabel}>
       {nav.tab === 'jenzi' ? jenzi : <AppPanel nav={nav} />}
     </div>
   </div>;

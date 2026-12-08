@@ -136,6 +136,34 @@ test('checkboxes follow Mono’s black and white, not the browser’s default bl
   }
 });
 
+test('desktop sidebar app tabs fit Chore Board and title ellipsized long names', { timeout: 120_000 }, async t => {
+  const { app, call, page } = await shell(t);
+  const tab = await page('/workspace?app=' + app.id);
+  await tab.setViewportSize({ width: 1440, height: 950 });
+  const strip = tab.getByRole('tablist', { name: 'Sidebar sections' });
+  const selected = name => strip.getByRole('tab', { name, exact: true, selected: true });
+  const short = selected('Chore Board');
+  await short.waitFor(visible);
+  await tab.evaluate(() => document.fonts.ready);
+  // TabBar renders the text directly in the button, which owns the ellipsis.
+  const { scrollWidth, clientWidth } = await short.evaluate(el => ({ scrollWidth: el.scrollWidth, clientWidth: el.clientWidth }));
+  assert.ok(scrollWidth <= clientWidth, `1440px: the "Chore Board" tab is truncated (${scrollWidth}px in ${clientWidth}px)`);
+
+  const longName = 'Quarterly Neighborhood Maintenance Board'; // 40 characters
+  const longApp = await call('apps.create', { name: longName, platform: 'react' });
+  await tab.goto(new URL('/workspace?app=' + longApp.id, tab.url()).href);
+  const long = selected(longName);
+  await long.waitFor(visible);
+  await tab.evaluate(() => document.fonts.ready);
+  const layout = await long.evaluate(el => ({
+    truncated: el.scrollWidth > el.clientWidth,
+    overflow: getComputedStyle(el).overflowX,
+    textOverflow: getComputedStyle(el).textOverflow,
+  }));
+  assert.deepEqual(layout, { truncated: true, overflow: 'hidden', textOverflow: 'ellipsis' });
+  assert.equal(await long.getAttribute('title'), longName);
+});
+
 test('an unavailable app’s sidebar tab shows its whole label', { timeout: 120_000 }, async t => {
   const { page, call } = await shell(t);
   const tab = await page('/workspace?app=nope');
