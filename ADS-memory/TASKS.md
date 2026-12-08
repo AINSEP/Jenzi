@@ -318,7 +318,7 @@ tools at all.
 - [-] **Stage 4** — product API via the `httpExtensions` seam; admin talks to the server (audit 2026-12-08: overtaken)
 - [~] **Stage 5b** — N apps, keyed, surviving a restart (linked pairs + React restore after restart, 2026-12-08)
 - [ ] **Stage 6** — deploy
-- [ ] **Vue and Angular templates.** Neutrality verified: one `SandboxFile[]` constant plus a dev command each. Template's `dev` script must bind `$PORT`. Both drivers hardcode `npm`, blocking pnpm/yarn-only templates
+- [ ] **Vue and Angular templates.** Neutrality verified: one `SandboxFile[]` constant plus a dev command each. Template's `dev` script must bind `$PORT`. Both drivers hardcode `npm`, blocking pnpm/yarn-only templates. 2026-12-08: plan in reports/plans/vue-angular-starters.md — Vue offline via a bundled 111 KB MIT runtime (OWNER: OK to add?); Angular cut (unpriced download).
 - [x] **Make the Jenzi Terminal real.** *(folded into `workbench-wiring`)* `Workbench.tsx:79` `TerminalTabs` is a static mockup of bolt.diy's — `TERMINAL_LINES` is a constant, the buttons do nothing. The daemon has a `terminal` feature and the sandbox can run commands (audit 2026-12-08: done)
 
 ---
