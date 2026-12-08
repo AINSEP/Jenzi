@@ -1,0 +1,28 @@
+# L392 · Expo web export repair (plan only)
+
+Use the approved React repair path (`b54bcfb` + follow-ups, `plans/preview-repair.md`, `jenzi-preview-repair-build-report.md`). Standalone Expo only. No linked, Metro, native, phone, or browser-runtime repair.
+
+**Reuse checked.** Tovu confirms/skips recovery via `apps/website/src/assistant/{tool-recovery-preset,agent-daemon-port}.ts`; use that pattern already in Jenzi, not daemon’s in-turn remedy/replay. Tovu’s `apps/admin/src/features/deployment/hooks/use-static-export.hooks.ts` and `apps/website/src/features/site-export/site-exporter.ts` bind Jini’s CMS site exporter, not Expo.
+**Jini checked.** `../Jini/CAPABILITIES.md` and installed 0.7.8 `apps/shell/node_modules/@jini-ai/*/dist`: reuse `ui-kit` Notice/Button, `ui` debounced preview, `chat` `useChatPane.sendPrompt`, and Vibecoding `openFileTreeProject`. No Expo repair binding in the inspected `daemon`, `agent-runtime`, `agentic`, `chat`, or `vibecoding` dist. No new module or dependency.
+
+1. In `features/preview/src/server/{expo-preview,build-cache}.ts`, tag actual `expo export --platform web` build failures at the existing diagnostic extraction point. Retain the redacted diagnostic with the saved source revision in the cached preview result and expose a read-only lookup through the existing preview ports. Keep `expo-cache.ts` pins/last-good unchanged. SDK setup, launch/timeout/abort, cache/listener failures and rejected write/Undo candidates (`revision: null`) never create offers or replace the saved failure.
+2. In `features/preview/src/react/preview.tsx`, use the same card/hook in the active, docked Expo Workspace Preview; acknowledge the pane’s existing lease even without a frame or prior export. Do not embed Expo web or change the phone UI. Use platform-neutral repair copy in `api.ts` and `features/chat/src/react/hooks.ts`.
+3. In `apps/shell/server/api.ts`, use the same candidate resolver for state and admission. For Expo, require the current saved revision’s tagged export error and the live, visible app/window/view; never consult runtime reports. Recheck revision ID + generation through admission and the existing write gate. Clear on an acknowledged, error-free export for the current revision, not last-good alone. Treat it as build verification only; keep Expo out of shown-frame/runtime observation.
+4. Reuse `createPreviewRepairs`, `agent.reply` and the existing lockdown unchanged: one owner click, one fresh scoped turn, one attempt and one build-gated batch. Jini MCP only (`workspace.preview_status`, `workspace.read`, `workspace.write_files`); no shell, web, subagents, downloads, retries, engine switch or new deadline. Diagnostic stays untrusted tool data; keep current approvals and unsupported-engine refusal.
+5. Reuse `projects.update` and `turn-changes` Diff/Undo unchanged. Undo re-exports before restoring, rejects conflicts/invalid bytes without touching the repaired source or export, and leaves prior bytes in Diff. No broken-draft bypass.
+
+**Size:** Yes, estimated 80–120 production lines: 25–40 exporter/cache/ports, 40–55 API/lease, 15–25 pane/copy. E2E separate. No agent, journal, or cache-pin rewrite.
+
+**Red → green** in `apps/shell/e2e/preview-repair.test.mjs` using `actionFixture({ previewListeners: true })` and `fixtures/claude.mjs`. Register the `preview-restart.test.mjs` offline `execFileBuffered` mock before shell import; seed standalone `expo/sdk-<version>/.installed` + CLI sentinel. Match only web export, fail deterministically from staged `src/App.tsx`, or write `cwd/dist/index.html` (no `--output-dir` for standalone). Use `expo-web-export.fixture.mjs` (`openExpoWebExport`) in a separate same-origin fixture page to inspect real served artifacts. No real SDK, Metro, download, or provider.
+
+- **Fix it repairs a saved Expo web export error once** — save broken source and prove export failure before red (no card). Green covers last-good and first-build/no-frame, zero launches before click, one locked MCP-only turn/batch, repaired export bytes, and cleared card without runtime claims.
+- **Expo Fix it rejects stale, foreign and spent offers** — red at missing offer after confirmed failure. Green rejects another window, hidden pane and intervening revision/generation before launch; rechecks revision before commit, rejects a second batch, and stops after same/changed rejected export with no auto-retry. Independent source edit can rearm.
+- **Expo repair Undo refuses the unbuildable prior draft** — red at missing repair action after confirmed failure. Green checks Expo export gate and owner-edit conflicts, unchanged repaired source/export, and exact invalid prior bytes still in Diff after reopening.
+- **Expo build repair only offers for saved web-export failures** — red at the positive export-failure control. Green leaves SDK-required and rejected agent candidates without offers and makes no phone/Metro request; preserve React runtime behavior.
+
+**Handoff:** After owner approval, Codex writes the named cases first. Run only those cases, one at a time under `heavy.lock`, with repo-local scratch and a checked free non-owner range (never 5410–5419 or 9420). Quote the actual red assertions, implement, rerun the identical cases, and record green evidence. Nothing run here. L392 remains open.
+
+**Questions for Tovu:** Is there an owner-clicked preview-export failure → fresh app turn binding outside the admin, website, desktop and docs searched? If so, which file owns the one-shot intent?
+
+## Coordinator decision (2026-12-08): APPROVED
+As written: standalone Expo web-export failures only, reusing the React repair path and lockdown unchanged, about 80–120 lines.
