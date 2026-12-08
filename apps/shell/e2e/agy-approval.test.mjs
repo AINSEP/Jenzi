@@ -128,7 +128,7 @@ test('the first Antigravity chat waits for owner approval and then calls apps.li
   await send();
   await card.waitFor({ state: 'visible', timeout: 8_000 });
   await unchanged();
-  const reply = page.waitForRequest(req => req.postDataJSON()?.tool === 'agent.reply');
+  const reply = page.waitForRequest(req => req.postDataJSON()?.tool === 'agent.reply.start');
   await card.getByRole('button', { name: 'Allow once' }).click();
   assert.equal((await reply).postDataJSON().input.message, 'List my Jenzi apps');
   await chat.locator('[data-run-status="succeeded"]').waitFor({ timeout: 25_000 });

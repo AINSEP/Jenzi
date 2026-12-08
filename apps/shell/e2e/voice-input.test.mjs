@@ -128,7 +128,7 @@ test('Holding the mic appends to an unsent draft', { timeout: 120_000 }, async t
   if (!await draft.isVisible()) await toggle.click();
   let sends = 0;
   page.on('request', request => {
-    if (request.url().endsWith('/api/tools/call') && request.postDataJSON()?.tool === 'agent.reply') sends++;
+    if (request.url().endsWith('/api/tools/call') && request.postDataJSON()?.tool === 'agent.reply.start') sends++;
   });
   const mic = page.locator('button.jini-push-to-talk');
   await mic.waitFor(visible).catch(error => assert.fail('The composer has no push-to-talk mic button: ' + error.message.split('\n')[0]));

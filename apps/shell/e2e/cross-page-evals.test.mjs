@@ -89,7 +89,7 @@ async function journey(t, github) {
     caller.on('request', request => {
       if (request.method() !== 'POST' || request.url() !== fx.url + '/api/tools/call') return;
       const { tool, input } = request.postDataJSON() ?? {};
-      if (tool === 'agent.reply') replies.push(input);
+      if (tool === 'agent.reply.start') replies.push(input);
       if (tool === 'workspace.confirmation_answer') answers.push(input);
     });
     const noObserverApproval = async () => {

@@ -17,6 +17,7 @@ import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/tran
 const newChatDrafts = new Map<string, string>();
 export type SendPreviewRepair = (viewId: string, offer: string) => Promise<void>;
 const repairMessage = 'Fix the current Preview failure.';
+const legacyRunPrefix = 'preview-repair:';
 type ScopedTransport = ChatTransport & { follow: (runId: string, handlers: RunHandlers, after: number, signal?: AbortSignal, windowId?: string) => Promise<void> };
 type Receipt = { runId: string; status: ChatRunStatus };
 type SavedTerminal = { status: TurnTerminalEvent['status']; error?: string; events?: AgentEvent[] };
@@ -102,7 +103,7 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
   // Jini's eager cancel stamps a local result. Durable Stop instead waits for the owner's receipt.
   const cancel = useCallback(() => {
     const current = latest.current.conversation;
-    if (repair.current) current.cancel();
+    if (repair.current || current.messages.at(-1)?.runId?.startsWith(legacyRunPrefix)) current.cancel();
     else void current.cancelAndWait().catch(error => console.error('Jenzi Stop was not confirmed', error));
   }, []);
   return { ...pane, conversation: { ...pane.conversation, cancel } };
@@ -375,7 +376,7 @@ export function useScopedTransport(ports: ChatDockPorts, { appId, chats, executi
 
     const transport = createFetchSseTransport({
       endpoint: '/api/tools/call', agentId: 'jenzi',
-      fetch: (url, request) => fetch(url, request), ids: () => crypto.randomUUID(),
+      fetch: (url, request) => fetch(url, request), ids: () => legacyRunPrefix + crypto.randomUUID(),
       decode: ({ source }) => decodeWindow(decodeSseStream({ source })),
       maxHistoryMessages: 0, maxHistoryMessageChars: 0,
       requestBuilder({ input, message }) {
@@ -443,14 +444,16 @@ export function useScopedTransport(ports: ChatDockPorts, { appId, chats, executi
 
     return { ...transport, follow,
       reattachRun: (runId, handlers, options) => follow(runId, handlers, 0, options?.signal),
-      requiresTerminalConfirmation: () => true,
+      requiresTerminalConfirmation: runId => !runId.startsWith(legacyRunPrefix),
       async fetchRunStatus(runId) {
+        if (runId.startsWith(legacyRunPrefix)) return transport.fetchRunStatus(runId);
         try {
           const receipt: Receipt = await (await replyRequest('status', { runId }, AbortSignal.timeout(3000))).json();
           return receipt.status;
         } catch { return null; }
       },
       async stopRun(runId) {
+        if (runId.startsWith(legacyRunPrefix)) return transport.stopRun(runId);
         const end: SavedTerminal = await (await replyRequest('stop', { runId }, AbortSignal.timeout(12_000))).json();
         terminals.get(runId)?.(end);
       },
@@ -476,7 +479,7 @@ export function useScopedTransport(ports: ChatDockPorts, { appId, chats, executi
           receipt = await response.json();
         } catch (error) {
           input.signal.throwIfAborted();
-          if (error instanceof ReplyHttpError) throw error;
+          if (error instanceof ReplyHttpError && error.status < 500) throw error;
           live = false;
           const deadline = AbortSignal.any([input.signal, AbortSignal.timeout(5500)]);
           do {

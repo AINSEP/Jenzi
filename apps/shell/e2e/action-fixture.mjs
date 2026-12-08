@@ -154,7 +154,8 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
       window.__fixtureReply = new Promise((resolve, reject) => {
         window.fetch = async (...args) => {
           const response = await original(...args);
-          if (response.headers.get('content-type')?.startsWith('text/event-stream')) {
+          if (response.headers.get('content-type')?.startsWith('text/event-stream')
+              && typeof args[1]?.body === 'string' && JSON.parse(args[1].body).tool === 'agent.reply.follow') {
             window.fetch = original;
             response.clone().text().then(resolve, reject);
           }
@@ -165,7 +166,7 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     const turnResponse = tab.waitForResponse(response => {
       const request = response.request();
       return request.method() === 'POST' && response.url().endsWith('/api/tools/call')
-        && request.postDataJSON()?.tool === 'agent.reply';
+        && request.postDataJSON()?.tool === 'agent.reply.start';
     }, { timeout: 20_000 });
     void turnResponse.catch(() => {});
     await dock.getByRole('button', { name: 'Send', exact: true }).click({ timeout: 15_000 });
@@ -174,10 +175,11 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
       t.diagnostic((await dock.innerText()).slice(-1500));
       throw new Error('The composer did not start an agent reply. ' + alerts.join(' '), { cause: error });
     });
-    if (!response.ok() || !response.headers()['content-type']?.startsWith('text/event-stream')) {
-      assert.fail('The composer reply did not start a stream: ' + response.status() + ' ' + (await response.text()).slice(0, 500));
+    if (response.status() !== 202) {
+      assert.fail('The composer reply did not receive a run receipt: ' + response.status() + ' ' + (await response.text()).slice(0, 500));
     }
     const events = parseEvents(await tab.evaluate(() => window.__fixtureReply));
+    assert.equal(events.find(({ kind }) => kind === 'end')?.data.status, 'succeeded', JSON.stringify(events.slice(-5)));
     assertTurn(events);
     return { events, results: await records(steps, target) };
   }

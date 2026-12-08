@@ -101,7 +101,7 @@ const user = (content) => ({ id: randomUUID(), role: 'user', content });
 const assistant = (content) => ({ id: randomUUID(), role: 'assistant', content, runStatus: 'succeeded' });
 async function send(page, message) {
   await dock(page).getByPlaceholder('Message Jenzi…').fill(message);
-  const request = page.waitForRequest(req => req.url().endsWith('/api/tools/call') && req.postDataJSON()?.tool === 'agent.reply', { timeout: 10_000 });
+  const request = page.waitForRequest(req => req.url().endsWith('/api/tools/call') && req.postDataJSON()?.tool === 'agent.reply.start', { timeout: 10_000 });
   await dock(page).getByRole('button', { name: 'Send', exact: true }).click({ timeout: 12_000 });
   return (await request).postDataJSON().input;
 }
@@ -152,18 +152,19 @@ test('the dock keeps tool-only builds active past three minutes, but ends idle, 
   const idle = await workspace(t, { name: 'Idle engine', setupPage: stubInventory });
   const disconnected = await workspace(t, { name: 'Disconnected engine', setupPage: stubInventory });
   const stop = page => dock(page).getByRole('button', { name: 'Stop run', exact: true });
-  const reply = page => page.waitForResponse(res => res.request().postDataJSON()?.tool === 'agent.reply', { timeout: 30_000 });
+  const completed = (page, status) => dock(page).locator(`[data-run-status="${status}"]`).waitFor({ timeout: 240_000 });
   const first = Date.now();
-  const [activeResponse] = await Promise.all([reply(active.page), send(active.page, 'Fixture watchdog active')]);
+  await send(active.page, 'Fixture watchdog active');
   await visible(stop(active.page));
   await until(logRows, rows => rows.some(r => r.watchdog === 'first'), 'First checkpoint was never written', 350);
-  const [idleResponse] = await Promise.all([reply(idle.page), send(idle.page, 'Fixture watchdog idle')]);
-  const [failed] = await Promise.all([reply(disconnected.page), send(disconnected.page, 'Fixture watchdog disconnect')]);
-  assert.match(await failed.text(), /event: error/, 'An exited CLI did not end its turn');
+  await send(idle.page, 'Fixture watchdog idle');
+  await send(disconnected.page, 'Fixture watchdog disconnect');
+  await completed(disconnected.page, 'failed');
 
   const progress = dock(active.page).locator('.jini-chat-pane').getByText(/Write|src\/main\.jsx/).first();
   await progress.waitFor({ state: 'visible', timeout: 12_000 });
-  const ended = activeResponse.text().then(body => ({ body }), error => ({ body: String(error) }));
+  const ended = Promise.race(['failed', 'succeeded', 'canceled'].map(status => completed(active.page, status)
+    .then(() => ({ body: status }), error => ({ body: String(error) }))));
   let settled = false;
   const second = (async () => {
     while (!settled && Date.now() - first < 240_000) {
@@ -181,7 +182,7 @@ test('the dock keeps tool-only builds active past three minutes, but ends idle, 
   await hidden(stop(active.page));
   const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
   await until(() => alive(result.row.pid), living => !living, 'Stop left the engine running');
-  assert.match(await idleResponse.text(), /event: error/, 'A genuinely idle engine did not time out');
+  await completed(idle.page, 'failed');
   assert.equal((await logRows()).some(row => row.watchdog === 'too-late'), false);
   const saved = await (await call('workspace.read_source', { id: active.id })).json();
   assert.ok(saved.files['src/main.jsx'] && saved.files['src/checkpoint.js'], 'Both checkpoints should be saved in the workspace');
@@ -189,8 +190,7 @@ test('the dock keeps tool-only builds active past three minutes, but ends idle, 
   await active.page.reload();
   await visible(active.page.getByRole('heading', { name: 'Active checkpoints', level: 1 }));
   await newChat(active.page);
-  const [followUp] = await Promise.all([reply(active.page), send(active.page, 'Fixture watchdog continue')]);
-  assert.ok(followUp.ok(), 'The dock did not accept the follow-up');
+  await send(active.page, 'Fixture watchdog continue');
   const rows = await until(logRows, rows => rows.some(row => row.watchdog === 'continued'), 'Follow-up did not run');
   assert.equal(rows.find(row => row.watchdog === 'continued').hasBoth, true, 'Stopping the engine lost the saved checkpoints');
   await hidden(stop(active.page));
@@ -264,9 +264,13 @@ test('a reloaded workspace uses the owner’s latest engine without changing its
   if (repoLocal) await sharedContext.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());
   const setupPage = async page => {
     await stubInventory(page);
-    await page.route('**/api/tools/call', route => route.request().postDataJSON()?.tool === 'agent.reply'
-      ? route.fulfill({ contentType: 'text/event-stream', body: 'event: agent\ndata: {"kind":"text","text":"Fixture finished."}\n\nevent: end\ndata: {}\n\n' })
-      : route.fallback());
+    await page.route('**/api/tools/call', route => {
+      const tool = route.request().postDataJSON()?.tool;
+      if (tool === 'agent.reply.start') return route.fulfill({ status: 202, json: { runId: randomUUID(), status: 'queued' } });
+      if (tool === 'agent.reply.follow') return route.fulfill({ contentType: 'text/event-stream',
+        body: 'id: 1\nevent: agent\ndata: {"kind":"text","text":"Fixture finished."}\n\nid: 2\nevent: end\ndata: {"status":"succeeded"}\n\n' });
+      return route.fallback();
+    });
   };
   const a = await workspace(t, { name: 'Engine A', sharedContext, setupPage });
   const b = await workspace(t, { name: 'Engine B', sharedContext, setupPage });

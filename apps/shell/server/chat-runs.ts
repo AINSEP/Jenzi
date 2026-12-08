@@ -1,9 +1,13 @@
 import type { AgentEvent, ChatRunStatus } from '@jini-ai/chat/core';
-import type { createChatHistory } from '@jenzi/chat/server';
 import type { AgentReply, WindowEvent } from '../src/shared/contracts.ts';
 
-type Store = ReturnType<typeof createChatHistory>['runs'];
-type Row = NonNullable<ReturnType<Store['byId']>>;
+type Row = { owner: string; runId: string; status: ChatRunStatus; seq: number };
+type Store = {
+  byId(owner: string, runId: string): Row | undefined;
+  frames(runId: string, after: number): { seq: number; kind: string; data: unknown }[];
+  events(runId: string): AgentEvent[];
+  checkpoint(runId: string, kind: 'status' | 'agent' | 'end', data: unknown, status?: Exclude<ChatRunStatus, 'queued'>): void;
+};
 type Publish = (kind: string, data: unknown, seq?: number, backlog?: boolean) => void;
 type Effect = { kind: 'window' | 'workspace' | 'app'; data: unknown };
 type Terminal = Exclude<ChatRunStatus, 'queued' | 'running'>;

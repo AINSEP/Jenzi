@@ -382,7 +382,7 @@ test('Selected model handles the next Jenzi tool turn', { timeout: 120_000 }, as
   let replyResponse;
   tab.on('response', response => {
     const request = response.request();
-    if (request.method() === 'POST' && request.url().endsWith('/api/tools/call') && request.postDataJSON()?.tool === 'agent.reply') replyResponse = response;
+    if (request.method() === 'POST' && request.url().endsWith('/api/tools/call') && request.postDataJSON()?.tool === 'agent.reply.follow') replyResponse = response;
   });
   // Like actionFixture.send, clone before Jini cancels its reader at the terminal frame.
   await tab.evaluate(() => {
