@@ -1,0 +1,12 @@
+<<SUBAGENT_DISPATCH>> Codex Cloud task fix-reattach-findings. URGENT: this is a user-data regression. Fix the High and Medium findings in ADS-memory/reports/jenzi-verify-reply-reattach-report.md.
+
+Use the environment's start skill for env vars (TMPDIR, JENZI_TEST_SCRATCH_ROOT and PLAYWRIGHT_BROWSERS_PATH under /workspace, JENZI_CDP_PORT=off). Never write to /tmp. Run `mkdir -p /workspace/cloud-home` once and prefix every node test command with `HOME=/workspace/cloud-home`. Run one test file at a time. IRON RULE: every bug fix starts from a failing test; quote the red, then the green twice. Gates: `pnpm -C apps/shell exec tsc --noEmit` and `pnpm -s jenzi:boundaries:ci` (9 findings, no allowance changes). Reuse Jini/Tovu, no home-made UI, and keep React state in hooks.ts. Push your commits to jenzi/visible-shell after `git pull --rebase`. Other cloud tasks push there in parallel, so resolve conflicts and never force-push.
+
+1. **HIGH: old chat-history DBs break.** A profile whose ai_chat_messages has no run_id (or run_status) column now shows "Chat store unavailable" (no such column: m.run_id) at features/chat/src/server/chat-history.ts:17,163.
+   - **Red first:** add a test that seeds an old-schema chat-history.sqlite using the exact pre-012ef6c schema (take it from git show ecd20bf^), with saved messages. Open it, then assert the messages read back, a new reply saves, and a second open is a no-op.
+   - **Fix:** an additive, idempotent migration that inspects PRAGMA table_info and runs ALTER TABLE ADD COLUMN for each missing column, inside a transaction, before any query.
+   - **Jini:** check whether @jini-ai/chat's ensureChatHistoryTables is supposed to migrate. If it creates run_id only for new tables, write it as a Jini bug in ADS-memory/reports/bug-inbox-drafts.md, under the [Jenzi] format.
+2. **MEDIUM: run-ID lookups ignore scope.** Follow, Stop and run-ID status check the owner but not the app/thread at apps/shell/server/api.ts:639-645 and chat-history.ts:100-106. Red first: another app's or thread's runId must be refused for follow, stop and status. Then fix it in the store query.
+3. **LOW: the cross-page "Fix it launches once" count.** Confirm whether 7eb7356 already fixed it. If not, fix the counter.
+
+Run dock-parity, startup-timing, cross-page-evals and the new migration test twice each, plus tsc and boundaries. Report in ADS-memory/reports/jenzi-fix-reattach-findings-report.md, 8 lines or fewer.
