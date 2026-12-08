@@ -16,6 +16,8 @@
   },
   "pnpm": {
     "overrides": {
+      "react": "19.2.4",
+      "react-dom": "19.2.4",
       "@tiptap/core": "3.27.2",
       "@tiptap/pm": "3.27.2",
       "@tiptap/extension-bullet-list": "3.27.2",
