@@ -1,36 +1,36 @@
 # Jenzi deterministic test timing — Cloud
 
-Jenzi code `25d23ae`, Jini `7e278ef`, Linux 4 vCPU, Node 24.22.3, pnpm 9.0.0 (Jenzi) and 10.33.2 (Jini). One file per process, wall time including runner startup and cleanup. All Node tests used `HOME=/workspace/cloud-home`, workspace-only temp and pinned Chromium. CDP was off. These are Cloud measurements, not GitHub Actions bills.
+Original measurement at Jenzi `25d23ae`. Follow-up timing at `b9308e0`, Jini `7e278ef`, Linux 4 vCPU, Node 24.22.3, pnpm 9.0.0 (Jenzi) and 10.33.2 (Jini). One file per process, wall time including runner startup and cleanup. All Node tests used `HOME=/workspace/cloud-home`, workspace-only temp and pinned Chromium. CDP was off. These are Cloud measurements, not GitHub Actions bills.
 
-Setup took about 6m18s (cached Jini install, full Jini build, Jenzi install; Chromium already present). Shell typecheck 26.85s passed. Boundaries 5.67s passed with nine reviewed findings, no allowance changes.
+Original setup took about 6m18s (cached Jini install, full Jini build, Jenzi install; Chromium already present). The follow-up shell typecheck passed in 10.02s and boundaries passed in 3.25s with nine reviewed findings and no allowance changes.
 
-108 tracked test/spec files. 8 measured, 15 excluded at file level, 85 pending and 0 partly measured. 1 measured files red. Measured elapsed 0.00m unit/integration script runner + 8.43m E2E, including red runtime and any caps.
+110 tracked test/spec files. 34 remeasured at `b9308e0` (test sources unchanged at `2361bdd`), 8 carried forward from `25d23ae`, 15 excluded at file level, 53 pending. 16 red and 0 timed out. Measured elapsed 1.83m unit/integration + 10.32m E2E, including reds and caps.
 
 Local fake provider accounts and fake engine binaries are fixtures, not real logins. Native desktop checks go in a separate Linux-display or macOS lane. Red deterministic cases stay in the proposed inventory; establish a green baseline before requiring the check. The `cross-page-evals` file times scripted wiring against a fake engine/vendor, not real model evals.
 
 | File | Wall s | Result | Scope or note |
 | --- | ---: | --- | --- |
-| `apps/admin/__tests__/entity-draft-rules.test.ts` | — | Pending |  |
-| `apps/admin/__tests__/in-memory-entity-port.test.ts` | — | Pending |  |
-| `apps/desktop/__tests__/credential-vault.test.ts` | — | Pending |  |
-| `apps/desktop/__tests__/project-identity.test.ts` | — | Pending |  |
-| `apps/desktop/__tests__/project-lifecycle.test.ts` | — | Pending |  |
-| `apps/desktop/__tests__/project-ports.test.ts` | — | Pending |  |
-| `apps/desktop/__tests__/project-process.test.ts` | — | Pending |  |
-| `apps/desktop/__tests__/project-registry.test.ts` | — | Pending |  |
-| `apps/desktop/__tests__/project-storage.test.ts` | — | Pending |  |
-| `apps/desktop/__tests__/project-supervisor.test.ts` | — | Pending |  |
-| `apps/server/__tests__/admin-routes.test.ts` | — | Pending |  |
-| `apps/server/__tests__/sandbox-routes.test.ts` | — | Pending |  |
-| `apps/server/__tests__/sandbox/errors.test.ts` | — | Pending |  |
-| `apps/server/__tests__/sandbox/local-session.test.ts` | — | Pending |  |
-| `apps/server/__tests__/sandbox/local-template.test.ts` | — | Pending |  |
-| `apps/server/__tests__/sandbox/project-root.test.ts` | — | Pending |  |
-| `apps/server/__tests__/security.test.ts` | — | Pending |  |
-| `apps/shell/__tests__/memory-ipc.test.ts` | — | Pending |  |
-| `apps/shell/e2e/agent-plugins.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/agy-approval.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/agy-inventory.test.mjs` | — | Pending |  |
+| `apps/admin/__tests__/entity-draft-rules.test.ts` | 1.89 | Red | Linked Admin field-rule signature mismatch. |
+| `apps/admin/__tests__/in-memory-entity-port.test.ts` | 1.13 | Pass |  |
+| `apps/desktop/__tests__/credential-vault.test.ts` | 1.29 | Red | Linked Sidecar expects an atomic writer port. |
+| `apps/desktop/__tests__/project-identity.test.ts` | 1.07 | Pass |  |
+| `apps/desktop/__tests__/project-lifecycle.test.ts` | 1.36 | Red | Red on the untouched baseline. |
+| `apps/desktop/__tests__/project-ports.test.ts` | 1.23 | Red | Red on the untouched baseline. |
+| `apps/desktop/__tests__/project-process.test.ts` | 6.55 | Red | Red on the untouched baseline. |
+| `apps/desktop/__tests__/project-registry.test.ts` | 1.41 | Red | Red on the untouched baseline. |
+| `apps/desktop/__tests__/project-storage.test.ts` | 1.19 | Pass |  |
+| `apps/desktop/__tests__/project-supervisor.test.ts` | 1.71 | Red | Red on the untouched baseline. |
+| `apps/server/__tests__/admin-routes.test.ts` | 0.96 | Pass |  |
+| `apps/server/__tests__/sandbox-routes.test.ts` | 1.75 | Pass |  |
+| `apps/server/__tests__/sandbox/errors.test.ts` | 0.93 | Red | Linked Sandbox error lacks legacy category. |
+| `apps/server/__tests__/sandbox/local-session.test.ts` | 3.52 | Red | Red on the untouched baseline. |
+| `apps/server/__tests__/sandbox/local-template.test.ts` | 0.78 | Pass |  |
+| `apps/server/__tests__/sandbox/project-root.test.ts` | 0.83 | Red | Linked Sandbox error lacks legacy category. |
+| `apps/server/__tests__/security.test.ts` | 61.76 | Red | Per-file unit timing cap reached; no result before timeout. |
+| `apps/shell/__tests__/memory-ipc.test.ts` | 1.47 | Red | Red on the untouched baseline. |
+| `apps/shell/e2e/agent-plugins.test.mjs` | 91.59 | Red | Reviewed seven-plugin payload is missing. |
+| `apps/shell/e2e/agy-approval.test.mjs` | 11.99 | Pass |  |
+| `apps/shell/e2e/agy-inventory.test.mjs` | 9.71 | Pass |  |
 | `apps/shell/e2e/ai-providers.test.mjs` | — | Pending |  |
 | `apps/shell/e2e/ai-tool-coverage.test.mjs` | 50.89 | Pass | Single catalog/evidence run via observation-only loader; all four cases passed. Overlapped the tail of baseline gates. |
 | `apps/shell/e2e/ainsep-bridge-regressions.test.mjs` | — | Pending |  |
@@ -42,6 +42,8 @@ Local fake provider accounts and fake engine binaries are fixtures, not real log
 | `apps/shell/e2e/brand-logo.test.mjs` | — | Pending |  |
 | `apps/shell/e2e/browser-intent.test.mjs` | 13.05 | Pass | 1 pass, 0 red. |
 | `apps/shell/e2e/browser-windows.test.mjs` | — | Pending |  |
+| `apps/shell/e2e/chat-history-migration.test.mjs` | — | Pending | Added since `25d23ae`. |
+| `apps/shell/e2e/chat-run-scope.test.mjs` | — | Pending | Added since `25d23ae`. |
 | `apps/shell/e2e/cross-page-evals.test.mjs` | 121.18 | Pass | 5 pass, 0 red, 1 TODO. |
 | `apps/shell/e2e/design-board-memory.test.mjs` | — | Pending |  |
 | `apps/shell/e2e/design-board.test.mjs` | — | Pending |  |
@@ -104,17 +106,17 @@ Local fake provider accounts and fake engine binaries are fixtures, not real log
 | `apps/shell/e2e/workspace-undo-native-receipt.test.mjs` | 23.15 | Pass | 8 pass, 0 red. |
 | `apps/shell/e2e/workspace-undo-unverified.test.mjs` | — | Pending |  |
 | `apps/shell/e2e/workspace-undo.test.mjs` | 37.56 | Pass | 1 pass, 0 red. |
-| `development/scripts/boundaries.test.mjs` | — | Pending |  |
+| `development/scripts/boundaries.test.mjs` | 5.75 | Pass |  |
 | `examples/linked-task-list/e2e/starter-contrast.test.mjs` | — | Pending | Linked starter contrast check depends on checked-in starter lockfile plus compatible cached deps. |
-| `features/agent-plugins/__tests__/conformance.test.ts` | — | Pending |  |
-| `features/agent-plugins/__tests__/hooks.test.ts` | — | Pending |  |
-| `features/agent-plugins/__tests__/manifest.test.ts` | — | Pending |  |
-| `features/agent-plugins/__tests__/service.test.ts` | — | Pending |  |
-| `features/observability/__tests__/memory-snapshot.test.ts` | — | Pending |  |
-| `features/plugins/src/__tests__/folder.test.ts` | — | Pending |  |
-| `features/plugins/src/__tests__/hooks.test.ts` | — | Pending |  |
-| `features/plugins/src/__tests__/registry.contract.test.ts` | — | Pending |  |
-| `features/plugins/src/__tests__/service.test.ts` | — | Pending |  |
-| `features/plugins/src/__tests__/sqlite-adapter.test.ts` | — | Pending |  |
-| `features/plugins/src/__tests__/surfaces.test.ts` | — | Pending |  |
-| `features/plugins/src/__tests__/tools.test.ts` | — | Pending |  |
+| `features/agent-plugins/__tests__/conformance.test.ts` | 0.86 | Red | Red on the untouched baseline. |
+| `features/agent-plugins/__tests__/hooks.test.ts` | 0.81 | Pass |  |
+| `features/agent-plugins/__tests__/manifest.test.ts` | 0.96 | Pass |  |
+| `features/agent-plugins/__tests__/service.test.ts` | 1.47 | Pass |  |
+| `features/observability/__tests__/memory-snapshot.test.ts` | 0.87 | Red | Red on the untouched baseline. |
+| `features/plugins/src/__tests__/folder.test.ts` | 1.29 | Pass |  |
+| `features/plugins/src/__tests__/hooks.test.ts` | 0.80 | Pass |  |
+| `features/plugins/src/__tests__/registry.contract.test.ts` | 1.34 | Pass |  |
+| `features/plugins/src/__tests__/service.test.ts` | 1.15 | Pass |  |
+| `features/plugins/src/__tests__/sqlite-adapter.test.ts` | 1.27 | Pass |  |
+| `features/plugins/src/__tests__/surfaces.test.ts` | 1.30 | Pass |  |
+| `features/plugins/src/__tests__/tools.test.ts` | 1.14 | Pass |  |
