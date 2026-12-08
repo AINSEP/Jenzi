@@ -1,4 +1,4 @@
-import { Suspense, type ReactNode } from 'react';
+import { Suspense, useRef, type ReactNode } from 'react';
 import { AdminShell, type AdminShellLabels, type AdminShellPanel, type AdminShellRenderArgs } from '@jini-ai/admin/react/shell';
 import { ChatFab } from '@jini-ai/admin/shell/components/ChatFab/ChatFab';
 import { KitErrorBoundary, RemixIcon, useT } from '@jini-ai/ui';
@@ -115,6 +115,15 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   const previewWindow = useShellPreviewWindow();
   const { dockApp, chatOpen, openChat, closeChat, expanded, toggleExpanded, workspaceReply, dockRef, fabRef, onReply, onSettled, openDesignDraft } =
     useShellDock(pathname, workspaceApp, apps.refresh);
+  const repairSender = useRef<((viewId: string, offer: string) => Promise<void>) | null>(null);
+  async function repairPreview(viewId: string, offer: string) {
+    if (!activeApp || dockApp?.id !== activeApp.id || !repairSender.current) {
+      throw new Error('Wait for this app’s assistant to open.');
+    }
+    const send = repairSender.current(viewId, offer);
+    openChat();
+    await send;
+  }
   const colorMode = useColorMode();
   useSkipLinkFocus();
   const interfaceSettings = useInterfaceSettings();
@@ -130,6 +139,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
       render: () => <AppsPage useAppsHook={() => apps} /> },
     { id: 'workspace', description: 'Build apps', render: () => unavailable ? <AppUnavailable title="Workspace" /> : activeApp
       ? <WorkspaceWithPreview key={activeApp.id} app={activeApp} previewWindow={previewWindow} renameApp={apps.rename}
+          onRepair={repairPreview}
           terminal={<WorkspaceTerminal appId={activeApp.id} />}
           route={route} replaceRoute={replaceRoute}
           initialWorkspace={workspaceReply?.id === activeApp.id ? workspaceReply.reply?.workspace : undefined}
@@ -183,7 +193,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
         <aside ref={dockRef} className={`admin-chat-dock${expanded ? ' is-expanded' : ''}`}
           hidden={!chatOpen} inert={!chatOpen} tabIndex={-1} aria-label="Assistant" data-jini-tip-bounds="">
           <AssistantDock key={dockApp?.id ?? 'agent'} app={dockApp} open={chatOpen} close={closeChat}
-            expand={toggleExpanded} expanded={expanded} onReply={onReply} onSettled={onSettled} onTerminalAction={onTerminalAction} />
+            expand={toggleExpanded} expanded={expanded} onReply={onReply} onSettled={onSettled} onTerminalAction={onTerminalAction} repairSender={repairSender} />
         </aside>
         {(!chatOpen || !interfaceSettings.hideChatFabWhileOpen) && <ChatFab ref={fabRef} open={chatOpen} onToggle={chatOpen ? closeChat : openChat} positionStorageKey="jenzi-chat-fab" avoidBottomPx={0} avoidRightPx={0} />}
       </DockKit> }}

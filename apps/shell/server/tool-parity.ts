@@ -126,6 +126,7 @@ export const parity = {
   'workspace.preview': transport,
   'workspace.preview_shown': transport,
   'workspace.preview_errors': transport,
+  'workspace.preview_repair_state': transport,
   'workspace.expo_offer': { exempt: 'owner-approval', reason: 'Displays the SDK download approval.' },
   'workspace.expo_answer': { exempt: 'owner-approval', reason: 'Records the owner’s SDK decision.' },
   'workspace.write_files': { tool: 'workspace.write_files' },

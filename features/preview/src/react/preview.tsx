@@ -2,20 +2,37 @@ import { PhonePreview } from './phone-preview';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
 import { buildSrcDoc } from '@jini-ai/ui/renderers';
-import { Button, IconButton } from '@jini-ai/ui-kit/react';
+import { Button, IconButton, Notice } from '@jini-ai/ui-kit/react';
 import type { PreviewApp, PreviewHost } from './host.ts';
-import { useLivePreview, usePreviewChanges, usePreviewErrors } from './preview.hooks';
+import { useLivePreview, usePreviewChanges, usePreviewErrors, usePreviewRepair } from './preview.hooks';
 import { ExpoDownloadApproval } from './expo-approval';
 import type { usePreviewWindow } from './preview-window.hooks';
 
 const popoutLabel = 'Open preview in its own window';
 
-export function useWorkspacePreview({ app, active, platform, phonePrompted, showPreview, connection, previewWindow, host }: {
+export function useWorkspacePreview({ app, active, platform, phonePrompted, showPreview, connection, previewWindow, host, onRepair }: {
   app: PreviewApp; active: boolean; platform: PreviewApp['platform']; phonePrompted: boolean; showPreview: () => void;
   host: PreviewHost; connection: ReturnType<typeof usePreviewChanges>; previewWindow: ReturnType<typeof usePreviewWindow>;
+  onRepair: (viewId: string, offer: string) => Promise<void>;
 }) {
   const poppedOut = previewWindow.appId === app.id;
   const preview = useLivePreview(app.id, connection, host, active && !poppedOut && app.platform !== 'expo');
+  const reactWorkspace = !poppedOut && platform === 'react';
+  const repair = usePreviewRepair(active && reactWorkspace, preview, host);
+  const [skipped, setSkipped] = useState<string>();
+  const [repairError, setRepairError] = useState<{ offer: string; message: string }>();
+  const sending = useRef(false);
+  const [sendingRepair, setSendingRepair] = useState(false);
+  const offer = repair.state?.offer;
+  async function submitRepair() {
+    if (!offer || sending.current) return;
+    sending.current = true;
+    setSendingRepair(true);
+    setRepairError(undefined);
+    try { await onRepair(connection.viewId, offer); }
+    catch (error) { setRepairError({ offer, message: (error as Error).message }); }
+    finally { sending.current = false; setSendingRepair(false); repair.refresh(); }
+  }
   const wasPoppedOut = useRef(poppedOut);
   const popoutButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -37,7 +54,17 @@ export function useWorkspacePreview({ app, active, platform, phonePrompted, show
           <RemixIcon name="external-link-line" size={18} />
         </IconButton>}
       </header>
-      <PreviewError error={previewWindow.error || preview.error} />
+      {repair.state?.diagnostic && (offer !== skipped || repair.state.outcome) ? <Notice tone="danger" className="preview-error page-error">
+          <strong>{offer ? 'Try a fix with Jenzi?' : repair.state.outcome === 'running' ? 'Repair in progress' : 'Preview repair stopped'}</strong>
+          <p>{repair.state.diagnostic}</p>
+          {offer ? <div className="jenzi-agy-approval-actions">
+            <Button variant="secondary" agentHandle={false} disabled={sendingRepair} onPress={() => setSkipped(offer)}>Skip</Button>
+            <Button agentHandle={false} disabled={sendingRepair} onPress={() => void submitRepair()}>Fix it</Button>
+          </div> : repair.state.outcome === 'stopped' && <p>This failure has had one repair attempt. Change source to try again.</p>}
+          {repairError?.offer === offer && <p>{repairError?.message}</p>}
+        </Notice> : <PreviewError error={previewWindow.error || preview.error || repair.state?.diagnostic} />}
+      {!repair.state?.diagnostic && repair.state?.outcome === 'running' && <Notice>Repair in progress…</Notice>}
+      {!repair.state?.diagnostic && repair.state?.outcome === 'unverified' && <Notice>Repair finished. The current preview has not been verified.</Notice>}
       {active && !poppedOut && preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id} />}
       {active && (!poppedOut || phonePrompted) && (app.platform === 'expo' || app.platform === 'linked') &&
         <PhonePreview startPhone={host.startPhone} key={app.id} id={app.id} standalone={app.platform === 'expo'}
@@ -45,7 +72,9 @@ export function useWorkspacePreview({ app, active, platform, phonePrompted, show
       {poppedOut ? <PaneEmpty icon="external-link-line">
         <p>Preview is open in its own window.</p>
         <Button variant="secondary" onPress={() => void previewWindow.bringBack()}>Bring preview back</Button>
-      </PaneEmpty> : app.platform !== 'expo' && <PreviewFrame host={host} {...preview} empty="Build an app to see a preview." />}
+      </PaneEmpty> : app.platform !== 'expo' && <PreviewFrame host={host} {...preview}
+        onReport={reactWorkspace ? repair.refresh : undefined} onLoad={reactWorkspace ? repair.loaded : undefined}
+        empty="Build an app to see a preview." />}
     </div>
   );
   return { pane, updating: preview.updating };
@@ -57,8 +86,10 @@ export function PaneEmpty({ icon, children }: { icon: string; children: ReactNod
   return <div className="panel-empty"><RemixIcon name={icon} size={23} /><div>{children}</div></div>;
 }
 
-export function PreviewFrame({ artifact, updating, reportScope, empty, host }: Pick<Model, 'artifact' | 'updating' | 'reportScope'> & { empty: string; host: PreviewHost }) {
-  const errorFrame = usePreviewErrors(reportScope, host);
+export function PreviewFrame({ artifact, updating, reportScope, empty, host, onReport, onLoad }: Pick<Model, 'artifact' | 'updating' | 'reportScope'> & {
+  empty: string; host: PreviewHost; onReport?: () => void; onLoad?: (key: string) => void;
+}) {
+  const errorFrame = usePreviewErrors(reportScope, host, onReport);
   const [storageFailure, setStorageFailure] = useState<string>();
   useLayoutEffect(() => {
     if (!artifact?.key) return;
@@ -88,7 +119,7 @@ export function PreviewFrame({ artifact, updating, reportScope, empty, host }: P
   }
   return <div className="preview-render">
     {storageStatus}
-    {artifact && srcDoc ? <iframe ref={errorFrame} key={artifact.key} title="React app preview" srcDoc={srcDoc}
+    {artifact && srcDoc ? <iframe ref={errorFrame} key={artifact.key} title="React app preview" srcDoc={srcDoc} onLoad={() => onLoad?.(artifact.key)}
       sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" />
       : <PaneEmpty icon="window-line">{updating ? 'Preparing preview…' : empty}</PaneEmpty>}
   </div>;

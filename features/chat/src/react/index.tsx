@@ -21,8 +21,15 @@ import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import '@jini-ai/chat/react/styles/chat-settings.css';
 import { AgyApprovalCard, useAgyApproval } from './agy-approval';
 import { ToolConfirmationCard } from './tool-confirmation';
-import { bindScopedThread, createRuntimeAccess, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useScopedChatPane, useScopedTransport } from './hooks';
+import { bindScopedThread, createRuntimeAccess, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
 import { isDesktop, createNativeFolderPickerDeps, useScopedFolderDrop } from './folders';
+
+export type AssistantDockProps = {
+  app?: { id: string; name: string }; open: boolean; close: () => void; expand: () => void; expanded: boolean;
+  onTerminalAction: (event: Extract<WindowEvent, { type: 'terminal' }>) => void;
+  onResult?: (kind: 'app' | 'workspace', data: string) => void; onSettled?: () => void;
+  repairSender?: { current: SendPreviewRepair | null };
+};
 
 const noop = () => {};
 const nothing = () => null;
@@ -47,6 +54,7 @@ const DockHost = createContext<{
   preferences: ReturnType<typeof useDockPreferences>;
   engine: ReturnType<typeof useEngineSelection>; byokConnected: boolean;
   transport: ReturnType<typeof useScopedTransport>;
+  repairSender?: { current: SendPreviewRepair | null };
 } | null>(null);
 
 function useDockHost() {
@@ -56,7 +64,8 @@ function useDockHost() {
 }
 
 function useDockChatPane(options: UseChatPaneOptions) {
-  return useScopedChatPane(useDockHost().appId, options);
+  const { appId, repairSender, chats } = useDockHost();
+  return useScopedChatPane(appId, options, repairSender, chats.opening);
 }
 
 function ScopedChatPane(props: ChatPaneProps) {
@@ -255,11 +264,7 @@ export function bindChatDock(ports: ChatDockPorts) {
   const BoundAssistantDock = bindAssistantDockShell(binding);
 
   /** Supply the active workspace's thread and transport to the same shared dock as Tovu. */
-  return function AssistantDock({ app, open, close, expand, expanded, onResult, onSettled, onTerminalAction }: {
-    app?: { id: string; name: string }; open: boolean; close: () => void; expand: () => void; expanded: boolean;
-    onTerminalAction: (event: Extract<WindowEvent, { type: 'terminal' }>) => void;
-    onResult?: (kind: 'app' | 'workspace', data: string) => void; onSettled?: () => void;
-  }) {
+  return function AssistantDock({ app, open, close, expand, expanded, onResult, onSettled, onTerminalAction, repairSender }: AssistantDockProps) {
     const chats = useScopedThread(app?.id);
     const preferences = useDockPreferences();
     const engine = useEngineSelection(ports.execution);
@@ -271,7 +276,7 @@ export function bindChatDock(ports: ChatDockPorts) {
     const transport = useScopedTransport(ports, { appId: app?.id, chats, executionMode: engine.executionConfig.mode, configLoaded: engine.configLoaded,
       replyLength: preferences.runtime.preferences.replyLength, preferSubagents: preferences.runtime.preferences.preferSubagents,
       onResult, onSettled, onConfirmation, onTerminalAction, requestAgyApproval: agyApproval.request });
-    return <DockHost.Provider value={{ title: app?.name ?? 'Assistant', appId: app?.id, open, close, expand, expanded, chats, preferences, engine, transport, byokConnected }}>
+    return <DockHost.Provider value={{ title: app?.name ?? 'Assistant', appId: app?.id, open, close, expand, expanded, chats, preferences, engine, transport, byokConnected, repairSender }}>
       <ChatSurfacesProvider surfaces={surfaces}>
         <BoundAssistantDock principalId="jenzi-operator" query={null} useConversationDeepLink={noop} />
         {confirmation && <ToolConfirmationCard key={confirmation.token} {...confirmation} transport={ports} onClose={() =>

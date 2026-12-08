@@ -18,6 +18,7 @@ export const previewHost: PreviewHost = {
   render: (id, viewId, signal) => invoke('workspace.preview', { id, viewId }, signal),
   shown: input => invoke('workspace.preview_shown', input),
   report: input => invoke('workspace.preview_errors', input),
+  repairState: (input, signal) => invoke('workspace.preview_repair_state', { ...input, windowId: shellWindowId() }, signal),
   runtimeEvent: previewRuntimeEvent, maxErrorLength: maxPreviewErrorLength, bindStorage: bindPreviewStorage,
   isAppId: id => appIdPattern.test(id),
   listApps: signal => invoke('apps.list', {}, signal),

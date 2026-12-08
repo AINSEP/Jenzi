@@ -18,6 +18,7 @@ export async function unseal(path) {
 
 export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = false, sandbox = false, shellOptions, outsideRepoAgent = false, outsideRepoWorkspace = false, selectFixtureModel = false, executionReadyTimeoutMs = 25_000, previewListeners = false } = {}) {
   const repoLocal = process.env.JENZI_E2E_REPO_LOCAL === '1';
+  const fixtureModel = typeof selectFixtureModel === 'string' ? selectFixtureModel : 'claude-sonnet-fixture';
   const previewRange = repoLocal && previewListeners ? /^([0-9]+)-([0-9]+)$/.exec(process.env.JENZI_PORT_RANGE ?? '') : null;
   if (repoLocal && previewListeners) assert.ok(previewRange, 'Set an explicit JENZI_PORT_RANGE for the Preview fixtures');
   if (repoLocal && !relative(fileURLToPath(new URL('../../../', import.meta.url)), scratchRoot).startsWith('ADS-memory/.local-artifacts/')) {
@@ -79,7 +80,7 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     const response = await fetch(settingsUrl, { headers });
     assert.equal(response.status, 200, 'Read the fixture execution selection');
     const previous = await response.json();
-    const next = { ...previous, localCli: { ...previous.localCli, modelByAgentId: { claude: 'claude-sonnet-fixture' } } };
+    const next = { ...previous, localCli: { ...previous.localCli, modelByAgentId: { claude: fixtureModel } } };
     const save = await fetch(settingsUrl, { method: 'POST', headers, body: JSON.stringify({ next, previous }) });
     assert.equal(save.status, 200, 'Select the fixture model instead of probing a native default');
     await save.json();
@@ -118,7 +119,7 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
       // still go through the real shell, native launcher and run-scoped MCP bridge.
       await tab.route('**/api/tools/call', route => route.request().postDataJSON()?.tool === 'agent.inventory'
         ? route.fulfill({ json: [{ id: 'claude', name: 'Claude Code', available: true, authStatus: 'ok',
-          models: [{ id: 'claude-sonnet-fixture', label: 'Fixture Sonnet' }] }] })
+          models: [{ id: fixtureModel, label: 'Fixture Sonnet' }] }] })
         : route.fallback());
     }
     const executionReady = selectFixtureModel && tab.waitForResponse(response => response.ok()
@@ -130,7 +131,10 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     return tab;
   }
   const prompt = (steps, target, message = '') => (message && message + '\n\n') + 'Fixture tool calls ' + Buffer.from(JSON.stringify(steps.map(step => ({ ...step, target })))).toString('base64url');
-  const log = async () => (await readFile(launches, 'utf8')).trim().split('\n').map(JSON.parse);
+  const log = async () => (await readFile(launches, 'utf8').catch(error => {
+    if (error.code === 'ENOENT') return '';
+    throw error;
+  })).trim().split('\n').filter(Boolean).map(JSON.parse);
   async function records(steps, target) {
     const lines = await log();
     const rows = lines.filter(row => row.target === target);
@@ -220,7 +224,7 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     await shell.close();
     shell = await start();
   }
-  return { url: shell.url, profile, isolated, call, request, page, turn, send, probe, restartShell };
+  return { url: shell.url, profile, scratch, isolated, call, request, page, turn, send, probe, restartShell, log };
 }
 
 function parseEvents(text) {

@@ -1,4 +1,4 @@
-import type { PreviewRuntimeReport, PreviewView } from '../contract.ts';
+import type { PreviewRepairState, PreviewRuntimeReport, PreviewView } from '../contract.ts';
 
 export type PreviewApp = { id: string; name: string; platform: 'react' | 'expo' | 'linked' };
 export type DesktopPreview = {
@@ -14,6 +14,7 @@ export type PreviewHost = {
   render: (id: string, viewId: string, signal: AbortSignal) => Promise<PreviewView>;
   shown: (input: { id: string; viewId: string; leaseVersion: number; visible: boolean }) => Promise<unknown>;
   report: (input: { id: string; viewId: string; leaseVersion: number; revision: string; report: PreviewRuntimeReport }) => Promise<unknown>;
+  repairState: (input: { id: string; viewId: string; leaseVersion: number; observed?: true }, signal: AbortSignal) => Promise<PreviewRepairState>;
   runtimeEvent: string;
   maxErrorLength: number;
   bindStorage: (id: string, frames: () => (HTMLIFrameElement | null)[], onFailure: () => void) => () => void;

@@ -3,6 +3,7 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as wait } from 'node:timers/promises';
 
@@ -15,14 +16,18 @@ const stdin = createInterface({ input: process.stdin });
 const line = await new Promise(resolve => stdin.once('line', resolve));
 stdin.close();
 process.stdin.pause();
-const prompt = JSON.stringify(JSON.parse(line).message);
+const envelope = JSON.parse(line);
+// Jini also invokes stream-json for model discovery. It is not an assistant turn.
+if (envelope.type === 'control_request' && envelope.request?.subtype === 'initialize') process.exit(0);
+const prompt = JSON.stringify(envelope.message);
 const resume = args.includes('--resume') ? args[args.indexOf('--resume') + 1] : null;
 const session = resume ?? randomUUID();
-const record = (row) => appendFileSync('__LAUNCH_LOG__', JSON.stringify(row) + '\n');
+const launchLog = '__LAUNCH_LOG__';
+const record = (row) => appendFileSync(launchLog, JSON.stringify(row) + '\n');
 record({ args, prompt, resume, session, cwd: process.cwd() });
 const emit = (payload) => console.log(JSON.stringify(payload));
 emit({ type: 'system', subtype: 'init', session_id: session });
-const current = JSON.parse(line).message.content;
+const current = envelope.message.content;
 const rosterTarget = [...prompt.matchAll(/Fixture tool roster ([\w-]+)/g)].at(-1)?.[1];
 if (rosterTarget) {
   try {
@@ -80,9 +85,16 @@ if (job === 'continue') {
   record({ watchdog: 'continued', hasBoth: readFileSync('src/main.jsx', 'utf8').includes('First checkpoint')
     && readFileSync('src/checkpoint.js', 'utf8').includes('second checkpoint') });
 }
+// A real button sends the host's prompt, not fixture commands. Supply the script out of band.
+let repairSteps;
+try {
+  const fixture = JSON.parse(readFileSync(join(dirname(launchLog), 'repair-steps.json'), 'utf8'));
+  if (fixture.cwd === process.cwd()) repairSteps = fixture.steps;
+}
+catch (error) { if (error.code !== 'ENOENT') throw error; }
 const scripted = [...prompt.matchAll(/Fixture tool calls ([A-Za-z0-9_-]+)/g)].at(-1);
-if (scripted) {
-  const steps = JSON.parse(Buffer.from(scripted[1], 'base64url').toString('utf8'));
+if (scripted || repairSteps) {
+  const steps = scripted ? JSON.parse(Buffer.from(scripted[1], 'base64url').toString('utf8')) : repairSteps;
   try {
     const configArg = args[args.indexOf('--mcp-config') + 1];
     const config = JSON.parse(configArg.startsWith('{') ? configArg : readFileSync(configArg, 'utf8'));

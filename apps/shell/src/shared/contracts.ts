@@ -1,7 +1,7 @@
-import type { ChatOperations, EngineSelection } from '../../composition/chat-contract.ts';
+import type { ChatOperations, EngineSelection, PreviewRepairIntent } from '../../composition/chat-contract.ts';
 export { engineNames, type AgentInventory, type EngineId, type EngineSelection, type WindowEvent } from '../../composition/chat-contract.ts';
 import type { PreviewView, PreviewRuntimeReport } from '../../composition/preview-contract.ts';
-export type { BuiltPreview, PreviewView, PreviewArtifact, PreviewBuildStatus, PreviewObservation, PreviewRuntimeReport, PreviewStatus } from '../../composition/preview-contract.ts';
+export type { BuiltPreview, PreviewView, PreviewArtifact, PreviewBuildStatus, PreviewObservation, PreviewRuntimeReport, PreviewStatus, PreviewRepairState } from '../../composition/preview-contract.ts';
 import type { AppPlatform, AppSummary } from '../../composition/app-catalog.ts';
 export { appIdPattern, appPlatforms, type AppPlatform, type AppSummary } from '../../composition/app-catalog.ts';
 import type { ShippingBackupPort, ShippingConnectionsPort as ShippingPort } from '../composition/slices/shipping';
@@ -40,7 +40,7 @@ export function changedFiles(before: Files, after: Files): WorkspaceSource['chan
 
 export type WorkspaceTurn = {
   turnId: string; at: string; changes: (ReversibleChange & { interleaved?: true; unverified?: true })[];
-  undone?: boolean; untrackedNativeEdit?: true; version?: 2;
+  undone?: boolean; untrackedNativeEdit?: true; version?: 2; previewRepair?: true;
 };
 export type WorkspaceUndo = {
   conflicts: string[]; needsDelete: string[]; workspace?: WorkspaceSource;
@@ -113,13 +113,14 @@ export type Operations = DesignOperations & ChatOperations & {
   'workspace.preview': { input: { id: string; viewId?: string }; output: PreviewView };
   'workspace.preview_shown': { input: { id: string; viewId: string; leaseVersion: number; visible?: boolean }; output: object };
   'workspace.preview_errors': { input: { id: string; viewId: string; leaseVersion: number; revision: string; report: PreviewRuntimeReport }; output: object };
+  'workspace.preview_repair_state': { input: { id: string; viewId: string; leaseVersion: number; windowId: string; observed?: true }; output: import('../../composition/preview-contract.ts').PreviewRepairState };
   'workspace.expo_offer': { input: { id: string }; output: { html?: string } };
   'workspace.expo_answer': { input: { id: string; token: string; decision: 'download' | 'cancel' }; output: object };
   'workspace.write_files': { input: { id: string; files: Files | FileWrite[]; revision: RevisionToken; platform?: AppPlatform }; output: WorkspaceSnapshot };
   'workspace.build': { input: { id: string }; output: PreviewView };
   'workspace.refresh_preview': { input: { id: string }; output: PreviewView };
   'workspace.offline_todo': { input: { id: string }; output: WorkspaceSnapshot };
-  'agent.reply': { input: { id?: string; selection: EngineSelection; prompt: string; threadId?: string; message?: string; previousReplyId?: string; replyId?: string; preferSubagents?: boolean; folders?: string[]; windowId?: string; windowEvents?: true; pageContext?: PageContext }; output: AgentReply };
+  'agent.reply': { input: { id?: string; selection: EngineSelection; prompt: string; threadId?: string; message?: string; previousReplyId?: string; replyId?: string; preferSubagents?: boolean; folders?: string[]; windowId?: string; windowEvents?: true; pageContext?: PageContext; previewRepair?: PreviewRepairIntent }; output: AgentReply };
 };
 export type Invoke = <K extends keyof Operations>(
   tool: K, input: Operations[K]['input'], signal?: AbortSignal,

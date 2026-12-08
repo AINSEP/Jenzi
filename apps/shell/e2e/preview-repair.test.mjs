@@ -1,0 +1,295 @@
+import assert from 'node:assert/strict';
+import { realpath, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { actionFixture, toolOutput } from './action-fixture.mjs';
+
+const path = 'src/main.jsx';
+// The locked Jini launch validates a concrete model ID. The executable is still entirely scripted.
+const model = 'claude-sonnet-4-5';
+const brokenImport = /Unsupported import: \.\/missing-for-recovery/;
+const runtimeError = 'Fixture narrow-window-only error';
+const render = label => `import React from 'react'; import { createRoot } from 'react-dom/client'; createRoot(document.getElementById('root')).render(<h1>${label}</h1>);`;
+const invalid = "import './missing-for-recovery';\n" + render('Broken');
+const runtime = (message = runtimeError, suffix = '') => `
+  const narrow = innerWidth < 750;
+  document.getElementById('root').textContent = narrow ? 'Narrow frame' : 'Wide frame';
+  if (narrow) throw new Error(${JSON.stringify(message)});
+  ${suffix}
+`;
+const repaired = render('After the repair');
+const repairRetry = render('Unexpected second repair write');
+const panel = tab => tab.getByRole('tabpanel', { name: 'Preview' });
+const action = tab => panel(tab).getByRole('button', { name: 'Fix it', exact: true });
+const frame = tab => tab.frameLocator('iframe[title="React app preview"]');
+const responseFor = (tab, tool) => tab.waitForResponse(res =>
+  res.url().endsWith('/api/tools/call') && res.request().postDataJSON()?.tool === tool, { timeout: 15000 });
+const timeout = { timeout: 95000 };
+
+async function setup(t) {
+  const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
+  assert.ok(scratchRoot && process.env.JENZI_E2E_REPO_LOCAL === '1');
+  assert.equal(process.env.JENZI_PORT_RANGE, '5670-5679');
+  assert.match(process.env.JENZI_PORT, /^567[0-9]$/);
+  const fixture = await actionFixture(t, { scratchRoot, selectFixtureModel: model });
+  const { id } = await fixture.call('apps.create', { name: 'Preview repair fixture', platform: 'react' });
+  const read = () => fixture.call('workspace.read_source', { id });
+  const write = async source => fixture.call('workspace.write_files', { id, revision: (await read()).revision, files: { [path]: source } });
+  const route = '/workspace?app=' + id;
+  const cwd = () => realpath(join(fixture.profile, id, 'files'));
+  const launches = async () => {
+    const root = await cwd();
+    return (await fixture.log()).filter(row => row.args && row.cwd === root);
+  };
+  const script = async (source, extra = []) => writeFile(join(fixture.scratch, 'repair-steps.json'), JSON.stringify({ cwd: await cwd(), steps: [
+    { toolId: 'workspace.preview_status', input: {}, read: true },
+    { toolId: 'workspace.read', input: { path }, read: true },
+    { toolId: 'workspace.write_files', input: { files: { [path]: source } } },
+    ...extra,
+  ] }));
+  return { ...fixture, id, read, write, route, launches, script };
+}
+
+async function requireOffer(tab, evidence) {
+  await action(tab).waitFor({ timeout: 3500 }).catch(error => {
+    throw new Error(evidence + ' — Preview has no Fix it action', { cause: error });
+  });
+}
+
+async function buildFailure(fixture) {
+  await fixture.write(render('Before the break'));
+  const tab = await fixture.page(fixture.route);
+  const before = frame(tab).getByRole('heading', { name: 'Before the break' });
+  await before.waitFor();
+  await tab.getByRole('tab', { name: 'Code' }).click();
+  await tab.getByRole('textbox', { name: 'Editor for ' + path }).fill(invalid);
+  await tab.getByRole('button', { name: 'Save', exact: true }).click();
+  await tab.getByRole('status').filter({ hasText: 'Saved ' + path }).waitFor();
+  const [build] = await Promise.all([responseFor(tab, 'workspace.build'),
+    tab.getByRole('button', { name: 'Run build' }).click()]);
+  assert.equal(build.ok(), false);
+  assert.match(await build.text(), brokenImport);
+  await before.waitFor();
+  await panel(tab).getByRole('alert').filter({ hasText: brokenImport }).waitFor();
+  return tab;
+}
+
+async function runtimeFailure(fixture, { width = 850 } = {}) {
+  const tab = await fixture.page();
+  await tab.setViewportSize({ width, height: 950 });
+  const report = responseFor(tab, 'workspace.preview_errors');
+  await tab.goto(fixture.url + fixture.route);
+  const error = await report;
+  assert.equal(error.ok(), true);
+  assert.match(error.request().postDataJSON().input.report.message, /Fixture narrow-window-only error/);
+  return tab;
+}
+
+async function clickRepair(tab) {
+  // Jini cancels its own reader at the terminal frame. Keep a fixture-only stream reader.
+  await tab.evaluate(() => {
+    const fetchOriginal = window.fetch;
+    window.__repairStream = new Promise((resolve, reject) => {
+      window.fetch = async (...args) => {
+        const response = await fetchOriginal(...args);
+        if (response.headers.get('content-type')?.startsWith('text/event-stream')) {
+          window.fetch = fetchOriginal;
+          response.clone().text().then(resolve, reject);
+        }
+        return response;
+      };
+    });
+  });
+  const [response] = await Promise.all([responseFor(tab, 'agent.reply'), action(tab).click()]);
+  if (!response.ok()) assert.fail('Repair admission refused: ' + response.status() + ' ' + await response.text());
+  const body = await tab.evaluate(() => window.__repairStream);
+  assert.match(body, /event: end/, body);
+  assert.doesNotMatch(body, /event: error/, body);
+  return response.request().postDataJSON().input;
+}
+
+async function undo(tab, options = {}) {
+  await tab.getByRole('tab', { name: 'Diff' }).click();
+  const diff = tab.getByRole('tabpanel', { name: 'Diff' });
+  if (options.prior) assert.ok((await diff.locator('pre').allTextContents()).includes(options.prior), 'Diff must retain exact prior bytes');
+  await diff.getByRole('button', { name: 'Undo', exact: true }).first().click();
+}
+
+test('Fix it repairs a saved React build error with one scripted turn', timeout, async t => {
+  const f = await setup(t);
+  const tab = await buildFailure(f);
+  const failed = await f.read();
+  assert.equal(failed.files[path], invalid);
+  assert.deepEqual(await f.launches(), []);
+  await requireOffer(tab, 'Compiler rejected the saved missing import and the last good frame remained');
+  if (process.env.JENZI_REPAIR_SCREENSHOTS) {
+    for (const mode of ['light', 'dark']) {
+      await f.call('appearance.set', { mode });
+      await tab.reload();
+      await requireOffer(tab, 'Saved failure after switching appearance');
+      await tab.waitForFunction(expected => document.documentElement.dataset.colorScheme === expected, mode);
+      await panel(tab).getByRole('alert').filter({ hasText: brokenImport })
+        .screenshot({ path: join(process.env.JENZI_REPAIR_SCREENSHOTS, 'fix-it-' + mode + '.png') });
+    }
+  }
+  const dock = tab.getByRole('complementary', { name: 'Assistant' });
+  if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
+  const composer = dock.getByPlaceholder('Message Jenzi…');
+  await composer.fill('Keep this unsent draft');
+  await f.script(repaired);
+  // A concurrent Preview refresh can re-acknowledge the same saved failure just before admission.
+  await tab.route('**/api/tools/call', async route => {
+    const request = route.request().postDataJSON();
+    if (request?.tool !== 'agent.reply') return route.fallback();
+    const input = { id: f.id, viewId: request.input.previewRepair.viewId };
+    const refreshed = await f.call('workspace.preview', input);
+    await f.call('workspace.preview_shown', { ...input, leaseVersion: refreshed.leaseVersion, visible: true });
+    await route.continue();
+  });
+  const input = await clickRepair(tab);
+  assert.ok(input.threadId, 'Repair needs a current app thread');
+  assert.equal(input.id, f.id);
+  assert.equal(input.selection.model, model);
+  assert.equal(input.preferSubagents, false);
+  assert.doesNotMatch(input.message ?? '', brokenImport);
+  assert.equal(await composer.inputValue(), 'Keep this unsent draft');
+  const [launch] = await f.launches();
+  assert.equal((await f.launches()).length, 1);
+  assert.equal(launch.resume, null);
+  assert.ok(launch.args.includes(model));
+  assert.ok(launch.args.includes('--disallowedTools') && launch.args.includes('Task') && launch.args.includes('Write'));
+  assert.ok(launch.args.includes('--strict-mcp-config') && launch.args.includes('mcp__jini__*'));
+  assert.doesNotMatch(launch.prompt, brokenImport, 'Diagnostics belong in tool data, not the engine prompt');
+  const rows = (await f.log()).filter(row => row.toolId);
+  assert.deepEqual(rows.map(row => row.toolId), ['workspace.preview_status', 'workspace.read', 'workspace.write_files']);
+  const status = toolOutput(rows[0].result, rows[0].toolId);
+  assert.equal(status.lastBuild.ok, false);
+  assert.equal(status.lastBuild.revision, failed.revision.revisionId);
+  assert.equal(status.repairDiagnostic.phase, 'build');
+  assert.match(status.repairDiagnostic.message, brokenImport);
+  assert.equal(toolOutput(rows[1].result, rows[1].toolId).content, invalid);
+  assert.equal(toolOutput(rows[2].result, rows[2].toolId).built, true);
+  await frame(tab).getByRole('heading', { name: 'After the repair' }).waitFor();
+  await panel(tab).getByRole('alert').filter({ hasText: brokenImport }).waitFor({ state: 'hidden' });
+  assert.equal((await f.read()).files[path], repaired);
+});
+
+test('Fix it repairs only the current window’s React runtime error and Undo restores its checkpoint', timeout, async t => {
+  const f = await setup(t);
+  const source = runtime();
+  await f.write(source);
+  const wide = await f.page(f.route);
+  await frame(wide).getByText('Wide frame', { exact: true }).waitFor();
+  const narrow = await runtimeFailure(f, { width: 650 });
+  assert.equal(await action(wide).count(), 0);
+  await requireOffer(narrow, 'Only the narrow window reported its visible runtime error');
+  await f.script(repaired);
+  await clickRepair(narrow);
+  await frame(narrow).getByRole('heading', { name: 'After the repair' }).waitFor();
+  const status = (await f.log()).find(row => row.toolId === 'workspace.preview_status');
+  assert.match(JSON.stringify(toolOutput(status.result, status.toolId).runtimeErrors), /Fixture narrow-window-only error/);
+  assert.equal((await f.launches()).length, 1);
+  assert.equal(await action(wide).count(), 0);
+  await undo(narrow);
+  await narrow.getByRole('status').filter({ hasText: 'Turn undone.' }).waitFor();
+  assert.equal((await f.read()).files[path], source);
+
+  await f.write(runtime(runtimeError, '// independently edited'));
+  await narrow.getByRole('tab', { name: 'Preview', exact: true }).click();
+  await requireOffer(narrow, 'Independent runtime revision');
+  await clickRepair(narrow);
+  const ownerEdit = render('Concurrent owner edit');
+  await f.write(ownerEdit);
+  await undo(narrow);
+  await narrow.getByRole('alert').filter({ hasText: /changed outside that AI turn/ }).waitFor();
+  assert.equal((await f.read()).files[path], ownerEdit);
+});
+
+test('Fix it consumes repeated clicks and stops after the same or a new repair error', timeout, async t => {
+  const f = await setup(t);
+  await f.write(runtime());
+  const tab = await runtimeFailure(f, { width: 650 });
+  await requireOffer(tab, 'The reporting window has a live runtime failure');
+  const agentHandle = await action(tab).getAttribute('data-agent-element');
+  let changed = false;
+  const endpoint = '**/api/tools/call';
+  const stale = async route => {
+    if (changed || route.request().postDataJSON()?.tool !== 'agent.reply') return route.fallback();
+    changed = true;
+    await f.write(runtime(runtimeError, '// independent source change before admission'));
+    await route.continue();
+  };
+  await tab.route(endpoint, stale);
+  const [staleReply] = await Promise.all([responseFor(tab, 'agent.reply'), action(tab).click()]);
+  assert.equal(staleReply.ok(), false, 'Stale offer must fail before a stream starts');
+  await tab.unroute(endpoint, stale);
+  assert.deepEqual(await f.launches(), []);
+
+  for (const [index, nextError] of [runtimeError, runtimeError + ' (changed)'].entries()) {
+    await tab.reload();
+    await requireOffer(tab, 'Fresh independent failure must rearm');
+    // A successful compile still has a startup error on this new repair-created revision.
+    const candidate = runtime(nextError, '// repair candidate ' + index);
+    await f.script(candidate, [{ toolId: 'workspace.write_files', input: { files: { [path]: repairRetry } } }]);
+    const reported = responseFor(tab, 'workspace.preview_errors');
+    const first = clickRepair(tab);
+    const response = await responseFor(tab, 'agent.reply');
+    // Replay the actual button request while the admitted engine is still working.
+    const replay = await f.request('agent.reply', response.request().postDataJSON().input, 'text/event-stream');
+    assert.equal(replay.ok, false, 'An active repair must not admit a repeated click');
+    await first;
+    assert.equal((await f.read()).files[path], candidate, 'A repair turn cannot silently write a second batch');
+    await reported;
+    const again = await f.request('agent.reply', response.request().postDataJSON().input, 'text/event-stream');
+    assert.equal(again.ok, false, 'A finished repair must not admit the spent offer');
+    assert.equal((await f.launches()).length, index + 1);
+    await tab.reload();
+    await frame(tab).getByText('Narrow frame', { exact: true }).waitFor();
+    await tab.getByRole('button', { name: 'Refresh preview' }).click();
+    await tab.getByRole('tab', { name: 'Code' }).click();
+    await tab.getByRole('tab', { name: 'Preview', exact: true }).click();
+    await frame(tab).getByText('Narrow frame', { exact: true }).waitFor();
+    await panel(tab).getByRole('alert').filter({ hasText: nextError }).waitFor();
+    await action(tab).waitFor({ state: 'hidden' });
+    assert.equal((await f.launches()).length, index + 1, 'Refresh or navigation retried the repair');
+    if (index === 0) await f.write(runtime(runtimeError, '// independent edit'));
+    else {
+      const spent = (await f.read()).revision;
+      await f.write(render('Independent source change'));
+      const restored = await f.write(candidate);
+      assert.equal(restored.revision.revisionId, spent.revisionId, 'Returning to the same bytes keeps the Jini content ID');
+      assert.ok(restored.revision.generation > spent.generation, 'Independent edits still create a new source generation');
+    }
+  }
+  const defects = agentHandle === null ? [] : ['Fix it exposed a delegated agent handle'];
+  await requireOffer(tab, 'A new source generation must rearm even when independent edits return to the same bytes')
+    .catch(error => defects.push(error.message));
+  assert.deepEqual(defects, [], 'Fix it is an owner action and must rearm for an independent source generation');
+  assert.equal((await f.launches()).length, 2, 'A new offer is not itself a launch');
+});
+
+test('Undo of a repair never overwrites the last working build with an invalid draft', timeout, async t => {
+  const f = await setup(t);
+  const tab = await buildFailure(f);
+  await requireOffer(tab, 'The saved invalid draft has no path to a repair checkpoint');
+  await f.script(repaired);
+  await clickRepair(tab);
+  await frame(tab).getByRole('heading', { name: 'After the repair' }).waitFor();
+  const before = await f.read();
+  await tab.getByRole('tab', { name: 'Diff' }).click();
+  await tab.getByRole('tabpanel', { name: 'Diff' }).getByRole('button', { name: 'Undo', exact: true }).waitFor();
+  const refused = responseFor(tab, 'workspace.undo_turn');
+  await undo(tab, { prior: invalid });
+  const result = await refused;
+  assert.equal(result.ok(), false, 'Undo of an invalid draft must be rejected');
+  assert.match(await result.text(), brokenImport);
+  assert.deepEqual(await f.read(), before);
+  await tab.reload();
+  await tab.getByRole('tab', { name: 'Diff', exact: true }).click();
+  await tab.getByRole('tabpanel', { name: 'Diff' }).getByRole('button', { name: 'Undo', exact: true }).waitFor();
+  assert.ok((await tab.getByRole('tabpanel', { name: 'Diff' }).locator('pre').allTextContents()).includes(invalid),
+    'The invalid prior bytes disappeared from Diff after reopening the workspace');
+  await tab.getByRole('tab', { name: 'Preview', exact: true }).click();
+  await frame(tab).getByRole('heading', { name: 'After the repair' }).waitFor();
+  assert.equal((await f.launches()).length, 1);
+});

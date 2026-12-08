@@ -26,6 +26,8 @@ import { designPath, type OpenBoard } from '../src/shared/design.ts';
 import { appAdminPath, appAdminSection, appAdminSections, pagePaths, workbenchTab, workbenchTabId, workspaceLandingPath, workspacePhonePath, type PageContext } from '../src/shared/shell-pages.ts';
 import { needsApproval, type ToolEffect } from '../src/shared/engine-policy.ts';
 import type { PortPlan } from './port-plan.ts';
+import { sameRepairRevision, type PreviewRepairTurn } from './preview-repair.ts';
+import { maxPreviewErrorLength, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { createProjects, isSourcePath, maxProjectFiles, maxSourceBytes } from './projects.ts';
 import { offlineTodoFiles } from './starter.ts';
 
@@ -172,7 +174,8 @@ export const engineToolCatalog = (workspace: boolean, appEntries = false, deskto
 export type WorkspaceScope = { id: string; snapshot: WorkspaceSource; updated?: WorkspaceSource; turnId?: string; renamedApp?: AppSummary };
 type Confirmation = Pick<ConfirmationSurfaceSpec, 'title' | 'description' | 'details' | 'detailDisclosure'> & {
   binding?: Readonly<Record<string, string | number>> };
-export type AgentToolScope = { ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; designTurn?: DesignTurn; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; onTerminal?: (event: Extract<WindowEvent, { type: 'terminal' }>) => void; onExecutionSettingsChanged?: () => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[]; appEntries?: boolean; ownerEntries?: ReturnType<ReturnType<typeof bindAppBackend>['ownerEntries']> };
+const repairTools = new Set(['workspace.preview_status', 'workspace.read', 'workspace.write_files']);
+export type AgentToolScope = { previewRepair?: PreviewRepairTurn; ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; designTurn?: DesignTurn; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; onTerminal?: (event: Extract<WindowEvent, { type: 'terminal' }>) => void; onExecutionSettingsChanged?: () => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[]; appEntries?: boolean; ownerEntries?: ReturnType<ReturnType<typeof bindAppBackend>['ownerEntries']> };
 
 /** Honor direct stay-put instructions even if the model still calls apps.open. */
 function asksToStay(message: string) {
@@ -415,7 +418,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   async function callFromAgent(tool: ProjectTool, args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal) {
     signal.throwIfAborted();
     const workspace = scope.workspace;
-    if (!availableIn(tool, Boolean(workspace))) throw new BadRequest('Tool unavailable in this chat.');
+    if ((scope.previewRepair && !repairTools.has(tool)) || !availableIn(tool, Boolean(workspace))) throw new BadRequest('Tool unavailable in this chat.');
     const input = tool === 'workspace.write_files' && args.files !== undefined
       ? { ...args, files: fileEntries(args.files) } : args;
     const error = findCapabilityInputError({ capability: catalogEntry(tool).capability, input });
@@ -479,7 +482,10 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }
     if (tool === 'workspace.preview_status') {
       const id = workspace.id;
-      return { lastBuild: projects.lastBuild(id), ...previewObservation(id, scope.windowId) } satisfies PreviewStatus;
+      let lastBuild = projects.lastBuild(id);
+      if (scope.previewRepair && lastBuild?.error) lastBuild = { ...lastBuild, error: redactPreviewMessage(lastBuild.error, maxPreviewErrorLength) };
+      const status: PreviewStatus = { lastBuild, ...previewObservation(id, scope.windowId) };
+      return scope.previewRepair ? { ...status, repairDiagnostic: scope.previewRepair.diagnostic } : status;
     }
     if (tool === 'workspace.phone_qr') {
       const { id, snapshot: { platform } } = workspace;
@@ -552,8 +558,15 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       return { revision: output.revision, deleted: output.changes.map(({ path }) => path) };
     }
     if (tool === 'workspace.write_files' || tool === 'workspace.apply_starter') {
+      const repair = scope.previewRepair;
+      if (repair) {
+        if (repair.writeAttempted) throw new ToolInputError({ message: 'This Preview repair has already attempted its one source batch.' });
+        if (!sameRepairRevision(workspace.snapshot.revision, repair.revision)) throw new ToolInputError({ message: 'The source changed before repair could save.' });
+        repair.writeAttempted = true;
+      }
       const output = tool === 'workspace.apply_starter' ? await applyStarter(workspace.id, signal, workspace.turnId)
         : await save(scopedInput, signal, false, workspace.turnId);
+      if (repair) repair.writtenRevision = output.revision;
       workspace.snapshot = output;
       if (output.changes.length) workspace.updated = output;
       return { platform: output.platform, files: Object.keys(output.files), built: Boolean(output.preview || output.expoPreviewUrl),
@@ -740,10 +753,11 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   return { dispatch, shipping, design, registrations, confirmation, beginTurn: projects.beginTurn, finishTurn: projects.finishTurn, openPreviewView: expo.openView, readSource: projects.readSource, openPhonePreview,
     liveMetro: expo.phone.liveMetro,
     stopPhonePreview: (id: string) => stopLivePhonePreview(expo.phone, id),
-    engineToolCatalog: (workspace: boolean, appEntries?: boolean) => engineToolCatalog(workspace, appEntries, !!readMemorySnapshot),
+    engineToolCatalog: (workspace: boolean, appEntries?: boolean, repair?: boolean) =>
+      engineToolCatalog(workspace, appEntries, !!readMemorySnapshot).filter(({ tool }) => !repair || repairTools.has(tool)),
     appEntriesAvailable: appBackend.available,
     expoInstalled: (platform: 'expo' | 'linked') => platform === 'linked' ? expo.linked.installed() : expo.installed(),
     installApprovedExpo: (platform: 'expo' | 'linked', signal: AbortSignal) =>
       platform === 'linked' ? expo.linked.installApproved(signal) : expo.installApproved(signal),
-    watchSource: projects.watchSource, readApp: apps.summary, root: apps.root, close: projects.close };
+    watchSource: projects.watchSource, readApp: apps.summary, lastBuild: projects.lastBuild, root: apps.root, close: projects.close };
 }

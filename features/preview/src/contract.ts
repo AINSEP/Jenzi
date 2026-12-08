@@ -5,6 +5,11 @@ export type PreviewBuildStatus = { revision: string | null; ok: boolean; error?:
 export type PreviewObservation = { shownRevision: string | null; runtimeErrors: PreviewRuntimeReport[]; observed: boolean };
 export type PreviewStatus = PreviewObservation & { lastBuild: PreviewBuildStatus | null };
 export type PreviewView = { artifact: PreviewArtifact | null; error?: string; needsExpoSdk?: true; leaseVersion?: number };
+export type PreviewRepairState = {
+  offer?: string;
+  diagnostic?: string;
+  outcome?: 'running' | 'stopped' | 'unverified';
+};
 
 export type PreviewPlatform = 'react' | 'expo' | 'linked';
 export type PreviewRevision = { readonly revisionId: string; readonly generation: number };

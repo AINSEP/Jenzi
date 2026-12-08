@@ -4,6 +4,7 @@ import type { ChatConversation } from '@jini-ai/chat/store';
 export const engineNames = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' } as const;
 export type EngineId = keyof typeof engineNames;
 export type EngineSelection = { agentId: EngineId; model?: string; reasoning?: string };
+export type PreviewRepairIntent = { viewId: string; offer: string };
 export type WindowEvent = { type: 'terminal'; appId: string; action: 'open' | 'close' | 'interrupt' }
   | { type: 'execution-settings' }
   | { type: 'navigate'; route: string; actor?: 'agent' }

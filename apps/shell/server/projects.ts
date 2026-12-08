@@ -333,6 +333,7 @@ export function createProjects({ location, summary, root }: {
         const projectPreview: BuiltPreview = editorSave ? { preview: null } : await preview.build(id, platform, files, signal).catch(error => {
           signal.throwIfAborted();
           preview.rememberBuildFailure(id, null, error);
+          if (restoring) throw new ToolInputError({ message: error instanceof Error ? error.message : 'The Undo build failed.' });
           throw error;
         });
         try {
@@ -416,11 +417,11 @@ export function createProjects({ location, summary, root }: {
   }
 
   return { withAppRemoval, readWorkspace, readSource, readShippingSource, readPreview: preview.readPreview, update, addPackage,
-    beginTurn: (id: string, snapshot: WorkspaceSource, cwd: string) => turns.begin(id, snapshot, cwd, () =>
+    beginTurn: (id: string, snapshot: WorkspaceSource, cwd: string, previewRepair?: true) => turns.begin(id, snapshot, cwd, () =>
       sourcePaths(sourceReader(cwd), snapshot.platform), path =>
       sourcePolicy({ relativePath: path, platform: snapshot.platform })
         ? path === 'package-lock.json' ? maxLockBytes : maxSourceBytes
-        : undefined),
+        : undefined, previewRepair),
     finishTurn, undoTurn, async listTurns(id: string) { await summary(id); return turns.list(id); },
     lastBuild: preview.lastBuild, async close() {
     lifecycle.abort();

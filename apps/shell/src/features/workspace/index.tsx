@@ -86,7 +86,10 @@ function UndoConfirmation({ model, offer }: { model: Model; offer: NonNullable<M
 }
 
 function Diff({ model, EmptyPane }: { model: Model; EmptyPane: EmptyPane }) {
-  const changes = model.snapshot?.changes ?? [];
+  // Reopening Workspace has no in-session diff. The existing repair checkpoint
+  // still has the prior bytes, even when restoring them would fail the build.
+  const changes = model.snapshot?.changes.length ? model.snapshot.changes
+    : model.turns.find(turn => turn.previewRepair && !turn.undone)?.changes ?? [];
   if (!changes.length && !model.turns.length && !model.turnStatus) return <EmptyPane icon="git-merge-line">No changes in this session.</EmptyPane>;
   return <div className="diff-pane">
     {model.undoOffer && <UndoConfirmation model={model} offer={model.undoOffer} />}

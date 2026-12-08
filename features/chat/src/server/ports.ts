@@ -11,7 +11,7 @@ import type { ConfirmationSurfaceSpec } from '@jini-ai/ui/mcp-ui/surfaces';
 export type BrowserSession = { close: () => Promise<void> };
 export type Snapshot = {
   platform: string;
-  revision: { generation: number };
+  revision: { generation: number; revisionId?: string };
   changes: readonly unknown[];
 };
 type WorkspaceTurn<S extends Snapshot> = {
@@ -22,6 +22,7 @@ type WorkspaceTurn<S extends Snapshot> = {
 };
 export type RunScope<S extends Snapshot, B extends BrowserSession> = {
   workspace?: WorkspaceTurn<S>;
+  previewRepair?: { revision: { revisionId: string; generation: number } };
   cwd?: string;
   ainsep?: B;
   pageContext?: unknown;
@@ -46,7 +47,7 @@ export interface ChatRuntimePorts<S extends Snapshot, B extends BrowserSession, 
   reporter: ErrorReporter;
   versions: ErrorReporterPorts['versions'];
   invalidInput: (message: string) => Error;
-  launchOptions: (preferSubagents: boolean | undefined, agentId: string, agyApproved?: boolean) => RuntimeBuildOptions;
+  launchOptions: (preferSubagents: boolean | undefined, agentId: string, agyApproved?: boolean, repair?: boolean) => RuntimeBuildOptions;
   guidance: { ownerApprovalInstruction: string; resultLandingInstruction: string };
   connectors: { bridge: Connector; legacyAgy: Connector };
   bridge: (scopeOf: (input: { runId: string }) => Scope | null | undefined) => AssistantHostRequired<Scope, undefined, ChatMessage>['app'];
@@ -57,14 +58,14 @@ export interface ChatRuntimePorts<S extends Snapshot, B extends BrowserSession, 
     registrations: (scopeOf: ScopeLookup<Scope>, principalId: string) => ToolRegistration[];
   };
   tools: {
-    catalogForScope: (workspace: boolean, appEntries?: boolean) => { tool: string }[];
+    catalogForScope: (workspace: boolean, appEntries?: boolean, repair?: boolean) => { tool: string }[];
     registrations: (scopeOf: ScopeLookup<Scope>, principalId: string) => ToolRegistration[];
     confirmation: (tool: string, input: unknown, signal: AbortSignal) => Promise<ChatConfirmation | undefined>;
   };
   workspace: {
     root: (id: string) => Promise<string>;
     readSource: (id: string, signal: AbortSignal) => Promise<S>;
-    beginTurn: (id: string, snapshot: S, cwd: string) => { turnId: string; observeNativeTool: (event: NativeToolEvent) => void };
+    beginTurn: (id: string, snapshot: S, cwd: string, previewRepair?: true) => { turnId: string; observeNativeTool: (event: NativeToolEvent) => void };
     finishTurn: (id: string, turnId: string, signal: AbortSignal) => Promise<(S & { untrackedNativeEdit?: boolean }) | undefined>;
     appEntriesAvailable: (id: string) => Promise<boolean>;
   };

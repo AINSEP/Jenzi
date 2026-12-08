@@ -1,4 +1,4 @@
-import { engineNames, type WindowEvent } from '../contract.ts';
+import { engineNames, type PreviewRepairIntent, type WindowEvent } from '../contract.ts';
 import type { ChatDockPorts, Landing } from './ports';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -15,10 +15,13 @@ import { useChatPane, type UseChatPaneOptions } from '@jini-ai/chat/react/chat-p
 import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/transports/fetch-sse';
 
 const newChatDrafts = new Map<string, string>();
+export type SendPreviewRepair = (viewId: string, offer: string) => Promise<void>;
+const repairMessage = 'Fix the current React Preview failure.';
 
 /** Jini already caches saved conversations. Keep drafts that don't have a conversation ID yet
  * in this window, where they can survive the shell replacing the dock on a scope change. */
-export function useScopedChatPane(appId: string | undefined, options: UseChatPaneOptions) {
+export function useScopedChatPane(appId: string | undefined, options: UseChatPaneOptions,
+  repairSender?: { current: SendPreviewRepair | null }, opening?: string) {
   const scope = appId ?? 'agent';
   const startedWithoutId = useRef(options.conversationId == null);
   const { selection: requested, agents, onSelectionChange } = options;
@@ -28,8 +31,37 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
     if (requested && isSelectionNormalizationEcho({ current: requested, incoming, agents, resolveChatPaneSelection })) return;
     onSelectionChange?.(incoming);
   }, [requested, agents, onSelectionChange]);
-  const pane = useChatPane({ ...options, onSelectionChange: choose, initialDraft: options.conversationId == null
+  const repair = useRef<PreviewRepairIntent | undefined>(undefined);
+  const pane = useChatPane({ ...options, runContext: (input) => {
+    const context = typeof options.runContext === 'function' ? options.runContext(input) : options.runContext;
+    return repair.current && input.prompt === repairMessage ? { ...context, previewRepair: repair.current } : context;
+  }, onSelectionChange: choose, initialDraft: options.conversationId == null
     ? newChatDrafts.get(scope) ?? options.initialDraft : options.initialDraft });
+  const latest = useRef(pane);
+  latest.current = pane;
+  useLayoutEffect(() => {
+    if (!appId || !repairSender) return;
+    const sendRepair: SendPreviewRepair = async (viewId, offer) => {
+      const current = latest.current;
+      if (opening || repair.current || current.conversation.isStreaming || current.sendBlocker || current.queuedMessages.length) {
+        throw new Error('Wait for the current chat activity to finish before repairing Preview.');
+      }
+      if (current.composer.attachments.length || current.composer.folders?.length || current.isUploadingAttachments) {
+        throw new Error('Send or remove the staged attachments before repairing Preview.');
+      }
+      const { draft } = current.composer;
+      repair.current = { viewId, offer };
+      try { await current.sendPrompt(repairMessage); }
+      finally {
+        repair.current = undefined;
+        // 0.7.8 clears an unchanged composer after a successful programmatic send.
+        // Reapply only the original draft. A newer edit already belongs to the composer.
+        if (draft && latest.current.composer.draft === draft) latest.current.composer.setDraft(draft);
+      }
+    };
+    repairSender.current = sendRepair;
+    return () => { if (repairSender.current === sendRepair) repairSender.current = null; };
+  }, [appId, opening, repairSender]);
   const { draft } = pane.composer;
   useLayoutEffect(() => {
     if (options.conversationId != null) {
@@ -291,6 +323,7 @@ export function useScopedTransport(ports: ChatDockPorts, { appId, chats, executi
       maxHistoryMessages: 0, maxHistoryMessageChars: 0,
       requestBuilder({ input, message }) {
         if (executionMode === 'local-cli' && (!input.agentId || !Object.hasOwn(engineNames, input.agentId))) throw new Error('Choose an available engine.');
+        const previewRepair = input.context?.previewRepair as PreviewRepairIntent | undefined;
         let lastUserIndex = input.history.length - 1;
         while (lastUserIndex >= 0 && input.history[lastUserIndex]?.role !== 'user') lastUserIndex--;
         const previous = input.history[lastUserIndex - 1];
@@ -305,8 +338,10 @@ export function useScopedTransport(ports: ChatDockPorts, { appId, chats, executi
           body: JSON.stringify({ tool: 'agent.reply', input: {
             id: appId, windowId: ports.shellWindowId(), windowEvents: true, threadId: input.conversationId ?? undefined, prompt, message, replyLength,
             pageContext: ports.readPageContext(), requestedMode: executionMode,
-            preferSubagents, previousReplyId, replyId: input.assistantMessageId, folders: input.folders,
-            attachmentRefs: input.attachments?.map(({ path }) => path),
+            previewRepair, preferSubagents: previewRepair ? false : preferSubagents,
+            previousReplyId: previewRepair ? undefined : previousReplyId, replyId: input.assistantMessageId,
+            folders: previewRepair ? undefined : input.folders,
+            attachmentRefs: previewRepair ? undefined : input.attachments?.map(({ path }) => path),
             selection: { agentId: input.agentId, model: input.context?.model, reasoning: input.context?.reasoning },
           } }),
         };

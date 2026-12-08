@@ -1,5 +1,5 @@
-import { useCallback, type ComponentProps } from 'react';
-import { bindChatDock, ToolConfirmationCard, type ChatDockPorts } from '@jenzi/chat/react';
+import { useCallback, type ComponentProps, type ComponentType } from 'react';
+import { bindChatDock, ToolConfirmationCard, type AssistantDockProps, type ChatDockPorts } from '@jenzi/chat/react';
 import { defaultExecution, useExecutionSettings } from '@jenzi/ai-providers/react';
 import { useSettingsCredential } from '@jenzi/ai-providers/react/credential';
 import { presets } from '@jenzi/ai-providers/vendor';
@@ -39,7 +39,7 @@ const ports: ChatDockPorts = {
   },
   voice: { MicButton: JenziMicButton, useComposerVoiceInput: () => useComposerVoiceInput<ChatPaneComposerHandle>() },
 };
-const Dock = bindChatDock(ports);
+const Dock: ComponentType<AssistantDockProps> = bindChatDock(ports);
 
 export function AssistantDock({ onReply, ...props }: Omit<ComponentProps<typeof Dock>, 'onResult'> & { onReply?: (reply: AgentReply) => void }) {
   const onResult = useCallback((kind: 'app' | 'workspace', data: string) => {
