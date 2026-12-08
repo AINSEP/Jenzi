@@ -570,3 +570,4 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
 - Jini h4 Markdown went to tovu-86.
 
 - [ ] (owner order relayed by tovu-86, 2026-12-08) CI on push and PR, plus the every-tool coverage gate (shrink-only exceptions, target 0). Plan running in the cloud: 6b186b1f-18ec-83e8-bf17-3ce71a15418a. Approve it, then build, then report proven/total to tovu-86. Running alongside: fix-verify-lows 6b18666d and verify-reply-reattach 6b186693.
+- [ ] (2026-12-08) Fix-verify-lows DONE and verified (7eb7356): the Ship retry now uses Jini respawn-policy, and the BYOK wait is fixed. The reattach verification found a HIGH (old chat-history DBs fail with "no such column: m.run_id") and a MEDIUM (run-ID lookups ignore app/thread scope). The urgent fix is in the cloud: 6b186de7-3068-83ea-9ee9-5bc3918061a1.
