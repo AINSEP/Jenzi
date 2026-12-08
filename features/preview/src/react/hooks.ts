@@ -1,5 +1,8 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
-import type { PreviewHost } from './host.ts';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { buildSrcDoc } from '@jini-ai/ui/renderers';
+import type { PreviewApp, PreviewHost } from './host.ts';
+import { useLivePreview, usePreviewChanges, usePreviewErrors, usePreviewRepair } from './preview.hooks';
+import type { usePreviewWindow } from './preview-window.hooks';
 
 type CardMessage = {
   method: string; id: string | number;
@@ -10,6 +13,14 @@ function readCardMessage({ event, frame }: { event: MessageEvent; frame: RefObje
   const sender = frame.current?.contentWindow;
   if (!sender || event.source !== sender || event.origin !== 'null' || event.data?.jsonrpc !== '2.0') return;
   return { sender, message: event.data as CardMessage };
+}
+
+function approvalHostInfo(params: CardMessage['params']) {
+  return { protocolVersion: params?.protocolVersion, hostCapabilities: {}, hostInfo: { name: 'Jenzi', version: '1' } };
+}
+
+function cardHeight(height: unknown) {
+  return typeof height === 'number' && Number.isFinite(height) ? Math.max(120, Math.min(520, height)) : undefined;
 }
 
 function connectExpoApproval({ id, host, frame, setHeight, setHtml, setError, setAttempt }: {
@@ -43,12 +54,12 @@ function connectExpoApproval({ id, host, frame, setHeight, setHtml, setError, se
     const { sender, message: { method, params, id: requestId } } = card;
     const result = (value: unknown) => sender.postMessage({ jsonrpc: '2.0', id: requestId, result: value }, '*');
     if (method === 'ui/initialize') {
-      result({ protocolVersion: params?.protocolVersion, hostCapabilities: {}, hostInfo: { name: 'Jenzi', version: '1' } });
+      result(approvalHostInfo(params));
     } else if (method === 'ui/notifications/initialized') {
       ready = true;
     } else if (method === 'ui/notifications/size-changed' && ready) {
-      const height = params?.height;
-      if (typeof height === 'number' && Number.isFinite(height)) setHeight(Math.max(120, Math.min(520, height)));
+      const height = cardHeight(params?.height);
+      if (height !== undefined) setHeight(height);
     } else if (method === 'tools/call' && ready) answer({ params, result });
   }
   window.addEventListener('message', receive);
@@ -74,4 +85,99 @@ export function useExpoDownloadApproval({ id, host }: { id: string; host: Previe
   }, [host, id, attempt]);
   function retry() { setError(''); setAttempt(1); }
   return { frame, html, height, error, canRetry: !attempt, retry };
+}
+
+export type WorkspacePreviewInput = {
+  app: PreviewApp; active: boolean; platform: PreviewApp['platform']; phonePrompted: boolean; showPreview: () => void;
+  host: PreviewHost; connection: ReturnType<typeof usePreviewChanges>; previewWindow: ReturnType<typeof usePreviewWindow>;
+  onRepair: (viewId: string, offer: string) => Promise<void>;
+};
+
+export function useWorkspacePreviewState({ app, active, platform, showPreview, connection, previewWindow, host, onRepair }: WorkspacePreviewInput) {
+  const poppedOut = previewWindow.appId === app.id;
+  const preview = useLivePreview(app.id, connection, host, active && !poppedOut);
+  const reactWorkspace = !poppedOut && platform === 'react';
+  const repair = usePreviewRepair(active && !poppedOut && platform !== 'linked', preview, host);
+  const [skipped, setSkipped] = useState<string>();
+  const [repairError, setRepairError] = useState<{ offer: string; message: string }>();
+  const sending = useRef(false);
+  const [sendingRepair, setSendingRepair] = useState(false);
+  const offer = repair.state?.offer;
+  async function submitRepair() {
+    if (!offer || sending.current) return;
+    sending.current = true;
+    setSendingRepair(true);
+    setRepairError(undefined);
+    try { await onRepair(connection.viewId, offer); }
+    catch (error) { setRepairError({ offer, message: (error as Error).message }); }
+    finally { sending.current = false; setSendingRepair(false); repair.refresh(); }
+  }
+  const wasPoppedOut = useRef(poppedOut);
+  const popoutButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const returning = wasPoppedOut.current && !poppedOut;
+    wasPoppedOut.current = poppedOut;
+    if (!returning) return;
+    showPreview();
+    const frame = requestAnimationFrame(() => popoutButton.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [poppedOut, showPreview]);
+  return { poppedOut, preview, reactWorkspace, repair, offer, skipped, setSkipped, repairError, sendingRepair, submitRepair, popoutButton };
+}
+
+export function usePreviewFrame({ artifact, reportScope, host, onReport }: {
+  artifact: ReturnType<typeof useLivePreview>['artifact']; reportScope: ReturnType<typeof useLivePreview>['reportScope'];
+  host: PreviewHost; onReport?: () => void;
+}) {
+  const errorFrame = usePreviewErrors(reportScope, host, onReport);
+  const [storageFailure, setStorageFailure] = useState<string>();
+  useLayoutEffect(() => {
+    if (!artifact?.key) return;
+    return host.bindStorage(reportScope.id, () => [errorFrame.current], () => setStorageFailure(artifact.key));
+  }, [host, reportScope.id, artifact?.key, errorFrame]);
+  const html = artifact && 'html' in artifact ? artifact.html : null;
+  const srcDoc = useMemo(() => html ? buildSrcDoc({ html }, {
+    csp: "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'",
+  }) : null, [html]);
+  return { errorFrame, storageFailure, srcDoc };
+}
+
+export function useLivePreviewWindow({ app, host }: { app: PreviewApp; host: PreviewHost }) {
+  const preview = useLivePreview(app.id, usePreviewChanges(app.id, host), host, app.platform !== 'expo');
+  const [closeError, setCloseError] = useState('');
+  useEffect(() => { document.title = `${app.name} — Preview`; }, [app.name]);
+
+  async function returnToJenzi() {
+    try {
+      const desktop = host.desktop();
+      if (desktop) await desktop.returnToJenzi();
+      else {
+        const { viewId, leaseVersion } = preview.reportScope;
+        if (app.platform !== 'expo' && leaseVersion !== undefined) {
+          await host.shown({ id: app.id, viewId, leaseVersion, visible: false });
+        }
+        if (window.opener) {
+          window.opener.focus();
+          window.close();
+        } else window.location.replace(host.workspacePath(app.id));
+      }
+    } catch (failure) { setCloseError((failure as Error).message); }
+  }
+  return { preview, closeError, returnToJenzi };
+}
+
+export function usePreviewEntry({ id, host }: { id: string; host: PreviewHost }) {
+  const [app, setApp] = useState<PreviewApp>();
+  const [error, setError] = useState(host.isAppId(id) ? '' : 'Invalid app ID.');
+  useEffect(() => {
+    if (!host.isAppId(id)) return;
+    const controller = new AbortController();
+    void host.listApps(controller.signal).then((apps) => {
+      const match = apps.find((app) => app.id === id);
+      if (match) setApp(match);
+      else setError('App not found.');
+    }).catch((failure: Error) => { if (!controller.signal.aborted) setError(failure.message); });
+    return () => controller.abort();
+  }, [host, id]);
+  return { app, error };
 }
