@@ -1,4 +1,4 @@
-import { useCreateProjectForm } from './CreateProjectForm.hooks';
+import { useCreateProjectForm, type UseCreateProjectFormResult } from './CreateProjectForm.hooks';
 import type { CreateProjectInput, StorageKind } from '../types';
 
 /**
@@ -39,10 +39,8 @@ export interface CreateProjectFormProps {
 }
 
 export function CreateProjectForm({ onCreate }: CreateProjectFormProps) {
-  const {
-    name, setName, storage, setStorage, supabaseUrl, setSupabaseUrl, supabaseUrlValid,
-    tokenInputRef, onTokenChange, canCreate, submitting, error, submit,
-  } = useCreateProjectForm(onCreate);
+  const state = useCreateProjectForm(onCreate);
+  const { name, setName, canCreate, submitting, error, submit } = state;
 
   return (
     <div className="create-project-view">
@@ -63,56 +61,7 @@ export function CreateProjectForm({ onCreate }: CreateProjectFormProps) {
           />
         </label>
 
-        <fieldset className="create-form__storage" disabled={submitting}>
-          <legend>Database</legend>
-          <div className="storage-options">
-            {STORAGE_OPTIONS.map((option) => (
-              <label key={option.kind} className="storage-option">
-                <input
-                  type="radio"
-                  name="storage-kind"
-                  value={option.kind}
-                  checked={storage === option.kind}
-                  onChange={() => setStorage(option.kind)}
-                />
-                {option.label}
-              </label>
-            ))}
-          </div>
-
-          {/* Only Supabase reveals fields — sqlite is genuinely zero-configuration, so showing an
-              always-visible token field for it would make the easy path look harder than it is. */}
-          {storage === 'supabase' && (
-            <div className="storage-supabase-fields">
-              <label className="create-form__field">
-                <span>Project URL</span>
-                <input
-                  type="url"
-                  value={supabaseUrl}
-                  onChange={(event) => setSupabaseUrl(event.target.value)}
-                  placeholder="https://xyzcompany.supabase.co"
-                  disabled={submitting}
-                />
-                {supabaseUrl.length > 0 && !supabaseUrlValid && (
-                  <span className="create-form__hint create-form__hint--error">Must be a full https:// URL.</span>
-                )}
-              </label>
-              <label className="create-form__field">
-                <span>API token</span>
-                {/* Uncontrolled — deliberately not a React-state value. See `.hooks.ts`'s header for
-                    why: the DOM must never hold this any longer than it takes to read it once. */}
-                <input
-                  ref={tokenInputRef}
-                  type="password"
-                  onChange={onTokenChange}
-                  placeholder="service-role key"
-                  autoComplete="off"
-                  disabled={submitting}
-                />
-              </label>
-            </div>
-          )}
-        </fieldset>
+        <StoragePicker state={state} />
 
         {error && <p className="create-form__error">{error}</p>}
         <div className="create-form__actions">
@@ -121,6 +70,67 @@ export function CreateProjectForm({ onCreate }: CreateProjectFormProps) {
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+function StoragePicker({ state }: { state: UseCreateProjectFormResult }) {
+  const { storage, setStorage, submitting } = state;
+  return (
+    <fieldset className="create-form__storage" disabled={submitting}>
+      <legend>Database</legend>
+      <div className="storage-options">
+        {STORAGE_OPTIONS.map((option) => (
+          <label key={option.kind} className="storage-option">
+            <input
+              type="radio"
+              name="storage-kind"
+              value={option.kind}
+              checked={storage === option.kind}
+              onChange={() => setStorage(option.kind)}
+            />
+            {option.label}
+          </label>
+        ))}
+      </div>
+
+      {/* Only Supabase reveals fields — sqlite is genuinely zero-configuration, so showing an
+          always-visible token field for it would make the easy path look harder than it is. */}
+      {storage === 'supabase' && <SupabaseFields state={state} />}
+    </fieldset>
+  );
+}
+
+function SupabaseFields({ state }: { state: UseCreateProjectFormResult }) {
+  const { supabaseUrl, setSupabaseUrl, supabaseUrlValid, tokenInputRef, onTokenChange, submitting } = state;
+  return (
+    <div className="storage-supabase-fields">
+      <label className="create-form__field">
+        <span>Project URL</span>
+        <input
+          type="url"
+          value={supabaseUrl}
+          onChange={(event) => setSupabaseUrl(event.target.value)}
+          placeholder="https://xyzcompany.supabase.co"
+          disabled={submitting}
+        />
+        {supabaseUrl.length > 0 && !supabaseUrlValid && (
+          <span className="create-form__hint create-form__hint--error">Must be a full https:// URL.</span>
+        )}
+      </label>
+      <label className="create-form__field">
+        <span>API token</span>
+        {/* Uncontrolled — deliberately not a React-state value. See `.hooks.ts`'s header for
+            why: the DOM must never hold this any longer than it takes to read it once. */}
+        <input
+          ref={tokenInputRef}
+          type="password"
+          onChange={onTokenChange}
+          placeholder="service-role key"
+          autoComplete="off"
+          disabled={submitting}
+        />
+      </label>
     </div>
   );
 }

@@ -62,49 +62,7 @@ export function ProjectCard({ project, starting, busy, onActivate, onToggleRunni
       <div className="project-card__body">
         <div className="project-card__title">
           <div className="project-card__name">{project.name}</div>
-          {/* stopPropagation on both events, not just click: the card above also activates on an
-              Enter/Space keydown, and a menu item is a real <button> a keyboard user can reach and
-              "press" the same way — without this, choosing Edit or Delete by keyboard would also
-              open the project underneath the menu. Mirrors Tovu-Runner's identical `CardConfirmOverlay`
-              guard (`Tovu-Runner/src/renderer/ProjectGrid.tsx`). */}
-          <div
-            className="project-card__menu"
-            role="group"
-            ref={menu.containerRef}
-            onClick={(event) => event.stopPropagation()}
-            onKeyDown={(event) => event.stopPropagation()}
-          >
-            <button
-              type="button"
-              className="project-card__menu-trigger"
-              aria-label={`${project.name} options`}
-              aria-haspopup="true"
-              aria-expanded={menu.open}
-              onClick={() => menu.setOpen((current) => !current)}
-            >
-              <Kebab size={14} />
-            </button>
-            {menu.open && (
-              <div className="project-card__menu-dropdown" role="menu">
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="project-card__menu-item"
-                  onClick={() => { menu.setOpen(false); onEdit(); }}
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="project-card__menu-item project-card__menu-item--danger"
-                  onClick={() => { menu.setOpen(false); onDelete(); }}
-                >
-                  Delete
-                </button>
-              </div>
-            )}
-          </div>
+          <ProjectCardMenu name={project.name} menu={menu} onEdit={onEdit} onDelete={onDelete} />
         </div>
         <div className="project-card__status">
           <StatusDot
@@ -133,6 +91,58 @@ export function ProjectCard({ project, starting, busy, onActivate, onToggleRunni
           Created {formatRelativeTime(project.createdAt)} · Jenzi v{__JENZI_APP_VERSION__}
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * stopPropagation on both events, not just click: the card above also activates on an
+ * Enter/Space keydown, and a menu item is a real <button> a keyboard user can reach and
+ * "press" the same way — without this, choosing Edit or Delete by keyboard would also
+ * open the project underneath the menu. Mirrors Tovu-Runner's identical `CardConfirmOverlay`
+ * guard (`Tovu-Runner/src/renderer/ProjectGrid.tsx`).
+ */
+function ProjectCardMenu({
+  name, menu, onEdit, onDelete,
+}: Pick<ProjectCardProps, 'onEdit' | 'onDelete'> & { name: string; menu: ReturnType<typeof useCardMenu> }) {
+  return (
+    <div
+      className="project-card__menu"
+      role="group"
+      ref={menu.containerRef}
+      onClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => event.stopPropagation()}
+    >
+      <button
+        type="button"
+        className="project-card__menu-trigger"
+        aria-label={`${name} options`}
+        aria-haspopup="true"
+        aria-expanded={menu.open}
+        onClick={() => menu.setOpen((current) => !current)}
+      >
+        <Kebab size={14} />
+      </button>
+      {menu.open && (
+        <div className="project-card__menu-dropdown" role="menu">
+          <button
+            type="button"
+            role="menuitem"
+            className="project-card__menu-item"
+            onClick={() => { menu.setOpen(false); onEdit(); }}
+          >
+            Edit
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="project-card__menu-item project-card__menu-item--danger"
+            onClick={() => { menu.setOpen(false); onDelete(); }}
+          >
+            Delete
+          </button>
+        </div>
+      )}
     </div>
   );
 }

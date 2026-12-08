@@ -6,7 +6,7 @@ import { ProjectsGrid } from './components/ProjectsGrid';
 import { ProjectView } from './components/ProjectView';
 import { CreateProjectForm } from './components/CreateProjectForm';
 import { AssistantDock } from './components/AssistantDock';
-import { useProjectSupervisor } from './App.hooks';
+import { useProjectSupervisor, type UseProjectSupervisorResult } from './App.hooks';
 
 /**
  * Jenzi's desktop project-supervisor shell — see `./App.hooks.ts` for everything behind it.
@@ -17,11 +17,6 @@ import { useProjectSupervisor } from './App.hooks';
  */
 export function App() {
   const s = useProjectSupervisor();
-
-  // A pure render-time derivation, not state — same reasoning Tovu-Runner's own `App` uses for its
-  // identical `runningCount` (`Tovu-Runner/src/renderer/App.tsx`), which is why it lives here
-  // rather than in `App.hooks.ts`.
-  const runningCount = (s.projects ?? []).filter((project) => project.status === 'running').length;
 
   if (s.bridgeError !== null && s.projects === null) {
     return (
@@ -44,24 +39,7 @@ export function App() {
       className={`jenzi-shell${s.expanded ? ' jenzi-shell--expanded' : ''}${s.assistantOpen ? ' jenzi-shell--assistant-open' : ''}`}
       style={shellStyle}
     >
-      {!s.expanded && (
-        <div className="jenzi-shell__chrome">
-          <PillToolbar
-            onRefresh={s.refresh}
-            refreshing={s.refreshing}
-            runningCount={runningCount}
-            projectsActive={s.activeTabId === 'all'}
-            onSelectProjects={() => s.selectTab('all')}
-          />
-          <TabStrip
-            projects={s.projects ?? []}
-            openTabs={s.openTabs}
-            activeTabId={s.activeTabId}
-            onSelect={s.selectTab}
-            onClose={s.closeTab}
-          />
-        </div>
-      )}
+      {!s.expanded && <ShellChrome state={s} />}
       {s.actionError && (
         <div className="action-error" role="alert">
           <span>{s.actionError}</span>
@@ -89,18 +67,7 @@ export function App() {
           <CreateProjectForm onCreate={s.createAndOpenProject} />
         </div>
       )}
-      {s.projects?.filter((project) => s.openTabs.includes(project.id)).map((project) => (
-        <ProjectView
-          key={project.id}
-          project={project}
-          hidden={s.activeTabId !== project.id}
-          expanded={s.expanded && s.activeTabId === project.id}
-          busy={s.busyIds.has(project.id)}
-          onToggleRunning={() => s.toggleRunning(project)}
-          onToggleExpand={s.toggleExpand}
-          onOpenExternal={s.openExternal}
-        />
-      ))}
+      <OpenProjectViews state={s} />
       {/* Hidden in expand mode along with the rest of the chrome — a floating assistant button over
           a project's own full-window view would defeat the point of expanding it. */}
       {!s.expanded && (
@@ -111,4 +78,44 @@ export function App() {
       )}
     </div>
   );
+}
+
+function ShellChrome({ state: s }: { state: UseProjectSupervisorResult }) {
+  // A pure render-time derivation, not state — same reasoning Tovu-Runner's own `App` uses for its
+  // identical `runningCount` (`Tovu-Runner/src/renderer/App.tsx`), which is why it lives here
+  // rather than in `App.hooks.ts`.
+  const runningCount = (s.projects ?? []).filter((project) => project.status === 'running').length;
+  return (
+    <div className="jenzi-shell__chrome">
+      <PillToolbar
+        onRefresh={s.refresh}
+        refreshing={s.refreshing}
+        runningCount={runningCount}
+        projectsActive={s.activeTabId === 'all'}
+        onSelectProjects={() => s.selectTab('all')}
+      />
+      <TabStrip
+        projects={s.projects ?? []}
+        openTabs={s.openTabs}
+        activeTabId={s.activeTabId}
+        onSelect={s.selectTab}
+        onClose={s.closeTab}
+      />
+    </div>
+  );
+}
+
+function OpenProjectViews({ state: s }: { state: UseProjectSupervisorResult }) {
+  return s.projects?.filter((project) => s.openTabs.includes(project.id)).map((project) => (
+    <ProjectView
+      key={project.id}
+      project={project}
+      hidden={s.activeTabId !== project.id}
+      expanded={s.expanded && s.activeTabId === project.id}
+      busy={s.busyIds.has(project.id)}
+      onToggleRunning={() => s.toggleRunning(project)}
+      onToggleExpand={s.toggleExpand}
+      onOpenExternal={s.openExternal}
+    />
+  ));
 }

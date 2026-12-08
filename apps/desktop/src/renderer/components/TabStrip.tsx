@@ -53,30 +53,37 @@ export function TabStrip({ projects, openTabs, activeTabId, onSelect, onClose }:
         // rendering rather than showing stale data for a project that no longer exists.
         if (!project) return null;
         return (
-          <div
-            key={id}
-            role="tab"
-            tabIndex={0}
-            aria-selected={activeTabId === id}
-            className={`tab${activeTabId === id ? ' tab--active' : ''}`}
-            onClick={() => onSelect(id)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(id); }
-            }}
-          >
-            <StatusDot status={project.status} />
-            <span className="tab__name">{project.name}</span>
-            <button
-              type="button"
-              className="tab__close"
-              aria-label={`Close ${project.name}`}
-              onClick={(event) => { event.stopPropagation(); onClose(id); }}
-            >
-              <Close size={12} />
-            </button>
-          </div>
+          <ProjectTab key={id} id={id} project={project} activeTabId={activeTabId} onSelect={onSelect} onClose={onClose} />
         );
       })}
+    </div>
+  );
+}
+
+function ProjectTab({
+  id, project, activeTabId, onSelect, onClose,
+}: Pick<TabStripProps, 'activeTabId' | 'onSelect' | 'onClose'> & { id: string; project: Project }) {
+  return (
+    <div
+      role="tab"
+      tabIndex={0}
+      aria-selected={activeTabId === id}
+      className={`tab${activeTabId === id ? ' tab--active' : ''}`}
+      onClick={() => onSelect(id)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(id); }
+      }}
+    >
+      <StatusDot status={project.status} />
+      <span className="tab__name">{project.name}</span>
+      <button
+        type="button"
+        className="tab__close"
+        aria-label={`Close ${project.name}`}
+        onClick={(event) => { event.stopPropagation(); onClose(id); }}
+      >
+        <Close size={12} />
+      </button>
     </div>
   );
 }
