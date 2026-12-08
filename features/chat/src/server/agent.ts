@@ -437,7 +437,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       const active = scope.workspace;
       if (active?.turnId) {
         try {
-          const final = await workspace.finishTurn(active.id, turnId, AbortSignal.timeout(5_000));
+          const final = await workspace.finishTurn(active.id, active.turnId, AbortSignal.timeout(5_000));
           if (final && (final.changes.length || final.untrackedNativeEdit || final.revision.generation !== startRevision)) active.updated = final;
         } catch (error) {
           reporter.record({ error, step: 'Capture final app edits', operation: 'jenzi.chat' });
