@@ -1,14 +1,15 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useRef, useState } from 'react';
 import { bindAssistantDockShell, type AssistantDockBinding } from '@jini-ai/admin/shell/components/AssistantDock/AssistantDock.binding';
 import { DockHeader } from '@jini-ai/admin/shell/components/AssistantDock/DockHeader';
 import { DockHeaderTip } from '@jini-ai/admin/shell/components/AssistantDock/DockHeaderTip';
 import { emptyComposerCapabilityProjection } from '@jini-ai/admin/screens/plugins/composer-capabilities';
-import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
+import { useSettingsCredential } from '@jenzi/ai-providers/react/credential';
+import { presets } from '@jenzi/ai-providers/vendor';
 import { interpolate } from '@jini-ai/core/text';
 import { conversationTitleForDisplay, isTerminalRunStatus } from '@jini-ai/chat/core';
 import {
   ChatSettingsDialog, ConversationTitle, JiniChatProvider, ChatSurfacesProvider, createDaemonAttachmentUploader,
-  createExtEventRendererRegistry, useChatSettingsDialog, useT, type ChatSurfaces,
+  createExtEventRendererRegistry, useChatSettingsDialog, useT, type ChatSurfaces, type ChatPaneComposerHandle,
 } from '@jini-ai/chat/react';
 import { ChatPane, type ChatPaneProps, type UseChatPaneOptions } from '@jini-ai/chat/react/chat-pane';
 import { RemixIcon } from '@jini-ai/ui';
@@ -20,6 +21,7 @@ import { launchOptions, nativeLaunchOptions, supportsMultiAgent } from '../../sh
 import { AgyApprovalCard, useAgyApproval } from './agy-approval';
 import { ToolConfirmationCard } from './tool-confirmation';
 import { runtimeAccess, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useScopedChatPane, useScopedThread, useScopedTransport } from './hooks';
+import { JenziMicButton, useComposerVoiceInput } from '@jenzi/voice-input/react';
 import { isDesktop, nativeFolderPickerDeps, useScopedFolderDrop } from './folders';
 
 const noop = () => {};
@@ -51,10 +53,6 @@ const surfaces = {
   page: { getModelContext: () => undefined },
 } satisfies ChatSurfaces;
 
-const localExecution: ExecutionConfig = {
-  mode: 'local-cli', localCli: { agentId: 'claude' },
-  byok: { model: '', apiKey: '', baseUrl: '', protocol: 'anthropic', providerId: null },
-};
 const permissionLabels = {
   shell: ['Shell', 'Run native commands.'], fileWrite: ['File edits', 'Create and edit files directly.'],
   userMcp: ['Personal MCP servers', 'Use the CLI’s configured MCP tools.'], subagents: ['Subagents', 'Delegate work on engines that support it.'],
@@ -69,10 +67,10 @@ const fullPermissions = { enabled: true, canEdit: false, nativeToolPolicy: nativ
     }) };
 
 const DockHost = createContext<{
-  title: string; appId?: string; close: () => void; expand: () => void; expanded: boolean;
+  title: string; appId?: string; open: boolean; close: () => void; expand: () => void; expanded: boolean;
   chats: ReturnType<typeof useScopedThread>;
   preferences: ReturnType<typeof useDockPreferences>;
-  engine: ReturnType<typeof useEngineSelection>;
+  engine: ReturnType<typeof useEngineSelection>; byokConnected: boolean;
   transport: ReturnType<typeof useScopedTransport>;
 } | null>(null);
 
@@ -120,28 +118,39 @@ const binding: AssistantDockBinding = {
       useChatSettingsDialog,
       useDockAgentPermissions: ({ openSettings }) => {
         const { engine, preferences } = useDockHost();
+        if (engine.executionConfig.mode === 'byok') {
+          return { ...fullPermissions, enabled: false, nativeToolPolicy: undefined,
+            unavailableReason: 'Hosted models can use Jenzi tools, not native CLI permissions.', capabilities: [], onMoreSettings: openSettings };
+        }
         const nativeToolPolicy = launchOptions(preferences.runtime.preferences.preferSubagents, engine.localCliSelection.agentId);
         return { ...fullPermissions, nativeToolPolicy, onMoreSettings: openSettings,
           enabled: Object.values(nativeToolPolicy.nativeCapabilities).every(Boolean),
           capabilities: fullPermissions.capabilities.map((row) => ({ ...row, enabled: nativeToolPolicy.nativeCapabilities[row.key as keyof typeof nativeToolPolicy.nativeCapabilities] })) };
       },
       useExecutionConfig: () => {
-        const { localCliSelection: { agentId, reasoning } } = useDockHost().engine;
-        const executionConfig = useMemo(() => ({
-          ...localExecution,
-          localCli: { agentId, reasoningByAgentId: agentId && reasoning ? { [agentId]: reasoning } : undefined },
-        }), [agentId, reasoning]);
+        const { engine: { executionConfig, setExecutionConfig, configLoaded }, byokConnected } = useDockHost();
         const executionConfigRef = useRef(executionConfig);
         executionConfigRef.current = executionConfig;
-        return { executionConfig, executionConfigRef, setExecutionConfig: noop,
-          handleExecutionModeChange: noop, hasStoredAdminKey: false, configLoaded: true };
+        return { executionConfig, executionConfigRef, setExecutionConfig, configLoaded,
+          handleExecutionModeChange: mode => setExecutionConfig(previous => {
+            const nextMode = mode === 'api' ? 'byok' : 'local-cli';
+            return previous.mode === nextMode ? previous : { ...previous, mode: nextMode };
+          }),
+          hasStoredAdminKey: byokConnected };
+
       },
       useDockExecutionPolicy: ({ controller }) => ({
         ...controller, visibility: 'local', note: null, runtimeAccess: (port) => port,
         agents: ({ agents }) => agents, selectionChange: ({ change }) => change,
       }),
       usePrewarm: nothing,
-      useByokRuntimeSeam: () => ({ byokRuntime: { model: '', models: [] }, handleByokModelChange: noop }),
+      useByokRuntimeSeam: () => {
+        const { engine, byokConnected } = useDockHost();
+        const byok = engine.executionConfig.byok;
+        const preset = presets.find(candidate => candidate.id === byok.providerId);
+        return { byokRuntime: { model: byokConnected ? byok.model : '', providerLabel: preset?.title,
+          iconId: byok.providerId === 'anthropic' ? 'claude' : 'codex', models: [] }, handleByokModelChange: noop };
+      },
       useLocalCliSelectionSeam: () => useDockHost().engine,
       useChatsSeam: () => useDockHost().chats,
       useAssistantTransport: () => useDockHost().transport,
@@ -152,7 +161,7 @@ const binding: AssistantDockBinding = {
       useAgentsPlaceholder: () => undefined,
       useComposerCapabilitiesSeam: () => capabilities,
       useDiscoverySelect: () => async () => {},
-      useComposerVoiceInput: () => ({ composerHandle: useRef(null), insertTranscript: noop }),
+      useComposerVoiceInput: () => useComposerVoiceInput<ChatPaneComposerHandle>(),
       useDropBridge: (input) => {
         const { appId, chats } = useDockHost();
         return useScopedFolderDrop((appId ?? 'agent') + ':' + chats.paneKey, input);
@@ -190,7 +199,7 @@ const binding: AssistantDockBinding = {
         const host = useDockHost();
         return <>
           <DockHeader {...header} runtime={header.runtime && { ...header.runtime,
-            visible: { ...header.runtime.visible, preferSubagents: supportsMultiAgent(header.agentId) } }}
+            visible: { ...header.runtime.visible, preferSubagents: header.mode === 'local-cli' && supportsMultiAgent(header.agentId) } }}
             conversationTools={null} />
           <div className="jenzi-dock-actions">
             <button type="button" className="jini-assistant-dock-icon-button jenzi-dock-expand"
@@ -204,7 +213,10 @@ const binding: AssistantDockBinding = {
         </>;
       },
       ChatCleanupPanel: nothing, ChatCleanupSelectionActions: nothing, SkillInstallConfirmation: nothing,
-      PushToTalkMicButton: nothing, chat: { useT },
+      PushToTalkMicButton: ({ onTranscript }) => {
+        const { open, chats } = useDockHost();
+        return <JenziMicButton key={chats.paneKey} active={open} onTranscript={onTranscript} />;
+      }, chat: { useT },
     },
     hooks: {
       useDockChatCleanup: () => ({
@@ -224,7 +236,7 @@ const binding: AssistantDockBinding = {
       onSecretRedacted: noop,
       translateAiAssistant: ({ key }) => key,
       skillInstallConfirmationHost: {} as AssistantDockBinding['pane']['deps']['skillInstallConfirmationHost'],
-      voiceInputEnabled: false, isDesktopAdmin: isDesktop,
+      voiceInputEnabled: true, isDesktopAdmin: isDesktop,
       assistantTitleKey: 'Assistant',
       folderWindowNoteKey: 'Folder window opened on this computer',
       localCliDataAttribute: 'data-jenzi-local-cli',
@@ -234,21 +246,22 @@ const binding: AssistantDockBinding = {
 const BoundAssistantDock = bindAssistantDockShell(binding);
 
 /** Supply the active workspace's thread and transport to the same shared dock as Tovu. */
-export function AssistantDock({ app, close, expand, expanded, onReply, onSettled }: {
-  app?: AppSummary; close: () => void; expand: () => void; expanded: boolean;
+export function AssistantDock({ app, open, close, expand, expanded, onReply, onSettled }: {
+  app?: AppSummary; open: boolean; close: () => void; expand: () => void; expanded: boolean;
   onReply?: (reply: AgentReply) => void; onSettled?: () => void;
 }) {
   const chats = useScopedThread(app?.id);
   const preferences = useDockPreferences();
-  const engine = useEngineSelection(app?.id);
+  const engine = useEngineSelection();
+  const byok = useSettingsCredential(engine.executionConfig, engine.setExecutionConfig);
   const agyApproval = useAgyApproval();
   const [confirmation, setConfirmation] = useState<{ token: string; html: string }>();
   const onConfirmation = useCallback(({ token, html }: Extract<WindowEvent, { type: 'confirmation' }>) =>
     setConfirmation(current => html ? { token, html } : current?.token === token ? undefined : current), []);
-  const transport = useScopedTransport({ appId: app?.id, chats,
+  const transport = useScopedTransport({ appId: app?.id, chats, executionMode: engine.executionConfig.mode, configLoaded: engine.configLoaded,
     replyLength: preferences.runtime.preferences.replyLength, preferSubagents: preferences.runtime.preferences.preferSubagents,
     onReply, onSettled, onConfirmation, requestAgyApproval: agyApproval.request });
-  return <DockHost.Provider value={{ title: app?.name ?? 'Assistant', appId: app?.id, close, expand, expanded, chats, preferences, engine, transport }}>
+  return <DockHost.Provider value={{ title: app?.name ?? 'Assistant', appId: app?.id, open, close, expand, expanded, chats, preferences, engine, transport, byokConnected: byok.connected }}>
     <ChatSurfacesProvider surfaces={surfaces}>
       <BoundAssistantDock principalId="jenzi-operator" query={null} useConversationDeepLink={noop} />
       {confirmation && <ToolConfirmationCard key={confirmation.token} {...confirmation} onClose={() =>

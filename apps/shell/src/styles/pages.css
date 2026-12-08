@@ -88,15 +88,17 @@
   .dashboard-actions { grid-template-columns: 1fr; }
 }
 
-/* Source: Tovu/apps/admin/src/styles.css — native kit button variants and form controls. */
-:is(.jini-admin-content, .cms-foot, .live-preview-window) .jini-btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
-  min-height: 36px; padding: 6px var(--space-3);
-  font: var(--weight-strong) var(--text-sm)/1.3 var(--font-ui); border: 1px solid transparent;
-  border-radius: var(--r-control); cursor: pointer;
+/* Source: Tovu/apps/admin/src/styles.css — native kit button variants and form controls.
+   Jini's provider-independent boundary emits its own retry class. Apply the same primary treatment. */
+.jini-kit-error > p { margin: 0 0 var(--space-3, 0.75rem); }
+:is(.jini-admin-content, .cms-foot, .live-preview-window) .jini-btn, .jini-kit-error-retry {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2, 0.5rem);
+  min-height: 36px; padding: 6px var(--space-3, 0.75rem);
+  font: var(--weight-strong, 600) var(--text-sm, 0.85rem)/1.3 var(--font-ui, system-ui); border: 1px solid transparent;
+  border-radius: var(--r-control, 6px); cursor: pointer;
 }
-.jini-admin-content .jini-btn-primary { color: var(--primary-ink); background: var(--primary); }
-.jini-admin-content .jini-btn-primary:hover:not(:disabled) { opacity: 0.88; }
+.jini-admin-content .jini-btn-primary, .jini-kit-error-retry { color: var(--primary-ink, Canvas); background: var(--primary, CanvasText); }
+.jini-admin-content .jini-btn-primary:hover:not(:disabled), .jini-kit-error-retry:hover:not(:disabled) { opacity: 0.88; }
 :is(.jini-admin-content, .live-preview-window) .jini-btn-secondary { color: var(--fg-2); border-color: var(--border-strong); background: var(--surface); }
 :is(.jini-admin-content, .cms-foot) .jini-btn-ghost { color: var(--muted); background: transparent; }
 :is(.jini-admin-content, .cms-foot, .live-preview-window) :is(.jini-btn-secondary, .jini-btn-ghost):hover:not(:disabled) { background: var(--surface-2); }
@@ -126,7 +128,7 @@
 /* Tovu admin table and legacy Security page selectors. */
 .jenzi-secrets .page { display: flex; flex-direction: column; gap: var(--space-6); }
 .jenzi-secrets .page-header-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.jenzi-secrets .page-kicker, .jenzi-trash .jini-page-kicker {
+.jenzi-secrets .page-kicker, .jenzi-trash .jini-page-kicker, .jini-page-header .jini-page-kicker {
   margin: 0; color: var(--muted); font-size: var(--text-2xs); font-weight: var(--weight-strong);
   letter-spacing: .08em; text-transform: uppercase;
 }
@@ -180,4 +182,109 @@
 .jenzi-trash .confirm-dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-3); }
 @container admin-content (max-width: 620px) {
   .jenzi-trash .jini-trash-toolbar[data-selection-empty="true"] .jini-trash-bulk-action { display: none; }
+}
+
+/* Tovu's flat tab content: the Jini TabBar already owns the space below the strip. */
+.jenzi-plugins-page { row-gap: 0; }
+.jenzi-plugins-page > .jini-page-header { margin-block-end: var(--space-6); }
+.jenzi-plugins-body { display: grid; }
+.agent-plugins-lede { margin: 0 0 18px; max-width: 46rem; font-size: 13px; line-height: 1.55; color: var(--muted); }
+.plugin-panel-status { margin: 0; font-size: 13px; color: var(--muted); }
+.agent-plugins-footnotes { margin-block-start: 1.15rem; padding-block-start: 1.15rem; border-block-start: 1px solid var(--border); }
+/* Tovu's Jini plugin row layout, using Jenzi's appearance tokens. */
+.jenzi-plugin-install, .jenzi-plugin-inspect { display: grid; gap: var(--space-3); }
+.jenzi-plugin-inspect { margin-block-start: var(--space-3); }
+.jenzi-plugin-install { max-width: 36rem; justify-items: start; }
+.jenzi-plugin-install > :first-child { width: 100%; }
+.jenzi-plugin-install-actions, .jenzi-plugin-inspect-heading { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.jenzi-plugin-inspect-heading { justify-content: space-between; }
+.jenzi-plugin-inspect-heading h2, .jenzi-plugin-inspect p { margin: 0; }
+.jenzi-plugin-inspect .card { border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
+
+.plugin-rows, .agent-plugin-rows {
+  container-type: inline-size;
+  margin: 0; padding: 0; list-style: none; overflow: hidden;
+  border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface);
+}
+.jini-plugin-row + .jini-plugin-row, .jini-agent-plugin-row + .jini-agent-plugin-row { border-top: 1px solid var(--border); }
+.jini-plugin-row[data-focused="true"] {
+  box-shadow: inset 0 0 0 2px var(--primary); background: color-mix(in srgb, var(--primary) 6%, transparent);
+}
+.jini-agent-plugin-row { position: relative; }
+.jini-agent-plugin-row[data-enabled="true"]::before {
+  content: ''; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--primary);
+}
+.jini-plugin-row-main, .jini-agent-plugin-row-main {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; padding-inline-end: 14px;
+}
+.jini-plugin-row-summary, .jini-agent-plugin-row-summary {
+  flex: 1 1 14rem; min-width: 0; display: flex; align-items: center; gap: 12px;
+  border: 0; border-radius: var(--r-sm); padding: 13px 8px 13px 17px;
+  background: transparent; text-align: start; color: inherit; font: inherit; cursor: pointer;
+}
+:is(.jini-plugin-row-summary, .jini-agent-plugin-row-summary):hover { background: var(--surface-2); }
+:is(.jini-plugin-row-summary, .jini-agent-plugin-row-summary):focus-visible { outline: 2px solid var(--accent-text); outline-offset: -3px; }
+.jini-plugin-row-glyph, .jini-agent-plugin-row-glyph {
+  flex: none; width: 34px; height: 34px; display: grid; place-items: center;
+  color: var(--muted); background: var(--surface-3); border: 1px solid var(--border); border-radius: var(--r-sm);
+}
+[data-enabled="true"] :is(.jini-plugin-row-glyph, .jini-agent-plugin-row-glyph) { color: var(--accent-text); border-color: var(--accent-text); }
+.jini-plugin-row-text, .jini-agent-plugin-row-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.jini-plugin-row-heading, .jini-agent-plugin-row-heading { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.jini-plugin-row-name, .jini-agent-plugin-row-name { color: var(--fg); font-weight: 650; font-size: 13.5px; }
+.jini-plugin-row-version, .jini-agent-plugin-row-version {
+  flex: none; padding: 1px 7px; border-radius: var(--r-pill); background: var(--surface-3);
+  border: 1px solid var(--border); color: var(--muted); font: 11px var(--font-mono, monospace);
+}
+.jini-plugin-row-subline, .jini-agent-plugin-row-desc { color: var(--muted); font-size: 12.5px; }
+:is(.jini-plugin-row-name, .jini-agent-plugin-row-name, .jini-plugin-row-subline, .jini-agent-plugin-row-desc) {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.jini-plugin-row-chevron, .jini-agent-plugin-row-chevron { display: inline-flex; color: var(--faint); }
+.jini-plugin-row-summary[aria-expanded="true"] .jini-plugin-chevron-glyph,
+.jini-agent-plugin-row-summary[aria-expanded="true"] .jini-agent-plugin-chevron-glyph { transform: rotate(90deg); }
+.jini-plugin-row-actions, .jini-agent-plugin-row-actions {
+  display: flex; align-items: center; gap: 8px; margin-inline-start: auto; padding-inline-start: 14px;
+  border-inline-start: 1px solid var(--border); align-self: stretch;
+}
+.jini-plugin-row-actions > :last-child:not(.jenzi-plugin-remove) { min-width: 5.5rem; }
+.jini-agent-plugin-state { min-width: 4.6rem; text-align: end; color: var(--muted); font-size: 11.5px; font-weight: 600; }
+.jini-agent-plugin-row[data-enabled="true"] .jini-agent-plugin-state { color: var(--fg); }
+.jini-agent-plugin-switch {
+  position: relative; flex: none; width: 38px; height: 22px; padding: 0; cursor: pointer;
+  border: 1px solid var(--muted); border-radius: var(--r-pill); background: var(--muted);
+}
+.jini-agent-plugin-switch-knob {
+  position: absolute; inset: 2px auto auto 2px; width: 16px; height: 16px;
+  border-radius: 50%; background: white; box-shadow: var(--shadow-xs);
+}
+.jini-agent-plugin-switch[aria-checked="true"] { background: var(--primary); border-color: var(--primary); }
+.jini-agent-plugin-switch[aria-checked="true"] .jini-agent-plugin-switch-knob { transform: translateX(16px); }
+.jini-agent-plugin-switch:disabled { opacity: .55; cursor: default; }
+.jini-agent-plugin-switch--locked:disabled { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+.jini-agent-plugin-linked-lock { flex: none; width: 38px; display: inline-flex; justify-content: center; }
+.jini-agent-plugin-linked-lock .jini-ui-info-tip-icon--custom { color: var(--muted); }
+.jini-agent-plugin-row[data-linked="true"] :is(.jini-agent-plugin-row-glyph, .jini-agent-plugin-row-text, .jini-agent-plugin-state) { opacity: .55; }
+.jini-plugin-icon-btn, .jini-agent-plugin-icon-btn {
+  display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; color: var(--muted);
+  background: transparent; border: 1px solid transparent; border-radius: var(--r-sm); cursor: pointer;
+}
+:is(.jini-plugin-icon-btn, .jini-agent-plugin-icon-btn):hover:not(:disabled) { background: var(--surface-2); color: var(--fg); }
+.jini-agent-plugin-icon-btn:disabled { opacity: .5; cursor: default; }
+.jini-plugin-row-detail, .jini-agent-plugin-row-detail { display: grid; gap: 10px; padding: 2px 17px 16px 63px; }
+:is(.jini-plugin-row-detail, .jini-agent-plugin-row-detail)[hidden] { display: none; }
+.jini-plugin-row-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; }
+.jini-plugin-row-fact { display: contents; }
+.jini-plugin-row-fact dd { margin: 0; overflow-wrap: anywhere; }
+.jini-agent-plugin-detail-description :is(p, ul) { margin: 0; }
+.jini-agent-plugin-detail-group { display: grid; gap: 7px; }
+.jini-agent-plugin-detail-label { font-size: var(--text-sm); color: var(--muted); }
+.jini-agent-plugin-chips { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 0; }
+.jini-agent-plugin-chips li { padding: 2px 7px; border-radius: var(--r-pill); background: var(--surface-2); }
+.jenzi-plugin-summaries { margin: 0; padding-inline-start: 1.4em; overflow-wrap: anywhere; }
+@container (max-width: 560px) {
+  .jini-plugin-row-main, .jini-agent-plugin-row-main { padding-block-end: 8px; }
+  .jini-plugin-row-actions, .jini-agent-plugin-row-actions { border-inline-start: 0; padding-inline-start: 0; }
+  .jini-plugin-row-detail, .jini-agent-plugin-row-detail { padding-inline-start: 17px; }
+  .jini-agent-plugin-state { min-width: auto; }
 }

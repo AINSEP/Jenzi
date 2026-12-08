@@ -18,6 +18,6 @@ export default defineConfig({
     },
   },
   test: {
-    include: ["packages/**/__tests__/**/*.test.ts", "apps/**/__tests__/**/*.test.ts"],
+    include: ["packages/**/__tests__/**/*.test.ts", "apps/**/__tests__/**/*.test.ts", "features/**/__tests__/**/*.test.ts"],
   },
 });

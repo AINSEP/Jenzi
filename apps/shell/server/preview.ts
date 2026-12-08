@@ -9,7 +9,7 @@ import type { Files } from '../src/shared/contracts.ts';
 import { dependencyNames, packageNameForImport } from './dependencies.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const reactImports = new Set(['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom/client']);
+const bundledImports = new Set(['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom/client', '@jini-ai/ui']);
 
 const extensions = ['.jsx', '.js', '.tsx', '.ts', '.css', '.json'];
 
@@ -41,10 +41,10 @@ export async function renderPreview(files: Files, deps?: string): Promise<string
         if (pluginData === resolvingDependency) return;
         const fromDisk = namespace === 'file' && Boolean(importer);
         const fromPackage = fromDisk && modules && inside(modules, importer);
-        // Pinned React's own disk imports use ordinary resolution. Packages may
-        // share the pinned runtime but cannot resolve other files outside deps.
+        // Pinned shell packages use ordinary resolution. App-installed packages may
+        // share that runtime but cannot resolve other files outside deps.
         if (fromDisk && !fromPackage) return;
-        if (reactImports.has(path)) return { path: fileURLToPath(import.meta.resolve(path)) };
+        if (bundledImports.has(path)) return { path: fileURLToPath(import.meta.resolve(path)) };
         const name = !fromDisk && packageNameForImport(path);
         if (modules && (fromPackage || name && names.has(name))) {
           const resolved = await builder.resolve(path, { kind, namespace: 'file',

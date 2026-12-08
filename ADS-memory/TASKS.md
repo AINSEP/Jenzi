@@ -222,6 +222,76 @@ tools at all.
 
 ## In flight
 
+- [ ] **Wave 1, Codex (2026-12-07).** Every brief carries the REUSE RULE (Tovu first, then Jini).
+  - **Cloud build, shell fixes:** https://chatgpt.com/local/6b16f65f-1db8-83e9-af57-d25c4bae7035. Branch base `jenzi/cloud-base` (ea0b4c8 + brief). Fixes:
+    - remove the Agent chat sidebar row;
+    - app names cut off in the sidebar;
+    - dock-parity flake.
+  - **Local plans (read-only):** `ADS-memory/reports/plans/{audit-old-plans,skills-integrations,observability,ship,app-backend,providers-voice-terminal}.md`. Claude approves or cuts each, then Codex builds.
+  - **Local build:** plugins wiring (`jenzi-plugins-build`), waiting for load to drop below 16.
+  - **Correction:** Preview errors to the agent, npm packages and undo ALREADY exist (gaps-design round). The build map was wrong; the audit plan will list what's really left.
+- **Wave 2, Codex builds (2026-12-07).** All six plans are approved with cuts; see the review at the bottom of each in reports/plans/.
+  - Running locally:
+    - jenzi-build-observability (plan steps 1–6, no ID correlation or native delivery);
+    - jenzi-build-providers-voice (BYOK providers, mic-only voice via @jini-ai/voice@0.7.8, Terminal fixes);
+    - jenzi-plugins-fix1: DONE 2026-12-07. Rows match Tovu; tab gap fixed; registry now on Jini @jini-ai/plugins 0.7.8 SQLite; the Expo pin failure was there before.
+    - observability: DONE 2026-12-07 (round 2). Every case is green except native (held). The screen now matches Tovu. Polish-1 (running) is styling the crash fallback and the BYOK Disconnect alignment.
+    - providers: DONE 2026-12-07 (round 2). All 6 steps plus settings approval are green. BYOK Anthropic/OpenAI, mic-only voice, Terminal Close. Polish nit: the Disconnect button sits unaligned under Save key.
+    - app-backend: DONE 2026-12-07 (partly). Separate private store per app, owner sign-in, typed records that survive a restart, and publish with approval are all green. The screens match Tovu. Report: reports/jenzi-build-app-backend-report.md.
+      - BLOCKED: members, which needs an owner-added password member with no mail. No reusable Tovu or Jini 0.7.8 path was found, so I asked tovu-04. If there's none, it becomes a Jini ask. Step 5's member-visibility check stays red until then.
+    - ship: PARTLY DONE 2026-12-07.
+      - Steps 1–2 are green on fake GitHub: Download ZIP of the app source, and save/verify encrypted GitHub source and Pages tokens.
+      - Step 3 (push) is BLOCKED: no published 0.7.8 source-only upload port. uploadBackupPlan wants CMS scopes.
+      - Step 4 (Pages publish) is BLOCKED: the published Pages target force-pushes.
+      - tovu-04 answered. Step 3 is unblocked: use the published `@jini-ai/devops/backup/upload` uploadPlannedContent with our own manifest. Step 3 (push) is DONE 2026-12-07 on fake GitHub: the UI and the AI share one owner-approved, non-force push, with zero writes on deny, replay or stale input.
+      - Polish backlog for the push approval card (ship-scratch/shots/push-approval.png):
+        - it's a card nested inside a card and is clipped at the bottom;
+        - it shows raw hashes and a folder UUID. Show the app, repo/branch and file count, and put the hashes under Details;
+        - "tip-moved" is raw text.
+      - Step 4 is a Jini ask (below).
+      - Step 5 (live run) is still held for the owner's repos and PAT.
+      - Report: reports/jenzi-build-ship-report.md.
+    - polish-2: DONE 2026-12-07. Five of six items are green:
+      - Integrations Tools now sits in the row;
+      - Records has a styled link and a status badge;
+      - Records refreshes after the agent writes;
+      - Design Taste hot-registers without a restart;
+      - Probe face is confirmed test-only.
+      BYOK first model is still OPEN. Tovu's own screen leaves it blank on cold start, and I asked tovu-04 which behaviour to copy. Report: reports/jenzi-polish-2-report.md.
+    - Skills round A: DONE 2026-12-07. All 10 named cases are green and the screens match Tovu. The full shell typecheck is still red on unrelated shared-tree items: provider schema types, observability readHeaders, app-backend deps, terminal/voice types. Fix that in one cleanup pass after the current jobs finish.
+    - MCP round B (Integrations, plan steps 5–7 and 9, no sign-in): DONE 2026-12-07. All 15 checks are green: add, probe, grant, off, delete; chat approvals; Claude, Codex and Antigravity calls; parity. The screens match Tovu. Report: reports/jenzi-build-mcp-b-report.md. Round C (OAuth) is held.
+      - Polish backlog: the Tools button sits outside the server row card; Tovu puts it inside the row.
+      - Polish backlog: after access is turned off, diagnostics can still say "Restart the assistant to unload it". Access itself is revoked at once. Asked tovu-04 which published projection removes the row. The Soon badge stays until this is fixed.
+      - Asked tovu-04: plain HTTP to a non-loopback anonymous server (0.7.8 forces HTTPS), and whether access may use a verified listing before the first grant.
+    - pin-7-plugins: DONE 2026-12-07.
+      - All 7 plugins load from the local jini-se-plugin worktree at commit 6d91ed04. Six are on; Design Taste is off.
+      - A plugin that fails its digest is refused on its own; the others keep working.
+      - The old Expo pin test is green, and the Agent plugins page lists all 7.
+      - Polish backlog: turning Design Taste on needs a Jenzi restart before the assistant sees it. It should hot-register through the installed-extension-tools reload, the same way Skills does.
+    - polish-1: DONE 2026-12-07. The crash fallback uses the kit Try again button, and the BYOK Save key and Disconnect sit in one row. 3 red→green checks.
+    - Polish backlog:
+      - BYOK Model starts on "Custom…" with an empty red field. It should default to the provider's first model, the way Tovu does.
+      - Check whether the "Probe face" fixture plugin is test-only.
+  - Queued, one after another in the same tree:
+    1. Skills round A (after fix1);
+    2. app-backend (no email invites, no standalone);
+    3. MCP round B;
+    4. ship (no live GitHub run until the owner supplies repos and a PAT).
+  - **Held for the owner:**
+    - xterm.js for Terminal;
+    - MCP OAuth (round C needs an in-app desktop sign-in window, a Jini desktop-host piece);
+    - browser↔server incident ID (a Jini ask).
+  - **Jini asks** (tovu-04 confirmed 2026-12-07; the owner files them):
+    - MCP federation: refreshConnection returns null for a removed or disabled source, so runtime.ts never drops its report. Logged in Tovu open-bugs as 0854905ea2. Paths: packages/mcp/src/federation/{frozen-grants,runtime}.ts.
+    - Pages: add an option to the github-pages target (packages/agent-plugins/github-pages/targets/github-pages.mjs:217-243), e.g. `{ requireExistingBranch: true, fastForwardOnly: true }`. It must not create the ref and must send force:false. A non-fast-forward 422 should give a plain "gh-pages moved since this publish started — retry" error. Jenzi's Ship plan cuts force-push and branch creation.
+    - BYOK: move "fill the first live model while empty" into the shared Jini BYOK UI (packages/ui/src/features/execution/rules.ts presetCredentials), so Tovu gets it too.
+    - Members: an owner-set ACTIVE member with a password, with no inbox proof and no member session. createMember always creates a pending member (packages/user-management/src/members/member-sign-in.ts). This blocks app-backend members.
+  - **polish-3: DONE 2026-12-07.** BYOK now fills the first live model only while the field is empty, with a neutral hint, and never overwrites an owner pick. Integrations clears the stale diagnostics row and restart notice when a server is switched off (a filter over Jini bug 0854905ea2). Report: reports/jenzi-polish-3-report.md. Open: the older explicit-picker BYOK test's fixture changed, but that test wasn't re-run. Re-run it in the next Codex verify job.
+  - **Original polish-3 brief items:**
+    - BYOK first model: copy whatever tovu-04 says (the polish-2 TODO reproducer is already written).
+    - Integrations: filter federation.reports() against the enabled roster rows before showing them, which clears the stale "Restart the assistant" notice. Tovu's workaround until the Jini fix lands.
+  - **Security note for app-backend members:** cookies are not port-scoped, so separate localhost ports don't isolate apps. Today the owner cookie is named per app, httpOnly, sameSite strict, path /api. Before members or a generated-app data endpoint ship, isolate generated app JS from the shell's /api origin: use a distinct hostname per app (<app>.localhost) or a separate Electron session partition per app window. Tovu has no reference for this.
+
 - [x] **`workbench-wiring`** — DONE (`f071973`). File tree, Code, Preview iframe and Terminal are real against `/api/sandbox/*`, verified in a browser. `Diff` is a deliberate honest empty state — no route can report a baseline yet. `VibecodingWorkbench` moved to a fourth `Document` tab rather than being deleted, since a tagged HTML doc and a multi-file project are different artifacts
 
 ---
@@ -394,6 +464,11 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
 
 - Owner decision 2026-12-06: **iPhone first** for phone apps (Expo device preview, guidance, store release). Android stays supported, second.
 - Plugin split is now 7 (owner-approved 2026-12-06): software-engineering 0.4.0 (core), react, expo-rn (standalone, iPhone first), design-taste (opt-in), database, operations, ai-engineering. When ai-dev-shop-6e sends commits and digests, swap Jenzi's 0.3.0 pin in agent-guidance.ts for all of them at once. Rules: core/database/operations/ai-engineering always on, react for web apps, expo-rn for phone apps, design-taste only on request. Keep 0.3.0 until then.
+  - 2026-12-07, ai-dev-shop-6e: all 7 are built and pass their tests (software-engineering 0.4.0; the rest at 0.1.0). Still to come: the toolkit commit, the rebuild, the Jini commit, and git-archive digests. ai-dev-shop-6e will send the branch, commit, name, version, path, digest and mcp flag for each.
+  - **Jenzi pin-switch job, when they land:**
+    - move the 0.3.0 pin to 0.4.0. This also fixes the failing engineering-guidance Expo pin case.
+    - enable react, expo-rn, database, operations and ai-engineering in the same change; design-taste stays opt-in.
+    - point the navigation text "observability error boundaries" at operations: jini-observability-boundaries moves there.
 
 ## Memory profiling (owner via tovu-93, 2026-12-06)
 - [ ] Jenzi desktop: put a memory summary chip in the Settings area. Clicking it opens a modal with the full breakdown: an App group (main, renderers, GPU) and a group per running app preview (server, agent, children), each with a Stop button.
@@ -404,3 +479,51 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
 - [ ] Apps Jenzi builds: web apps sample their server's own process tree, not the browser. Add a "memory panel" recipe to the operations plugin's guidance (ask ai-dev-shop-6e) or to how-jenzi-works.
 - Also requested by doitforme-9b (same ask). Additions: groupMemoryMetric from memory-sampler; Tovu reference resources-ipc.ts; the summary can sit in the settings-wheel dropdown or as a chip next to the gear.
 - Order: after the nav merge, next to error boundary/observability (same settings/diagnostics area). Codex builds; Opus designs the chip.
+
+## Owner UI round (2026-12-06, jenzi-66, uncommitted in apps/shell)
+- [x] Settings uses tabs at the top (Jini TabBar, ?tab=), no nested side list.
+- [x] Top-bar icons centred on the back/forward row, bar tightened; chat toggle is a sparkle icon.
+- [x] Jenzi tab Add-ons group: Plugins + Integrations "Soon" rows with being-built pages (shared BeingBuiltPage).
+- [x] Removed "Pick an app to see its Build, Design and Preview" hint.
+- [x] shell.open_page opens Plugins/Integrations (openablePages in project-tools.ts; shell-nav test; cloud-unverified).
+- [ ] Owner: grey behind the white main section looks off (later).
+- [ ] Cloud verify must rerun on a snapshot that includes this round (6b1640ae verified bf9c4f1 only).
+- Cloud verify 6b1640ae (bf9c4f1): tsc + 7 test files green. two-tab-nav failed only on "People" vs accessible name "People Soon" (test fixed). appearance/appearance-2/dock-parity/linked-demo also fail on the parent: EROFS on ~/.jenzi-agent-* (cloud HOME read-only) and fixture timeouts. New brief sets HOME=/workspace/cloud-home.
+- [x] (fixed, cloud-unverified; e2e/visual-polish.test.mjs) Visual issues from that run: floating assistant button covers "Open terminal" (also on mobile); selected-tab fill ~1.1:1 contrast in Glide/Mono dark; blue checkmarks clash in Mono; "Unavailable app" label clipped; long app names ellipsized.
+- [ ] Rerun: verify-ui-round on 924a1fb (brief codex-jobs/cloud-verify-ui-round.md), task https://chatgpt.com/local/6b164c67-9d00-83e8-8b3a-a91c71192033
+- [ ] Next cloud verify must add e2e/visual-polish.test.mjs and the shell-nav open_page steps (both written after 924a1fb).
+- verify-ui-round 6b164c67 (924a1fb): GREEN except dock-parity 2 (one HEAD-only "workspace engine reloaded follow-up" timeout, maybe flaky) and linked-demo 2 (pre-existing: Expo approval card, web preview iframe). HOME fix cleared EROFS. New visual note: sidebar app tab truncates "Chore B…" at desktop width.
+- [x] GREEN verify-polish on 8a6986b, task https://chatgpt.com/local/6b165413-3734-83e8-bbcb-bc7f6c35f035 (brief codex-jobs/cloud-verify-polish.md): visual-polish, right-aligned icons, open_page, dock-parity x2 for flake.
+- [ ] After green + owner OK: commit the nav/UI work on visible-shell (owner must say commit).
+- verify-polish result: tsc, visual-polish 4, shell-nav 5, two-tab-nav 7, settings-language 1, appearance 12, tool-parity 2 all pass; RED failed as expected at parent.
+- [ ] dock-parity is FLAKY (pre-existing, same on parent): one random waitForRequest 10s timeout per run on the follow-up after reload/reopen. Needs its own fix (failing-then-stable test).
+- [ ] Sidebar app tab truncates "Chore B…" at desktop width (phone drawer fits).
+- [x] **Light/dark toggle in the top bar (owner 2026-12-07):** DONE, moon/sun between sparkle and key, red→green topbar-color-mode.test.mjs, reuses appearance.set. Codex job jenzi-mode-toggle (ports 5560–5569). One click flips light and dark through the same appearance state as the Appearance page. Report: reports/jenzi-mode-toggle-report.md. After it and the logo job finish, restart the owner's Jenzi so they can see both.
+- Logo alternates the owner kept: ADS-memory/knowledge/brand/alternates/ (two hard-hat Js).
+- [x] **Brand logo (owner 2026-12-07):** DONE (apps/shell/brand/, desktop-brand.mjs, dev Jenzi.app copy in .jenzi-desktop-data; LSDisplayName=Jenzi). Owner to confirm dock tooltip. the claw-hammer J (Higgsfield job 5253f72f), with white and black tiles made as edits ca1a0878 and f1764957. Assets are in .local-artifacts/brand/ (marks, 1024 Mac icons, .icns). Codex job jenzi-brand-logo (v2) is wiring the sidebar mark (white tile on light, black on dark) and the favicon. Mac dock (owner): ALWAYS the black icon, and the hover name must read "Jenzi", not "Electron". All icons are being saved in the repo with a README. Report: reports/jenzi-brand-logo-report.md.
+- [ ] Jini 0.7.8 on npm (tovu-93, 2026-12-07): Jenzi pins 0.7.5 exactly. Bump needs owner OK (install = download). Notes: MCP run/agent tools gated by runManagement/agentList options if Jenzi builds its own tool set; canvas + theming + theme-* + file-processor + voice NOT published yet (npm token expired).
+- Jini 0.7.8 update (tovu-93, 2026-12-07): theming + theme-* now published; canvas, file-processor, voice still NOT public. Jini owner is now tovu-04 (send Jini bugs there; tovu-93 shut down). Known 0.7.8 install bugs (fixed in 0.7.9): http-kit needs express; integrations ./saved-requests needs @cfworker/json-schema; admin email-editor CSS missing from dist; @jini-ai/ui vs @excalidraw/excalidraw Radix ERESOLVE.
+- [ ] Recommendation: skip 0.7.8, go straight to 0.7.9. The shell uses @excalidraw/excalidraw + @jini-ai/ui (Radix ERESOLVE) and http-kit (express bug), so 0.7.8 would hit two of the known install bugs. Needs owner OK (download).
+- [~] Jini 0.7.8 upgrade (owner said "try it anyway", 2026-12-07): all @jini-ai 0.7.5 -> 0.7.8; packageExtensions add express (http-kit) + @cfworker/json-schema (integrations); shell adds @jini-ai/canvas, @jini-ai/agentic, @radix-ui/react-slot ^1.3.3, clsx ^2.1.1. Sketch editor moved: ui/sketch-editor -> canvas/sketch-editor + canvas/adapters/excalidraw (BoardCanvas.tsx, start.mjs). Owner window boots; both canvas modules load. Snapshot ea0b4c8; cloud verify brief codex-jobs/cloud-verify-jini-078.md, task https://chatgpt.com/local/6b16e810-cd6c-83ea-afc3-89c1fe5ad009. Reported the undocumented move to tovu-04.
+
+## Plugins + Agent plugins (owner 2026-12-07)
+Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent plugin spec (look up online). One plugin can be both; Tovu shows a combined one on both screens but only Plugins can enable/disable. Build as feature slices with their own packages, self-test locally (ONE heavy run at a time, heavy.lock), then Codex reviews -> proposes fix -> Claude cuts over-engineering -> Codex fixes.
+- [x] Research -> ADS-memory/reports/jenzi-plugins-research.md (spec: Agent Plugins Spec 1.0.0; §9 = tovu-04 answer)
+- [x] tovu-04: two records linked by extensions.jini.providerPlugin; regular plugin switch is truth, face mirrors; reuse Jini admin + agent-plugins. Asked whether 0.7.9 adds an HTML/JS runtime (pending)
+- [~] Local Tovu copy at ADS-memory/.local-artifacts/tovu-copy (admin screens, screenshots in tovu-admin-shots/)
+- [~] Build features/agent-plugins (@jenzi/agent-plugins) at /agent-plugins, TDD (Sonnet builder)
+- [x] (package) features/plugins @jenzi/plugins: 41 unit tests green (vitest scratch config), NOT in workspace, NOT type-checked. Reuses admin-surfaces dispatcher/CSP/frame; own registry (file-lock JSON), folder reader, jenzi.plugin.json envelope. 3 admin-surfaces gaps sent to tovu-04. Shell phase: add features/* to workspace, install, tsc, server routes (surfaces list/serve/dispatch/bootstrap), PluginsClient binding, /plugins page, bridge, e2e/plugins-app.mjs + probe-widget fixture.
+- [~] (was) Build features/plugins (@jenzi/plugins), HTML/JS on @jini-ai/agent-plugins/admin-surfaces (iframe host already in Jini; 0.7.9 lane not started). Package first, shell wiring + bridge after agent-plugins lands
+- [~] Codex BUILD job running (jenzi-plugins-build) on the plan with Coordinator cuts (no yauzl/ZIP allowance, read_skill deferred, no open_page pluginId, no reconcile queue). Report -> ADS-memory/reports/jenzi-plugins-build-report.md. Then Codex Cloud verify.
+- [x] Codex PLAN done (jenzi-plugins-plan, local launch.sh) -> output ADS-memory/reports/jenzi-plugins-wiring-plan.md; Claude reviews/cuts next. agent-plugins package PARTIAL (manifest+conformance green, not installed, no shell wiring).
+- [ ] OWNER 2026-12-07: from now on CODEX plans -> Claude approves -> Codex builds (local launch.sh). Next Codex job after the two Sonnet packages land: plan the shell wiring + bridge + self-test, review the packages.
+- [ ] Self-test locally, then Codex review/fix loop
+- [x] Cloud verify 6b16e810 (Jini 0.7.8, ea0b4c8): GREEN. tsc + frozen install ok; 59 pass / 2 fail, both dock-parity waitForRequest timeouts (known flake, 2 this run). No @jini-ai/Radix console errors. Note: trash.test.mjs needs node --experimental-test-module-mocks (same on base) — check the e2e script passes that flag.
+
+- [ ] Follow-up: agent_plugins.read_skill so user-installed agent plugins reach the in-app agent (cut from V1 build).
+
+## Cross-check of today's work (Codex jenzi-verify-today, 2026-12-07 evening)
+- [x] All report claims confirmed or fixed with red→green: tsc 22 errors → 0 (Coordinator re-ran: exit 0), push approval card is one unclipped card with Details, dock mode persists, trash flag, parity, two-tab-nav fixtures. Report: reports/jenzi-verify-today-report.md.
+- [ ] Known red, outside scope: Pages step 4 ("shipping.publish_plan is not available"), app-backend members (no data endpoint), native observability, agent_plugins.read_skill.
+- [ ] Polish nit: the Ship page's Push section still shows the raw folder UUID ("Creates folder jenzi-<uuid>").
+- [ ] Owner: say "commit" in THIS session (tovu-04 relayed one; a relayed approval doesn't count).

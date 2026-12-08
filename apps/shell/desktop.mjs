@@ -1,16 +1,22 @@
-import { app, BrowserWindow, dialog, ipcMain } from 'electron';
-import { spawnSync } from 'node:child_process';
-import { join } from 'node:path';
+import { app, BrowserWindow, dialog, ipcMain, session } from 'electron';
+import { spawn, spawnSync } from 'node:child_process';
+import { dirname, join, resolve } from 'node:path';
+import { build } from 'esbuild';
+import { bindSpeechHost } from '@jenzi/voice-input/desktop';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { createAppWindow } from '@jini-ai/desktop-host/electron/windows';
 import { installAppWindowNavigationPolicy } from '@jini-ai/desktop-host/electron/navigation-policy';
+import { routeQuitSignals } from '@jini-ai/desktop-host/shutdown';
 import { startShell } from './server/start.mjs';
 import { createPortPlan } from './server/port-plan.ts';
 import { appIdPattern } from './src/shared/contracts.ts';
 import { livePreviewPath, livePreviewRoute } from './src/shared/paths.ts';
+import { pagePaths } from './src/shared/shell-pages.ts';
+import { applyDesktopDockIcon, desktopIconPath, desktopName, prepareDesktopBundle } from './desktop-brand.mjs';
 
 const preloadPath = fileURLToPath(new URL('./preview-preload.cjs', import.meta.url));
+const ownerPaths = Object.values(pagePaths);
 
 /** @param {import('./server/port-plan.ts').PortPlan} portPlan */
 function pickCdpPort(portPlan) {
@@ -76,11 +82,11 @@ async function confirmCdp(url, targetId) {
 }
 
 /** Use the same window factory and navigation boundary for the shell and its preview. */
-/** @param {{url: string, title: string, width?: number, height?: number, minWidth?: number, minHeight?: number}} options */
-function openWindow({ url, title, width = 1440, height = 900, minWidth = 1024, minHeight = 700 }) {
-  return createAppWindow({ url, title, preloadPath, ports: {
+/** @param {{url: string, title: string, width?: number, height?: number, minWidth?: number, minHeight?: number, preload?: string}} options */
+function openWindow({ url, title, width = 1440, height = 900, minWidth = 1024, minHeight = 700, preload = preloadPath }) {
+  return createAppWindow({ url, title, preloadPath: preload, ports: {
     createBrowserWindow({ webPreferences, ...options }) {
-      return new BrowserWindow({ ...options, width, height, minWidth, minHeight, useContentSize: true, webPreferences });
+      return new BrowserWindow({ ...options, icon: desktopIconPath, width, height, minWidth, minHeight, useContentSize: true, webPreferences });
     },
     installNavigationPolicy({ contents, appOrigin }) {
       installAppWindowNavigationPolicy({ contents, appOrigin, openExternal() {} });
@@ -89,8 +95,9 @@ function openWindow({ url, title, width = 1440, height = 900, minWidth = 1024, m
 }
 
 /** Bind native preview actions to the main frame of the current shell or its own pop-out. */
-/** @param {Awaited<ReturnType<typeof startShell>>} shell */
-function bindPreviewWindows(shell) {
+/** @param {Awaited<ReturnType<typeof startShell>>} shell
+ * @param {{ownerPreload: string, speechPort?: Parameters<typeof bindSpeechHost>[0]['port']}} voice */
+function bindPreviewWindows(shell, { ownerPreload, speechPort }) {
   /** @type {BrowserWindow | undefined} */
   let owner;
   /** @type {{ window: BrowserWindow, appId: string } | undefined} */
@@ -146,8 +153,10 @@ function bindPreviewWindows(shell) {
     preview?.window.close();
   });
 
-  return () => {
-    const window = openWindow({ url: shell.url, title: 'Jenzi' });
+  const closeSpeech = bindSpeechHost({ ipcMain, session: session.defaultSession, origin: shell.url, paths: ownerPaths,
+    ownerContents: () => owner && !owner.isDestroyed() ? owner.webContents : undefined, port: speechPort });
+  const open = () => {
+    const window = openWindow({ url: shell.url, title: 'Jenzi', preload: ownerPreload });
     owner = window;
     window.once('closed', () => {
       owner = undefined;
@@ -155,15 +164,35 @@ function bindPreviewWindows(shell) {
     });
     return window;
   };
+  return { open, closeSpeech };
 }
 
-async function startDesktop() {
-  app.setName('Jenzi');
+/** Bundle the shared bridge into the sandboxed owner preload, as Tovu's preload build does. */
+/** @param {string} origin */
+async function bundleOwnerPreload(origin) {
+  const outfile = join(app.getPath('userData'), 'shell-preload.cjs');
+  await build({
+    stdin: {
+      contents: `import ${JSON.stringify(preloadPath)};
+        import { exposeOwnerSpeechPreload } from '@jenzi/voice-input/desktop/preload';
+        exposeOwnerSpeechPreload(${JSON.stringify({ origin, paths: ownerPaths })});`,
+      sourcefile: 'shell-preload.ts', resolveDir: dirname(preloadPath),
+    },
+    bundle: true, platform: 'node', format: 'cjs', external: ['electron'], outfile,
+  });
+  return outfile;
+}
+
+/** @param {{speechPort?: Parameters<typeof bindSpeechHost>[0]['port']}} [options] */
+export async function startDesktop({ speechPort } = {}) {
+  app.setName(desktopName);
   if (process.env.JENZI_ELECTRON_PROFILE) app.setPath('userData', process.env.JENZI_ELECTRON_PROFILE);
   const portPlan = createPortPlan();
   const cdpURL = configureCdp(portPlan);
   // Electron's ESM entry must finish evaluating before `ready` fires. Do not await this at top level.
   await app.whenReady();
+  applyDesktopDockIcon({ dock: app.dock });
+  const ownerPreload = await bundleOwnerPreload(`http://127.0.0.1:${portPlan.shellPort}`);
   const shell = await startShell({
     portPlan,
     defaultDataDir: join(app.getPath('userData'), 'workspace'),
@@ -174,12 +203,13 @@ async function startDesktop() {
       return result.canceled ? null : result.filePaths[0] ?? null;
     } },
   });
-  const openShellWindow = bindPreviewWindows(shell);
+  const { open: openShellWindow, closeSpeech } = bindPreviewWindows(shell, { ownerPreload, speechPort });
   const window = openShellWindow();
   if (cdpURL) {
     try {
       await confirmCdp(cdpURL, window.webContents.getOrCreateDevToolsTargetId());
     } catch (error) {
+      closeSpeech();
       await shell.close();
       throw error;
     }
@@ -190,11 +220,45 @@ async function startDesktop() {
   for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => app.quit());
   app.once('before-quit', (event) => {
     event.preventDefault();
+    closeSpeech();
     void shell.close().finally(() => app.quit());
   });
 }
 
-void startDesktop().catch((error) => {
+async function launchDesktop() {
+  if (process.platform === 'darwin' && !app.isPackaged) {
+    const executable = prepareDesktopBundle({ executable: process.execPath, version: process.versions.electron });
+    if (executable !== process.execPath) {
+      // Keep the original command's lifecycle and signal handling when handing off to Jenzi.app.
+      const child = spawn(executable, process.argv.slice(1), { stdio: 'inherit' });
+      let stopping = false;
+      app.on('before-quit', (event) => {
+        event.preventDefault();
+        if (!stopping) {
+          stopping = true;
+          child.kill('SIGTERM');
+        }
+      });
+      void app.whenReady().then(() => {
+        app.dock?.hide();
+        // Chromium can replace signal handlers registered before Electron is ready.
+        routeQuitSignals({
+          processLike: { on: ({ signal, listener }) => process.on(signal, listener) },
+          quit: () => app.quit(),
+          forceExit: () => child.kill('SIGKILL'),
+          deadlineMs: 15_000,
+        });
+      });
+      return await new Promise((_, reject) => {
+        child.once('error', reject);
+        child.once('exit', (code, signal) => app.exit(code ?? (signal === 'SIGINT' ? 130 : signal === 'SIGTERM' ? 143 : 1)));
+      });
+    }
+  }
+  await startDesktop();
+}
+
+if (!process.defaultApp || process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) void launchDesktop().catch((error) => {
   console.error(`Jenzi desktop failed to start: ${error instanceof Error ? error.message : error}`);
   app.exit(1);
 });

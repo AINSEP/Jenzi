@@ -1,0 +1,50 @@
+{
+  "name": "@jenzi/skills",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@jenzi/source": "./src/index.ts",
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./react": {
+      "@jenzi/source": "./src/react/index.tsx",
+      "types": "./src/react/index.tsx",
+      "default": "./src/react/index.tsx"
+    },
+    "./tools": {
+      "@jenzi/source": "./src/tools.ts",
+      "types": "./src/tools.ts",
+      "default": "./src/tools.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  },
+  "devDependencies": {
+    "@types/js-yaml": "4.0.9",
+    "@types/node": "22.20.1",
+    "@types/react": "19.2.2",
+    "@types/yauzl": "3.4.0",
+    "react": "19.2.4",
+    "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "@jini-ai/admin": "0.7.8",
+    "@jini-ai/agent-plugins": "0.7.8",
+    "@jini-ai/agentic": "0.7.8",
+    "@jini-ai/cms": "0.7.8",
+    "@jini-ai/core": "0.7.8",
+    "@jini-ai/platform": "0.7.8",
+    "@jini-ai/plugins": "0.7.8",
+    "@jini-ai/ui": "0.7.8",
+    "js-yaml": "5.5.0",
+    "yauzl": "3.4.0"
+  }
+}

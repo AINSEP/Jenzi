@@ -1,5 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { createAdminShellNavigation } from '@jini-ai/admin/browser/shell-navigation';
+import { resolveAddonsRoute } from '@jini-ai/admin/shell/lib/addons-routes';
+import { addonsPaths } from '../shared/shell-pages';
 
 export type HistoryDirection = 'back' | 'forward';
 
@@ -8,6 +10,7 @@ const marker = crypto.randomUUID();
 const history = window.history;
 let end = 0;
 let started = false;
+let lastOwnedIndex = 0;
 const state = () => history.state?.jenziHistory;
 const position = () => started && state()?.marker === marker ? Number(state().index) : -1;
 const mark = (index: number, data?: object) => ({ ...data, jenziHistory: { marker, index } });
@@ -22,6 +25,7 @@ const navigationHistory = {
     const next = position() + 1;
     history.pushState(mark(next, data), unused, url);
     end = next;
+    lastOwnedIndex = next;
   },
   replaceState(data: object | undefined, unused: string, url?: string | URL | null) {
     start();
@@ -35,10 +39,28 @@ export const navigation = createAdminShellNavigation({
     dispatchEvent: window.dispatchEvent.bind(window), addEventListener: window.addEventListener.bind(window),
     removeEventListener: window.removeEventListener.bind(window) },
 });
+export const addonsRoute = (routePath: string) => resolveAddonsRoute({ routePath, policy: { section: 'addons', panelPaths: addonsPaths } });
+export const panelNavigation: typeof navigation = {
+  ...navigation,
+  readRoute: args => addonsRoute(navigation.readRoute(args)).matchPath,
+};
 const subscribe = (onChange: () => void) => {
   start();
-  return navigation.subscribe({ base: '', onChange });
+  return navigation.subscribe({ base: '', onChange: () => {
+    if (position() >= 0) lastOwnedIndex = position();
+    onChange();
+  } });
 };
+export function replacePluginAlias(routePath: string) {
+  // The Jini padlock pushed a same-document entry without Jenzi's marker.
+  // Adopt that entry before replacing it so Back lands on Agent plugins.
+  if (started && position() < 0) {
+    lastOwnedIndex += 1;
+    end = lastOwnedIndex;
+    history.replaceState(mark(lastOwnedIndex, history.state), '');
+  }
+  navigation.navigate({ base: '', routePath }, { replace: true });
+}
 const canBack = () => position() > 0;
 const canForward = () => position() >= 0 && position() < end;
 

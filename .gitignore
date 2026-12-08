@@ -42,3 +42,6 @@ sites/
 
 # Desktop renderer build output (vite.config.ts outDir)
 apps/desktop/dist-renderer/
+
+# local pnpm content store
+.pnpm-store/

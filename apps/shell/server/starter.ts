@@ -1,8 +1,26 @@
 import type { Files } from '../src/shared/contracts.ts';
+import shellManifest from '../package.json' with { type: 'json' };
+
+// The same entry is built by managed Preview and by the exported index.html.
+const reactEntry = `import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { KitErrorBoundary } from '@jini-ai/ui';
+import App from './App';
+
+createRoot(document.getElementById('root')).render(
+  <KitErrorBoundary title="This app could not open. Try again to reopen it."
+    onError={error => globalThis.__jenziPreviewRenderFault?.(error)}>
+    <App />
+  </KitErrorBoundary>,
+);
+`;
 
 export const appFiles: Files = {
-  'package.json': JSON.stringify({ name: 'jenzi-react-app', private: true, type: 'module', scripts: { dev: 'vite', build: 'vite build' }, dependencies: { react: '19.2.4', 'react-dom': '19.2.4' }, devDependencies: { vite: '7.2.4' } }, null, 2) + '\n',
+  'package.json': JSON.stringify({ name: 'jenzi-react-app', private: true, type: 'module', scripts: { dev: 'vite', build: 'vite build' }, dependencies: {
+    react: '19.2.4', 'react-dom': '19.2.4', '@jini-ai/ui': shellManifest.dependencies['@jini-ai/ui'],
+  }, devDependencies: { vite: '7.2.4' } }, null, 2) + '\n',
   'index.html': '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>React app</title><div id="root"></div><script type="module" src="/src/main.jsx"></script></html>\n',
+  'src/main.jsx': reactEntry,
 };
 
 export const expoDependencies = {
@@ -44,7 +62,9 @@ export function useTodo() {
 }
 `;
 
-const todoApp = `import { useTodo } from './hooks';
+const todoApp = `import React from 'react';
+import { useTodo } from './hooks';
+import './styles.css';
 
 export default function App() {
   const { tasks, draft, setDraft, remaining, addTask, toggleTask, removeTask } = useTodo();
@@ -66,7 +86,7 @@ export default function App() {
 
 export function offlineTodoFiles(): Files {
   return {
-    'src/main.jsx': "import React from 'react';\nimport { createRoot } from 'react-dom/client';\nimport App from './App.jsx';\nimport './styles.css';\n\ncreateRoot(document.getElementById('root')).render(<App />);\n",
+    'src/main.jsx': reactEntry,
     'src/App.jsx': todoApp,
     'src/hooks.ts': todoHooks,
     'src/styles.css': `* { box-sizing: border-box; }

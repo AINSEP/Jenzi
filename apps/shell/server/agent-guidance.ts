@@ -10,12 +10,19 @@ import { createNodeAgentPluginEffects } from '@jini-ai/node-adapters/agent-plugi
 import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { readBootIdentity, withFileLock } from '@jini-ai/platform/fs/file-lock';
 
-const workspaceId = 'jenzi-guidance';
-const engineering = {
-  pluginId: 'software-engineering', version: '0.3.0',
-  // Canonical archive digest of the reviewed candidate whose files match the Jini catalog row.
-  digest: '9e7f4b787523354e81c4e9e2b60d312527be0684e7ad5fdb79b5c9d33eeda996',
-} as const;
+export const guidanceWorkspaceId = 'jenzi-guidance';
+export const guidanceRoot = (dataDir: string) => join(dataDir, 'agent', 'guidance');
+const workspaceId = guidanceWorkspaceId;
+// canonical-files-v1 digests of the reviewed local Jini payloads.
+const jiniPins = [
+  { pluginId: 'software-engineering', version: '0.4.0', digest: '7508481cbbe72bf07d73d85cc0162b10dc838c9eb3de2b68ddf4af58c24bb483' },
+  { pluginId: 'react', version: '0.1.0', digest: '7c073db6ab4858dbea9204c21714746933807d29bdf25199d809784370634fb3' },
+  { pluginId: 'expo-rn', version: '0.1.0', digest: 'cb4c6d3bf52b12bf2b13525627ad55ccc9c11cf7a2a913a6040ff28143f707b1' },
+  { pluginId: 'design-taste', version: '0.1.0', digest: '6f705ce205aef4d0935b8a581f4cfc630df3089ba136b403bb3ec835ee6b5676' },
+  { pluginId: 'database', version: '0.1.0', digest: 'c1f39cb19375c9a8a4dfe416571696544ac28dd85770e556c63ec11fe7fc1a00' },
+  { pluginId: 'operations', version: '0.1.0', digest: '5e2f345d8ae3b91040753f9440f2a642f0bfca462df1960521d8d333431b5f99' },
+  { pluginId: 'ai-engineering', version: '0.1.0', digest: '9d25290786b61e6f3e47c8daaf6d4d3462342892e5eba8fc7b86a7a3d16a83a6' },
+] as const;
 const design = {
   pluginId: 'ui-ux-design', version: '0.7.1',
   // Canonical digest of the manifest, licenses and Markdown skills, without MCP or host entry points.
@@ -25,29 +32,34 @@ const design = {
 const guide = { pluginId: 'how-jenzi-works', version: '1.4.0' } as const;
 const require = createRequire(import.meta.url);
 
-const navigation = {
+const navigation: Partial<Record<string, string>> = {
   agent_plugin_how_jenzi_works: 'How Jenzi works. Read the project, preview, revision, and owner-approval guide.',
-  agent_plugin_software_engineering: 'Software engineering skills for implementation, architecture, Expo and React Native, routing, debugging, testing, review, and observability error boundaries. Omit skill for the router or request a named skill and optional supporting file.',
+  agent_plugin_software_engineering: 'Software engineering skills for implementation, architecture, debugging, testing, and review. Omit skill for the router or request a named skill and optional supporting file.',
+  agent_plugin_operations: 'Operations skills for deployment, infrastructure, incident response, and observability. Use jini-observability-boundaries for observability error boundaries.',
   agent_plugin_ui_ux_design: 'Read ui-ux-design and the relevant design skills before building or restyling any screen. Use interface-design for app screens and frontend-accessibility to verify the result. Request a named skill and optional supporting file.',
 };
 
 export const ownerApprovalInstruction = 'Ask the owner before you download, publish, send, spend, or delete, including with native tools. State the exact action, source or destination, scope, and expected cost if relevant. Wait for explicit approval of those details. If denied, unanswered, or the details change, do not act. Ordinary local edits and builds that do not need downloads may proceed.';
-export const resultLandingInstruction = 'When you finish visible work from chat or the dock, make apps.open your last tool call. For Settings, Appearance, Secrets or Trash use shell.open_page. For an explicit history request use shell.back or shell.forward instead. Open the result once, after saving and verifying, with the changed item selected when supported. Use Preview for visual changes or linked sample app tasks, Code with file for code edits, Diff for a successful source undo, Phone for phone controls, or Design with boardId and screenId for a design screen. Skip navigation when the owner asks to stay or the answer is chat-only. Only when apps.open queues the destination, tell the user where they landed, for example “Opened Code on src/App.tsx.” Use shell.page_context for the user’s starting page and typed Jenzi commands for fields. Do not click Jenzi’s UI.';
+export const resultLandingInstruction = 'When you finish visible work from chat or the dock, make apps.open your last tool call. For Settings, Appearance, Secrets, Trash, Plugins, Agent plugins, Skills or Integrations use shell.open_page. For an explicit history request use shell.back or shell.forward instead. Open the result once, after saving and verifying, with the changed item selected when supported. Use Preview for visual changes or linked sample app tasks, Code with file for code edits, Diff for a successful source undo, Phone for phone controls, or Design with boardId and screenId for a design screen. Skip navigation when the owner asks to stay or the answer is chat-only. Only when apps.open queues the destination, tell the user where they landed, for example “Opened Code on src/App.tsx.” Use shell.page_context for the user’s starting page and typed Jenzi commands for fields. Do not click Jenzi’s UI.';
 
-function frontmatterField({ markdown, key }: { markdown: string; key: string }) {
+export function frontmatterField({ markdown, key }: { markdown: string; key: string }) {
   const block = /^---\r?\n([\s\S]*?)\r?\n---/.exec(markdown)?.[1];
   return block?.split(/\r?\n/).find(line => line.startsWith(`${key}:`))?.slice(key.length + 1).trim().replace(/^['"]|['"]$/g, '');
 }
 
-function localCandidate(repoRoot: string) {
-  return resolve(repoRoot, '..', 'jini-se-plugin', 'packages', 'agent-plugins', engineering.pluginId);
-}
-
 function unavailable(): never { throw new Error('Jenzi guidance is loaded only from reviewed local assets.'); }
 
-/** Bind reviewed skills-only packages. No network, binary contributions or MCP servers. */
-export async function loadJenziGuidance({ dataDir, repoRoot, ownerId }: { dataDir: string; repoRoot: string; ownerId: string }) {
-  const layout = createAgentPluginLayout({ root: join(dataDir, 'agent', 'guidance') });
+type GuidanceLayout = ReturnType<typeof createAgentPluginLayout>;
+export type GuidanceSeed = {
+  layout: GuidanceLayout;
+  workspaceLayout: ReturnType<GuidanceLayout['forWorkspace']>;
+  lifecycle: ReturnType<typeof createAgentPluginLifecycle>;
+  pinned: Map<string, { version: string; digest: string }>;
+};
+
+/** Seed reviewed skills before the management screen or assistant can read this store. */
+export async function seedJenziGuidance({ dataDir, repoRoot }: { dataDir: string; repoRoot: string }): Promise<GuidanceSeed> {
+  const layout = createAgentPluginLayout({ root: guidanceRoot(dataDir) });
   const workspaceLayout = layout.forWorkspace({ workspaceId });
   const effects = createNodeAgentPluginEffects({ withFileLock, writeJsonFileAtomicAsync, readBootIdentity });
   const lifecycle = createAgentPluginLifecycle({ ...effects, layout, productName: 'Jenzi', extensionNamespace: 'jini',
@@ -60,7 +72,7 @@ export async function loadJenziGuidance({ dataDir, repoRoot, ownerId }: { dataDi
   });
   const pinned = new Map<string, { version: string; digest: string }>();
 
-  async function install(sourceDir: string, pin: { pluginId: string; version: string; digest?: string; allowPaths?: readonly string[] }) {
+  async function install(sourceDir: string, pin: { pluginId: string; version: string; digest?: string; enabled?: boolean; allowPaths?: readonly string[] }) {
     const packed = await lifecycle.packAgentPluginDirectory({ sourceDir }, {
       digestEncoding: 'canonical-files-v1', symlinkPolicy: 'reject', specialFilePolicy: 'reject',
       ...(pin.allowPaths ? { allowPaths: pin.allowPaths, excludeNames: ['mcp.json'] } : {}),
@@ -72,18 +84,20 @@ export async function loadJenziGuidance({ dataDir, repoRoot, ownerId }: { dataDi
     if (!packed.archiveReader) throw new Error('Jini did not supply a snapshot reader.');
     await lifecycle.installAgentPlugin({ archive: packed.bytes, expectedSha256: packed.sha256,
       archiveReader: packed.archiveReader, layout, workspaceId }, { pruneSupersededRevisions: false });
+    if (pin.enabled !== undefined) {
+      await lifecycle.recordBundledAgentPluginIfAbsent({ workspaceRoot: workspaceLayout.root, pluginId: pin.pluginId }, { enabled: pin.enabled });
+    }
     pinned.set(pin.pluginId, { version: pin.version, digest: packed.sha256 });
   }
 
   await install(fileURLToPath(new URL('./guides/how-jenzi-works/', import.meta.url)), guide);
-  const override = process.env.JENZI_ENGINEERING_PLUGIN_DIR;
-  try {
-    const candidate = override ? resolve(override) : localCandidate(repoRoot);
-    const source = !override && !(await readFile(join(candidate, 'plugin.json')).then(() => true, () => false))
-      ? dirname(require.resolve('@jini-ai/agent-plugins/software-engineering')) : candidate;
-    await install(source, engineering);
-  } catch {
-    console.warn('[Jenzi] Pinned software-engineering guidance is unavailable. Set JENZI_ENGINEERING_PLUGIN_DIR to the reviewed local v0.3.0 payload.');
+  const pluginsDir = resolve(process.env.JENZI_AGENT_PLUGINS_DIR || resolve(repoRoot, '..', 'jini-se-plugin', 'packages', 'agent-plugins'));
+  for (const pin of jiniPins) {
+    try {
+      await install(join(pluginsDir, pin.pluginId), { ...pin, enabled: pin.pluginId !== 'design-taste' });
+    } catch {
+      console.warn(`[Jenzi] Pinned ${pin.pluginId} v${pin.version} guidance is unavailable. Set JENZI_AGENT_PLUGINS_DIR to the directory containing the reviewed plugin folders.`);
+    }
   }
   try {
     await install(dirname(require.resolve('@jini-ai/agent-plugins/ui-ux-design')), design);
@@ -94,6 +108,12 @@ export async function loadJenziGuidance({ dataDir, repoRoot, ownerId }: { dataDi
     seeded: [...pinned].map(([pluginId, { digest }]) => ({ pluginId, archiveDigest: digest })),
   }).catch(() => console.warn('[Jenzi] Could not save guidance digests. Only this boot’s explicitly pinned tools can be used.'));
 
+  return { layout, workspaceLayout, lifecycle, pinned };
+}
+
+/** Bind reviewed skills-only packages. No network, binary contributions or MCP servers. */
+export async function loadJenziGuidance({ seed, ownerId }: { seed: GuidanceSeed; ownerId: string }) {
+  const { layout, workspaceLayout, lifecycle, pinned } = seed;
   const ports: AgentPluginHostToolPorts = {
     layout, activations: lifecycle,
     lifecycle: { ...lifecycle, listInstalledPlugins: async input => (await lifecycle.listInstalledPlugins(input))
@@ -107,12 +127,12 @@ export async function loadJenziGuidance({ dataDir, repoRoot, ownerId }: { dataDi
     gate: createAgentPluginToolGate({ workspaceId, ports }),
     withExtensionApprovalPolicy: ({ registration }) => registration,
   }).map((registration): ToolRegistration => {
-    const id = registration.descriptor.id as keyof typeof navigation;
+    const id = registration.descriptor.id;
     const source = sources.find(entry => entry.id === id)!;
     const { version } = pinned.get(source.pluginId)!;
     return {
       ...registration,
-      descriptor: { ...registration.descriptor, description: navigation[id] },
+      descriptor: { ...registration.descriptor, description: navigation[id] ?? registration.descriptor.description },
       policy: { authorize: context => context.principal.id === ownerId ? registration.policy.authorize(context) : 'deny' },
       async handler(context, options) {
         const result = await registration.handler(context, options) as Record<string, unknown>;

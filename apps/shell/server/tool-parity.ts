@@ -2,11 +2,23 @@ import { phonePreviewOperation, type Operations } from '../src/shared/contracts.
 
 export type ExemptKind = 'owner-approval' | 'owner-chat' | 'owner-setting' | 'owner-input' | 'ui-layout' | 'transport';
 export type UiOnlyControl =
+  | 'workspace.terminal' | 'terminal.stdin' | 'terminal.scrollback' | 'terminal.resize' | 'terminal.events'
+  | 'chat.record_voice'
+  | 'execution.selection' | 'execution.credential'
   | 'shell.theme' | 'shell.pop_out' | 'shell.sidebar' | 'apps.open' | 'shell.page_context'
-  | 'shell.open_page' | 'shell.back' | 'shell.forward'
+  | 'shell.open_page' | 'shell.back' | 'shell.forward' | 'shell.sidebar_tab' | 'shell.app_switcher'
   | 'workspace.select_tab' | 'workspace.select_file' | 'design.screen.select' | 'workspace.phone_panel'
   | 'design.screen.build' | 'design.canvas.view' | 'design.image.upload' | 'design.image.read' | 'design.screen.capture'
-  | 'workspace.preview_status' | 'workspace.undo';
+  | 'workspace.preview_status' | 'workspace.undo'
+  | 'shipping.push'
+  | 'observability.open' | 'observability.logs' | 'observability.copy' | 'observability.gaps'
+  | 'plugins.inspect' | 'agent_plugins.inspect' | 'plugins.select' | 'agent_plugins.select'
+  | 'agent_plugins.choose_zip' | 'plugins.surface_frame'
+  | 'app_admin.setup' | 'app_admin.sign_in' | 'app_admin.sign_out'
+  | 'skills.open' | 'skills.list' | 'skills.files' | 'skills.github_install' | 'skills.choose_files'
+  | 'skills.set_enabled' | 'skills.remove'
+  | 'external_mcp.open' | 'external_mcp.list' | 'external_mcp.save' | 'external_mcp.probe'
+  | 'external_mcp.admissions' | 'external_mcp.set_access' | 'external_mcp.remove';
 type DelegatedOnlyOperation = 'workspace.add_package' | 'workspace.delete_files';
 
 type Entry = { tool: string } | { exempt: ExemptKind; reason: string };
@@ -14,9 +26,54 @@ const chat = { exempt: 'owner-chat', reason: 'Manages the owner’s conversation
 const transport = { exempt: 'transport', reason: 'Internal shell transport.' } as const;
 
 export const parity = {
+  'execution.selection': { tool: 'settings_set_value' },
+  'execution.credential': { exempt: 'owner-setting', reason: 'Provider key entry and disconnect belong to the owner’s secure form.' },
+  'observability.open': { tool: 'shell.open_page' },
+  'observability.logs': { tool: 'system_read_server_logs' },
+  'observability.copy': { tool: 'system_read_server_logs' },
+  'observability.gaps': { tool: 'tool_gaps_list' },
+  'observability.status': { tool: 'observability.status' },
+  'plugins.list': { tool: 'plugins.list' },
+  'plugins.install': { tool: 'plugins.install' },
+  'plugins.enable': { tool: 'plugins.enable' },
+  'plugins.disable': { tool: 'plugins.disable' },
+  'plugins.remove': { tool: 'plugins.remove' },
+  'agent_plugins.list': { tool: 'agent_plugins.list' },
+  'agent_plugins.install': { tool: 'agent_plugins.install' },
+  'agent_plugins.enable': { tool: 'agent_plugins.enable' },
+  'agent_plugins.disable': { tool: 'agent_plugins.disable' },
+  'agent_plugins.uninstall': { tool: 'agent_plugins.uninstall' },
+  'plugins.inspect': { tool: 'plugins.list' },
+  'agent_plugins.inspect': { tool: 'agent_plugins.list' },
+  'plugins.select': { tool: 'shell.open_page' },
+  'agent_plugins.select': { tool: 'shell.open_page' },
+  'agent_plugins.choose_zip': { exempt: 'owner-input', reason: 'The file chooser supplies the local ZIP for agent_plugins.install.' },
+  'skills.open': { tool: 'shell.open_page' },
+  'skills.list': { tool: 'skills.list' },
+  'skills.files': { tool: 'skills.files' },
+  'skills.github_install': { tool: 'skills_install' },
+  'skills.choose_files': { exempt: 'owner-input', reason: 'Only the owner chooses local skill files, folders, or ZIPs.' },
+  'skills.set_enabled': { tool: 'skills.set_enabled' },
+  'skills.remove': { tool: 'skills.remove' },
+  'external_mcp.open': { tool: 'shell.open_page' },
+  'external_mcp.list': { tool: 'external_mcp_list' },
+  'external_mcp.save': { tool: 'external_mcp_save' },
+  'external_mcp.probe': { tool: 'external_mcp_probe_connection' },
+  'external_mcp.admissions': { tool: 'external_mcp_get_admissions' },
+  'external_mcp.set_access': { tool: 'external_mcp_save' },
+  'external_mcp.remove': { tool: 'external_mcp_delete' },
+  'plugins.surface_frame': { exempt: 'transport', reason: 'The iframe renders the enabled view discovered through plugins.list.' },
   'shell.open_page': { tool: 'shell.open_page' },
   'shell.back': { tool: 'shell.back' },
   'shell.forward': { tool: 'shell.forward' },
+  'shipping.connect': { tool: 'shipping.connect' },
+  'shipping.connections': { tool: 'shipping.connections' },
+  'shipping.verify': { tool: 'shipping.verify' },
+  'shipping.providers': { exempt: 'transport', reason: 'Loads the fixed, bundled provider form descriptors.' },
+  'shipping.credential_save': { exempt: 'owner-input', reason: 'Only the owner may submit the token in the secure form.' },
+  'shipping.download': { tool: 'shipping.download' },
+  'shipping.push_plan': { tool: 'shipping.push_plan' },
+  'shipping.push': { tool: 'shipping.push' },
   'apps.delete': { tool: 'apps.delete' },
   'appearance.get': { tool: 'appearance.get' },
   'appearance.set': { tool: 'appearance.set' },
@@ -35,6 +92,9 @@ export const parity = {
   'apps.list': { tool: 'apps.list' },
   'apps.open': { tool: 'apps.open' },
   'shell.page_context': { tool: 'shell.page_context' },
+  // The sidebar's Jenzi | <app> tabs follow the page: apps.open lands on an app's page (app tab), shell.open_page on a Jenzi one.
+  'shell.sidebar_tab': { tool: 'apps.open' },
+  'shell.app_switcher': { tool: 'apps.open' },
   'workspace.select_tab': { tool: 'apps.open' },
   'workspace.select_file': { tool: 'apps.open' },
   'design.screen.select': { tool: 'apps.open' },
@@ -52,6 +112,13 @@ export const parity = {
   'folders.validate': transport,
   'workspace.read': { tool: 'workspace.read' },
   'workspace.read_source': { tool: 'workspace.read' },
+  'workspace.backend_status': { tool: 'workspace.backend_status' },
+  'workspace.backend_enable': { tool: 'workspace.backend_enable' },
+  'workspace.backend_stop': { tool: 'workspace.backend_stop' },
+  'workspace.backend_admin': { tool: 'workspace.backend_admin' },
+  'app_admin.setup': { exempt: 'owner-input', reason: 'workspace.backend_admin opens the private setup form. Only the owner types the first password.' },
+  'app_admin.sign_in': { exempt: 'owner-input', reason: 'workspace.backend_admin opens the sign-in form. The assistant cannot submit credentials.' },
+  'app_admin.sign_out': { exempt: 'owner-input', reason: 'The owner controls the app’s private sign-in session.' },
   'workspace.board': { tool: 'workspace.board' },
   'workspace.save_file': { tool: 'workspace.write_files' },
   'workspace.preview': transport,
@@ -67,6 +134,7 @@ export const parity = {
   'agent.agy_setup_offer': { exempt: 'owner-approval', reason: 'Displays the global Antigravity setup approval.' },
   'agent.agy_setup_answer': { exempt: 'owner-approval', reason: 'Records the owner’s global Antigravity setup decision.' },
   'agent.reply': chat,
+  'chat.record_voice': { exempt: 'owner-input', reason: 'Only a pointer gesture from the owner starts the microphone; the transcript is an unsent draft.' },
   'shell.theme': { tool: 'appearance.set' },
   'shell.pop_out': { exempt: 'ui-layout', reason: 'Places an existing pane in another window.' },
   'shell.sidebar': { exempt: 'ui-layout', reason: 'Changes only the shell layout.' },
@@ -76,6 +144,11 @@ export const parity = {
   'workspace.undo': { tool: 'workspace.undo_turn' },
   'workspace.undo_turn': { tool: 'workspace.undo_turn' },
   'workspace.turns': { tool: 'workspace.turns' },
+  'workspace.terminal': { tool: 'workspace.terminal' },
+  'terminal.stdin': { exempt: 'owner-input', reason: 'Only the owner writes to the line-mode shell.' },
+  'terminal.scrollback': { exempt: 'owner-input', reason: 'Raw shell output stays in the Workbench.' },
+  'terminal.resize': transport,
+  'terminal.events': transport,
   'workspace.confirmation_answer': { exempt: 'owner-approval', reason: 'Records the owner’s one-time answer in the calling window.' },
   'workspace.add_package': { tool: 'workspace.add_package' },
   'workspace.delete_files': { tool: 'workspace.delete_files' },
@@ -101,6 +174,23 @@ export const parity = {
   'design.canvas.view': { exempt: 'ui-layout', reason: 'Pan and zoom change only the local canvas view.' },
 } satisfies Record<keyof Operations | UiOnlyControl | DelegatedOnlyOperation | typeof phonePreviewOperation, Entry>;
 
+/** Variant-level parity for the optional local Admin, checked with the opted-in tool catalog. */
+export const appBackendParity = {
+  'app_admin.records.list': { tool: 'collections_entry_list' },
+  'app_admin.records.navigate_list': { tool: 'workspace.backend_admin' },
+  'app_admin.records.navigate_new': { tool: 'workspace.backend_admin' },
+  'app_admin.records.navigate_saved': { tool: 'workspace.backend_admin' },
+  'app_admin.records.create.slug': { tool: 'collections_entry_create' },
+  'app_admin.records.create.title': { tool: 'collections_entry_create' },
+  'app_admin.records.create.quantity': { tool: 'collections_entry_create' },
+  'app_admin.records.update.title': { tool: 'collections_entry_update' },
+  'app_admin.records.update.quantity': { tool: 'collections_entry_update' },
+  'app_admin.records.lifecycle.publish': { tool: 'collections_entry_publish' },
+  'app_admin.records.lifecycle.unpublish': { tool: 'collections_entry_unpublish' },
+  'app_admin.records.confirm': { exempt: 'owner-approval', reason: 'Only the owner answers a card for an exact live record change.' },
+  'app_admin.records.cancel': { exempt: 'owner-approval', reason: 'Only the owner can decline a live record change on the card.' },
+} as const satisfies Record<string, Entry>;
+
 type Issue =
   | { kind: 'unmapped-operation'; operation: string }
   | { kind: 'missing-tool'; operation: string; tool: string }
@@ -113,7 +203,7 @@ export function checkParity({ parity, catalog, guideText }: {
 }): Issue[] {
   const issues: Issue[] = [];
   const catalogTools = new Set(catalog);
-  const guidedTools = new Set(Array.from(guideText.matchAll(/\b\w+\.\w+(?:\.\w+)*\b/g), match => match[0]));
+  const guidedTools = new Set(guideText.match(/\b\w+(?:[.-]\w+)*\b/g) ?? []);
   for (const [operation, entry] of Object.entries(parity)) {
     if (!entry) issues.push({ kind: 'unmapped-operation', operation });
     else if ('tool' in entry && !catalogTools.has(entry.tool)) {

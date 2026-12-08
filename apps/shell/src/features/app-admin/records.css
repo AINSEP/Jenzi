@@ -1,0 +1,82 @@
+/* Tovu apps/admin/src/styles.css: Collections fields and existing editor controls. */
+.owner-collections .save-ok { color: var(--ok); font-size: 0.85rem; }
+.owner-collections .save-error { color: var(--danger); font-size: 0.85rem; }
+.owner-collections .editor-title { font-family: var(--font-display); font-size: 1.6rem; font-weight: 700; letter-spacing: -0.01em; padding: 0.6rem 0.2rem; width: 100%; border: none; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; color: var(--fg); }
+.owner-collections .editor-title::placeholder { color: var(--faint); font-weight: 500; }
+.owner-collections .editor-title:focus { outline: none; box-shadow: var(--jini-control-shadow); border-bottom-color: var(--accent-text); }
+.owner-collections .editor-slug { color: var(--muted); font-size: 0.85rem; display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; row-gap: 0.4rem; }
+.owner-collections .editor-slug input { width: 14rem; }
+.owner-collections .visually-hidden { position: absolute; top: 0; left: 0; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+.owner-collections .collections-dynamic-fields { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: var(--space-5) var(--space-6); margin-top: 1rem; display: flex; flex-direction: column; gap: 0.7rem; }
+.owner-collections .collections-dynamic-field { display: flex; flex-direction: column; gap: 0.3rem; }
+.owner-collections .collections-dynamic-field label { font-size: var(--text-2xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.owner-collections :is(.editor-slug, .collections-dynamic-field) input {
+  padding: 0.55rem 0.7rem; border: var(--jini-border-width, 1px) solid var(--jini-control-border); border-radius: var(--r-sm);
+  font-family: var(--font-ui); font-size: var(--text-sm); background: var(--jini-control-bg); color: var(--fg);
+  min-height: 37px; box-sizing: border-box; transition: border-color 0.14s, box-shadow 0.14s;
+  box-shadow: var(--jini-control-shadow-inset, none);
+}
+.owner-collections :is(.editor-slug, .collections-dynamic-field) input:focus { outline: none; border-color: var(--primary); box-shadow: var(--jini-control-shadow-focus); }
+
+/* Tovu apps/admin/src/styles.css: shared page-header, button and list-table rules for the packaged Collections editor. */
+.owner-collections .page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; }
+.owner-collections .page-header-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.owner-collections .page-header .page-kicker {
+  font-size: var(--text-2xs); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0;
+}
+.owner-collections .page-header .page-title {
+  font-family: var(--font-display); font-size: var(--text-xl); font-weight: 700; letter-spacing: -0.01em; color: var(--fg); margin: 0;
+}
+.owner-collections .page-header .page-description { font-size: var(--text-md); color: var(--muted); margin: 0; max-width: 60ch; }
+.owner-collections :is(.page-actions, .jini-page-actions) {
+  display: flex; align-items: center; gap: var(--space-3); flex-shrink: 0; flex-wrap: wrap; max-width: 100%;
+}
+.owner-collections > .jini-page-actions { justify-content: flex-end; }
+.owner-collections .page-actions :where(button, a.btn-secondary), .owner-collections a.jini-btn-primary, .jenzi-record-confirm button {
+  background: var(--primary); color: var(--primary-ink); border: 1px solid transparent;
+  border-radius: var(--r-sm); padding: 0.5rem 0.95rem; cursor: pointer;
+  font-family: var(--font-ui); font-size: 0.85rem; font-weight: 600; letter-spacing: 0.01em;
+  transition: opacity 0.14s, box-shadow 0.14s;
+}
+.owner-collections :is(.page-actions a.btn-secondary, a.jini-btn-primary) { display: inline-flex; align-items: center; text-decoration: none; }
+.owner-collections .page-actions .btn-secondary, .jenzi-record-confirm [data-jini-part="confirm.cancel"] {
+  background: var(--jini-control-bg); color: var(--fg-2); border: var(--jini-border-width, 1px) solid var(--jini-control-border);
+  box-shadow: var(--jini-control-shadow, none);
+}
+.owner-collections .page-actions .btn-warning { background: transparent; color: var(--warning); border: 1px solid var(--warning); }
+.owner-collections .page-actions button:disabled { cursor: not-allowed; opacity: 1; background: var(--surface-3); color: var(--muted); }
+.owner-collections .page-actions button:hover:not(:disabled), .owner-collections a.jini-btn-primary:hover { opacity: 0.88; }
+.owner-collections .page-actions .btn-secondary:hover, .jenzi-record-confirm [data-jini-part="confirm.cancel"]:hover { background: var(--surface-2); opacity: 1; }
+.owner-collections .page-actions .btn-warning:hover:not(:disabled) { background: var(--warning-bg); opacity: 1; }
+.owner-collections .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.owner-collections .list-table {
+  width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--r-lg); overflow: hidden; box-shadow: var(--shadow-sm);
+}
+.owner-collections .list-table :is(th, td) {
+  text-align: left; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); font-size: var(--text-sm); color: var(--fg-2);
+}
+.owner-collections .list-table th {
+  background: var(--surface-2); font-size: var(--text-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted);
+}
+.owner-collections .list-table tbody tr:last-child td { border-bottom: none; }
+
+/* Tovu styles.css's link and entry status rules, scoped to the Records table. */
+.owner-collections .record-title-link { color: var(--link); text-decoration: none; }
+.owner-collections .record-title-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+.owner-collections .list-table .jini-status { padding: 0.15rem 0.55rem; border-radius: var(--r-pill); font-size: 0.72rem; font-weight: 600; white-space: nowrap; }
+.owner-collections .list-table .jini-status-published { background: var(--ok-bg); color: var(--ok); }
+.owner-collections .list-table .jini-status-draft { background: var(--surface-3); color: var(--muted); }
+
+/* Tovu's native confirm-dialog surface, bound to the Jini UI Kit dialog slots. */
+.jenzi-record-confirm {
+  border: var(--jini-border-width, 1px) solid var(--border); border-radius: var(--r-lg); padding: var(--space-6);
+  max-width: 26rem; width: calc(100% - var(--space-6)); box-sizing: border-box;
+  background: var(--surface); color: var(--fg); box-shadow: var(--jini-theme-overlay-shadow);
+  background-image: var(--jini-panel-texture, none); backdrop-filter: var(--jini-panel-backdrop, none);
+}
+.jenzi-record-confirm[open] { display: flex; flex-direction: column; gap: var(--space-4); }
+.jenzi-record-confirm::backdrop { background: var(--jini-theme-overlay-bg); }
+.jenzi-record-confirm h2 { margin: 0; font-family: var(--font-display); font-size: var(--text-lg); font-weight: 700; color: var(--fg); }
+.jenzi-record-confirm .jini-confirm-dialog-body { margin: 0; color: var(--fg-2); font-size: var(--text-md); line-height: 1.5; }
+.jenzi-record-confirm .jini-confirm-dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-3); }

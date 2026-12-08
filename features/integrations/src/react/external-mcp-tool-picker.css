@@ -1,0 +1,497 @@
+/**
+ * @file External-MCP write-tool picker + the per-server tools modal (`ExternalMcpToolsModal.tsx`)
+ * that replaced the old Connection/Tools tab layout — Phase 4 of `ADS-memory/reports/pipeline/
+ * external-mcp-write-tools/implementation-outline.md`. Classes match `ExternalMcpSettingsPanel.tsx`
+ * (`.external-mcp-source`), `ExternalMcpToolsModal.tsx` (`.jini-external-mcp-tools-modal*`), and
+ * `ExternalMcpToolPicker.tsx` (`.jini-external-mcp-tool-*`) verbatim.
+ *
+ * ## Every control here declares `color` explicitly
+ *
+ * This app's global reset (`styles.css:279`) sets `button { background: var(--primary); color:
+ * var(--primary-ink); }` on every bare `<button>`. A rule here that set `background`/`border` but
+ * left `color` alone would WIN the two it named and silently LOSE color back to that reset — the
+ * near-white-on-near-white failure that shipped on the sibling settings card's Edit/Save/Cancel
+ * pills (fixed in Jini `b82cbe95`; a prior instance is `settings-dialog.css:851-865`). So every rule
+ * below that touches a `<button>` or a checkbox `<label>` names `color`, even where the value would
+ * otherwise be inherited correctly — see `styles/__tests__/external-mcp-tool-picker-css.unit.test.ts`
+ * for the regression pin. `.btn-secondary` (`styles.css:1084`) already gets this right on its own,
+ * so the header actions reuse it rather than re-deriving the same rule for Refresh/Cancel.
+ *
+ * ## The scrolling list
+ *
+ * The live higgsfield connection advertises 157 tools. `.jini-external-mcp-tool-list` is the dialog's one
+ * scrolling container, bounded by the dialog's fixed-height flex column (2026-10-13; was its own
+ * `max-height: 22rem` inside a second scrolling modal body), so a wide-open server cannot grow the
+ * dialog to match it, and every
+ * row's tool NAME wraps (`overflow-wrap: anywhere`) rather than clipping or forcing the row wider.
+ * jsdom cannot verify either property (no real layout engine), so both are verified live in the
+ * browser, not by a component test.
+ *
+ * A row's DESCRIPTION no longer follows that "always fully visible" rule (2026-09-13, owner: the
+ * wrapped third-party text ran long enough per row to dominate a 101-row list) — it clamps to 3
+ * lines (one line since 2026-10-13) via `SeeMore` (`ExternalMcpToolPicker.tsx`), with a "See more" toggle rather than a second
+ * scroll-within-a-scroll. Text still is never SLICED — `SeeMore`'s own header explains why the full
+ * string stays in the DOM, just visually clamped, so in-page search and screen readers still see it.
+ */
+
+.external-mcp-source + .external-mcp-source {
+  margin-top: 1rem;
+}
+
+/* Use Tovu's one-card treatment at every width. At wide widths, keep Tools aligned with
+   the card header even when the connection details are expanded. */
+.external-mcp-source-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  background: var(--jini-bg-panel);
+  border: 1px solid var(--jini-border, var(--border));
+  border-radius: var(--jini-radius-sm, var(--r-sm));
+}
+.external-mcp-source-card {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.external-mcp-source-row .jini-ui-source-config-item-card { border: 0; background: transparent; }
+.external-mcp-source-tools-open {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.5rem 12px 0 0;
+  padding: 0.45rem 0.8rem;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--fg-2);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+.external-mcp-source-tools-open:hover {
+  color: var(--fg);
+  border-color: var(--accent-text);
+}
+.external-mcp-source-tools-count {
+  font-size: var(--text-2xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* `ExternalMcpToolsModal.tsx` — widens the shared `.settings-dialog` (`styles.css`) the same way
+   that file's own `.sitemap-modal` widens it for its own wide content; see that rule's comment for
+   why `width`, not just `max-width`, is required against `.settings-dialog-backdrop`'s
+   `place-items: center` shrink-to-fit sizing.
+
+   Redesign (2026-10-13, owner: "the UI is ugly"): ONE surface. The dialog used to be white modal >
+   grey picker panel > white bordered list, with the count/Refresh/Cancel/Save in the grey panel and
+   Close as a second button cluster up top. Now the dialog is a fixed-height flex column — header,
+   toolbar, the list as the one scroller, and a footer pinned under it — and every band shares one
+   horizontal inset, `--tools-pad`, so rows, toolbar and footer line up. A fixed height (not just a
+   max) keeps the dialog from jumping as a search narrows the list. */
+.jini-external-mcp-tools-modal {
+  --tools-pad: var(--space-6);
+  width: 42rem;
+  max-width: calc(100vw - 2rem);
+  height: min(46rem, 85vh);
+  max-height: 85vh;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+.jini-external-mcp-tools-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--tools-pad) var(--space-3);
+}
+.jini-external-mcp-tools-modal-head h2 {
+  margin: 0;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.jini-external-mcp-tools-modal-kicker {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+/* The × close. A bare `<button>`, so `color` and `background` are both named — see this file's
+   header on the global reset. */
+.jini-external-mcp-tools-modal-close {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2)) 0 0;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+}
+.jini-external-mcp-tools-modal-close:hover {
+  color: var(--fg);
+  background: var(--surface-2);
+  opacity: 1;
+}
+/* The dialog focuses this button on open (`useExternalMcpToolsModalEscape`), so its ring shows on
+   every open: the soft `--primary-ring` halo the app's inputs use, not the global 2px outline. */
+.jini-external-mcp-tools-modal-close:focus-visible {
+  outline: none;
+  color: var(--fg);
+  box-shadow: var(--jini-control-shadow-focus);
+}
+.jini-external-mcp-tools-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.external-mcp-tool-picker {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  color: var(--fg);
+}
+
+/* Search, select all/none, Refresh — one quiet row above the list. */
+.jini-external-mcp-tool-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--tools-pad, var(--space-4)) var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+.jini-external-mcp-tool-search {
+  flex: 1 1 12rem;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0.4rem 0.7rem;
+}
+.jini-external-mcp-tool-bulk {
+  display: flex;
+  gap: var(--space-1);
+}
+.jini-external-mcp-tool-toolbar .btn-ghost {
+  padding: 0.4rem 0.6rem;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--fg-2);
+}
+.jini-external-mcp-tool-toolbar .btn-ghost:disabled {
+  color: var(--faint);
+}
+.jini-external-mcp-tool-refresh {
+  margin-left: auto;
+}
+
+/* The one action area — see `ExternalMcpToolPicker.tsx`'s `ToolPickerFooter`. */
+.jini-external-mcp-tool-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-4);
+  padding: var(--space-3) var(--tools-pad, var(--space-4));
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.jini-external-mcp-tool-foot-text {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.jini-external-mcp-tool-count {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+}
+/* A connection that is configured but grants nothing looks identical to a working one at a glance —
+   the same class of quiet failure as an inert write grant, so it gets a distinct color, not just
+   different text. */
+.jini-external-mcp-tool-count[data-zero] {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.jini-external-mcp-tool-footnote {
+  margin: 0.15rem 0 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.jini-external-mcp-tool-actions {
+  display: flex;
+  gap: var(--space-2);
+  flex-shrink: 0;
+  margin-left: auto;
+}
+/* Bare buttons already get `color: var(--primary-ink)` from the app-wide reset — restated here so
+   this rule is legible on its own without requiring a reader to know that default holds. Save is
+   the bare one: the theme's burnt-orange `--primary`, the dialog's one primary action. */
+.jini-external-mcp-tool-actions button {
+  color: var(--primary-ink);
+}
+/* Same tie for a disabled Save: near-white `--primary-ink` on `button:disabled`'s grey fill left the
+   label unreadable. Use the app's disabled label colour. */
+.jini-external-mcp-tool-actions button:disabled {
+  color: var(--muted);
+}
+/* Cancel uses the app's existing secondary variant — restated explicitly rather than left to that
+   class's own definition, for the same legibility reason as the line above. */
+.jini-external-mcp-tool-actions .btn-secondary {
+  color: var(--fg-2);
+}
+/* ...but this (0,2,0) rule loads after `styles.css`'s `.btn-secondary:disabled` (also 0,2,0) and won,
+   so a disabled Cancel kept the enabled label colour and looked clickable (owner, 2026-10-14).
+   Restate the disabled look at higher specificity. */
+.jini-external-mcp-tool-actions .btn-secondary:disabled {
+  color: var(--faint);
+  border-color: var(--border);
+}
+
+.jini-external-mcp-tool-note {
+  margin: var(--space-4) var(--tools-pad, var(--space-4));
+  padding: 0.6rem 0.75rem;
+  color: var(--fg);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  font-size: var(--text-sm);
+}
+.jini-external-mcp-tool-note[role="alert"] {
+  color: var(--danger);
+  background: var(--danger-bg);
+  border-color: var(--danger);
+}
+/* The "switched off" note sits above the toolbar, so it needs no top gap of its own. */
+.external-mcp-tool-picker > .jini-external-mcp-tool-note:first-child {
+  margin-top: 0;
+}
+
+/* The one scroller — see this file's header. Bounded by the dialog's fixed-height flex column
+   (`flex` + `min-height: 0`), not by a `max-height` of its own, so it fills whatever the dialog has. */
+.jini-external-mcp-tool-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* Checkbox + name + badges on line one, "Allow changes" at the right edge of that line, the
+   description on line two, indented to the name. */
+.jini-external-mcp-tool-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-3);
+  row-gap: 0.15rem;
+  padding: var(--space-3) var(--tools-pad, var(--space-4));
+  border-bottom: 1px solid var(--border);
+  color: var(--fg);
+}
+.jini-external-mcp-tool-row:last-child {
+  border-bottom: none;
+}
+.jini-external-mcp-tool-row[data-locked] {
+  background: var(--surface-2);
+}
+
+/* The checkbox hangs into the left padding (negative margin on the label), so on a narrow screen a
+   badge that wraps lines up under the tool NAME, not under the checkbox. */
+.jini-external-mcp-tool-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+  padding-left: calc(16px + var(--space-3));
+}
+
+.jini-external-mcp-tool-enable {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  margin-left: calc(-1 * (16px + var(--space-3)));
+  color: var(--fg);
+  cursor: pointer;
+}
+.jini-external-mcp-tool-row[data-locked] .jini-external-mcp-tool-enable {
+  color: var(--faint);
+  cursor: default;
+}
+
+/* The UI font, not `--font-mono`: these names are read and scanned, not copied (2026-10-13). */
+.jini-external-mcp-tool-name {
+  font-size: var(--text-base);
+  font-weight: 500;
+  color: inherit;
+  /* Long tool names (the outline's own worked example ran to 96 characters) wrap inside the row
+     rather than clipping or forcing the row wider than its container. */
+  overflow-wrap: anywhere;
+}
+
+/* `neutral` (Writes) is a fact, so it is quiet; `warning` (the server says nothing / no longer
+   offers this name) and `danger` (Destructive) keep a colour — see `ToolRowBadge`'s doc. A genuinely
+   declared read-only tool renders no badge at all, so its unremarkable row IS the positive
+   statement (`external-mcp-tool-picker-rules.ts`'s header). */
+.jini-external-mcp-tool-badge {
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--muted);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  padding: 0 0.45rem;
+}
+.jini-external-mcp-tool-badge[data-tone="warning"] {
+  color: var(--warning);
+  background: var(--warning-bg);
+  border-color: transparent;
+}
+.jini-external-mcp-tool-badge[data-tone="danger"] {
+  color: var(--danger);
+  background: var(--danger-bg);
+  border-color: transparent;
+}
+
+/* `SeeMore`'s wrapper — passed as its `className`. The clamp mechanics live in `see-more.css`;
+   typography lives on `.jini-external-mcp-tool-description` below, passed as `textClassName` per that
+   component's own contract. A flex row so the one-line clamp and its toggle share a line; the
+   indent lines the text up under the tool name (checkbox width + the label's gap). */
+.jini-external-mcp-tool-description-wrap {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: calc(16px + var(--space-3));
+}
+
+.jini-external-mcp-tool-description {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  /* R6-capped, but still up to that cap — the text itself still wraps rather than overflowing
+     sideways once the "See more" toggle lifts the clamp. */
+  overflow-wrap: anywhere;
+}
+
+/* Three classes to outrank `see-more.css`'s two-class `.see-more .see-more-toggle`. The focus ring
+   is the same soft `--primary-ring` halo the app's text inputs use, rather than the global 2px
+   orange outline, which boxed a two-word link far too heavily. */
+.jini-external-mcp-tool-row .see-more .jini-external-mcp-tool-description-toggle {
+  flex: 0 0 auto;
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--link);
+  border-radius: var(--r-sm);
+}
+.jini-external-mcp-tool-row .see-more .jini-external-mcp-tool-description-toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--jini-control-shadow-focus);
+}
+
+/* The write grant, as a small pill switch on the row's first line — see `ToolPickerRowItem`. */
+.jini-external-mcp-tool-write {
+  grid-column: 2;
+  grid-row: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0.2rem 0.6rem 0.2rem 0.45rem;
+  color: var(--fg);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  white-space: nowrap;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill);
+  cursor: pointer;
+}
+.jini-external-mcp-tool-write:has(input:checked) {
+  background: var(--primary-dim);
+  border-color: var(--primary);
+}
+.jini-external-mcp-tool-write input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+}
+
+.jini-external-mcp-tool-lock {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding-left: calc(16px + var(--space-3));
+  color: var(--danger);
+  font-size: var(--text-xs);
+}
+
+/* "The assistant is starting" line above the server list (`ExternalMcpAdmissionsBanner.tsx`): a
+   wait, not a fault, so muted text rather than `.external-mcp-banner`'s danger colours. */
+.external-mcp-status {
+  margin: 0;
+  padding: 12px 14px;
+  font-size: 13px;
+  color: var(--jini-text-muted);
+  background: var(--jini-bg-subtle);
+  border: 1px solid var(--jini-border);
+  border-radius: var(--jini-radius-sm);
+}
+
+/* "Add server" in the brand primary (mobile catalog IN-5, 2026-10-06): Jini's own
+   `.external-mcp-add-button` paints it `--jini-accent` — near-black, the only primary action in
+   the admin that is not burnt orange. Two classes so it outranks Jini's one-class rule whichever
+   stylesheet loads last; `color` named too, per this file's header. */
+.external-mcp-source .external-mcp-add-button,
+.external-mcp-add-button.external-mcp-add-button {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-ink);
+}
+
+/* Phones (mobile catalog IN-1, 2026-10-06): the card and its "Tools" button sat side by side as two
+   boxes, so each server's card was a different width (a "Tools 20" button is wider than "Tools 8"),
+   the Remove buttons did not line up, and names truncated at ~12 characters. The row becomes the
+   one card instead — the Jini card inside goes borderless at full width (checkbox, name, Remove),
+   and Tools sits on a second line inside the same box, under the name. Container (2026-10-11): the
+   pane's width, so a desktop pane squeezed by the nav + dock gets the one-card row too. The tools
+   MODAL below stays a viewport rule — it is sized against the screen, not the pane. */
+@container admin-content (max-width: 620px) {
+  .external-mcp-source-row {
+    flex-wrap: wrap;
+    gap: 0;
+    padding-bottom: 10px;
+  }
+  .external-mcp-source-card { flex: 1 1 100%; }
+  .external-mcp-source-tools-open { margin: 0 0 0 42px; }
+}
+
+/* Phones (mobile catalog IN-3, 2026-10-06): the modal is the whole screen. Since the 2026-10-13
+   redesign the picker is already one flat surface with the list as its only scroller, so all this
+   block does is go full-screen and tighten the shared inset. */
+@media (max-width: 640px) {
+  .settings-dialog-backdrop:has(> .jini-external-mcp-tools-modal) { place-items: stretch; }
+  .settings-dialog.jini-external-mcp-tools-modal {
+    --tools-pad: var(--space-4);
+    width: 100%; max-width: none; height: 100dvh; max-height: none;
+    border-radius: 0; padding: 0;
+  }
+  .jini-external-mcp-tool-search { flex-basis: 100%; }
+}

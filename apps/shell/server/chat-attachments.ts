@@ -5,18 +5,19 @@ import { prepareMessageAttachments } from '@jini-ai/daemon';
 import { attachmentCleanupRoutes, attachmentUploadRoutes, createDiskAttachmentStore } from '@jini-ai/daemon/http';
 import { createNodeDispatcher } from '@jini-ai/http-kit/node-bridge';
 import { attachmentHint, attachmentImageType, attachmentText, maxAttachmentBytes, maxBatchBytes, maxFiles } from '../src/shared/attachment-policy.ts';
-import { reporter, routeHost } from './daemon-http.ts';
+import { routeHost } from './daemon-http.ts';
+import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { BadRequest } from './project-tools.ts';
 
 /** Mount Jini's bounded upload routes beside the shell tools and claim only Jini-issued references. */
-export function createChatAttachments(dataDir: string, origin: string) {
+export function createChatAttachments(dataDir: string, origin: string, reporter: ErrorReporter) {
   let mounted: ReturnType<typeof mount> | undefined;
   async function mount() {
     const store = await createDiskAttachmentStore({ uploadDirectory: join(dataDir, 'uploads') }, {
       maxAttachments: maxFiles, maxBatchBytes,
     });
     const dispatcher = createNodeDispatcher({}, { reporter });
-    const host = routeHost(() => Number(new URL(origin).port));
+    const host = routeHost(() => Number(new URL(origin).port), reporter);
     const deps = { store, maxAttachmentBytes };
     for (const route of [...attachmentUploadRoutes({ deps, host }), ...attachmentCleanupRoutes({ deps, host })]) {
       dispatcher.server.route(route);

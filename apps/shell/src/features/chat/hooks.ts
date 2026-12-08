@@ -1,22 +1,28 @@
+import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
+import { defaultExecution, useExecutionSettings } from '@jenzi/ai-providers/react';
+import { publishTerminalAction } from '@jenzi/terminal/react';
 import { publishContentRefresh } from '@jini-ai/admin/shell/lib/content-refresh-bus';
+import { EXECUTION_NAMESPACE } from '@jini-ai/admin/shell/lib/execution-settings-ledger';
+import { publishSettingsRefresh } from '@jini-ai/admin/shell/lib/settings-refresh-bus';
 import { stepPageHistory } from '../../app/history.hooks';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CHAT_DISPLAY_KEYS, readChatDisplayPreferences } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
 import { PREFER_SUBAGENTS_KEY, REPLY_LENGTH_KEY, readAssistantRuntimePreferences } from '@jini-ai/admin/shell/components/AssistantDock/assistant-runtime-preferences';
 import { CHAT_AGENT_PLUGINS_KEY, readChatAgentPlugins } from '@jini-ai/admin/shell/components/AssistantDock/chat-agent-plugin-preferences';
+import { isSelectionNormalizationEcho } from '@jini-ai/admin/shell/components/AssistantDock/local-cli-selection-echo';
 import { useAssistantChats, type UseAssistantChats } from '@jini-ai/admin/shell/hooks/use-assistant-chats.hooks';
 import { decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
 import { createBrowserSessionStore } from '@jini-ai/chat/browser/session-store';
 import { buildTranscript, type AgentEvent, type ChatMessage, type ChatTransport } from '@jini-ai/chat/core';
-import { createAssistantChatsClient, createLastConversationStore, type ChatPaneAgentSelection } from '@jini-ai/chat/react';
+import { createAssistantChatsClient, createLastConversationStore, resolveChatPaneSelection, type ChatPaneAgentSelection } from '@jini-ai/chat/react';
 import { useChatPane, type UseChatPaneOptions } from '@jini-ai/chat/react/chat-pane';
 import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/transports/fetch-sse';
 import { navigation } from '../../app/hooks';
 import { readPageContext } from '../../app/page-context';
 import { ApiError, invoke, shellWindowId } from '../../shared/api';
+import { appAdminPath } from '../../shared/shell-pages';
 import { appIdPattern, engineNames, type AgentReply, type AppSummary, type WindowEvent, type WorkspaceSnapshot } from '../../shared/contracts';
 
-const selectionKey = 'jenzi-engine-selection';
 const newChatDrafts = new Map<string, string>();
 
 /** Jini already caches saved conversations. Keep drafts that don't have a conversation ID yet
@@ -24,7 +30,14 @@ const newChatDrafts = new Map<string, string>();
 export function useScopedChatPane(appId: string | undefined, options: UseChatPaneOptions) {
   const scope = appId ?? 'agent';
   const startedWithoutId = useRef(options.conversationId == null);
-  const pane = useChatPane({ ...options, initialDraft: options.conversationId == null
+  const { selection: requested, agents, onSelectionChange } = options;
+  const choose = useCallback((incoming: ChatPaneAgentSelection) => {
+    // The picker echoes its render-time default while the ledger is hydrating. That
+    // is a display normalization, not a model change the operator asked to save.
+    if (requested && isSelectionNormalizationEcho({ current: requested, incoming, agents, resolveChatPaneSelection })) return;
+    onSelectionChange?.(incoming);
+  }, [requested, agents, onSelectionChange]);
+  const pane = useChatPane({ ...options, onSelectionChange: choose, initialDraft: options.conversationId == null
     ? newChatDrafts.get(scope) ?? options.initialDraft : options.initialDraft });
   const { draft } = pane.composer;
   useLayoutEffect(() => {
@@ -93,19 +106,26 @@ export function useFullDockTitleTooltip(fullTitle: string) {
   return ref;
 }
 
-export function useEngineSelection(appId?: string) {
-  const key = selectionKey + ':' + (appId ?? 'lobby');
-  const [selection, setSelection] = useState<ChatPaneAgentSelection>(() => {
-    // Use the pre-scoping preference as a fixed default, never as a write target.
-    const legacy = readLocal<ChatPaneAgentSelection>(selectionKey, { agentId: 'claude' });
-    const stored = readLocal<ChatPaneAgentSelection>(key, legacy);
-    return Object.hasOwn(engineNames, stored.agentId) ? stored : { agentId: 'claude' };
-  });
-  const onSelectionChange = useCallback((next: ChatPaneAgentSelection) => {
-    setSelection(next);
-    writeLocal(key, next);
-  }, [key]);
-  return { localCliSelection: selection, handleLocalCliSelectionChange: onSelectionChange };
+export function useEngineSelection() {
+  const settings = useExecutionSettings();
+  const config = settings.value ?? defaultExecution;
+  const { agentId: storedAgentId, modelByAgentId, reasoningByAgentId } = config.localCli;
+  const agentId = storedAgentId ?? 'claude';
+  const selection = { agentId, model: modelByAgentId?.[agentId], reasoning: reasoningByAgentId?.[agentId] };
+  function onSelectionChange(next: ChatPaneAgentSelection) {
+    if (!settings.value) return;
+    settings.onChange({ ...config, localCli: { agentId: next.agentId,
+      modelByAgentId: next.model ? { [next.agentId]: next.model } : {},
+      reasoningByAgentId: next.reasoning ? { [next.agentId]: next.reasoning } : {},
+    } });
+  }
+  function setExecutionConfig(change: ExecutionConfig | ((previous: ExecutionConfig) => ExecutionConfig)) {
+    if (!settings.value) return;
+    const next = typeof change === 'function' ? change(settings.value) : change;
+    if (next !== settings.value) settings.onChange(next);
+  }
+  return { localCliSelection: selection, handleLocalCliSelectionChange: onSelectionChange,
+    executionConfig: config, setExecutionConfig, configLoaded: !!settings.value };
 }
 
 async function pickerInventory(rescan = false) {
@@ -203,9 +223,10 @@ export function useScopedThread(appId?: string): UseAssistantChats {
 }
 
 /** Bind scoped turns and workspace refreshes to Jini's fetch SSE transport. */
-export function useScopedTransport({ appId, chats, replyLength, preferSubagents, onReply, onSettled, requestAgyApproval, onConfirmation }: {
+export function useScopedTransport({ appId, chats, executionMode, configLoaded, replyLength, preferSubagents, onReply, onSettled, requestAgyApproval, onConfirmation }: {
   appId?: string; chats: Pick<UseAssistantChats, 'ensureConversationId' | 'persistUserTurn'>; replyLength: string; preferSubagents: boolean;
   onConfirmation: (event: Extract<WindowEvent, { type: 'confirmation' }>) => void;
+  executionMode: ExecutionConfig['mode']; configLoaded: boolean;
   onReply?: (reply: AgentReply) => void; onSettled?: () => void; requestAgyApproval: (signal: AbortSignal) => Promise<void>;
 }) {
   const { ensureConversationId, persistUserTurn } = chats;
@@ -226,7 +247,9 @@ export function useScopedTransport({ appId, chats, replyLength, preferSubagents,
                 if (event.html) confirmations.add(event.token);
                 else confirmations.delete(event.token);
                 onConfirmation(event);
-              } else if (event.type === 'navigate' || event.type === 'history') landing = event;
+              } else if (event.type === 'terminal') publishTerminalAction(event.appId, event.action);
+              else if (event.type === 'execution-settings') publishSettingsRefresh([EXECUTION_NAMESPACE]);
+              else if (event.type === 'navigate' || event.type === 'history') landing = event;
             }
             else {
               if (frame.event === 'end') complete = true;
@@ -236,7 +259,7 @@ export function useScopedTransport({ appId, chats, replyLength, preferSubagents,
         } finally {
           for (const token of confirmations) onConfirmation({ type: 'confirmation', token });
           if (complete) {
-            publishContentRefresh({ resources: ['trash', 'secrets', 'appearance'] });
+            publishContentRefresh({ resources: ['trash', 'secrets', 'appearance', ...(appId ? [appAdminPath(appId, 'content', true)] : [])] });
             if (landing?.type === 'navigate') navigation.navigate({ base: '', routePath: landing.route });
             else if (landing?.type === 'history') stepPageHistory(landing.direction);
           }
@@ -244,7 +267,7 @@ export function useScopedTransport({ appId, chats, replyLength, preferSubagents,
       },
       maxHistoryMessages: 0, maxHistoryMessageChars: 0,
       requestBuilder({ input, message }) {
-        if (!input.agentId || !Object.hasOwn(engineNames, input.agentId)) throw new Error('Choose an available engine.');
+        if (executionMode === 'local-cli' && (!input.agentId || !Object.hasOwn(engineNames, input.agentId))) throw new Error('Choose an available engine.');
         let lastUserIndex = input.history.length - 1;
         while (lastUserIndex >= 0 && input.history[lastUserIndex]?.role !== 'user') lastUserIndex--;
         const previous = input.history[lastUserIndex - 1];
@@ -258,7 +281,7 @@ export function useScopedTransport({ appId, chats, replyLength, preferSubagents,
           method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
           body: JSON.stringify({ tool: 'agent.reply', input: {
             id: appId, windowId: shellWindowId(), windowEvents: true, threadId: input.conversationId ?? undefined, prompt, message, replyLength,
-            pageContext: readPageContext(),
+            pageContext: readPageContext(), requestedMode: executionMode,
             preferSubagents, previousReplyId, replyId: input.assistantMessageId, folders: input.folders,
             attachmentRefs: input.attachments?.map(({ path }) => path),
             selection: { agentId: input.agentId, model: input.context?.model, reasoning: input.context?.reasoning },
@@ -282,7 +305,8 @@ export function useScopedTransport({ appId, chats, replyLength, preferSubagents,
     }, { onLifecycle: ({ phase }) => { if (phase === 'aborted' || !appId && phase === 'settled') onSettled?.(); } });
 
     return { ...transport, async startRun(input, handlers) {
-      if (input.agentId === 'antigravity') await requestAgyApproval(input.signal);
+      if (!configLoaded) throw new Error('Wait for AI agent settings to load.');
+      if (executionMode === 'local-cli' && input.agentId === 'antigravity') await requestAgyApproval(input.signal);
       const conversationId = input.conversationId ?? await ensureConversationId();
       input.signal.throwIfAborted();
       const user = input.history[input.history.map(({ role }) => role).lastIndexOf('user')];
@@ -292,5 +316,5 @@ export function useScopedTransport({ appId, chats, replyLength, preferSubagents,
       }
       return transport.startRun({ ...input, conversationId }, handlers);
     } };
-  }, [appId, ensureConversationId, persistUserTurn, replyLength, preferSubagents, onReply, onSettled, requestAgyApproval, onConfirmation]);
+  }, [appId, ensureConversationId, persistUserTurn, executionMode, configLoaded, replyLength, preferSubagents, onReply, onSettled, requestAgyApproval, onConfirmation]);
 }

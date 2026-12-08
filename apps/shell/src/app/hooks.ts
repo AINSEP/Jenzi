@@ -5,12 +5,12 @@ import { isEscapeOwnedByInnerLayer } from '@jini-ai/admin/shell/lib/escape-owned
 import { orFallbackSync } from '@jini-ai/core/errors/idioms';
 import { useT } from '@jini-ai/ui';
 import type { AgentReply, AppSummary } from '../shared/contracts';
-import { navigation } from './history.hooks';
+import { addonsRoute, navigation, replacePluginAlias } from './history.hooks';
 import { useApps } from '../features/apps';
 import { applyAdminTheme, defaultAdminTheme, resolveColorScheme } from '@jini-ai/ui/theme';
 import { invoke } from '../shared/api';
 import { workspacePath } from '../shared/paths';
-import { pagePaths } from '../shared/shell-pages';
+import { addonsPaths, pagePaths } from '../shared/shell-pages';
 
 export { navigation } from './history.hooks';
 const base = '';
@@ -65,8 +65,18 @@ export function useShell() {
   const apps = useApps({ invoke, openApp, route: pathname });
   const query = new URL(route, window.location.origin).searchParams;
   const requestedId = query.get('app');
+  const providerId = query.get('plugin');
   const [lastId, setLastId] = useState(() => sessionStorage.getItem('jenzi-current-app'));
   const activeApp = apps.apps.find(({ id }) => id === (requestedId ?? lastId));
+  useEffect(() => {
+    const { redirectPath } = addonsRoute(route);
+    if (redirectPath) navigation.navigate({ base, routePath: redirectPath }, { replace: true });
+  }, [route]);
+  useEffect(() => {
+    if (pathname !== '/admin/addons/plugins') return;
+    // Jini's shared linked-state lock navigates on its own fixed admin base.
+    replacePluginAlias(pagePaths.plugins + (providerId ? '?plugin=' + encodeURIComponent(providerId) : ''));
+  }, [pathname, providerId]);
   useEffect(() => {
     if (pathname !== '/board') return;
     // Old task links name a project. Retire the task selection without adding a history entry.
@@ -95,17 +105,26 @@ export const useShellTheme: typeof useAdminTheme = (scope, options) =>
 export function useTranslatedNav() {
   const t = useT();
   return useCallback<NonNullable<import('@jini-ai/admin/react/shell').AdminShellHostProps['translateNav']>>(({ groups }) =>
-    groups.map(({ label, items }) => ({ label: label && t(label), items: items.map(item => ({ ...item, label: t(item.label) })) })), [t]);
+    groups.map(({ label, items }) => ({ label: label && t(label), items: items.map(item => ({
+      ...item, label: t(item.label), href: Object.hasOwn(addonsPaths, item.id) ? addonsPaths[item.id as keyof typeof addonsPaths] : item.href,
+    })) })), [t]);
 }
 
 const visibleLayers = {
   querySelector: (selector: string) =>
     [...document.querySelectorAll(selector)].find((node) => node.getClientRects().length > 0) ?? null,
 };
-const administrationPaths = new Set<string>([pagePaths.settings, pagePaths.appearance, pagePaths.secrets, pagePaths.trash]);
+const administrationPaths = new Set<string>([pagePaths.settings, pagePaths.appearance, pagePaths.secrets, pagePaths.trash,
+  pagePaths.plugins, pagePaths['agent-plugins'], pagePaths.skills, pagePaths.integrations, '/integrations', pagePaths.observability]);
+
+const pluginRefreshEvent = 'jenzi:plugins-refresh';
+export function subscribePluginRefresh(listener: () => void) {
+  window.addEventListener(pluginRefreshEvent, listener);
+  return () => window.removeEventListener(pluginRefreshEvent, listener);
+}
 
 export function useShellDock(pathname: string, workspaceApp: AppSummary | undefined, refresh: () => void) {
-  // Settings, Secrets and Trash are interruptions, not a switch to another project's chat.
+  // Settings, Secrets, Trash and the Add-ons pages are interruptions, not a switch to another project's chat.
   const [lastProject, setLastProject] = useState(workspaceApp);
   const administration = administrationPaths.has(pathname);
   const dockApp = workspaceApp ?? (administration ? lastProject : undefined);
@@ -155,6 +174,7 @@ export function useShellDock(pathname: string, workspaceApp: AppSummary | undefi
     if (workspaceId && reply.workspace) setWorkspaceReply({ id: workspaceId, reply });
   }, [workspaceId, refresh]);
   const onSettled = useCallback(() => {
+    window.dispatchEvent(new Event(pluginRefreshEvent));
     if (workspaceId) setWorkspaceReply({ id: workspaceId });
     else refresh();
   }, [workspaceId, refresh]);

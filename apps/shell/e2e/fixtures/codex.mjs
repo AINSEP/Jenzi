@@ -32,7 +32,9 @@ try {
     const item = /^mcp_servers\.([\w-]+)=\{command=("[^"]+"),args=(\[.*\])\}$/.exec(arg);
     if (item) servers[item[1]] = { command: JSON.parse(item[2]), args: JSON.parse(item[3]) };
   }
-  record({ roster: await listMcpRoster(servers) });
+  const external = prompt.includes('Fixture delegated MCP lookup')
+    ? { name: 'lookup_fixture', query: 'lookup_fixture', input: { item: 'codex' }, result: 'fixture:codex' } : undefined;
+  record({ roster: await listMcpRoster(servers, undefined, external) });
 } catch (error) { record({ rosterError: error.message }); }
 for (const event of [
   { type: 'thread.started', thread_id: randomUUID() },

@@ -9,3 +9,4 @@
 packages:
   - "apps/*"
   - "packages/*"
+  - features/*

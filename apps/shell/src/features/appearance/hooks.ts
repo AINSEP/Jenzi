@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type RefObject } from 'react';
 import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
 import { invoke } from '../../shared/api';
-import type { AppearanceSettings, AppearanceState } from '../../shared/appearance';
+import type { AppearanceSettings, AppearanceState, ColorMode } from '../../shared/appearance';
 import { defaultTheme, isBuiltInTheme, maxThemeCssBytes, validateThemeCss } from '../../shared/appearance';
 import {
   checkThemePackage, exportPackage as buildPackage, fromBase64, maxManifestBytes, maxPackageFontBytes, previewFromCss, templatePackage,
@@ -14,6 +14,26 @@ import { baseTheme, exportThemeCss, getAppearance, readAccent, setAppearance, su
 export const useAppearanceState = () => useSyncExternalStore(subscribeAppearance, getAppearance);
 /** Color mode for AdminShell's colorScheme. */
 export const useColorMode = () => useAppearanceState().mode;
+export const modeIcons: Record<ColorMode, string> = { light: 'sun-line', dark: 'moon-line', system: 'computer-line' };
+
+// Follow the scheme AdminShell has painted, including OS changes while the preference is System.
+function subscribeColorScheme(listener: () => void) {
+  const observer = new MutationObserver(listener);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-color-scheme'] });
+  return () => observer.disconnect();
+}
+const readColorScheme = () => document.documentElement.dataset.colorScheme === 'dark' ? 'dark' : 'light';
+
+export function useColorModeToggle() {
+  const scheme = useSyncExternalStore(subscribeColorScheme, readColorScheme);
+  const { change } = useAppearanceChanges();
+  const mode = scheme === 'dark' ? 'light' : 'dark';
+  return {
+    icon: modeIcons[mode],
+    label: mode === 'light' ? 'Switch to light mode' : 'Switch to dark mode',
+    toggle: () => change({ mode }),
+  };
+}
 
 /** The accent painted right now, in the active scheme: what the colour well shows when the owner has no pick. */
 function subscribeAccent(listener: () => void) {
@@ -151,13 +171,8 @@ const message = (error: unknown) => error instanceof Error ? error.message : 'Je
 // A save belongs to the window, not to the Appearance route that started it.
 let accentTimer: ReturnType<typeof setTimeout> | undefined;
 
-export function useAppearance() {
-  const look = useAppearanceState();
+function useAppearanceChanges() {
   const [error, setError] = useState('');
-  const [name, setName] = useState('');
-  const [css, setCss] = useState('');
-  const [importError, setImportError] = useState('');
-  const [busy, setBusy] = useState(false);
 
   async function persist(patch: Partial<AppearanceSettings>) {
     try {
@@ -180,6 +195,16 @@ export function useAppearance() {
     clearTimeout(accentTimer);
     accentTimer = setTimeout(() => void persist({ accent }), 250);
   }
+  return { error, change, changeAccent };
+}
+
+export function useAppearance() {
+  const look = useAppearanceState();
+  const { error, change, changeAccent } = useAppearanceChanges();
+  const [name, setName] = useState('');
+  const [css, setCss] = useState('');
+  const [importError, setImportError] = useState('');
+  const [busy, setBusy] = useState(false);
 
   async function run(action: () => Promise<AppearanceState>, onDone?: () => void) {
     if (busy) return;

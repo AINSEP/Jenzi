@@ -1,20 +1,38 @@
+import { PluginError } from '@jenzi/plugins';
+import { AgentPluginError } from '@jenzi/agent-plugins';
+import { bindSkillsTools } from '@jenzi/skills/tools';
+import { openIntegrationsStore } from '@jenzi/integrations';
+import { adminSurfaceBootstrapHeaders } from '@jini-ai/agent-plugins/admin-surfaces';
+import { bindPlugins, type PluginSurfaceHandlers } from './composition/slices/plugins.ts';
+import { bindAgentPlugins } from './composition/slices/agent-plugins.ts';
+import { bindSkills } from './composition/slices/skills.ts';
+import { bindIntegrations } from './composition/slices/integrations.ts';
+import { bindAppBackend } from './composition/slices/app-backend.ts';
+import { attachInstalledSkills } from './composition/installed-extension-tools.ts';
+import { followPluginActivation, providerActivations } from './composition/bridges/plugins-agent-plugins.ts';
+import { seedJenziGuidance } from './agent-guidance.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { redactSecrets, resolveApproval, ToolInputError } from '@jini-ai/core';
 import type { NativeFolderPicker } from '@jini-ai/cms/fs-files/native-folder-picker';
 import type { AgentEvent } from '@jini-ai/chat/core';
+import { formatIncidentCopy, NOOP_OPERATION_TRACKER } from '@jini-ai/core/errors/reporter';
 import { createSseStream } from '@jini-ai/core/contracts/server';
 import { createInactivityWatchdog } from '@jini-ai/daemon';
-import { sendWebResponse } from '@jini-ai/http-kit/node-bridge';
+import { createNodeDispatcher, sendWebResponse } from '@jini-ai/http-kit/node-bridge';
 import { createConfirmationStore, renderConfirmationDocument } from '@jini-ai/ui/mcp-ui/surfaces';
 import { appIdPattern, engineNames, phonePreviewOperation, type AgentReply, type EngineId, type EngineSelection, type PreviewObservation, type PreviewRuntimeReport, type WindowEvent } from '../src/shared/contracts.ts';
-import { maxPreviewErrorLength, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
+import { maxPreviewErrorLength, previewRenderFailureMessage, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { designId } from './design/store.ts';
-import { createAgentRuntime } from './agent.ts';
+import { createAgentRuntime, operator } from './agent.ts';
 import { createChatHistory } from './chat-history.ts';
 import { attachedFolders, bindFolders, FolderPickerBusy } from './folders.ts';
 import { createChatAttachments } from './chat-attachments.ts';
-import { reporter, routeHost } from './daemon-http.ts';
+import { routeHost } from './daemon-http.ts';
+import { createObservability } from './composition/observability.ts';
+import { createObservabilityRoutes } from './composition/observability-routes.ts';
+import type { ShippingTransport } from '../../../features/shipping/src/github.ts';
+import { isShippingTool } from './composition/slices/shipping.ts';
 import { BadRequest, createProjectTools, object, string, type AgentToolScope } from './project-tools.ts';
 import { expoRegistry, ExpoSetupRequired } from './expo-cache.ts';
 import type { LinkedPreviewListeners } from './linked.ts';
@@ -22,13 +40,18 @@ import { turnPageContext } from './page-context.ts';
 import type { PortPlan } from './port-plan.ts';
 import { expoDependencies } from './starter.ts';
 import { createWorkspaceTerminal } from './terminal.ts';
+import { openExecutionSettings, settingsPath } from '@jenzi/ai-providers/settings';
+import { providerRoutes, providerRoutesPrefix } from '@jenzi/ai-providers/routes';
+import { endpoint } from '@jenzi/ai-providers/vendor';
+import { resolveTurnCredential } from '@jenzi/ai-providers/turn';
+import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
 
 async function readJson(request: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
   let bytes = 0;
   for await (const chunk of request.iterator({ destroyOnReturn: false })) {
     bytes += chunk.length;
-    if (bytes > 512_000) throw new BadRequest('Request is too large.');
+    if (bytes > 512_000) throw new BadRequest('Request is too large. The JSON body limit is 512,000 bytes.');
     chunks.push(chunk);
   }
   try { return JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks))); }
@@ -42,16 +65,59 @@ function engineSelection(value: unknown): EngineSelection {
     reasoning: reasoning === undefined ? undefined : string(reasoning, 40) };
 }
 
+function executionSelection(value: unknown): ExecutionConfig {
+  const { localCli, byok, mode } = object(value);
+  const local = object(localCli);
+  const hosted = object(byok);
+  if ((mode !== 'local-cli' && mode !== 'byok') || local.agentId == null) throw new BadRequest('Invalid execution selection.');
+  const models = local.modelByAgentId === undefined ? {} : object(local.modelByAgentId);
+  const efforts = local.reasoningByAgentId === undefined ? {} : object(local.reasoningByAgentId);
+  const { agentId, model, reasoning } = engineSelection({ agentId: local.agentId,
+    model: models[String(local.agentId)], reasoning: efforts[String(local.agentId)] });
+  if ((hosted.protocol !== 'anthropic' && hosted.protocol !== 'openai') || hosted.providerId !== hosted.protocol) {
+    throw new BadRequest('Choose a supported provider.');
+  }
+  const baseUrl = endpoint(hosted.protocol, hosted.providerId, hosted.baseUrl);
+  if (!baseUrl) throw new BadRequest('Choose the provider’s fixed vendor endpoint.');
+  const maxTokens = hosted.maxTokens;
+  if (maxTokens !== undefined && (typeof maxTokens !== 'number' || !Number.isSafeInteger(maxTokens) || maxTokens <= 0)) {
+    throw new BadRequest('Invalid output token limit.');
+  }
+  return { mode, localCli: { agentId, modelByAgentId: model ? { [agentId]: model } : {},
+    reasoningByAgentId: reasoning ? { [agentId]: reasoning } : {} },
+  byok: { apiKey: '', protocol: hosted.protocol, providerId: hosted.protocol,
+    baseUrl, model: string(hosted.model, 130), maxTokens } };
+}
+
 function json(response: ServerResponse, status: number, value: unknown) {
   response.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
   response.end(JSON.stringify(value));
 }
 
 /** Host browser actions and the PTY routes on the same loopback origin. */
-export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome }: {
+export async function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport }: {
   dataDir: string; repoRoot: string; origin: string; folderPicker: NativeFolderPicker; portPlan: PortPlan;
-  linkedPreview?: LinkedPreviewListeners; agyConfigHome?: string;
+  linkedPreview?: LinkedPreviewListeners; agyConfigHome?: string; pluginSurfaceHandlers?: PluginSurfaceHandlers; skillFetch?: typeof fetch;
+  providerAdapters?: import('@jini-ai/agent-runtime/providers/tool-turn').ProviderTurnAdapters; externalMcpTestOrigin?: string; shippingTransport?: ShippingTransport;
 }) {
+  const observability = createObservability(dataDir);
+  const { reporter, ingress } = observability;
+  function refusal(error: unknown): { status: number; body: { error: string; code?: string } } | undefined {
+    if (error instanceof PluginError || error instanceof AgentPluginError) {
+      return { status: 422, body: { error: error.message, code: error.code } };
+    }
+    if (error instanceof FolderPickerBusy || error instanceof BadRequest || error instanceof ToolInputError || error instanceof ExpoSetupRequired) {
+      return { status: error instanceof FolderPickerBusy ? 409 : 400, body: { error: error.message } };
+    }
+  }
+  function incident(error: unknown, step: string, operation: string, message: string, action: string) {
+    const failed = reporter.describe({ error, step, scope: 'shell', operation, tracker: NOOP_OPERATION_TRACKER,
+      fallback: { message, action } }, { audience: 'signed-in' });
+    const errorId = failed.receipt?.errorId;
+    return { error: formatIncidentCopy({ message: message + ' ' + action, reference: errorId }), errorId };
+  }
+  const chatIncident = (error: unknown) => incident(error, 'Run engine', 'jenzi.chat',
+    'Jenzi could not finish this reply.', 'Try sending your message again.');
   type Offer = { revision?: string; reportsErrors: boolean };
   type Shown = { version: number; visible: boolean; order: number; artifact: Offer };
   type PreviewConnection = {
@@ -82,33 +148,56 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
   const notifyWorkspace = (id: string) => {
     for (const view of previewViews.values()) if (view.id === id) view.notify?.();
   };
-  const projects = createProjectTools(dataDir, origin, notifyWorkspace, portPlan, linkedPreview, previewObservation);
+  const [plugins, guidanceSeed] = await Promise.all([bindPlugins(dataDir, pluginSurfaceHandlers), seedJenziGuidance({ dataDir, repoRoot }).catch(() => {
+    console.warn('[Jenzi] Local guidance is unavailable. Chat and workspace tools are still available.');
+    return undefined;
+  })]);
+  const agentPlugins = await bindAgentPlugins(dataDir, providerActivations(plugins.service));
+  const skills = await bindSkills({ dataDir, origin, ownerId: operator.id, observability, skillFetch });
+  await followPluginActivation(plugins.service, agentPlugins.service);
+  const execution = await openExecutionSettings(dataDir, operator);
+  const appBackend = bindAppBackend(dataDir, origin, reporter);
+  const integrationsStore = openIntegrationsStore(dataDir);
+  const installedSkills = attachInstalledSkills(skills.service, operator.id, reporter, { store: integrationsStore, testOrigin: externalMcpTestOrigin }, guidanceSeed);
+  const integrations = bindIntegrations({ origin, ownerId: operator.id, observability, store: integrationsStore, federation: installedSkills.federation });
+  const projects = createProjectTools(dataDir, origin, notifyWorkspace, portPlan, linkedPreview, previewObservation, plugins, agentPlugins, observability, execution,
+    bindSkillsTools(skills.service, operator.id), appBackend, integrations, operator.id, shippingTransport);
   const history = createChatHistory(dataDir, projects.readApp);
   const folders = bindFolders(folderPicker);
-  const agents = createAgentRuntime(dataDir, repoRoot, projects, portPlan, { agyConfigHome });
-  const attachments = createChatAttachments(dataDir, origin);
-  const terminals = createWorkspaceTerminal({ origin, projectRoot: projects.root });
+  const agents = createAgentRuntime(dataDir, repoRoot, projects, portPlan, observability, { agyConfigHome, providerAdapters,
+    installedSkills });
+  const observabilityRoutes = createObservabilityRoutes(origin, observability, operator.id, agents.listToolGaps);
+  const attachments = createChatAttachments(dataDir, origin, reporter);
+  const terminals = createWorkspaceTerminal({ origin, projectRoot: projects.root, reporter });
   const shutdown = new AbortController();
   const pending = new Set<Promise<void>>();
-  const { scheduler } = routeHost(() => Number(new URL(origin).port));
+  const providerHost = routeHost(() => Number(new URL(origin).port), reporter);
+  const { scheduler } = providerHost;
+  const providerHttp = createNodeDispatcher({}, { reporter });
+  for (const route of providerRoutes({ credentials: execution.credentials, operator, host: providerHost })) providerHttp.server.route(route);
   const activeRuns = new Set<string>();
-  const workspaceApprovals = new Map<string, { windowId: string; answer: (approved: boolean) => void }>();
+  const workspaceApprovalTokens = createConfirmationStore({ randomToken: randomUUID, ttlMs: 90_000 });
+  const workspaceApprovals = new Map<string, { windowId: string; binding: Readonly<Record<string, string | number>>;
+    answer: (approved: boolean) => void }>();
   function workspaceConfirmation(windowId: string, signal: AbortSignal, emit: (event: WindowEvent) => void): NonNullable<AgentToolScope['onConfirm']> {
-    return async ({ title, description, details }) => {
-      const token = randomUUID();
+    return async ({ binding: review, ...card }) => {
+      const { title } = card;
+      const binding = { ...review, windowId, ownerId: operator.id };
+      const { token } = workspaceApprovalTokens.mint({ binding, summary: title });
       const params = { token, windowId };
       const toolName = 'workspace.confirmation_answer';
       try {
         const answer = await resolveApproval({ signal: AbortSignal.any([signal, AbortSignal.timeout(90_000)]), askHuman: () => new Promise(resolve => {
-          workspaceApprovals.set(token, { windowId, answer: approved =>
+          workspaceApprovals.set(token, { windowId, binding, answer: approved =>
             resolve(approved ? { confirmed: true } : { confirmed: false, reason: 'declined' }) });
-          emit({ type: 'confirmation', token, html: renderConfirmationDocument({ title, description, details,
+          emit({ type: 'confirmation', token, html: renderConfirmationDocument({ ...card,
             confirm: { label: 'Allow once', toolName, params: { ...params, decision: 'approve' } },
             cancel: { label: 'Deny', toolName, params: { ...params, decision: 'deny' } },
           }) });
         }) });
         return answer.confirmed ? 'confirm' : 'deny';
       } finally {
+        workspaceApprovalTokens.redeem({ token, binding });
         if (workspaceApprovals.delete(token)) emit({ type: 'confirmation', token });
       }
     };
@@ -243,8 +332,17 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
     }
     if (artifact.reportsErrors && artifact.revision && artifact.revision === input.revision) {
       const { kind, message } = object(input.report);
-      if (kind !== 'error' && kind !== 'unhandledrejection') throw new BadRequest('Invalid preview report.');
-      const clean = redactPreviewMessage(redactSecrets({ input: string(message, maxPreviewErrorLength) }), maxPreviewErrorLength);
+      if (kind !== 'error' && kind !== 'unhandledrejection' && kind !== 'render') throw new BadRequest('Invalid preview report.');
+      const text = string(message, maxPreviewErrorLength);
+      if (kind === 'render') {
+        // Only the connected view's visible, acknowledged revision owns durable capture.
+        if (!view.notify || !view.shown?.visible || view.shown.version !== version || view.shown.artifact !== artifact) return {};
+        observability.withApp({ appId: id, revision: artifact.revision }, () => reporter.record({
+          error: new Error(previewRenderFailureMessage), step: 'Recover preview render', operation: 'jenzi.preview.render',
+        }, { tracker: 'skip' }));
+      }
+      const clean = kind === 'render' ? previewRenderFailureMessage
+        : redactPreviewMessage(redactSecrets({ input: text }), maxPreviewErrorLength);
       if (clean) {
         view.errors.push({ revision: artifact.revision, kind, message: clean });
         if (view.errors.length > 20) view.errors.shift();
@@ -253,8 +351,7 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
     return {};
   }
 
-  async function reply(input: Record<string, unknown>, requestSignal: AbortSignal, onEvent: (event: AgentEvent) => void, receivedAt: number, onWindowEvent?: (event: WindowEvent) => void): Promise<AgentReply> {
-    const selection = engineSelection(input.selection);
+  async function reply(input: Record<string, unknown>, requestSignal: AbortSignal, onEvent: (event: AgentEvent) => void, receivedAt: number, onWindowEvent?: (event: WindowEvent) => void, ownerCookie?: string): Promise<AgentReply> {
     const prompt = string(input.prompt, 60_000).trim();
     if (!prompt) throw new BadRequest('Enter a message.');
     const id = input.id === undefined ? undefined : string(input.id, 36);
@@ -276,12 +373,27 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
       onTimeout: () => idle.abort(new Error('The engine made no progress for three minutes.')) });
     const signal = AbortSignal.any([requestSignal, idle.signal]);
     const onProgress = () => { if (!signal.aborted) watchdog.noteActivity({}); };
-    const scope: AgentToolScope = { replyLength, onLanding: onWindowEvent, windowId, userMessage: message ?? prompt,
+    const scope: AgentToolScope = { replyLength, onLanding: onWindowEvent, onTerminal: onWindowEvent, windowId, userMessage: message ?? prompt,
+      onExecutionSettingsChanged: onWindowEvent && (() => onWindowEvent({ type: 'execution-settings' })),
       pageContext: windowId ? turnPageContext(input.pageContext) : null, preferSubagents: input.preferSubagents !== false };
     const attachmentRunId = randomUUID();
     if (windowId && onWindowEvent) scope.onConfirm = workspaceConfirmation(windowId, signal, onWindowEvent);
+    const page = scope.pageContext;
+    const adminQuery = page?.page === 'app-admin' ? new URL(page.route, origin).searchParams : undefined;
+    if (id && ownerCookie && scope.onConfirm && page?.page === 'app-admin' && page.appId === id &&
+        adminQuery?.get('app') === id && adminQuery.get('local') === '1') {
+      scope.ownerEntries = appBackend.ownerEntries(id, ownerCookie);
+    }
     let result: AgentReply = { text: '' };
     try {
+      const committed = await execution.load();
+      signal.throwIfAborted();
+      if (input.requestedMode !== undefined && input.requestedMode !== committed.mode) {
+        throw new BadRequest('The execution mode changed. Wait for Settings to refresh and try again.');
+      }
+      const selection = committed.mode === 'local-cli' ? engineSelection(input.selection) : undefined;
+      const credential = committed.mode === 'byok' ? await resolveTurnCredential(committed, operator.id, execution.credentials) : null;
+      if (!selection && !credential) throw new BadRequest('Connect a provider and choose its model in AI agent Settings.');
       if (id) {
         try { scope.designTurn = await projects.design.beginTurn(id); }
         catch (error) { reporter.record({ error, step: 'Read Design turn baseline', operation: 'jenzi.design' }); }
@@ -292,14 +404,17 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
       const folderNote = paths.length ? '\n\nFolders attached by the user (local paths): ' + JSON.stringify(paths) : '';
       const note = (upload?.notice ?? '') + folderNote;
       const approved = paths.length ? { ...upload?.fields, extraAllowedDirs: paths } : upload?.fields;
-      const text = await agents.run({ workspaceId: id, selection, prompt: prompt + note, message: message === undefined ? undefined : message + note,
-        attachments: approved, conversationId, previousReplyId, replyId, receivedAt, scope, signal, onEvent, onProgress });
+      const turn = { workspaceId: id, prompt: prompt + note,
+        message: message === undefined ? undefined : message + note, attachments: approved,
+        conversationId, previousReplyId, replyId, receivedAt, scope, signal, onEvent, onProgress };
+      const text = credential ? await agents.runProvider(turn, credential) : await agents.run({ ...turn, selection: selection! });
       result = { text, workspace: scope.workspace?.updated, app: scope.workspace?.renamedApp };
     } catch (error) {
-      const message = idle.signal.aborted ? (idle.signal.reason as Error).message
-        : error instanceof Error ? error.message : 'The engine failed.';
-      if (!requestSignal.aborted) reporter.record({ error, step: 'Run engine', operation: 'jenzi.chat' });
-      result = { text: '', error: message, workspace: scope.workspace?.updated, app: scope.workspace?.renamedApp };
+      const failure = requestSignal.aborted ? { error: 'The chat request was cancelled.' }
+        : idle.signal.aborted ? { error: (idle.signal.reason as Error).message }
+        : refusal(error)?.body ?? observability.withApp(scope.workspace && { appId: scope.workspace.id,
+          revision: scope.workspace.snapshot.revision.revisionId }, () => chatIncident(error));
+      result = { text: '', ...failure, workspace: scope.workspace?.updated, app: scope.workspace?.renamedApp };
     } finally {
       watchdog.cancel({});
       if (id && scope.designTurn?.edits.size && !shutdown.signal.aborted) {
@@ -317,46 +432,155 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
     return result;
   }
 
-  async function streamReply(input: Record<string, unknown>, response: ServerResponse, signal: AbortSignal, receivedAt: number) {
+  function openToolStream(response: ServerResponse, signal: AbortSignal) {
     let cursor = 0;
-    const stream = createSseStream<{ kind: string; opaqueCursor: string; data: unknown }>({ scheduler }, { signal, formatEvent: ({ event }) =>
+    const cacheControl = response.getHeader('Cache-Control');
+    const headers = typeof cacheControl === 'string' ? { 'cache-control': cacheControl + ', no-transform' } : undefined;
+    const stream = createSseStream<{ kind: string; opaqueCursor: string; data: unknown }>({ scheduler }, { signal, headers, formatEvent: ({ event }) =>
       `id: ${event.opaqueCursor}\nevent: ${event.kind}\ndata: ${JSON.stringify(event.data)}\n\n` });
     function send(kind: string, data: unknown) {
       stream.send({ event: { kind, data, opaqueCursor: String(++cursor) } });
     }
     const output = sendWebResponse({ response: stream.response, res: response });
+    return { send, async close() { stream.end(); await output; } };
+  }
+
+  async function streamReply(input: Record<string, unknown>, response: ServerResponse, signal: AbortSignal, receivedAt: number, ownerCookie?: string) {
+    const stream = openToolStream(response, signal);
+    const { send } = stream;
     let landing: Extract<WindowEvent, { type: 'navigate' | 'history' }> | undefined;
     try {
       const result = await reply(input, signal, (event) => send('agent', event), receivedAt,
         input.windowEvents === true && input.windowId ? (event) => {
           if (event.type === 'navigate' || event.type === 'history') landing = event;
           else send('window', event);
-        } : undefined);
+        } : undefined, ownerCookie);
       if (result.workspace) send('workspace', result.workspace);
       if (result.app) send('app', result.app);
-      if (result.error) send('error', { message: result.error });
+      if (result.error) send('error', { message: result.error, errorId: result.errorId });
       else {
         if (landing) send('window', landing);
         send('end', {});
       }
     } catch (error) {
-      send('error', { message: error instanceof Error ? error.message : 'The engine failed.' });
+      if (!signal.aborted) {
+        const failure = refusal(error)?.body ?? chatIncident(error);
+        send('error', { message: failure.error, errorId: 'errorId' in failure ? failure.errorId : undefined });
+      }
     } finally {
-      stream.end();
-      await output;
+      await stream.close();
     }
   }
 
+  async function streamSourcePush(input: Record<string, unknown>, response: ServerResponse, signal: AbortSignal) {
+    const windowId = string(input.windowId, 36);
+    if (!appIdPattern.test(windowId)) throw new BadRequest('Use Ship in the owning Jenzi window.');
+    const stream = openToolStream(response, signal);
+    try {
+      const onConfirm = workspaceConfirmation(windowId, signal, event => stream.send('window', event));
+      const result = await projects.shipping.dispatch('shipping.push', input, signal, { windowId, onConfirm });
+      stream.send('result', result);
+    } catch (error) {
+      if (!signal.aborted) stream.send('error', refusal(error)?.body ??
+        incident(error, 'Push approved source', 'jenzi.shipping', 'Jenzi could not finish the push.',
+          'Check the GitHub branch before planning again.'));
+    } finally {
+      await stream.close();
+    }
+  }
+
+  async function pluginSurfaceRequest(request: IncomingMessage, response: ServerResponse, path: string, asset: boolean) {
+    if (request.headers.host !== new URL(origin).host) return json(response, 403, { error: 'This action requires the local Jenzi shell.' });
+    if (asset) {
+      const match = /^\/api\/plugin-assets\/([^/]+)\/([^/]+)\/(.+)$/.exec(path);
+      if (!match) return json(response, 404, { error: 'Plugin asset not found.' });
+      if (request.method !== 'GET') return json(response, 405, { error: 'Expected a GET request.' });
+      const [, pluginId, surfaceId, file] = match.map(decodeURIComponent);
+      const result = await plugins.surfaces.serve({ pluginId: pluginId!, surfaceId: surfaceId!, path: file! });
+      if (!result.ok) return json(response, 404, { error: 'Plugin asset not found.' });
+      response.writeHead(200, result.headers);
+      response.end(result.body);
+      return;
+    }
+    const match = /^\/api\/plugins\/([^/]+)\/surfaces(?:\/([^/]+)\/(action|bootstrap))?$/.exec(path);
+    if (!match) return json(response, 404, { error: 'Plugin surface not found.' });
+    const [, plugin, surface, operation] = match;
+    const pluginId = decodeURIComponent(plugin!);
+    if (!operation) {
+      if (request.method !== 'GET') return json(response, 405, { error: 'Expected a GET request.' });
+      if (request.headers.origin !== origin && request.headers['sec-fetch-site'] !== 'same-origin') {
+        return json(response, 403, { error: 'This action requires the local Jenzi shell.' });
+      }
+      return json(response, 200, await plugins.surfaces.list(pluginId));
+    }
+    if (request.headers.origin !== origin) return json(response, 403, { error: 'This action requires the local Jenzi shell.' });
+    if (request.method !== 'POST' || request.headers['content-type'] !== 'application/json') {
+      return json(response, 400, { error: 'Expected a JSON POST request.' });
+    }
+    const surfaceId = decodeURIComponent(surface!);
+    const input = object(await readJson(request));
+    if (operation === 'action') {
+      const outcome = await plugins.surfaces.dispatch({ pluginId, surfaceId, action: string(input.action, 128), payload: input.payload });
+      return json(response, 200, outcome);
+    }
+    const bootstrap = await plugins.surfaces.bootstrap({ pluginId, surfaceId });
+    if (!bootstrap) return json(response, 404, { error: 'Plugin surface not found.' });
+    response.writeHead(200, adminSurfaceBootstrapHeaders());
+    response.end(JSON.stringify(bootstrap));
+  }
+
   function handle(request: IncomingMessage, response: ServerResponse, next: () => void) {
+    ingress(() => handleRequest(request, response, next));
+  }
+
+  function handleRequest(request: IncomingMessage, response: ServerResponse, next: () => void) {
     const receivedAt = Date.now();
+    const path = (request.url ?? '').split('?', 1)[0]!;
+    if (path.startsWith('/api/ship/')) {
+      const task = projects.shipping.download(request, response, path);
+      pending.add(task);
+      void task.finally(() => pending.delete(task));
+      return;
+    }
+    if (appBackend.matches(path)) {
+      const task = appBackend.handle(request, response, projects.readApp);
+      pending.add(task);
+      void task.finally(() => pending.delete(task));
+      return;
+    }
+    const addOn = integrations.matches(path) ? integrations : skills.matches(path) ? skills : undefined;
+    if (addOn) {
+      const task = addOn.handle(request, response);
+      pending.add(task);
+      void task.finally(() => pending.delete(task));
+      return;
+    }
+    if (observabilityRoutes.matches(path)) {
+      void observabilityRoutes.handle(request, response);
+      return;
+    }
+    const isAsset = /^\/api\/plugin-assets(?:\/|$)/.test(path);
+    if (isAsset || /^\/api\/plugins(?:\/|$)/.test(path)) {
+      const task = pluginSurfaceRequest(request, response, path, isAsset).catch((error: unknown) => {
+        if (response.destroyed) return;
+        if (response.headersSent) { response.destroy(); return; }
+        const invalid = error instanceof BadRequest || error instanceof URIError;
+        json(response, invalid ? 400 : 404, { error: error instanceof BadRequest ? error.message : 'Plugin surface not found.' });
+      });
+      pending.add(task);
+      void task.finally(() => pending.delete(task));
+      return;
+    }
     const isTool = request.url === '/api/tools/call';
     const isPreview = request.url?.startsWith('/api/preview/changes?');
     const isTerminal = /^\/api\/terminals(?:[/?]|$)/.test(request.url ?? '');
+    const isExecution = request.url === settingsPath;
+    const isProvider = request.url?.startsWith(providerRoutesPrefix) && !isExecution;
     const isAttachment = /^\/api\/attachments(?:\?|$)/.test(request.url ?? '');
     const isDesign = /^\/api\/design\/(?:asset|capture)(?:\?|$)/.test(request.url ?? '');
-    if (!isTool && !isPreview && !isTerminal && !isAttachment && !isDesign) return next();
+    if (!isTool && !isPreview && !isTerminal && !isAttachment && !isDesign && !isExecution && !isProvider) return next();
     const fromShell = request.headers.origin === origin ||
-      ((isPreview || isTerminal || isDesign) && request.method === 'GET' && request.headers['sec-fetch-site'] === 'same-origin');
+      ((isPreview || isTerminal || isDesign || isExecution || isProvider) && request.method === 'GET' && request.headers['sec-fetch-site'] === 'same-origin');
     if (request.headers.host !== new URL(origin).host || !fromShell) {
       json(response, 403, { error: 'This action requires the local Jenzi shell.' });
       return;
@@ -385,8 +609,11 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
             if (!response.destroyed) json(response, 200, asset);
           } else json(response, 405, { error: 'Unsupported Design request.' });
         } catch (error) {
-          if (!response.destroyed) json(response, error instanceof ToolInputError ? 400 : 500,
-            { error: error instanceof ToolInputError ? error.message : 'Jenzi could not finish the Design request.' });
+          if (!signal.aborted && !response.destroyed) {
+            const refused = refusal(error);
+            json(response, refused?.status ?? 500, refused?.body ?? incident(error, 'Handle Design request', 'jenzi.design',
+              'Jenzi could not finish the Design request.', 'Try the action again.'));
+          }
         }
       })();
       pending.add(task);
@@ -401,11 +628,37 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
       void terminals.handle({ incoming: request, out: response }, { origin });
       return;
     }
+    if (isProvider) {
+      response.setHeader('Cache-Control', 'no-store');
+      const task = providerHttp.handle({ incoming: request, out: response }, { origin });
+      pending.add(task);
+      void task.finally(() => pending.delete(task));
+      return;
+    }
+    if (isExecution) {
+      const task = (async () => {
+        try {
+          if (request.method === 'GET') return json(response, 200, await execution.load());
+          if (request.method !== 'POST' || request.headers['content-type'] !== 'application/json') {
+            return json(response, 405, { error: 'Expected a JSON POST request.' });
+          }
+          const { next, previous } = object(await readJson(request));
+          json(response, 200, await execution.save(executionSelection(next), executionSelection(previous)));
+        } catch (error) {
+          if (!response.destroyed) json(response, error instanceof BadRequest ? 400 : 500,
+            { error: error instanceof BadRequest ? error.message : 'Could not save execution settings.' });
+        }
+      })();
+      pending.add(task);
+      void task.finally(() => pending.delete(task));
+      return;
+    }
     if (isAttachment) {
       const task = attachments.handle(request, response).catch((error: unknown) => {
-        reporter.record({ error, step: 'Handle chat attachment', operation: 'jenzi.chat' });
         if (response.destroyed) return;
-        if (!response.headersSent) json(response, 500, { error: 'Jenzi could not stage the attachment.' });
+        const failure = incident(error, 'Handle chat attachment', 'jenzi.chat',
+          'Jenzi could not stage the attachment.', 'Try attaching the file again.');
+        if (!response.headersSent) json(response, 500, failure);
         else response.destroy();
       });
       pending.add(task);
@@ -420,9 +673,30 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
     response.once('close', () => controller.abort());
     const signal = AbortSignal.any([controller.signal, shutdown.signal]);
     const task = (async () => {
+      let failedApp: string | undefined;
       try {
         const { tool, input: value } = object(await readJson(request));
         const input = object(value);
+        if (typeof tool === 'string' && /^(workspace|design)\./.test(tool)
+          && typeof input.id === 'string' && appIdPattern.test(input.id)) failedApp = input.id;
+        if (isShippingTool(tool) || tool === 'shipping.credential_save' || tool === 'shipping.providers') response.setHeader('Cache-Control', 'no-store');
+        if ((isShippingTool(tool) || tool === 'shipping.credential_save' || tool === 'shipping.providers') &&
+            (request.headers['sec-fetch-site'] !== 'same-origin' || request.headers.authorization !== undefined)) {
+          return json(response, 403, { error: 'Open Ship in the local Jenzi shell.' });
+        }
+        if (tool === 'shipping.push' && request.headers.accept === 'text/event-stream') {
+          await streamSourcePush(input, response, signal);
+          return;
+        }
+        if (tool === 'shipping.credential_save' || tool === 'shipping.providers') {
+          try {
+            const result = await projects.shipping.ownerDispatch(tool, input, signal);
+            if (!response.destroyed) json(response, 200, result);
+          } catch (error) {
+            if (!response.destroyed) json(response, 400, refusal(error)?.body ?? { error: 'Could not load or save the Ship connection.' });
+          }
+          return;
+        }
         if (tool === phonePreviewOperation) {
           if (request.headers['sec-fetch-site'] !== 'same-origin') return json(response, 403, { error: 'Open the QR in the local preview.' });
           const id = string(input.id, 36);
@@ -440,12 +714,15 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
           return;
         }
         if (tool === 'workspace.confirmation_answer') {
-          if (request.headers['sec-fetch-site'] !== 'same-origin') return json(response, 403, { error: 'Use the approval card in the local Jenzi chat.' });
+          if (request.headers['sec-fetch-site'] !== 'same-origin' || request.headers.authorization !== undefined)
+            return json(response, 403, { error: 'Use the approval card in the local Jenzi shell.' });
           const token = string(input.token, 36);
           const offer = workspaceApprovals.get(token);
           if (!offer || offer.windowId !== input.windowId) throw new BadRequest('This approval is not active in this window.');
           if (input.decision !== 'approve' && input.decision !== 'deny') throw new BadRequest('Choose Allow once or Deny.');
           signal.throwIfAborted();
+          if (!workspaceApprovalTokens.redeem({ token, binding: offer.binding }).ok)
+            throw new BadRequest('This approval expired or was already answered.');
           workspaceApprovals.delete(token);
           offer.answer(input.decision === 'approve');
           return json(response, 200, {});
@@ -465,7 +742,8 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
           return;
         }
         if (tool === 'agent.reply' && request.headers.accept === 'text/event-stream') {
-          await streamReply(input, response, signal, receivedAt);
+          const ownerCookie = request.headers['sec-fetch-site'] === 'same-origin' ? request.headers.cookie : undefined;
+          await streamReply(input, response, signal, receivedAt, ownerCookie);
           return;
         }
         if (tool === 'workspace.preview_errors' && request.headers['sec-fetch-site'] !== 'same-origin') {
@@ -487,11 +765,14 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
             ? await previewAction(tool, input, signal) : await projects.dispatch(tool, input, signal);
         if (!response.destroyed) json(response, 200, result);
       } catch (error) {
-        if (response.destroyed) return;
+        if (signal.aborted || response.destroyed) return;
+        const refused = refusal(error);
+        const snapshot = !refused && failedApp ? await projects.readSource(failedApp, signal).catch(() => undefined) : undefined;
+        const body = refused?.body ?? observability.withApp(snapshot && failedApp ? { appId: failedApp,
+          revision: snapshot.revision.revisionId } : undefined, () => incident(error, 'Execute action', 'jenzi.tools',
+          'Jenzi could not finish this action.', 'Try the action again.'));
         if (response.headersSent) { response.destroy(); return; }
-        const status = error instanceof FolderPickerBusy ? 409 : error instanceof BadRequest || error instanceof ToolInputError ? 400 : 422;
-        if (status === 422) reporter.record({ error, step: 'Execute action', operation: 'jenzi.tools' });
-        json(response, status, { error: error instanceof Error ? error.message : 'The action failed.' });
+        json(response, refused?.status ?? 500, body);
       }
     })();
     pending.add(task);
@@ -502,7 +783,7 @@ export function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, l
     shutdown.abort();
     for (const view of previewViews.values()) clearTimeout(view.expiry);
     await Promise.allSettled([terminals.close(), agents.dispose(), ...pending]);
-    try { await projects.close(); }
-    finally { previewViews.clear(); history.close(); await attachments.close(); }
+    try { await Promise.all([projects.close(), appBackend.close(), installedSkills.federation.close()]); }
+    finally { integrationsStore.close(); previewViews.clear(); plugins.close(); history.close(); execution.close(); await attachments.close(); }
   } };
 }

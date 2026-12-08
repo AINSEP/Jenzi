@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useI18n, type LocalePersistencePort } from '@jini-ai/ui';
 import { invoke } from '../../shared/api';
 import type { AgentInventory } from '../../shared/contracts';
+import { pagePaths, settingsTab, type SettingsTab } from '../../shared/shell-pages';
 
 export const locales = [{ code: 'en', label: 'English' }, { code: 'es', label: 'Español' }];
 function read(key: string) {
@@ -20,6 +21,19 @@ export const localePersistence: LocalePersistencePort = {
 export function useLanguage() {
   const { locale, setLocale } = useI18n();
   return { locale, select: (code: string) => { if (code === 'en' || code === 'es') setLocale(code); } };
+}
+
+/**
+ * The open Settings tab lives in the URL (`?tab=`), so a link, the agent or a test can open one.
+ * Switching tabs replaces the entry rather than adding history for each click.
+ */
+export function useSettingsTab({ tab, replaceRoute }: { tab: string | null; replaceRoute: (routePath: string) => void }) {
+  const active: SettingsTab = settingsTab(tab) ?? 'language';
+  const select = (id: string) => {
+    const next = settingsTab(id);
+    if (next && next !== active) replaceRoute(`${pagePaths.settings}?tab=${next}`);
+  };
+  return { active, select };
 }
 
 export function useInterfaceSettings() {

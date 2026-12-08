@@ -1,0 +1,463 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { createPortPlan } from '../server/port-plan.ts';
+import { actionFixture, toolOutput } from './action-fixture.mjs';
+
+const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT ?? fileURLToPath(new URL('../../../ADS-memory/.local-artifacts/backend-scratch/', import.meta.url));
+const shot = (tab, name) => tab.screenshot({ path: join(scratchRoot, 'shots', name + '.png'), fullPage: true });
+
+async function fixture(t, { selectFixtureModel = false } = {}) {
+  await mkdir(join(scratchRoot, 'shots'), { recursive: true });
+  // Existing agent fixture policy requires its working tree to be outside its simulated checkout.
+  const repoRoot = await mkdtemp(join(scratchRoot, 'checkout-'));
+  return actionFixture(t, { scratchRoot, sandbox: true, selectFixtureModel, shellOptions: {
+    portPlan: createPortPlan(Number(process.env.JENZI_PORT ?? 5490), process.env.JENZI_PORT_RANGE ?? '5490-5499'), repoRoot, agyConfigHome: repoRoot,
+    folderPicker: { available: false, pick: async () => null },
+  } });
+}
+
+async function makeApp(call, name) {
+  return (await call('apps.create', { name, platform: 'react' })).id;
+}
+
+test('enable isolates two app stores', { timeout: 120_000 }, async t => {
+  const { call, request, profile, page, restartShell } = await fixture(t);
+  const [a, b, plain] = await Promise.all([makeApp(call, 'Store A'), makeApp(call, 'Store B'), makeApp(call, 'Plain React')]);
+  const before = await call('workspace.read_source', { id: a });
+  const ready = async id => {
+    const response = await request('workspace.backend_enable', { id });
+    const result = await response.json();
+    assert.equal(result.state, 'ready', `app ${id === a ? 'A' : 'B'} has no ready backend (${response.status})`);
+    assert.equal(response.status, 200);
+    assert.equal(result.id, id);
+    assert.doesNotMatch(JSON.stringify(result), /sqlite|password|private|databasePath/i);
+  };
+  const store = id => join(profile, 'private', 'app-backend', id, 'app.sqlite');
+  const ledger = id => {
+    const db = new DatabaseSync(store(id), { readOnly: true });
+    try { return db.prepare('SELECT id, checksum, applied_at FROM jenzi_app_migrations ORDER BY id').all(); }
+    finally { db.close(); }
+  };
+  await ready(a);
+  const original = await stat(store(a));
+  assert.equal(original.mode & 0o077, 0, 'The database is not private to the desktop user');
+  assert.equal((await readFile(store(a))).subarray(0, 16).toString(), 'SQLite format 3\0');
+  assert.deepEqual(await call('workspace.backend_stop', { id: a }), { id: a, state: 'stopped' });
+  const applied = ledger(a);
+  assert.ok(applied.length > 0, 'The private database did not run its migration history');
+  await restartShell();
+  await ready(a);
+  assert.equal((await stat(store(a))).ino, original.ino, 'Re-enable replaced the durable database');
+  await ready(b);
+  assert.notEqual((await stat(store(b))).ino, original.ino, 'Both apps resolved to the same database');
+  await call('workspace.backend_stop', { id: a });
+  assert.deepEqual(ledger(a), applied, 'Re-enable reapplied a migration');
+  assert.equal((await call('workspace.backend_status', { id: b })).state, 'ready');
+  assert.deepEqual(await call('workspace.backend_status', { id: plain }), { id: plain, state: 'disabled' });
+  await assert.rejects(stat(store(plain)), { code: 'ENOENT' });
+  assert.deepEqual(await call('workspace.read_source', { id: a }), before, 'Provisioning changed the app source or source snapshot');
+  const main = label => ({ 'src/main.jsx': `import {createRoot} from 'react-dom/client'; createRoot(document.getElementById('root')).render(<h1>${label}</h1>);` });
+  await call('workspace.write_files', { id: a, revision: before.revision, files: main('React A') });
+  const view = await call('workspace.preview', { id: a });
+  assert.ok(view.artifact?.html.includes('React A'));
+  assert.doesNotMatch(view.artifact.html, /SQLite format 3|app\.sqlite|private\/app-backend/);
+  const exported = await mkdtemp(join(scratchRoot, 'source-export-'));
+  const { files } = await call('workspace.read_source', { id: a });
+  assert.deepEqual(Object.keys(files).sort(), ['index.html', 'package.json', 'src/main.jsx']);
+  for (const [path, content] of Object.entries(files)) {
+    const target = join(exported, path);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, content);
+    assert.doesNotMatch(await readFile(target, 'utf8'), /SQLite format 3|app\.sqlite|private\/app-backend/);
+  }
+  await call('workspace.write_files', { id: plain, revision: (await call('workspace.read_source', { id: plain })).revision, files: main('Plain React still previews') });
+  const tab = await page('/workspace?app=' + plain + '&tab=preview');
+  await tab.frameLocator('iframe[title="React app preview"]').getByRole('heading', { name: 'Plain React still previews' }).waitFor();
+});
+
+const appAdmin = (id, section) => `/app-admin?app=${id}&section=${section}`;
+const newPassword = () => randomBytes(24).toString('base64url') + '!a1A';
+
+async function openAdmin(fx, id, section = 'people') {
+  const tab = await fx.page(appAdmin(id, section));
+  const open = tab.getByRole('link', { name: 'Open local Admin', exact: true });
+  const destination = new URL(await open.getAttribute('href'), tab.url());
+  const status = tab.waitForResponse(response => response.url().endsWith(`/api/app-backend/${id}/admin/status`), { timeout: 15_000 });
+  void status.catch(() => {});
+  await tab.goto(destination.href);
+  const response = await status;
+  if (!response.ok()) {
+    const incidents = await readFile(join(fx.profile, 'observability', 'incidents.jsonl'), 'utf8').catch(() => '');
+    const body = await response.text().catch(() => '(response body unavailable after navigation)');
+    assert.fail(`App Admin status returned ${response.status()} ${body}\n${incidents.slice(-3500)}`);
+  }
+  return tab;
+}
+
+async function setOwnerPassword(tab, password) {
+  await tab.getByLabel('Owner password', { exact: true }).fill(password);
+  await tab.getByRole('button', { name: 'Set owner password', exact: true }).click();
+  await tab.getByText('Sign in to your workspace', { exact: true }).waitFor();
+}
+
+async function signInOwner(tab, password) {
+  await tab.getByLabel('Username', { exact: true }).fill('owner');
+  await tab.getByLabel('Password', { exact: true }).fill(password);
+  await tab.getByRole('button', { name: 'Sign in', exact: true }).click();
+}
+
+test('owner signs in to only their app', { timeout: 120_000 }, async t => {
+  const fx = await fixture(t);
+  const [a, b] = await Promise.all([makeApp(fx.call, 'Owner A'), makeApp(fx.call, 'Owner B')]);
+  await fx.request('workspace.backend_enable', { id: a });
+  const actual = await fx.request('workspace.backend_admin', { id: a, section: 'people' });
+  assert.equal(actual.status, 200, 'app Admin login route not mounted');
+  const backend = await fx.page(appAdmin(b, 'database'));
+  const enable = backend.getByRole('button', { name: 'Enable local data', exact: true });
+  await enable.waitFor();
+  await shot(backend, 'backend-disabled');
+  await enable.click();
+  const open = backend.getByRole('link', { name: 'Open local Admin', exact: true });
+  await open.waitFor();
+  await shot(backend, 'backend-ready');
+  const openHeight = await open.evaluate(el => el.getBoundingClientRect().height);
+  assert.ok(openHeight >= 32, `Tovu Admin handoff sizing missing: Open local Admin ${openHeight}px`);
+  const passwordA = newPassword(), passwordB = newPassword();
+  const adminA = await openAdmin(fx, a);
+  await adminA.getByLabel('Owner password', { exact: true }).waitFor();
+  await shot(adminA, 'owner-setup');
+  await setOwnerPassword(adminA, passwordA);
+  await shot(adminA, 'owner-login');
+  const adminB = await openAdmin(fx, b);
+  const bAdminUrl = adminB.url();
+  await setOwnerPassword(adminB, passwordB);
+  await signInOwner(adminB, passwordA);
+  await adminB.getByRole('alert').waitFor();
+  assert.equal(await adminB.getByRole('button', { name: 'Sign out', exact: true }).count(), 0);
+
+  await signInOwner(adminA, passwordB);
+  await adminA.getByRole('alert').waitFor();
+  assert.equal(await adminA.getByRole('button', { name: 'Sign out', exact: true }).count(), 0);
+
+  await signInOwner(adminA, passwordA);
+  const signOut = adminA.getByRole('button', { name: 'Sign out', exact: true });
+  await signOut.waitFor();
+  await shot(adminA, 'owner-admin');
+  const sameBrowserB = await adminA.context().newPage();
+  await sameBrowserB.goto(bAdminUrl);
+  await sameBrowserB.getByText('Sign in to your workspace', { exact: true }).waitFor();
+  await sameBrowserB.close();
+  assert.equal(await adminB.getByRole('button', { name: 'Sign out', exact: true }).count(), 0);
+  await signOut.click();
+  await adminA.getByText('Sign in to your workspace', { exact: true }).waitFor();
+  await adminA.reload();
+  await adminA.getByText('Sign in to your workspace', { exact: true }).waitFor();
+  const builderOnly = await openAdmin(fx, a);
+  await builderOnly.getByText('Sign in to your workspace', { exact: true }).waitFor();
+  const source = JSON.stringify(await fx.call('workspace.read_source', { id: a }));
+  assert.equal(source.includes(passwordA) || source.includes(passwordB), false, 'The source snapshot exposed an owner credential');
+});
+
+async function newOwner(fx, id, section) {
+  await fx.call('workspace.backend_enable', { id });
+  const admin = await openAdmin(fx, id, section);
+  const password = newPassword();
+  await setOwnerPassword(admin, password);
+  await signInOwner(admin, password);
+  await admin.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
+  return admin;
+}
+
+async function createDraft(admin, title, quantity, captureList = false) {
+  const newEntry = admin.getByRole('link', { name: 'New entry', exact: true });
+  await assert.doesNotReject(newEntry.waitFor({ timeout: 8000 }), 'record editor not mounted');
+  const linkHeight = captureList ? await newEntry.evaluate(el => el.getBoundingClientRect().height) : undefined;
+  if (captureList) await shot(admin, 'records-list');
+  await newEntry.click();
+  if (captureList) {
+    await admin.getByLabel('Entry title', { exact: true }).waitFor();
+    await shot(admin, 'record-new');
+  }
+  await admin.getByLabel('Entry title', { exact: true }).fill(title);
+  await admin.getByLabel('Entry slug', { exact: true }).fill(title.toLowerCase().replaceAll(' ', '-'));
+  await admin.getByRole('spinbutton', { name: /quantity/i }).fill(String(quantity));
+  await admin.getByRole('button', { name: 'Save', exact: true }).click();
+  await admin.getByRole('button', { name: 'Publish', exact: true }).waitFor();
+  return linkHeight;
+}
+
+/** Restart the existing Jenzi shell in a new process on the same profile and origin. */
+async function restartInNewProcess(fx) {
+  await fx.restartShell(async () => {
+    const entry = new URL('../server/start.mjs', import.meta.url).href;
+    const child = spawn(process.execPath, ['--input-type=module', '-e', `
+      const { startShell } = await import(${JSON.stringify(entry)});
+      const shell = await startShell({ folderPicker: { available: false, pick: async () => null } });
+      if (process.connected) {
+        process.once('disconnect', async () => { await shell.close(); });
+        process.send(shell.url, error => { if (error) void shell.close(); });
+      } else await shell.close();
+    `], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'], env: { ...process.env,
+      JENZI_PORT: new URL(fx.url).port, JENZI_PORT_RANGE: '5490-5499', JENZI_SHELL_DATA_DIR: fx.profile,
+    } });
+    const exited = once(child, 'exit');
+    void exited.catch(() => {});
+    async function close() {
+      if (child.connected) child.disconnect();
+      await exited;
+    }
+    try {
+      const [url] = await Promise.race([once(child, 'message', { signal: AbortSignal.timeout(90_000) }),
+        exited.then(([code]) => { throw new Error(`Restarted Jenzi exited before listening (${code})`); })]);
+      assert.equal(url, fx.url);
+      return { url, close };
+    } catch (error) {
+      await close();
+      throw error;
+    }
+  });
+}
+
+test('owner saves a typed record that survives restart', { timeout: 210_000 }, async t => {
+  const fx = await fixture(t);
+  const id = await makeApp(fx.call, 'Persisted catalog');
+  const before = await fx.call('workspace.read_source', { id });
+  const admin = await newOwner(fx, id, 'content');
+  const newHeight = await createDraft(admin, 'Keyboard', 3, true);
+  const quantity = admin.getByRole('spinbutton', { name: /quantity/i });
+  const save = admin.getByRole('button', { name: 'Save', exact: true });
+  await shot(admin, 'record-editor');
+  const actionHeight = await save.evaluate(el => el.getBoundingClientRect().height);
+  assert.ok(actionHeight >= 32 && newHeight >= 32, `Tovu action sizing missing: Save ${actionHeight}px, New entry ${newHeight}px`);
+  await quantity.fill('8');
+  await save.click();
+  await admin.getByText(/^Saved · version \d+$/).waitFor();
+  await quantity.fill('8.5');
+  await save.click();
+  await admin.locator('.save-error').waitFor();
+  await restartInNewProcess(fx);
+  await admin.reload();
+  await quantity.waitFor();
+  assert.equal(await quantity.inputValue(), '8');
+  assert.equal(await admin.getByLabel('Entry title', { exact: true }).inputValue(), 'Keyboard');
+  assert.deepEqual(await fx.call('workspace.read_source', { id }), before);
+  const offer = admin.waitForResponse(response => response.url().endsWith('/lifecycle') && response.request().method() === 'POST');
+  void offer.catch(() => {});
+  await admin.getByRole('button', { name: 'Publish', exact: true }).click();
+  assert.equal((await offer).status(), 409, 'Publish did not return the owner approval challenge');
+  const dialog = admin.getByRole('alertdialog');
+  await dialog.waitFor();
+  await shot(admin, 'record-publish-confirm');
+  const confirmHeight = await dialog.getByRole('button', { name: 'Confirm', exact: true }).evaluate(el => el.getBoundingClientRect().height);
+  assert.ok(confirmHeight >= 32, `Tovu confirmation action sizing missing: Confirm ${confirmHeight}px`);
+  await decide(admin, 'Confirm');
+  await admin.getByRole('button', { name: 'Unpublish', exact: true }).waitFor();
+  await quantity.fill('9');
+  await save.click();
+  await decide(admin, 'Cancel');
+  await admin.reload();
+  await quantity.waitFor();
+  assert.equal(await quantity.inputValue(), '8', 'A declined live save changed the stored record');
+  await admin.getByRole('button', { name: 'Unpublish', exact: true }).click();
+  await decide(admin, 'Confirm');
+  await admin.getByRole('button', { name: 'Publish', exact: true }).waitFor();
+  await shot(admin, 'record-editor');
+  await admin.getByRole('link', { name: '← Records', exact: true }).click();
+  await admin.getByRole('link', { name: 'Keyboard', exact: true }).waitFor();
+  await shot(admin, 'records-list');
+});
+
+async function recordsEndpoint(fx, id) {
+  const backend = await fx.call('workspace.backend_status', { id });
+  assert.ok(backend.appUrl, 'generated app has no data endpoint');
+  const url = new URL('/api/records', backend.appUrl);
+  const response = await fetch(url);
+  assert.equal(response.status, 401, 'generated app has no data endpoint or it accepts anonymous reads');
+  assert.match(response.headers.get('cache-control') ?? '', /no-store/);
+  return url.href;
+}
+
+async function memberOn(fx, id, admin, url) {
+  const email = `member-${id}@example.test`, password = newPassword();
+  await admin.getByRole('link', { name: 'People', exact: true }).click();
+  await admin.getByRole('button', { name: 'Add member', exact: true }).click();
+  const form = admin.getByRole('dialog', { name: 'Add member', exact: true });
+  await form.getByLabel('Email', { exact: true }).fill(email);
+  await form.getByLabel('Password', { exact: true }).fill(password);
+  await form.getByRole('button', { name: 'Add member', exact: true }).click();
+  await admin.getByText(email, { exact: true }).waitFor();
+
+  const visitor = await fx.page();
+  await visitor.goto(new URL('/signin', url).href);
+  await shot(visitor, 'member-login');
+  await visitor.getByLabel('Email', { exact: true }).fill(email);
+  await visitor.getByLabel('Password', { exact: true }).fill(password);
+  await visitor.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await visitor.waitForURL(new URL('/', url).href);
+  return visitor;
+}
+
+test('member sees only their app’s published records', { timeout: 120_000 }, async t => {
+  const fx = await fixture(t);
+  const a = await makeApp(fx.call, 'Members A');
+  await fx.call('workspace.backend_enable', { id: a });
+  const aRecords = await recordsEndpoint(fx, a);
+  const b = await makeApp(fx.call, 'Members B');
+  const aAdmin = await newOwner(fx, a, 'content');
+  const bAdmin = await newOwner(fx, b, 'people');
+  const bRecords = await recordsEndpoint(fx, b);
+  const alice = await memberOn(fx, a, aAdmin, aRecords);
+  const bob = await memberOn(fx, b, bAdmin, bRecords);
+  assert.equal(new URL(aRecords).origin === new URL(aAdmin.url()).origin, false, 'Generated JS shares the Admin origin');
+  assert.equal((await aAdmin.request.get(aRecords)).status(), 401, 'A staff session authorized a member read');
+  assert.equal((await bob.request.get(aRecords)).status(), 401, 'The sibling app member session authorized a read');
+  const records = async () => {
+    const response = await alice.request.get(aRecords);
+    assert.equal(response.status(), 200);
+    assert.match(response.headers()['cache-control'], /no-store/);
+    return (await response.json()).records;
+  };
+  await aAdmin.getByRole('link', { name: 'Content', exact: true }).click();
+  await createDraft(aAdmin, 'Private draft', 5);
+  assert.deepEqual(await records(), []);
+  await aAdmin.getByRole('button', { name: 'Publish', exact: true }).click();
+  await decide(aAdmin, 'Confirm');
+  assert.deepEqual(await records(), [{ title: 'Private draft', quantity: 5 }]);
+  await aAdmin.getByRole('spinbutton', { name: /quantity/i }).fill('9');
+  await aAdmin.getByRole('button', { name: 'Save', exact: true }).click();
+  await decide(aAdmin, 'Cancel');
+  assert.deepEqual(await records(), [{ title: 'Private draft', quantity: 5 }]);
+  await aAdmin.getByRole('button', { name: 'Unpublish', exact: true }).click();
+  await decide(aAdmin, 'Confirm');
+  assert.deepEqual(await records(), []);
+});
+
+async function decide(tab, decision) {
+  const confirmation = tab.getByRole('alertdialog');
+  await confirmation.getByRole('button', { name: decision, exact: true }).click();
+  await confirmation.waitFor({ state: 'hidden' });
+}
+
+test('polish 2: Records renders a styled title link and status badge', { timeout: 120_000 }, async t => {
+  const fx = await fixture(t);
+  const id = await makeApp(fx.call, 'Polish records');
+  const admin = await newOwner(fx, id, 'content');
+  const recordsUrl = admin.url();
+  await createDraft(admin, 'Polish keyboard', 7);
+  await admin.goto(recordsUrl);
+  const title = admin.getByRole('link', { name: 'Polish keyboard', exact: true });
+  await title.waitFor();
+  const row = admin.getByRole('row').filter({ has: title });
+  await shot(admin, `records-style-${process.env.JENZI_POLISH_PHASE}`);
+  const style = await title.evaluate(link => {
+    const { color, textDecorationLine } = getComputedStyle(link);
+    return { noDefaultUnderline: textDecorationLine === 'none', themeColor: color !== 'rgb(0, 0, 238)' };
+  });
+  const status = row.getByText(/^draft$/i, { exact: true });
+  const paddedBadge = await status.evaluate(el => parseFloat(getComputedStyle(el).paddingInlineStart) > 0);
+  assert.deepEqual({ ...style, paddedBadge }, { noDefaultUnderline: true, themeColor: true, paddedBadge: true },
+    'Records should display a themed title link and a padded status badge');
+});
+
+test('polish 2: Records refreshes in place after an agent creates a draft', { timeout: 150_000 }, async t => {
+  const fx = await fixture(t, { selectFixtureModel: true });
+  const id = await makeApp(fx.call, 'Live records');
+  const admin = await newOwner(fx, id, 'content');
+  await admin.getByText('No entries yet in Records.', { exact: true }).waitFor();
+  const create = 'collections_entry_create';
+  const { results: [result] } = await fx.send(admin, [{
+    toolId: create, input: { type: 'records', slug: 'live-keyboard', title: 'Live keyboard', fieldsJson: { ext: { site: { quantity: 7 } } } },
+  }], 'Create the draft in this app.');
+  assert.equal(toolOutput(result, create).entry.title, 'Live keyboard');
+  await admin.getByRole('link', { name: 'Live keyboard', exact: true }).waitFor({ timeout: 8000 }).catch(async () => {
+    await shot(admin, `records-refresh-${process.env.JENZI_POLISH_PHASE}`);
+    assert.fail('Visible Records is stale after a successful agent write');
+  });
+  await shot(admin, `records-refresh-${process.env.JENZI_POLISH_PHASE}`);
+});
+
+test('publish one record from the right app', { timeout: 150_000 }, async t => {
+  const fx = await fixture(t, { selectFixtureModel: true });
+  const [a, b] = await Promise.all([makeApp(fx.call, 'Publish A'), makeApp(fx.call, 'Publish B')]);
+  await fx.request('workspace.backend_enable', { id: a });
+  const list = 'collections_entry_list';
+  const create = 'collections_entry_create';
+  const publish = 'collections_entry_publish';
+  const search = { toolId: 'search_tools', input: { query: list }, read: true };
+  async function discover(id) {
+    const { results: [result] } = await fx.turn([search], id, { message: 'Find the collection tools for this app.' });
+    assert.ok(!result.isError, JSON.stringify(result));
+    return JSON.parse(result.content.find(block => block.type === 'text').text).some(hit => hit.id === list);
+  }
+  assert.equal(await discover(a), true, 'entry tools not discoverable for selected app');
+  assert.equal(await discover(b), false, 'An unconfigured sibling app advertises entry tools');
+
+  const aAdmin = await newOwner(fx, a, 'content');
+  const bAdmin = await newOwner(fx, b, 'content');
+  const ownerRecords = tab => tab.evaluate(async id => {
+    const response = await fetch(`/api/app-backend/${id}/admin/entries?type=records`);
+    if (!response.ok) throw new Error('Owner records HTTP ' + response.status);
+    return (await response.json()).items.map(entry => [entry.status, entry.title, entry.fieldsJson.ext.site.quantity]);
+  }, tab === aAdmin ? a : b);
+  const context = { toolId: 'shell.page_context', input: {}, read: true };
+  const draft = { toolId: create, input: { type: 'records', slug: 'agent-keyboard', title: 'Agent keyboard', fieldsJson: { ext: { site: { quantity: 7 } } } } };
+  const unauthenticated = await fx.turn([draft], a, { message: 'Try creating the draft without app owner sign-in.' });
+  assert.ok(unauthenticated.results[0].isError, 'A builder-only turn mutated app data');
+  assert.deepEqual(await ownerRecords(aAdmin), []);
+  const { results: [where, made] } = await fx.send(aAdmin, [context, draft], 'Create the draft in this app.');
+  assert.equal(toolOutput(where, context.toolId).appId, a);
+  const { entry } = toolOutput(made, create);
+  assert.equal(entry.status, 'draft');
+  const beforeApproval = [['draft', 'Agent keyboard', 7]];
+  assert.deepEqual(await ownerRecords(aAdmin), beforeApproval);
+  const action = { toolId: publish, input: { id: entry.id, expectedVersion: entry.version } };
+  const foreign = await fx.send(bAdmin, [action], 'Publish a record in this app.');
+  assert.ok(foreign.results[0].isError);
+  assert.deepEqual(await ownerRecords(aAdmin), beforeApproval);
+  assert.deepEqual(await ownerRecords(bAdmin), []);
+
+  async function answer(button) {
+    const turn = fx.send(aAdmin, [action], 'Publish the keyboard record.');
+    const card = aAdmin.frameLocator('iframe[title="Confirm action"]');
+    const control = card.getByRole('button', { name: button, exact: true });
+    await Promise.race([control.waitFor(), turn.then(() => assert.fail('Publish completed without owner approval'))]);
+    assert.deepEqual(await ownerRecords(aAdmin), beforeApproval, 'The record was published before approval');
+    if (button === 'Allow once') await shot(aAdmin, 'agent-publish-confirm');
+    await control.click();
+    const { events, results: [result] } = await turn;
+    assert.equal(events.filter(({ kind, data }) => kind === 'window' && data.type === 'confirmation' && data.html).length, 1);
+    return result;
+  }
+  await answer('Deny');
+  assert.deepEqual(await ownerRecords(aAdmin), beforeApproval);
+  const approved = await answer('Allow once');
+  assert.equal(toolOutput(approved, publish).entry.status, 'published');
+  assert.deepEqual(await ownerRecords(aAdmin), [['published', 'Agent keyboard', 7]]);
+  const sibling = await fx.send(bAdmin, [{ toolId: list, input: {}, read: true }], 'List the records in this app.');
+  assert.deepEqual(toolOutput(sibling.results[0], list).items, []);
+  const [{ appBackendParity, checkParity }, { engineToolCatalog }] = await Promise.all([
+    import('../server/tool-parity.ts'), import('../server/project-tools.ts'),
+  ]);
+  const guide = await readFile(new URL('../server/guides/how-jenzi-works/skills/how-jenzi-works/references/app-backend.json', import.meta.url), 'utf8');
+  const actions = engineToolCatalog(true, true).filter(({ tool }) => tool.startsWith('collections_entry_') || tool === 'workspace.backend_admin');
+  assert.deepEqual(checkParity({ parity: appBackendParity, catalog: actions.map(({ tool }) => tool), guideText: guide + ' tool_gaps_list' }), []);
+  for (const entry of [undefined, '', 'agent-keyboard']) {
+    const { href } = await fx.call('workspace.backend_admin', { id: a, section: 'content', entry });
+    const url = new URL(href, fx.url);
+    assert.equal(url.searchParams.get('app'), a);
+    assert.equal(url.searchParams.get('entry'), entry ?? null);
+  }
+  t.diagnostic('Owner checkpoints passed: discovery, draft, cross-app refusal, denial, approved publication and sibling isolation.');
+  const aRecords = await recordsEndpoint(fx, a);
+  const visitor = await memberOn(fx, a, aAdmin, aRecords);
+  const response = await visitor.request.get(aRecords);
+  assert.equal(response.status(), 200);
+  assert.deepEqual((await response.json()).records, [{ title: 'Agent keyboard', quantity: 7 }]);
+});

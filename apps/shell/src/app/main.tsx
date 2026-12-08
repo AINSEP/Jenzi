@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { I18nProvider, TooltipLayer } from '@jini-ai/ui';
+import { mountRecoveringRenderer } from '@jini-ai/ui/browser';
 import { resolveColorScheme } from '@jini-ai/ui/theme';
 import { UiKitProvider } from '@jini-ai/ui/react-kit';
 import { createKit, KitProvider, SecretInput, useOverlayContainer, useSecretReveal } from '@jini-ai/ui-kit/react';
@@ -21,6 +22,10 @@ import { themeEnvironment } from './hooks';
 import { bootAppearance, getAppearance } from '../features/appearance/runtime';
 import { LivePreviewEntry } from '../features/workspace';
 import { livePreviewRoute } from '../shared/paths';
+import { installRendererTelemetry, rendererReporter } from '../features/observability/browser-telemetry';
+
+// React render failures are owned by the recovery mount. Tovu's listener binding covers the rest.
+installRendererTelemetry();
 
 // Mark the bundled font styles so Jini skips its runtime URL lookup in Vite's dependency cache.
 const iconStyles = document.createElement('style');
@@ -28,8 +33,6 @@ iconStyles.setAttribute('data-jini-remixicon', '');
 iconStyles.textContent = remixiconCss;
 document.head.append(iconStyles);
 
-const root = document.getElementById('root');
-if (!root) throw new Error('Jenzi root element is missing.');
 const kit = createKit({}, { id: 'jenzi' });
 const uiKit = { components: { SecretInput }, hooks: { useOverlayContainer, useSecretReveal } };
 const location = new URL(window.location.href);
@@ -38,9 +41,15 @@ const isPreview = location.pathname === livePreviewRoute;
 // The preview window only needs the cached look; the shell also follows later changes.
 bootAppearance({ live: !isPreview });
 document.documentElement.dataset.colorScheme = resolveColorScheme({ preference: getAppearance().mode }, themeEnvironment);
-createRoot(root).render(<KitProvider kit={kit}><UiKitProvider kit={uiKit}>
-  {isPreview ? <LivePreviewEntry id={location.searchParams.get('app') ?? ''} /> : <I18nProvider dictionaries={dictionaries} initialLocale={initialLocale()} persistence={localePersistence}>
-    <Shell />
-  </I18nProvider>}
-  <TooltipLayer />
-</UiKitProvider></KitProvider>);
+mountRecoveringRenderer({
+  document, createRoot, reporter: rendererReporter,
+  title: 'Jenzi could not open. Try again, or reload the window.',
+  renderIncident: { step: 'Render Jenzi', operation: 'jenzi.ui.root' },
+  bootIncident: { step: 'Open Jenzi', operation: 'jenzi.ui.boot' },
+  app: <KitProvider kit={kit}><UiKitProvider kit={uiKit}>
+    {isPreview ? <LivePreviewEntry id={location.searchParams.get('app') ?? ''} /> : <I18nProvider dictionaries={dictionaries} initialLocale={initialLocale()} persistence={localePersistence}>
+      <Shell />
+    </I18nProvider>}
+    <TooltipLayer />
+  </UiKitProvider></KitProvider>,
+});

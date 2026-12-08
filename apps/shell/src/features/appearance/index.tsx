@@ -4,11 +4,10 @@ import { PageHeader } from '../../shared/PageHeader';
 import { fonts, modes, type ColorMode } from '../../shared/appearance';
 import type { Preview as Colours } from '../../shared/theme-package';
 import { themeTokens } from '../../themes/contract';
-import { useAddDesignSystem, useAppearance, useCarousel, useEffectiveAccent, useGuideDialog, useThemeCards } from './hooks';
+import { modeIcons, useAddDesignSystem, useAppearance, useCarousel, useEffectiveAccent, useGuideDialog, useThemeCards } from './hooks';
 import './appearance.css';
 
 const modeLabels: Record<ColorMode, string> = { light: 'Light', dark: 'Dark', system: 'System' };
-const modeIcons: Record<ColorMode, string> = { light: 'sun-line', dark: 'moon-line', system: 'computer-line' };
 // One request loads every specimen so the font list shows each face in its own type.
 const specimenFonts = 'https://fonts.googleapis.com/css2?' + fonts.filter(font => font.family)
   .map(font => 'family=' + font.family.replace(/ /g, '+') + ':wght@300;500').join('&') + '&display=swap';

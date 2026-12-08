@@ -4,6 +4,7 @@ import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
 import { startShell } from '../server/start.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';
 
@@ -14,11 +15,13 @@ async function unseal(path) {
   }
 }
 
-export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = false, sandbox = false } = {}) {
+export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = false, sandbox = false, shellOptions, outsideRepoAgent = false, outsideRepoWorkspace = false, selectFixtureModel = false, executionReadyTimeoutMs = 25_000 } = {}) {
   await mkdir(scratchRoot, { recursive: true });
   const scratch = await mkdtemp(join(scratchRoot, 'jenzi-actions-'));
-  const isolated = sandbox ? await sandboxShell(scratch) : undefined;
-  const profile = join(scratch, 'profile');
+  // A real Jenzi engine intentionally cannot start with its working directory inside the source tree.
+  const outside = outsideRepoAgent ? await mkdtemp(join(homedir(), '.jenzi-e2e-isolation-')) : undefined;
+  const isolated = sandbox ? await sandboxShell(scratch, { outsideRepoHome: outside && join(outside, 'home') }) : undefined;
+  const profile = join(outsideRepoWorkspace && outside ? outside : scratch, 'profile');
   const bin = join(scratch, 'bin');
   const launches = join(scratch, 'launches.jsonl');
   const path = process.env.PATH;
@@ -36,6 +39,10 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
         else process.env.CODEX_HOME = previousCodexHome;
         try {
           await rm(join(homedir(), '.jenzi-agent-' + hash), { recursive: true, force: true });
+          if (outside) {
+            await unseal(outside);
+            await rm(outside, { recursive: true, force: true });
+          }
           await unseal(scratch);
           await rm(scratch, { recursive: true, force: true });
         } finally { isolated?.restore(); }
@@ -55,10 +62,21 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
   }
   process.env.PATH = bin + ':' + path;
   process.env.JENZI_SHELL_DATA_DIR = profile;
-  shell = await startShell();
-  async function request(tool, input, accept = 'application/json') {
+  shell = await startShell(shellOptions);
+  if (selectFixtureModel) {
+    const settingsUrl = shell.url + '/api/ai-providers/settings';
+    const headers = { origin: shell.url, 'content-type': 'application/json' };
+    const response = await fetch(settingsUrl, { headers });
+    assert.equal(response.status, 200, 'Read the fixture execution selection');
+    const previous = await response.json();
+    const next = { ...previous, localCli: { ...previous.localCli, modelByAgentId: { claude: 'claude-sonnet-fixture' } } };
+    const save = await fetch(settingsUrl, { method: 'POST', headers, body: JSON.stringify({ next, previous }) });
+    assert.equal(save.status, 200, 'Select the fixture model instead of probing a native default');
+    await save.json();
+  }
+  async function request(tool, input, accept = 'application/json', signal) {
     return fetch(shell.url + '/api/tools/call', { method: 'POST',
-      headers: { origin: shell.url, 'content-type': 'application/json', accept, 'sec-fetch-site': 'same-origin' }, body: JSON.stringify({ tool, input }) });
+      headers: { origin: shell.url, 'content-type': 'application/json', accept, 'sec-fetch-site': 'same-origin' }, body: JSON.stringify({ tool, input }), signal });
   }
   async function call(tool, input) {
     const response = await request(tool, input);
@@ -70,7 +88,20 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     browser ??= await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
     const context = await browser.newContext({ viewport: { width: 1440, height: 950 } });
     const tab = await context.newPage();
+    if (selectFixtureModel) {
+      // Same deterministic inventory as the AI Providers browser fixture. Agent replies
+      // still go through the real shell, native launcher and run-scoped MCP bridge.
+      await tab.route('**/api/tools/call', route => route.request().postDataJSON()?.tool === 'agent.inventory'
+        ? route.fulfill({ json: [{ id: 'claude', name: 'Claude Code', available: true, authStatus: 'ok',
+          models: [{ id: 'claude-sonnet-fixture', label: 'Fixture Sonnet' }] }] })
+        : route.fallback());
+    }
+    const executionReady = selectFixtureModel && tab.waitForResponse(response => response.ok()
+      && response.request().method() === 'GET' && response.url().endsWith('/api/ai-providers/settings'), { timeout: executionReadyTimeoutMs });
+    if (executionReady) void executionReady.catch(() => {});
+    tab.on('pageerror', error => t.diagnostic(error.stack ?? String(error)));
     await tab.goto(shell.url + route, navigationOptions);
+    if (executionReady) await executionReady;
     return tab;
   }
   const prompt = (steps, target, message = '') => (message && message + '\n\n') + 'Fixture tool calls ' + Buffer.from(JSON.stringify(steps.map(step => ({ ...step, target })))).toString('base64url');
@@ -85,7 +116,8 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
   async function send(tab, steps, message) {
     const target = randomUUID();
     const dock = tab.getByRole('complementary', { name: 'Assistant' });
-    if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Agent chat', exact: true }).click();
+    // The top bar's toggle is on every page; the sidebar's Agent chat row is only in the Jenzi tab.
+    if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
     await dock.getByPlaceholder('Message Jenzi…').fill(prompt(steps, target, message));
     // Clone the stream in the page before Jini cancels its reader at the terminal frame.
     await tab.evaluate(() => {
@@ -101,19 +133,48 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
         };
       });
     });
-    await dock.getByRole('button', { name: 'Send', exact: true }).click();
+    const turnResponse = tab.waitForResponse(response => {
+      const request = response.request();
+      return request.method() === 'POST' && response.url().endsWith('/api/tools/call')
+        && request.postDataJSON()?.tool === 'agent.reply';
+    }, { timeout: 20_000 });
+    void turnResponse.catch(() => {});
+    await dock.getByRole('button', { name: 'Send', exact: true }).click({ timeout: 15_000 });
+    const response = await turnResponse.catch(async error => {
+      const alerts = await dock.getByRole('alert').allTextContents();
+      t.diagnostic((await dock.innerText()).slice(-1500));
+      throw new Error('The composer did not start an agent reply. ' + alerts.join(' '), { cause: error });
+    });
+    if (!response.ok() || !response.headers()['content-type']?.startsWith('text/event-stream')) {
+      assert.fail('The composer reply did not start a stream: ' + response.status() + ' ' + (await response.text()).slice(0, 500));
+    }
     const events = parseEvents(await tab.evaluate(() => window.__fixtureReply));
     assertTurn(events);
     return { events, results: await records(steps, target) };
   }
-  async function turn(steps, id) {
+  async function turn(steps, id, { message = '', threadId, replyId, previousReplyId, onApproval } = {}) {
     const target = randomUUID();
+    const windowId = onApproval ? randomUUID() : undefined;
+    const input = prompt(steps, target, message);
     const response = await request('agent.reply', { id, selection: { agentId: 'claude', model: 'claude-sonnet-fixture' },
-      prompt: prompt(steps, target), preferSubagents: false }, 'text/event-stream');
-    assert.equal(response.status, 200);
-    const events = parseEvents(await response.text());
+      prompt: input, message: threadId ? input : undefined, threadId, replyId, previousReplyId,
+      windowId, windowEvents: Boolean(onApproval), preferSubagents: false }, 'text/event-stream',
+      onApproval || threadId ? AbortSignal.timeout(45_000) : undefined);
+    assert.equal(response.status, 200, 'The local chat turn could not start');
+    const events = [];
+    let approvals = 0;
+    for await (const frame of decodeSseStream({ source: response.body })) {
+      const data = JSON.parse(frame.data);
+      events.push({ kind: frame.event, data });
+      if (frame.event === 'window' && data.type === 'confirmation' && data.html) {
+        assert.ok(onApproval, 'Unexpected owner approval card');
+        approvals++;
+        const decision = await onApproval(data);
+        await call('workspace.confirmation_answer', { token: data.token, windowId, decision });
+      }
+    }
     assertTurn(events);
-    return { events, results: await records(steps, target) };
+    return { events, approvals, results: await records(steps, target) };
   }
   async function probe(engine, message, { threadId, replyId, previousReplyId, useConnector = false, openBrowser = false } = {}) {
     const target = randomUUID();
@@ -130,11 +191,11 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     assert.equal(row.rosterError, undefined, row.rosterError);
     return row.roster;
   }
-  async function restartShell() {
+  async function restartShell(start = () => startShell(shellOptions)) {
     await shell.close();
-    shell = await startShell();
+    shell = await start();
   }
-  return { url: shell.url, profile, isolated, call, page, turn, send, probe, restartShell };
+  return { url: shell.url, profile, isolated, call, request, page, turn, send, probe, restartShell };
 }
 
 function parseEvents(text) {

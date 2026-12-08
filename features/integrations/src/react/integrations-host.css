@@ -1,0 +1,49 @@
+/* The shared Jini settings-dialog layout, with the extracted MCP panel's unprefixed class names. */
+.integrations-page .external-mcp-tab { display: flex; flex-direction: column; gap: 14px; }
+.integrations-page .external-mcp-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.integrations-page .external-mcp-subtitle { margin: 0; font-size: 13px; color: var(--jini-text-muted); }
+.integrations-page .external-mcp-add-button {
+  display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; padding: 8px 16px;
+  font: inherit; font-size: 13px; font-weight: var(--weight-body, var(--jini-font-weight-medium));
+  border: 1px solid var(--primary); border-radius: var(--jini-radius-sm); cursor: pointer;
+}
+.integrations-page .external-mcp-banner {
+  padding: 12px 14px; font-size: 13px; color: var(--jini-danger);
+  background: color-mix(in srgb, var(--jini-danger) 6%, var(--jini-bg-subtle));
+  border: 1px solid color-mix(in srgb, var(--jini-danger) 45%, var(--jini-border));
+  border-radius: var(--jini-radius-sm);
+}
+.integrations-page .external-mcp-empty { padding: 20px 16px; border: 1px solid var(--jini-border); border-radius: var(--jini-radius-sm); background: var(--jini-bg-subtle); }
+.integrations-page .external-mcp-empty-title { margin: 0 0 4px; font-size: 13px; font-weight: var(--weight-heading, var(--jini-font-weight-semibold)); color: var(--jini-text-strong); }
+.integrations-page .external-mcp-empty-hint { margin: 0; font-size: 12px; color: var(--jini-text-muted); }
+
+/* Tovu styles.css's shared ConfirmActionDialog chrome, scoped to this panel and Jenzi's tokens. */
+.integrations-page .settings-dialog-backdrop {
+  position: fixed; inset: 0; background: var(--jini-overlay-bg); display: grid; place-items: center; z-index: 80;
+}
+.integrations-page .settings-dialog {
+  background: var(--surface); border-radius: var(--r-lg);
+  box-shadow: var(--shadow-md); display: flex; flex-direction: column;
+}
+.integrations-page .settings-dialog:not(.jini-external-mcp-tools-modal) {
+  padding: 1.5rem 1.6rem; max-width: 26rem; gap: 0.9rem;
+}
+.integrations-page .settings-dialog:not(.jini-external-mcp-tools-modal) h2 { margin: 0; font-family: var(--font-display); font-size: 1.15rem; }
+.integrations-page .settings-dialog:not(.jini-external-mcp-tools-modal) p { margin: 0; color: var(--fg-2); font-size: 0.9rem; line-height: 1.5; }
+.integrations-page :is(.btn-secondary, .btn-danger) {
+  padding: 0.5rem 0.95rem; border-radius: var(--r-sm); cursor: pointer;
+  font-family: var(--font-ui); font-size: 0.85rem; font-weight: 600;
+}
+.integrations-page .btn-secondary { background: var(--surface); color: var(--fg-2); border: 1px solid var(--border-strong); }
+.integrations-page .btn-secondary:hover:not(:disabled) { background: var(--surface-2); }
+.integrations-page .btn-danger { background: transparent; color: var(--danger); border: 1px solid var(--danger); }
+.integrations-page .btn-danger:hover:not(:disabled) { background: var(--danger-bg); }
+.integrations-page .settings-dialog .btn-ghost { background: transparent; border: 1px solid transparent; border-radius: var(--r-sm); }
+.integrations-page .settings-dialog .btn-ghost:hover:not(:disabled) { background: var(--surface-2); }
+.integrations-page .jini-external-mcp-tool-save {
+  padding: 0.5rem 0.95rem; border-radius: var(--r-sm); cursor: pointer;
+  border: 1px solid var(--primary); background: var(--primary); color: var(--primary-ink);
+}
+.integrations-page .jini-external-mcp-tool-save:disabled {
+  border-color: var(--border); background: var(--surface-2); color: var(--faint); cursor: not-allowed;
+}

@@ -1,0 +1,16 @@
+{
+  "page": "app-admin",
+  "shows": "An opted-in React app's private local Admin. Owner credentials and the app's data never belong in generated source or Preview. Members, generated-app sign-in and member reads are unavailable.",
+  "tools": {
+    "workspace.backend_status": "Read this app's local store state without provisioning it.",
+    "workspace.backend_enable": "Opt this React app into private local data. Does not write source or set an owner password.",
+    "workspace.backend_stop": "Stop this app's local data without deleting it.",
+    "workspace.backend_admin": "Open local Admin. Use section content for the list, entry an empty string for the new editor, or entry the saved slug to show one record. Ask the owner to enter passwords in Admin, never in chat.",
+    "collections_entry_list": "List this app's entries and current versions. Use type records. Requires owner sign-in in this app's Admin window.",
+    "collections_entry_create": "Create a draft with type records, slug, title and fieldsJson. Set the integer quantity at fieldsJson.ext.site.quantity. Do not pass bodyJson.",
+    "collections_entry_update": "Pass entry id and expectedVersion from the list plus the changed title or full fieldsJson. Saving a published record requires owner approval.",
+    "collections_entry_publish": "Publish the saved entry with its id and expectedVersion. Wait for the owner to approve the exact action.",
+    "collections_entry_unpublish": "Unpublish a saved entry with its id and expectedVersion. Wait for the owner to approve the exact action."
+  },
+  "approval": "Entry actions use the app selected at send time and require its own owner session. Do not retarget another app or enter credentials. Denial leaves the record unchanged. On a stale version, reread the entry before proposing another write."
+}

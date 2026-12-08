@@ -11,9 +11,9 @@ import { openFileTreeProject, ProjectError, type FileChange, type FileTreeProjec
 import { appIdPattern, isEditableSourcePath, type AppPlatform, type AppSummary, type Files, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { ExpoSetupRequired } from './expo-cache.ts';
 import type { createExpoPreview } from './expo-preview.ts';
-import { reporter } from './daemon-http.ts';
+import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { renderPreview } from './preview.ts';
-import { installPackage, type packagePin } from './dependencies.ts';
+import { dependencyPins, installPackage, type packagePin } from './dependencies.ts';
 import { createTurnChanges } from './turn-changes.ts';
 import { appFiles, expoAppFiles } from './starter.ts';
 import { isLinkedScaffold, isLinkedSourcePath, linkedStarterFiles } from './linked.ts';
@@ -75,7 +75,7 @@ async function waitForWork<T>(work: Promise<T>, signal: AbortSignal): Promise<T>
 }
 
 /** Compose Jini's project API with local app metadata and the preview compilers. */
-export function createProjects(dataDir: string, expo: ReturnType<typeof createExpoPreview>, onChanged: (id: string) => void) {
+export function createProjects(dataDir: string, expo: ReturnType<typeof createExpoPreview>, onChanged: (id: string) => void, reporter: ErrorReporter) {
   const builds = new Map<string, BuildEntry>();
   const lastBuilds = new Map<string, PreviewBuildStatus>();
   const writes = new Map<string, Promise<unknown>>();
@@ -229,6 +229,20 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
       }
     }
     throw new Error('The app changed while reading files. Try again.');
+  }
+
+  async function readShippingSource(id: string, signal: AbortSignal) {
+    const deps = join(location(id), 'deps');
+    return withFileLock({ lockPath: deps + '.lock', run: async () => {
+      const { files, platform, revision } = await readSource(id, signal);
+      if (platform !== 'react' || !files['src/main.jsx']) throw new ToolInputError({ message: 'Save a React web app before shipping.' });
+      const manifest = JSON.parse(appFiles['package.json']!);
+      const pins = await dependencyPins(deps);
+      // Built-ins resolve from the shell first in Preview. Export those same exact versions.
+      manifest.dependencies = { ...pins, ...manifest.dependencies };
+      return { files: { ...appFiles, ...Object.fromEntries(Object.entries(files).filter(([name]) => name.startsWith('src/'))),
+        'package.json': JSON.stringify(manifest, null, 2) + '\n' }, revision: revision.revisionId };
+    } }, { sleep: ({ durationMs }) => setTimeout(durationMs, undefined, { signal }) });
   }
 
   /** Coalesce native notifications. Poll the Jini revision only if the OS watcher is unavailable. */
@@ -535,7 +549,7 @@ export function createProjects(dataDir: string, expo: ReturnType<typeof createEx
     finally { writes.delete(id); }
   }
 
-  return { list, summary, create, withAppRemoval, rename, readWorkspace, readSource, readPreview, update, root, addPackage,
+  return { list, summary, create, withAppRemoval, rename, readWorkspace, readSource, readShippingSource, readPreview, update, root, addPackage,
     beginTurn: (id: string, snapshot: WorkspaceSource, cwd: string) => turns.begin(id, snapshot, cwd, () =>
       sourcePaths(sourceReader(cwd), snapshot.platform), path =>
       sourcePolicy({ relativePath: path, platform: snapshot.platform })

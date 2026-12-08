@@ -1,0 +1,41 @@
+
+/* --- The API-key footer slot (`apiKeyFooter` on `ByokProviderForm`) --------
+ * Test the key, see what it allows, know it saved — all directly under the key
+ * field, because that is where the operator is looking when they have those
+ * three questions. */
+.assistant-key-footer { display: flex; flex-direction: column; gap: 8px; }
+/* The host footer already explains server encryption and replacement. Hide only the shared
+   storage hint, keeping format warnings visible and standalone forms' host hint intact. */
+.settings-ui-section .jini-byok-card > .jini-field:has(+ .jini-byok-key-footer) > .jini-field-hint:not(.is-error),
+.jini-settings-ui-section .jini-byok-card > .jini-field:has(+ .jini-byok-key-footer) > .jini-field-hint:not(.is-error) { display: none; }
+
+.assistant-key-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+.assistant-key-status { font-size: 12px; color: var(--jini-text-muted); }
+
+.assistant-save-line, .jini-assistant-save-line { margin: 0; font-size: 12px; color: var(--jini-text-muted); }
+
+/* Settings autosaves model choices, so an empty field is a hint, not a failed submission. */
+.jenzi-settings .jini-byok-model-row .jini-input.is-missing:not(:focus) { border-color: var(--jini-border); }
+.jenzi-settings .jini-byok-model-row .jini-input.is-missing:focus { border-color: var(--jini-accent); }
+
+/* Tovu apps/admin/src/styles.css, scoped to the two Jini controls that rely on host CSS. */
+.jini-byok-card .jini-secret { position: relative; display: flex; flex-direction: column; min-width: 0; }
+.jini-byok-card .jini-secret input { width: 100%; padding-right: 2.75rem; }
+.jini-byok-card .jini-secret-toggle {
+  position: absolute; top: 50%; right: 0; width: 40px; height: 40px; margin: 0; transform: translateY(-50%);
+  display: inline-flex; align-items: center; justify-content: center;
+  background: none; border: 0; box-shadow: none; padding: 0; border-radius: var(--r-sm); color: var(--muted); cursor: pointer;
+}
+.jini-byok-card .jini-secret-toggle:hover:not(:disabled),
+.jini-byok-card .jini-secret-toggle:focus-visible { color: var(--accent-text); background: none; }
+.jini-byok-card .jini-secret-toggle:focus-visible { outline-offset: -5px; }
+.jini-byok-card .jini-secret-toggle:disabled { opacity: 0.5; cursor: not-allowed; }
+.assistant-key-actions .btn-primary {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  min-height: 36px; padding: 6px var(--space-3);
+  font: var(--weight-strong) var(--text-sm)/1.3 var(--font-ui); border: 1px solid transparent;
+  border-radius: var(--r-control); background: var(--primary); color: var(--primary-ink); cursor: pointer;
+}
+.assistant-key-actions .btn-primary:hover:not(:disabled) { opacity: 0.88; }
+.assistant-key-actions .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }

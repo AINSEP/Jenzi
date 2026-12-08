@@ -24,6 +24,10 @@ test('Appearance switches design system, mode and font on Jini components and sh
   const toolbar = tab.getByRole('group', { name: 'Design actions' });
   await toolbar.waitFor();
   await tab.evaluate(() => { window.__sameDocument = true; });
+  // The sidebar has a Jenzi tab (workshop pages) and an app tab (Build, Design, Preview, Secrets).
+  const jenziTab = nav.getByRole('tab', { name: 'Jenzi', exact: true });
+  const appTab = nav.getByRole('tab', { name: 'Appearance fixture', exact: true });
+  await jenziTab.click();
   const entry = nav.getByRole('link', { name: 'Appearance', exact: true });
   assert.equal(await entry.count(), 1, 'The look cannot be changed: Administration has no Appearance page');
   await entry.click();
@@ -43,9 +47,11 @@ test('Appearance switches design system, mode and font on Jini components and sh
     await surfaces.button().waitFor();
     const values = {};
     for (const key of ['sidebar', 'button', 'secretsCard', 'chatDock']) values[key] = await computed(surfaces[key]());
+    await appTab.click();
     await nav.getByRole('link', { name: 'Design', exact: true }).click();
     await toolbar.waitFor();
     values.designToolbar = await computed(toolbar);
+    await jenziTab.click();
     await entry.click();
     await tab.getByRole('radiogroup', { name: 'Design system' }).waitFor();
     return values;
@@ -332,7 +338,7 @@ test('Appearance audit saves an accent even when the owner immediately leaves Ap
     if (document.documentElement.style.getPropertyValue('--highlight') !== '#526a94') throw Error('Picker did not apply the accent');
     document.querySelector('a[href="/settings"]').click();
   });
-  await tab.getByRole('button', { name: 'Language', exact: true }).waitFor();
+  await tab.getByRole('tab', { name: 'Language', exact: true }).waitFor();
   for (let attempt = 0; attempt < 20; attempt++) {
     if ((await call('appearance.get', {})).accent === '#526a94') return;
     await new Promise(resolve => setTimeout(resolve, 70));
@@ -385,9 +391,11 @@ test('Appearance audit checks sidebar, buttons, pages and real Jini dialogs in a
       checks.chatHeadingWeight = await dialog.getByRole('heading', { name: 'Chat settings' }).evaluate(el => getComputedStyle(el).fontWeight);
       await dialog.getByRole('button', { name: 'Close', exact: true }).click();
       await open('Settings');
-      await tab.getByRole('button', { name: 'User interface' }).click();
+      await tab.getByRole('tab', { name: 'User interface' }).click();
       await record('Jini Settings card', tab.locator('.jini-settings-section-card').first(), { backgroundColor: '--surface', fontFamily: '--font-ui' });
-      checks.settingsWeight = await tab.locator('.jini-tabbed-dialog h2').first().evaluate(el => getComputedStyle(el).fontWeight);
+      // Settings is a page with top tabs now, not a tabbed dialog: record the open tab's weight.
+      checks.settingsWeight = await tab.getByRole('tablist', { name: 'Settings sections' }).getByRole('tab', { selected: true })
+        .evaluate(el => getComputedStyle(el).fontWeight);
       checks.inlineJini = await tab.evaluate(() => Array.from(document.documentElement.style).filter(name => name.startsWith('--jini-')));
       assert.deepEqual(checks.inlineJini, [], 'Jini inline variables must not take precedence over the bridge');
       await open('Dashboard');

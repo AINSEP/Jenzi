@@ -2,12 +2,12 @@ import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 /** Isolate vendor discovery, including home-relative executable and config lookups. */
-export async function sandboxShell(scratch) {
-  const home = join(scratch, 'home');
+export async function sandboxShell(scratch, { outsideRepoHome } = {}) {
+  const home = outsideRepoHome ?? join(scratch, 'home');
   const bin = join(scratch, 'discovery-bin');
   const temp = join(scratch, 'temp');
   const agyLog = join(scratch, 'agy-argv.jsonl');
-  await Promise.all([home, bin, temp].map(path => mkdir(path, { mode: 0o700 })));
+  await Promise.all([home, bin, temp].map(path => mkdir(path, { mode: 0o700, recursive: true })));
   await symlink(process.execPath, join(bin, 'node'));
   await writeFile(agyLog, '');
   for (const [name, version] of Object.entries({ claude: '2.1.100 (Claude Code)', codex: 'codex-cli 0.172.0', agy: 'agy 1.4.2', gemini: '0.1.0' })) {

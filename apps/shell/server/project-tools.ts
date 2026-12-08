@@ -1,3 +1,19 @@
+import type { ShellObservability } from './composition/observability.ts';
+import { observabilityWorkspaceId } from './composition/observability-routes.ts';
+import { serverLogsAgentToolCatalog } from '@jini-ai/diagnostics/server-logs/agent-tools';
+import { buildServerLogsRegistrations } from '@jini-ai/diagnostics/server-logs/tool-registrations';
+import { agentPluginCapabilities, agentPluginEffects, isAgentPluginTool } from '@jenzi/agent-plugins';
+import { executionToolCatalog, type ExecutionSettings } from '@jenzi/ai-providers/settings';
+import { isSkillsTool, skillsCapabilities, skillsEffects, type bindSkillsTools } from '@jenzi/skills/tools';
+import { integrationToolCatalog } from '@jenzi/integrations/tools';
+import { isPluginsTool, pluginsCapabilities, pluginsEffects, type bindPlugins } from './composition/slices/plugins.ts';
+import type { bindAgentPlugins } from './composition/slices/agent-plugins.ts';
+import type { ShippingTransport } from '../../../features/shipping/src/github.ts';
+import { bindShipping, isShippingTool, shippingCapabilities } from './composition/slices/shipping.ts';
+import type { bindAppBackend } from './composition/slices/app-backend.ts';
+import { appEntryRegistrations, appEntryToolCatalog, type OwnerEntriesAccess } from '../../../features/app-backend/src/server/tools.ts';
+import type { bindIntegrations } from './composition/slices/integrations.ts';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
 import { createSecrets } from './secrets.ts';
 import { createAppearance } from './appearance.ts';
@@ -5,12 +21,13 @@ import { createTrash } from './trash.ts';
 import { createDesignTools, designCapabilities, type DesignTurn } from './design/tools.ts';
 import { packagePin, packageRegistry } from './dependencies.ts';
 import { designId } from './design/store.ts';
-import { ToolInputError, ToolInputNormalizationError, type ToolRegistration } from '@jini-ai/core';
+import { ToolInputError, ToolInputNormalizationError, type AgentToolDefinition, type ToolRegistration } from '@jini-ai/core';
+import { sanitizeCustomModel } from '@jini-ai/agent-runtime';
 import { findCapabilityInputError, type CapabilityDef, type CapabilityInputSchema } from '@jini-ai/core/contracts/capabilities';
-import { DEFAULT_CONFIRMATION_TTL_MS } from '@jini-ai/ui/mcp-ui/surfaces';
+import { DEFAULT_CONFIRMATION_TTL_MS, type ConfirmationSurfaceSpec } from '@jini-ai/ui/mcp-ui/surfaces';
 import { appIdPattern, appPlatforms, unverifiedUndoTitle, unverifiedUndoDescription, type AppPlatform, type AppSummary, type Files, type Operations, type PhonePreviewStatus, type PreviewObservation, type PreviewStatus, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { designPath, type OpenBoard } from '../src/shared/design.ts';
-import { pagePaths, workbenchTab, workbenchTabId, workspaceLandingPath, workspacePhonePath, type PageContext } from '../src/shared/shell-pages.ts';
+import { appAdminPath, appAdminSection, appAdminSections, pagePaths, workbenchTab, workbenchTabId, workspaceLandingPath, workspacePhonePath, type PageContext } from '../src/shared/shell-pages.ts';
 import { needsApproval, type ToolEffect } from '../src/shared/engine-policy.ts';
 import { createExpoPreview } from './expo-preview.ts';
 import { InvalidBoardCommand, type LinkedPreviewListeners } from './linked.ts';
@@ -31,6 +48,8 @@ export function string(value: unknown, max: number): string {
   return value;
 }
 
+/** Jenzi-wide pages shell.open_page can reach; each is a key of pagePaths. */
+const openablePages = ['settings', 'appearance', 'secrets', 'trash', 'plugins', 'agent-plugins', 'skills', 'integrations', 'observability'] as const satisfies readonly (keyof typeof pagePaths)[];
 const platformInput = { type: 'string', enum: Object.keys(appPlatforms) } as const;
 const filesInput = {
   type: 'array',
@@ -45,17 +64,22 @@ const trashTargets = { type: 'array', items: { type: 'object', properties: { ent
   entityId: { type: 'string' } }, required: ['entityType', 'entityId'], additionalProperties: false } } as const;
 const trashIds = { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 500 } as const;
 const capabilities = {
+  ...shippingCapabilities,
   ...designCapabilities,
+  ...pluginsCapabilities,
+  ...agentPluginCapabilities,
+  ...skillsCapabilities,
+  'observability.status': { description: 'Read local incident capture and export status without reading any credentials.', risk: 'read', properties: {} },
   'apps.list': { description: 'List existing Jenzi apps with their IDs, names and platforms.', risk: 'read', properties: {} },
-  'apps.open': { description: 'Finish by opening the result in the calling Jenzi window. Use appId and tab (Code, Diff, Preview, Design, or Phone). Use file with Code or boardId and screenId with Design. Returns the validated route and selection and queues one landing for the end of the turn. Without a caller window it only returns the destination.',
+  'apps.open': { description: 'Finish by opening the result in the calling Jenzi window. Use appId and tab (Code, Diff, Preview, Design, Phone, or Secrets). Secrets opens the app tab’s Secrets page, scoped to that app. Use file with Code or boardId and screenId with Design. Returns the validated route and selection and queues one landing for the end of the turn. Without a caller window it only returns the destination.',
     risk: 'write', properties: {
       appId: { type: 'string' }, id: { type: 'string', description: 'Legacy alias for appId.' },
-      page: { type: 'string', enum: ['workspace', 'design'] },
+      page: { type: 'string', enum: ['workspace', 'design', 'secrets'] },
       tab: { type: 'string' }, file: { type: 'string' }, boardId: { type: 'string' }, screenId: { type: 'string' },
     } },
   'shell.page_context': { description: 'Read where the user was at the start of this turn in the calling window: route, page, app ID, tab and selected file, or Design board/screen. Does not navigate.', risk: 'read', properties: {} },
-  'shell.open_page': { description: 'Open Settings, Appearance, Secrets or Trash in the calling Jenzi window after the turn.', risk: 'write',
-    properties: { page: { type: 'string', enum: ['settings', 'appearance', 'secrets', 'trash'] } }, required: ['page'] },
+  'shell.open_page': { description: 'Open Settings, Appearance, Secrets, Trash, Plugins, Agent plugins, Skills, Integrations or Observability in the calling Jenzi window after the turn. Use page=settings and tab=agents to open the owner’s AI agent form.', risk: 'write',
+    properties: { page: { type: 'string', enum: [...openablePages] }, tab: { type: 'string', enum: ['agents'] } }, required: ['page'] },
   'appearance.get': { description: 'Read Jenzi’s look: the design system, color mode, font and accent colour, plus the available design systems.', risk: 'read', properties: {} },
   'appearance.set': { description: 'Change Jenzi’s look for this install. Pass any of: theme (a design system ID from appearance.get, such as glide, mono or classic), mode (light, dark or system), font (theme, inter-tight, geist, manrope or dm-sans), accent (#rrggbb, or an empty string for the design system’s own). Open shell windows on the same browser profile refresh when the chat turn ends.',
     risk: 'write', properties: { theme: { type: 'string' }, mode: { type: 'string', enum: ['light', 'dark', 'system'] },
@@ -81,7 +105,9 @@ const capabilities = {
   'apps.create': { description: 'Create a Jenzi project. Use react for browser, expo for mobile, or linked for the paired Web + Expo task template.', risk: 'write', properties: { name: { type: 'string' }, platform: platformInput }, required: ['name'] },
   'workspace.rename_app': { description: 'Rename the current Jenzi app. This updates its displayed name without moving or rebuilding the project.', risk: 'write', properties: { name: { type: 'string' } }, required: ['name'] },
   'workspace.read': { description: 'List the current project files. Pass a path to read that file.', risk: 'read', properties: { path: { type: 'string' } } },
-  'workspace.write_files': { description: 'Save full source files as one revision. For linked apps, use apps/web/src, apps/mobile/src, and packages/core. Send files as an array of {path, content}. Existing callers may also send a path-to-content object. In an empty workspace, platform selects react or expo. React needs src/main.jsx. Expo needs a default component in src/App.tsx and logic in src/hooks.ts. The build must pass before saving.', risk: 'write', properties: { files: filesInput, platform: platformInput }, required: ['files'] },
+  'workspace.write_files': { description: 'Save full source files as one revision. For linked apps, use apps/web/src, apps/mobile/src, and packages/core. Send files as an array of {path, content}. Existing callers may also send a path-to-content object. In an empty workspace, platform selects react or expo. For React, default-export src/App.jsx to use the supplied recovery entry or provide your own src/main.jsx. Expo needs a default component in src/App.tsx and logic in src/hooks.ts. The build must pass before saving.', risk: 'write', properties: { files: filesInput, platform: platformInput }, required: ['files'] },
+  'workspace.terminal': { description: 'Ask the owner to open, close or interrupt the terminal on the current visible Workbench. No shell command, cwd, stdin or output is available through this tool.',
+    risk: 'write', properties: { action: { type: 'string', enum: ['open', 'close', 'interrupt'] } }, required: ['action'] },
   'workspace.turns': { description: 'List up to ten recent AI turns with source changes, newest first, to find a turnId for undo.', risk: 'read', properties: {} },
   'workspace.undo_turn': { description: 'Restore source edited in a recent AI turn in one build-gated revision. Requires owner confirmation for unverified edits. Reports conflicts without writing anything and returns created paths as needsDelete. After a successful undo, use apps.open with tab Diff to show the result unless the owner asks to stay.', risk: 'write', properties: { turnId: { type: 'string' } }, required: ['turnId'] },
   'workspace.delete_files': { description: 'Delete specific editable source paths in one build-gated revision, only after owner approval. Use after undo only if the owner wants the created files removed.', risk: 'write', properties: { paths: pathsInput }, required: ['paths'] },
@@ -95,6 +121,13 @@ const capabilities = {
     risk: 'write', properties: { action: { type: 'string', enum: ['show', 'status', 'stop'] } }, required: ['action'] },
   'workspace.preview_status': { description: 'Read the app’s last build and this window’s shown Preview revision and observed web runtime errors without rebuilding.',
     risk: 'read', properties: {} },
+  'workspace.backend_status': { description: 'Read whether this React app’s private local store is disabled, stopped or ready.', risk: 'read', properties: {} },
+  'workspace.backend_enable': { description: 'Opt this React app into a private local store or restart its existing store. Does not create an owner account or edit app files.', risk: 'write', properties: {} },
+  'workspace.backend_stop': { description: 'Close this app’s local store without deleting its data.', risk: 'write', properties: {} },
+  'workspace.backend_admin': { description: 'Open this React app’s trusted local Admin in the calling window. Hand owner password setup and sign-in to the person. Never ask them to put the password in chat.',
+    risk: 'write', properties: { section: { type: 'string', enum: appAdminSections }, entry: {
+      type: 'string', description: 'Content only. Omit for the records list, pass an empty string for a new record, or pass the saved record slug to open it.',
+    } } },
   'workspace.build': { description: 'Compile the current project and return the build result.', risk: 'write', properties: {} },
   'workspace.refresh_preview': { description: 'Rebuild Preview from the current files and notify open previews.', risk: 'write', properties: {} },
 } satisfies Record<string, { description: string; risk: CapabilityDef['risk'] } & Omit<CapabilityInputSchema, 'type'>>;
@@ -103,30 +136,49 @@ type ProjectTool = keyof typeof capabilities;
 type DesignTool = keyof typeof designCapabilities;
 // The host classifies effects. A write's ability to change local state does not make it consequential.
 const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffect[]> = {
+  ...pluginsEffects, ...agentPluginEffects, ...skillsEffects,
+  'shipping.connect': ['write'], 'shipping.connections': ['read'], 'shipping.verify': ['read'], 'shipping.download': ['read'],
+  'shipping.push_plan': ['read'], 'shipping.push': ['publish'],
   'shell.open_page': ['write'], 'shell.back': ['write'], 'shell.forward': ['write'], 'apps.delete': ['write'],
   'appearance.get': ['read'], 'appearance.set': ['write'], 'appearance.export': ['read'], 'appearance.import': ['write'],
   'secrets.list': ['read'], 'secrets.delete': ['delete'], 'trash.list': ['read'], 'trash.restore': ['write'], 'trash.purge': ['delete'],
-  'workspace.add_package': ['download'], 'workspace.turns': ['read'], 'workspace.undo_turn': ['write'], 'workspace.delete_files': ['delete'],
-  'apps.list': ['read'], 'apps.open': ['write'], 'shell.page_context': ['read'], 'apps.create': ['write'], 'workspace.apply_starter': ['write'], 'workspace.rename_app': ['write'], 'workspace.read': ['read'], 'workspace.write_files': ['write'],
+  'workspace.terminal': ['write'], 'workspace.add_package': ['download'], 'workspace.turns': ['read'], 'workspace.undo_turn': ['write'], 'workspace.delete_files': ['delete'],
+  'observability.status': ['read'], 'apps.list': ['read'], 'apps.open': ['write'], 'shell.page_context': ['read'], 'apps.create': ['write'], 'workspace.apply_starter': ['write'], 'workspace.rename_app': ['write'], 'workspace.read': ['read'], 'workspace.write_files': ['write'],
   'workspace.board': ['write'], 'workspace.phone_qr': ['write'], 'workspace.preview_status': ['read'], 'workspace.build': ['write'], 'workspace.refresh_preview': ['write'],
+  'workspace.backend_status': ['read'], 'workspace.backend_enable': ['write'], 'workspace.backend_stop': ['write'], 'workspace.backend_admin': ['write'],
 };
 
 const isDesignTool = (tool: string): tool is DesignTool => Object.hasOwn(designCapabilities, tool);
-const workspaceTool = (tool: string) => tool.startsWith('workspace.') || isDesignTool(tool);
-const availableIn = (tool: string, workspace: boolean) => tool === 'apps.open' || tool.startsWith('shell.') || tool.startsWith('appearance.') || tool.startsWith('secrets.') || tool.startsWith('trash.') || workspace === workspaceTool(tool);
+const workspaceTool = (tool: string) => tool.startsWith('workspace.') || isShippingTool(tool) || isDesignTool(tool);
+const availableIn = (tool: string, workspace: boolean) => tool === 'apps.open' || tool === 'observability.status' || tool.startsWith('shell.') || tool.startsWith('appearance.') || tool.startsWith('secrets.') || tool.startsWith('trash.') || isPluginsTool(tool) || isAgentPluginTool(tool) || isSkillsTool(tool) || workspace === workspaceTool(tool);
 const toolIds = Object.keys(capabilities) as ProjectTool[];
 
-function catalogEntry(tool: ProjectTool) {
+function catalogEntry(tool: ProjectTool): { tool: ProjectTool; capability: CapabilityDef } {
   const { description, risk, ...schema } = capabilities[tool];
   const capability: CapabilityDef = { id: tool.replace('.', '_'), description, risk, surface: 'server',
     inputSchema: { type: 'object', additionalProperties: false, ...schema } };
   return { tool, capability };
 }
-export const engineToolCatalog = (workspace: boolean) => toolIds.filter(tool => availableIn(tool, workspace)).map(catalogEntry);
+export const serverLogsToolId = 'system_read_server_logs';
+// Packaged domain registrations own their full JSON Schemas. In particular, a settings value
+// can be any JSON until the ledger validates it against the selected definition.
+function domainCatalogEntry({ name, description, inputSchema, sideEffects }: AgentToolDefinition) {
+  return { tool: name, capability: {
+    id: name, description, risk: sideEffects === 'none' ? 'read' : 'write', surface: 'server', inputSchema,
+  } satisfies Omit<CapabilityDef, 'inputSchema'> & Pick<AgentToolDefinition, 'inputSchema'> };
+}
+export const engineToolCatalog = (workspace: boolean, appEntries = false) => [
+  ...toolIds.filter(tool => availableIn(tool, workspace)).map(catalogEntry),
+  ...executionToolCatalog.map(domainCatalogEntry),
+  ...integrationToolCatalog.map(domainCatalogEntry),
+  ...(workspace && appEntries ? appEntryToolCatalog.map(domainCatalogEntry) : []),
+  ...serverLogsAgentToolCatalog.map(domainCatalogEntry),
+];
 
 export type WorkspaceScope = { id: string; snapshot: WorkspaceSource; updated?: WorkspaceSource; turnId?: string; renamedApp?: AppSummary };
-type Confirmation = { title: string; description: string; details: { label: string; value: string }[] };
-export type AgentToolScope = { ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; designTurn?: DesignTurn; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[] };
+type Confirmation = Pick<ConfirmationSurfaceSpec, 'title' | 'description' | 'details' | 'detailDisclosure'> & {
+  binding?: Readonly<Record<string, string | number>> };
+export type AgentToolScope = { ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; designTurn?: DesignTurn; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; onTerminal?: (event: Extract<WindowEvent, { type: 'terminal' }>) => void; onExecutionSettingsChanged?: () => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[]; appEntries?: boolean; ownerEntries?: OwnerEntriesAccess };
 
 /** Honor direct stay-put instructions even if the model still calls apps.open. */
 function asksToStay(message: string) {
@@ -170,12 +222,16 @@ function platform(value: unknown): AppPlatform | undefined {
 
 /** The same project action entry point handles the shell and the scoped CLI tool server. */
 export function createProjectTools(dataDir: string, shellOrigin: string, onChanged: (id: string) => void, portPlan: PortPlan,
-  linkedPreview: LinkedPreviewListeners | undefined, previewObservation: (id: string, windowId?: string) => PreviewObservation) {
+  linkedPreview: LinkedPreviewListeners | undefined, previewObservation: (id: string, windowId?: string) => PreviewObservation,
+  plugins: Awaited<ReturnType<typeof bindPlugins>>, agentPlugins: Awaited<ReturnType<typeof bindAgentPlugins>>, observability: ShellObservability,
+  execution: ExecutionSettings, skillsTools: ReturnType<typeof bindSkillsTools>, appBackend: ReturnType<typeof bindAppBackend>,
+  integrations: ReturnType<typeof bindIntegrations> | undefined, ownerId: string, shippingTransport?: ShippingTransport) {
   const expo = createExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview);
-  const projects = createProjects(dataDir, expo, onChanged);
+  const projects = createProjects(dataDir, expo, onChanged, observability.reporter);
   const undoOffers = new Map<string, { id: string; turnId: string; paths: string[]; expiresAt: number }>();
   const design = createDesignTools(dataDir);
   const secrets = createSecrets(dataDir, projects.list);
+  const shipping = bindShipping({ projects, appBackend, origin: shellOrigin, ownerId, secrets, transport: shippingTransport });
   const appearance = createAppearance(dataDir);
   const trash = createTrash(dataDir, projects, design, secrets.clearProject);
   const registry = process.env.JENZI_NPM_REGISTRY;
@@ -212,11 +268,11 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     const { id } = app;
     const tabName = typeof args.tab === 'string' ? args.tab.toLowerCase() : undefined;
     const tab = tabName === 'phone' ? 'Preview' : workbenchTab(tabName);
-    const namedPage = tabName === 'design' ? 'design' : tab ? 'workspace' : undefined;
-    if (tabName !== undefined && !namedPage) throw new BadRequest('Choose Code, Diff, Preview, Design, or Phone.');
+    const namedPage = tabName === 'design' ? 'design' : tabName === 'secrets' ? 'secrets' : tab ? 'workspace' : undefined;
+    if (tabName !== undefined && !namedPage) throw new BadRequest('Choose Code, Diff, Preview, Design, Phone, or Secrets.');
     if (tabName === 'phone' && app.platform === 'react') throw new BadRequest('This app does not use Expo.');
     const page = args.page ?? namedPage ?? (args.boardId !== undefined || args.screenId !== undefined ? 'design' : 'workspace');
-    if (page !== 'workspace' && page !== 'design') throw new BadRequest('Choose Workspace or Design.');
+    if (page !== 'workspace' && page !== 'design' && page !== 'secrets') throw new BadRequest('Choose Workspace, Design, or Secrets.');
     if (namedPage && namedPage !== page) throw new BadRequest('The page and tab must match.');
     if ((args.boardId !== undefined || args.screenId !== undefined) && page !== 'design'
       || args.file !== undefined && (page !== 'workspace' || tab && tab !== 'Code')) {
@@ -224,7 +280,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }
     let destination: PageContext;
     let item = app.name;
-    if (page === 'design') {
+    if (page === 'secrets') {
+      destination = { page, route: `${pagePaths.secrets}?app=${encodeURIComponent(id)}`, appId: id };
+    } else if (page === 'design') {
       const boardId = args.boardId === undefined ? undefined : designId(args.boardId, 'board');
       const screenId = args.screenId === undefined ? undefined : designId(args.screenId, 'screen');
       if (screenId && !boardId) throw new BadRequest('Provide the Design board ID for this screen.');
@@ -271,8 +329,12 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   function dispatch(tool: unknown, input: Record<string, unknown>, signal: AbortSignal): Promise<unknown>;
   async function dispatch(tool: unknown, input: Record<string, unknown>, signal: AbortSignal) {
     signal.throwIfAborted();
+    if (isShippingTool(tool)) return shipping.dispatch(tool, input, signal);
+    if (isPluginsTool(tool)) return plugins.dispatch(tool, input);
+    if (isAgentPluginTool(tool)) return agentPlugins.dispatch(tool, input);
     if (typeof tool === 'string' && tool.startsWith('design.')) return design.dispatch(tool, designId(input.id, 'app'), input, signal);
     switch (tool) {
+      case 'observability.status': return observability.status();
       case 'apps.list': return projects.list();
       case 'apps.delete': return trash.moveApp(input.id, 'owner', signal);
       case 'appearance.get': return appearance.get();
@@ -318,6 +380,27 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         return { ...result, confirmationToken: offerUndo(id, turnId, result.confirmationRequired) };
       }
       case 'workspace.read_source': return projects.readSource(string(input.id, 36), signal);
+      case 'workspace.backend_admin': {
+        const app = await findApp(input.id);
+        const section = input.section === undefined ? 'people' : appAdminSection(input.section);
+        if (!section || app.platform !== 'react') throw new BadRequest('Choose a React app Admin section.');
+        const entry = input.entry === undefined ? undefined : string(input.entry, 200);
+        if (entry !== undefined && (section !== 'content' || !/^[\w-]*$/.test(entry))) throw new BadRequest('Choose a record slug in Content.');
+        const status = await appBackend.status(app.id);
+        signal.throwIfAborted();
+        if (status.state === 'disabled') throw new BadRequest('Enable local data before opening App Admin.');
+        return { href: appAdminPath(app.id, section, true, entry) };
+      }
+      case 'workspace.backend_status':
+      case 'workspace.backend_enable':
+      case 'workspace.backend_stop': {
+        const app = await findApp(input.id);
+        signal.throwIfAborted();
+        if (tool === 'workspace.backend_stop') return appBackend.stop(app.id);
+        if (tool === 'workspace.backend_status') return appBackend.status(app.id);
+        if (app.platform !== 'react') throw new BadRequest('Local app data is available only for React web apps.');
+        return appBackend.enable(app.id);
+      }
       case 'workspace.board': {
         const app = await findApp(input.id);
         if (app.platform !== 'linked') throw new BadRequest('The Board is available only in linked apps.');
@@ -342,22 +425,24 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }
   }
 
-  async function callFromAgent(tool: unknown, args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal) {
+  async function callFromAgent(tool: ProjectTool, args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal) {
     signal.throwIfAborted();
     const workspace = scope.workspace;
-    const entry = engineToolCatalog(Boolean(workspace)).find((entry) => entry.tool === tool);
-    if (!entry) throw new BadRequest('Tool unavailable in this chat.');
+    if (!availableIn(tool, Boolean(workspace))) throw new BadRequest('Tool unavailable in this chat.');
     const input = tool === 'workspace.write_files' && args.files !== undefined
       ? { ...args, files: fileEntries(args.files) } : args;
-    const error = findCapabilityInputError({ capability: entry.capability, input });
+    const error = findCapabilityInputError({ capability: catalogEntry(tool).capability, input });
     if (error) throw new BadRequest(error);
+    if (isPluginsTool(tool) || isAgentPluginTool(tool)) return dispatch(tool, input, signal);
+    if (tool === 'observability.status') return observability.status();
     if (tool === 'apps.open') return openApp(args, scope, signal);
     if (tool === 'shell.page_context') return scope.pageContext ?? null;
     if (tool === 'shell.open_page' || tool === 'shell.back' || tool === 'shell.forward') {
       const queued = Boolean(scope.windowId && scope.onLanding && !asksToStay(scope.userMessage ?? ''));
       if (tool === 'shell.open_page') {
-        const page = args.page as 'settings' | 'appearance' | 'secrets' | 'trash';
-        const route = pagePaths[page];
+        const page = args.page as typeof openablePages[number];
+        if (args.tab !== undefined && page !== 'settings') throw new BadRequest('The AI agent tab belongs to Settings.');
+        const route = pagePaths[page] + (args.tab === 'agents' ? '?tab=agents' : '');
         if (queued) scope.onLanding?.({ type: 'navigate', route, actor: 'agent' });
         return { route, page, queued };
       }
@@ -379,6 +464,24 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (tool === 'secrets.delete' || tool === 'trash.list' || tool === 'trash.restore' || tool === 'trash.purge')
       return dispatch(tool, args, signal);
     if (!workspace) return dispatch(tool, args, signal);
+    if (tool === 'shipping.connect') {
+      const result = await shipping.dispatch('shipping.connect', { id: workspace.id }, signal);
+      if (!result || !('href' in result) || typeof result.href !== 'string') throw new BadRequest('Ship is unavailable.');
+      const queued = Boolean(scope.windowId && scope.onLanding && !asksToStay(scope.userMessage ?? ''));
+      if (queued) scope.onLanding?.({ type: 'navigate', route: result.href, actor: 'agent' });
+      return { ...result, queued };
+    }
+    if (isShippingTool(tool)) return shipping.dispatch(tool, { ...args, id: workspace.id }, signal, scope);
+    if (tool === 'workspace.backend_admin') {
+      const section = appAdminSection(args.section) ?? 'people';
+      const result = await dispatch(tool, { id: workspace.id, section, entry: args.entry === undefined ? undefined : string(args.entry, 200) }, signal);
+      const queued = Boolean(scope.windowId && scope.onLanding && !asksToStay(scope.userMessage ?? ''));
+      if (queued) scope.onLanding?.({ type: 'navigate', route: result.href, actor: 'agent' });
+      return { ...result, queued };
+    }
+    if (tool === 'workspace.backend_status' || tool === 'workspace.backend_enable' || tool === 'workspace.backend_stop') {
+      return dispatch(tool, { id: workspace.id }, signal);
+    }
     if (tool === 'workspace.board') {
       if ((await findApp(workspace.id)).platform !== 'linked') throw new BadRequest('The Board is available only in linked apps.');
       try { return expo.linked.board(workspace.id, args.command); }
@@ -421,6 +524,14 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       }
       workspace.snapshot = output;
       return { platform: output.platform, files: Object.keys(output.files) };
+    }
+    if (tool === 'workspace.terminal') {
+      if (!scope.windowId || scope.pageContext?.page !== 'workspace' || scope.pageContext.appId !== workspace.id || !scope.onTerminal) {
+        throw new BadRequest('Open the app Workbench in this window first.');
+      }
+      const action = args.action as Extract<WindowEvent, { type: 'terminal' }>['action'];
+      scope.onTerminal({ type: 'terminal', action, appId: workspace.id });
+      return { requested: true, action };
     }
     if (tool === 'workspace.turns') {
       return (await projects.listTurns(workspace.id)).map(({ changes, ...turn }) => ({
@@ -477,6 +588,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   }
 
   async function confirmation(tool: string, args: unknown, signal: AbortSignal): Promise<Confirmation | undefined> {
+    if (isSkillsTool(tool)) return skillsTools.confirmation(tool, object(args));
+    if (tool === 'plugins.remove') return plugins.removeConfirmation(object(args).id);
+    if (tool === 'agent_plugins.uninstall') return agentPlugins.uninstallConfirmation(object(args).id);
     if (tool === 'secrets.delete') {
       const id = designId(object(args).id, 'secret');
       const row = (await secrets.list()).find(item => item.id === id);
@@ -486,6 +600,11 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }
     if (tool === 'trash.purge') return { title: 'Delete these items permanently?',
       description: 'The selected items cannot be restored after this action.', details: await trash.describe(object(args).ids, signal) };
+    if (tool === 'workspace.terminal') {
+      const action = string(object(args).action, 12);
+      return { title: 'Allow this terminal action?', description: 'This acts on the open Workbench only.',
+        details: [{ label: 'Action', value: action }] };
+    }
     if (tool === 'workspace.add_package') {
       const { name, version } = packagePin(object(args));
       return { title: 'Download this React Preview package?',
@@ -498,18 +617,100 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   }
 
   function registrations(scopeOf: (input: { runId: string }) => AgentToolScope | null, principalId: string): ToolRegistration[] {
-    return toolIds.map(catalogEntry).map(({ tool, capability }) => {
+    // Jini supplies the filter schema, permission check and result. The host binds the actual
+    // ToolExecutor scope before Jini sees the source, so counts can't reveal another app.
+    const readScope = new AsyncLocalStorage<{ appId?: string }>();
+    const [published] = buildServerLogsRegistrations({
+      workspaceId: observabilityWorkspaceId,
+      authorize: async ({ principalId: requester, workspaceId, permission }) => ({
+        allowed: requester === principalId && workspaceId === observabilityWorkspaceId && permission === 'system.read',
+        reason: 'Local owner diagnostics are read-only.',
+      }),
+      serverLogs: { read: () => {
+        const scope = readScope.getStore();
+        return scope ? observability.source(scope.appId).read() : { capturing: false, entries: [] };
+      } },
+    });
+    const logs: ToolRegistration = {
+      ...published!,
+      descriptor: { ...published!.descriptor, description: 'Read redacted local incidents or search for an ERR reference. In app chat only the active app is visible. Lobby chat can read the whole installation. Read-only.' },
+      policy: { authorize: (input) => scopeOf({ runId: input.run.id }) && input.principal.id === principalId
+        ? published!.policy.authorize(input) : 'deny' },
+      handler: (input, options) => {
+        const scope = scopeOf({ runId: input.run.id });
+        if (!scope) throw new ToolInputError({ message: 'No active Jenzi chat.' });
+        scope.onToolActivity?.();
+        return readScope.run({ appId: scope.workspace?.id }, () => published!.handler(input, options));
+      },
+    };
+    const settings = execution.toolRegistrations(async ({ ctx, key, scope: level, value, reason }) => {
+      const scope = scopeOf({ runId: ctx.run.id });
+      if (!scope?.onConfirm) return false;
+      if (level !== (key.startsWith('localCli.') ? 'user' : 'workspace') ||
+        typeof value !== 'string' || value.length > 130 ||
+        key === 'localCli.model' && value && !sanitizeCustomModel({ id: value })) {
+        throw new ToolInputError({ message: 'Choose a valid mode or model at its listed scope.' });
+      }
+      const previous = await execution.load();
+      const runtime = key === 'byok.model' ? previous.byok.providerId : key === 'localCli.model' ? previous.localCli.agentId : null;
+      const details = [{ label: 'Setting', value: key }, { label: 'New value', value: value || 'Default' }];
+      if (runtime) details.push({ label: 'Runtime', value: runtime });
+      if (await scope.onConfirm({ title: 'Change AI agent settings?', description: reason, details }) !== 'confirm') return false;
+      ctx.signal.throwIfAborted();
+      const current = await execution.load();
+      if (key === 'byok.model' && current.byok.providerId !== previous.byok.providerId ||
+        key === 'localCli.model' && current.localCli.agentId !== previous.localCli.agentId) {
+        throw new ToolInputError({ message: 'The runtime changed while the card was open. Request a fresh confirmation.' });
+      }
+      return true;
+    }).map((registration): ToolRegistration => ({
+      ...registration,
+      policy: { authorize: (input) => scopeOf({ runId: input.run.id }) && input.principal.id === principalId
+        ? registration.policy.authorize(input) : 'deny' },
+      async handler(input, options) {
+        const scope = scopeOf({ runId: input.run.id });
+        if (!scope) throw new ToolInputError({ message: 'No active Jenzi chat.' });
+        scope.onToolActivity?.();
+        const result = await registration.handler(input, options);
+        if (registration.descriptor.id === 'settings_set_value') scope.onExecutionSettingsChanged?.();
+        return result;
+      },
+    }));
+    const integrationTools = (integrations?.registrations(scopeOf) ?? []).map((registration): ToolRegistration => ({
+      ...registration,
+      policy: { authorize: input => scopeOf({ runId: input.run.id }) && input.principal.id === principalId
+        ? registration.policy.authorize(input) : 'deny' },
+      handler: (input, options) => {
+        const scope = scopeOf({ runId: input.run.id });
+        if (!scope) throw new ToolInputError({ message: 'No active Jenzi chat.' });
+        scope.onToolActivity?.();
+        return registration.handler(input, options);
+      },
+    }));
+    const entryTools = appEntryRegistrations(runId => {
+      const scope = scopeOf({ runId });
+      if (!scope?.appEntries || !scope.workspace || !scope.ownerEntries) return;
+      return { entries: scope.ownerEntries, onConfirm: scope.onConfirm, onToolActivity: scope.onToolActivity };
+    }, principalId);
+    return [logs, ...settings, ...integrationTools, ...entryTools, ...toolIds.map(catalogEntry).map<ToolRegistration>(({ tool, capability }) => {
       const scoped = (runId: string) => {
         const scope = scopeOf({ runId });
         return scope && availableIn(tool, Boolean(scope.workspace)) ? scope : null;
       };
       return {
         descriptor: { id: tool, description: capability.description, inputSchema: capability.inputSchema,
-          readOnly: capability.risk === 'read', requiresConfirmation: needsApproval(isDesignTool(tool) ? [designCapabilities[tool].risk] : effects[tool]),
-          timeoutMs: tool.startsWith('workspace.') ? 150_000 : 30_000 },
+          readOnly: capability.risk === 'read',
+          // Ship uses the same window delegate inside its handler, after taking the exact reviewed plan.
+          requiresConfirmation: tool !== 'shipping.push' &&
+            (tool === 'workspace.terminal' || needsApproval(isDesignTool(tool) ? [designCapabilities[tool].risk] : effects[tool])),
+          timeoutMs: tool === 'shipping.push' ? 275_000 : tool.startsWith('workspace.') ? 150_000 : 30_000 },
         policy: { async authorize({ principal, run, input }) {
           const scope = scoped(run.id);
           if (principal.id !== principalId || !scope) return 'deny';
+          if (isSkillsTool(tool)) {
+            const message = findCapabilityInputError({ capability, input: object(input) });
+            if (message) throw new ToolInputNormalizationError({ message });
+          }
           if (tool === 'workspace.delete_files') deletionPaths(object(input).paths);
           if (tool === 'workspace.add_package') {
             packagePin(object(input));
@@ -520,19 +721,22 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
           }
           return 'allow';
         } },
-        handler: async ({ run, input, signal }) => {
+        handler: async context => {
+          const { run, input, signal } = context;
           const scope = scoped(run.id);
           if (!scope) throw new BadRequest('Tool unavailable in this chat.');
           scope.onToolActivity?.();
           try {
-            return await callFromAgent(tool, object(input), scope, signal);
+            const app = scope.workspace;
+            return await observability.withApp(app && { appId: app.id, revision: app.snapshot.revision.revisionId },
+              () => isSkillsTool(tool) ? skillsTools.execute(tool, context) : callFromAgent(tool, object(input), scope, signal));
           } catch (error) {
             if (error instanceof BadRequest) throw new ToolInputError({ message: error.message });
             throw error;
           }
         },
       };
-    });
+    })];
   }
 
   function openPhonePreview(id: string, signal: AbortSignal, send: (url: string) => void) {
@@ -546,7 +750,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     } });
   }
 
-  return { dispatch, design, registrations, confirmation, beginTurn: projects.beginTurn, finishTurn: projects.finishTurn, openPreviewView: expo.openView, readSource: projects.readSource, openPhonePreview,
+  return { dispatch, shipping, design, registrations, confirmation, beginTurn: projects.beginTurn, finishTurn: projects.finishTurn, openPreviewView: expo.openView, readSource: projects.readSource, openPhonePreview,
+    appEntriesAvailable: appBackend.available,
     expoInstalled: (platform: 'expo' | 'linked') => platform === 'linked' ? expo.linked.installed() : expo.installed(),
     installApprovedExpo: (platform: 'expo' | 'linked', signal: AbortSignal) =>
       platform === 'linked' ? expo.linked.installApproved(signal) : expo.installApproved(signal),

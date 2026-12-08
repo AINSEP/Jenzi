@@ -1,0 +1,81 @@
+import { buildEntriesRegistrations, entriesAgentToolCatalog, entriesDerivedRisk } from '@jini-ai/cms/entries';
+import { ToolInputError, type ToolHandler, type ToolRegistration } from '@jini-ai/core';
+import { buildDomainRegistrations, humanConfirmedHandler, indexCatalogById, requireInputRecord } from '@jini-ai/core/registration-kit';
+import type { bindEntries } from './entries.ts';
+
+export type OwnerEntriesAccess = <T>(run: (ownerId: string, deps: ReturnType<typeof bindEntries>['deps']) => Promise<T>) => Promise<T>;
+type Card = { title: string; description: string; details: { label: string; value: string }[] };
+type Scope = { entries: OwnerEntriesAccess; onConfirm?: (card: Card) => Promise<'confirm' | 'deny'>; onToolActivity?: () => void };
+
+export const appEntryToolCatalog = entriesAgentToolCatalog.map(tool => {
+  if (tool.name !== 'collections_entry_create' || !tool.inputSchema) return tool;
+  const { bodyJson: _unsupported, ...properties } = tool.inputSchema.properties as Record<string, unknown>;
+  return { ...tool, inputSchema: { ...tool.inputSchema, properties } };
+});
+
+/** Tovu's packaged entry registrations with Jenzi's app owner and live-action confirmation ports. */
+export function appEntryRegistrations(scopeOf: (runId: string) => Scope | undefined, hostPrincipalId: string): ToolRegistration[] {
+  function scope(ctx: Parameters<ToolHandler>[0]) {
+    const active = scopeOf(ctx.run.id);
+    if (ctx.principal.id !== hostPrincipalId || !active) throw new ToolInputError({ message: 'Sign in to this app’s local Admin as owner.' });
+    return active;
+  }
+  function invoke(tool: string, expectedOwner?: string): ToolHandler {
+    return (ctx, options) => {
+      const active = scope(ctx);
+      active.onToolActivity?.();
+      return active.entries(async (ownerId, deps) => {
+        ctx.signal.throwIfAborted();
+        if (expectedOwner && ownerId !== expectedOwner) throw new ToolInputError({ message: 'The app owner changed. Request a new confirmation.' });
+        const registration = buildEntriesRegistrations(deps).find(({ descriptor }) => descriptor.id === tool)!;
+        const principal = { ...ctx.principal, id: ownerId };
+        if (await registration.policy.authorize({ ...ctx, principal, tool: registration.descriptor }) !== 'allow') {
+          throw new ToolInputError({ message: 'This action requires the app owner.' });
+        }
+        return registration.handler({ ...ctx, principal }, options);
+      });
+    };
+  }
+  function live(tool: string, action: 'update' | 'publish' | 'unpublish'): ToolHandler {
+    return humanConfirmedHandler({
+      async prepare({ ctx }) {
+        const active = scope(ctx);
+        const { id, expectedVersion } = requireInputRecord({ input: ctx.input });
+        if (typeof id !== 'string' || typeof expectedVersion !== 'number') throw new ToolInputError({ message: 'Choose a record and its current version.' });
+        return active.entries(async (ownerId, { entryRepo, workspaceId }) => {
+          const entry = await entryRepo.findById({ workspaceId, id });
+          if (!entry) throw new ToolInputError({ message: 'Record not found in this app.' });
+          if (entry.version !== expectedVersion) throw new ToolInputError({ message: 'This record has changed. Read it again before saving.' });
+          return { workspaceId, ownerId, entry };
+        });
+      },
+      async askHuman({ ctx, prepared: { entry, workspaceId } }, options) {
+        if (action === 'update' && entry.status !== 'published') return { confirmed: true };
+        const [{ onConfirm }, input] = [scope(ctx), requireInputRecord({ input: ctx.input })];
+        if (!onConfirm) return { confirmed: false, result: { approved: false } };
+        const title = action === 'update' ? 'Save changes to this published record?' : `${action === 'publish' ? 'Publish' : 'Unpublish'} this record?`;
+        const details = [{ label: 'Record', value: entry.title }, { label: 'App', value: workspaceId }];
+        if (action === 'update' && typeof input.title === 'string') details.push({ label: 'New title', value: input.title });
+        if (action === 'update' && input.fieldsJson) details.push({ label: 'New fields', value: JSON.stringify(input.fieldsJson).slice(0, 500) });
+        options?.onApprovalStateChange?.({ pending: true });
+        let confirmed = false;
+        try {
+          confirmed = await onConfirm({ title, description: 'This changes the live version of the selected app’s record.', details }) === 'confirm';
+          return confirmed ? { confirmed: true } : { confirmed: false, result: { approved: false } };
+        } finally { options?.onApprovalStateChange?.({ pending: false, decision: confirmed ? 'approved' : 'declined' }); }
+      },
+      run: ({ ctx, prepared }, options) => invoke(tool, prepared.ownerId)(ctx, options),
+    });
+  }
+  return buildDomainRegistrations({ domain: 'entries', catalogModule: '@jini-ai/cms/entries',
+    catalog: indexCatalogById({ catalog: appEntryToolCatalog }), derivedRisk: entriesDerivedRisk,
+    handlers: {
+      collections_entry_list: invoke('collections_entry_list'),
+      collections_entry_create: invoke('collections_entry_create'),
+      collections_entry_update: live('collections_entry_update', 'update'),
+      collections_entry_publish: live('collections_entry_publish', 'publish'),
+      collections_entry_unpublish: live('collections_entry_unpublish', 'unpublish'),
+    },
+  }).map(registration => ({ ...registration, policy: { authorize: ({ principal, run }) =>
+    principal.id === hostPrincipalId && scopeOf(run.id) ? 'allow' : 'deny' } }));
+}

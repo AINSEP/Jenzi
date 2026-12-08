@@ -8,20 +8,23 @@ import { startEmbeddedVite } from './embedded-vite.ts';
 import { createPortPlan, portInUse } from './port-plan.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const repoRoot = resolve(root, '../..');
+const checkoutRoot = resolve(root, '../..');
 
 /** @param {{ defaultDataDir?: string, folderPicker?: ReturnType<typeof createNativeFolderPicker>,
  * host?: '127.0.0.1' | '::1', port?: number, portPlan?: import('./port-plan.ts').PortPlan,
- * linkedPreview?: import('./linked.ts').LinkedPreviewListeners, agyConfigHome?: string }} options */
+ * linkedPreview?: import('./linked.ts').LinkedPreviewListeners, agyConfigHome?: string, repoRoot?: string,
+ * pluginSurfaceHandlers?: import('./composition/slices/plugins.ts').PluginSurfaceHandlers, skillFetch?: typeof fetch, externalMcpTestOrigin?: string,
+ * shippingTransport?: import('../../../features/shipping/src/github.ts').ShippingTransport,
+ * providerAdapters?: import('@jini-ai/agent-runtime/providers/tool-turn').ProviderTurnAdapters }} options */
 export async function startShell({
   defaultDataDir = join(homedir(), '.jenzi', 'workspace'),
   folderPicker = createNativeFolderPicker({ platform: process.platform, env: process.env }),
-  host = '127.0.0.1', port, portPlan = createPortPlan(port), linkedPreview, agyConfigHome,
+  host = '127.0.0.1', port, portPlan = createPortPlan(port), linkedPreview, agyConfigHome, repoRoot = checkoutRoot, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport,
 } = {}) {
   const shellPort = portPlan.shellPort;
   const url = `http://${host === '::1' ? '[::1]' : host}:${shellPort}`;
   const dataDir = resolve(process.env.JENZI_SHELL_DATA_DIR || defaultDataDir);
-  const api = createApi({ dataDir, repoRoot, origin: url, folderPicker, portPlan, linkedPreview, agyConfigHome });
+  const api = await createApi({ dataDir, repoRoot, origin: url, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport });
   const server = await startEmbeddedVite(() => createServer({
     configFile: false,
     root,
@@ -30,10 +33,68 @@ export async function startShell({
     resolve: { dedupe: ['react', 'react-dom'] },
     // Scan the optional engine up front so opening Design does not start a
     // second optimizer generation with a different React module in this tab.
-    optimizeDeps: { include: ['@jini-ai/ui/sketch-editor', '@excalidraw/excalidraw'] },
+    // Deep Jini hook paths are listed too: one found late (after the cache was
+    // built) is bundled in a new generation with its own React -> black window.
+    optimizeDeps: { include: ['@jini-ai/canvas/sketch-editor', '@jini-ai/canvas/adapters/excalidraw', '@excalidraw/excalidraw', '@jini-ai/admin/shell/hooks/use-sidebar-empty-click-toggle.hooks',
+      '@jini-ai/admin/screens/plugins/PluginRow', '@jini-ai/admin/screens/plugins/AgentPluginRow',
+      '@jini-ai/admin/screens/plugins/AgentPluginSurfaceFrame', '@jini-ai/admin/screens/plugins/hooks/use-admin-surface-frame.hooks',
+      '@jini-ai/admin/screens/plugins/rules', '@jini-ai/admin/screens/plugins/rules-context', '@jini-ai/ui/tab-strip', '@jini-ai/ui-kit/react', '@jini-ai/admin/react/kit', '@jini-ai/ui/admin-widgets', '@jini-ai/agent-plugins/admin-surfaces', '@jini-ai/ui/panel-kit', '@jini-ai/admin/shell/lib/execution-settings-ledger',
+      '@jini-ai/admin/shell/lib/settings-refresh-bus', '@jini-ai/admin/shell/components/AssistantDock/local-cli-selection-echo',
+      '@jini-ai/admin/shell/lib/stored-credential-endpoint', '@jini-ai/admin/shell/components/AdminByokKeyPanel.hooks',
+      '@jenzi/ai-providers > @jini-ai/integrations/react/admin-credentials/AdminByokKeyPanel',
+      '@jenzi/ai-providers > @jini-ai/integrations/react/admin-credentials/byok-footer-status',
+      '@jenzi/ai-providers > @jini-ai/integrations/media-providers/catalog',
+      '@jenzi/voice-input > @jini-ai/voice/react', '@jenzi/voice-input > @jini-ai/voice/browser',
+      '@jini-ai/admin/screens/observability/Observability',
+      '@jini-ai/admin/screens/observability/api/observability-api',
+      '@jini-ai/admin/screens/observability/hooks/observability-status-dependencies.hooks',
+      '@jini-ai/admin/screens/observability/hooks/recent-server-errors-dependencies.hooks',
+      '@jini-ai/admin/screens/observability/hooks/use-observability-status.hooks',
+      '@jini-ai/admin/screens/observability/hooks/use-recent-server-errors.hooks',
+      '@jini-ai/admin/screens/observability/hooks/use-recent-error-item.hooks',
+      '@jini-ai/admin/screens/observability/hooks/use-observability-tab.hooks',
+      '@jini-ai/admin/screens/observability/hooks/use-queries-tab.hooks',
+      '@jini-ai/admin/screens/observability/observability-i18n', '@jini-ai/ui/core', '@jini-ai/ui/fetch-query',
+      '@jenzi/shipping > @jini-ai/devops/source-control/react/ProvidersTab',
+      '@jenzi/shipping > @jini-ai/devops/source-control/react/hooks/use-source-control-credentials.hooks',
+      '@jenzi/shipping > @jini-ai/devops/deploy/react/rules',
+      '@jenzi/shipping > @jini-ai/admin/react/kit',
+      // The hook imports AdminKit relatively. Optimize it from the same shell package
+      // as the top-level AdminKitProvider, not Ship's separate pnpm peer installation.
+      '@jini-ai/admin/screens/import-export/GitBackupCard',
+      '@jini-ai/admin/screens/import-export/hooks/use-git-backup.hooks',
+      '@jenzi/shipping > @jini-ai/core/agent-handles',
+      '@jenzi/shipping > @jini-ai/admin/shell/components/SecretInput/SecretInput',
+      '@jenzi/shipping > @jini-ai/admin/shell/components/line-icon',
+      '@jenzi/shipping > @jini-ai/admin/shell/lib/ascii-slug',
+      '@jenzi/shipping > @jini-ai/admin/shell/lib/viewer-time-zone',
+      '@jenzi/shipping > @jini-ai/admin/shell/lib/descriptor-i18n',
+      '@jenzi/shipping > @jini-ai/admin/source-control/source-control-i18n',
+      '@jenzi/shipping > @jini-ai/admin/security',
+      '@jenzi/shipping > @jini-ai/platform/secrets/credential-token',
+      '@jenzi/shipping > @jini-ai/ui/fetch-query', '@jenzi/shipping > @jini-ai/ui-kit/react',
+      '@jini-ai/admin/screens/skills/Skills', '@jini-ai/admin/screens/skills/Skills.hooks',
+      '@jini-ai/admin/screens/skills/skill-upload', '@jini-ai/admin/screens/skills/skill-failure',
+      '@jini-ai/admin/screens/skills/use-skill-confirmation.hooks', '@jini-ai/admin/screens/plugins/PackageFilesModal',
+      '@jini-ai/admin/shell/components/InstallTabCard/InstallTabCard', '@jini-ai/admin/shell/components/PlainTextBlocks',
+      '@jini-ai/admin/agent-plugins/react', '@jini-ai/ui/preview-modal-shell', '@jini-ai/core/admin-runtime',
+      '@jini-ai/agentic/react/skills/api', '@jini-ai/agentic/react/skills/use-skills.hooks',
+      '@jini-ai/agentic/react/skills/use-skill-files.hooks', '@jini-ai/agentic/react/skills/use-skill-install.hooks',
+      '@jini-ai/admin/screens/integrations/api/integrations-api',
+      '@jini-ai/admin/screens/settings/external-mcp-settings-binding', '@jini-ai/admin/screens/settings/ExternalMcpToolPicker.hooks',
+      '@jini-ai/admin/screens/settings/hooks/use-external-mcp-tool-picker.hooks', '@jini-ai/admin/screens/settings/external-mcp-i18n',
+      '@jini-ai/admin/screens/settings/external-mcp-drift-copy', '@jini-ai/admin/screens/settings/external-mcp-connection-drift',
+      '@jini-ai/admin/screens/settings/external-mcp-tool-drift', '@jini-ai/admin/screens/settings/rules',
+      '@jini-ai/admin/shell/components/ConfirmActionDialog', '@jini-ai/admin/shell/lib/version-conflict',
+      '@jini-ai/mcp/react/external-mcp/ExternalMcpSettingsPanel', '@jini-ai/mcp/react/external-mcp/ExternalMcpSettingsPanel.hooks',
+      '@jini-ai/mcp/react/external-mcp/hooks/use-external-mcp.hooks', '@jini-ai/mcp/react/external-mcp/hooks/use-external-mcp-admissions.hooks',
+      '@jini-ai/ui/browser', '@jini-ai/admin/browser'] },
     server: { host, port: shellPort, strictPort: true, hmr: false, cors: false,
-      fs: { allow: [root, resolve(root, '../../node_modules')],
-        deny: ['**/.env*', '**/secrets.json*', '**/.jenzi-secrets-key*', '**/.trash-apps/**', '*.{crt,pem}', '**/.git/**', '**/ADS-memory/**', '**/.claude/**'] } },
+      fs: { allow: [root, resolve(checkoutRoot, 'node_modules'), resolve(checkoutRoot, 'features/plugins'), resolve(checkoutRoot, 'features/agent-plugins'), resolve(checkoutRoot, 'features/skills'), resolve(checkoutRoot, 'features/observability'), resolve(checkoutRoot, 'features/ai-providers'), resolve(checkoutRoot, 'features/voice-input'), resolve(checkoutRoot, 'features/terminal'),
+        resolve(checkoutRoot, 'features/app-backend/src/react'), resolve(checkoutRoot, 'features/app-backend/node_modules'),
+        resolve(checkoutRoot, 'features/integrations/src/react'), resolve(checkoutRoot, 'features/integrations/src/scope.ts'),
+        resolve(checkoutRoot, 'features/shipping/src/react'), resolve(checkoutRoot, 'features/shipping/node_modules')],
+        deny: ['**/.env*', '**/secrets.json*', '**/.jenzi-secrets-key*', '**/.jenzi-integrations-key*', '**/integrations.sqlite*', '**/.trash-apps/**', '*.{crt,pem}', '**/.git/**', '**/ADS-memory/**', '**/.claude/**'] } },
     plugins: [{ name: 'jenzi-local-tools', configureServer(vite) { vite.middlewares.use(api.handle); } }],
   }));
   try { await server.listen(); }

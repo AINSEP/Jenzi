@@ -46,7 +46,7 @@ export function usePreviewErrors({ id, viewId, leaseVersion, revision }: ReturnT
       const source = frame.current?.contentWindow;
       if (!source || event.source !== source) return;
       const { type, kind, message } = event.data ?? {};
-      if (type !== previewRuntimeEvent || (kind !== 'error' && kind !== 'unhandledrejection')
+      if (type !== previewRuntimeEvent || (kind !== 'error' && kind !== 'unhandledrejection' && kind !== 'render')
         || typeof message !== 'string' || message.length > maxPreviewErrorLength) return;
       void invoke('workspace.preview_errors', { id, viewId, leaseVersion, revision, report: { kind, message } }).catch(() => {});
     };

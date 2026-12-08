@@ -87,7 +87,7 @@ test('Trash restores apps, boards and screens and gates an agent’s permanent d
   assert.equal((await call('design.board.open', { id, boardId })).screens.length, 1);
   await tab.goto(url + '/apps');
   await tab.getByRole('button', { name: 'Move app to Trash' }).click();
-  await tab.getByText('Trash fixture', { exact: true }).waitFor({ state: 'detached' });
+  await tab.getByRole('link', { name: 'Trash fixture', exact: true }).waitFor({ state: 'detached' });
   await tab.goto(url + '/trash');
   await restore('Trash fixture');
   assert.equal((await call('apps.list', {}))[0].id, id);

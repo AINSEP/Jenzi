@@ -1,0 +1,435 @@
+import assert from 'node:assert/strict';
+import { channel } from 'node:diagnostics_channel';
+import fs from 'node:fs';
+import { appendFile, mkdir, mkdtemp, readFile, stat, truncate } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { createApi } from '../server/api.ts';
+import { createPortPlan, listenTcp } from '../server/port-plan.ts';
+
+const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
+const scratch = join(repoRoot, 'ADS-memory/.local-artifacts/obs-scratch');
+const incidentId = /ERR-[A-F0-9]{4}(?:-[A-F0-9]{4}){3}/;
+const fault = 'Synthetic failure token=fixture-observability-token /Users/incident-owner/private/file';
+const incidents = dataDir => join(dataDir, 'observability', 'incidents.jsonl');
+
+async function fixture(t, options = {}) {
+  await mkdir(scratch, { recursive: true });
+  const dataDir = await mkdtemp(join(scratch, 'incident-'));
+  const portPlan = createPortPlan(5478, '5470-5479');
+  const origin = 'http://127.0.0.1:' + portPlan.shellPort;
+  let api;
+  const start = async () => {
+    api = await createApi({
+      dataDir, repoRoot, origin, portPlan, agyConfigHome: dataDir,
+      folderPicker: { available: true, pick: async () => { throw new Error(fault); } },
+      ...options,
+    });
+  };
+  await start();
+  const server = createServer((req, res) => api.handle(req, res, () => res.writeHead(404).end()));
+  t.after(async () => {
+    server.closeAllConnections();
+    await Promise.all([new Promise(resolve => server.close(resolve)), api.close()]);
+  });
+  await listenTcp(server, portPlan.shellPort, '127.0.0.1');
+  const url = origin + '/api/tools/call';
+  const client = async (tool, input, accept = 'application/json') => fetch(url, {
+    method: 'POST', headers: { origin, 'content-type': 'application/json', accept, 'sec-fetch-site': 'same-origin' },
+    body: JSON.stringify({ tool, input }),
+  });
+  async function restart() { await api.close(); await start(); }
+  return { dataDir, origin, client, restart };
+}
+
+test('incident survives restart and rotation', async t => {
+  const { dataDir, client, restart, origin } = await fixture(t);
+  const file = incidents(dataDir);
+  const outbound = [];
+  const requests = channel('undici:request:create');
+  const observe = ({ request }) => { if (request.origin !== origin) outbound.push(request.origin); };
+  requests.subscribe(observe);
+  t.after(() => requests.unsubscribe(observe));
+
+  assert.ok((await client('folders.pick', {})).status >= 400);
+  const first = await readFile(file, 'utf8').catch(error => {
+    assert.fail('The reporter did not write a durable incident: ' + error.code);
+  });
+  assert.match(first, incidentId);
+  assert.doesNotMatch(first, /fixture-observability-token|incident-owner|private\/file|at async/);
+  assert.equal((await stat(file)).mode & 0o777, 0o600);
+
+  // Leave the first incident at the tail of a near-full file, without making thousands of calls.
+  await truncate(file, 5_000_000 - Buffer.byteLength(first));
+  await appendFile(file, '\n' + first);
+  await restart();
+  assert.ok((await client('folders.pick', {})).status >= 400);
+  const recent = await readFile(file, 'utf8');
+  const rotated = await readFile(file + '.1', 'utf8');
+  assert.ok(rotated.endsWith(first), 'The previous incident must survive rotation and API restart.');
+  assert.match(recent, incidentId);
+  assert.notEqual(recent.match(incidentId)[0], first.match(incidentId)[0]);
+  assert.equal((await stat(file + '.1')).mode & 0o777, 0o600);
+  assert.deepEqual(outbound, []);
+});
+
+test('sink failure does not break the caller', async t => {
+  const { dataDir, client } = await fixture(t);
+  const file = incidents(dataDir);
+  // A directory occupying the incident file gives the real Node writer EISDIR.
+  await mkdir(file, { recursive: true });
+  const append = fs.appendFileSync;
+  let attempts = 0;
+  t.mock.method(fs, 'appendFileSync', (path, ...args) => {
+    if (path === file) attempts++;
+    return append(path, ...args);
+  });
+  const failed = await client('folders.pick', {});
+  assert.ok(failed.status >= 400 && failed.status < 600);
+  assert.match(JSON.stringify(await failed.json()), /Synthetic failure|could not finish/i);
+  const status = await client('folders.probe', {});
+  assert.equal(status.status, 200);
+  assert.equal((await stat(file)).isDirectory(), true);
+  assert.equal(attempts, 1, 'The API did not attempt to write the incident to its faulting sink.');
+});
+
+async function incidentRows(dataDir) {
+  const text = await readFile(incidents(dataDir), 'utf8').catch(error => {
+    if (error.code === 'ENOENT') return '';
+    throw error;
+  });
+  return text.trim().split('\n').filter(Boolean).map(JSON.parse);
+}
+
+test('unexpected tool failure is one safe 500', async t => {
+  const { dataDir, client } = await fixture(t);
+  const response = await client('folders.pick', {});
+  const body = await response.json();
+  assert.doesNotMatch(JSON.stringify(body), /fixture-observability-token|incident-owner/,
+    'The tool error body disclosed raw provider text.');
+  assert.equal(response.status, 500);
+  assert.match(body.errorId, incidentId);
+  const rows = await incidentRows(dataDir);
+  assert.equal(rows.length, 1);
+  assert.ok(rows[0].message.includes(body.errorId));
+  assert.equal(rows[0].jiniVersion, '0.7.8');
+});
+
+test('unexpected engine failure is one safe chat incident', async t => {
+  const { dataDir, client } = await fixture(t);
+  // The real engine host hits ENOENT while resolving its state directory, before spawning a CLI.
+  const previous = process.env.HOME;
+  process.env.HOME = join(dataDir, 'fixture-private-home');
+  try {
+    const response = await client('agent.reply', { prompt: 'Test engine failure', selection: { agentId: 'claude' } }, 'text/event-stream');
+    assert.equal(response.status, 200);
+    const wire = await response.text();
+    assert.doesNotMatch(wire, /ENOENT|fixture-private-home/, 'The chat stream disclosed raw engine startup text.');
+    const errorLine = wire.match(/event: error\ndata: ([^\n]+)/);
+    assert.ok(errorLine, 'Expected an SSE error frame');
+    const body = JSON.parse(errorLine[1]);
+    assert.match(body.errorId, incidentId);
+    assert.ok(body.message.includes(body.errorId));
+    const rows = await incidentRows(dataDir);
+    assert.equal(rows.length, 1);
+    assert.ok(rows[0].message.includes(body.errorId));
+  } finally {
+    if (previous === undefined) delete process.env.HOME;
+    else process.env.HOME = previous;
+  }
+});
+
+test('known refusal has no incident', async t => {
+  const { dataDir, client } = await fixture(t);
+  const refused = await client('agent.reply', { prompt: 'Test missing setup', selection: { agentId: 'antigravity' } });
+  assert.match(JSON.stringify(await refused.json()), /Approve Antigravity setup/);
+  assert.deepEqual(await incidentRows(dataDir), [], 'A setup refusal was recorded as an unexpected incident.');
+  const typed = await client('folders.validate', {});
+  assert.equal(typed.status, 400);
+  assert.deepEqual(await incidentRows(dataDir), []);
+});
+
+const system = (origin, workspace = 'jenzi') => origin + '/api/admin/v1/workspaces/' + workspace + '/system';
+const ownerHeaders = { 'sec-fetch-site': 'same-origin' };
+
+test('system logs reject non-owner and wrong workspace', async t => {
+  const { origin, client } = await fixture(t);
+  const failure = await (await client('folders.pick', {})).json();
+  for (const route of ['server-logs', 'observability-status']) {
+    const denied = await fetch(system(origin) + '/' + route);
+    assert.equal(denied.status, 403, 'An owner-only system route must reject requests without browser provenance.');
+    assert.equal((await fetch(system(origin) + '/' + route, {
+      headers: { ...ownerHeaders, origin: 'https://foreign.invalid' },
+    })).status, 403);
+    const wrong = await fetch(system(origin, 'other-workspace') + '/' + route, { headers: ownerHeaders });
+    assert.equal(wrong.status, 404);
+    const allowed = await fetch(system(origin) + '/' + route, { headers: ownerHeaders });
+    assert.equal(allowed.status, 200, 'The local owner could not read ' + route);
+    const result = await allowed.json();
+    if (route === 'server-logs') {
+      assert.ok(result.capturing);
+      assert.deepEqual(result.entries.map(row => row.errorId), [failure.errorId]);
+    } else assert.equal(result.enabled, false);
+  }
+});
+
+test('system logs reject invalid filters', async t => {
+  const { origin } = await fixture(t);
+  for (const query of ['limit=0', 'level=urgent', 'sinceIso=tomorrow']) {
+    const response = await fetch(system(origin) + '/server-logs?' + query, { headers: ownerHeaders });
+    assert.equal(response.status, 400, 'The installed log filter parser did not reject ' + query);
+    assert.match(await response.text(), new RegExp(query.split('=')[0]));
+  }
+  const empty = await (await fetch(system(origin) + '/server-logs', { headers: ownerHeaders })).json();
+  assert.equal(empty.capturing, true);
+  assert.deepEqual(empty.entries, []);
+});
+
+async function browserFixture(t) {
+  const browserScratch = process.env.JENZI_TEST_SCRATCH_ROOT ?? scratch;
+  const shots = process.env.JENZI_E2E_SCREENSHOTS ?? join(browserScratch, 'shots');
+  await mkdir(browserScratch, { recursive: true });
+  const { startShell } = await import('../server/start.mjs');
+  const { chromium } = await import('playwright');
+  const dataDir = await mkdtemp(join(browserScratch, 'browser-'));
+  const portPlan = createPortPlan(Number(process.env.JENZI_PORT ?? 5478), process.env.JENZI_PORT_RANGE ?? '5470-5479');
+  const profile = join(dataDir, 'profile');
+  const shell = await startShell({ defaultDataDir: profile, portPlan, agyConfigHome: dataDir,
+    folderPicker: { available: true, pick: async () => { throw new Error(fault); } } });
+  t.after(() => shell.close());
+  await mkdir(shots, { recursive: true });
+  const browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 1440, height: 950 },
+    permissions: ['clipboard-read', 'clipboard-write'] });
+  const page = await context.newPage();
+  const shot = name => page.screenshot({ path: join(shots, name + '.png'), fullPage: true });
+  const pick = () => fetch(shell.url + '/api/tools/call', { method: 'POST',
+    headers: { origin: shell.url, 'content-type': 'application/json', ...ownerHeaders },
+    body: JSON.stringify({ tool: 'folders.pick', input: {} }) }).then(response => response.json());
+  return { page, origin: shell.url, shot, pick, dataDir: profile };
+}
+
+test('owner opens the local-only overview', { timeout: 60_000 }, async t => {
+  const { page, origin, shot } = await browserFixture(t);
+  await page.goto(origin + '/', { waitUntil: 'domcontentloaded' });
+  const nav = page.getByRole('link', { name: 'Observability', exact: true });
+  await nav.waitFor({ timeout: 8_000 }).catch(() => assert.fail('The owner has no Observability navigation entry.'));
+  await nav.click();
+  await page.getByRole('heading', { name: 'Observability', exact: true }).waitFor();
+  const overview = page.getByRole('region', { name: 'Observability Overview' });
+  await overview.getByText(/stored locally|logged locally/i).waitFor();
+  await overview.getByText(/export is off|nothing is sent anywhere/i).first().waitFor();
+  assert.equal(await page.getByText('Queries', { exact: true }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Send test error' }).count(), 0);
+  const strip = page.locator('.observability-section .jini-tabbed-dialog-sidebar');
+  const tabs = strip.locator('.jini-tabbed-dialog-nav-item');
+  const tabTops = await tabs.evaluateAll(items => items.map(tab => Math.round(tab.getBoundingClientRect().top)));
+  assert.equal(tabTops.length, 4);
+  const tabStyle = await tabs.first().evaluate(tab => {
+    const { borderBottomColor, borderBottomWidth } = getComputedStyle(tab);
+    return parseFloat(borderBottomWidth) >= 2 && borderBottomColor !== 'rgba(0, 0, 0, 0)';
+  });
+  const stripBox = await strip.boundingBox();
+  const overviewBox = await overview.boundingBox();
+  const docs = overview.getByRole('link', { name: /OpenTelemetry documentation/i });
+  assert.deepEqual({
+    horizontalTabStripAbovePanel: new Set(tabTops).size === 1 && stripBox.y + stripBox.height <= overviewBox.y,
+    activeTabUnderline: tabStyle,
+    overviewRefresh: await overview.getByRole('button', { name: 'Refresh', exact: true }).count(),
+    docsUnderline: await docs.evaluate(link => getComputedStyle(link).textDecorationLine),
+    styledDocsLink: await docs.evaluate(link => {
+      const { color } = getComputedStyle(link);
+      return !['rgb(0, 0, 238)', 'rgb(0, 0, 0)', getComputedStyle(link.parentElement).color].includes(color);
+    }),
+    alignedCappedLede: await overview.locator('.jini-observability-lede').evaluateAll(
+      (paragraphs, left) => paragraphs.length === 2 && paragraphs.every(p => {
+        const box = p.getBoundingClientRect();
+        return Math.abs(box.left - left) <= 1 && box.width <= 720;
+      }), stripBox.x),
+  }, {
+    horizontalTabStripAbovePanel: true, activeTabUnderline: true, overviewRefresh: 0,
+    docsUnderline: 'none', styledDocsLink: true, alignedCappedLede: true,
+  }, 'Tovu’s wide screen uses one underlined horizontal tab strip above the panel, capped prose and a plain docs link without Overview Refresh.');
+  await shot('jenzi-observability-overview-wide');
+  await page.getByText('Providers', { exact: true }).click();
+  await page.getByText('No provider connected yet', { exact: true }).waitFor();
+  await shot('jenzi-observability-providers-wide');
+  await page.getByText('Tool gaps', { exact: true }).click();
+  await page.getByText(/Native CLI fallbacks recorded/).first().waitFor();
+  await shot('jenzi-observability-tool-gaps-wide');
+});
+
+test('recent errors loads on selection, groups, expands, copies and refreshes', { timeout: 60_000 }, async t => {
+  const { page, origin, shot, pick } = await browserFixture(t);
+  const recent = await pick();
+  await pick();
+  let reads = 0;
+  page.on('request', request => { if (request.url().includes('/system/server-logs')) reads++; });
+  await page.goto(origin + '/observability');
+  const tab = page.getByText('Recent errors', { exact: true });
+  await tab.waitFor({ timeout: 8_000 }).catch(() => assert.fail('The installed Observability screen has no Recent errors tab.'));
+  assert.equal(reads, 0);
+  await tab.click();
+  const rows = page.locator('.jini-observability-error');
+  await rows.first().waitFor();
+  assert.equal(await rows.count(), 1);
+  assert.match(await rows.first().innerText(), /×2/);
+  await rows.first().locator('button[aria-expanded=false]').click();
+  assert.equal(await rows.first().locator('button[aria-expanded=true]').count(), 1);
+  await rows.first().getByRole('button', { name: 'Copy', exact: true }).click();
+  await rows.first().getByRole('button', { name: 'Copied', exact: true }).waitFor();
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), incidentId);
+  const prior = reads;
+  const refresh = page.getByRole('region', { name: 'Recent server errors' }).getByRole('button', { name: 'Refresh', exact: true });
+  const refreshed = page.waitForResponse(response => response.url().includes('/system/server-logs'));
+  await refresh.click();
+  await refreshed;
+  assert.ok(reads > prior);
+  assert.match(recent.errorId, incidentId);
+  await shot('jenzi-observability-recent-errors-wide');
+});
+
+async function crashComponent(page, origin, path, name, flag) {
+  const signature = new RegExp(`function ${name}\\([^)]*\\)\\s*\\{`);
+  const probe = { response: 'no module request' };
+  await page.route(url => url.origin === origin && url.pathname === path, async route => {
+    // Keep Vite's transformed imports, module identity and dependency optimizer intact.
+    const response = await route.fetch();
+    const original = await response.text();
+    if (!response.ok() || !signature.test(original)) {
+      probe.response = `module status ${response.status()}, render signature ${signature.test(original) ? 'found' : 'missing'}`;
+      await route.fulfill({ response });
+      return;
+    }
+    const guard = `if (window.${flag}) { window.__obsCrashReached = true; throw new Error(${JSON.stringify(fault)}); }`;
+    probe.response = 'injected guard';
+    await route.fulfill({ contentType: 'application/javascript', body: original.replace(signature, match => match + guard) });
+  });
+  await page.addInitScript(flag => { window[flag] = true; }, flag);
+  return probe;
+}
+
+async function renderWithFault(t, root = false) {
+  const fixture = await browserFixture(t);
+  const { page, origin } = fixture;
+  const errors = [];
+  page.on('pageerror', error => { if (errors.length < 4) errors.push(error.message); });
+  const probe = root
+    ? await crashComponent(page, origin, '/src/app/Shell.tsx', 'Shell', '__obsRootCrash')
+    : await crashComponent(page, origin, '/src/features/settings/index.tsx', 'Settings', '__obsPageCrash');
+  return { ...fixture, errors, async open() {
+    await page.goto(origin + (root ? '/' : '/settings'), { waitUntil: 'commit' });
+    await page.waitForFunction(() => window.__obsCrashReached === true, undefined, { timeout: 45_000 })
+      .catch(() => assert.fail(`Fixture did not execute the injected render guard (${probe.response}). ${errors.join(' | ')}`));
+  } };
+}
+
+async function retryButtonStyle(button) {
+  return button.evaluate(element => {
+    const style = getComputedStyle(element);
+    return { padding: parseFloat(style.paddingBlockStart), radius: parseFloat(style.borderStartStartRadius) };
+  });
+}
+
+function assertStyledRetry(scope, { padding, radius }) {
+  assert.ok(padding >= 6 && radius >= 4,
+    `${scope} Try again is a browser-default button (padding ${padding}px, radius ${radius}px).`);
+}
+
+test('page crash leaves nav and chat usable and Retry works', { timeout: 90_000 }, async t => {
+  const { page, shot, open } = await renderWithFault(t);
+  await open();
+  const fallback = page.getByTestId('kit-error-boundary');
+  await fallback.waitFor({ timeout: 9_000 }).catch(() => assert.fail('A page render failure left no recoverable page fallback.'));
+  const apps = page.getByRole('link', { name: 'Apps', exact: true });
+  await apps.waitFor();
+  const assistant = page.getByRole('complementary', { name: 'Assistant' });
+  if (!await assistant.isVisible()) await page.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
+  await assistant.getByPlaceholder('Message Jenzi…').fill('Still mounted');
+  assert.doesNotMatch(await fallback.innerText(), incidentId);
+  await shot('jenzi-page-recovery');
+  const retry = fallback.getByRole('button', { name: 'Try again', exact: true });
+  const style = await retryButtonStyle(retry);
+  await page.evaluate(() => { window.__obsPageCrash = false; });
+  await retry.click();
+  await page.getByRole('heading', { name: 'Jenzi settings', exact: true }).waitFor();
+  assert.equal(await assistant.getByPlaceholder('Message Jenzi…').inputValue(), 'Still mounted');
+  await apps.click();
+  await page.waitForURL('**/apps');
+  assertStyledRetry('Page', style);
+});
+
+test('root crash has a provider-independent fallback', { timeout: 90_000 }, async t => {
+  const { page, shot, open } = await renderWithFault(t, true);
+  await open();
+  const fallback = page.getByTestId('kit-error-boundary');
+  await fallback.waitFor({ timeout: 9_000 }).catch(() => assert.fail('The renderer root crash left a blank window.'));
+  assert.match(await fallback.innerText(), /Jenzi|reload/i);
+  assert.doesNotMatch(await fallback.innerText(), incidentId);
+  assert.equal(await page.locator('html[data-app-mounted="1"]').count(), 0);
+  await shot('jenzi-root-recovery');
+  const retry = fallback.getByRole('button', { name: 'Try again', exact: true });
+  const style = await retryButtonStyle(retry);
+  await page.evaluate(() => { window.__obsRootCrash = false; });
+  await retry.click();
+  await page.locator('html[data-app-mounted="1"]').waitFor({ state: 'attached' });
+  assertStyledRetry('Root', style);
+});
+
+test('renderer fault is captured once', { timeout: 90_000 }, async t => {
+  const { page, dataDir, open } = await renderWithFault(t);
+  const posted = [];
+  const payloads = [];
+  page.on('response', response => {
+    if (!response.url().endsWith('/api/admin/v1/telemetry')) return;
+    const payload = response.request().postDataJSON();
+    if (payload?.type !== 'error') return;
+    payloads.push(payload);
+    posted.push(response.status());
+  });
+  await open();
+  if (!posted.length) await page.waitForResponse(response => response.url().endsWith('/api/admin/v1/telemetry')
+    && response.request().postDataJSON()?.type === 'error', { timeout: 8_000 }).catch(() => undefined);
+  assert.deepEqual(posted, [204], 'The reached renderer fault did not post exactly one error to the local relay.');
+  assert.equal((await incidentRows(dataDir)).length, 1);
+  await page.evaluate(() => {
+    void Promise.reject(new Error('Synthetic rejection token=fixture-observability-token'));
+    setTimeout(() => { throw new Error('Synthetic timer failure token=fixture-observability-token'); });
+  });
+  await page.waitForFunction(async () => {
+    const response = await fetch('/api/admin/v1/workspaces/jenzi/system/server-logs');
+    if (!response.ok) return false;
+    return (await response.json()).entries.length >= 3;
+  }, undefined, { timeout: 8_000 });
+  assert.deepEqual(posted, [204, 204, 204], 'Expected one relay admission each for the caught fault, rejection and timer error.');
+  assert.ok(payloads.every(payload => payload.route === '/admin/settings'));
+  assert.doesNotMatch(JSON.stringify(payloads), /fixture-observability-token|incident-owner/);
+  const rows = await incidentRows(dataDir);
+  assert.equal(rows.length, 3);
+  assert.doesNotMatch(JSON.stringify(rows), /fixture-observability-token|incident-owner/);
+});
+
+test('browser relay rejects foreign origin', async t => {
+  const { origin, dataDir } = await fixture(t);
+  const path = origin + '/api/admin/v1/telemetry';
+  const body = JSON.stringify({ type: 'error', route: '/admin/settings', message: fault, stack: '' });
+  const response = await fetch(path, { method: 'POST',
+    headers: { origin: 'https://foreign.invalid', 'content-type': 'application/json', ...ownerHeaders }, body });
+  assert.equal(response.status, 403, 'The relay must reject foreign origin before reading browser error data.');
+  assert.deepEqual(await incidentRows(dataDir), []);
+  const allowed = await fetch(path, { method: 'POST',
+    headers: { origin, 'content-type': 'application/json', ...ownerHeaders }, body });
+  assert.equal(allowed.status, 204);
+  assert.equal(await allowed.text(), '');
+  const rows = await incidentRows(dataDir);
+  assert.equal(rows.length, 1);
+  assert.doesNotMatch(JSON.stringify(rows), /fixture-observability-token|incident-owner/);
+  const pageview = await fetch(path, { method: 'POST',
+    headers: { origin, 'content-type': 'application/json', ...ownerHeaders },
+    body: JSON.stringify({ type: 'pageview', route: '/admin/settings' }) });
+  assert.equal(pageview.status, 204);
+  assert.deepEqual(await incidentRows(dataDir), rows);
+});

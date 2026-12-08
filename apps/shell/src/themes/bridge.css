@@ -76,6 +76,8 @@
   --linked-preview-bg: #11111c;
 }
 
-/* Native controls, scrollbars and form fields follow the resolved scheme. */
-:root { color-scheme: light; }
+/* Native controls, scrollbars and form fields follow the resolved scheme. Native checkboxes, radios
+   and ranges (Jini's ui-kit Checkbox is one) take the theme's primary colour, not the browser's blue:
+   black or white ink in Mono, lime in Glide dark. */
+:root { color-scheme: light; accent-color: var(--primary); }
 :root[data-color-scheme="dark"] { color-scheme: dark; }

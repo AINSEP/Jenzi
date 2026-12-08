@@ -5,7 +5,7 @@ import { RemixIcon, useT } from '@jini-ai/ui';
 import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button, SecretInput as KitSecretInput } from '@jini-ai/ui-kit/react';
 import { translateShell } from '../settings/i18n';
-import { useAdminLocale, useSecretPermissions, useSecrets } from './hooks';
+import { SecretScope, useAdminLocale, useSecretPermissions, useSecrets } from './hooks';
 
 const description = 'Store API keys and tokens for Jenzi or for a specific project. Saved values are never displayed.';
 function Vault() {
@@ -16,7 +16,8 @@ function Vault() {
       {s.editing ? <p>{t('Replace')} <strong>{s.editing.name}</strong></p> : <>
         <div className="jini-field">
           <label className="jini-field-label" htmlFor="jenzi-secret-scope">{t('Scope')}</label>
-          <select id="jenzi-secret-scope" name="appId" defaultValue="" className="jini-input" disabled={s.busy}>
+          {/* Remount once the apps arrive so an app-scoped page starts on that app. */}
+          <select key={`${s.scope ?? ''}:${s.apps.length}`} id="jenzi-secret-scope" name="appId" defaultValue={s.scope ?? ''} className="jini-input" disabled={s.busy}>
             <option value="">{t('Jenzi (all projects)')}</option>
             {s.apps.map(app => <option key={app.id} value={app.id}>{app.name}</option>)}
           </select>
@@ -65,8 +66,8 @@ function securityCopy({ locale, key }: { locale: string; key: string }) {
 }
 
 // Use the bound screen's underlying layout without requiring unused CMS access-token and site-key controllers.
-export function Secrets() {
-  return <div className="jenzi-secrets"><AdminKitProvider kit={adminKit as unknown as AdminKit}><Security useAdminLocaleHook={useAdminLocale} useSecurityPermissionsHook={useSecretPermissions}
+export function Secrets({ appId }: { appId?: string } = {}) {
+  return <SecretScope.Provider value={appId}><div className="jenzi-secrets"><AdminKitProvider kit={adminKit as unknown as AdminKit}><Security useAdminLocaleHook={useAdminLocale} useSecurityPermissionsHook={useSecretPermissions}
     kit={securityKit} panels={securityPanels} copy={{ t: securityCopy, headerHandleLabel: 'Secrets', accessTokensHandleLabel: 'Saved secrets' }}
-    onTabChange={() => {}} /></AdminKitProvider></div>;
+    onTabChange={() => {}} /></AdminKitProvider></div></SecretScope.Provider>;
 }

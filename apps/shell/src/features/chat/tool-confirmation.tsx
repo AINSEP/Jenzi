@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke, shellWindowId } from '../../shared/api';
+import './agy-approval.css';
 
 /** Display the same server-rendered Jini card as Expo. Only this iframe can
  * answer its exact one-shot request. The preview iframe never sees the token. */
@@ -37,8 +38,8 @@ export function ToolConfirmationCard({ token, html, onClose }: { token: string; 
           protocolVersion: params?.protocolVersion, hostCapabilities: {}, hostInfo: { name: 'Jenzi', version: '1' },
         } }, '*');
       } else if (method === 'ui/notifications/initialized') ready = true;
-      else if (method === 'ui/notifications/size-changed' && ready && Number.isFinite(params?.height)) {
-        setHeight(Math.max(120, Math.min(520, params.height)));
+      else if (method === 'ui/notifications/size-changed' && ready && Number.isSafeInteger(params?.height) && params.height > 0) {
+        setHeight(params.height);
       } else if (method === 'tools/call' && ready && params?.name === 'workspace.confirmation_answer'
         && params.arguments?.token === token && params.arguments?.windowId === windowId) {
         const decision = params.arguments.decision;
@@ -50,7 +51,7 @@ export function ToolConfirmationCard({ token, html, onClose }: { token: string; 
     return () => { controller.abort(); window.removeEventListener('message', receive); element.close(); };
   }, [token]);
 
-  return <dialog ref={dialog} className="jenzi-agy-approval expo-download-approval" aria-label="Confirm action" onCancel={event => {
+  return <dialog ref={dialog} className="jenzi-tool-confirmation" aria-label="Confirm action" onCancel={event => {
     event.preventDefault();
     answer.current('deny');
   }}>

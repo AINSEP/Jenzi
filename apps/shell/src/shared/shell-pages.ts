@@ -4,12 +4,29 @@ export const workbenchTabs = ['Code', 'Diff', 'Preview'] as const;
 type WorkbenchTab = typeof workbenchTabs[number];
 export type WorkbenchTabId = Lowercase<WorkbenchTab>;
 
+export const addonsPaths = { skills: '/addons/skills', integrations: '/addons/integrations' } as const;
+
 export const pagePaths = {
   dashboard: '/', apps: '/apps', 'agent-chat': '/agent-chat', workspace: '/workspace',
-  design: '/design', templates: '/templates', settings: '/settings', appearance: '/appearance', secrets: '/secrets', trash: '/trash',
+  design: '/design', templates: '/templates', settings: '/settings', appearance: '/appearance', secrets: '/secrets', trash: '/trash', 'app-admin': '/app-admin',
+  ship: '/ship', observability: '/observability', plugins: '/plugins', 'agent-plugins': '/agent-plugins', ...addonsPaths,
 } as const;
 export type PageId = keyof typeof pagePaths;
 export const isAppPage = (page: PageId) => page === 'workspace' || page === 'design';
+/** Pages whose ?app= names the app they show: the app pages plus an app's own Secrets and Admin. */
+export const carriesAppId = (page: PageId) => isAppPage(page) || page === 'secrets' || page === 'app-admin' || page === 'ship';
+export const shippingPath = (id: string) => pagePaths.ship + '?app=' + encodeURIComponent(id);
+/** The app's own Admin, one page per section. */
+export const appAdminSections = ['people', 'content', 'database', 'settings'] as const;
+export type AppAdminSection = typeof appAdminSections[number];
+export const appAdminSection = (value: unknown) => appAdminSections.find(section => section === value);
+export const appAdminPath = (id: string, section: AppAdminSection, local = false, entry?: string) =>
+  `${pagePaths['app-admin']}?app=${encodeURIComponent(id)}&section=${section}${local ? '&local=1' : ''}` +
+  (section === 'content' && entry !== undefined ? `&entry=${encodeURIComponent(entry)}` : '');
+/** Settings tabs, in page order. `?tab=` deep-links one; anything else opens Language. */
+export const settingsTabs = ['language', 'interface', 'agents', 'about'] as const;
+export type SettingsTab = typeof settingsTabs[number];
+export const settingsTab = (value: unknown) => settingsTabs.find(tab => tab === value);
 export type PageSelection = { type: 'file' | 'board' | 'screen'; id: string };
 export type PageContext = {
   route: string; page: PageId; appId?: string; tab?: WorkbenchTabId;
@@ -30,5 +47,6 @@ export function workspaceLandingPath(id: string, tab?: WorkbenchTab, file?: stri
 export const workspacePhonePath = (id: string) => workspaceLandingPath(id, 'Preview') + '&phone=1';
 
 export function shellPage(path: string): PageId {
+  if (path === '/integrations') return 'integrations';
   return (Object.keys(pagePaths) as PageId[]).find(page => pagePaths[page] === path) ?? 'dashboard';
 }

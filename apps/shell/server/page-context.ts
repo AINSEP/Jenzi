@@ -1,5 +1,5 @@
 import { appIdPattern } from '../src/shared/contracts.ts';
-import { isAppPage, shellPage, workbenchTab, workbenchTabId, type PageContext } from '../src/shared/shell-pages.ts';
+import { appAdminSection, carriesAppId, isAppPage, settingsTab, shellPage, workbenchTab, workbenchTabId, type PageContext } from '../src/shared/shell-pages.ts';
 
 const id = (value: unknown) => typeof value === 'string' && appIdPattern.test(value) ? value : undefined;
 const file = (value: unknown) => typeof value === 'string' && /^[\w./-]{1,150}$/.test(value) ? value : undefined;
@@ -16,9 +16,18 @@ export function turnPageContext(value: unknown): PageContext | null {
   const clean = new URLSearchParams();
   for (const [key, normalize] of Object.entries({ app: id, board: id, screen: id, tab: workbenchTab, file })) {
     const parsed = normalize(query.get(key));
-    if (isAppPage(page) && parsed !== undefined) clean.set(key, key === 'tab' ? parsed.toLowerCase() : parsed);
+    if ((isAppPage(page) || key === 'app' && carriesAppId(page)) && parsed !== undefined) clean.set(key, key === 'tab' ? parsed.toLowerCase() : parsed);
   }
-  const context: PageContext = { page, route: path + (clean.size ? '?' + clean : ''), appId: isAppPage(page) ? id(input.appId) : undefined };
+  const section = page === 'app-admin' ? appAdminSection(query.get('section')) : undefined;
+  if (section) clean.set('section', section);
+  if (section && query.get('local') === '1') {
+    clean.set('local', '1');
+    const entry = query.get('entry');
+    if (section === 'content' && entry !== null && /^[\w-]{0,200}$/.test(entry)) clean.set('entry', entry);
+  }
+  const settings = page === 'settings' ? settingsTab(query.get('tab')) : undefined;
+  if (settings) clean.set('tab', settings);
+  const context: PageContext = { page, route: path + (clean.size ? '?' + clean : ''), appId: carriesAppId(page) ? id(input.appId) : undefined };
   if (page === 'workspace') {
     const tab = workbenchTab(input.tab);
     if (tab) context.tab = workbenchTabId(tab);

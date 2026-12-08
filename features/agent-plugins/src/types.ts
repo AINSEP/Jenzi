@@ -1,0 +1,53 @@
+export type AgentPluginOrigin = 'bundled' | 'operator-installed';
+
+export interface AgentPluginRow {
+  pluginId: string;
+  displayName: string;
+  version: string | null;
+  description: string | null;
+  keywords: string[];
+  skills: { name: string; summary?: string }[];
+  mcpServerIds: string[];
+  enabled: boolean;
+  origin: AgentPluginOrigin;
+  archiveDigest: string;
+  files: string[];
+  /** The regular plugin this one is the face of. Present means the Plugins screen owns the switch. */
+  providerPlugin?: string;
+}
+
+/** What the service needs from a store. Both the memory double and the Jini adapter pass one contract suite. */
+export interface AgentPluginStore {
+  list(): Promise<AgentPluginRow[]>;
+  installFolder(path: string): Promise<void>;
+  installZip(bytes: Uint8Array): Promise<void>;
+  setEnabled(pluginId: string, enabled: boolean, actor: string): Promise<void>;
+  remove(pluginId: string): Promise<void>;
+  reconcileLinked?(pluginId: string, resolveEnabled: () => Promise<boolean>): Promise<boolean>;
+}
+
+/** Regular Plugins owns the switch; Agent plugins can only read it. */
+export interface ProviderActivationPort {
+  isEnabled(providerPluginId: string): Promise<boolean>;
+}
+
+export interface AgentPluginsService {
+  list(): Promise<AgentPluginRow[]>;
+  installFolder(path: string): Promise<void>;
+  installZip(bytes: Uint8Array): Promise<void>;
+  setEnabled(pluginId: string, enabled: boolean): Promise<void>;
+  uninstall(pluginId: string): Promise<void>;
+  /** The port the future Plugins bridge calls: true when the id is the face of a regular plugin. */
+  isLinked(pluginId: string): Promise<boolean>;
+  /** Mirror each linked plugin's state onto its face. Call at boot and after the Plugins switch changes. */
+  syncLinked(): Promise<string[]>;
+}
+
+/** What the page talks to: the service over HTTP in the app, a fake in tests. */
+export interface AgentPluginsClient {
+  list(): Promise<AgentPluginRow[]>;
+  installFolder(path: string): Promise<void>;
+  installZip(fileName: string, bytes: Uint8Array): Promise<void>;
+  setEnabled(pluginId: string, enabled: boolean): Promise<void>;
+  uninstall(pluginId: string): Promise<void>;
+}

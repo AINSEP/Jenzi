@@ -1,0 +1,85 @@
+import { listProviderModels, testProviderConnection } from '@jini-ai/agent-runtime';
+import { assistantGetExecutionCredentialRoute } from '@jini-ai/cms/admin-http/routes/assistant/get-execution-credential';
+import { assistantPutExecutionCredentialRoute } from '@jini-ai/cms/admin-http/routes/assistant/put-execution-credential';
+import { assistantDeleteExecutionCredentialRoute } from '@jini-ai/cms/admin-http/routes/assistant/delete-execution-credential';
+import { assistantListModelsRoute } from '@jini-ai/cms/admin-http/routes/assistant/list-models';
+import { assistantTestConnectionRoute } from '@jini-ai/cms/admin-http/routes/assistant/test-connection';
+import { resolveProbeCredential, type ResolveProbeCredentialInput } from '@jini-ai/cms/admin-http/routes/assistant/stored-credential-probe';
+import type { Principal } from '@jini-ai/core';
+import { err, hostedJsonRoute, validationError, type JsonRouteSpec } from '@jini-ai/core/contracts/server';
+import { rejectRoute } from '@jini-ai/core/errors/route-refusal';
+import { ExecutionCredentialValidation, workspaceId, type ExecutionCredentials } from './credentials.ts';
+import { endpoint } from './vendor.ts';
+
+export const providerRoutesPrefix = '/api/ai-providers/';
+type ByokProbeBody = { protocol?: unknown; providerId?: unknown; baseUrl?: unknown };
+type ProbeCredentialResolver = Parameters<typeof assistantListModelsRoute.handle>[0]['deps']['resolveProbeCredential'];
+const manageAssistantPermission = 'assistant.manage';
+
+export function providerRoutes({ credentials, operator, host }: {
+  credentials: ExecutionCredentials;
+  operator: Principal;
+  host: Parameters<typeof hostedJsonRoute>[0]['host'];
+}) {
+  function mount<I, O, D, C extends { id: string }>(path: string, spec: JsonRouteSpec<I, O, D, C>, deps: NoInfer<D>) {
+    return hostedJsonRoute({ host, deps, spec: { ...spec, path: providerRoutesPrefix + path, requireSameOrigin: true,
+      ports: {
+        // The Jenzi API first checks the loopback Host header and same-origin browser request.
+        authenticate: () => operator as C,
+        authorize: ({ context, permission }) => {
+          if (context?.id !== operator.id || permission !== manageAssistantPermission) {
+            rejectRoute({ status: 403, error: 'Only the local owner can manage execution credentials.', code: 'FORBIDDEN' });
+          }
+        },
+      } } });
+  }
+  async function resolve(input: ResolveProbeCredentialInput, protocol: string) {
+    if (!endpoint(protocol, protocol, input.requestedBaseUrl) || input.useStoredCredential ||
+      !input.useAdminStoredCredential || input.typedKey || input.principalId !== operator.id) {
+      return rejectRoute({ status: 400, error: 'Save a key for this provider before probing its fixed endpoint.', code: 'VALIDATION_ERROR' });
+    }
+    const credential = await resolveProbeCredential({ input, subjects: { admin: 'execution', site: 'site' },
+      openAdmin: ({ principalId }) => credentials.open({
+        workspaceId, principalId, protocol, providerId: protocol, baseUrl: input.requestedBaseUrl,
+      }), openSite: async () => null });
+    if (credential.ok && !credential.apiKey) {
+      return rejectRoute({ status: 400, error: 'No key is connected to this provider.', code: 'VALIDATION_ERROR' });
+    }
+    return credential;
+  }
+  // The shared probe policy receives the endpoint but not its protocol. Bind that pair at the
+  // request boundary before it can open the vault, and carry cancellation into Jini's network port.
+  function probe<I extends { protocol: string; baseUrl: string }, O, D extends {
+    resolveProbeCredential: ProbeCredentialResolver;
+  }, C extends { id: string }>(spec: JsonRouteSpec<I, O, D, C>) {
+    return (scoped: (deps: D, signal?: AbortSignal) => D): JsonRouteSpec<I, O, D, C> => ({
+      ...spec,
+      parse(raw) {
+        const body = raw.body as ByokProbeBody | null;
+        if (!endpoint(body?.protocol, body?.providerId, body?.baseUrl)) {
+          return err({ error: validationError({ message: 'Choose a supported provider and its fixed vendor endpoint.' }) });
+        }
+        return spec.parse(raw);
+      },
+      handle(args, options) {
+        return spec.handle({ ...args, deps: { ...scoped(args.deps, options?.signal),
+          resolveProbeCredential: input => resolve(input, args.input.protocol) } }, options);
+      },
+    });
+  }
+  const placeholder: ProbeCredentialResolver = input => resolve(input, '');
+  return [
+    mount('credential', assistantGetExecutionCredentialRoute, { workspaceId, readExecutionCredential: credentials.status }),
+    mount('credential', assistantPutExecutionCredentialRoute, { workspaceId, writeExecutionCredential: credentials.save, errorMappings: [
+      { matches: ({ err }) => err instanceof ExecutionCredentialValidation, status: 400, code: 'EXECUTION_CREDENTIAL_VALIDATION_ERROR' },
+    ] }),
+    mount('credential', assistantDeleteExecutionCredentialRoute, { workspaceId, clearExecutionCredential: credentials.disconnect }),
+    mount('models', probe(assistantListModelsRoute)((deps, signal) => ({ ...deps,
+      listModels: (request, options) => listProviderModels(request, { ...options, signal }),
+    })), { manageAssistantPermission, resolveProbeCredential: placeholder, listModels: listProviderModels,
+      noServerKeyMessage: 'Save a key for this provider before discovering models.' }),
+    mount('test-connection', probe(assistantTestConnectionRoute)((deps, signal) => ({ ...deps,
+      testConnection: (request, options) => testProviderConnection(request, { ...options, signal }),
+    })), { manageAssistantPermission, resolveProbeCredential: placeholder, testConnection: testProviderConnection }),
+  ];
+}

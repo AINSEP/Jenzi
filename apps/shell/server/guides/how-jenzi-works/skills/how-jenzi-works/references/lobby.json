@@ -5,7 +5,18 @@
     "shell.page_context": "Read where this window was at send time. Lobby or chat may have no current app.",
     "apps.list": "Find the exact app ID and platform.",
     "apps.create": "Create a local app with name and platform: react, expo, or linked.",
-    "apps.open": "Use appId and, for a result, the most useful tab. Without a caller window the tool returns a route only."
+    "apps.open": "Use appId and, for a result, the most useful tab. Without a caller window the tool returns a route only.",
+    "shell.open_page": "Use page skills or integrations to open the corresponding Add-ons page in the calling window.",
+    "skills.list": "Find standalone skills, their tool IDs, source and enabled status in this Jenzi profile.",
+    "skills.files": "Inspect a standalone skill package using its toolId.",
+    "skills_install": "After owner approval, install a standalone skill from one public GitHub URL. The owner picks local files in the Skills page.",
+    "skills.set_enabled": "Enable or disable a standalone skill by toolId.",
+    "skills.remove": "Request owner approval to remove the installed standalone skill by toolId.",
+    "external_mcp_list": "Find anonymous hosted MCP connections and their saved grants.",
+    "external_mcp_save": "Propose one anonymous connection, edit its details or change verified tool access. The owner confirms every save. Start with zero grants and use the Integrations Tools picker for initial access.",
+    "external_mcp_probe_connection": "Test the saved server live and list its tools without invoking any.",
+    "external_mcp_get_admissions": "Read the assistant's actual external tool admissions and connection failures.",
+    "external_mcp_delete": "Ask the owner to remove a saved integration by serverId. Confirmation is required before removal."
   },
   "approval": "Creating or opening a local app needs no extra approval. Ask before downloads, publication or deletion."
 }

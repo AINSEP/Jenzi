@@ -2,7 +2,7 @@ import { SETTINGS_DIALOG_DICTIONARIES } from '@jini-ai/ui';
 
 const spanish: Record<string, string> = {
   Dashboard: 'Inicio', 'Agent chat': 'Chat del agente', Studio: 'Estudio', 'Add-ons': 'Complementos',
-  Administration: 'Administración', Apps: 'Aplicaciones', Workspace: 'Espacio de trabajo',
+  Administration: 'Administración', Observability: 'Observabilidad', Apps: 'Aplicaciones', Workspace: 'Espacio de trabajo',
   Design: 'Diseño', Templates: 'Plantillas',
   Settings: 'Ajustes', Appearance: 'Apariencia', Secrets: 'Secretos', Trash: 'Papelera', Language: 'Idioma',
   'User interface': 'Interfaz de usuario', 'AI agent': 'Agente de IA', About: 'Acerca de',
@@ -25,6 +25,12 @@ const spanish: Record<string, string> = {
   'How Jenzi looks on this computer. Every change applies at once.': 'Cómo se ve Jenzi en este equipo. Cada cambio se aplica al instante.',
   'Design system, color mode, font and accent colour live on the Appearance page.': 'El sistema de diseño, el modo de color, la fuente y el color de acento están en la página Apariencia.',
   'Access Tokens': 'Tokens de acceso', Operations: 'Administración',
+  'Jenzi settings': 'Ajustes de Jenzi', 'Settings sections': 'Secciones de ajustes',
+  'Language, interface and the local AI agent for Jenzi on this computer.':
+    'Idioma, interfaz y el agente de IA local de Jenzi en este equipo.',
+  Soon: 'Pronto', Plugins: 'Complementos', 'Agent plugins': 'Complementos de agente', Skills: 'Habilidades',
+  'Plugin sections': 'Secciones de complementos', 'Agent plugin sections': 'Secciones de complementos de agente',
+  Downloaded: 'Descargados', 'Add a plugin': 'Añadir un complemento', Marketplace: 'Mercado', Integrations: 'Integraciones',
   'Store API keys and tokens for Jenzi or for a specific project. Saved values are never displayed.':
     'Guarda claves de API y tokens para Jenzi o para un proyecto específico. Los valores guardados nunca se muestran.',
 };

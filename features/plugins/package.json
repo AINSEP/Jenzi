@@ -1,0 +1,51 @@
+{
+  "name": "@jenzi/plugins",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Jenzi Plugins: HTML/JS plugins run in Jini's sandboxed admin-surface iframe. One slice, no app/Electron/feature imports.",
+  "exports": {
+    ".": {
+      "@jenzi/source": "./src/index.ts",
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./react": {
+      "@jenzi/source": "./src/react/index.tsx",
+      "types": "./src/react/index.tsx",
+      "default": "./src/react/index.tsx"
+    },
+    "./testing": {
+      "@jenzi/source": "./src/testing/index.ts",
+      "types": "./src/testing/index.ts",
+      "default": "./src/testing/index.ts"
+    }
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@jini-ai/agent-plugins": "0.7.8",
+    "@jini-ai/core": "0.7.8",
+    "@jini-ai/db": "0.7.8",
+    "@jini-ai/platform": "0.7.8",
+    "@jini-ai/plugins": "0.7.8",
+    "@jini-ai/ui": "0.7.8",
+    "@jini-ai/ui-kit": "0.7.8",
+    "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "@jini-ai/admin": "0.7.8",
+    "react": "19.2.4"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.1",
+    "@types/react": "19.2.2",
+    "@types/react-dom": "19.2.2",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "typescript": "*",
+    "vitest": "2.1.9"
+  }
+}

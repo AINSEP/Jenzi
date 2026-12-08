@@ -104,8 +104,41 @@ if (scripted) {
       await request('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'jenzi-action-fixture', version: '1' } });
       mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
       const list = await request('tools/list', {});
+      async function readSavedResults(result) {
+        if (result?.isError || !result?.content) return result;
+        const content = [];
+        for (const block of result.content) {
+          const resultId = block.type === 'text' && block.text.startsWith('Saved tool result (')
+            ? /"resultId":"([^"]+)"/.exec(block.text)?.[1] : undefined;
+          if (!resultId) { content.push(block); continue; }
+          // Follow Jini's same-run paging tool, just as a native agent would.
+          const pages = [];
+          let offset = 0;
+          do {
+            const page = await request('tools/call', { name: 'read_tool_result', arguments: { resultId, offset } });
+            const text = page?.content?.[0]?.text;
+            const split = typeof text === 'string' ? text.indexOf('\n') : -1;
+            if (page?.isError || split < 0) throw new Error('The MCP host did not return a saved result page.');
+            const cursor = JSON.parse(text.slice(0, split));
+            if (cursor.resultId !== resultId || cursor.offset !== offset ||
+                (cursor.nextOffset !== null && (!Number.isSafeInteger(cursor.nextOffset) || cursor.nextOffset <= offset))) {
+              throw new Error('The MCP host returned an invalid saved result cursor.');
+            }
+            pages.push(text.slice(split + 1));
+            offset = cursor.nextOffset;
+          } while (offset !== null);
+          content.push({ ...block, text: pages.join('') });
+        }
+        return { ...result, content };
+      }
       const outputs = [];
       for (const { toolId, input, read, target } of steps) {
+        if (toolId === 'search_tools') {
+          const result = await request('tools/call', { name: toolId, arguments: input });
+          outputs.push(result.structuredContent ?? JSON.parse(result.content[0].text));
+          record({ target, toolId, input, result });
+          continue;
+        }
         const resolved = Object.fromEntries(Object.entries(input).map(([key, value]) => [key,
           typeof value === 'string' && /^\$step\d+\./.test(value) ? value.slice(5).split('.').reduce((at, path) => at?.[path], outputs) : value]));
         const name = read ? 'execute_readonly_delegated_tool' : 'execute_delegated_tool';
@@ -114,7 +147,7 @@ if (scripted) {
         const params = Object.fromEntries(Object.keys(tool.inputSchema.properties).flatMap(key =>
           /^(tool|toolId|toolName|tool_id|name)$/.test(key) ? [[key, toolId]]
             : /^(args|arguments|input|tool_input|toolInput)$/.test(key) ? [[key, resolved]] : []));
-        const result = await request('tools/call', { name, arguments: params });
+        const result = await readSavedResults(await request('tools/call', { name, arguments: params }));
         const raw = result?.content?.find(block => block.type === 'text')?.text;
         outputs.push(result?.structuredContent?.output ?? (raw?.startsWith('{') ? JSON.parse(raw).output : undefined));
         record({ target, toolId, input, result });

@@ -2,6 +2,8 @@
 
 Playwright is the default. It launches isolated Chromium and does not use your Chrome profile. Existing Electron/CDP tests keep their own dedicated setup.
 
+Set an isolated `JENZI_PORT`, `JENZI_PORT_RANGE`, and `JENZI_TEST_SCRATCH_ROOT`, then run one named file with `pnpm -C apps/shell e2e e2e/trash.test.mjs`. The script enables Node module mocks, which Trash uses to substitute its Expo exporter and phone runner.
+
 To run the Web + Expo smoke test in your own Chrome, load the AINSEP extension and register its companion from the AINSEP checkout with Node.js 22 or later.
 
 ```sh

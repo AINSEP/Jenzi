@@ -1,3 +1,8 @@
+import type { ShippingBackupPort, ShippingConnectionsPort as ShippingPort } from '../../../../features/shipping/src/react/hooks';
+import type { PluginSummary } from '@jenzi/plugins';
+import type { AppBackendStatus } from '../../../../features/app-backend/src/index.ts';
+import type { AppAdminSection } from './shell-pages.ts';
+import type { AgentPluginToolRow } from '@jenzi/agent-plugins';
 import type { AdminTrashPageDto, AdminTrashPurgeReportDto, AdminTrashRestoreReportDto } from '@jini-ai/core/contracts/site/cms-trash';
 import type { ReversibleChange } from './reverse-changes.ts';
 import type { DesignOperations } from './design.ts';
@@ -53,7 +58,7 @@ export type WorkspaceSnapshot = WorkspaceSource & {
   webPreviewUrl?: string;
 };
 export type PreviewArtifact = { key: string; revision: string } & ({ html: string } | { expoUrl: string; webUrl?: string; nativeCommand?: string });
-export type PreviewRuntimeReport = { kind: 'error' | 'unhandledrejection'; message: string };
+export type PreviewRuntimeReport = { kind: 'error' | 'unhandledrejection' | 'render'; message: string };
 // A rejected build-gated edit never receives a committed revision.
 export type PreviewBuildStatus = { revision: string | null; ok: boolean; error?: string };
 export type PreviewObservation = { shownRevision: string | null; runtimeErrors: PreviewRuntimeReport[]; observed: boolean };
@@ -63,11 +68,13 @@ export const engineNames = { claude: 'Claude Code', codex: 'Codex', antigravity:
 export type EngineId = keyof typeof engineNames;
 export type EngineSelection = { agentId: EngineId; model?: string; reasoning?: string };
 export const phonePreviewOperation = 'workspace.phone_preview';
-export type WindowEvent = { type: 'navigate'; route: string; actor?: 'agent' }
+export type WindowEvent = { type: 'terminal'; appId: string; action: 'open' | 'close' | 'interrupt' }
+  | { type: 'execution-settings' }
+  | { type: 'navigate'; route: string; actor?: 'agent' }
   | { type: 'history'; direction: 'back' | 'forward'; actor: 'agent' }
   | { type: 'confirmation'; token: string; html?: string };
 export type PhonePreviewStatus = 'pending' | 'ready' | 'stopped' | 'sdk-required';
-export type AgentReply = { text: string; workspace?: WorkspaceSource; app?: AppSummary; error?: string };
+export type AgentReply = { text: string; workspace?: WorkspaceSource; app?: AppSummary; error?: string; errorId?: string };
 export type AgentInventory = {
   id: EngineId; name: string; available: boolean; authStatus?: 'ok' | 'missing' | 'unknown';
   needsSetup?: true;
@@ -75,6 +82,17 @@ export type AgentInventory = {
 };
 export type SecretMetadata = { id: string; name: string; appId?: string };
 export type Operations = DesignOperations & {
+  'observability.status': { input: Record<string, never>; output: { enabled: boolean; serviceName: string | null; canSendTestError: boolean; exportEnabled: boolean; capturing: boolean } };
+  'plugins.list': { input: Record<string, never>; output: { plugins: PluginSummary[] } };
+  'plugins.install': { input: { path: string }; output: PluginSummary };
+  'plugins.enable': { input: { id: string }; output: PluginSummary };
+  'plugins.disable': { input: { id: string }; output: PluginSummary };
+  'plugins.remove': { input: { id: string }; output: { id: string; removed: true } };
+  'agent_plugins.list': { input: Record<string, never>; output: AgentPluginToolRow[] };
+  'agent_plugins.install': { input: { path: string } | { zipBase64: string }; output: AgentPluginToolRow[] };
+  'agent_plugins.enable': { input: { id: string }; output: AgentPluginToolRow };
+  'agent_plugins.disable': { input: { id: string }; output: AgentPluginToolRow };
+  'agent_plugins.uninstall': { input: { id: string }; output: { removed: string } };
   'apps.delete': { input: { id: string }; output: object };
   'appearance.get': { input: Record<string, never>; output: AppearanceState };
   'appearance.set': { input: Partial<Omit<AppearanceSettings, 'accent'>> & { accent?: string | null }; output: AppearanceState };
@@ -101,6 +119,14 @@ export type Operations = DesignOperations & {
   'folders.probe': { input: Record<string, never>; output: object };
   'folders.pick': { input: Record<string, never>; output: { path: string | null } };
   'folders.validate': { input: { path: string }; output: { path: string } };
+  'shipping.connect': { input: { id: string }; output: { href: string } };
+  'shipping.verify': { input: { id: string; providerId: string }; output: { verified: true; providerId: string; account: string; repository: string } };
+  'shipping.connections': { input: { id: string }; output: Awaited<ReturnType<ShippingPort['listCredentials']>> };
+  'shipping.providers': { input: { id: string }; output: Awaited<ReturnType<ShippingPort['listProviders']>> };
+  'shipping.credential_save': { input: { id: string; credentialId?: string; providerId?: string; token?: string; repository?: string };
+    output: Awaited<ReturnType<ShippingPort['createCredential']>> };
+  'shipping.download': { input: { id: string }; output: { url: string; filename: string; revision: string; expiresAt: string } };
+  'shipping.push_plan': { input: { id: string; windowId: string; repo: string; branch?: string }; output: Awaited<ReturnType<ShippingBackupPort['plan']>> };
   'apps.create': { input: { name: string; platform?: AppPlatform }; output: AppSummary };
   'workspace.read': { input: { id: string }; output: Pick<WorkspaceSource, 'files' | 'platform'> };
   'workspace.turns': { input: { id: string }; output: WorkspaceTurn[] };
@@ -112,6 +138,10 @@ export type Operations = DesignOperations & {
   };
   'workspace.confirmation_answer': { input: { windowId: string; token: string; decision: 'approve' | 'deny' }; output: object };
   'workspace.read_source': { input: { id: string }; output: WorkspaceSource };
+  'workspace.backend_status': { input: { id: string }; output: AppBackendStatus };
+  'workspace.backend_enable': { input: { id: string }; output: AppBackendStatus };
+  'workspace.backend_stop': { input: { id: string }; output: AppBackendStatus };
+  'workspace.backend_admin': { input: { id: string; section?: AppAdminSection; entry?: string }; output: { href: string } };
   'workspace.board': { input: { id: string }; output: Board };
   'workspace.save_file': { input: { id: string; path: string; content: string; revision: RevisionToken }; output: WorkspaceSource };
   'workspace.preview': { input: { id: string; viewId?: string }; output: PreviewView };
