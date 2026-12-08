@@ -4,7 +4,7 @@ Original measurement at Jenzi `25d23ae`. Follow-up timing at `b9308e0`, Jini `7e
 
 Original setup took about 6m18s (cached Jini install, full Jini build, Jenzi install; Chromium already present). The follow-up shell typecheck passed in 10.02s and boundaries passed in 3.25s with nine reviewed findings and no allowance changes.
 
-110 tracked test/spec files. 57 remeasured at `b9308e0` (test sources unchanged at `2361bdd`), 3 carried forward from `25d23ae`, 15 excluded at file level, 35 pending. 18 red and 0 timed out. Measured elapsed 1.83m unit/integration + 12.59m E2E, including reds and caps.
+110 tracked test/spec files. 75 remeasured at `b9308e0` (test sources unchanged at `2361bdd`), 3 carried forward from `25d23ae`, 15 excluded at file level, 17 pending. 21 red and 0 timed out. Measured elapsed 1.83m unit/integration + 22.32m E2E, including reds and caps.
 
 Local fake provider accounts and fake engine binaries are fixtures, not real logins. Native desktop checks go in a separate Linux-display or macOS lane. Red deterministic cases stay in the proposed inventory; establish a green baseline before requiring the check. The `cross-page-evals` file times scripted wiring against a fake engine/vendor, not real model evals.
 
@@ -57,34 +57,34 @@ Local fake provider accounts and fake engine binaries are fixtures, not real log
 | `apps/shell/e2e/desktop-brand.test.mjs` | 0.14 | Pass | Linux asset test only; two native macOS cases skipped. |
 | `apps/shell/e2e/desktop-cdp.test.mjs` | — | Excluded | Native Electron/CDP/display or speech runtime; separate native job. |
 | `apps/shell/e2e/desktop-linked-compat.test.mjs` | — | Excluded | Native Electron/CDP/display or speech runtime; separate native job. |
-| `apps/shell/e2e/dock-parity.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/engineering-guidance.test.mjs` | — | Pending | Three signed-in real engine cases stay skipped (do not set JENZI_PLUGIN_LIVE_ENGINE). |
-| `apps/shell/e2e/expo-download-approval.test.mjs` | — | Pending |  |
+| `apps/shell/e2e/dock-parity.test.mjs` | 265.40 | Pass |  |
+| `apps/shell/e2e/engineering-guidance.test.mjs` | 8.54 | Red | Reviewed seven-plugin payload is missing. Three live cases remain skipped. |
+| `apps/shell/e2e/expo-download-approval.test.mjs` | 12.66 | Pass |  |
 | `apps/shell/e2e/expo-phone.test.mjs` | — | Excluded | Real Expo SDK/export or linked starter deps (phone-qr-verify also has native macOS). |
-| `apps/shell/e2e/iframe-isolation.spec.mjs` | — | Pending |  |
+| `apps/shell/e2e/iframe-isolation.spec.mjs` | 9.64 | Pass |  |
 | `apps/shell/e2e/instance-ports.test.mjs` | — | Excluded | Native Electron plus real Expo runtime. |
-| `apps/shell/e2e/integrations.test.mjs` | — | Pending |  |
+| `apps/shell/e2e/integrations.test.mjs` | 41.88 | Pass |  |
 | `apps/shell/e2e/linked-agent.test.mjs` | — | Excluded | Signed-in Anthropic/real CLI plus real linked Expo dependencies. |
 | `apps/shell/e2e/linked-board-actions.test.mjs` | — | Excluded | Real Expo SDK/export or linked starter deps (phone-qr-verify also has native macOS). |
 | `apps/shell/e2e/linked-board-fields.test.mjs` | — | Excluded | Real Expo SDK/export or linked starter deps (phone-qr-verify also has native macOS). |
 | `apps/shell/e2e/linked-board-rule.test.mjs` | — | Excluded | Real Expo SDK/export or linked starter deps (phone-qr-verify also has native macOS). |
 | `apps/shell/e2e/linked-demo.test.mjs` | — | Excluded | Demo plus real Expo SDK/starter dependencies. |
 | `apps/shell/e2e/linked-preview-browser.test.mjs` | — | Excluded | Real Expo SDK/export or linked starter deps (phone-qr-verify also has native macOS). |
-| `apps/shell/e2e/local-browser.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/memory-chip.test.mjs` | — | Pending | Five native Electron display/CDP cases excluded. |
-| `apps/shell/e2e/observability-agent.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/observability-generated.test.mjs` | — | Pending | Linked web crash case needs a real linked export. |
-| `apps/shell/e2e/observability.test.mjs` | — | Pending |  |
+| `apps/shell/e2e/local-browser.test.mjs` | 0.58 | Pass |  |
+| `apps/shell/e2e/memory-chip.test.mjs` | 17.15 | Pass | Five native Electron display/CDP cases excluded. |
+| `apps/shell/e2e/observability-agent.test.mjs` | 4.67 | Pass |  |
+| `apps/shell/e2e/observability-generated.test.mjs` | 11.07 | Pass | Linked web crash case needs a real linked export. |
+| `apps/shell/e2e/observability.test.mjs` | 27.46 | Pass |  |
 | `apps/shell/e2e/phone-qr-verify.test.mjs` | — | Excluded | Real Expo SDK/export or linked starter deps (phone-qr-verify also has native macOS). |
 | `apps/shell/e2e/phone-qr.test.mjs` | — | Excluded | Real Expo SDK/export or linked starter deps (phone-qr-verify also has native macOS). |
-| `apps/shell/e2e/preview-build-recovery.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/preview-package.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/preview-phone-panel.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/preview-repair.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/preview-restart.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/preview-status.test.mjs` | — | Pending | Mixed runtime-error case also launches a real linked Expo web export; synthetic URL redaction is React-only and stays in CI. |
-| `apps/shell/e2e/preview-storage.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/secrets.test.mjs` | — | Pending |  |
+| `apps/shell/e2e/preview-build-recovery.test.mjs` | 10.28 | Pass |  |
+| `apps/shell/e2e/preview-package.test.mjs` | 38.01 | Pass |  |
+| `apps/shell/e2e/preview-phone-panel.test.mjs` | 14.28 | Pass |  |
+| `apps/shell/e2e/preview-repair.test.mjs` | 3.45 | Red | Red on the untouched baseline. |
+| `apps/shell/e2e/preview-restart.test.mjs` | 48.05 | Red | Red on the untouched baseline. |
+| `apps/shell/e2e/preview-status.test.mjs` | 28.94 | Pass | Mixed runtime-error case also launches a real linked Expo web export; synthetic URL redaction is React-only and stays in CI. |
+| `apps/shell/e2e/preview-storage.test.mjs` | 15.81 | Pass |  |
+| `apps/shell/e2e/secrets.test.mjs` | 26.23 | Pass |  |
 | `apps/shell/e2e/settings-language.test.mjs` | — | Pending |  |
 | `apps/shell/e2e/shell-nav.test.mjs` | — | Pending |  |
 | `apps/shell/e2e/shell-typecheck.test.mjs` | — | Pending |  |
