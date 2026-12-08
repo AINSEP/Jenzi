@@ -1,7 +1,7 @@
-import { engineNames, type PreviewRepairIntent, type WindowEvent } from '../contract.ts';
-import type { ChatDockPorts, Landing } from './ports';
+import { engineNames, type ChatInvoke, type PreviewRepairIntent, type WindowEvent } from '../contract.ts';
+import type { ChatDockPorts, ConfirmationTransport, Landing } from './ports';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CHAT_DISPLAY_KEYS, readChatDisplayPreferences } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
 import { PREFER_SUBAGENTS_KEY, REPLY_LENGTH_KEY, readAssistantRuntimePreferences } from '@jini-ai/admin/shell/components/AssistantDock/assistant-runtime-preferences';
 import { CHAT_AGENT_PLUGINS_KEY, readChatAgentPlugins } from '@jini-ai/admin/shell/components/AssistantDock/chat-agent-plugin-preferences';
@@ -18,7 +18,9 @@ const newChatDrafts = new Map<string, string>();
 export type SendPreviewRepair = (viewId: string, offer: string) => Promise<void>;
 const repairMessage = 'Fix the current Preview failure.';
 const legacyRunPrefix = 'preview-repair:';
-type ScopedTransport = ChatTransport & { follow: (runId: string, threadId: string, handlers: RunHandlers, after: number, signal?: AbortSignal, windowId?: string) => Promise<void> };
+type FollowCall = { runId: string; threadId: string; handlers: RunHandlers; after: number };
+type FollowConnection = { signal?: AbortSignal; windowId?: string };
+type ScopedTransport = ChatTransport & { follow: (input: FollowCall, options?: FollowConnection) => Promise<void> };
 type Receipt = { runId: string; status: ChatRunStatus };
 type SavedTerminal = { status: TurnTerminalEvent['status']; error?: string; events?: AgentEvent[] };
 
@@ -26,7 +28,7 @@ class ReplyHttpError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
-async function replyRequest(action: string, input: object, signal?: AbortSignal) {
+async function replyRequest({ action, input }: { action: string; input: object }, { signal }: { signal?: AbortSignal } = {}) {
   const response = await fetch('/api/tools/call', { method: 'POST', signal,
     headers: { 'Content-Type': 'application/json', Accept: action === 'follow' ? 'text/event-stream' : 'application/json' },
     body: JSON.stringify({ tool: 'agent.reply.' + action, input }) });
@@ -58,7 +60,7 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
     const base = options.transport as ScopedTransport;
     return { ...base, reattachRun(runId, handlers, opts) {
       return threadId && saved?.runId === runId && !runId.startsWith(legacyRunPrefix)
-        ? base.follow(runId, threadId, handlers, Number(saved.lastRunEventId ?? 0), opts?.signal)
+        ? base.follow({ runId, threadId, handlers, after: Number(saved.lastRunEventId ?? 0) }, { signal: opts?.signal })
         : base.reattachRun(runId, handlers, opts);
     } };
   }, [options.transport, saved, threadId]);
@@ -110,19 +112,19 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
   return { ...pane, conversation: { ...pane.conversation, cancel } };
 }
 
-export function readLocal<T>(key: string, fallback: T): T {
+export function readLocal<T>({ key, fallback }: { key: string; fallback: T }): T {
   try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback; }
   catch { return fallback; }
 }
 
-export function writeLocal(key: string, value: unknown) {
+export function writeLocal({ key, value }: { key: string; value: unknown }) {
   try { localStorage.setItem(key, JSON.stringify(value)); return true; }
   catch { return false; }
 }
 
 function readLedger() {
   const keys = [...Object.values(CHAT_DISPLAY_KEYS), REPLY_LENGTH_KEY, PREFER_SUBAGENTS_KEY, CHAT_AGENT_PLUGINS_KEY];
-  return { values: new Map(keys.map((key) => [key, readLocal(`jenzi:${key}`, null)])) };
+  return { values: new Map(keys.map((key) => [key, readLocal({ key: `jenzi:${key}`, fallback: null })])) };
 }
 
 export function useDockPreferences() {
@@ -134,18 +136,18 @@ export function useDockPreferences() {
     display: { preferences: display, saveFailed, update(patch: Partial<typeof display>) {
       setDisplay({ ...display, ...patch });
       setSaveFailed(Object.entries(patch).map(([key, value]) =>
-        writeLocal(`jenzi:${CHAT_DISPLAY_KEYS[key as keyof typeof display]}`, value)).includes(false));
+        writeLocal({ key: `jenzi:${CHAT_DISPLAY_KEYS[key as keyof typeof display]}`, value })).includes(false));
     } },
     runtime: { preferences: runtime, saveFailed, update(patch: Partial<typeof runtime>) {
       setRuntime({ ...runtime, ...patch });
       const writes = [];
-      if (patch.replyLength) writes.push(writeLocal('jenzi:' + REPLY_LENGTH_KEY, patch.replyLength));
-      if (patch.preferSubagents !== undefined) writes.push(writeLocal('jenzi:' + PREFER_SUBAGENTS_KEY, patch.preferSubagents));
+      if (patch.replyLength) writes.push(writeLocal({ key: 'jenzi:' + REPLY_LENGTH_KEY, value: patch.replyLength }));
+      if (patch.preferSubagents !== undefined) writes.push(writeLocal({ key: 'jenzi:' + PREFER_SUBAGENTS_KEY, value: patch.preferSubagents }));
       setSaveFailed(writes.includes(false));
     } },
     plugins: { mode: plugins, saveFailed, update(mode: typeof plugins) {
       setPlugins(mode);
-      setSaveFailed(!writeLocal(`jenzi:${CHAT_AGENT_PLUGINS_KEY}`, mode));
+      setSaveFailed(!writeLocal({ key: `jenzi:${CHAT_AGENT_PLUGINS_KEY}`, value: mode }));
     } },
   };
 }
@@ -187,15 +189,15 @@ export function useEngineSelection({ useSettings, defaultConfig }: ChatDockPorts
     executionConfig: config, setExecutionConfig, configLoaded: !!settings.value };
 }
 
-async function pickerInventory(invoke: ChatDockPorts['invoke'], rescan = false) {
+async function pickerInventory({ invoke }: Pick<ChatDockPorts, 'invoke'>, { rescan = false }: { rescan?: boolean } = {}) {
   const agents = await invoke('agent.inventory', { rescan });
   // Jini's selectable rows use the version slot as their status text.
   return agents.map(agent => agent.needsSetup ? { ...agent, version: 'Needs setup' } : agent);
 }
 
 export const createRuntimeAccess = (invoke: ChatDockPorts['invoke']) => ({
-  listAgents: () => pickerInventory(invoke),
-  rescanAgents: () => pickerInventory(invoke, true),
+  listAgents: () => pickerInventory({ invoke }),
+  rescanAgents: () => pickerInventory({ invoke }, { rescan: true }),
   daemonOnline: async () => true,
 });
 
@@ -206,14 +208,18 @@ function validateMessage({ value }: { value: unknown }): boolean {
     && (message.role === 'user' || message.role === 'assistant');
 }
 
-function legacyThreadId(raw: string | null, isAppId: ChatDockPorts['isAppId']) {
+type HistoryPorts = Pick<ChatDockPorts, 'invoke' | 'isAppId'>;
+type HistoryScope = HistoryPorts & { appId: string | undefined; scope: string };
+type ChatsClient = ReturnType<typeof createAssistantChatsClient>;
+
+function legacyThreadId({ raw, isAppId }: { raw: string | null; isAppId: ChatDockPorts['isAppId'] }) {
   try {
     const id: unknown = JSON.parse(raw ?? 'null');
     return typeof id === 'string' && isAppId(id) ? id : undefined;
   } catch { return undefined; }
 }
 
-function decodeLegacySnapshot(key: string, raw: string) {
+function decodeLegacySnapshot({ key, raw }: { key: string; raw: string }) {
   let invalid = false;
   const { messages } = createBrowserSessionStore({
     // The shared storage reader clears invalid entries. Give it only a snapshot so unreadable
@@ -225,7 +231,73 @@ function decodeLegacySnapshot(key: string, raw: string) {
   return invalid ? null : messages;
 }
 
-export function bindScopedThread({ invoke, isAppId, statusOf }: Pick<ChatDockPorts, 'invoke' | 'isAppId' | 'statusOf'>) {
+function bindLegacyHistory({ appId, scope, invoke, isAppId }: HistoryScope) {
+  const threadKey = 'jenzi-thread:' + scope;
+  const transcriptKey = 'jenzi-chat:' + scope;
+  const remembered = createLastConversationStore({ scope: 'jenzi:' + scope });
+  const lastConversation = { ...remembered, read() {
+    try { return remembered.read() ?? legacyThreadId({ raw: localStorage.getItem(threadKey), isAppId }) ?? null; }
+    catch { return null; }
+  } };
+  async function migrateSnapshot() {
+    let raw: string | null, thread: string | null;
+    try { raw = localStorage.getItem(transcriptKey); thread = localStorage.getItem(threadKey); }
+    catch { return; }
+    if (raw === null) return;
+    const messages = decodeLegacySnapshot({ key: transcriptKey, raw });
+    if (messages === null) return;
+    await invoke('chat.import', { appId, id: legacyThreadId({ raw: thread, isAppId }), messages });
+    try {
+      // A stale tab can still be writing the old keys. Never use an old acknowledgement to
+      // clean up a newer snapshot. Keep both keys for a subsequent import when they changed.
+      if (localStorage.getItem(transcriptKey) !== raw || localStorage.getItem(threadKey) !== thread) return;
+      localStorage.removeItem(transcriptKey);
+      localStorage.removeItem(threadKey);
+    } catch { /* If cleanup fails, retrying an acknowledged snapshot is harmless. */ }
+  }
+  let migration: Promise<void> | undefined;
+  return { lastConversation, migrate: () => migration ??= migrateSnapshot().finally(() => { migration = undefined; }) };
+}
+
+function bindThreadScope(input: HistoryScope & { chatClient: ChatsClient; markRestored: () => void }) {
+  const { appId, invoke, chatClient, markRestored } = input;
+  const { lastConversation, migrate } = bindLegacyHistory(input);
+  const rememberedId = lastConversation.read();
+  async function list() { await migrate(); return invoke('chat.list', { appId }); }
+  let initialList: ReturnType<typeof list> | undefined;
+  let checkedRestore = false;
+  return { lastConversation, rememberedId, port: {
+    listConversations() {
+      if (rememberedId === null || checkedRestore) return list();
+      // Strict Mode may request the first list twice. Give the UI and Jini the same
+      // result so one response cannot enable the old pane while the other restores it.
+      return initialList ??= list().then(conversations => {
+        if (chatClient.resolveRememberedConversation({ remembered: rememberedId, conversations, listFailed: false }) !== 'restore') {
+          markRestored();
+        }
+        return conversations;
+      }, error => {
+        markRestored();
+        throw error;
+      }).finally(() => { checkedRestore = true; initialList = undefined; });
+    },
+    async createConversation() { await migrate(); return invoke('chat.create', { appId }); },
+    async loadMessages({ conversationId }: { conversationId: string }) {
+      const messages = await invoke('chat.messages', { appId, id: conversationId });
+      // Legacy stream-only messages have no server checkpoint to resume.
+      return messages.map(message => (message.runStatus === 'queued' || message.runStatus === 'running') &&
+        message.lastRunEventId === undefined ? { ...message, runStatus: 'canceled' as const } : message);
+    },
+    async saveMessage({ conversationId, message }: { conversationId: string; message: ChatMessage }) {
+      await invoke('chat.save', { appId, id: conversationId, message });
+    },
+    async renameConversation({ id, title }: { id: string; title: string }) { await invoke('chat.rename', { appId, id, title }); },
+    async deleteConversation({ id }: { id: string }) { await invoke('chat.delete', { appId, id }); },
+  } };
+}
+
+/** Bind scoped storage and the one-time legacy import to Jini's history controller. */
+export function bindScopedThread({ invoke, isAppId, statusOf }: HistoryPorts & Pick<ChatDockPorts, 'statusOf'>) {
   const chatClient = createAssistantChatsClient({ ports: {
     statusOf: ({ error }) => statusOf(error),
     sleep: ({ delayMs }) => new Promise((resolve) => setTimeout(resolve, delayMs)),
@@ -233,71 +305,12 @@ export function bindScopedThread({ invoke, isAppId, statusOf }: Pick<ChatDockPor
       console.error('Jenzi could not save a chat message', { conversationId, messageId, error }),
     requestRunPrefixes: [],
   } });
-
-  /** Bind scoped storage and the one-time legacy import to Jini's history controller. */
   return function useScopedThread(appId?: string): UseAssistantChats & { opening: string | undefined } {
     const scope = appId ?? 'agent';
     const [restored, setRestored] = useState(false);
     const [creating, setCreating] = useState(false);
-    const { lastConversation, rememberedId, port } = useMemo(() => {
-      const remembered = createLastConversationStore({ scope: 'jenzi:' + scope });
-      const threadKey = 'jenzi-thread:' + scope;
-      const transcriptKey = 'jenzi-chat:' + scope;
-      const lastConversation = { ...remembered, read() {
-        try { return remembered.read() ?? legacyThreadId(localStorage.getItem(threadKey), isAppId) ?? null; }
-        catch { return null; }
-      } };
-      async function migrateSnapshot() {
-        let raw: string | null, thread: string | null;
-        try { raw = localStorage.getItem(transcriptKey); thread = localStorage.getItem(threadKey); }
-        catch { return; }
-        if (raw === null) return;
-        const messages = decodeLegacySnapshot(transcriptKey, raw);
-        if (messages === null) return;
-        await invoke('chat.import', { appId, id: legacyThreadId(thread, isAppId), messages });
-        try {
-          // A stale tab can still be writing the old keys. Never use an old acknowledgement to
-          // clean up a newer snapshot. Keep both keys for a subsequent import when they changed.
-          if (localStorage.getItem(transcriptKey) !== raw || localStorage.getItem(threadKey) !== thread) return;
-          localStorage.removeItem(transcriptKey);
-          localStorage.removeItem(threadKey);
-        } catch { /* If cleanup fails, retrying an acknowledged snapshot is harmless. */ }
-      }
-      let migration: Promise<void> | undefined;
-      const migrate = () => migration ??= migrateSnapshot().finally(() => { migration = undefined; });
-      const rememberedId = lastConversation.read();
-      async function list() { await migrate(); return invoke('chat.list', { appId }); }
-      let initialList: ReturnType<typeof list> | undefined;
-      let checkedRestore = false;
-      return { lastConversation, rememberedId, port: {
-        listConversations() {
-          if (rememberedId === null || checkedRestore) return list();
-          // Strict Mode may request the first list twice. Give the UI and Jini the same
-          // result so one response cannot enable the old pane while the other restores it.
-          return initialList ??= list().then(conversations => {
-            if (chatClient.resolveRememberedConversation({ remembered: rememberedId, conversations, listFailed: false }) !== 'restore') {
-              setRestored(true);
-            }
-            return conversations;
-          }, error => {
-            setRestored(true);
-            throw error;
-          }).finally(() => { checkedRestore = true; initialList = undefined; });
-        },
-        async createConversation() { await migrate(); return invoke('chat.create', { appId }); },
-        async loadMessages({ conversationId }: { conversationId: string }) {
-          const messages = await invoke('chat.messages', { appId, id: conversationId });
-          // Legacy stream-only messages have no server checkpoint to resume.
-          return messages.map(message => (message.runStatus === 'queued' || message.runStatus === 'running') &&
-            message.lastRunEventId === undefined ? { ...message, runStatus: 'canceled' as const } : message);
-        },
-        async saveMessage({ conversationId, message }: { conversationId: string; message: ChatMessage }) {
-          await invoke('chat.save', { appId, id: conversationId, message });
-        },
-        async renameConversation({ id, title }: { id: string; title: string }) { await invoke('chat.rename', { appId, id, title }); },
-        async deleteConversation({ id }: { id: string }) { await invoke('chat.delete', { appId, id }); },
-      } };
-    }, [appId, scope]);
+    const { lastConversation, rememberedId, port } = useMemo(() =>
+      bindThreadScope({ appId, scope, invoke, isAppId, chatClient, markRestored: () => setRestored(true) }), [appId, scope]);
     const chats = useAssistantChats({ port, client: chatClient, lastConversation });
     useLayoutEffect(() => {
       // Jini commits the transcript and active ID together. The list response alone is
@@ -314,198 +327,402 @@ export function bindScopedThread({ invoke, isAppId, statusOf }: Pick<ChatDockPor
   };
 }
 
-/** Bind scoped turns and workspace refreshes to Jini's fetch SSE transport. */
-export function useScopedTransport(ports: ChatDockPorts, { appId, chats, executionMode, configLoaded, replyLength, preferSubagents, onResult, onSettled, requestAgyApproval, onConfirmation, onTerminalAction }: {
+type FollowReply = {
+  appId: string | undefined; runId: string; threadId: string; handlers: RunHandlers; after: number;
+  terminals: Map<string, (end: SavedTerminal) => void>;
+  decodeWindow: <Frame extends { event: string | null; data: string }>(frames: AsyncIterable<Frame>) => AsyncIterable<Frame>;
+};
+type FollowOptions = {
+  signal?: AbortSignal; windowId?: string;
+  onResult?: (kind: 'app' | 'workspace', data: string) => void; onSettled?: () => void;
+};
+
+async function followReply(input: FollowReply, { signal, windowId, onResult, onSettled }: FollowOptions = {}) {
+  const { appId, runId, threadId, handlers, terminals, decodeWindow } = input;
+  let { after } = input;
+  let terminal = false;
+  let reconnecting = false;
+  const settle = (end: SavedTerminal) => {
+    if (terminal || signal?.aborted) return;
+    terminal = true;
+    handlers.onTerminal?.({ runId, status: end.status, events: end.events ?? [],
+      ...(end.error ? { error: new Error(end.error) } : {}) });
+    if (!appId) onSettled?.();
+  };
+  function receiveFrame(frame: { id?: string | null; event: string | null; data: string }) {
+    const seq = Number(frame.id);
+    if (seq > 0) {
+      if (seq <= after) return;
+      after = seq;
+      reconnecting = false;
+    }
+    if (frame.event === 'agent') handlers.onEvent(JSON.parse(frame.data) as AgentEvent);
+    else if (frame.event === 'end') settle(JSON.parse(frame.data) as SavedTerminal);
+    else if (frame.event === 'app' || frame.event === 'workspace') onResult?.(frame.event, frame.data);
+  }
+  async function attach() {
+    const body = (await replyRequest({ action: 'follow', input: { id: appId, threadId, runId, after, windowId, live: !!windowId } }, { signal })).body;
+    if (!body) throw new Error('The agent response was empty.');
+    for await (const frame of decodeWindow(decodeSseFrames({ source: body as typeof body & AsyncIterable<Uint8Array> }))) receiveFrame(frame);
+  }
+  terminals.set(runId, settle);
+  try {
+    while (!signal?.aborted && !terminal) {
+      await attach().catch(error => { if (error instanceof ReplyHttpError && error.status < 500) throw error; });
+      windowId = undefined; // Window changes and approvals belong only to the original attachment.
+      if (terminal || signal?.aborted) break;
+      if (!reconnecting) handlers.onEvent({ kind: 'status', label: 'Reconnecting…' });
+      reconnecting = true;
+      await pauseReply();
+    }
+  } finally {
+    if (terminals.get(runId) === settle) terminals.delete(runId);
+  }
+}
+
+type ScopedTransportSettings = {
   appId?: string; chats: Pick<UseAssistantChats, 'activeId' | 'ensureConversationId' | 'persistUserTurn'>; replyLength: string; preferSubagents: boolean;
   onConfirmation: (event: Extract<WindowEvent, { type: 'confirmation' }>) => void;
   onTerminalAction: (event: Extract<WindowEvent, { type: 'terminal' }>) => void;
   executionMode: ExecutionConfig['mode']; configLoaded: boolean;
   onResult?: (kind: 'app' | 'workspace', data: string) => void; onSettled?: () => void; requestAgyApproval: (signal: AbortSignal) => Promise<void>;
+};
+type WindowFrame = { event: string | null; data: string };
+type DecodeWindow = <Frame extends WindowFrame>(frames: AsyncIterable<Frame>) => AsyncIterable<Frame>;
+type ReplyInputFactory = (input: { input: StartRunInput; message: string }) => ReturnType<typeof buildReplyInput>;
+
+function replyHistory({ history, message }: { history: StartRunInput['history']; message: string }) {
+  const lastUserIndex = history.map(({ role }) => role).lastIndexOf('user');
+  const previous = history[lastUserIndex - 1];
+  const previousReplyId = previous?.role === 'assistant' && previous.runStatus === 'succeeded' ? previous.id : undefined;
+  const recent = history.slice(0, lastUserIndex).filter(item => item.role === 'user'
+    || (item.content && item.runStatus !== 'failed' && item.runStatus !== 'canceled')).slice(-12);
+  const context = buildTranscript({ history: recent }, { maxMessageChars: 1600 });
+  const prompt = context && context.length + message.length + 20 <= 60_000 ? `${context}\n\nCurrent request:\n${message}` : message;
+  return { prompt, previousReplyId };
+}
+
+function replySources({ input, previewRepair, previousReplyId }: {
+  input: StartRunInput; previewRepair: PreviewRepairIntent | undefined; previousReplyId: string | undefined;
 }) {
+  return {
+    previousReplyId: previewRepair ? undefined : previousReplyId,
+    folders: previewRepair ? undefined : input.folders,
+    attachmentRefs: previewRepair ? undefined : input.attachments?.map(({ path }) => path),
+  };
+}
+
+function buildReplyInput({ ports, config, input, message }: {
+  ports: ChatDockPorts; config: ScopedTransportSettings; input: StartRunInput; message: string;
+}) {
+  const { appId, executionMode, preferSubagents, replyLength } = config;
+  if (executionMode === 'local-cli' && (!input.agentId || !Object.hasOwn(engineNames, input.agentId))) throw new Error('Choose an available engine.');
+  const previewRepair = input.context?.previewRepair as PreviewRepairIntent | undefined;
+  const { prompt, previousReplyId } = replyHistory({ history: input.history, message });
+  const sources = replySources({ input, previewRepair, previousReplyId });
+  return {
+    id: appId, windowId: ports.shellWindowId(), windowEvents: true, threadId: input.conversationId ?? undefined, prompt, message, replyLength,
+    pageContext: ports.readPageContext(), requestedMode: executionMode,
+    previewRepair, preferSubagents: previewRepair ? false : preferSubagents,
+    previousReplyId: sources.previousReplyId, replyId: input.assistantMessageId,
+    folders: sources.folders, attachmentRefs: sources.attachmentRefs,
+    selection: { agentId: input.agentId, model: input.context?.model, reasoning: input.context?.reasoning },
+  };
+}
+
+function bindWindowDecoder({ ports, config }: { ports: ChatDockPorts; config: ScopedTransportSettings }): DecodeWindow {
+  const { appId, onConfirmation, onTerminalAction } = config;
+  return async function* decodeWindow<Frame extends WindowFrame>(frames: AsyncIterable<Frame>) {
+    // A navigation may replace the dock. Let Jini settle this reply before applying it.
+    let landing: Landing | undefined;
+    const confirmations = new Set<string>();
+    let complete = false;
+    function receive(event: WindowEvent) {
+      if (event.type === 'confirmation') {
+        if (event.html) confirmations.add(event.token);
+        else confirmations.delete(event.token);
+        onConfirmation(event);
+      } else if (event.type === 'terminal') onTerminalAction(event);
+      else if (event.type === 'execution-settings') ports.refreshExecution();
+      else if (event.type === 'navigate' || event.type === 'history') landing = event;
+    }
+    try {
+      for await (const frame of frames) {
+        if (frame.event === 'window') {
+          receive(JSON.parse(frame.data) as WindowEvent);
+          continue;
+        }
+        if (frame.event === 'end') complete = true;
+        yield frame;
+      }
+    } finally {
+      for (const token of confirmations) onConfirmation({ type: 'confirmation', token });
+      if (complete) ports.completeWindowTurn(appId, landing);
+    }
+  };
+}
+
+function bindLegacyTransport({ config, replyInput, decodeWindow }: {
+  config: ScopedTransportSettings; replyInput: ReplyInputFactory; decodeWindow: DecodeWindow;
+}) {
+  const { appId, onResult, onSettled } = config;
+  return createFetchSseTransport({
+    endpoint: '/api/tools/call', agentId: 'jenzi',
+    fetch: (url, request) => fetch(url, request), ids: () => legacyRunPrefix + crypto.randomUUID(),
+    decode: ({ source }) => decodeWindow(decodeSseStream({ source })),
+    maxHistoryMessages: 0, maxHistoryMessageChars: 0,
+    requestBuilder({ input, message }) {
+      return { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+        body: JSON.stringify({ tool: 'agent.reply', input: replyInput({ input, message }) }) };
+    },
+    frameMapper({ frame }) {
+      if (frame.event === 'agent') return { event: JSON.parse(frame.data) as AgentEvent };
+      if (frame.event === 'app') {
+        onResult?.('app', frame.data);
+        return {};
+      }
+      if (frame.event === 'workspace') {
+        onResult?.('workspace', frame.data);
+        return {};
+      }
+      return mapJsonChatSseFrame({ frame, directiveEventName: 'directive', streamError: 'The engine failed.' });
+    },
+    copy: { noUserMessage: 'Enter a message.', missingBody: 'The agent response was empty.',
+      requestFailed: ({ status }) => `The agent request failed (${status}).` },
+  }, { onLifecycle: ({ phase }) => { if (phase === 'aborted' || !appId && phase === 'settled') onSettled?.(); } });
+}
+
+async function recoverRunReceipt({ payload, signal, appId, conversationId }: {
+  payload: ReturnType<typeof buildReplyInput>; signal: AbortSignal; appId: string | undefined; conversationId: string;
+}): Promise<Receipt | undefined> {
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(5500)]);
+  do {
+    try {
+      return await (await replyRequest({ action: 'status', input: { id: appId, threadId: conversationId, replyId: payload.replyId } }, { signal: deadline })).json();
+    } catch { if (!deadline.aborted) await pauseReply(); }
+  } while (!deadline.aborted);
+  return undefined;
+}
+
+async function requestRunReceipt(input: {
+  payload: ReturnType<typeof buildReplyInput>; signal: AbortSignal; appId: string | undefined; conversationId: string;
+}) {
+  const { payload, signal } = input;
+  try {
+    const response = await replyRequest({ action: 'start', input: payload }, { signal: AbortSignal.any([signal, AbortSignal.timeout(4000)]) });
+    const receipt: Receipt = await response.json();
+    return { receipt, live: true };
+  } catch (error) {
+    signal.throwIfAborted();
+    if (error instanceof ReplyHttpError && error.status < 500) throw error;
+    return { receipt: await recoverRunReceipt(input), live: false };
+  }
+}
+
+async function persistAcceptedTurn({ input, conversationId, persistUserTurn }: {
+  input: StartRunInput; conversationId: string | null | undefined; persistUserTurn: UseAssistantChats['persistUserTurn'];
+}) {
+  const user = input.history[input.history.map(({ role }) => role).lastIndexOf('user')];
+  if (conversationId && user) {
+    const { inputPending: _pending, ...accepted } = user;
+    await persistUserTurn({ conversationId, message: accepted });
+  }
+  return user;
+}
+
+function assertScopedStart({ user, conversationId, replyId }: {
+  user: ChatMessage | undefined; conversationId: string | null | undefined; replyId: string | undefined;
+}) {
+  if (!user?.content || !conversationId || !replyId) throw new Error('Enter a message in an open chat.');
+  return { message: user.content, conversationId };
+}
+
+function bindStartRun({ config, transport, replyInput, follow }: {
+  config: ScopedTransportSettings; transport: ChatTransport; replyInput: ReplyInputFactory; follow: ScopedTransport['follow'];
+}): ChatTransport['startRun'] {
+  const { appId, chats, executionMode, configLoaded, requestAgyApproval } = config;
+  const { ensureConversationId, persistUserTurn } = chats;
+  return async (input, handlers) => {
+    if (!configLoaded) throw new Error('Wait for AI agent settings to load.');
+    if (executionMode === 'local-cli' && input.agentId === 'antigravity') await requestAgyApproval(input.signal);
+    const thread = input.conversationId ?? await ensureConversationId();
+    input.signal.throwIfAborted();
+    const user = await persistAcceptedTurn({ input, conversationId: thread, persistUserTurn });
+    const turn = { ...input, conversationId: thread };
+    if (input.context?.previewRepair) return transport.startRun(turn, handlers);
+    input.signal.throwIfAborted();
+    const { message, conversationId } = assertScopedStart({ user, conversationId: thread, replyId: input.assistantMessageId });
+    const payload = replyInput({ input: turn, message });
+    const { receipt, live } = await requestRunReceipt({ payload, signal: input.signal, appId, conversationId });
+    if (!receipt?.runId) throw new Error('Start not confirmed');
+    const { runId } = receipt;
+    void follow({ runId, threadId: conversationId, handlers, after: 0 }, { signal: input.signal, windowId: live ? payload.windowId : undefined })
+      .catch(error => { if (!input.signal.aborted) handlers.onError(error); });
+    return { runId };
+  };
+}
+
+function bindScopedTransport({ ports, config, activeThread }: {
+  ports: ChatDockPorts; config: ScopedTransportSettings; activeThread: { current: UseAssistantChats['activeId'] };
+}): ScopedTransport {
+  const { appId, onResult, onSettled } = config;
+  const replyInput: ReplyInputFactory = ({ input, message }) => buildReplyInput({ ports, config, input, message });
+  const decodeWindow = bindWindowDecoder({ ports, config });
+  const transport = bindLegacyTransport({ config, replyInput, decodeWindow });
+  const terminals = new Map<string, (end: SavedTerminal) => void>();
+  function currentThread() {
+    if (!activeThread.current) throw new Error('Open the chat thread for this reply.');
+    return activeThread.current;
+  }
+  const follow: ScopedTransport['follow'] = (input, options = {}) =>
+    followReply({ ...input, appId, terminals, decodeWindow }, { ...options, onResult, onSettled });
+  return { ...transport, follow,
+    async reattachRun(runId, handlers, options) {
+      if (runId.startsWith(legacyRunPrefix)) return transport.reattachRun(runId, handlers, options);
+      return follow({ runId, threadId: currentThread(), handlers, after: 0 }, { signal: options?.signal });
+    },
+    requiresTerminalConfirmation: runId => !runId.startsWith(legacyRunPrefix),
+    async fetchRunStatus(runId) {
+      if (runId.startsWith(legacyRunPrefix)) return transport.fetchRunStatus(runId);
+      try {
+        const receipt: Receipt = await (await replyRequest({ action: 'status', input: { id: appId, threadId: currentThread(), runId } }, { signal: AbortSignal.timeout(3000) })).json();
+        return receipt.status;
+      } catch { return null; }
+    },
+    async stopRun(runId) {
+      if (runId.startsWith(legacyRunPrefix)) return transport.stopRun(runId);
+      const end: SavedTerminal = await (await replyRequest({ action: 'stop', input: { id: appId, threadId: currentThread(), runId } }, { signal: AbortSignal.timeout(12_000) })).json();
+      terminals.get(runId)?.(end);
+    },
+    startRun: bindStartRun({ config, transport, replyInput, follow }),
+  };
+}
+
+/** Bind scoped turns and workspace refreshes to Jini's fetch SSE transport. */
+export function useScopedTransport({ ports, config }: { ports: ChatDockPorts; config: ScopedTransportSettings }) {
+  const { appId, chats, executionMode, configLoaded, replyLength, preferSubagents, onResult, onSettled,
+    requestAgyApproval, onConfirmation, onTerminalAction } = config;
   const { ensureConversationId, persistUserTurn } = chats;
   const activeThread = useRef(chats.activeId);
   activeThread.current = chats.activeId;
-  return useMemo((): ScopedTransport => {
-    function replyInput(input: StartRunInput, message: string) {
-      if (executionMode === 'local-cli' && (!input.agentId || !Object.hasOwn(engineNames, input.agentId))) throw new Error('Choose an available engine.');
-      const previewRepair = input.context?.previewRepair as PreviewRepairIntent | undefined;
-      const lastUserIndex = input.history.map(({ role }) => role).lastIndexOf('user');
-      const previous = input.history[lastUserIndex - 1];
-      const previousReplyId = previous?.role === 'assistant' && previous.runStatus === 'succeeded' ? previous.id : undefined;
-      const history = input.history.slice(0, lastUserIndex).filter(item => item.role === 'user'
-        || (item.content && item.runStatus !== 'failed' && item.runStatus !== 'canceled')).slice(-12);
-      const context = buildTranscript({ history }, { maxMessageChars: 1600 });
-      const prompt = context && context.length + message.length + 20 <= 60_000 ? `${context}\n\nCurrent request:\n${message}` : message;
-      return {
-        id: appId, windowId: ports.shellWindowId(), windowEvents: true, threadId: input.conversationId ?? undefined, prompt, message, replyLength,
-        pageContext: ports.readPageContext(), requestedMode: executionMode,
-        previewRepair, preferSubagents: previewRepair ? false : preferSubagents,
-        previousReplyId: previewRepair ? undefined : previousReplyId, replyId: input.assistantMessageId,
-        folders: previewRepair ? undefined : input.folders,
-        attachmentRefs: previewRepair ? undefined : input.attachments?.map(({ path }) => path),
-        selection: { agentId: input.agentId, model: input.context?.model, reasoning: input.context?.reasoning },
+  return useMemo(() => bindScopedTransport({ ports, config, activeThread }),
+    [ports, appId, ensureConversationId, persistUserTurn, executionMode, configLoaded, replyLength, preferSubagents, onResult, onSettled, requestAgyApproval, onConfirmation, onTerminalAction]);
+}
+
+export type AgyApprovalOffer = { answer: (decision: 'approve' | 'cancel') => Promise<void> };
+
+/** Pause the original send until the owner answers in the shell. No agent receives the token. */
+export function useAgyApproval(invoke: ChatInvoke) {
+  const [offer, setOffer] = useState<AgyApprovalOffer | null>(null);
+  const request = useCallback(async (signal: AbortSignal) => {
+    const { token } = await invoke('agent.agy_setup_offer', {}, signal);
+    if (!token) return;
+    signal.throwIfAborted();
+    await new Promise<void>((resolve, reject) => {
+      const finish = (error?: unknown) => {
+        signal.removeEventListener('abort', abort);
+        setOffer(null);
+        if (error === undefined) resolve();
+        else reject(error);
       };
-    }
-
-    async function* decodeWindow<F extends { event: string | null; data: string }>(frames: AsyncIterable<F>) {
-      // A navigation may replace the dock. Let Jini settle this reply before applying it.
-      let landing: Landing | undefined;
-      const confirmations = new Set<string>();
-      let complete = false;
-      try {
-        for await (const frame of frames) {
-          if (frame.event === 'window') {
-            const event = JSON.parse(frame.data) as WindowEvent;
-            if (event.type === 'confirmation') {
-              if (event.html) confirmations.add(event.token);
-              else confirmations.delete(event.token);
-              onConfirmation(event);
-            } else if (event.type === 'terminal') onTerminalAction(event);
-            else if (event.type === 'execution-settings') ports.refreshExecution();
-            else if (event.type === 'navigate' || event.type === 'history') landing = event;
-          }
-          else {
-            if (frame.event === 'end') complete = true;
-            yield frame;
-          }
-        }
-      } finally {
-        for (const token of confirmations) onConfirmation({ type: 'confirmation', token });
-        if (complete) {
-          ports.completeWindowTurn(appId, landing);
-        }
-      }
-    }
-
-    const transport = createFetchSseTransport({
-      endpoint: '/api/tools/call', agentId: 'jenzi',
-      fetch: (url, request) => fetch(url, request), ids: () => legacyRunPrefix + crypto.randomUUID(),
-      decode: ({ source }) => decodeWindow(decodeSseStream({ source })),
-      maxHistoryMessages: 0, maxHistoryMessageChars: 0,
-      requestBuilder({ input, message }) {
-        return { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-          body: JSON.stringify({ tool: 'agent.reply', input: replyInput(input, message) }) };
-      },
-      frameMapper({ frame }) {
-        if (frame.event === 'agent') return { event: JSON.parse(frame.data) as AgentEvent };
-        if (frame.event === 'app') {
-          onResult?.('app', frame.data);
-          return {};
-        }
-        if (frame.event === 'workspace') {
-          onResult?.('workspace', frame.data);
-          return {};
-        }
-        return mapJsonChatSseFrame({ frame, directiveEventName: 'directive', streamError: 'The engine failed.' });
-      },
-      copy: { noUserMessage: 'Enter a message.', missingBody: 'The agent response was empty.',
-        requestFailed: ({ status }) => `The agent request failed (${status}).` },
-    }, { onLifecycle: ({ phase }) => { if (phase === 'aborted' || !appId && phase === 'settled') onSettled?.(); } });
-
-    const terminals = new Map<string, (end: SavedTerminal) => void>();
-    function currentThread() {
-      if (!activeThread.current) throw new Error('Open the chat thread for this reply.');
-      return activeThread.current;
-    }
-
-    async function follow(runId: string, threadId: string, handlers: RunHandlers, after: number, signal?: AbortSignal, windowId?: string) {
-      let terminal = false;
-      const settle = (end: SavedTerminal) => {
-        if (terminal || signal?.aborted) return;
-        terminal = true;
-        handlers.onTerminal?.({ runId, status: end.status, events: end.events ?? [],
-          ...(end.error ? { error: new Error(end.error) } : {}) });
-        if (!appId) onSettled?.();
-      };
-      terminals.set(runId, settle);
-      let reconnecting = false;
-      try {
-        while (!signal?.aborted && !terminal) {
-          try {
-            const body = (await replyRequest('follow', { id: appId, threadId, runId, after, windowId, live: !!windowId }, signal)).body;
-            if (!body) throw new Error('The agent response was empty.');
-            for await (const frame of decodeWindow(decodeSseFrames({ source: body as typeof body & AsyncIterable<Uint8Array> }))) {
-              const seq = Number(frame.id);
-              if (seq > 0) {
-                if (seq <= after) continue;
-                after = seq;
-                reconnecting = false;
-              }
-              if (frame.event === 'agent') handlers.onEvent(JSON.parse(frame.data) as AgentEvent);
-              else if (frame.event === 'end') settle(JSON.parse(frame.data) as SavedTerminal);
-              else if (frame.event === 'app' || frame.event === 'workspace') onResult?.(frame.event, frame.data);
-            }
-          } catch (error) {
-            if (error instanceof ReplyHttpError && error.status < 500) throw error;
-          }
-          windowId = undefined; // Window changes and approvals belong only to the original attachment.
-          if (!terminal && !signal?.aborted) {
-            if (!reconnecting) handlers.onEvent({ kind: 'status', label: 'Reconnecting…' });
-            reconnecting = true;
-            await pauseReply();
-          }
-        }
-      } finally {
-        if (terminals.get(runId) === settle) terminals.delete(runId);
-      }
-    }
-
-    return { ...transport, follow,
-      async reattachRun(runId, handlers, options) {
-        if (runId.startsWith(legacyRunPrefix)) return transport.reattachRun(runId, handlers, options);
-        return follow(runId, currentThread(), handlers, 0, options?.signal);
-      },
-      requiresTerminalConfirmation: runId => !runId.startsWith(legacyRunPrefix),
-      async fetchRunStatus(runId) {
-        if (runId.startsWith(legacyRunPrefix)) return transport.fetchRunStatus(runId);
+      const abort = () => finish(signal.reason);
+      signal.addEventListener('abort', abort, { once: true });
+      setOffer({ async answer(decision) {
         try {
-          const receipt: Receipt = await (await replyRequest('status', { id: appId, threadId: currentThread(), runId }, AbortSignal.timeout(3000))).json();
-          return receipt.status;
-        } catch { return null; }
-      },
-      async stopRun(runId) {
-        if (runId.startsWith(legacyRunPrefix)) return transport.stopRun(runId);
-        const end: SavedTerminal = await (await replyRequest('stop', { id: appId, threadId: currentThread(), runId }, AbortSignal.timeout(12_000))).json();
-        terminals.get(runId)?.(end);
-      },
-      async startRun(input, handlers) {
-        if (!configLoaded) throw new Error('Wait for AI agent settings to load.');
-        if (executionMode === 'local-cli' && input.agentId === 'antigravity') await requestAgyApproval(input.signal);
-        const conversationId = input.conversationId ?? await ensureConversationId();
-        input.signal.throwIfAborted();
-        const user = input.history[input.history.map(({ role }) => role).lastIndexOf('user')];
-        if (conversationId && user) {
-          const { inputPending: _pending, ...accepted } = user;
-          await persistUserTurn({ conversationId, message: accepted });
-        }
-        const turn = { ...input, conversationId };
-        if (input.context?.previewRepair) return transport.startRun(turn, handlers);
-        input.signal.throwIfAborted();
-        if (!user?.content || !conversationId || !input.assistantMessageId) throw new Error('Enter a message in an open chat.');
-        const payload = replyInput(turn, user.content);
-        let receipt: Receipt | undefined;
-        let live = true;
-        try {
-          const response = await replyRequest('start', payload, AbortSignal.any([input.signal, AbortSignal.timeout(4000)]));
-          receipt = await response.json();
-        } catch (error) {
-          input.signal.throwIfAborted();
-          if (error instanceof ReplyHttpError && error.status < 500) throw error;
-          live = false;
-          const deadline = AbortSignal.any([input.signal, AbortSignal.timeout(5500)]);
-          do {
-            try {
-              receipt = await (await replyRequest('status', { id: appId, threadId: conversationId, replyId: payload.replyId }, deadline)).json();
-              break;
-            } catch { if (!deadline.aborted) await pauseReply(); }
-          } while (!deadline.aborted);
-        }
-        if (!receipt?.runId) throw new Error('Start not confirmed');
-        const { runId } = receipt;
-        void follow(runId, conversationId, handlers, 0, input.signal, live ? payload.windowId : undefined)
-          .catch(error => { if (!input.signal.aborted) handlers.onError(error); });
-        return { runId };
-      },
+          await invoke('agent.agy_setup_answer', { token, decision }, signal);
+          finish(decision === 'cancel' ? new Error('Antigravity setup canceled. Send again when you’re ready.') : undefined);
+        } catch (error) { finish(error); }
+      } });
+    });
+  }, [invoke]);
+  return { offer, request };
+}
+
+export function useAgyApprovalCard(offer: AgyApprovalOffer) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const busy = useRef(false);
+  const [answering, setAnswering] = useState(false);
+  const title = useId();
+  useEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
+  function answer(decision: 'approve' | 'cancel') {
+    if (busy.current) return;
+    busy.current = true;
+    setAnswering(true);
+    void offer.answer(decision);
+  }
+  return { dialog, answer, answering, title };
+}
+
+function confirmationSender({ frame, event }: { frame: { current: HTMLIFrameElement | null }; event: MessageEvent }) {
+  const sender = frame.current?.contentWindow;
+  if (!sender || event.source !== sender || event.origin !== 'null' || event.data?.jsonrpc !== '2.0') return;
+  return sender;
+}
+
+function confirmationDecision({ params, token, windowId }: {
+  params?: { name?: string; arguments?: { token?: string; windowId?: string; decision?: unknown } };
+  token: string; windowId: string;
+}) {
+  if (params?.name !== 'workspace.confirmation_answer' || params.arguments?.token !== token || params.arguments?.windowId !== windowId) return;
+  const decision = params.arguments.decision;
+  return decision === 'approve' || decision === 'deny' ? decision : undefined;
+}
+
+export function useToolConfirmation({ token, onClose, transport }: { token: string; onClose: () => void; transport: ConfirmationTransport }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const answer = useRef<(decision: 'approve' | 'deny') => void>(() => {});
+  const closed = useRef(onClose);
+  closed.current = onClose;
+  const [height, setHeight] = useState(300);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const element = dialog.current!;
+    const controller = new AbortController();
+    const windowId = transport.shellWindowId();
+    let ready = false;
+    let busy = false;
+    answer.current = decision => {
+      if (busy) return;
+      busy = true;
+      void transport.invoke('workspace.confirmation_answer', { token, windowId, decision }, controller.signal)
+        .then(() => closed.current()).catch((failure: Error) => {
+          if (controller.signal.aborted) return;
+          setError(failure.message);
+          busy = false;
+        });
     };
-  }, [ports, appId, ensureConversationId, persistUserTurn, executionMode, configLoaded, replyLength, preferSubagents, onResult, onSettled, requestAgyApproval, onConfirmation, onTerminalAction]);
+    function receive(event: MessageEvent) {
+      const sender = confirmationSender({ frame, event });
+      if (!sender) return;
+      const { method, params, id } = event.data;
+      if (method === 'ui/initialize') {
+        sender.postMessage({ jsonrpc: '2.0', id, result: {
+          protocolVersion: params?.protocolVersion, hostCapabilities: {}, hostInfo: { name: 'Jenzi', version: '1' },
+        } }, '*');
+      } else if (method === 'ui/notifications/initialized') ready = true;
+      else if (method === 'ui/notifications/size-changed' && ready && Number.isSafeInteger(params?.height) && params.height > 0) {
+        setHeight(params.height);
+      } else if (method === 'tools/call' && ready) {
+        const decision = confirmationDecision({ params, token, windowId });
+        if (decision) answer.current(decision);
+      }
+    }
+    window.addEventListener('message', receive);
+    element.showModal();
+    return () => { controller.abort(); window.removeEventListener('message', receive); element.close(); };
+  }, [token, transport]);
+  return { dialog, frame, answer, height, error };
+}
+
+export function useConfirmationOffer() {
+  const [confirmation, setConfirmation] = useState<{ token: string; html: string }>();
+  const onConfirmation = useCallback(({ token, html }: Extract<WindowEvent, { type: 'confirmation' }>) =>
+    setConfirmation(current => html ? { token, html } : current?.token === token ? undefined : current), []);
+  return { confirmation, onConfirmation };
 }

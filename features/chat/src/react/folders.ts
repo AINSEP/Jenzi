@@ -19,10 +19,10 @@ export function useScopedFolderDrop({ invoke, statusOf }: ChatDockPorts, scope: 
     const key = 'jenzi-folder:' + scope;
     return {
       getPort, folderPathsFromDataTransfer,
-      getCustomRoot: async () => ({ path: readLocal<string | null>(key, null) }),
+      getCustomRoot: async () => ({ path: readLocal<string | null>({ key, fallback: null }) }),
       async setCustomRoot(path: string) {
         await invoke('folders.validate', { path });
-        if (!writeLocal(key, path)) throw new Error('Could not remember this folder.');
+        if (!writeLocal({ key, value: path })) throw new Error('Could not remember this folder.');
       },
       readFailure: (error: unknown) => statusOf(error) !== undefined ? { code: 'INVALID_PATH', message: (error as Error).message } : null,
     };
