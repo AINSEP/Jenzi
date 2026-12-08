@@ -35,7 +35,7 @@ test('Design adds an editable sample board with twelve rendered mobile screens i
   });
 
   await tab.getByRole('button', { name: 'Add sample designs', exact: true }).click({ timeout: 8000 });
-  await tab.getByRole('heading', { name: 'Samples: black and white', exact: true }).waitFor();
+  await tab.getByRole('button', { name: 'Board: Samples: black and white', exact: true }).waitFor();
   const boardId = new URL(tab.url()).searchParams.get('board');
   assert.ok(boardId, 'The new board is opened');
   const board = await call('design.board.open', { id, boardId });

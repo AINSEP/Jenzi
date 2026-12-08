@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
@@ -80,27 +80,17 @@ test('undo refuses an owner save between two edits in one AI turn', { timeout: 1
   const move = ({ id: screenId, revision }, x) => ({ toolId: 'design.screen.update', input: { boardId, screenId, revision, x } });
   const read = () => call('design.board.open', { id, boardId });
 
-  // Pause only this scratch copy of the deterministic engine, after the first move
-  // on the shared screen. The real agent bridge and owner window stay unmodified.
-  const checkpoint = join(dirname(profile), 'owner-saved');
-  const fakeClaude = join(dirname(profile), 'bin', 'claude');
-  const source = await readFile(fakeClaude, 'utf8');
-  const marker = 'record({ target, toolId, input, result });';
-  assert.ok(source.includes(marker));
-  await writeFile(fakeClaude, source.replace(marker, marker + `
-        if (input.x === 80) {
-          for (const until = Date.now() + 40_000;;) {
-            try { readFileSync(${JSON.stringify(checkpoint)}); break; }
-            catch (error) { if (error.code !== 'ENOENT' || Date.now() >= until) throw error; }
-            await wait(50);
-          }
-        }
-  `));
+  // The scripted engine waits at the next tool call until the owner save is durable.
+  const checkpoint = 'owner-saved';
 
   const route = '/design?app=' + id + '&board=' + boardId;
   const agentWindow = await page(route);
   const ownerWindow = await page(route);
-  const steps = [move(other, 500), move(screen, 80), move({ ...screen, revision: screen.revision + 2 }, 140)];
+  const steps = [
+    move(other, 500),
+    move(screen, 80),
+    { ...move({ ...screen, revision: screen.revision + 2 }, 140), waitForFixture: checkpoint },
+  ];
   const aiTurn = send(agentWindow, steps);
   // Let an early bridge failure surface while waiting for the first move.
   await Promise.race([ownerWindow.waitForFunction(() => document.querySelector('input[name="x"]')?.value === '80',
@@ -120,7 +110,7 @@ test('undo refuses an owner save between two edits in one AI turn', { timeout: 1
   ]);
   assert.equal(ownerSave.status(), 200, await ownerSave.text());
   assert.equal((await read()).screens[0].html, html);
-  await writeFile(checkpoint, '');
+  await writeFile(join(dirname(profile), checkpoint), '');
 
   const { results } = await aiTurn;
   assert.deepEqual(results.map((result, index) => toolOutput(result, steps[index].toolId).x), [500, 80, 140]);

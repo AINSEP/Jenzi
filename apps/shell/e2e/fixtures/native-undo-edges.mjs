@@ -61,8 +61,8 @@ export async function installNativeEdges({ profile }) {
     else if (args.includes('-p')) {
       const which = ${marker}.exec(args.at(-1))?.[1];
       if (!which) process.exit(8);
-      const {readFileSync,writeFileSync,unlinkSync}=require('node:fs');
-      const {randomUUID}=require('node:crypto');
+      const {readFileSync,writeFileSync,unlinkSync}=await import('node:fs');
+      const {randomUUID}=await import('node:crypto');
       ${constants}
       const emit = e => console.log(JSON.stringify(e));
       const tool = {conversation_id:randomUUID(),step_index:1,step_type:'tool'};

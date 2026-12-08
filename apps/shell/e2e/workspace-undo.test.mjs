@@ -26,8 +26,9 @@ test("undo reverses only the AI turn and keeps the owner's edit", { timeout: 200
   const ready = join(dirname(profile), 'first-write');
   const cli = join(dirname(profile), 'bin', 'claude');
   const fixture = await readFile(cli, 'utf8');
-  const marker = 'record({ target, toolId, input, result });';
-  assert.ok(fixture.includes(marker));
+  // Use the delegated write trace, not the separate search-tool trace.
+  const marker = '\n        record({ target, toolId, input, result });';
+  assert.equal(fixture.split(marker).length, 2);
   await writeFile(cli, fixture.replace(marker, marker + `
         if (input.files?.[${JSON.stringify(a)}] === ${JSON.stringify(source('first AI write'))}) {
           writeFileSync(${JSON.stringify(ready)}, '');
