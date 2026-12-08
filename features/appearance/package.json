@@ -16,6 +16,7 @@
     "@jini-ai/admin": "0.7.8",
     "@jini-ai/core": "0.7.8",
     "@jini-ai/platform": "0.7.8",
+    "@jini-ai/theming": "0.7.8",
     "@jini-ai/ui": "0.7.8",
     "@jini-ai/ui-kit": "0.7.8"
   }
