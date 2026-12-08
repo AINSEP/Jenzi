@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
+import { channel } from 'node:diagnostics_channel';
 import { lstat, mkdir, readFile, realpath, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, sep } from 'node:path';
@@ -30,6 +31,7 @@ import { engineNames, type AgentInventory, type EngineId, type EngineSelection }
 import type { BrowserSession, ChatRuntimePorts, RunScope, Snapshot } from './ports.ts';
 
 const engineIds = Object.keys(engineNames) as EngineId[];
+const inventoryTrace = channel('jenzi.inventory.cli');
 const workspaceInstructions = [
   'Your working directory is the app project. Use workspace.rename_app to rename the current app. Edit its files directly or use workspace.read and workspace.write_files. If you mix both, list the workspace with workspace.read before writing with the typed tool.',
   'For an empty workspace, set platform to expo through workspace.write_files if switching from React to Expo. For React web, default-export a component from src/App.jsx and import React for JSX. Jenzi supplies the recovery entry in src/main.jsx when you do not provide a custom one.',
@@ -245,10 +247,26 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     // Detection itself launches vendor executables. Do not pass agy to Jini until setup is approved.
     // Give the Jini iterator the existing host state so runs, warm inventory, and Rescan share its cache.
     const detected = detectAgentsStream({ agentIds }, { force: rescan, signal, state: runtime.state, env: runtime.hostEnv });
-    for await (const { id, available, authStatus, models, fullCliAccessNote: _note, ...info } of detected) {
-      if (Object.hasOwn(engineNames, id)) publish({
-        ...info, id: id as EngineId, name: engineNames[id as EngineId], available, authStatus, models,
-      });
+    const scanId = randomUUID();
+    const admittedAt = performance.now();
+    const outstanding = new Set(agentIds);
+    const trace = (agent: EngineId, state: 'queued' | 'dispatched' | 'end' | 'cancelled' | 'failed') => {
+      const at = performance.now();
+      const elapsed = state !== 'queued' && state !== 'dispatched' ? { elapsedMs: at - admittedAt } : {};
+      inventoryTrace.publish({ scanId, agent, phase: 'inventory', state, at, ...elapsed });
+    };
+    try {
+      for (const id of agentIds) trace(id, 'queued');
+      // Hand-off is not subprocess start. Jini may use cache or queue behind another CLI.
+      for (const id of agentIds) trace(id, 'dispatched');
+      for await (const { id, available, authStatus, models, fullCliAccessNote: _note, ...info } of detected) {
+        if (!Object.hasOwn(engineNames, id)) continue;
+        publish({ ...info, id: id as EngineId, name: engineNames[id as EngineId], available, authStatus, models });
+        outstanding.delete(id as EngineId);
+        trace(id as EngineId, 'end');
+      }
+    } finally {
+      for (const id of outstanding) trace(id, signal.aborted ? 'cancelled' : 'failed');
     }
     return engineIds.flatMap(id => agents.get(id) ?? []);
   }

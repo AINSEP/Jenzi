@@ -83,15 +83,16 @@ async function streamInventory(rescan: boolean, signal: AbortSignal, onAgent: (r
   const failure = 'Could not scan local CLIs.';
   if (!response.ok || !response.body) throw new Error(failure);
   const source = response.body as ReadableStream<Uint8Array> & AsyncIterable<Uint8Array>;
+  let completed = false;
   for await (const frame of decodeSseStream({ source })) {
-    if (frame.event === 'end') return;
+    if (frame.event === 'end') completed = true;
     if (frame.event === 'error') throw new Error(JSON.parse(frame.data).message || failure);
     if (frame.event === 'agent') {
       const row: Inventory = JSON.parse(frame.data);
       onAgent({ ...row, label: row.name, installed: row.available });
     }
   }
-  throw new Error(failure);
+  if (!completed) throw new Error(failure);
 }
 
 type Rows = readonly ExecutionCardAgent[];
@@ -108,8 +109,10 @@ export function useLocalAgentInventory(enabled: boolean) {
 
   const start = useCallback((rescan: boolean): Promise<Rows> => {
     const controller = new AbortController();
-    const first = Promise.withResolvers<Rows>();
-    const scan = { controller, firstRows: first.promise };
+    let resolveFirst!: (rows: Rows) => void;
+    let rejectFirst!: (error: unknown) => void;
+    const firstRows = new Promise<Rows>((resolve, reject) => { resolveFirst = resolve; rejectFirst = reject; });
+    const scan = { controller, firstRows };
     active.current?.controller.abort();
     active.current = scan;
     const rows = new Map<string, ExecutionCardAgent>();
@@ -118,13 +121,13 @@ export function useLocalAgentInventory(enabled: boolean) {
       if (!stillCurrent()) return;
       rows.set(row.id, row);
       const found = [...rows.values()];
-      first.resolve(found);
+      resolveFirst(found);
       setSnapshot({ scan, rows: found });
-    }).then(() => first.resolve([...rows.values()]), error => {
-      first.reject(error);
+    }).then(() => resolveFirst([...rows.values()]), error => {
+      rejectFirst(error);
       if (stillCurrent()) setSnapshot({ scan, error });
     });
-    return first.promise;
+    return firstRows;
   }, []);
 
   // ExecutionTab refreshes its existing Jini cards when the port changes. Hand it the latest

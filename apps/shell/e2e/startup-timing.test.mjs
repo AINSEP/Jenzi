@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { channel } from 'node:diagnostics_channel';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rename, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
@@ -129,7 +129,7 @@ async function stalledVersion(t, f) {
     await stall?.release.promise;
     res.end('release');
   });
-  await new Promise((resolve, reject) => listener.once('error', reject).listen(5709, '127.0.0.1', resolve));
+  await new Promise((resolve, reject) => listener.once('error', reject).listen(0, '127.0.0.1', resolve));
   t.after(() => {
     hold?.release.resolve();
     listener.closeAllConnections();
@@ -137,8 +137,16 @@ async function stalledVersion(t, f) {
   });
   const path = join(f.scratch, 'bin/claude');
   const original = await readFile(path, 'utf8');
-  await writeFile(path, original.replace('\n', "\nif (process.argv.includes('--version')) await (await fetch('http://127.0.0.1:5709/version')).text();\n"));
-  return { arm: () => { hold = gate(); }, get pending() { return hold.entered.promise; },
+  const versionUrl = JSON.stringify('http://127.0.0.1:' + listener.address().port + '/version');
+  await writeFile(path, original.replace('\n', `\nif (process.argv.includes('--version')) await (await fetch(${versionUrl})).text();\n`));
+  return { arm: () => { hold = gate(); }, async wait(label) {
+    let timer;
+    try {
+      await Promise.race([hold.entered.promise, new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(label + ' did not reach the Claude version probe')), 8_000);
+      })]);
+    } finally { clearTimeout(timer); }
+  },
     release: () => { hold.release.resolve(); hold = undefined; },
     get calls() { return calls; } };
 }
@@ -148,6 +156,14 @@ const execution = page => page.getByRole('tablist', { name: 'Execution mode' });
 
 test('Settings stays usable during slow inventory / model discovery; inventory names a stalled CLI phase', timeout, async t => {
   const f = await fixture(t);
+  // Jini has one subprocess slot. Cache Codex through the real inventory before the cold
+  // Settings mount, so it is genuinely ready while the newly selected Claude binary holds that slot.
+  const claude = join(f.scratch, 'bin/claude');
+  await rename(claude, claude + '.parked');
+  try {
+    const cached = await f.call('agent.inventory', { rescan: false });
+    assert.ok(cached.some(row => row.id === 'codex' && row.available));
+  } finally { await rename(claude + '.parked', claude); }
   const events = listen(t, cliChannel);
   const version = await stalledVersion(t, f);
   const page = await f.page('/settings');
@@ -161,10 +177,10 @@ test('Settings stays usable during slow inventory / model discovery; inventory n
   await settings;
   await modes.getByRole('tab', { name: /Local CLI/ }).waitFor();
   timed(t, 'Agents settings response and controls', performance.now() - started, 500);
-  await version.pending;
+  await version.wait('Cold Settings');
   try {
     assert.equal(await modes.getByRole('tab', { name: /BYOK/ }).isEnabled(), true, 'Settings controls must work during a real pending CLI probe');
-    await t.test('Inventory names a stalled CLI phase', { todo: 'The shared runtime does not publish per-probe phases' }, () => {
+    await t.test('Inventory names a stalled CLI phase', { todo: 'Jini needs to expose native probe phases and scheduler state' }, () => {
       assert.ok(events.some(({ agent, phase, state }) => agent === 'claude' && phase === 'version' && state === 'start'),
         'A real Claude --version subprocess is blocked but inventory does not name that phase');
     });
@@ -172,6 +188,15 @@ test('Settings stays usable during slow inventory / model discovery; inventory n
       await page.getByText('Codex', { exact: true }).first().waitFor({ timeout: 1400 }).catch(() =>
         assert.fail('The ready Codex row is not visible while the real Claude version probe is in flight'));
       assert.equal(await page.getByText('Claude Code', { exact: true }).first().isVisible(), false);
+    });
+    await t.test('Inventory traces ready and outstanding engines separately', () => {
+      const codex = events.find(({ agent, phase, state }) => agent === 'codex' && phase === 'inventory' && state === 'end');
+      assert.ok(codex, 'Inventory does not trace a ready Codex separately from outstanding Claude discovery');
+      assert.ok(codex.elapsedMs >= 0);
+      const claude = events.filter(({ scanId, agent, phase }) => scanId === codex.scanId && agent === 'claude' && phase === 'inventory');
+      assert.deepEqual(claude.map(({ state }) => state), ['queued', 'dispatched']);
+      assert.ok(claude[0].at <= claude[1].at);
+      assert.deepEqual(Object.keys(codex).sort(), ['agent', 'at', 'elapsedMs', 'phase', 'scanId', 'state']);
     });
   } finally { version.release(); }
   assert.ok((await cold).ok());
@@ -187,17 +212,23 @@ test('Settings stays usable during slow inventory / model discovery; inventory n
   const interrupted = new AbortController();
   const dropped = f.request('agent.inventory', { rescan: true }, 'application/json', interrupted.signal);
   void dropped.catch(() => {});
-  await version.pending;
-  interrupted.abort();
-  await assert.rejects(dropped, { name: 'AbortError' });
-  version.release();
+  try {
+    await version.wait('Interrupted scan');
+    interrupted.abort();
+    await assert.rejects(dropped, { name: 'AbortError' });
+  } finally { version.release(); }
   const beforeRescan = version.calls;
+  version.arm();
   const rescan = page.waitForResponse(response => inv(response) && response.request().postDataJSON().input.rescan);
-  await page.getByRole('button', { name: /Rescan/ }).first().click();
-  const rescanned = await rescan;
-  assert.ok(rescanned.ok());
-  assert.equal(await rescanned.finished(), null);
+  void rescan.catch(() => {});
+  try {
+    await page.getByRole('button', { name: /Rescan/ }).first().click();
+    assert.ok((await rescan).ok());
+    await version.wait('Settings Rescan');
+    await page.getByText('Claude Code', { exact: true }).first().waitFor({ state: 'hidden', timeout: 3000 });
+  } finally { version.release(); }
   assert.ok(version.calls > beforeRescan, 'Rescan uses a new CLI probe without a reload');
+  await page.getByText('Claude Code', { exact: true }).first().waitFor();
   await modes.getByRole('tab', { name: /BYOK/ }).click();
   const save = page.getByRole('button', { name: 'Save key' });
   await save.waitFor();

@@ -1,0 +1,7 @@
+# Jini ask — native inventory progress
+
+Jenzi reuses the `@jini-ai/agent-runtime` capability in `Jini/CAPABILITIES.md` and `detectAgentsStream` with the shell's native runtime state. It emits each completed row immediately and traces the host's per-engine admission, dispatch, completion and cancellation on `jenzi.inventory.cli`. Dispatch is not evidence that a subprocess started.
+
+Please expose opt-in, scan-correlated progress from Jini's native detection and shared probe scheduler. Report `{ agentId, phase, state, at }` with a monotonic clock and phases `version`, `help`, `auth`, `models`. Emit `queued` on admission, `start` only once the work begins, and a matching terminal event with queue and run durations. Distinguish cached or skipped phases from executed probes. Do not send arguments, paths, environment, credentials, or subprocess output. Preserve shared-cache and observer-cancellation semantics, and expose the stream on the bound native runtime so host disposal drains it.
+
+The scheduler has one process-wide slot. A held Claude `--version` can queue a cold Codex probe. Keep that observable as Claude running and Codex queued, not as two running checks. Jenzi will forward the actual phase events to `jenzi.inventory.cli` when available. The kept-red case in `apps/shell/e2e/startup-timing.test.mjs` must see the real Claude subprocess's `version/start` before its gate is released.
