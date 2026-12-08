@@ -4,7 +4,7 @@ Original measurement at Jenzi `25d23ae`. Follow-up timing at `b9308e0`, Jini `7e
 
 Original setup took about 6m18s (cached Jini install, full Jini build, Jenzi install; Chromium already present). The follow-up shell typecheck passed in 10.02s and boundaries passed in 3.25s with nine reviewed findings and no allowance changes.
 
-110 tracked test/spec files. 34 remeasured at `b9308e0` (test sources unchanged at `2361bdd`), 8 carried forward from `25d23ae`, 15 excluded at file level, 53 pending. 16 red and 0 timed out. Measured elapsed 1.83m unit/integration + 10.32m E2E, including reds and caps.
+110 tracked test/spec files. 57 remeasured at `b9308e0` (test sources unchanged at `2361bdd`), 3 carried forward from `25d23ae`, 15 excluded at file level, 35 pending. 18 red and 0 timed out. Measured elapsed 1.83m unit/integration + 12.59m E2E, including reds and caps.
 
 Local fake provider accounts and fake engine binaries are fixtures, not real logins. Native desktop checks go in a separate Linux-display or macOS lane. Red deterministic cases stay in the proposed inventory; establish a green baseline before requiring the check. The `cross-page-evals` file times scripted wiring against a fake engine/vendor, not real model evals.
 
@@ -26,35 +26,35 @@ Local fake provider accounts and fake engine binaries are fixtures, not real log
 | `apps/server/__tests__/sandbox/local-session.test.ts` | 3.52 | Red | Red on the untouched baseline. |
 | `apps/server/__tests__/sandbox/local-template.test.ts` | 0.78 | Pass |  |
 | `apps/server/__tests__/sandbox/project-root.test.ts` | 0.83 | Red | Linked Sandbox error lacks legacy category. |
-| `apps/server/__tests__/security.test.ts` | 61.76 | Red | Per-file unit timing cap reached; no result before timeout. |
-| `apps/shell/__tests__/memory-ipc.test.ts` | 1.47 | Red | Red on the untouched baseline. |
+| `apps/server/__tests__/security.test.ts` | 61.76 | Red | Linked HTTP Kit no longer exports bearerTokenFromHeader; HTTP cases timed out. |
+| `apps/shell/__tests__/memory-ipc.test.ts` | 1.47 | Red | Uses node:test; rerun with Node instead of Vitest. |
 | `apps/shell/e2e/agent-plugins.test.mjs` | 91.59 | Red | Reviewed seven-plugin payload is missing. |
 | `apps/shell/e2e/agy-approval.test.mjs` | 11.99 | Pass |  |
 | `apps/shell/e2e/agy-inventory.test.mjs` | 9.71 | Pass |  |
-| `apps/shell/e2e/ai-providers.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/ai-tool-coverage.test.mjs` | 50.89 | Pass | Single catalog/evidence run via observation-only loader; all four cases passed. Overlapped the tail of baseline gates. |
-| `apps/shell/e2e/ainsep-bridge-regressions.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/app-actions.test.mjs` | 23.36 | Red | 0 pass, 1 red. |
-| `apps/shell/e2e/app-backend.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/appearance-2.test.mjs` | 186.22 | Pass | 53 pass, 0 red. |
-| `apps/shell/e2e/appearance-modal.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/appearance.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/brand-logo.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/browser-intent.test.mjs` | 13.05 | Pass | 1 pass, 0 red. |
-| `apps/shell/e2e/browser-windows.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/chat-history-migration.test.mjs` | — | Pending | Added since `25d23ae`. |
-| `apps/shell/e2e/chat-run-scope.test.mjs` | — | Pending | Added since `25d23ae`. |
-| `apps/shell/e2e/cross-page-evals.test.mjs` | 121.18 | Pass | 5 pass, 0 red, 1 TODO. |
-| `apps/shell/e2e/design-board-memory.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/design-board.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/design-controls.test.mjs` | — | Pending |  |
+| `apps/shell/e2e/ai-providers.test.mjs` | 53.61 | Pass |  |
+| `apps/shell/e2e/ai-tool-coverage.test.mjs` | 20.19 | Pass | Single catalog/evidence run via observation-only loader; all four cases passed. Overlapped the tail of baseline gates. |
+| `apps/shell/e2e/ainsep-bridge-regressions.test.mjs` | 25.17 | Pass |  |
+| `apps/shell/e2e/app-actions.test.mjs` | 10.51 | Red | Fixture dock response stream aborted. |
+| `apps/shell/e2e/app-backend.test.mjs` | 72.99 | Red | Known generated-app data endpoint failures. |
+| `apps/shell/e2e/appearance-2.test.mjs` | 75.32 | Pass | 53 pass, 0 red. |
+| `apps/shell/e2e/appearance-modal.test.mjs` | 11.14 | Pass |  |
+| `apps/shell/e2e/appearance.test.mjs` | 70.59 | Pass |  |
+| `apps/shell/e2e/brand-logo.test.mjs` | 7.81 | Pass |  |
+| `apps/shell/e2e/browser-intent.test.mjs` | 6.58 | Pass | 1 pass, 0 red. |
+| `apps/shell/e2e/browser-windows.test.mjs` | 11.38 | Pass |  |
+| `apps/shell/e2e/chat-history-migration.test.mjs` | 1.47 | Pass | Added since `25d23ae`. |
+| `apps/shell/e2e/chat-run-scope.test.mjs` | 0.93 | Pass | Added since `25d23ae`. |
+| `apps/shell/e2e/cross-page-evals.test.mjs` | 60.91 | Pass | 5 pass, 0 red, 1 TODO. |
+| `apps/shell/e2e/design-board-memory.test.mjs` | 17.00 | Pass |  |
+| `apps/shell/e2e/design-board.test.mjs` | 16.42 | Pass |  |
+| `apps/shell/e2e/design-controls.test.mjs` | 10.23 | Pass |  |
 | `apps/shell/e2e/design-export.test.mjs` | — | Excluded | Real Expo SDK/export or linked starter deps (phone-qr-verify also has native macOS). |
-| `apps/shell/e2e/design-recreate.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/design-samples.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/design-storage.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/design-tooltip.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/design-undo.test.mjs` | — | Pending |  |
-| `apps/shell/e2e/desktop-brand.test.mjs` | — | Pending | Linux asset test only; two native macOS cases skipped. |
+| `apps/shell/e2e/design-recreate.test.mjs` | 14.81 | Pass |  |
+| `apps/shell/e2e/design-samples.test.mjs` | 11.02 | Red | Known Design samples baseline failure. |
+| `apps/shell/e2e/design-storage.test.mjs` | 0.33 | Pass |  |
+| `apps/shell/e2e/design-tooltip.test.mjs` | 10.79 | Pass |  |
+| `apps/shell/e2e/design-undo.test.mjs` | 21.70 | Pass |  |
+| `apps/shell/e2e/desktop-brand.test.mjs` | 0.14 | Pass | Linux asset test only; two native macOS cases skipped. |
 | `apps/shell/e2e/desktop-cdp.test.mjs` | — | Excluded | Native Electron/CDP/display or speech runtime; separate native job. |
 | `apps/shell/e2e/desktop-linked-compat.test.mjs` | — | Excluded | Native Electron/CDP/display or speech runtime; separate native job. |
 | `apps/shell/e2e/dock-parity.test.mjs` | — | Pending |  |
@@ -112,7 +112,7 @@ Local fake provider accounts and fake engine binaries are fixtures, not real log
 | `features/agent-plugins/__tests__/hooks.test.ts` | 0.81 | Pass |  |
 | `features/agent-plugins/__tests__/manifest.test.ts` | 0.96 | Pass |  |
 | `features/agent-plugins/__tests__/service.test.ts` | 1.47 | Pass |  |
-| `features/observability/__tests__/memory-snapshot.test.ts` | 0.87 | Red | Red on the untouched baseline. |
+| `features/observability/__tests__/memory-snapshot.test.ts` | 0.87 | Red | Uses node:test; rerun with Node instead of Vitest. |
 | `features/plugins/src/__tests__/folder.test.ts` | 1.29 | Pass |  |
 | `features/plugins/src/__tests__/hooks.test.ts` | 0.80 | Pass |  |
 | `features/plugins/src/__tests__/registry.contract.test.ts` | 1.34 | Pass |  |
