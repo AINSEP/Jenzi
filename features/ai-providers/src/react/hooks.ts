@@ -82,15 +82,20 @@ async function streamInventory(rescan: boolean, signal: AbortSignal, onAgent: (r
   });
   const failure = 'Could not scan local CLIs.';
   if (!response.ok || !response.body) throw new Error(failure);
+  const publish = (row: Inventory) => onAgent({ ...row, label: row.name, installed: row.available });
+  // An older inventory endpoint can still return a single, complete JSON snapshot.
+  if (response.headers.get('content-type')?.startsWith('application/json')) {
+    const rows: Inventory[] = await response.json();
+    if (!Array.isArray(rows)) throw new Error(failure);
+    rows.forEach(publish);
+    return;
+  }
   const source = response.body as ReadableStream<Uint8Array> & AsyncIterable<Uint8Array>;
   let completed = false;
   for await (const frame of decodeSseStream({ source })) {
     if (frame.event === 'end') completed = true;
     if (frame.event === 'error') throw new Error(JSON.parse(frame.data).message || failure);
-    if (frame.event === 'agent') {
-      const row: Inventory = JSON.parse(frame.data);
-      onAgent({ ...row, label: row.name, installed: row.available });
-    }
+    if (frame.event === 'agent') publish(JSON.parse(frame.data));
   }
   if (!completed) throw new Error(failure);
 }
