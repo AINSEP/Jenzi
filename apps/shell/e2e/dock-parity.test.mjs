@@ -123,6 +123,30 @@ function stubInventory(page) {
     ? route.fulfill({ json: fixtureAgents }) : route.fallback());
 }
 
+const executionPath = '/api/ai-providers/settings';
+const executionSettings = (page, agentId) => page.waitForResponse(response =>
+  response.ok() && response.url().endsWith(executionPath) && (agentId === undefined
+    ? response.request().method() === 'GET'
+    : response.request().postDataJSON()?.next?.localCli?.agentId === agentId));
+
+async function preserveExecutionSettings(t) {
+  const url = shell.url + executionPath;
+  const headers = { origin: shell.url, 'content-type': 'application/json' };
+  async function read() {
+    const response = await fetch(url, { headers });
+    assert.equal(response.status, 200);
+    return response.json();
+  }
+  const next = await read();
+  // The file shares one shell. Don't leave the profile on Codex for the Claude fixtures below.
+  t.after(async () => {
+    const previous = await read();
+    const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify({ next, previous }) });
+    assert.equal(response.status, 200);
+    await response.json();
+  });
+}
+
 test('the dock keeps tool-only builds active past three minutes, but ends idle, disconnected and stopped builds', { timeout: 285_000 }, async t => {
   const active = await workspace(t, { name: 'Active checkpoints', setupPage: stubInventory });
   const idle = await workspace(t, { name: 'Idle engine', setupPage: stubInventory });
@@ -233,7 +257,8 @@ test('a form built on a blank React workspace submits by click and Enter in the 
   await visible(second);
 });
 
-test('changing a workspace engine does not change another workspace’s reloaded follow-up', { timeout: 55_000 }, async t => {
+test('a reloaded workspace uses the owner’s latest engine without changing its chat thread', { timeout: 55_000 }, async t => {
+  await preserveExecutionSettings(t);
   const sharedContext = await browser.newContext();
   t.after(() => sharedContext.close());
   if (repoLocal) await sharedContext.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());
@@ -254,28 +279,25 @@ test('changing a workspace engine does not change another workspace’s reloaded
   await choose(a.page, /Claude Code/);
   const first = await send(a.page, 'First task in A');
   assert.equal(first.selection.agentId, 'claude');
-  const saveB = b.page.waitForResponse(response => response.ok() && response.url().endsWith('/api/ai-providers/settings')
-    && response.request().postDataJSON()?.next?.localCli?.agentId === 'codex');
+  const saveB = executionSettings(b.page, 'codex');
   void saveB.catch(() => {});
   await choose(b.page, /Codex/);
   assert.equal((await send(b.page, 'First task in B')).selection.agentId, 'codex');
   await saveB;
-  const loadExecution = page => page.waitForResponse(response => response.ok()
-    && response.request().method() === 'GET' && response.url().endsWith('/api/ai-providers/settings'));
-  const readyA = loadExecution(a.page);
+  const readyA = executionSettings(a.page);
   void readyA.catch(() => {});
   await a.page.reload();
   const persistedA = await (await readyA).json();
-  t.diagnostic('Reloaded execution ledger agent: ' + persistedA.localCli.agentId);
+  assert.equal(persistedA.localCli.agentId, 'codex', 'Workspace A must load the owner’s saved engine');
   await visible(a.page.getByRole('heading', { name: 'Engine A', level: 1 }));
   const next = await send(a.page, 'Follow up in A after reloading').catch(async error => {
     t.diagnostic((await dock(a.page).getByRole('alert').allTextContents()).join(' '));
     throw error;
   });
-  assert.equal(next.selection.agentId, 'claude', 'A was silently switched to B’s engine');
+  assert.equal(next.selection.agentId, 'codex', 'The follow-up must use the owner’s saved engine');
   assert.ok(first.threadId);
   assert.equal(next.threadId, first.threadId);
-  const readyB = loadExecution(b.page);
+  const readyB = executionSettings(b.page);
   void readyB.catch(() => {});
   await b.page.reload();
   await readyB;
@@ -283,23 +305,30 @@ test('changing a workspace engine does not change another workspace’s reloaded
   assert.equal((await send(b.page, 'Follow up in B after reloading')).selection.agentId, 'codex');
 });
 
-test('a reloaded Workspace retains its own selected local CLI engine in the dock', { timeout: 60_000 }, async t => {
+test('a reloaded workspace dock shows the owner’s saved local CLI engine', { timeout: 60_000 }, async t => {
+  await preserveExecutionSettings(t);
   const context = await browser.newContext();
   t.after(() => context.close());
   if (repoLocal) await context.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());
-  const a = await workspace(t, { name: 'Engine owner A', sharedContext: context, setupPage: stubInventory });
-  const b = await workspace(t, { name: 'Engine owner B', sharedContext: context, setupPage: stubInventory });
+  const ready = new Map();
+  const setupPage = async page => {
+    await stubInventory(page);
+    const loaded = executionSettings(page);
+    void loaded.catch(() => {});
+    ready.set(page, loaded);
+  };
+  const a = await workspace(t, { name: 'Engine owner A', sharedContext: context, setupPage });
+  const b = await workspace(t, { name: 'Engine owner B', sharedContext: context, setupPage });
+  await Promise.all([ready.get(a.page), ready.get(b.page)]);
   const picker = page => dock(page).getByRole('button', { name: 'Choose AI runtime' });
   await picker(a.page).click();
-  await a.page.getByRole('radio', { name: /Claude Code/ }).click();
-  const saveB = b.page.waitForResponse(response => response.ok() && response.url().endsWith('/api/ai-providers/settings')
-    && response.request().postDataJSON()?.next?.localCli?.agentId === 'codex');
+  await visible(a.page.getByRole('radio', { name: /Claude Code/, checked: true }));
+  const saveB = executionSettings(b.page, 'codex');
   void saveB.catch(() => {});
   await picker(b.page).click();
   await b.page.getByRole('radio', { name: /Codex/ }).click();
   await saveB;
-  const readyA = a.page.waitForResponse(response => response.ok()
-    && response.request().method() === 'GET' && response.url().endsWith('/api/ai-providers/settings'));
+  const readyA = executionSettings(a.page);
   void readyA.catch(() => {});
   await a.page.reload();
   await readyA;
@@ -307,7 +336,7 @@ test('a reloaded Workspace retains its own selected local CLI engine in the dock
   const selected = a.page.getByRole('radio', { name: /Claude Code|Codex/, checked: true });
   await selected.waitFor({ timeout: 6000 });
   const chosen = await selected.getAttribute('aria-label');
-  assert.match(chosen, /Claude Code/, 'Workspace A must still select Claude Code after Workspace B selects Codex');
+  assert.match(chosen, /Codex/, 'Workspace A must show the engine the owner saved in Workspace B');
 });
 
 test('attachment limits are only shown on refusal', async (t) => {

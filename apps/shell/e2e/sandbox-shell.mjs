@@ -12,8 +12,9 @@ export async function sandboxShell(scratch, { outsideRepoHome } = {}) {
   await writeFile(agyLog, '');
   for (const [name, version] of Object.entries({ claude: '2.1.100 (Claude Code)', codex: 'codex-cli 0.172.0', agy: 'agy 1.4.2', gemini: '0.1.0' })) {
     await writeFile(join(bin, name), `#!${process.execPath}
+${name === 'agy' ? "import { appendFileSync } from 'node:fs';" : ''}
 const args = process.argv.slice(2);
-${name === 'agy' ? `require('node:fs').appendFileSync(${JSON.stringify(agyLog)}, JSON.stringify(args) + '\\n');` : ''}
+${name === 'agy' ? `appendFileSync(${JSON.stringify(agyLog)}, JSON.stringify(args) + '\\n');` : ''}
 if (args.includes('--version')) console.log(${JSON.stringify(version)});
 else if (args[0] === 'auth') console.log(JSON.stringify({ loggedIn: true }));
 else if (args[0] === 'login') console.log('Logged in using ChatGPT');

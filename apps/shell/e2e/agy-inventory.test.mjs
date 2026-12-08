@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { actionFixture } from './action-fixture.mjs';
 
 test('opening and rescanning the engine picker does not launch agy before setup approval', { timeout: 60_000 }, async t => {
-  const scratchRoot = join(homedir(), '.local/share/jenzi-test-scratch/fix-recent');
+  const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT ?? join(homedir(), '.local/share/jenzi-test-scratch/fix-recent');
   const { call, page, isolated } = await actionFixture(t, { scratchRoot, sandbox: true });
   const tab = await page();
   const picker = tab.getByRole('button', { name: 'Choose AI runtime' });

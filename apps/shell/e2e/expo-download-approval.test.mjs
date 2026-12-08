@@ -6,29 +6,39 @@ import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { startShell } from '../server/start.mjs';
 import { expoDependencies } from '../server/starter.ts';
+import { unseal } from './action-fixture.mjs';
+import { sandboxShell } from './sandbox-shell.mjs';
 
 test('cold Expo preview never starts npm until the owner confirms the download card', { timeout: 65_000 }, async (t) => {
-  const scratch = await mkdtemp(join(tmpdir(), 'jenzi-expo-consent-'));
+  const scratch = await mkdtemp(join(process.env.JENZI_TEST_SCRATCH_ROOT ?? tmpdir(), 'jenzi-expo-consent-'));
   const data = join(scratch, 'profile');
   const bin = join(scratch, 'bin');
   const receipt = join(scratch, 'npm-calls');
-  const oldPath = process.env.PATH;
+  const port = Number(process.env.JENZI_PORT ?? 5417);
+  const isolated = await sandboxShell(scratch);
+  const isolatedPath = process.env.PATH;
   await mkdir(bin);
   // No network is possible through the stand-in. Its fake Expo CLI produces only a local fixture.
   await writeFile(join(bin, 'npm'), `#!${process.execPath}\n${[
-    "const fs = require('node:fs');",
+    "import * as fs from 'node:fs';",
     `fs.appendFileSync(${JSON.stringify(receipt)}, JSON.stringify(process.argv.slice(2)) + '\\n');`,
     "fs.mkdirSync('node_modules/expo/bin', { recursive: true });",
-    `fs.writeFileSync('node_modules/expo/bin/cli', ${JSON.stringify("const fs = require('node:fs'); fs.mkdirSync('dist'); fs.writeFileSync('dist/index.html', '<h1>Offline Expo fixture</h1>');")});`,
+    `fs.writeFileSync('node_modules/expo/bin/cli', ${JSON.stringify("import * as fs from 'node:fs'; fs.mkdirSync('dist'); fs.writeFileSync('dist/index.html', '<h1>Offline Expo fixture</h1>');")});`,
   ].join('\n')}\n`, { mode: 0o700 });
-  process.env.PATH = `${bin}:${oldPath}`;
-  process.env.JENZI_PORT = '5417';
+  process.env.PATH = `${bin}:${isolatedPath}`;
   let shell, browser;
   t.after(async () => {
-    try { await browser?.close(); await shell?.close(); }
-    finally { process.env.PATH = oldPath; await rm(scratch, { recursive: true, force: true }); }
+    try { await browser?.close(); }
+    finally {
+      try { await shell?.close(); }
+      finally {
+        isolated.restore();
+        await unseal(scratch);
+        await rm(scratch, { recursive: true, force: true });
+      }
+    }
   });
-  shell = await startShell({ defaultDataDir: data });
+  shell = await startShell({ defaultDataDir: data, port });
   const call = async (tool, input) => {
     const response = await fetch(`${shell.url}/api/tools/call`, { method: 'POST', headers: {
       origin: shell.url, 'content-type': 'application/json',
@@ -47,7 +57,7 @@ test('cold Expo preview never starts npm until the owner confirms the download c
 
   await call('workspace.build', { id });
   assert.deepEqual(await runs(), [], 'Cold workspace.build started npm before an owner decision');
-  browser = await chromium.launch();
+  browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
   const page = await browser.newPage();
   await page.goto(`${shell.url}/live-preview?app=${id}`);
   const card = page.frameLocator('iframe[title="Expo download approval"]');
@@ -61,7 +71,12 @@ test('cold Expo preview never starts npm until the owner confirms the download c
   assert.deepEqual(await runs(), [], 'Cancel or a direct retry started npm');
 
   await page.reload();
+  const answered = page.waitForResponse(response => response.url().endsWith('/api/tools/call')
+    && response.request().postDataJSON()?.tool === 'workspace.expo_answer'
+    && response.request().postDataJSON()?.input?.decision === 'download');
   await approve.click();
+  const result = await answered;
+  assert.equal(result.status(), 200, await result.text());
   const show = page.locator('button:enabled').filter({ hasText: 'Show phone preview' });
   await show.waitFor({ timeout: 15_000 });
   assert.equal((await runs()).length, 1, 'One approval must run npm exactly once');
