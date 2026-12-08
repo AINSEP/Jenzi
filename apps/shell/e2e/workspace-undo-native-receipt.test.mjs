@@ -52,8 +52,8 @@ test('native edit receipts drive Undo without taking ownership of later saves', 
     else if (args[0] === 'models') console.log('[]');
     else if (args.includes('-p')) {
       if (!args.at(-1).includes('Native undo verification')) process.exit(8);
-      const {readFileSync,writeFileSync}=require('node:fs');
-      const {randomUUID}=require('node:crypto');
+      const {readFileSync,writeFileSync}=await import('node:fs');
+      const {randomUUID}=await import('node:crypto');
       const emit = e => console.log(JSON.stringify(e));
       const conversation_id = randomUUID();
       const path = ${JSON.stringify(file)}, before = ${JSON.stringify(initial)}, after = ${JSON.stringify(patched)};
