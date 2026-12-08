@@ -11,7 +11,7 @@ test('Phone and Design inspection leave Code selected unless apps.open lands aft
   const board = await call('design.board.create', { id, title: 'Board to inspect' });
   const code = '/workspace?app=' + id + '&tab=code';
   const other = await page(code);
-  const codePanel = (tab) => tab.getByRole('tabpanel', { name: 'Code' });
+  const codePanel = (tab) => tab.getByRole('tabpanel', { name: 'Code', exact: true });
   await codePanel(other).waitFor();
 
   const ownerCalls = [];
