@@ -554,3 +554,11 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
 - [x] Pre-existing reds found 2026-12-08 (reports/jenzi-verify-expo-repair-report.md, red at HEAD too): dock engine-scope follow-up + picker (2), Expo download approval never enables "Show phone preview", Antigravity inventory misses post-approval `--version` probe. Fixed: all four were stale tests/fixtures (see git log).
 - [ ] Suite sweep KILLED 2026-12-08 09:55 PT, mid-run, on an owner order relayed by tovu-04 (load 273). Partial findings are in reports/jenzi-suite-sweep-report.md: 7 stale-test candidates staged in scratch, plus plans for app-backend members and shipping pages. It still needs re-running in Codex Cloud. From now on, NO local tests; cloud or GitHub Actions only.
 - [x] Sidebar drag-to-reorder shipped 2026-12-08 by a Codex Cloud build (2e95329..92e64ef): 5 cases red→green twice; nav and visual suites green; one react-dom 19.2.4, pinned by root overrides. A cloud cross-check is running (it will push branch jenzi/verify-sidebar-reorder). Theming install + plan is running in the cloud. Next: Vue build, then the AI suites.
+- [ ] 2026-12-08 Codex Cloud (Jenzi env) in flight. Claude reviews only.
+  - Vue starter: c087707, waiting for its report.
+  - Suite sweep: 6b1850f1.
+  - AI suites + the 43 OPEN inbox entries: 6b185121.
+  - Theming phase 1: 6b1853a4.
+  - Sidebar two-tab sync fix: 6b185489. This is the Medium regression from verify 8749355 on jenzi/verify-sidebar-reorder.
+- Copy reports/bug-inbox-drafts.md into the Tovu bug-inbox after the AI suites and sweep land.
+
