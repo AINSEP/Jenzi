@@ -59,8 +59,8 @@ const ports = '5690-5699';
 const buildChannel = channel('jenzi.preview.build');
 const boundedFetch = (url, options) => fetch(url, { signal: AbortSignal.timeout(5000), ...options });
 
-async function fixture(t, { scriptedStatus = false, profileParent = scratch } = {}) {
-  assert.equal(process.env.JENZI_PORT_RANGE, ports, 'Use the isolated 5690–5699 preview range');
+async function fixture(t, { scriptedStatus = false, profileParent = scratch, portRange = ports } = {}) {
+  assert.equal(process.env.JENZI_PORT_RANGE, portRange, 'Use the isolated preview range');
   assert.ok(!process.env.JENZI_SHELL_DATA_DIR, 'Do not run against a configured shell profile');
   await mkdir(profileParent, { recursive: true });
   const data = await mkdtemp(join(profileParent, 'profile-'));
@@ -81,7 +81,7 @@ async function fixture(t, { scriptedStatus = false, profileParent = scratch } = 
   const capture = event => builds.push(event.appId);
   buildChannel.subscribe(capture);
   let shell;
-  const start = async () => { shell = await startShell({ defaultDataDir: data, port: 5690, ...(scriptedStatus && { repoRoot: fixtureRepo }) }); };
+  const start = async () => { shell = await startShell({ defaultDataDir: data, port: Number(portRange.split('-')[0]), ...(scriptedStatus && { repoRoot: fixtureRepo }) }); };
   const close = async () => { const current = shell; shell = undefined; await current?.close(); };
   t.after(async () => {
     buildChannel.unsubscribe(capture);
@@ -556,4 +556,21 @@ test('Only the last deliberate React close clears restart intent, even racing qu
   await closed;
   await f.start();
   assert.equal((await f.status(id)).lastBuild, null, 'Native Return racing the first shown write must not leave a boot seed');
+});
+
+test('Linked static and Board API listeners both restore on budget', { timeout: 90_000 }, async t => {
+  const f = await fixture(t, { portRange: '5700-5709' });
+  const id = await f.create('Linked restore timing');
+  const view = await f.open(id);
+  const url = await boardRoute(view.artifact);
+  await view.shown();
+  await f.close();
+  const start = performance.now();
+  await f.start();
+  const [html, records] = await Promise.all([exportHtml(view.artifact.webUrl), board(url)]);
+  assert.match(html, /Web linked export/);
+  assert.equal(records.status, 200);
+  assert.ok(JSON.parse(records.body));
+  const elapsed = Math.round(performance.now() - start);
+  t.diagnostic('Linked static and Board restore: ' + elapsed + ' ms ' + (elapsed > 1000 ? '>' : '≤') + ' 1000 ms provisional');
 });

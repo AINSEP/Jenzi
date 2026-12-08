@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { createAppWindow } from '@jini-ai/desktop-host/electron/windows';
 import { installAppWindowNavigationPolicy } from '@jini-ai/desktop-host/electron/navigation-policy';
 import { routeQuitSignals } from '@jini-ai/desktop-host/shutdown';
-import { startShell } from './server/start.mjs';
+import { startShell, startupPhase } from './server/start.mjs';
 import { createPortPlan } from './server/port-plan.ts';
 import { appIdPattern } from './src/shared/contracts.ts';
 import { livePreviewPath, livePreviewRoute } from './src/shared/paths.ts';
@@ -181,10 +181,10 @@ export async function startDesktop({ speechPort } = {}) {
   const portPlan = createPortPlan();
   const cdpURL = configureCdp(portPlan);
   // Electron's ESM entry must finish evaluating before `ready` fires. Do not await this at top level.
-  await app.whenReady();
+  await startupPhase('electron-ready', () => app.whenReady());
   applyDesktopDockIcon({ dock: app.dock });
-  const ownerPreload = await bundleOwnerPreload({ origin: `http://127.0.0.1:${portPlan.shellPort}`,
-    preloadPath, ownerPaths, userData: app.getPath('userData') });
+  const ownerPreload = await startupPhase('preload', () => bundleOwnerPreload({ origin: `http://127.0.0.1:${portPlan.shellPort}`,
+    preloadPath, ownerPaths, userData: app.getPath('userData') }));
   /** @type {Parameters<typeof bindDesktopMemory>[0]} */
   let readPreviews = () => ({ sharedAppIds: [], owned: [] });
   const readMemorySnapshot = bindDesktopMemory(() => readPreviews());

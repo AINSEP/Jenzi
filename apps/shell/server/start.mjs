@@ -1,3 +1,4 @@
+import { channel } from 'node:diagnostics_channel';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +10,26 @@ import { createPortPlan, portInUse } from './port-plan.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const checkoutRoot = resolve(root, '../..');
+
+const startup = channel('jenzi.startup');
+
+/** @param {string} phase @param {'start'|'end'|'error'} state */
+function markStartup(phase, state) {
+  if (startup.hasSubscribers) startup.publish({ phase, state, at: performance.now() });
+}
+
+/** @template T @param {string} phase @param {() => Promise<T>} work */
+export async function startupPhase(phase, work) {
+  markStartup(phase, 'start');
+  try {
+    const result = await work();
+    markStartup(phase, 'end');
+    return result;
+  } catch (error) {
+    markStartup(phase, 'error');
+    throw error;
+  }
+}
 
 /** @param {{ defaultDataDir?: string, folderPicker?: ReturnType<typeof createNativeFolderPicker>,
  * host?: '127.0.0.1' | '::1', port?: number, portPlan?: import('./port-plan.ts').PortPlan,
@@ -25,7 +46,8 @@ export async function startShell({
   const shellPort = portPlan.shellPort;
   const url = `http://${host === '::1' ? '[::1]' : host}:${shellPort}`;
   const dataDir = resolve(process.env.JENZI_SHELL_DATA_DIR || defaultDataDir);
-  const api = await createApi({ dataDir, repoRoot, origin: url, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot });
+  const api = await startupPhase('api', () => createApi({ dataDir, repoRoot, origin: url, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot }));
+  markStartup('vite', 'start');
   const server = await startEmbeddedVite(() => createServer({
     configFile: false,
     root,
@@ -112,16 +134,19 @@ export async function startShell({
           '**/.env*', '**/secrets.json*', '**/.jenzi-secrets-key*', '**/.jenzi-integrations-key*', '**/integrations.sqlite*', '**/.trash-apps/**', '*.{crt,pem}', '**/.git/**', '**/ADS-memory/**', '**/.claude/**', '**/features/app-backend/src/server/**', '**/features/appearance/src/server/**', '**/features/apps/src/server/**', '**/features/chat/src/server/**', '**/features/design/src/server/**', '**/features/preview/src/server/**', '**/features/observability/src/server/**', '**/features/secrets/src/server/**', '**/features/shipping/src/server/**', '**/features/terminal/src/server/**', '**/features/trash/src/server/**'] } },
     plugins: [{ name: 'jenzi-local-tools', configureServer(vite) { vite.middlewares.use(api.handle); } }],
   })).catch(async error => {
+    markStartup('vite', 'error');
     // The API can already own restored listeners before Vite creates the shell server.
     await api.close().catch(() => {});
     throw error;
   });
   try { await server.listen(); }
   catch (error) {
+    markStartup('vite', 'error');
     await Promise.allSettled([api.close(), server.close()]);
     if (portInUse(error)) throw new Error(`Jenzi shell port ${shellPort} is in use. Set JENZI_PORT to a free port in the range.`);
     throw error;
   }
+  markStartup('vite', 'end');
   return { url, readApp: api.readApp, memoryPreviews: api.memoryPreviews, stopPhonePreview: api.stopPhonePreview,
     closePreviewWindow: api.closePreviewWindow, close: async () => { await Promise.all([api.close(), server.close()]); } };
 }
