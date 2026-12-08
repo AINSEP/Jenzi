@@ -1,0 +1,34 @@
+import type { ComponentType } from 'react';
+import type { AssistantDockBinding } from '@jini-ai/admin/shell/components/AssistantDock/AssistantDock.binding';
+import type { NativeCapabilities, NativeToolPolicyInput } from '@jini-ai/core/contracts/agents';
+import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
+import type { ChatInvoke, WindowEvent } from '../contract.ts';
+
+export type Landing = Extract<WindowEvent, { type: 'navigate' | 'history' }>;
+export type ChangeExecution = (change: ExecutionConfig | ((previous: ExecutionConfig) => ExecutionConfig)) => void;
+export type ConfirmationTransport = {
+  shellWindowId: () => string;
+  invoke: ChatInvoke;
+};
+type LaunchPolicy = NativeToolPolicyInput & { nativeCapabilities: NativeCapabilities };
+
+export interface ChatDockPorts extends ConfirmationTransport {
+  statusOf: (error: unknown) => number | undefined;
+  isAppId: (id: string) => boolean;
+  readPageContext: () => unknown;
+  refreshExecution: () => void;
+  completeWindowTurn: (appId: string | undefined, landing: Landing | undefined) => void;
+  execution: {
+    defaultConfig: ExecutionConfig;
+    useSettings: () => { value?: ExecutionConfig | null; onChange: (next: ExecutionConfig) => void };
+    useCredentialConnected: (config: ExecutionConfig, change: ChangeExecution) => boolean;
+    providerLabel: (id: string | null) => string | undefined;
+    nativeLaunchOptions: LaunchPolicy;
+    launchOptions: (preferSubagents: boolean, agentId: string | null | undefined) => LaunchPolicy;
+    supportsMultiAgent: (agentId: string | null | undefined) => boolean;
+  };
+  voice: {
+    MicButton: ComponentType<{ active: boolean; onTranscript: (text: string) => void }>;
+    useComposerVoiceInput: AssistantDockBinding['state']['hooks']['useComposerVoiceInput'];
+  };
+}

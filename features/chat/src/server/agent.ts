@@ -3,14 +3,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, realpath, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createAgentRuntimeBindings, createNativeAgentRuntime } from '@jini-ai/agent-runtime';
-import type { ProviderTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
-import { createToolRegistry, redactSecrets, type Principal, type ToolRegistry } from '@jini-ai/core';
+import type { ResolvedProviderCredential } from '@jini-ai/agent-runtime/providers/credentials';
+import { createToolRegistry, redactSecrets, type ToolRegistry } from '@jini-ai/core';
 import { pathContains } from '@jini-ai/core/primitives';
 import type { ChatMessage } from '@jini-ai/chat/core';
 import { translateRunAgentPayload } from '@jini-ai/chat/core/run-events';
-import { runHostedTurn, type resolveTurnCredential } from '@jenzi/ai-providers/turn';
 import type { AgentEvent } from '@jini-ai/core/contracts/site/chat-core';
 import { createInMemoryEventLog, createToolExecutor } from '@jini-ai/daemon';
 import { createAssistantHost, type ApprovedAttachments, type AssistantHost, type AssistantHostRequired } from '@jini-ai/daemon/host';
@@ -24,27 +22,14 @@ import { backupOriginalOnce, withFileLock, writeFileAtomicAsync, writeJsonFileAt
 import { createDurableJsonFile, createNodeDurableJsonPorts } from '@jini-ai/platform/fs/durable-json';
 import { listProcessSnapshots, stopProcesses, waitForProcessExit } from '@jini-ai/platform/process';
 import { buildToolCatalogQuery, createMemoryCatalogStoreFactory } from '@jini-ai/registry/tool-catalog-builder';
-import { engineNames, type AgentInventory, type EngineId, type EngineSelection } from '../src/shared/contracts.ts';
-import { launchOptions } from '../src/shared/engine-policy.ts';
 import { createAgentSessions, sessionKey } from './agent-sessions.ts';
-import { ownerApprovalInstruction, resultLandingInstruction } from './agent-guidance.ts';
 import { agyBridgeServer, createAgySetup } from './agy-setup.ts';
-import { ainsepRegistrations, ainsepRun, browserGate, loadAinsepTools } from './ainsep-tools.ts';
 import { bindCodexSessionStore } from './codex-session-store.ts';
-import { createAssistantBridge } from './daemon-http.ts';
-import type { attachInstalledSkills } from './composition/installed-extension-tools.ts';
-import { versions, type ShellObservability } from './composition/observability.ts';
-import type { PortPlan } from './port-plan.ts';
-import { BadRequest, engineToolCatalog, type AgentToolScope, type createProjectTools } from './project-tools.ts';
 
-export const operator: Principal = { id: 'jenzi-operator', roles: ['owner'] };
+import { engineNames, type AgentInventory, type EngineId, type EngineSelection } from '../contract.ts';
+import type { BrowserSession, ChatRuntimePorts, RunScope, Snapshot } from './ports.ts';
+
 const engineIds = Object.keys(engineNames) as EngineId[];
-const instructions = [
-  'You are the Jenzi assistant. You have full access to your native CLI tools, including the shell and direct file edits.',
-  'The Jini MCP bridge is also available. Find Jenzi tools with search_tools and describe_tool, use execute_readonly_delegated_tool for reads and execute_delegated_tool for writes.',
-  ownerApprovalInstruction,
-  resultLandingInstruction,
-].join(' ');
 const workspaceInstructions = [
   'Your working directory is the app project. Use workspace.rename_app to rename the current app. Edit its files directly or use workspace.read and workspace.write_files. If you mix both, list the workspace with workspace.read before writing with the typed tool.',
   'For an empty workspace, set platform to expo through workspace.write_files if switching from React to Expo. For React web, default-export a component from src/App.jsx and import React for JSX. Jenzi supplies the recovery entry in src/main.jsx when you do not provide a custom one.',
@@ -71,8 +56,6 @@ function toolCatalog(registry: Pick<ToolRegistry, 'list'>) {
   }, { includeSearchKeywords: false, includeDoc2query: false });
 }
 
-type Host = AssistantHost<AgentToolScope>;
-type HostBindings = AssistantHostRequired<AgentToolScope, undefined, ChatMessage>;
 type AttemptTiming = { mode: 'fresh' | 'resume'; runId?: string; spawnAt?: number; mcpReadyAt?: number; firstTextAt?: number;
   completionAt?: number; agyApproved: boolean; onProgress: () => void };
 
@@ -103,12 +86,19 @@ export async function ensureAgentWorkDir(dataDir: string, repoRoot: string) {
 }
 
 /** Use the same native-runtime and assistant host composition as Tovu desktop. */
-export function createAgentRuntime(dataDir: string, repoRoot: string, projects: ReturnType<typeof createProjectTools>, portPlan: PortPlan, observability: ShellObservability,
-  { agyConfigHome = homedir(), providerAdapters, installedSkills }: {
-    agyConfigHome?: string; providerAdapters?: ProviderTurnAdapters;
-    installedSkills?: ReturnType<typeof attachInstalledSkills>;
-  } = {}) {
-  const { reporter } = observability;
+export function createAgentRuntime<S extends Snapshot, B extends BrowserSession, Scope extends RunScope<S, B>>(
+  dataDir: string, repoRoot: string, ports: ChatRuntimePorts<S, B, Scope>, agyConfigHome = homedir(),
+) {
+  type Host = AssistantHost<Scope>;
+  type HostBindings = AssistantHostRequired<Scope, undefined, ChatMessage>;
+  const { reporter, operator, versions, launchOptions, workspace, tools: toolPorts, browser: browserPorts,
+    installedSkills, invalidInput, runHostedTurn, guidance: { ownerApprovalInstruction, resultLandingInstruction } } = ports;
+  const instructions = [
+    'You are the Jenzi assistant. You have full access to your native CLI tools, including the shell and direct file edits.',
+    'The Jini MCP bridge is also available. Find Jenzi tools with search_tools and describe_tool, use execute_readonly_delegated_tool for reads and execute_delegated_tool for writes.',
+    ownerApprovalInstruction,
+    resultLandingInstruction,
+  ].join(' ');
   const env = { ...process.env };
   delete env.CLAUDECODE;
   delete env.CLAUDE_CODE_ENTRYPOINT;
@@ -119,12 +109,9 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
   const conversations = createJsonConversationStore<ChatMessage>({ file, now: Date.now, newId: randomUUID });
   const sessions = createAgentSessions(stateDir);
   const receipts = join(stateDir, 'mcp-ready');
-  const connector = (script: string) => ({ command: process.execPath,
-    args: [fileURLToPath(new URL(script, import.meta.url))],
-    env: process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {} as Record<string, string> });
-  const bridge = connector('./mcp-observer.mjs');
+  const { bridge, legacyAgy } = ports.connectors;
   const agySetup = createAgySetup({ stateDir, configHome: agyConfigHome,
-    connectors: { [agyBridgeServer]: bridge }, legacyConnector: connector('./ainsep-agy.mjs') });
+    connectors: { [agyBridgeServer]: bridge }, legacyConnector: legacyAgy });
   const attemptTiming = new AsyncLocalStorage<AttemptTiming>();
   const bindingsWithCodex = bindCodexSessionStore(createAgentRuntimeBindings({ runtime }), dataDir, env.CODEX_HOME);
   const agentRuntime: typeof bindingsWithCodex = {
@@ -139,22 +126,22 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
     } },
   };
   let host: Promise<Host> | undefined;
-  let initialBrowserTools: Awaited<ReturnType<typeof loadAinsepTools>>['tools'] = [];
+  let initialBrowserTools: Awaited<ReturnType<typeof browserPorts.load>>['tools'] = [];
 
   async function startHost(workDir: string) {
     await mkdir(receipts, { recursive: true, mode: 0o700 });
     const launch = { ...bridge, args: [...bridge.args, receipts] };
     const fileLock = createFileLockPort({ withFileLock });
     const writer = createAtomicWriterPort({ writeFileAtomicAsync, writeJsonFileAtomicAsync, backupOriginalOnce });
-    const browser = await loadAinsepTools().catch((error: unknown) => {
+    const browser = await browserPorts.load().catch((error: unknown) => {
       reporter.record({ error, step: 'Load AINSEP tool catalog', operation: 'jenzi.chat' });
       return { tools: [], guidance: 'AINSEP could not start. If the user asks to browse, ask them to check the connector and restart Jenzi.' };
     });
     initialBrowserTools = browser.tools;
-    let runScope: ((input: { runId: string }) => AgentToolScope | null) | undefined;
+    let runScope: ((input: { runId: string }) => Scope | null) | undefined;
     const extensionApprovalsByRun = new Map<string, ReadonlyMap<string, 'read' | 'edit'>>();
     const bindings: HostBindings = {
-      app: createAssistantBridge(portPlan, input => runScope?.(input), observability),
+      app: ports.bridge(input => runScope?.(input)),
       identity: { principal: operator, contextRef: 'jenzi-chat', auditWorkspaceId: 'jenzi' },
       run: {
         workDir, ensureDirectory: async () => { await ensureAgentWorkDir(dataDir, repoRoot); },
@@ -177,7 +164,7 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
       tools: {
         build: ({ scopeOf }) => {
           runScope = scopeOf;
-          return [...projects.registrations(scopeOf, operator.id), ...ainsepRegistrations(scopeOf, operator.id)];
+          return [...toolPorts.registrations(scopeOf, operator.id), ...browserPorts.registrations(scopeOf, operator.id)];
         },
         catalog: ({ registry }) => toolCatalog(registry),
         async prepareRun({ runId, scope, principal }, { signal } = {}) {
@@ -193,13 +180,13 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
         },
         reviewFederatedApproval: ({ runId, tool }) => extensionApprovalsByRun.get(runId)?.get(tool.id),
         catalogFor: ({ runId, scope, registry }) => {
-          const allowed = new Set<string>([...engineToolCatalog(Boolean(scope?.workspace), scope?.appEntries).map(({ tool }) => tool),
-            ...(extensionApprovalsByRun.get(runId)?.keys() ?? []), ...Object.values(browserGate), ...(!scope?.workspace ? ['tool_gaps_list'] : [])]);
+          const allowed = new Set<string>([...toolPorts.catalogForScope(Boolean(scope?.workspace), scope?.appEntries).map(({ tool }) => tool),
+            ...(extensionApprovalsByRun.get(runId)?.keys() ?? []), ...browserPorts.gateIds, ...(!scope?.workspace ? ['tool_gaps_list'] : [])]);
           return toolCatalog({ list: () => registry.list({}).filter(({ id }) => allowed.has(id)) });
         },
         executorOptions: { delegate: { onConfirm: async ({ run, tool, input }) => {
           const scope = runScope?.({ runId: run.id });
-          const card = scope?.onConfirm && await projects.confirmation(tool.id, input, AbortSignal.timeout(10_000));
+          const card = scope?.onConfirm && await toolPorts.confirmation(tool.id, input, AbortSignal.timeout(10_000));
           return card && scope?.onConfirm ? scope.onConfirm(card) : 'deny';
         } } }, auditListDescription: 'List recorded Jenzi tool gaps.',
       },
@@ -271,11 +258,11 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
 
   type Turn = {
     selection: EngineSelection; prompt: string; message?: string; conversationId?: string;
-    previousReplyId?: string; replyId?: string; workspaceId?: string; receivedAt: number; scope: AgentToolScope;
+    previousReplyId?: string; replyId?: string; workspaceId?: string; receivedAt: number; scope: Scope;
     signal: AbortSignal; onEvent: (event: AgentEvent) => void; onProgress: () => void; attachments?: ApprovedAttachments;
   };
 
-  type ObserveNativeTool = ReturnType<typeof projects.beginTurn>['observeNativeTool'];
+  type ObserveNativeTool = ReturnType<typeof workspace.beginTurn>['observeNativeTool'];
   async function attempt(turn: Turn, daemon: Host, timing: AttemptTiming, resumeSessionId: string | null, observeNativeTool?: ObserveNativeTool) {
     const { selection: { agentId, model, reasoning }, conversationId, scope, signal, attachments, onEvent, onProgress } = turn;
     signal.throwIfAborted();
@@ -287,7 +274,7 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
     const prompt = resumeSessionId
       ? `${currentScope} ${scope.replyLength ? replyGuidance[scope.replyLength] : ''}\n\n${runPrompt}` : runPrompt;
     let activity = false;
-    const ainsep = ainsepRun(initialBrowserTools, error =>
+    const ainsep = browserPorts.openRun(initialBrowserTools, error =>
       reporter.record({ error, step: 'Refresh AINSEP tool catalog', operation: 'jenzi.chat' }));
     const { runId } = await attemptTiming.run(timing, () => daemon.startTurn({ agentId, prompt },
       { scope: { ...scope, ainsep, resumeSessionId, onToolActivity: () => { activity = true; onProgress(); } },
@@ -371,7 +358,7 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
     const { conversationId, previousReplyId, replyId, workspaceId, scope, signal, receivedAt } = turn;
     const isAgy = turn.selection.agentId === 'antigravity';
     const agyApproved = isAgy && await agySetup.approved();
-    if (isAgy && !agyApproved) throw new BadRequest('Approve Antigravity setup in the Jenzi chat before starting a turn.');
+    if (isAgy && !agyApproved) throw invalidInput('Approve Antigravity setup in the Jenzi chat before starting a turn.');
     let startRevision: number | undefined;
     let observeNativeTool: ObserveNativeTool | undefined;
     const timings: AttemptTiming[] = [];
@@ -379,12 +366,12 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
     let completedSessionId: string | undefined;
     try {
       if (workspaceId) {
-        const [cwd, repo] = await Promise.all([projects.root(workspaceId).then((path) => realpath(path)), realpath(repoRoot)]);
-        if (isInsideRepo(repo, cwd)) throw new BadRequest('Move Jenzi workspace data outside its repository before starting an engine.');
-        const snapshot = await projects.readSource(workspaceId, signal);
+        const [cwd, repo] = await Promise.all([workspace.root(workspaceId).then((path) => realpath(path)), realpath(repoRoot)]);
+        if (isInsideRepo(repo, cwd)) throw invalidInput('Move Jenzi workspace data outside its repository before starting an engine.');
+        const snapshot = await workspace.readSource(workspaceId, signal);
         startRevision = snapshot.revision.generation;
         scope.cwd = cwd;
-        const journal = projects.beginTurn(workspaceId, snapshot, cwd);
+        const journal = workspace.beginTurn(workspaceId, snapshot, cwd);
         observeNativeTool = journal.observeNativeTool;
         scope.workspace = { id: workspaceId, snapshot, turnId: journal.turnId };
       }
@@ -393,8 +380,8 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
       signal.throwIfAborted();
       const selection = await launchSelection(turn.selection);
       signal.throwIfAborted();
-      scope.appEntries = scope.workspace?.snapshot.platform === 'react' && await projects.appEntriesAvailable(scope.workspace.id);
-      const tools = engineToolCatalog(Boolean(scope.workspace), scope.appEntries);
+      scope.appEntries = scope.workspace?.snapshot.platform === 'react' && await workspace.appEntriesAvailable(scope.workspace.id);
+      const tools = toolPorts.catalogForScope(Boolean(scope.workspace), scope.appEntries);
       const toolScope = createHash('sha256').update(JSON.stringify([scope.cwd, scope.workspace?.snapshot.platform, tools, launchOptions(scope.preferSubagents, selection.agentId, agyApproved), ...(scope.folders?.length ? [scope.folders] : [])])).digest('hex');
       const session = conversationId ? sessions.begin({ conversationId, key: sessionKey(selection, toolScope),
         previousReplyId: turn.message && replyId ? previousReplyId : undefined }) : undefined;
@@ -410,11 +397,11 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
       completedSessionId = result.sessionRef;
       return result.text;
     } finally {
-      const workspace = scope.workspace;
-      if (workspace?.turnId) {
+      const active = scope.workspace;
+      if (active?.turnId) {
         try {
-          const final = await projects.finishTurn(workspace.id, workspace.turnId, AbortSignal.timeout(5_000));
-          if (final && (final.changes.length || final.untrackedNativeEdit || final.revision.generation !== startRevision)) workspace.updated = final;
+          const final = await workspace.finishTurn(active.id, active.turnId, AbortSignal.timeout(5_000));
+          if (final && (final.changes.length || final.untrackedNativeEdit || final.revision.generation !== startRevision)) active.updated = final;
         } catch (error) {
           reporter.record({ error, step: 'Capture final app edits', operation: 'jenzi.chat' });
         }
@@ -432,7 +419,7 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
     }
   }
 
-  async function runProvider(turn: Omit<Turn, 'selection'>, credential: NonNullable<Awaited<ReturnType<typeof resolveTurnCredential>>>) {
+  async function runProvider(turn: Omit<Turn, 'selection'>, credential: ResolvedProviderCredential) {
     const { workspaceId, scope, signal, onEvent, onProgress } = turn;
     signal.throwIfAborted();
     let startRevision: number | undefined;
@@ -440,26 +427,26 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
     let afterTool = false;
     try {
       if (workspaceId) {
-        const cwd = await projects.root(workspaceId);
-        const snapshot = await projects.readSource(workspaceId, signal);
+        const cwd = await workspace.root(workspaceId);
+        const snapshot = await workspace.readSource(workspaceId, signal);
         startRevision = snapshot.revision.generation;
         scope.cwd = cwd;
-        const journal = projects.beginTurn(workspaceId, snapshot, cwd);
+        const journal = workspace.beginTurn(workspaceId, snapshot, cwd);
         scope.workspace = { id: workspaceId, snapshot, turnId: journal.turnId };
       }
       const runId = randomUUID();
       const scopeOf = ({ runId: id }: { runId: string }) => id === runId && !signal.aborted ? scope : null;
       const registry = createToolRegistry({});
-      scope.appEntries = scope.workspace?.snapshot.platform === 'react' && await projects.appEntriesAvailable(scope.workspace.id);
-      const allowed = new Set(engineToolCatalog(Boolean(scope.workspace), scope.appEntries).map(({ tool }) => tool));
+      scope.appEntries = scope.workspace?.snapshot.platform === 'react' && await workspace.appEntriesAvailable(scope.workspace.id);
+      const allowed = new Set(toolPorts.catalogForScope(Boolean(scope.workspace), scope.appEntries).map(({ tool }) => tool));
       // Same scoped registrations and policy as the CLI bridge. No native CLI or browser capabilities.
-      for (const registration of projects.registrations(scopeOf, operator.id)) {
+      for (const registration of toolPorts.registrations(scopeOf, operator.id)) {
         if (allowed.has(registration.descriptor.id)) registry.register(registration);
       }
       const executor = createToolExecutor({ registry }, { delegate: {
         onConfirm: async ({ tool, input }) => {
           signal.throwIfAborted();
-          const card = scope.onConfirm && await projects.confirmation(tool.id, input, signal);
+          const card = scope.onConfirm && await toolPorts.confirmation(tool.id, input, signal);
           return card && scope.onConfirm ? scope.onConfirm(card) : 'deny';
         },
       } });
@@ -475,7 +462,7 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
         scope.replyLength ? replyGuidance[scope.replyLength] : '',
       ].join(' ');
       await runHostedTurn({
-        credential, signal, system, registry: offered, adapters: providerAdapters,
+        credential, signal, system, registry: offered,
         execute: (toolId, input) => (skillIds.has(toolId) ? installed!.executor : executor)
           .execute({ principal: operator, run: { id: runId }, toolId, input }, { signal }),
         messages: [{ role: 'user', content: turn.prompt, ...(turn.attachments?.imageContents ? { images: turn.attachments.imageContents } : {}) }],
@@ -496,11 +483,11 @@ export function createAgentRuntime(dataDir: string, repoRoot: string, projects: 
       });
       return text;
     } finally {
-      const workspace = scope.workspace;
-      if (workspace?.turnId) {
+      const active = scope.workspace;
+      if (active?.turnId) {
         try {
-          const final = await projects.finishTurn(workspace.id, workspace.turnId, AbortSignal.timeout(5_000));
-          if (final && (final.changes.length || final.untrackedNativeEdit || final.revision.generation !== startRevision)) workspace.updated = final;
+          const final = await workspace.finishTurn(active.id, active.turnId, AbortSignal.timeout(5_000));
+          if (final && (final.changes.length || final.untrackedNativeEdit || final.revision.generation !== startRevision)) active.updated = final;
         } catch (error) {
           reporter.record({ error, step: 'Capture final hosted turn edits', operation: 'jenzi.chat' });
         }

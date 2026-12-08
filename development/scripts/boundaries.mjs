@@ -15,8 +15,6 @@ const previewRendererFiles = new Set([
   'preview-window.hooks.ts', 'preview.hooks.ts', 'preview.tsx',
 ]);
 const serverOwners = new Map(Object.entries({
-  chat: ['agent.ts', 'agent-sessions.ts', 'agy-setup.ts', 'chat-attachments.ts', 'chat-history.ts',
-    'codex-session-store.ts', 'folders.ts'],
   // Linked still mixes Board, scaffolding and web preview. Its file-level owner is Preview for now.
   'phone-preview': ['expo-cache.ts', 'expo-phone-lan.ts', 'expo-phone.ts', 'expo-preview.ts',
     'linked.ts', 'linked-web-build.mjs', 'preview.ts'],

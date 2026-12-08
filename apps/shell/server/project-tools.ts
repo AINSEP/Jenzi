@@ -2,7 +2,7 @@ import type { ShellObservability } from './composition/observability.ts';
 import { observabilityWorkspaceId } from './composition/observability-routes.ts';
 import { serverLogsAgentToolCatalog } from '@jini-ai/diagnostics/server-logs/agent-tools';
 import { buildServerLogsRegistrations } from '@jini-ai/diagnostics/server-logs/tool-registrations';
-import { executionToolCatalog, type ExecutionSettings } from '@jenzi/ai-providers/settings';
+import { executionToolCatalog, type ExecutionSettings } from './composition/slices/execution.ts';
 import { isSkillsTool, skillsCapabilities, skillsEffects, type SkillsManagementTools } from './composition/slices/skills.ts';
 import { isPluginsTool, pluginsCapabilities, pluginsEffects, type bindPlugins } from './composition/slices/plugins.ts';
 import { agentPluginCapabilities, agentPluginEffects, isAgentPluginTool, type bindAgentPlugins } from './composition/slices/agent-plugins.ts';

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@jini-ai/ui-kit/react';
-import { invoke } from '../../shared/api';
+import type { ChatInvoke } from '../contract.ts';
 import './agy-approval.css';
 
 type Offer = { answer: (decision: 'approve' | 'cancel') => Promise<void> };
 
 /** Pause the original send until the owner answers in the shell. No agent receives the token. */
-export function useAgyApproval() {
+export function useAgyApproval(invoke: ChatInvoke) {
   const [offer, setOffer] = useState<Offer | null>(null);
   const request = useCallback(async (signal: AbortSignal) => {
     const { token } = await invoke('agent.agy_setup_offer', {}, signal);
@@ -28,7 +28,7 @@ export function useAgyApproval() {
         } catch (error) { finish(error); }
       } });
     });
-  }, []);
+  }, [invoke]);
   return { offer, request };
 }
 

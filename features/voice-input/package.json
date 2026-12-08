@@ -4,12 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "exports": {
-    "./desktop": "./src/desktop/host.ts",
-    "./desktop/preload": "./src/desktop/preload.ts",
     "./react": "./src/react/voice-jini078.ts"
   },
   "peerDependencies": {
-    "electron": ">=30.0.0",
     "react": "^19.0.0"
   },
   "dependencies": {

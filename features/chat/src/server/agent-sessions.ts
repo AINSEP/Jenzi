@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { createDurableJsonFile, createNodeDurableJsonPorts } from '@jini-ai/platform/fs/durable-json';
-import type { EngineSelection } from '../src/shared/contracts.ts';
+import type { EngineSelection } from '../contract.ts';
 
 type Binding = { conversationId: string; key: string; attempt: string; replyId?: string; sessionId?: string };
 

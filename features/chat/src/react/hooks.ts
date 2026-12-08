@@ -1,9 +1,6 @@
+import { engineNames, type WindowEvent } from '../contract.ts';
+import type { ChatDockPorts, Landing } from './ports';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
-import { defaultExecution, useExecutionSettings } from '@jenzi/ai-providers/react';
-import { publishContentRefresh } from '@jini-ai/admin/shell/lib/content-refresh-bus';
-import { EXECUTION_NAMESPACE } from '@jini-ai/admin/shell/lib/execution-settings-ledger';
-import { publishSettingsRefresh } from '@jini-ai/admin/shell/lib/settings-refresh-bus';
-import { stepPageHistory } from '../../app/history.hooks';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CHAT_DISPLAY_KEYS, readChatDisplayPreferences } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
 import { PREFER_SUBAGENTS_KEY, REPLY_LENGTH_KEY, readAssistantRuntimePreferences } from '@jini-ai/admin/shell/components/AssistantDock/assistant-runtime-preferences';
@@ -16,11 +13,6 @@ import { buildTranscript, type AgentEvent, type ChatMessage, type ChatTransport 
 import { createAssistantChatsClient, createLastConversationStore, resolveChatPaneSelection, type ChatPaneAgentSelection } from '@jini-ai/chat/react';
 import { useChatPane, type UseChatPaneOptions } from '@jini-ai/chat/react/chat-pane';
 import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/transports/fetch-sse';
-import { navigation } from '../../app/hooks';
-import { readPageContext } from '../../app/page-context';
-import { ApiError, invoke, shellWindowId } from '../../shared/api';
-import { appAdminPath } from '../../shared/shell-pages';
-import { appIdPattern, engineNames, type AgentReply, type AppSummary, type WindowEvent, type WorkspaceSnapshot } from '../../shared/contracts';
 
 const newChatDrafts = new Map<string, string>();
 
@@ -105,9 +97,9 @@ export function useFullDockTitleTooltip(fullTitle: string) {
   return ref;
 }
 
-export function useEngineSelection() {
-  const settings = useExecutionSettings();
-  const config = settings.value ?? defaultExecution;
+export function useEngineSelection({ useSettings, defaultConfig }: ChatDockPorts['execution']) {
+  const settings = useSettings();
+  const config = settings.value ?? defaultConfig;
   const { agentId: storedAgentId, modelByAgentId, reasoningByAgentId } = config.localCli;
   const agentId = storedAgentId ?? 'claude';
   const selection = { agentId, model: modelByAgentId?.[agentId], reasoning: reasoningByAgentId?.[agentId] };
@@ -127,17 +119,17 @@ export function useEngineSelection() {
     executionConfig: config, setExecutionConfig, configLoaded: !!settings.value };
 }
 
-async function pickerInventory(rescan = false) {
+async function pickerInventory(invoke: ChatDockPorts['invoke'], rescan = false) {
   const agents = await invoke('agent.inventory', { rescan });
   // Jini's selectable rows use the version slot as their status text.
   return agents.map(agent => agent.needsSetup ? { ...agent, version: 'Needs setup' } : agent);
 }
 
-export const runtimeAccess = {
-  listAgents: () => pickerInventory(),
-  rescanAgents: () => pickerInventory(true),
+export const createRuntimeAccess = (invoke: ChatDockPorts['invoke']) => ({
+  listAgents: () => pickerInventory(invoke),
+  rescanAgents: () => pickerInventory(invoke, true),
   daemonOnline: async () => true,
-};
+});
 
 function validateMessage({ value }: { value: unknown }): boolean {
   if (!value || typeof value !== 'object') return false;
@@ -146,10 +138,10 @@ function validateMessage({ value }: { value: unknown }): boolean {
     && (message.role === 'user' || message.role === 'assistant');
 }
 
-function legacyThreadId(raw: string | null) {
+function legacyThreadId(raw: string | null, isAppId: ChatDockPorts['isAppId']) {
   try {
     const id: unknown = JSON.parse(raw ?? 'null');
-    return typeof id === 'string' && appIdPattern.test(id) ? id : undefined;
+    return typeof id === 'string' && isAppId(id) ? id : undefined;
   } catch { return undefined; }
 }
 
@@ -165,69 +157,71 @@ function decodeLegacySnapshot(key: string, raw: string) {
   return invalid ? null : messages;
 }
 
-const chatClient = createAssistantChatsClient({ ports: {
-  statusOf: ({ error }) => error instanceof ApiError ? error.status : undefined,
-  sleep: ({ delayMs }) => new Promise((resolve) => setTimeout(resolve, delayMs)),
-  reportPermanent: ({ conversationId, messageId, error }) =>
-    console.error('Jenzi could not save a chat message', { conversationId, messageId, error }),
-  requestRunPrefixes: [],
-} });
+export function bindScopedThread({ invoke, isAppId, statusOf }: Pick<ChatDockPorts, 'invoke' | 'isAppId' | 'statusOf'>) {
+  const chatClient = createAssistantChatsClient({ ports: {
+    statusOf: ({ error }) => statusOf(error),
+    sleep: ({ delayMs }) => new Promise((resolve) => setTimeout(resolve, delayMs)),
+    reportPermanent: ({ conversationId, messageId, error }) =>
+      console.error('Jenzi could not save a chat message', { conversationId, messageId, error }),
+    requestRunPrefixes: [],
+  } });
 
-/** Bind scoped storage and the one-time legacy import to Jini's history controller. */
-export function useScopedThread(appId?: string): UseAssistantChats {
-  const scope = appId ?? 'agent';
-  const { lastConversation, port } = useMemo(() => {
-    const remembered = createLastConversationStore({ scope: 'jenzi:' + scope });
-    const threadKey = 'jenzi-thread:' + scope;
-    const transcriptKey = 'jenzi-chat:' + scope;
-    const lastConversation = { ...remembered, read() {
-      try { return remembered.read() ?? legacyThreadId(localStorage.getItem(threadKey)) ?? null; }
-      catch { return null; }
-    } };
-    async function migrateSnapshot() {
-      let raw: string | null, thread: string | null;
-      try { raw = localStorage.getItem(transcriptKey); thread = localStorage.getItem(threadKey); }
-      catch { return; }
-      if (raw === null) return;
-      const messages = decodeLegacySnapshot(transcriptKey, raw);
-      if (messages === null) return;
-      await invoke('chat.import', { appId, id: legacyThreadId(thread), messages });
-      try {
-        // A stale tab can still be writing the old keys. Never use an old acknowledgement to
-        // clean up a newer snapshot. Keep both keys for a subsequent import when they changed.
-        if (localStorage.getItem(transcriptKey) !== raw || localStorage.getItem(threadKey) !== thread) return;
-        localStorage.removeItem(transcriptKey);
-        localStorage.removeItem(threadKey);
-      } catch { /* If cleanup fails, retrying an acknowledged snapshot is harmless. */ }
-    }
-    let migration: Promise<void> | undefined;
-    const migrate = () => migration ??= migrateSnapshot().finally(() => { migration = undefined; });
-    return { lastConversation, port: {
-      async listConversations() { await migrate(); return invoke('chat.list', { appId }); },
-      async createConversation() { await migrate(); return invoke('chat.create', { appId }); },
-      async loadMessages({ conversationId }: { conversationId: string }) {
-        const messages = await invoke('chat.messages', { appId, id: conversationId });
-        // This transport cannot reattach to a run after navigation. Keep its receipt but end the stale spinner.
-        return messages.map((message) => message.runStatus === 'queued' || message.runStatus === 'running'
-          ? { ...message, runStatus: 'canceled' as const } : message);
-      },
-      async saveMessage({ conversationId, message }: { conversationId: string; message: ChatMessage }) {
-        await invoke('chat.save', { appId, id: conversationId, message });
-      },
-      async renameConversation({ id, title }: { id: string; title: string }) { await invoke('chat.rename', { appId, id, title }); },
-      async deleteConversation({ id }: { id: string }) { await invoke('chat.delete', { appId, id }); },
-    } };
-  }, [appId, scope]);
-  return useAssistantChats({ port, client: chatClient, lastConversation });
+  /** Bind scoped storage and the one-time legacy import to Jini's history controller. */
+  return function useScopedThread(appId?: string): UseAssistantChats {
+    const scope = appId ?? 'agent';
+    const { lastConversation, port } = useMemo(() => {
+      const remembered = createLastConversationStore({ scope: 'jenzi:' + scope });
+      const threadKey = 'jenzi-thread:' + scope;
+      const transcriptKey = 'jenzi-chat:' + scope;
+      const lastConversation = { ...remembered, read() {
+        try { return remembered.read() ?? legacyThreadId(localStorage.getItem(threadKey), isAppId) ?? null; }
+        catch { return null; }
+      } };
+      async function migrateSnapshot() {
+        let raw: string | null, thread: string | null;
+        try { raw = localStorage.getItem(transcriptKey); thread = localStorage.getItem(threadKey); }
+        catch { return; }
+        if (raw === null) return;
+        const messages = decodeLegacySnapshot(transcriptKey, raw);
+        if (messages === null) return;
+        await invoke('chat.import', { appId, id: legacyThreadId(thread, isAppId), messages });
+        try {
+          // A stale tab can still be writing the old keys. Never use an old acknowledgement to
+          // clean up a newer snapshot. Keep both keys for a subsequent import when they changed.
+          if (localStorage.getItem(transcriptKey) !== raw || localStorage.getItem(threadKey) !== thread) return;
+          localStorage.removeItem(transcriptKey);
+          localStorage.removeItem(threadKey);
+        } catch { /* If cleanup fails, retrying an acknowledged snapshot is harmless. */ }
+      }
+      let migration: Promise<void> | undefined;
+      const migrate = () => migration ??= migrateSnapshot().finally(() => { migration = undefined; });
+      return { lastConversation, port: {
+        async listConversations() { await migrate(); return invoke('chat.list', { appId }); },
+        async createConversation() { await migrate(); return invoke('chat.create', { appId }); },
+        async loadMessages({ conversationId }: { conversationId: string }) {
+          const messages = await invoke('chat.messages', { appId, id: conversationId });
+          // This transport cannot reattach to a run after navigation. Keep its receipt but end the stale spinner.
+          return messages.map((message) => message.runStatus === 'queued' || message.runStatus === 'running'
+            ? { ...message, runStatus: 'canceled' as const } : message);
+        },
+        async saveMessage({ conversationId, message }: { conversationId: string; message: ChatMessage }) {
+          await invoke('chat.save', { appId, id: conversationId, message });
+        },
+        async renameConversation({ id, title }: { id: string; title: string }) { await invoke('chat.rename', { appId, id, title }); },
+        async deleteConversation({ id }: { id: string }) { await invoke('chat.delete', { appId, id }); },
+      } };
+    }, [appId, scope]);
+    return useAssistantChats({ port, client: chatClient, lastConversation });
+  };
 }
 
 /** Bind scoped turns and workspace refreshes to Jini's fetch SSE transport. */
-export function useScopedTransport({ appId, chats, executionMode, configLoaded, replyLength, preferSubagents, onReply, onSettled, requestAgyApproval, onConfirmation, onTerminalAction }: {
+export function useScopedTransport(ports: ChatDockPorts, { appId, chats, executionMode, configLoaded, replyLength, preferSubagents, onResult, onSettled, requestAgyApproval, onConfirmation, onTerminalAction }: {
   appId?: string; chats: Pick<UseAssistantChats, 'ensureConversationId' | 'persistUserTurn'>; replyLength: string; preferSubagents: boolean;
   onConfirmation: (event: Extract<WindowEvent, { type: 'confirmation' }>) => void;
   onTerminalAction: (event: Extract<WindowEvent, { type: 'terminal' }>) => void;
   executionMode: ExecutionConfig['mode']; configLoaded: boolean;
-  onReply?: (reply: AgentReply) => void; onSettled?: () => void; requestAgyApproval: (signal: AbortSignal) => Promise<void>;
+  onResult?: (kind: 'app' | 'workspace', data: string) => void; onSettled?: () => void; requestAgyApproval: (signal: AbortSignal) => Promise<void>;
 }) {
   const { ensureConversationId, persistUserTurn } = chats;
   return useMemo((): ChatTransport => {
@@ -236,7 +230,7 @@ export function useScopedTransport({ appId, chats, executionMode, configLoaded, 
       fetch: (url, request) => fetch(url, request), ids: () => crypto.randomUUID(),
       async *decode({ source }) {
         // A navigation may replace the dock. Let Jini settle this reply before applying it.
-        let landing: Extract<WindowEvent, { type: 'navigate' | 'history' }> | undefined;
+        let landing: Landing | undefined;
         const confirmations = new Set<string>();
         let complete = false;
         try {
@@ -248,7 +242,7 @@ export function useScopedTransport({ appId, chats, executionMode, configLoaded, 
                 else confirmations.delete(event.token);
                 onConfirmation(event);
               } else if (event.type === 'terminal') onTerminalAction(event);
-              else if (event.type === 'execution-settings') publishSettingsRefresh([EXECUTION_NAMESPACE]);
+              else if (event.type === 'execution-settings') ports.refreshExecution();
               else if (event.type === 'navigate' || event.type === 'history') landing = event;
             }
             else {
@@ -259,9 +253,7 @@ export function useScopedTransport({ appId, chats, executionMode, configLoaded, 
         } finally {
           for (const token of confirmations) onConfirmation({ type: 'confirmation', token });
           if (complete) {
-            publishContentRefresh({ resources: ['trash', 'secrets', 'appearance', ...(appId ? [appAdminPath(appId, 'content', true)] : [])] });
-            if (landing?.type === 'navigate') navigation.navigate({ base: '', routePath: landing.route });
-            else if (landing?.type === 'history') stepPageHistory(landing.direction);
+            ports.completeWindowTurn(appId, landing);
           }
         }
       },
@@ -280,8 +272,8 @@ export function useScopedTransport({ appId, chats, executionMode, configLoaded, 
         return {
           method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
           body: JSON.stringify({ tool: 'agent.reply', input: {
-            id: appId, windowId: shellWindowId(), windowEvents: true, threadId: input.conversationId ?? undefined, prompt, message, replyLength,
-            pageContext: readPageContext(), requestedMode: executionMode,
+            id: appId, windowId: ports.shellWindowId(), windowEvents: true, threadId: input.conversationId ?? undefined, prompt, message, replyLength,
+            pageContext: ports.readPageContext(), requestedMode: executionMode,
             preferSubagents, previousReplyId, replyId: input.assistantMessageId, folders: input.folders,
             attachmentRefs: input.attachments?.map(({ path }) => path),
             selection: { agentId: input.agentId, model: input.context?.model, reasoning: input.context?.reasoning },
@@ -291,11 +283,11 @@ export function useScopedTransport({ appId, chats, executionMode, configLoaded, 
       frameMapper({ frame }) {
         if (frame.event === 'agent') return { event: JSON.parse(frame.data) as AgentEvent };
         if (frame.event === 'app') {
-          onReply?.({ text: '', app: JSON.parse(frame.data) as AppSummary });
+          onResult?.('app', frame.data);
           return {};
         }
         if (frame.event === 'workspace') {
-          onReply?.({ text: '', workspace: JSON.parse(frame.data) as WorkspaceSnapshot });
+          onResult?.('workspace', frame.data);
           return {};
         }
         return mapJsonChatSseFrame({ frame, directiveEventName: 'directive', streamError: 'The engine failed.' });
@@ -316,5 +308,5 @@ export function useScopedTransport({ appId, chats, executionMode, configLoaded, 
       }
       return transport.startRun({ ...input, conversationId }, handlers);
     } };
-  }, [appId, ensureConversationId, persistUserTurn, executionMode, configLoaded, replyLength, preferSubagents, onReply, onSettled, requestAgyApproval, onConfirmation, onTerminalAction]);
+  }, [ports, appId, ensureConversationId, persistUserTurn, executionMode, configLoaded, replyLength, preferSubagents, onResult, onSettled, requestAgyApproval, onConfirmation, onTerminalAction]);
 }

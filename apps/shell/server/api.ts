@@ -15,14 +15,12 @@ import type { AgentEvent } from '@jini-ai/chat/core';
 import { formatIncidentCopy, NOOP_OPERATION_TRACKER } from '@jini-ai/core/errors/reporter';
 import { createSseStream } from '@jini-ai/core/contracts/server';
 import { createInactivityWatchdog } from '@jini-ai/daemon';
-import { createNodeDispatcher, sendWebResponse } from '@jini-ai/http-kit/node-bridge';
+import { sendWebResponse } from '@jini-ai/http-kit/node-bridge';
 import { createConfirmationStore, renderConfirmationDocument } from '@jini-ai/ui/mcp-ui/surfaces';
 import { appIdPattern, engineNames, phonePreviewOperation, type AgentReply, type EngineId, type EngineSelection, type PreviewRuntimeReport, type WindowEvent } from '../src/shared/contracts.ts';
 import { maxPreviewErrorLength, previewRenderFailureMessage, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
-import { createAgentRuntime, operator } from './agent.ts';
-import { createChatHistory } from './chat-history.ts';
-import { attachedFolders, bindFolders, FolderPickerBusy } from './folders.ts';
-import { createChatAttachments } from './chat-attachments.ts';
+import { bindChat, operator } from './composition/slices/chat.ts';
+import { attachedFolders, bindFolders, FolderPickerBusy } from './composition/slices/chat-folders.ts';
 import { routeHost } from './daemon-http.ts';
 import { createObservability } from './composition/observability.ts';
 import { createObservabilityRoutes } from './composition/observability-routes.ts';
@@ -32,10 +30,7 @@ import { turnPageContext } from './page-context.ts';
 import type { PortPlan } from './port-plan.ts';
 import { expoDependencies } from './starter.ts';
 import { bindWorkspaceTerminal } from './composition/slices/terminal.ts';
-import { openExecutionSettings, settingsPath } from '@jenzi/ai-providers/settings';
-import { providerRoutes, providerRoutesPrefix } from '@jenzi/ai-providers/routes';
-import { endpoint } from '@jenzi/ai-providers/vendor';
-import { resolveTurnCredential } from '@jenzi/ai-providers/turn';
+import { openExecutionSettings, providerRequestKind, fixedProviderEndpoint, resolveTurnCredential, mountProviderRoutes } from './composition/slices/execution.ts';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
 
 async function readJson(request: IncomingMessage): Promise<unknown> {
@@ -69,7 +64,7 @@ function executionSelection(value: unknown): ExecutionConfig {
   if ((hosted.protocol !== 'anthropic' && hosted.protocol !== 'openai') || hosted.providerId !== hosted.protocol) {
     throw new BadRequest('Choose a supported provider.');
   }
-  const baseUrl = endpoint(hosted.protocol, hosted.providerId, hosted.baseUrl);
+  const baseUrl = fixedProviderEndpoint(hosted.protocol, hosted.providerId, hosted.baseUrl);
   if (!baseUrl) throw new BadRequest('Choose the provider’s fixed vendor endpoint.');
   const maxTokens = hosted.maxTokens;
   if (maxTokens !== undefined && (typeof maxTokens !== 'number' || !Number.isSafeInteger(maxTokens) || maxTokens <= 0)) {
@@ -139,19 +134,16 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
   const projects = createProjectTools(dataDir, origin, notifyWorkspace, portPlan, linkedPreview, previewObservation, plugins, agentPlugins, observability, execution,
     skills.bindManagementTools(), appBackend, integrations, operator.id, shippingTransport);
   const { designId } = projects.design;
-  const history = createChatHistory(dataDir, projects.readApp);
+  const { agents, history, attachments } = bindChat({ dataDir, repoRoot, origin, projects, portPlan, observability,
+    agyConfigHome, providerAdapters, installedSkills });
   const folders = bindFolders(folderPicker);
-  const agents = createAgentRuntime(dataDir, repoRoot, projects, portPlan, observability, { agyConfigHome, providerAdapters,
-    installedSkills });
   const observabilityRoutes = createObservabilityRoutes(origin, observability, operator.id, agents.listToolGaps);
-  const attachments = createChatAttachments(dataDir, origin, reporter);
   const terminals = bindWorkspaceTerminal({ origin, projectRoot: projects.root, reporter });
   const shutdown = new AbortController();
   const pending = new Set<Promise<void>>();
   const providerHost = routeHost(() => Number(new URL(origin).port), reporter);
   const { scheduler } = providerHost;
-  const providerHttp = createNodeDispatcher({}, { reporter });
-  for (const route of providerRoutes({ credentials: execution.credentials, operator, host: providerHost })) providerHttp.server.route(route);
+  const providerHttp = mountProviderRoutes({ execution, operator, host: providerHost, reporter });
   const activeRuns = new Set<string>();
   const workspaceApprovalTokens = createConfirmationStore({ randomToken: randomUUID, ttlMs: 90_000 });
   const workspaceApprovals = new Map<string, { windowId: string; binding: Readonly<Record<string, string | number>>;
@@ -551,8 +543,9 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     const isTool = request.url === '/api/tools/call';
     const isPreview = request.url?.startsWith('/api/preview/changes?');
     const isTerminal = /^\/api\/terminals(?:[/?]|$)/.test(request.url ?? '');
-    const isExecution = request.url === settingsPath;
-    const isProvider = request.url?.startsWith(providerRoutesPrefix) && !isExecution;
+    const kind = providerRequestKind(request.url);
+    const isExecution = kind === 'execution';
+    const isProvider = kind === 'provider';
     const isAttachment = /^\/api\/attachments(?:\?|$)/.test(request.url ?? '');
     const isDesign = /^\/api\/design\/(?:asset|capture)(?:\?|$)/.test(request.url ?? '');
     if (!isTool && !isPreview && !isTerminal && !isAttachment && !isDesign && !isExecution && !isProvider) return next();

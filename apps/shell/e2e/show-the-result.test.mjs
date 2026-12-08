@@ -19,9 +19,12 @@ test('scripted agent finishes on its saved result, once and only in the caller',
   const refs = new URL('references/', guide);
   const guideText = (await Promise.all([readFile(new URL('SKILL.md', guide), 'utf8'),
     ...(await readdir(refs)).map(file => readFile(new URL(file, refs), 'utf8'))])).join('\n');
-  const catalog = [false, true].flatMap(scope => engineToolCatalog(scope).map(({ tool }) => tool));
+  const catalog = [
+    ...[false, true].flatMap(scope => engineToolCatalog(scope).map(({ tool }) => tool)),
+    'tool_gaps_list', // Jini's assistant host adds this in lobby chat.
+  ];
   assert.deepEqual(checkParity({ parity, catalog, guideText }), []);
-  const { url, call, page, send, turn } = await actionFixture(t, { scratchRoot, sandbox: true });
+  const { url, call, page, send, turn } = await actionFixture(t, { scratchRoot, sandbox: true, previewListeners: true });
   const { id } = await call('apps.create', { name: 'Result fixture', platform: 'react' });
   const workspace = '/workspace?app=' + id;
   const seeded = writes({ 'src/main.jsx': main, 'src/App.tsx': label('Original button') });

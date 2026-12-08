@@ -1,7 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import type { NativeFolderPicker } from '@jini-ai/cms/fs-files/native-folder-picker';
-import { BadRequest, string } from './project-tools.ts';
+import { BadRequest, string } from '../../project-tools.ts';
 
 export class FolderPickerBusy extends Error {}
 

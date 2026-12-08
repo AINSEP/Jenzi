@@ -281,6 +281,9 @@ importers:
       '@jenzi/apps':
         specifier: workspace:*
         version: link:../../features/apps
+      '@jenzi/chat':
+        specifier: workspace:*
+        version: link:../../features/chat
       '@jenzi/design':
         specifier: workspace:*
         version: link:../../features/design
@@ -383,6 +386,9 @@ importers:
       '@jini-ai/vibecoding':
         specifier: 0.7.8
         version: 0.7.8(parse5@7.3.0)(react@19.2.4)
+      '@jini-ai/voice':
+        specifier: 0.7.8
+        version: 0.7.8(electron@43.8.13)(react@19.2.4)
       '@radix-ui/react-slot':
         specifier: ^1.3.3
         version: 1.5.2(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
@@ -648,6 +654,48 @@ importers:
       react-dom:
         specifier: 19.2.4
         version: 19.2.4(react@19.2.4)
+
+  features/chat:
+    dependencies:
+      '@jini-ai/admin':
+        specifier: 0.7.8
+        version: 0.7.8(@jini-ai/agentic@0.7.8(@jini-ai/core@0.7.8)(@jini-ai/protocol@0.7.8)(react@19.2.4))(@jini-ai/core@0.7.8)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+      '@jini-ai/agent-runtime':
+        specifier: 0.7.8
+        version: 0.7.8(kysely@0.29.9)(parse5@7.3.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(typescript@5.9.3)
+      '@jini-ai/chat':
+        specifier: 0.7.8
+        version: 0.7.8(@jini-ai/agent-runtime@0.7.8(kysely@0.29.9)(parse5@7.3.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(typescript@5.9.3))(@jini-ai/ui@0.7.8(@radix-ui/react-slot@1.5.2(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@tanstack/react-query@5.102.8(react@19.2.4))(clsx@2.1.1)(parse5@7.3.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.6.7))(@radix-ui/react-slot@1.5.2(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(parse5@7.3.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+      '@jini-ai/core':
+        specifier: 0.7.8
+        version: 0.7.8
+      '@jini-ai/daemon':
+        specifier: 0.7.8
+        version: 0.7.8(parse5@7.3.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(typescript@5.9.3)
+      '@jini-ai/db':
+        specifier: 0.7.8
+        version: 0.7.8(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+      '@jini-ai/mcp':
+        specifier: 0.7.8
+        version: 0.7.8(kysely@0.29.9)(react@19.2.4)(zod@4.6.7)
+      '@jini-ai/node-adapters':
+        specifier: 0.7.8
+        version: 0.7.8(kysely@0.29.9)(parse5@7.3.0)
+      '@jini-ai/platform':
+        specifier: 0.7.8
+        version: 0.7.8(kysely@0.29.9)(parse5@7.3.0)
+      '@jini-ai/registry':
+        specifier: 0.7.8
+        version: 0.7.8
+      '@jini-ai/ui':
+        specifier: 0.7.8
+        version: 0.7.8(@radix-ui/react-slot@1.5.2(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@tanstack/react-query@5.102.8(react@19.2.4))(clsx@2.1.1)(parse5@7.3.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.6.7)
+      '@jini-ai/ui-kit':
+        specifier: 0.7.8
+        version: 0.7.8(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+      react:
+        specifier: 19.2.4
+        version: 19.2.4
 
   features/design:
     dependencies:
@@ -1028,9 +1076,6 @@ importers:
       '@jini-ai/voice':
         specifier: 0.7.8
         version: 0.7.8(electron@43.8.13)(react@19.2.4)
-      electron:
-        specifier: '>=30.0.0'
-        version: 43.8.13
       react:
         specifier: ^19.0.0
         version: 19.2.4

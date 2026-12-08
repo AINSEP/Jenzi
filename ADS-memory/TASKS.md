@@ -533,6 +533,10 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
 - [x] Codex jenzi-restructure-b (runs 07–13) DONE, committed 0d8a916 (boundaries 175→105; tsc, ratchet, secrets gate rerun green).
 - [x] Codex jenzi-trash-restore-flake DONE, committed 009aeb8. Pre-existing race (2/6 on both 24790d2 and 0d8a916): the watcher's capture recreated history/objects at the old path. Fix: drain source work before the move. Trash suite passed 8/8 twice on Coordinator rerun.
 - [x] Codex jenzi-restructure-c: runs 14, 15, 17, 18, 19 committed 4367cd3 (boundaries 105→55).
+- [x] Codex jenzi-restructure-d/d2: runs 20 (Chat React), 21 (Chat Node), 22 (desktop Voice) committed (boundaries 55→9).
+  - Strict zero is open: 9 Workspace/Starter edges cross the held run 16 seam.
+  - Pre-existing dock-parity flakes on both trees: native resume :562, watchdog :168, multi-agent :526.
+- [ ] BUG (offline): features/appearance/src/themes/glide/theme.css:5 loads Google Fonts CSS, injected by appearance runtime.ts. A stalled CDN keeps the renderer from finishing load. Fix needs a failing test first; self-hosting the font would be a download (owner).
   - [x] preview-status runtime-error case: an older failure (the test lacked the previewListeners opt-in). The test was fixed and the suite went 5/5 twice.
   - Run 20 STOPPED at baseline: the dock-parity gate was red BEFORE any move. Each workspace dock doesn't keep its own local CLI engine (one engine per owner profile). OWNER DECISION: per-workspace engine or one per profile? Run 21 not started; run 22 after.
     - tovu-04 (12-08): one engine per person is DELIBERATE. In Jini, the execution-settings-ledger.ts:41-45 localCli.* key is user-scoped, and Tovu behaves the same. Per-dock engines would be a Jini 0.7.10 ask (workspace-first read or per-conversation override), logged as a candidate. No app-side workaround.

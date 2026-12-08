@@ -1,3 +1,5 @@
+import type { ChatOperations, EngineSelection } from '../../composition/chat-contract.ts';
+export { engineNames, type AgentInventory, type EngineId, type EngineSelection, type WindowEvent } from '../../composition/chat-contract.ts';
 import type { PreviewView, PreviewRuntimeReport } from '../../composition/preview-contract.ts';
 export type { BuiltPreview, PreviewView, PreviewArtifact, PreviewBuildStatus, PreviewObservation, PreviewRuntimeReport, PreviewStatus } from '../../composition/preview-contract.ts';
 import type { AppPlatform, AppSummary } from '../../composition/app-catalog.ts';
@@ -9,8 +11,6 @@ import type { AppAdminSection } from './shell-pages.ts';
 import type { AdminTrashPageDto, AdminTrashPurgeReportDto, AdminTrashRestoreReportDto } from '@jini-ai/core/contracts/site/cms-trash';
 import type { ReversibleChange } from './reverse-changes.ts';
 import type { DesignOperations } from './design.ts';
-import type { ChatMessage } from '@jini-ai/chat/core';
-import type { ChatConversation } from '@jini-ai/chat/store';
 import type { RevisionToken } from '@jini-ai/vibecoding/core';
 import type { Board } from '../../../../examples/linked-task-list/packages/core/types.ts';
 import type { PageContext } from './shell-pages.ts';
@@ -54,23 +54,10 @@ export type WorkspaceSnapshot = WorkspaceSource & {
   expoPreviewUrl?: string;
   webPreviewUrl?: string;
 };
-export const engineNames = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' } as const;
-export type EngineId = keyof typeof engineNames;
-export type EngineSelection = { agentId: EngineId; model?: string; reasoning?: string };
 export const phonePreviewOperation = 'workspace.phone_preview';
-export type WindowEvent = { type: 'terminal'; appId: string; action: 'open' | 'close' | 'interrupt' }
-  | { type: 'execution-settings' }
-  | { type: 'navigate'; route: string; actor?: 'agent' }
-  | { type: 'history'; direction: 'back' | 'forward'; actor: 'agent' }
-  | { type: 'confirmation'; token: string; html?: string };
 export type PhonePreviewStatus = 'pending' | 'ready' | 'stopped' | 'sdk-required';
 export type AgentReply = { text: string; workspace?: WorkspaceSource; app?: AppSummary; error?: string; errorId?: string };
-export type AgentInventory = {
-  id: EngineId; name: string; available: boolean; authStatus?: 'ok' | 'missing' | 'unknown';
-  needsSetup?: true;
-  models?: { id: string; label: string }[];
-};
-export type Operations = DesignOperations & {
+export type Operations = DesignOperations & ChatOperations & {
   'observability.status': { input: Record<string, never>; output: { enabled: boolean; serviceName: string | null; canSendTestError: boolean; exportEnabled: boolean; capturing: boolean } };
   'plugins.list': { input: Record<string, never>; output: { plugins: PluginSummary[] } };
   'plugins.install': { input: { path: string }; output: PluginSummary };
@@ -99,16 +86,6 @@ export type Operations = DesignOperations & {
   'trash.purge': { input: { ids: string[] }; output: AdminTrashPurgeReportDto };
   'apps.list': { input: Record<string, never>; output: AppSummary[] };
   'apps.rename': { input: { id: string; name: string }; output: AppSummary };
-  'chat.list': { input: { appId?: string }; output: ChatConversation[] };
-  'chat.create': { input: { appId?: string }; output: ChatConversation };
-  'chat.messages': { input: { appId?: string; id: string }; output: ChatMessage[] };
-  'chat.rename': { input: { appId?: string; id: string; title: string }; output: object };
-  'chat.delete': { input: { appId?: string; id: string }; output: object };
-  'chat.save': { input: { appId?: string; id: string; message: ChatMessage }; output: object };
-  'chat.import': { input: { appId?: string; id?: string; messages: ChatMessage[] }; output: object };
-  'folders.probe': { input: Record<string, never>; output: object };
-  'folders.pick': { input: Record<string, never>; output: { path: string | null } };
-  'folders.validate': { input: { path: string }; output: { path: string } };
   'shipping.connect': { input: { id: string }; output: { href: string } };
   'shipping.verify': { input: { id: string; providerId: string }; output: { verified: true; providerId: string; account: string; repository: string } };
   'shipping.connections': { input: { id: string }; output: Awaited<ReturnType<ShippingPort['listCredentials']>> };
@@ -126,7 +103,6 @@ export type Operations = DesignOperations & {
     );
     output: WorkspaceUndo;
   };
-  'workspace.confirmation_answer': { input: { windowId: string; token: string; decision: 'approve' | 'deny' }; output: object };
   'workspace.read_source': { input: { id: string }; output: WorkspaceSource };
   'workspace.backend_status': { input: { id: string }; output: AppBackendStatus };
   'workspace.backend_enable': { input: { id: string }; output: AppBackendStatus };
@@ -138,14 +114,11 @@ export type Operations = DesignOperations & {
   'workspace.preview_shown': { input: { id: string; viewId: string; leaseVersion: number; visible?: boolean }; output: object };
   'workspace.preview_errors': { input: { id: string; viewId: string; leaseVersion: number; revision: string; report: PreviewRuntimeReport }; output: object };
   'workspace.expo_offer': { input: { id: string }; output: { html?: string } };
-  'agent.agy_setup_offer': { input: object; output: { token?: string } };
-  'agent.agy_setup_answer': { input: { token: string; decision: 'approve' | 'cancel' }; output: object };
   'workspace.expo_answer': { input: { id: string; token: string; decision: 'download' | 'cancel' }; output: object };
   'workspace.write_files': { input: { id: string; files: Files | FileWrite[]; revision: RevisionToken; platform?: AppPlatform }; output: WorkspaceSnapshot };
   'workspace.build': { input: { id: string }; output: PreviewView };
   'workspace.refresh_preview': { input: { id: string }; output: PreviewView };
   'workspace.offline_todo': { input: { id: string }; output: WorkspaceSnapshot };
-  'agent.inventory': { input: { rescan?: boolean }; output: AgentInventory[] };
   'agent.reply': { input: { id?: string; selection: EngineSelection; prompt: string; threadId?: string; message?: string; previousReplyId?: string; replyId?: string; preferSubagents?: boolean; folders?: string[]; windowId?: string; windowEvents?: true; pageContext?: PageContext }; output: AgentReply };
 };
 export type Invoke = <K extends keyof Operations>(

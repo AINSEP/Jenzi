@@ -1,0 +1,84 @@
+import type { RuntimeBuildOptions } from '@jini-ai/core/contracts/agents';
+import type { ChatMessage } from '@jini-ai/chat/core';
+import type { Principal, ToolDescriptor, ToolRegistration, ToolRegistry } from '@jini-ai/core';
+import type { ErrorReporter, ErrorReporterPorts } from '@jini-ai/core/errors/reporter';
+import type { ResolvedProviderCredential } from '@jini-ai/agent-runtime/providers/credentials';
+import type { ProviderChatMessage, ProviderTurnEvent } from '@jini-ai/agent-runtime/providers/tool-turn';
+import type { AssistantHostRequired, PreparedToolView } from '@jini-ai/daemon/host';
+import type { createRunLifecycle } from '@jini-ai/daemon';
+import type { ConfirmationSurfaceSpec } from '@jini-ai/ui/mcp-ui/surfaces';
+
+export type BrowserSession = { close: () => Promise<void> };
+export type Snapshot = {
+  platform: string;
+  revision: { generation: number };
+  changes: readonly unknown[];
+};
+type WorkspaceTurn<S extends Snapshot> = {
+  id: string;
+  snapshot: S;
+  updated?: S;
+  turnId?: string;
+};
+export type RunScope<S extends Snapshot, B extends BrowserSession> = {
+  workspace?: WorkspaceTurn<S>;
+  cwd?: string;
+  ainsep?: B;
+  pageContext?: unknown;
+  replyLength?: 'short' | 'detailed';
+  preferSubagents?: boolean;
+  appEntries?: boolean;
+  folders?: string[];
+  resumeSessionId?: string | null;
+  onToolActivity?: () => void;
+  onConfirm?: (card: ChatConfirmation) => Promise<'confirm' | 'deny'>;
+};
+type ChatConfirmation = Pick<ConfirmationSurfaceSpec, 'title' | 'description' | 'details' | 'detailDisclosure'> & {
+  binding?: Readonly<Record<string, string | number>>;
+};
+type LifecycleEvent = Parameters<Parameters<ReturnType<typeof createRunLifecycle>['stream']>[0]['onEvent']>[0];
+type NativeToolEvent = Extract<Extract<LifecycleEvent, { kind: 'agent' }>['payload'], { type: 'tool_use' | 'tool_result' }>;
+type ScopeLookup<Scope> = (input: { runId: string }) => Scope | null;
+type Connector = { command: string; args: string[]; env: Record<string, string> };
+
+export interface ChatRuntimePorts<S extends Snapshot, B extends BrowserSession, Scope extends RunScope<S, B>> {
+  operator: Principal;
+  reporter: ErrorReporter;
+  versions: ErrorReporterPorts['versions'];
+  invalidInput: (message: string) => Error;
+  launchOptions: (preferSubagents: boolean | undefined, agentId: string, agyApproved?: boolean) => RuntimeBuildOptions;
+  guidance: { ownerApprovalInstruction: string; resultLandingInstruction: string };
+  connectors: { bridge: Connector; legacyAgy: Connector };
+  bridge: (scopeOf: (input: { runId: string }) => Scope | null | undefined) => AssistantHostRequired<Scope, undefined, ChatMessage>['app'];
+  browser: {
+    load: () => Promise<{ tools: ToolDescriptor[]; guidance: string }>;
+    openRun: (tools: ToolDescriptor[], onError: (error: unknown) => void) => B;
+    gateIds: readonly string[];
+    registrations: (scopeOf: ScopeLookup<Scope>, principalId: string) => ToolRegistration[];
+  };
+  tools: {
+    catalogForScope: (workspace: boolean, appEntries?: boolean) => { tool: string }[];
+    registrations: (scopeOf: ScopeLookup<Scope>, principalId: string) => ToolRegistration[];
+    confirmation: (tool: string, input: unknown, signal: AbortSignal) => Promise<ChatConfirmation | undefined>;
+  };
+  workspace: {
+    root: (id: string) => Promise<string>;
+    readSource: (id: string, signal: AbortSignal) => Promise<S>;
+    beginTurn: (id: string, snapshot: S, cwd: string) => { turnId: string; observeNativeTool: (event: NativeToolEvent) => void };
+    finishTurn: (id: string, turnId: string, signal: AbortSignal) => Promise<(S & { untrackedNativeEdit?: boolean }) | undefined>;
+    appEntriesAvailable: (id: string) => Promise<boolean>;
+  };
+  installedSkills?: {
+    guidancePrompt: () => Promise<string>;
+    prepare: (input?: Pick<Scope, 'onConfirm'>) => Promise<Pick<PreparedToolView, 'descriptors' | 'executor'>>;
+  };
+  runHostedTurn: (input: {
+    credential: ResolvedProviderCredential;
+    messages: readonly ProviderChatMessage[];
+    system: string;
+    registry: Pick<ToolRegistry, 'list'>;
+    execute: (toolId: string, input: unknown) => Promise<{ status: string; output?: unknown; error?: string }>;
+    onEvent: (event: ProviderTurnEvent) => void;
+    signal: AbortSignal;
+  }) => Promise<void>;
+}

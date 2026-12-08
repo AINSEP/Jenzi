@@ -3,15 +3,20 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, join, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import * as mcp from '@jini-ai/mcp';
 import * as filePorts from '@jini-ai/node-adapters/fs';
 import { chromium } from 'playwright';
+import { sandboxShell } from './sandbox-shell.mjs';
 
 test('the first Antigravity chat waits for owner approval and then calls apps.list', { timeout: 90_000 }, async (t) => {
-  const base = join(homedir(), '.local/share/jenzi-test-scratch/agy-approval');
+  const base = process.env.JENZI_TEST_SCRATCH_ROOT ?? fileURLToPath(new URL('../../../ADS-memory/.local-artifacts/agy-approval/', import.meta.url));
   await mkdir(base, { recursive: true, mode: 0o700 });
   const scratch = await mkdtemp(join(base, 'run-'));
+  const repoLocal = process.env.JENZI_E2E_REPO_LOCAL === '1';
+  const fixtureRepo = repoLocal ? join(scratch, 'fixture-repo') : undefined;
+  if (fixtureRepo) await mkdir(fixtureRepo, { mode: 0o700 });
   const profile = join(scratch, 'profile');
   const agyConfigHome = join(scratch, 'test-registry');
   const registry = join(agyConfigHome, '.gemini/config/mcp_config.json');
@@ -47,6 +52,7 @@ test('the first Antigravity chat waits for owner approval and then calls apps.li
     .replace("'__REGISTRY__'", JSON.stringify(registry))
     .replace("'__SETTINGS__'", JSON.stringify(settings))
     .replace("'__LAUNCH_LOG__'", JSON.stringify(launchLog)), { mode: 0o700 });
+  const isolated = repoLocal ? await sandboxShell(scratch) : undefined;
   const savedEnv = { ...process.env };
   process.env.PATH = fixtureBin + delimiter + savedEnv.PATH;
   process.env.TMPDIR = scratch;
@@ -62,13 +68,17 @@ test('the first Antigravity chat waits for owner approval and then calls apps.li
           if (savedEnv[key] === undefined) delete process.env[key];
           else process.env[key] = savedEnv[key];
         }
-        await rm(workDir, { recursive: true, force: true });
+        try { await rm(workDir, { recursive: true, force: true }); }
+        finally { isolated?.restore(); }
       }
     }
   });
   const { startShell } = await import('../server/start.mjs');
   const { createPortPlan } = await import('../server/port-plan.ts');
-  const start = () => startShell({ portPlan: createPortPlan(5421, '5421-5429'), agyConfigHome });
+  const start = () => startShell({
+    portPlan: createPortPlan(Number(process.env.JENZI_PORT ?? '5421'), process.env.JENZI_PORT_RANGE ?? '5421-5429'),
+    agyConfigHome, ...(fixtureRepo && { repoRoot: fixtureRepo }),
+  });
   shell = await start();
   const call = (tool, input) => fetch(shell.url + '/api/tools/call', {
     method: 'POST', headers: { origin: shell.url, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
@@ -93,6 +103,7 @@ test('the first Antigravity chat waits for owner approval and then calls apps.li
 
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
   const page = await browser.newPage();
+  if (repoLocal) await page.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());
   await page.addInitScript(() => localStorage.setItem('jenzi-engine-selection:lobby', JSON.stringify({ agentId: 'antigravity' })));
   await page.route('**/api/tools/call', async (route) => {
     if (route.request().postDataJSON()?.tool !== 'agent.inventory') return route.continue();

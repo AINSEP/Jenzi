@@ -2,19 +2,19 @@ import { useMemo } from 'react';
 import { useFolderDropBridge } from '@jini-ai/admin/shell/components/AssistantDock/hooks/composer-files.hooks';
 import { getFolderDropPort } from '@jini-ai/admin/screens/fs-files/folder-drop-port';
 import { folderPathsFromDataTransfer } from '@jini-ai/ui/core';
-import { ApiError, invoke } from '../../shared/api';
+import type { ChatDockPorts } from './ports';
 import { readLocal, writeLocal } from './hooks';
 
-export const nativeFolderPickerDeps = {
+export const createNativeFolderPickerDeps = ({ invoke, statusOf }: ChatDockPorts) => ({
   probe: () => invoke('folders.probe', {}),
   pick: () => invoke('folders.pick', {}),
-  isDialogAlreadyOpen: (error: unknown) => error instanceof ApiError && error.status === 409,
-};
+  isDialogAlreadyOpen: (error: unknown) => statusOf(error) === 409,
+});
 
 const getPort = () => getFolderDropPort({ targetWindow: undefined, bridgeKey: 'jenziFiles' });
 export const isDesktop = () => getPort() !== null;
 
-export function useScopedFolderDrop(scope: string, input: Omit<Parameters<typeof useFolderDropBridge>[0], 'folderDropDeps'>) {
+export function useScopedFolderDrop({ invoke, statusOf }: ChatDockPorts, scope: string, input: Omit<Parameters<typeof useFolderDropBridge>[0], 'folderDropDeps'>) {
   const folderDropDeps = useMemo(() => {
     const key = 'jenzi-folder:' + scope;
     return {
@@ -24,8 +24,8 @@ export function useScopedFolderDrop(scope: string, input: Omit<Parameters<typeof
         await invoke('folders.validate', { path });
         if (!writeLocal(key, path)) throw new Error('Could not remember this folder.');
       },
-      readFailure: (error: unknown) => error instanceof ApiError ? { code: 'INVALID_PATH', message: error.message } : null,
+      readFailure: (error: unknown) => statusOf(error) !== undefined ? { code: 'INVALID_PATH', message: (error as Error).message } : null,
     };
-  }, [scope]);
+  }, [scope, statusOf, invoke]);
   return useFolderDropBridge({ ...input, folderDropDeps });
 }

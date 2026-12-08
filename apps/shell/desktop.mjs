@@ -1,8 +1,8 @@
 import { app, BrowserWindow, dialog, ipcMain, session } from 'electron';
 import { spawn, spawnSync } from 'node:child_process';
-import { dirname, join, resolve } from 'node:path';
-import { build } from 'esbuild';
-import { bindSpeechHost } from '@jenzi/voice-input/desktop';
+import { join, resolve } from 'node:path';
+import { bindSpeechHost } from './composition/desktop/speech-host.ts';
+import { bundleOwnerPreload } from './composition/desktop/owner-preload.mjs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { createAppWindow } from '@jini-ai/desktop-host/electron/windows';
@@ -167,22 +167,6 @@ function bindPreviewWindows(shell, { ownerPreload, speechPort }) {
   return { open, closeSpeech };
 }
 
-/** Bundle the shared bridge into the sandboxed owner preload, as Tovu's preload build does. */
-/** @param {string} origin */
-async function bundleOwnerPreload(origin) {
-  const outfile = join(app.getPath('userData'), 'shell-preload.cjs');
-  await build({
-    stdin: {
-      contents: `import ${JSON.stringify(preloadPath)};
-        import { exposeOwnerSpeechPreload } from '@jenzi/voice-input/desktop/preload';
-        exposeOwnerSpeechPreload(${JSON.stringify({ origin, paths: ownerPaths })});`,
-      sourcefile: 'shell-preload.ts', resolveDir: dirname(preloadPath),
-    },
-    bundle: true, platform: 'node', format: 'cjs', external: ['electron'], outfile,
-  });
-  return outfile;
-}
-
 /** @param {{speechPort?: Parameters<typeof bindSpeechHost>[0]['port']}} [options] */
 export async function startDesktop({ speechPort } = {}) {
   app.setName(desktopName);
@@ -192,7 +176,8 @@ export async function startDesktop({ speechPort } = {}) {
   // Electron's ESM entry must finish evaluating before `ready` fires. Do not await this at top level.
   await app.whenReady();
   applyDesktopDockIcon({ dock: app.dock });
-  const ownerPreload = await bundleOwnerPreload(`http://127.0.0.1:${portPlan.shellPort}`);
+  const ownerPreload = await bundleOwnerPreload({ origin: `http://127.0.0.1:${portPlan.shellPort}`,
+    preloadPath, ownerPaths, userData: app.getPath('userData') });
   const shell = await startShell({
     portPlan,
     defaultDataDir: join(app.getPath('userData'), 'workspace'),

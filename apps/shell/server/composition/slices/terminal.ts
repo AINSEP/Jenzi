@@ -2,7 +2,7 @@ import { createWorkspaceTerminal } from '@jenzi/terminal/server';
 import { terminalRoutes } from '@jini-ai/daemon/http';
 import { createNodeDispatcher } from '@jini-ai/http-kit/node-bridge';
 import { loadRealSpawnPty } from '@jini-ai/server/adapters/node-pty';
-import { operator } from '../../agent.ts';
+import { operator } from './chat.ts';
 import { routeHost } from '../../daemon-http.ts';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 

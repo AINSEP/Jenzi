@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { invoke, shellWindowId } from '../../shared/api';
+import type { ConfirmationTransport } from './ports';
 import './agy-approval.css';
 
 /** Display the same server-rendered Jini card as Expo. Only this iframe can
  * answer its exact one-shot request. The preview iframe never sees the token. */
-export function ToolConfirmationCard({ token, html, onClose }: { token: string; html: string; onClose: () => void }) {
+export function ToolConfirmationCard({ token, html, onClose, transport }: { token: string; html: string; onClose: () => void; transport: ConfirmationTransport }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const answer = useRef<(decision: 'approve' | 'deny') => void>(() => {});
@@ -16,13 +16,13 @@ export function ToolConfirmationCard({ token, html, onClose }: { token: string; 
   useEffect(() => {
     const element = dialog.current!;
     const controller = new AbortController();
-    const windowId = shellWindowId();
+    const windowId = transport.shellWindowId();
     let ready = false;
     let busy = false;
     answer.current = decision => {
       if (busy) return;
       busy = true;
-      void invoke('workspace.confirmation_answer', { token, windowId, decision }, controller.signal)
+      void transport.invoke('workspace.confirmation_answer', { token, windowId, decision }, controller.signal)
         .then(() => closed.current()).catch((failure: Error) => {
           if (controller.signal.aborted) return;
           setError(failure.message);
@@ -49,7 +49,7 @@ export function ToolConfirmationCard({ token, html, onClose }: { token: string; 
     window.addEventListener('message', receive);
     element.showModal();
     return () => { controller.abort(); window.removeEventListener('message', receive); element.close(); };
-  }, [token]);
+  }, [token, transport]);
 
   return <dialog ref={dialog} className="jenzi-tool-confirmation" aria-label="Confirm action" onCancel={event => {
     event.preventDefault();

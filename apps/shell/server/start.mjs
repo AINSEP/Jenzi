@@ -99,12 +99,15 @@ export async function startShell({
         resolve(checkoutRoot, 'features/appearance/src/themes'),
         resolve(checkoutRoot, 'features/apps/src/react'), resolve(checkoutRoot, 'features/apps/src/contract.ts'),
         resolve(checkoutRoot, 'features/preview/src/react'), resolve(checkoutRoot, 'features/preview/src/contract.ts'),
+        resolve(checkoutRoot, 'features/chat/src/react'), resolve(checkoutRoot, 'features/chat/src/contract.ts'),
+        resolve(checkoutRoot, 'features/chat/src/attachment-policy.ts'),
         resolve(checkoutRoot, 'features/design/src/react'), resolve(checkoutRoot, 'features/design/src/contract.ts'),
         resolve(checkoutRoot, 'features/integrations/src/react'), resolve(checkoutRoot, 'features/integrations/src/scope.ts'),
         resolve(checkoutRoot, 'features/shipping/src/react'), resolve(checkoutRoot, 'features/shipping/node_modules'),
         resolve(checkoutRoot, 'features/sidebar-links/src/react'), resolve(checkoutRoot, 'features/settings/src/react'),
         resolve(checkoutRoot, 'features/secrets/src/react'), resolve(checkoutRoot, 'features/trash/src/react')],
-        deny: ['**/.env*', '**/secrets.json*', '**/.jenzi-secrets-key*', '**/.jenzi-integrations-key*', '**/integrations.sqlite*', '**/.trash-apps/**', '*.{crt,pem}', '**/.git/**', '**/ADS-memory/**', '**/.claude/**', '**/features/app-backend/src/server/**', '**/features/appearance/src/server/**', '**/features/apps/src/server/**', '**/features/design/src/server/**', '**/features/preview/src/server/**', '**/features/observability/src/server/**', '**/features/secrets/src/server/**', '**/features/shipping/src/server/**', '**/features/terminal/src/server/**', '**/features/trash/src/server/**'] } },
+        deny: ['**/apps/shell/composition/desktop/**',
+          '**/.env*', '**/secrets.json*', '**/.jenzi-secrets-key*', '**/.jenzi-integrations-key*', '**/integrations.sqlite*', '**/.trash-apps/**', '*.{crt,pem}', '**/.git/**', '**/ADS-memory/**', '**/.claude/**', '**/features/app-backend/src/server/**', '**/features/appearance/src/server/**', '**/features/apps/src/server/**', '**/features/chat/src/server/**', '**/features/design/src/server/**', '**/features/preview/src/server/**', '**/features/observability/src/server/**', '**/features/secrets/src/server/**', '**/features/shipping/src/server/**', '**/features/terminal/src/server/**', '**/features/trash/src/server/**'] } },
     plugins: [{ name: 'jenzi-local-tools', configureServer(vite) { vite.middlewares.use(api.handle); } }],
   }));
   try { await server.listen(); }

@@ -1,41 +1,31 @@
+import type { ServerRoute } from '@jini-ai/core/contracts/server';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { IncomingMessage, ServerResponse } from 'node:http';
 import { prepareMessageAttachments } from '@jini-ai/daemon';
-import { attachmentCleanupRoutes, attachmentUploadRoutes, createDiskAttachmentStore } from '@jini-ai/daemon/http';
-import { createNodeDispatcher } from '@jini-ai/http-kit/node-bridge';
-import { attachmentHint, attachmentImageType, attachmentText, maxAttachmentBytes, maxBatchBytes, maxFiles } from '../src/shared/attachment-policy.ts';
-import { routeHost } from './daemon-http.ts';
-import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
-import { BadRequest } from './project-tools.ts';
+import { attachmentCleanupRoutes, attachmentUploadRoutes, createDiskAttachmentStore, type DaemonRouteHost } from '@jini-ai/daemon/http';
+import { attachmentHint, attachmentImageType, attachmentText, maxAttachmentBytes, maxBatchBytes, maxFiles } from '../attachment-policy.ts';
 
-/** Mount Jini's bounded upload routes beside the shell tools and claim only Jini-issued references. */
-export function createChatAttachments(dataDir: string, origin: string, reporter: ErrorReporter) {
+/** Prepare the shell routes and turn claims against one lazily opened store. */
+export function createChatAttachments<Transport>(dataDir: string, invalidInput: (message: string) => Error,
+  mountRoutes: (routesFor: (host: DaemonRouteHost) => ServerRoute[]) => Transport) {
   let mounted: ReturnType<typeof mount> | undefined;
   async function mount() {
     const store = await createDiskAttachmentStore({ uploadDirectory: join(dataDir, 'uploads') }, {
       maxAttachments: maxFiles, maxBatchBytes,
     });
-    const dispatcher = createNodeDispatcher({}, { reporter });
-    const host = routeHost(() => Number(new URL(origin).port), reporter);
     const deps = { store, maxAttachmentBytes };
-    for (const route of [...attachmentUploadRoutes({ deps, host }), ...attachmentCleanupRoutes({ deps, host })]) {
-      dispatcher.server.route(route);
-    }
-    return { store, dispatcher };
+    const transport = mountRoutes(host => [...attachmentUploadRoutes({ deps, host }), ...attachmentCleanupRoutes({ deps, host })]);
+    return { store, transport };
   }
   const ready = () => mounted ??= mount().catch((error: unknown) => { mounted = undefined; throw error; });
 
   return {
-    async handle(incoming: IncomingMessage, out: ServerResponse) {
-      const { dispatcher } = await ready();
-      await dispatcher.handle({ incoming, out }, { origin });
-    },
+    transport: async () => (await ready()).transport,
     async claim(value: unknown, runId: string, signal: AbortSignal) {
       if (value === undefined || Array.isArray(value) && !value.length) return undefined;
       if (!Array.isArray(value) || value.length > maxFiles ||
         value.some((ref) => typeof ref !== 'string' || !/^attachment:[a-f0-9-]{36}$/.test(ref))) {
-        throw new BadRequest('Choose up to six files through the composer.');
+        throw invalidInput('Choose up to six files through the composer.');
       }
       const { store } = await ready();
       const claim = await store.claim({ runId, attachments: value.map((path: string) => ({ path, name: '', kind: 'file' })) });
@@ -49,7 +39,7 @@ export function createChatAttachments(dataDir: string, origin: string, reporter:
           continue;
         }
         const content = attachmentText(bytes);
-        if (content === undefined) throw new BadRequest(`${name}: ${attachmentHint}`);
+        if (content === undefined) throw invalidInput(`${name}: ${attachmentHint}`);
         textFiles.push(JSON.stringify({ name, content }));
       }
       const prepared = await prepareMessageAttachments({
