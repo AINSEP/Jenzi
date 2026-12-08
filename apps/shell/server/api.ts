@@ -209,26 +209,37 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     return {};
   }
 
-  async function expoSetup(tool: string, input: Record<string, unknown>, signal: AbortSignal) {
-    const id = string(input.id, 36);
+  async function expoApprovalTarget(rawId: unknown) {
+    const id = string(rawId, 36);
     if (!appIdPattern.test(id)) throw new BadRequest('Invalid app ID.');
     const { platform } = await projects.readApp(id);
     if (platform !== 'expo' && platform !== 'linked') throw new BadRequest('This is not an Expo workspace.');
+    return { id, platform };
+  }
+
+  function expoApprovalDocument({ id, platform, summary, token }: {
+    id: string; platform: 'expo' | 'linked'; summary: string; token: string;
+  }) {
+    return renderConfirmationDocument({
+      title: summary,
+      description: 'Jenzi needs these packages for Expo web and phone previews. This one-time download does not change your project files.',
+      details: [{ label: 'SDK', value: `Expo SDK ${expoDependencies.expo}` }, { label: 'Source', value: expoRegistry },
+        { label: 'Packages', value: platform === 'linked' ? 'Linked Web + Expo starter lockfile' :
+          Object.entries(expoDependencies).map(([name, version]) => `${name}@${version}`).join(', ') },
+        { label: 'Cost', value: 'No package fee. npm resolves transitive dependencies and uses your network and disk.' }],
+      confirm: { label: 'Download once', toolName: 'workspace.expo_answer', params: { id, token, decision: 'download' } },
+      cancel: { label: 'Cancel', toolName: 'workspace.expo_answer', params: { id, token, decision: 'cancel' } },
+    });
+  }
+
+  async function expoSetup({ tool, input, signal }: { tool: string; input: Record<string, unknown>; signal: AbortSignal }) {
+    const { id, platform } = await expoApprovalTarget(input.id);
     const binding = { appId: id, action: 'install-expo-preview-sdk:' + platform, version: expoDependencies.expo, registry: expoRegistry };
     if (tool === 'workspace.expo_offer') {
       if (await projects.expoInstalled(platform)) return {};
       const summary = 'Download Expo preview dependencies?';
       const { token } = sdkApprovals.mint({ binding, summary });
-      return { html: renderConfirmationDocument({
-        title: summary,
-        description: 'Jenzi needs these packages for Expo web and phone previews. This one-time download does not change your project files.',
-        details: [{ label: 'SDK', value: `Expo SDK ${expoDependencies.expo}` }, { label: 'Source', value: expoRegistry },
-          { label: 'Packages', value: platform === 'linked' ? 'Linked Web + Expo starter lockfile' :
-            Object.entries(expoDependencies).map(([name, version]) => `${name}@${version}`).join(', ') },
-          { label: 'Cost', value: 'No package fee. npm resolves transitive dependencies and uses your network and disk.' }],
-        confirm: { label: 'Download once', toolName: 'workspace.expo_answer', params: { id, token, decision: 'download' } },
-        cancel: { label: 'Cancel', toolName: 'workspace.expo_answer', params: { id, token, decision: 'cancel' } },
-      }) };
+      return { html: expoApprovalDocument({ id, platform, summary, token }) };
     }
     if (input.decision !== 'download' && input.decision !== 'cancel') throw new BadRequest('Choose Download once or Cancel.');
     signal.throwIfAborted();
@@ -994,7 +1005,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
         if (tool === 'workspace.expo_offer' || tool === 'workspace.expo_answer') {
           // Neither delegated tools nor preview iframes can request or answer this owner-shell card.
           if (request.headers['sec-fetch-site'] !== 'same-origin') return json(response, 403, { error: 'Use the local preview approval card.' });
-          const result = await expoSetup(tool, input, signal);
+          const result = await expoSetup({ tool, input, signal });
           if (!response.destroyed) json(response, 200, result);
           return;
         }
