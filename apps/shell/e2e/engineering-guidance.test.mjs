@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -164,6 +164,7 @@ test('an unavailable local guidance cache does not prevent an existing chat from
   const guidance = join(profile, 'agent', 'guidance');
   await mkdir(guidance, { recursive: true });
   // A file in place of the optional cache's workspace directory makes the local install unavailable.
+  await rename(join(guidance, 'ws'), join(guidance, 'original-ws'));
   await writeFile(join(guidance, 'ws'), 'This unavailable guidance cache is not chat storage.');
   const reply = await call('agent.reply', { id: appId, threadId: id, selection: { agentId: 'claude', model: 'claude-sonnet-fixture' },
     prompt: 'Continue this existing scratch chat.', preferSubagents: false });
