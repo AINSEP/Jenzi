@@ -219,7 +219,9 @@ test('Migrated hidden links and reordered rows survive a full restart in the sam
   await waitForOrder(restored, ['Apps', 'Dashboard']);
   assert.equal(await link(restored, 'Trash').count(), 0);
   await second.page.goto(fixture.shellURL + '/trash');
-  await second.page.locator('main').getByRole('heading', { name: 'Trash', exact: true }).waitFor(visible);
+  // The Trash heading includes a Jini info button in its accessible name.
+  await second.page.getByRole('main').getByRole('heading', { level: 1, name: /^Trash\b/ }).waitFor(visible);
+  assert.equal(await link(restored, 'Trash').count(), 0, 'Opening the direct route must not reveal its hidden link');
 });
 
 test('Reset sidebar links restores defaults after relaunch and leaves rail collapse alone', { timeout }, async t => {
