@@ -206,6 +206,43 @@ test('Sidebar keyboard pickup and drop reorders, Escape cancels, and Enter still
   await page.waitForURL(fixture.url + '/apps');
 });
 
+test('Same-profile tabs receive sidebar order and visibility before saving another change', { timeout }, async t => {
+  const fixture = await browserFixture(t);
+  const pageA = await fixture.page('/');
+  const pageB = await pageA.context().newPage();
+  await pageB.goto(fixture.url + '/');
+  const a = shellNav(pageA);
+  const b = shellNav(pageB);
+  await waitForOrder(a, ['Dashboard', 'Apps']);
+  await waitForOrder(b, ['Dashboard', 'Apps']);
+  await link(b, 'Settings').waitFor(visible);
+
+  await pageA.bringToFront();
+  await moveUp(a, 'Apps', 'Dashboard');
+  await movedPrefs(pageA, 'apps');
+  await a.locator('summary', { hasText: 'Sidebar links' }).click();
+  await a.getByRole('checkbox', { name: 'Settings', exact: true }).uncheck();
+  await pageA.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.hiddenItemIds.includes('settings'),
+    storageKey, { timeout: visible.timeout });
+
+  await pageB.bringToFront();
+  await waitForOrder(b, ['Apps', 'Dashboard']).catch(cause => {
+    throw new Error('Tab B did not receive the Apps reorder before saving its own change', { cause });
+  });
+  await link(b, 'Settings').waitFor({ state: 'detached', timeout: visible.timeout });
+  await b.locator('summary', { hasText: 'Sidebar links' }).click();
+  assert.equal(await b.getByRole('checkbox', { name: 'Settings', exact: true }).isChecked(), false);
+  await b.getByRole('checkbox', { name: 'Trash', exact: true }).uncheck();
+
+  for (const nav of [a, b]) {
+    await link(nav, 'Trash').waitFor({ state: 'detached', timeout: visible.timeout });
+    await waitForOrder(nav, ['Apps', 'Dashboard']);
+    assert.equal(await link(nav, 'Settings').count(), 0);
+  }
+  const saved = await movedPrefs(pageB, 'apps');
+  assert.deepEqual([...saved.hiddenItemIds].sort(), ['settings', 'trash']);
+});
+
 test('Migrated hidden links and reordered rows survive a full restart in the same profile', { timeout }, async t => {
   const fixture = await desktopFixture(t);
   const first = await fixture.launch();
