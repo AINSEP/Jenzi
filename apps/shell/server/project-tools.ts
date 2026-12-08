@@ -1,4 +1,5 @@
 import { bindMemoryReadTool, memoryToolDefinition, type ReadMemorySnapshot, type ShellObservability } from './composition/observability.ts';
+import type { PreviewViewLease } from '../composition/preview-contract.ts';
 import { observabilityWorkspaceId } from './composition/observability-routes.ts';
 import { serverLogsAgentToolCatalog } from '@jini-ai/diagnostics/server-logs/agent-tools';
 import { buildServerLogsRegistrations } from '@jini-ai/diagnostics/server-logs/tool-registrations';
@@ -224,6 +225,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   execution: ExecutionSettings, skillsTools: SkillsManagementTools, appBackend: ReturnType<typeof bindAppBackend>,
   integrations: ReturnType<typeof bindIntegrations> | undefined, ownerId: string, shippingTransport?: ShippingTransport, readMemorySnapshot?: ReadMemorySnapshot) {
   const expo = bindExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview);
+  const openPreviewView: () => PreviewViewLease = expo.openView;
   const apps = bindAppDirectory(dataDir, message => { throw new BadRequest(message); });
   const projects = createProjects(apps, host => bindWorkspacePreview(apps.location, expo, host), onChanged, observability.reporter);
   const undoOffers = new Map<string, { id: string; turnId: string; paths: string[]; expiresAt: number }>();
@@ -750,7 +752,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     } });
   }
 
-  return { dispatch, shipping, design, registrations, confirmation, beginTurn: projects.beginTurn, finishTurn: projects.finishTurn, openPreviewView: expo.openView, readSource: projects.readSource, openPhonePreview,
+  return { dispatch, shipping, design, registrations, confirmation, beginTurn: projects.beginTurn, finishTurn: projects.finishTurn, openPreviewView, readSource: projects.readSource, openPhonePreview,
     liveMetro: expo.phone.liveMetro,
     stopPhonePreview: (id: string) => stopLivePhonePreview(expo.phone, id),
     engineToolCatalog: (workspace: boolean, appEntries?: boolean, repair?: boolean) =>
@@ -759,5 +761,6 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     expoInstalled: (platform: 'expo' | 'linked') => platform === 'linked' ? expo.linked.installed() : expo.installed(),
     installApprovedExpo: (platform: 'expo' | 'linked', signal: AbortSignal) =>
       platform === 'linked' ? expo.linked.installApproved(signal) : expo.installApproved(signal),
-    watchSource: projects.watchSource, readApp: apps.summary, lastBuild: projects.lastBuild, root: apps.root, close: projects.close };
+    watchSource: projects.watchSource, readApp: apps.summary, lastBuild: projects.lastBuild, root: apps.root, close: projects.close,
+    reconcilePreview: projects.reconcilePreview, linkedMarker: projects.linkedMarker };
 }

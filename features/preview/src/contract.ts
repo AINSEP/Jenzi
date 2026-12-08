@@ -13,7 +13,18 @@ export type PreviewRepairState = {
 
 export type PreviewPlatform = 'react' | 'expo' | 'linked';
 export type PreviewRevision = { readonly revisionId: string; readonly generation: number };
+// Internal publication metadata. Only PreviewArtifact crosses the tool/renderer boundary.
+export type LinkedPreviewListeners = { staticHost: '127.0.0.1' | '::1'; staticPort: number; apiHost: '127.0.0.1' | '::1'; apiPort: number };
+export type LinkedExportIdentity = { key: string; listeners: LinkedPreviewListeners; token: string; titleLimit: number };
+export type ActiveLinkedExport = LinkedExportIdentity & { revision: string };
+type ShownDecision = { update?: { id: string; export: ActiveLinkedExport | null }; commit: () => void };
+export type PreviewViewLease = {
+  offer: (url: string | undefined, signal: AbortSignal) => Promise<number>;
+  shown: (version: number, signal: AbortSignal, decide?: () => ShownDecision | undefined) => Promise<void>;
+  close: () => Promise<void>;
+};
 export type BuiltPreview = { preview: string | null; reservation?: {
   url: string; webUrl?: string; api?: string;
+  linked?: LinkedExportIdentity;
   activate: (revision: PreviewRevision) => Promise<boolean>; release: () => Promise<void>;
 } };

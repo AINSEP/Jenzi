@@ -6,14 +6,22 @@ import { fileURLToPath } from 'node:url';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import { transform } from 'esbuild';
 import { parseAst } from 'vite';
+import type { ActiveLinkedExport, LinkedPreviewListeners, PreviewArtifact } from '../contract.ts';
 import type { ExpoHost, PreviewPortPlan } from './expo-host.ts';
-import { exists, expoRegistry, ExpoSetupRequired, exportBytes, maxExportCacheBytes, waitForExpoLock, type createExpoCache } from './expo-cache.ts';
+import { exists, expoRegistry, ExpoSetupRequired, exportBytes, linkedBindingFile, maxExportCacheBytes, waitForExpoLock, type createExpoCache } from './expo-cache.ts';
 type Files = Record<string, string>;
 
 const webBuilder = fileURLToPath(new URL('./linked-web-build.mjs', import.meta.url));
 type Loopback = '127.0.0.1' | '::1';
-export type LinkedPreviewListeners = { staticHost: Loopback; staticPort: number; apiHost: Loopback; apiPort: number };
+export type { LinkedPreviewListeners } from '../contract.ts';
 const loopbackOrigin = (host: Loopback, port: number) => `http://${host === '::1' ? '[::1]' : host}:${port}`;
+const unavailable = 'Linked preview unavailable. Its saved export could not be verified.';
+const conflict = 'Linked preview port conflict. Close the other listener and restart Jenzi.';
+type Restored = { artifact: PreviewArtifact; record: ActiveLinkedExport } | { error: string };
+function linkedBinding({ key, listeners, token, titleLimit }: Omit<ActiveLinkedExport, 'revision'>) {
+  const { staticHost, staticPort, apiHost, apiPort } = listeners;
+  return createHash('sha256').update(JSON.stringify([key, staticHost, staticPort, apiHost, apiPort, token, titleLimit])).digest('hex');
+}
 const pinned = ['package.json', 'package-lock.json', 'tsconfig.json', 'apps/web/index.html', 'apps/mobile/index.js',
   'apps/mobile/app.json', 'apps/mobile/package.json', 'apps/mobile/metro.config.cjs'] as const;
 const relativeSource = /^(?:apps\/(?:web|mobile)\/src\/|packages\/core\/)(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:jsx?|tsx?|css|json)$/;
@@ -95,7 +103,9 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
   const apiHost = listeners?.apiHost ?? '127.0.0.1';
   const boards = new Map<string, BoardRecord<Board>>();
   const tokens = new Map<string, BoardRecord<Board>>();
+  const published = new Set<string>();
   let pair: ReturnType<typeof listen> | undefined;
+  let restoredEndpoints: LinkedPreviewListeners | undefined;
   const shutdown = new AbortController();
   const templateModules = join(template, 'node_modules');
   const batch = join(dataDir, 'expo', 'linked-sdk-' + expoVersion);
@@ -140,6 +150,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
       board.token = undefined;
     }
     if (permanent) boards.delete(id);
+    for (const key of published) if (key.startsWith(id + '/')) published.delete(key);
   }
 
   function applyBoardCommand(record: BoardRecord<Board>, command: unknown, titleLimit = record.titleLimit): Board {
@@ -196,7 +207,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     response.end(JSON.stringify(record.board));
   }
 
-  async function listen() {
+  async function listen(exact = listeners) {
     let staticOrigin: string | undefined;
     const api = await portPlan.bind('Board API', async (port) => {
       const server = createServer((req, res) => {
@@ -208,7 +219,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
       server.requestTimeout = 10_000;
       await listenTcp(server, port, apiHost);
       return server;
-    }, listeners?.apiPort);
+    }, exact?.apiPort);
     const apiOrigin = loopbackOrigin(apiHost, api.port);
     const closeApi = () => new Promise<void>((resolve) => {
       api.value.close(() => { api.release(); resolve(); });
@@ -219,6 +230,16 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
         const origin = loopbackOrigin(staticHost, port);
         return serveStatic({
           root: dataDir, configFile: false, publicDir: false, appType: 'mpa', build: { outDir: cache.directory },
+          plugins: [{ name: 'jenzi-linked-exports', configurePreviewServer(server) {
+            server.middlewares.use((req, res, next) => {
+              let segments: string[] = [];
+              try { segments = decodeURIComponent((req.url ?? '').split('?')[0]).split('/'); } catch { /* Not an export path. */ }
+              const [, id, hash, ...asset] = segments;
+              if (!segments[0] && asset.length && published.has(id + '/' + hash) &&
+                !asset.some(part => part === '.' || part === '..' || part === linkedBindingFile || /[\\\u0000]/.test(part))) next();
+              else res.writeHead(404).end();
+            });
+          } }],
           preview: { host: staticHost, port, strictPort: true, cors: false, headers: {
             // Let React submit handlers run. form-action still prevents a network form submission.
             'Content-Security-Policy': "default-src 'none'; sandbox allow-scripts allow-forms; frame-ancestors " + shellOrigin
@@ -228,15 +249,77 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
             'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
           } },
         });
-      }, listeners?.staticPort);
+      }, exact?.staticPort);
       staticOrigin = loopbackOrigin(staticHost, assets.port);
-      return { staticOrigin, apiOrigin, async close() {
+      return { staticOrigin, apiOrigin, listeners: { staticHost, apiHost, staticPort: assets.port, apiPort: api.port }, async close() {
         await Promise.allSettled([closeApi(), assets.value.close().finally(assets.release)]);
       } };
     } catch (error) {
       await closeApi();
       throw error;
     }
+  }
+
+  function endpointsMatch(a: LinkedPreviewListeners, b: LinkedPreviewListeners) {
+    return a.staticHost === b.staticHost && a.apiHost === b.apiHost && a.staticPort === b.staticPort && a.apiPort === b.apiPort;
+  }
+
+  function allowedEndpoints(value: LinkedPreviewListeners | undefined): value is LinkedPreviewListeners {
+    return Boolean(value && value.staticHost === staticHost && value.apiHost === apiHost &&
+      portPlan.allowsExact?.(value.staticPort) && portPlan.allowsExact?.(value.apiPort) &&
+      (staticHost !== apiHost || value.staticPort !== value.apiPort) && (!listeners || endpointsMatch(value, listeners)));
+  }
+
+  async function reconcile(isLinkedApp: (id: string) => Promise<boolean>) {
+    const outcomes = new Map<string, Restored>();
+    const ready: [string, ActiveLinkedExport][] = [];
+    const tokenCounts = new Map<string, number>();
+    // An unreadable index cannot prove any identity. Do not prevent the shell itself from opening.
+    const rows = await cache.activeLinked().catch(() => []);
+    for (const [id, record] of rows) {
+      if (!host.isAppId(id)) continue;
+      // Never trust a persisted port, key, app ID or token as proof of ownership.
+      if (!record || typeof record.revision !== 'string' || !/^[a-f0-9]{64}$/.test(record.revision) ||
+        typeof record.token !== 'string' || !host.isAppId(record.token) ||
+        !Number.isInteger(record.titleLimit) || record.titleLimit < 1 || record.titleLimit > 1000 ||
+        !allowedEndpoints(record.listeners) || !await isLinkedApp(id) ||
+        typeof record.key !== 'string' || !await cache.completeLinkedExport(id, record.key, linkedBinding(record))) {
+        outcomes.set(id, { error: unavailable });
+        continue;
+      }
+      ready.push([id, record]);
+      tokenCounts.set(record.token, (tokenCounts.get(record.token) ?? 0) + 1);
+    }
+    const eligible = ready.filter(([id, record]) => {
+      if (tokenCounts.get(record.token) === 1) return true;
+      outcomes.set(id, { error: unavailable });
+      return false;
+    });
+    const requested = eligible[0]?.[1].listeners;
+    if (!requested) return outcomes;
+    if (!eligible.every(([, record]) => endpointsMatch(record.listeners, requested))) {
+      // A shared pair cannot be rebound to contradictory endpoints. Do not guess which record wins.
+      for (const [id] of eligible) outcomes.set(id, { error: unavailable });
+      return outcomes;
+    }
+    restoredEndpoints = requested;
+    try {
+      const { staticOrigin, apiOrigin } = await (pair = listen(requested));
+      for (const [id, record] of eligible) {
+        const board = boardFor(id);
+        board.token = record.token;
+        board.titleLimit = record.titleLimit;
+        tokens.set(record.token, board);
+        published.add(record.key);
+        outcomes.set(id, { record, artifact: { key: record.key, revision: record.revision,
+          expoUrl: staticOrigin + '/' + record.key + '/index.html', webUrl: staticOrigin + '/' + record.key + '/web.html',
+          nativeCommand: 'EXPO_PUBLIC_BOARD_API=' + apiOrigin + '/' + record.token + ' npm run ios' } });
+      }
+    } catch {
+      pair = undefined;
+      for (const [id] of eligible) outcomes.set(id, { error: conflict });
+    }
+    return outcomes;
   }
 
   async function pinnedFiles(files: Files) {
@@ -265,7 +348,10 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
       throw new Error('Web build failed: linked stylesheet imports and file URLs are not supported.');
     }
     const expoBin = join(modules, expoCli);
-    const { staticOrigin, apiOrigin } = await (pair ??= listen().catch((error: unknown) => { pair = undefined; throw error; }));
+    const { staticOrigin, apiOrigin, listeners: endpoints } = await (pair ??= listen(restoredEndpoints ?? listeners).catch((error: unknown) => {
+      pair = undefined;
+      throw restoredEndpoints ? new Error(conflict) : error;
+    }));
     const board = boardFor(id);
     const titleLimit = await previewTitleLimit(files);
     const token = board.token ??= randomUUID();
@@ -273,12 +359,17 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     const api = apiOrigin + '/' + token;
     const hash = createHash('sha256').update(JSON.stringify([token, metro, 'preview-storage-v1', Object.entries(files).sort()])).digest('hex').slice(0, 24);
     const key = id + '/' + hash;
+    const linked = { key, listeners: endpoints, token, titleLimit };
     const expoUrl = staticOrigin + '/' + key + '/index.html';
     const webUrl = staticOrigin + '/' + key + '/web.html';
     function withBoardRule(reservation: NonNullable<Awaited<ReturnType<Cache['reserve']>>>) {
-      return { ...reservation, url: expoUrl, webUrl, api, async activate(revision: Parameters<typeof reservation.activate>[0]) {
+      return { ...reservation, url: expoUrl, webUrl, api, linked,
+        async activate(revision: Parameters<typeof reservation.activate>[0]) {
         const active = await reservation.activate(revision);
-        if (active) board.titleLimit = titleLimit;
+        if (active) {
+          board.titleLimit = titleLimit;
+          published.add(key);
+        }
         return active;
       } };
     }
@@ -321,6 +412,9 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
       await Promise.all([
         readFile(join(web, 'index.html'), 'utf8').then(html => writeFile(join(phone, 'web.html'), enableStaticPreviewStorage(html))),
         readFile(join(phone, 'index.html'), 'utf8').then(html => writeFile(join(phone, 'index.html'), enableStaticPreviewStorage(html))),
+        // Bind the saved row to the actual export before publishing it. An invalid row must
+        // never participate in cross-app endpoint or token checks. No bearer is stored here.
+        writeFile(join(phone, linkedBindingFile), linkedBinding(linked), { mode: 0o600 }),
       ]);
       await rename(join(web, 'web-assets'), join(phone, 'web-assets'));
       const bytes = await exportBytes(phone);
@@ -331,7 +425,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     } finally { await rm(stage, { recursive: true, force: true }); }
   }
 
-  return { render, phone, board, revoke, installApproved, installed: async () => Boolean(await installedModules()), async close() {
+  return { render, reconcile, phone, board, revoke, installApproved, installed: async () => Boolean(await installedModules()), async close() {
     shutdown.abort();
     if (pair) await pair.then((listeners) => listeners.close(), () => {});
   } };

@@ -5,6 +5,7 @@ import type { PreviewOptions, InlineConfig, PreviewServer } from 'vite';
 type Role = 'linked web' | 'Board API' | 'Expo preview' | 'phone gateway' | 'Metro';
 
 export interface PreviewPortPlan {
+  allowsExact?(port: number): boolean;
   bind<T>(role: Role, start: (port: number) => T | Promise<T>, exact?: number):
     Promise<{ port: number; value: T; release: () => void }>;
 }

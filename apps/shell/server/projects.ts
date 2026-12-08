@@ -6,7 +6,7 @@ import { join, sep } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
 import { createGuardedFileReader, createNodeGuardedReaderFilesystem, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { openFileTreeProject, ProjectError, type FileChange, type FileTreeProject, type ProjectFilesystemPort, type RevisionToken } from '@jini-ai/vibecoding/node';
-import { isEditableSourcePath, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { isEditableSourcePath, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { dependencyPins, installPackage, type packagePin } from './dependencies.ts';
 import { createTurnChanges } from './turn-changes.ts';
@@ -44,6 +44,9 @@ export type WorkspacePreviewHost = {
   waitForWork: <T>(work: Promise<T>, signal: AbortSignal) => Promise<T>;
 };
 export type WorkspacePreviewPort = {
+  reconcile: (isLinkedApp: (id: string) => Promise<boolean>) => Promise<void>;
+  linkedMarker: (artifact: PreviewArtifact) => ActiveLinkedExport | undefined;
+  sourceChanged: (id: string) => void;
   build: (id: string, platform: AppPlatform, files: Files, signal: AbortSignal) => Promise<BuiltPreview>;
   rememberBuild: (id: string, revision: RevisionToken, output: BuiltPreview) => Promise<PreviewView>;
   rememberBuildFailure: (id: string, revision: string | null, error: unknown) => void;
@@ -232,6 +235,7 @@ export function createProjects({ location, summary, root }: {
           // Opening the Jini project captures external source changes without rewriting them.
           void withProject(id, (project) => project.getRevision()).then((next) => {
             const changed = next.generation !== generation || captureFailed;
+            if (!signal.aborted && generation !== undefined && next.generation !== generation) preview.sourceChanged(id);
             generation = next.generation;
             captureFailed = false;
             if (changed && !signal.aborted) onChanged(id);
@@ -343,6 +347,7 @@ export function createProjects({ location, summary, root }: {
           const source = { files, platform, changes: [...changes, ...removals], revision: result.revision };
           turns.committed(id, previous, source, turnId);
           if (!editorSave) await preview.rememberBuild(id, result.revision, projectPreview);
+          else preview.sourceChanged(id);
           const { preview: html, reservation } = projectPreview;
           return { ...source, preview: html, expoPreviewUrl: reservation?.url, webPreviewUrl: reservation?.webUrl };
         } catch (error) {
@@ -417,6 +422,10 @@ export function createProjects({ location, summary, root }: {
   }
 
   return { withAppRemoval, readWorkspace, readSource, readShippingSource, readPreview: preview.readPreview, update, addPackage,
+    reconcilePreview: () => preview.reconcile(async id => {
+      const app = await summary(id).catch(() => undefined);
+      return app?.id === id && app.platform === 'linked';
+    }), linkedMarker: (artifact: PreviewArtifact) => preview.linkedMarker(artifact),
     beginTurn: (id: string, snapshot: WorkspaceSource, cwd: string, previewRepair?: true) => turns.begin(id, snapshot, cwd, () =>
       sourcePaths(sourceReader(cwd), snapshot.platform), path =>
       sourcePolicy({ relativePath: path, platform: snapshot.platform })

@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, session } from 'electron';
 import { spawn, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { bindMemoryHost } from './composition/desktop/memory-host.ts';
 import { bindDesktopMemory } from './composition/desktop/memory-sampler.ts';
@@ -98,8 +99,8 @@ function openWindow({ url, title, width = 1440, height = 900, minWidth = 1024, m
 
 /** Bind native preview actions to the main frame of the current shell or its own pop-out. */
 /** @param {Awaited<ReturnType<typeof startShell>>} shell
- * @param {{ownerPreload: string, speechPort?: Parameters<typeof bindSpeechHost>[0]['port']}} voice */
-function bindPreviewWindows(shell, { ownerPreload, speechPort }) {
+ * @param {{ownerPreload: string, speechPort?: Parameters<typeof bindSpeechHost>[0]['port'], isQuitting: () => boolean}} voice */
+function bindPreviewWindows(shell, { ownerPreload, speechPort, isQuitting }) {
   /** @type {BrowserWindow | undefined} */
   let owner;
   /** @type {{ window: BrowserWindow, appId: string } | undefined} */
@@ -130,11 +131,14 @@ function bindPreviewWindows(shell, { ownerPreload, speechPort }) {
     const size = app.platform === 'expo'
       ? { width: 420, height: 780, minWidth: 340, minHeight: 520 }
       : { width: 1100, height: 780, minWidth: 560, minHeight: 420 };
-    const window = openWindow({ ...size, url: shell.url + livePreviewPath(appId), title: `${app.name} — Preview` });
+    const previewWindowId = randomUUID();
+    const window = openWindow({ ...size, url: shell.url + livePreviewPath(appId) + '&previewWindow=' + previewWindowId, title: `${app.name} — Preview` });
     const entry = { window, appId };
     preview = entry;
     previous?.window.close();
     window.once('closed', () => {
+      // A native pop-out close with the owner still open is deliberate. Owner teardown and quit are not.
+      if (!isQuitting() && owner && !owner.isDestroyed()) void shell.closePreviewWindow(previewWindowId).catch(() => {});
       if (preview !== entry) return;
       preview = undefined;
       if (!owner || owner.isDestroyed()) return;
@@ -196,8 +200,9 @@ export async function startDesktop({ speechPort } = {}) {
   });
   readPreviews = shell.memoryPreviews;
   let closeBindings = () => {};
+  let quitting = false;
   try {
-    const { open: openShellWindow, closeSpeech, ownerContents } = bindPreviewWindows(shell, { ownerPreload, speechPort });
+    const { open: openShellWindow, closeSpeech, ownerContents } = bindPreviewWindows(shell, { ownerPreload, speechPort, isQuitting: () => quitting });
     closeBindings = closeSpeech;
     const closeMemory = bindMemoryHost({ ipcMain, origin: shell.url, paths: ownerPaths, ownerContents,
       readSnapshot: readMemorySnapshot, stopPhonePreview: shell.stopPhonePreview });
@@ -210,6 +215,7 @@ export async function startDesktop({ speechPort } = {}) {
     for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => app.quit());
     app.once('before-quit', (event) => {
       event.preventDefault();
+      quitting = true;
       closeBindings();
       void shell.close().finally(() => app.quit());
     });

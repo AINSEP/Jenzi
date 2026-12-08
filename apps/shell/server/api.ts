@@ -17,7 +17,7 @@ import { createSseStream } from '@jini-ai/core/contracts/server';
 import { createInactivityWatchdog } from '@jini-ai/daemon';
 import { sendWebResponse } from '@jini-ai/http-kit/node-bridge';
 import { createConfirmationStore, renderConfirmationDocument } from '@jini-ai/ui/mcp-ui/surfaces';
-import { appIdPattern, engineNames, phonePreviewOperation, type AgentReply, type EngineId, type EngineSelection, type PreviewRuntimeReport, type WindowEvent } from '../src/shared/contracts.ts';
+import { appIdPattern, engineNames, phonePreviewOperation, type AgentReply, type EngineId, type EngineSelection, type PreviewArtifact, type PreviewRuntimeReport, type WindowEvent } from '../src/shared/contracts.ts';
 import { maxPreviewErrorLength, previewRenderFailureMessage, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { bindChat, operator } from './composition/slices/chat.ts';
 import { attachedFolders, bindFolders, FolderPickerBusy } from './composition/slices/chat-folders.ts';
@@ -108,10 +108,10 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
   }
   const chatIncident = (error: unknown) => incident(error, 'Run engine', 'jenzi.chat',
     'Jenzi could not finish this reply.', 'Try sending your message again.');
-  type Offer = { revision?: string; key?: string; reportsErrors: boolean };
+  type Offer = { revision?: string; key?: string; reportsErrors: boolean; linked?: ReturnType<ReturnType<typeof createProjectTools>['linkedMarker']> };
   type Shown = { version: number; visible: boolean; order: number; artifact: Offer };
   type PreviewConnection = {
-    id: string; windowId?: string; offers: Map<number, Offer>; shown?: Shown;
+    id: string; windowId?: string; offers: Map<number, Offer>; shown?: Shown; deliberatelyClosed?: true;
     errors: (PreviewRuntimeReport & { revision: string; key?: string })[];
     observedKey?: string;
     lease: ReturnType<ReturnType<typeof createProjectTools>['openPreviewView']>;
@@ -139,6 +139,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     ownerId: operator.id, observability, skills: skills.service, guidance: guidanceSeed, testOrigin: externalMcpTestOrigin });
   const projects = createProjectTools(dataDir, origin, notifyWorkspace, portPlan, linkedPreview, previewObservation, plugins, agentPlugins, observability, execution,
     skills.bindManagementTools(), appBackend, integrations, operator.id, shippingTransport, readMemorySnapshot);
+  await projects.reconcilePreview();
   const { designId } = projects.design;
   const { agents, history, attachments } = bindChat({ dataDir, repoRoot, origin, projects, portPlan, observability,
     agyConfigHome, providerAdapters, installedSkills });
@@ -279,17 +280,60 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     notify();
   }
 
+  function acknowledgePreview(viewId: string, view: PreviewConnection, version: number, artifact: Offer, visible: boolean, signal: AbortSignal) {
+    const order = ++shownOrder;
+    return view.lease.shown(version, signal, () => {
+      if (previewViews.get(viewId) !== view || (visible && (!view.notify || view.deliberatelyClosed)) || (view.shown &&
+        (version < view.shown.version || version === view.shown.version && order < view.shown.order))) return;
+      const wasLinked = view.shown?.visible && view.shown.artifact.linked;
+      const next = { version, visible, order, artifact };
+      const commit = () => {
+        view.shown = next;
+        for (const offered of view.offers.keys()) if (offered < version) view.offers.delete(offered);
+      };
+      if (visible ? !artifact.linked : !wasLinked) return { commit };
+      // Keep one marker per app. An explicit hide only removes the last visible linked view.
+      let latest: Shown | undefined;
+      for (const other of previewViews.values()) {
+        const shown = other === view ? next : other.shown;
+        if (other.id === view.id && shown?.visible && shown.artifact.linked && (!latest || latest.order < shown.order)) latest = shown;
+      }
+      return { update: { id: view.id, export: latest?.artifact.linked ?? null }, commit };
+    });
+  }
+
+  async function closePreviewWindow(windowId: string) {
+    if (shutdown.signal.aborted) return;
+    // A deliberate close accepted before quit must finish its locked write during the drain.
+    const signal = new AbortController().signal;
+    const task = (async () => {
+      for (const [viewId, view] of previewViews) {
+        if (view.windowId !== windowId) continue;
+        view.deliberatelyClosed = true;
+        const shown = view.shown;
+        if (shown?.visible && shown.artifact.linked) {
+          await acknowledgePreview(viewId, view, shown.version, shown.artifact, false, signal);
+        }
+      }
+    })();
+    pending.add(task);
+    try { await task; }
+    finally { pending.delete(task); }
+  }
+
   async function previewAction(tool: string, input: Record<string, unknown>, signal: AbortSignal) {
     const id = string(input.id, 36);
-    const view = previewViews.get(string(input.viewId, 36));
+    const viewId = string(input.viewId, 36);
+    const view = previewViews.get(viewId);
     if (!view || view.id !== id) throw new BadRequest('Reconnect the preview view and try again.');
     if (tool === 'workspace.preview') {
       const preview = await projects.dispatch('workspace.preview', { id }, signal);
-      const { artifact } = preview;
+      const artifact: PreviewArtifact | null = preview.artifact;
       const url = artifact && 'expoUrl' in artifact ? artifact.expoUrl : undefined;
       const leaseVersion = await view.lease.offer(url, signal);
       view.offers.set(leaseVersion, { revision: artifact?.revision,
         key: artifact?.key,
+        linked: artifact ? projects.linkedMarker(artifact) : undefined,
         reportsErrors: Boolean(artifact && ('html' in artifact || artifact.webUrl)) });
       return { ...preview, leaseVersion };
     }
@@ -299,12 +343,8 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     // An older acknowledgement or report can arrive after the shell has replaced its frame.
     if (!artifact) return {};
     if (tool === 'workspace.preview_shown') {
-      const order = ++shownOrder;
-      await view.lease.shown(version, signal);
-      if (!view.shown || version > view.shown.version || version === view.shown.version && order > view.shown.order) {
-        view.shown = { version, visible: input.visible !== false, order, artifact };
-        for (const offered of view.offers.keys()) if (offered < version) view.offers.delete(offered);
-      }
+      if (input.visible !== undefined && typeof input.visible !== 'boolean') throw new BadRequest('Invalid preview visibility.');
+      await acknowledgePreview(viewId, view, version, artifact, input.visible !== false, signal);
       return {};
     }
     if (artifact.reportsErrors && artifact.revision && artifact.revision === input.revision) {
@@ -848,7 +888,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     return { sharedAppIds, owned: metro ? [{ ...metro, kind: 'metro' }] : [] };
   }
 
-  return { handle, readApp: projects.readApp, memoryPreviews, stopPhonePreview: projects.stopPhonePreview, async close() {
+  return { handle, readApp: projects.readApp, memoryPreviews, stopPhonePreview: projects.stopPhonePreview, closePreviewWindow, async close() {
     shutdown.abort();
     for (const view of previewViews.values()) clearTimeout(view.expiry);
     await Promise.allSettled([terminals.close(), agents.dispose(), ...pending]);

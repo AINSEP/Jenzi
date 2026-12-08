@@ -110,12 +110,17 @@ export async function startShell({
         deny: ['**/apps/shell/composition/desktop/**',
           '**/.env*', '**/secrets.json*', '**/.jenzi-secrets-key*', '**/.jenzi-integrations-key*', '**/integrations.sqlite*', '**/.trash-apps/**', '*.{crt,pem}', '**/.git/**', '**/ADS-memory/**', '**/.claude/**', '**/features/app-backend/src/server/**', '**/features/appearance/src/server/**', '**/features/apps/src/server/**', '**/features/chat/src/server/**', '**/features/design/src/server/**', '**/features/preview/src/server/**', '**/features/observability/src/server/**', '**/features/secrets/src/server/**', '**/features/shipping/src/server/**', '**/features/terminal/src/server/**', '**/features/trash/src/server/**'] } },
     plugins: [{ name: 'jenzi-local-tools', configureServer(vite) { vite.middlewares.use(api.handle); } }],
-  }));
+  })).catch(async error => {
+    // The API can already own restored listeners before Vite creates the shell server.
+    await api.close().catch(() => {});
+    throw error;
+  });
   try { await server.listen(); }
   catch (error) {
     await Promise.allSettled([api.close(), server.close()]);
     if (portInUse(error)) throw new Error(`Jenzi shell port ${shellPort} is in use. Set JENZI_PORT to a free port in the range.`);
     throw error;
   }
-  return { url, readApp: api.readApp, memoryPreviews: api.memoryPreviews, stopPhonePreview: api.stopPhonePreview, close: async () => { await Promise.all([api.close(), server.close()]); } };
+  return { url, readApp: api.readApp, memoryPreviews: api.memoryPreviews, stopPhonePreview: api.stopPhonePreview,
+    closePreviewWindow: api.closePreviewWindow, close: async () => { await Promise.all([api.close(), server.close()]); } };
 }

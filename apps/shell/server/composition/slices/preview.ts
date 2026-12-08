@@ -60,8 +60,11 @@ export function bindWorkspacePreview(location: (id: string) => string, expo: Exp
       return { preview: null, reservation: await expo.render(id, files, signal) };
     },
   };
+  const cache = createPreviewBuildCache(host, compiler);
   return {
-    ...createPreviewBuildCache(host, compiler), build: compiler.build, close: expo.close, removeApp: expo.removeApp,
+    ...cache, async reconcile(isLinkedApp) {
+      for (const [id, seed] of await expo.linked.reconcile(isLinkedApp)) cache.seedLinked(id, seed);
+    }, close: expo.close, removeApp: expo.removeApp,
     isLinkedScaffold, isLinkedSourcePath,
   };
 }

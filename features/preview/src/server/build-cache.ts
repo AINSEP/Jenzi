@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { redactSecrets } from '@jini-ai/core';
-import type { BuiltPreview, PreviewBuildStatus, PreviewPlatform, PreviewRevision, PreviewView } from '../contract.ts';
+import type { ActiveLinkedExport, BuiltPreview, PreviewArtifact, PreviewBuildStatus, PreviewPlatform, PreviewRevision, PreviewView } from '../contract.ts';
 
 type PendingBuild = { view: Promise<PreviewView>; forced: boolean; abort: AbortController; waiters: number };
-type BuildEntry = { revisionId?: string; lastGood: PreviewView['artifact']; result?: PreviewView; pending?: PendingBuild };
+type BuildEntry = { revisionId?: string; lastGood: PreviewView['artifact']; result?: PreviewView; pending?: PendingBuild; restored?: true };
 
 type Files = Record<string, string>;
 type PreviewBuildHost = {
@@ -24,6 +24,7 @@ type PreviewCompiler = {
 export function createPreviewBuildCache(host: PreviewBuildHost, preview: PreviewCompiler) {
   const builds = new Map<string, BuildEntry>();
   const lastBuilds = new Map<string, PreviewBuildStatus>();
+  const linkedExports = new WeakMap<PreviewArtifact, ActiveLinkedExport>();
 
   function buildEntry(id: string) {
     const entry = builds.get(id) ?? { lastGood: null };
@@ -32,9 +33,23 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
     // One result and one last good artifact per recent app. Active builds finish before eviction.
     for (const [oldId, older] of builds) {
       if (builds.size <= 8) break;
-      if (oldId !== id && !older.pending) builds.delete(oldId);
+      if (oldId !== id && !older.pending && !older.restored) builds.delete(oldId);
     }
     return entry;
+  }
+
+  function seedLinked(id: string, seed: { error: string } | { artifact: PreviewArtifact; record: ActiveLinkedExport }) {
+    const result = 'error' in seed ? { artifact: null, error: seed.error } : { artifact: seed.artifact };
+    const revisionId = result.artifact?.revision;
+    builds.set(id, { result, lastGood: result.artifact, revisionId, restored: true });
+    if ('record' in seed) linkedExports.set(seed.artifact, seed.record);
+    lastBuilds.set(id, 'error' in seed ? { ok: false, revision: null, error: seed.error } : { ok: true, revision: seed.artifact.revision });
+  }
+
+  function build(id: string, platform: PreviewPlatform, files: Files, signal: AbortSignal) {
+    const entry = builds.get(id);
+    if (entry?.restored && entry.result?.error) throw new Error(entry.result.error);
+    return preview.build(id, platform, files, signal);
   }
 
   async function rememberBuild(id: string, revision: PreviewRevision, output: BuiltPreview) {
@@ -56,6 +71,8 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
       } : pair ? { key, expoUrl: pair.url, revision: revision.revisionId }
         : output.preview ? { key, html: output.preview, revision: revision.revisionId } : null;
       entry.revisionId = revision.revisionId;
+      if (pair?.linked && entry.lastGood) linkedExports.set(entry.lastGood, { ...pair.linked, revision: revision.revisionId });
+      entry.restored = undefined;
     }
     entry.result = { artifact: entry.lastGood };
     if (before || entry.lastGood) host.onChanged(id);
@@ -79,7 +96,7 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
       if (platform === 'expo') await preview.assertExpoInstalled();
       if (!force && entry.revisionId === revision.revisionId && entry.result) return entry.result;
       try {
-        output = await preview.build(id, platform, files, signal);
+        output = await build(id, platform, files, signal);
         signal.throwIfAborted();
         return await rememberBuild(id, revision, output);
       } catch (error) {
@@ -111,6 +128,8 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
       await host.waitForWork(writing.catch(() => {}), signal);
       return readPreview(id, { force, signal });
     }
+    if (!active && entry.restored && entry.result && (!force || entry.result.error)) return entry.result;
+    if (force) entry.restored = undefined;
     const pending = active ?? (() => {
       const abort = new AbortController();
       const workSignal = AbortSignal.any([abort.signal, host.signal]);
@@ -123,10 +142,18 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
   }
 
   return {
-    readPreview, rememberBuild, rememberBuildFailure,
+    build, readPreview, rememberBuild, rememberBuildFailure, seedLinked,
+    linkedMarker: (artifact: PreviewArtifact) => linkedExports.get(artifact),
     lastBuild: (id: string) => lastBuilds.get(id) ?? null,
     pendingBuild: (id: string) => builds.get(id)?.pending?.view,
     pendingBuilds: () => [...builds.values()].flatMap(entry => entry.pending ? [entry.pending.view] : []),
+    sourceChanged(id: string) {
+      const entry = builds.get(id);
+      if (entry?.restored && !entry.result?.error) {
+        entry.result = undefined;
+        entry.restored = undefined;
+      }
+    },
     invalidate(id: string) { buildEntry(id).result = undefined; },
     evict(id: string) { builds.delete(id); lastBuilds.delete(id); },
   };

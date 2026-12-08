@@ -1,1 +1,1 @@
-export type { BuiltPreview, PreviewView, PreviewArtifact, PreviewBuildStatus, PreviewObservation, PreviewRuntimeReport, PreviewStatus, PreviewRepairState } from '@jenzi/preview/contract';
+export type { ActiveLinkedExport, BuiltPreview, PreviewView, PreviewViewLease, PreviewArtifact, PreviewBuildStatus, PreviewObservation, PreviewRuntimeReport, PreviewStatus, PreviewRepairState } from '@jenzi/preview/contract';

@@ -82,7 +82,9 @@ export function createPortPlan(shellPort = Number(process.env.JENZI_PORT ?? defa
     throw exhausted(role);
   }
 
-  return { shellPort, ownerDefaults, bind, candidates, claim, exhausted };
+  const allowsExact = (port: number) => Number.isInteger(port) && port >= first && port <= last && port !== shellPort
+    && !(range === undefined && port === defaultShell);
+  return { shellPort, ownerDefaults, bind, candidates, claim, exhausted, allowsExact };
 }
 
 export type PortPlan = ReturnType<typeof createPortPlan>;

@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { access, mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
+import { access, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { withFileLock, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { createNodeDurableJsonPorts } from '@jini-ai/platform/fs/durable-json';
-import type { PreviewRevision as RevisionToken } from '../contract.ts';
+import type { ActiveLinkedExport, PreviewRevision as RevisionToken, PreviewViewLease } from '../contract.ts';
 
 export const maxExportCacheBytes = 64 * 1024 * 1024;
 export const expoRegistry = 'https://registry.npmjs.org/';
@@ -12,10 +12,12 @@ export class ExpoSetupRequired extends Error {
   constructor() { super('Use the preview approval card to download the Expo dependencies.'); }
 }
 const hashPattern = /^[a-f0-9]{24}$/;
+export const linkedBindingFile = '.jenzi-linked-binding';
 type GoodExport = { key: string; revision: RevisionToken };
 type Pins = {
   lastGood: Record<string, GoodExport>;
   leases: Record<string, { owner: string; pid: number; keys: string[] }>;
+  activeLinked?: Record<string, ActiveLinkedExport>;
 };
 
 function missing(error: NodeJS.ErrnoException) {
@@ -67,15 +69,31 @@ export function createExpoCache(work: string, isAppId: (value: string) => boolea
 
   async function read(): Promise<Pins> {
     const raw = await readFile(manifest, 'utf8').catch((error: NodeJS.ErrnoException) => { missing(error); return undefined; });
-    return raw === undefined ? { lastGood: {}, leases: {} } : JSON.parse(raw);
+    if (raw === undefined) return { lastGood: {}, leases: {} };
+    try { return JSON.parse(raw); }
+    catch { throw new Error('The Expo preview index could not be read.'); }
   }
 
-  const write = (pins: Pins) => writeJsonFileAtomicAsync({ filePath: manifest, data: pins });
+  const write = (pins: Pins) => writeJsonFileAtomicAsync({ filePath: manifest, data: pins }, { mode: 0o600 });
+
+  async function completeLinkedExport(id: string, key: string, binding: string) {
+    if (!isAppId(id) || !key.startsWith(id + '/') || !hashPattern.test(key.slice(id.length + 1))) return false;
+    const dir = join(directory, key);
+    try {
+      if (await realpath(dir) !== join(await realpath(directory), key)) return false;
+      const files = await Promise.all(['index.html', 'web.html'].map(file => lstat(join(dir, file))));
+      if (!files.every(info => info.isFile() && info.size > 0)) return false;
+      const proofPath = join(dir, linkedBindingFile);
+      const proof = await lstat(proofPath);
+      return proof.isFile() && proof.size === binding.length && await readFile(proofPath, 'utf8') === binding;
+    } catch { return false; }
+  }
 
   /** Select victims before deleting anything, so a pinned-capacity refusal leaves the cache intact. */
   async function evictionPlan(pins: Pins, key: string, bytes: number) {
     const id = key.split('/')[0];
     const protectedKeys = new Set([...Object.values(pins.lastGood).map((record) => record.key),
+      ...Object.values(pins.activeLinked ?? {}).flatMap(record => typeof record?.key === 'string' ? [record.key] : []),
       ...Object.values(pins.leases).flatMap((lease) => lease.keys), key]);
     const apps = await readdir(directory, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
       missing(error);
@@ -131,6 +149,7 @@ export function createExpoCache(work: string, isAppId: (value: string) => boolea
             if (!Number.isSafeInteger(record.pid) || record.pid < 1 || !processIdentity.isAlive({ pid: record.pid })) delete pins.leases[lease];
           }
           if (Object.values(pins.lastGood).some((record) => record.key === key)
+            || Object.values(pins.activeLinked ?? {}).some(record => record?.key === key)
             || Object.values(pins.leases).some((record) => record.keys.includes(key))) {
             throw new Error('The pinned Expo export is incomplete. Its files were not replaced.');
           }
@@ -188,6 +207,10 @@ export function createExpoCache(work: string, isAppId: (value: string) => boolea
       const pins = await read();
       let changed = Object.hasOwn(pins.lastGood, id);
       delete pins.lastGood[id];
+      if (pins.activeLinked && Object.hasOwn(pins.activeLinked, id)) {
+        delete pins.activeLinked[id];
+        changed = true;
+      }
       for (const [slot, lease] of Object.entries(pins.leases)) {
         const keys = lease.keys.filter(key => !key.startsWith(id + '/'));
         if (keys.length === lease.keys.length) continue;
@@ -201,7 +224,7 @@ export function createExpoCache(work: string, isAppId: (value: string) => boolea
   }
 
   /** A view holds the shown export plus offers not yet acknowledged by the renderer. */
-  function openView() {
+  function openView(): PreviewViewLease {
     const slot = randomUUID();
     let version = 0;
     let current = 0;
@@ -222,16 +245,36 @@ export function createExpoCache(work: string, isAppId: (value: string) => boolea
         offers.set(++version, key);
         return version;
       }),
-      shown: (shown: number, signal: AbortSignal) => lock(signal, async () => {
-        if (closed || shown <= current || !offers.has(shown)) return;
+      shown: (shown, signal, decide) => lock(signal, async () => {
+        if (closed || shown < current || !offers.has(shown)) return;
         const pins = await read();
         const lease = pins.leases[slot];
-        if (lease) {
+        const key = offers.get(shown);
+        // Trash can revoke a lease while an acknowledgement is in flight.
+        if (key && !lease?.keys.includes(key)) return;
+        const decision = decide?.();
+        const update = decision?.update;
+        let changed = false;
+        if (update && isAppId(update.id)) {
+          const active = pins.activeLinked ??= {};
+          if (update.export) {
+            if (JSON.stringify(active[update.id]) !== JSON.stringify(update.export)) {
+              active[update.id] = update.export;
+              changed = true;
+            }
+          } else if (Object.hasOwn(active, update.id)) {
+            delete active[update.id];
+            changed = true;
+          }
+        }
+        if (lease && shown > current) {
           // A delayed acknowledgment can narrow its existing lease, never restore a revoked pin.
           const retained = new Set([...offers].filter(([sequence]) => sequence >= shown).map(([, key]) => key));
           putLease(pins, slot, lease.keys.filter(key => retained.has(key)));
-          await write(pins);
+          changed = true;
         }
+        if (changed) await write(pins);
+        decision?.commit();
         current = shown;
         for (const sequence of offers.keys()) if (sequence < shown) offers.delete(sequence);
       }),
@@ -239,7 +282,12 @@ export function createExpoCache(work: string, isAppId: (value: string) => boolea
     };
   }
 
-  return { directory, reserve, openView, removeApp, async lastGood(id: string) {
+  return { directory, reserve, openView, removeApp, completeLinkedExport,
+    async activeLinked() {
+      if (!await exists(manifest)) return [];
+      return lock(cleanupSignal, async () => Object.entries((await read()).activeLinked ?? {}));
+    },
+    async lastGood(id: string) {
     const good = (await read()).lastGood[id];
     return good && await exists(join(directory, good.key, 'index.html')) ? good : undefined;
   }, close: () => lock(cleanupSignal, async () => {

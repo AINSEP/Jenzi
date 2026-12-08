@@ -1,7 +1,7 @@
 import { LivePreviewEntry, usePreviewWindow, type DesktopPreview, type PreviewHost, type PreviewWindowControls } from '@jenzi/preview/react';
 import { invoke, shellWindowId } from '../../shared/api';
 import { appIdPattern, phonePreviewOperation } from '../../shared/contracts';
-import { livePreviewPath, workspacePath } from '../../shared/paths';
+import { livePreviewPath, livePreviewRoute, workspacePath } from '../../shared/paths';
 import { maxPreviewErrorLength, previewRuntimeEvent } from '../../shared/preview-errors.mjs';
 import { bindPreviewStorage } from '../../shared/preview-storage';
 
@@ -11,7 +11,10 @@ declare global {
 
 export const previewHost: PreviewHost = {
   subscribeChanges(id, viewId, onChange) {
-    const source = new EventSource('/api/preview/changes?' + new URLSearchParams({ app: id, view: viewId, window: shellWindowId() }));
+    const nativeWindow = window.jenziPreview && window.location.pathname === livePreviewRoute
+      ? new URLSearchParams(window.location.search).get('previewWindow') : undefined;
+    const source = new EventSource('/api/preview/changes?' + new URLSearchParams({ app: id, view: viewId,
+      window: nativeWindow && appIdPattern.test(nativeWindow) ? nativeWindow : shellWindowId() }));
     source.onmessage = onChange;
     return () => source.close();
   },

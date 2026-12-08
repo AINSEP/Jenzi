@@ -142,10 +142,16 @@ function LivePreviewWindow({ app, host }: { app: PreviewApp; host: PreviewHost }
     try {
       const desktop = host.desktop();
       if (desktop) await desktop.returnToJenzi();
-      else if (window.opener) {
-        window.opener.focus();
-        window.close();
-      } else window.location.replace(host.workspacePath(app.id));
+      else {
+        const { viewId, leaseVersion } = preview.reportScope;
+        if (app.platform === 'linked' && leaseVersion !== undefined) {
+          await host.shown({ id: app.id, viewId, leaseVersion, visible: false });
+        }
+        if (window.opener) {
+          window.opener.focus();
+          window.close();
+        } else window.location.replace(host.workspacePath(app.id));
+      }
     } catch (failure) { setCloseError((failure as Error).message); }
   }
   return <main className="live-preview-window">
