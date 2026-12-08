@@ -23,7 +23,8 @@ test('Design toolbar and inspector follow the shared shell theme', { timeout: 90
     ['.design-toolbar', 'dash-panel', 'backgroundColor', '--surface'],
     ['.design-inspector', 'dash-panel', 'backgroundColor', '--surface'],
     ['.design-toolbar input[name=title]', 'jini-input', 'borderTopColor', '--border-strong'],
-    ['.design-toolbar select', 'jini-input', 'backgroundColor', '--surface'],
+    ['.design-app-picker', 'design-app-picker', 'backgroundColor', '--surface'],
+    ['.design-app-picker select', 'jini-input', 'backgroundColor', 'transparent'],
     ['.design-inspector textarea', 'jini-input', 'backgroundColor', '--surface'],
     ['.design-toolbar button[type=submit]', 'jini-btn-primary', 'backgroundColor', '--primary'],
     ['.design-inspector button[type=submit]', 'jini-btn-primary', 'color', '--primary-ink'],
@@ -37,7 +38,7 @@ test('Design toolbar and inspector follow the shared shell theme', { timeout: 90
     for (const [selector, className, property, token] of controls) {
       const actual = await tab.locator(selector).first().evaluate((element, { className, property, token }) => {
         const probe = document.createElement('span');
-        probe.style.color = 'var(' + token + ')';
+        probe.style.color = token.startsWith('--') ? 'var(' + token + ')' : token;
         element.parentElement.append(probe);
         const expected = getComputedStyle(probe).color;
         probe.remove();

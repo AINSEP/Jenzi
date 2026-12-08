@@ -120,7 +120,11 @@ test('AINSEP catalog follows Firefox selections and tool-list notifications', { 
   ok(snapshot);
   assert.equal(notifiedRecord.isError, true);
   assert.equal(chromeOnly(notifiedUpload), false);
-  assert.ok(!data(hits).some(hit => hit.id === 'ainsep.browser_record'));
+  ok(hits);
+  // The no-match response puts guidance in structuredContent, and ranked hits in its first text block.
+  const ranked = JSON.parse(hits.content[0].text);
+  assert.ok(Array.isArray(ranked));
+  assert.ok(!ranked.some(hit => hit.id === 'ainsep.browser_record'));
   const [fresh] = await run([describe('browser_record')], 'codex');
   ok(fresh);
 });
