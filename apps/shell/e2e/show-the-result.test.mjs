@@ -14,6 +14,35 @@ const writes = files => ({ toolId: 'workspace.write_files', input: { files } });
 const label = caption => `export default function App() { return <button>${caption}</button>; }`;
 const main = "import React from 'react'; import { createRoot } from 'react-dom/client'; import App from './App'; createRoot(document.getElementById('root')).render(<App />);";
 
+test('a scripted app turn can read the built-app memory recipe', { timeout: 60_000 }, async t => {
+  const { call, turn } = await actionFixture(t, { scratchRoot, sandbox: true });
+  const { id } = await call('apps.create', { name: 'App memory guidance', platform: 'react' });
+  const toolId = 'agent_plugin_how_jenzi_works';
+  const skill = 'how-jenzi-works';
+  const file = 'references/app-memory.json';
+  const steps = [undefined, file, 'references/lobby.json', 'references/app-chat.json']
+    .map(file => ({ toolId, read: true, input: file ? { skill, file } : { skill } }));
+  const { results } = await turn(steps, id, { message: 'Read the guide for showing memory use in the web app we are building.' });
+  const reference = toolOutput(results[1], toolId);
+  assert.equal(reference.note, undefined, `Expected the app memory reference, got guide fallback: ${reference.note}`);
+  const recipe = JSON.parse(reference.guidance);
+  assert.equal(recipe.page, 'app-memory');
+  assert.match(recipe.sampling, /server's own process tree/);
+  assert.match(recipe.sampling, /only processes it owns/);
+  assert.match(recipe.sampling, /never the browser/);
+  assert.match(recipe.approval, /read-only by default/i);
+  assert.match(recipe.approval, /Stop.*owner confirmation/);
+  assert.equal(recipe.ui.package, '@jini-ai/ui/resource-monitor');
+  assert.deepEqual(recipe.ui.exports, ['useResourceReadings', 'ResourceTable', 'createResourceStop']);
+  assert.equal(recipe.ui.tovuPattern, 'apps/desktop/src/renderer/ResourcesPanel.tsx');
+  assert.ok(toolOutput(results[0], toolId).guidance.includes(file), 'The guide must list the memory reference');
+  const [lobby, appChat] = results.slice(2).map(result => JSON.parse(toolOutput(result, toolId).guidance));
+  assert.ok(lobby.appMemory?.includes(file), 'Lobby must point to the built-app memory recipe');
+  assert.equal(appChat.appMemory, lobby.appMemory);
+  assert.ok(lobby.tools['diagnostics.memory.get']);
+  assert.equal(appChat.tools['diagnostics.memory.get'], lobby.tools['diagnostics.memory.get']);
+});
+
 test('scripted agent finishes on its saved result, once and only in the caller', { timeout: 200_000 }, async t => {
   const guide = new URL('../server/guides/how-jenzi-works/skills/how-jenzi-works/', import.meta.url);
   const refs = new URL('references/', guide);

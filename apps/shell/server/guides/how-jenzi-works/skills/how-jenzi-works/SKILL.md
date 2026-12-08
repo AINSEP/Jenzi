@@ -42,6 +42,7 @@ Load only the relevant page with the read-only tool `agent_plugin_how_jenzi_work
 | Phone | `references/phone.json` |
 | Design | `references/design.json` |
 | Local App Admin | `references/app-backend.json` |
+| Memory in a web app you build | `references/app-memory.json` |
 
 For undo or source recovery, load the Diff reference. To add an npm package to React Preview, load the Preview reference and use its owner confirmation card.
 
