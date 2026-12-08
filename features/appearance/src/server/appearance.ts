@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { constants } from 'node:fs';
+import { constants, type Stats } from 'node:fs';
 import { lstat, mkdir, mkdtemp, open, readFile, readdir, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
@@ -67,7 +67,7 @@ function cleanStoredTheme(theme: ImportedTheme): ImportedTheme {
 }
 
 async function readExpectedFont({ handle, expected, remaining, file }: {
-  handle: Awaited<ReturnType<typeof open>>; expected: NonNullable<Awaited<ReturnType<typeof entryInfo>>>;
+  handle: Awaited<ReturnType<typeof open>>; expected: Stats;
   remaining: number; file: string;
 }) {
   const info = await handle.stat();
