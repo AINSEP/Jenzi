@@ -299,21 +299,105 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       snapshot.revision.generation !== expected.revision.generation)) throw invalidInput('The source changed before repair could start.');
   }
 
-  async function attempt(turn: Turn, daemon: Host, timing: AttemptTiming, resumeSessionId: string | null, observeNativeTool?: ObserveNativeTool) {
-    const { selection: { agentId, model, reasoning }, conversationId, scope, signal, attachments, onEvent, onProgress } = turn;
-    signal.throwIfAborted();
+  type NativeRunEvent = Parameters<Parameters<Host['lifecycle']['stream']>[0]['onEvent']>[0];
+
+  function prepareAttemptPrompt({ turn, resumeSessionId }: { turn: Turn; resumeSessionId: string | null }) {
+    const { scope } = turn;
     const runPrompt = selectRunHistoryPrompt({ prompt: turn.message ?? turn.prompt, coldStartContext: turn.prompt,
       resumeSessionId: resumeSessionId ?? undefined, carriesOwnMemory: true });
     const currentScope = scope.workspace
       ? `Current Jenzi scope: ${scope.workspace.snapshot.platform} workspace ${scope.workspace.id}. You have full native access in its project folder. Its Jini workspace tools are also available.`
       : 'Current Jenzi scope: app lobby. You have full native access and can use apps.create to create a Jenzi project.';
-    const prompt = resumeSessionId
+    return resumeSessionId
       ? `${currentScope} ${scope.replyLength ? replyGuidance[scope.replyLength] : ''}\n\n${runPrompt}` : runPrompt;
+  }
+
+  function collectNativeOutput({ timing, turn: { onEvent, onProgress }, onToolActivity }: {
+    timing: AttemptTiming; turn: Turn; onToolActivity: () => void;
+  }, { observeNativeTool }: { observeNativeTool?: ObserveNativeTool } = {}) {
+    let text = '';
+    let failure = '';
+    let stderr = '';
+    let afterTool = false;
+    let sessionRef: string | undefined;
+    function recordText({ chunk, ts }: { chunk: string; ts: number }) {
+      timing.firstTextAt ??= ts;
+      const delta = joinAssistantDelta(text, chunk, afterTool).slice(0, 64_000 - text.length);
+      afterTool = false;
+      text += delta;
+      if (delta) onEvent({ kind: 'text', text: delta });
+    }
+    function recordAgent({ payload, ts }: Extract<NativeRunEvent, { kind: 'agent' }>) {
+      if (payload.type === 'tool_use' || payload.type === 'tool_result') observeNativeTool?.(payload);
+      if (['tool_use', 'tool_result', 'tool_input_delta', 'a2ui', 'mcp-ui'].includes(payload.type)) {
+        afterTool = true;
+        onToolActivity();
+      }
+      if ((payload.type === 'text_delta' || payload.type === 'thinking_delta') && payload.delta) onProgress();
+      if (payload.type === 'text_delta' && payload.delta) recordText({ chunk: payload.delta, ts });
+      else if (['tool_use', 'tool_result', 'thinking_delta', 'usage'].includes(payload.type)) {
+        const translated = translateRunAgentPayload({ payload });
+        if (translated) onEvent(translated);
+      }
+    }
+    function record(event: NativeRunEvent) {
+      const { kind, payload } = event;
+      if (kind === 'agent') recordAgent(event);
+      if (kind === 'end') {
+        sessionRef = extractSessionRefFromEndEvent({ event });
+        timing.completionAt = event.ts;
+      }
+      if (kind === 'error' && payload.message) failure = payload.message;
+      if (kind === 'stderr') stderr = (stderr + payload.chunk).slice(-4000);
+    }
+    return { record, read: () => ({ text, sessionRef, failure, stderr }) };
+  }
+
+  function nativeRunError({ failure, stderr }: { failure: string; stderr: string }) {
+    const cliError = stderr.split('\n').reverse().find((line) => /^Error:|Operation not permitted|Not logged in/i.test(line.trim()));
+    return redactSecrets({ input: cliError && (!failure || /^Agent exited/.test(failure)) ? cliError : failure || stderr.trim() })
+      .replace(/https?:\/\/[^\s"'<>]+/g, '[redacted URL]').trim().slice(0, 700);
+  }
+
+  async function concludeAttempt({ daemon, runId, signal, resumeSessionId, output, didWork, agentId }: {
+    daemon: Host; runId: string; signal: AbortSignal; resumeSessionId: string | null;
+    output: ReturnType<typeof collectNativeOutput>; didWork: () => boolean; agentId: EngineId;
+  }) {
+    const status = await daemon.lifecycle.waitForTerminal({ runId }, { signal });
+    signal.throwIfAborted();
+    const { text, sessionRef, failure, stderr } = output.read();
+    if (status.state === 'succeeded' && text.trim()) return { text, sessionRef };
+    // DoItForMe only retries a failed resume that neither confirmed its ID nor did any work.
+    if (resumeSessionId && status.state === 'failed' && sessionRef !== resumeSessionId && !text && !didWork()) {
+      return { retry: true } as const;
+    }
+    const detail = nativeRunError({ failure, stderr });
+    throw new Error(`${engineNames[agentId]}: ${detail || status.detail || `No reply (${status.state}).`}`);
+  }
+
+  async function closeAttempt({ ainsep, runId, timing }: { ainsep: B | undefined; runId: string; timing: AttemptTiming }) {
+    await ainsep?.close().catch((error: unknown) => {
+      reporter.record({ error, step: 'Close AINSEP run', operation: 'jenzi.chat' });
+    });
+    timing.completionAt ??= Date.now();
+    const receipt = join(receipts, runId);
+    const raw = await readFile(receipt, 'utf8').catch(() => '');
+    if (/^\d+$/.test(raw)) timing.mcpReadyAt = Number(raw);
+    await rm(receipt, { force: true }).catch(() => {});
+  }
+
+  async function attempt({ turn, daemon, timing, resumeSessionId }: {
+    turn: Turn; daemon: Host; timing: AttemptTiming; resumeSessionId: string | null;
+  }, { observeNativeTool }: { observeNativeTool?: ObserveNativeTool } = {}) {
+    const { selection: { agentId, model, reasoning }, conversationId, scope, signal, attachments, onProgress } = turn;
+    signal.throwIfAborted();
+    const prompt = prepareAttemptPrompt({ turn, resumeSessionId });
     let activity = false;
+    const onToolActivity = () => { activity = true; onProgress(); };
     const ainsep = scope.previewRepair ? undefined : browserPorts.openRun(initialBrowserTools, error =>
       reporter.record({ error, step: 'Refresh AINSEP tool catalog', operation: 'jenzi.chat' }));
     const { runId } = await attemptTiming.run(timing, () => daemon.startTurn({ agentId, prompt },
-      { scope: { ...scope, ainsep, resumeSessionId, onToolActivity: () => { activity = true; onProgress(); } },
+      { scope: { ...scope, ainsep, resumeSessionId, onToolActivity },
         model, reasoning, conversationId, attachments }));
     timing.runId = runId;
     let cancellation: Promise<unknown> | undefined;
@@ -322,54 +406,11 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     }); };
     signal.addEventListener('abort', cancel, { once: true });
     if (signal.aborted) cancel();
-    let text = '';
-    let failure = '';
-    let stderr = '';
-    let afterTool = false;
-    let sessionRef: string | undefined;
+    const output = collectNativeOutput({ timing, turn, onToolActivity }, { observeNativeTool });
     try {
-      const stream = await daemon.lifecycle.stream({ runId, onEvent: (event) => {
-        const { kind, payload } = event;
-        if (kind === 'agent' && (payload.type === 'tool_use' || payload.type === 'tool_result')) {
-          observeNativeTool?.(payload);
-        }
-        if (kind === 'end') {
-          sessionRef = extractSessionRefFromEndEvent({ event });
-          timing.completionAt = event.ts;
-        }
-        if (kind === 'agent' && ['tool_use', 'tool_result', 'tool_input_delta', 'a2ui', 'mcp-ui'].includes(payload.type)) {
-          activity = true;
-          afterTool = true;
-          onProgress();
-        }
-        if (kind === 'agent' && (payload.type === 'text_delta' || payload.type === 'thinking_delta') && payload.delta) {
-          onProgress();
-        }
-        if (kind === 'agent' && payload.type === 'text_delta' && payload.delta) {
-          timing.firstTextAt ??= event.ts;
-          const delta = joinAssistantDelta(text, payload.delta, afterTool).slice(0, 64_000 - text.length);
-          afterTool = false;
-          text += delta;
-          if (delta) onEvent({ kind: 'text', text: delta });
-        } else if (kind === 'agent' && ['tool_use', 'tool_result', 'thinking_delta', 'usage'].includes(payload.type)) {
-          const translated = translateRunAgentPayload({ payload });
-          if (translated) onEvent(translated);
-        }
-        if (kind === 'error' && payload.message) failure = payload.message;
-        if (kind === 'stderr') stderr = (stderr + payload.chunk).slice(-4000);
-      } });
+      const stream = await daemon.lifecycle.stream({ runId, onEvent: output.record });
       try {
-        const status = await daemon.lifecycle.waitForTerminal({ runId }, { signal });
-        signal.throwIfAborted();
-        if (status.state === 'succeeded' && text.trim()) return { text, sessionRef };
-        // DoItForMe only retries a failed resume that neither confirmed its ID nor did any work.
-        if (resumeSessionId && status.state === 'failed' && sessionRef !== resumeSessionId && !text && !activity) {
-          return { retry: true } as const;
-        }
-        const cliError = stderr.split('\n').reverse().find((line) => /^Error:|Operation not permitted|Not logged in/i.test(line.trim()));
-        const detail = redactSecrets({ input: cliError && (!failure || /^Agent exited/.test(failure)) ? cliError : failure || stderr.trim() })
-          .replace(/https?:\/\/[^\s"'<>]+/g, '[redacted URL]').trim().slice(0, 700);
-        throw new Error(`${engineNames[agentId]}: ${detail || status.detail || `No reply (${status.state}).`}`);
+        return await concludeAttempt({ daemon, runId, signal, resumeSessionId, output, didWork: () => activity, agentId });
       } finally {
         if (stream.kind === 'ok') stream.unsubscribe();
       }
@@ -379,14 +420,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         await cancellation;
         await daemon.lifecycle.waitForTerminal({ runId }, { signal: AbortSignal.timeout(5_000) }).catch(() => {});
       }
-      await ainsep?.close().catch((error: unknown) => {
-        reporter.record({ error, step: 'Close AINSEP run', operation: 'jenzi.chat' });
-      });
-      timing.completionAt ??= Date.now();
-      const receipt = join(receipts, runId);
-      const raw = await readFile(receipt, 'utf8').catch(() => '');
-      if (/^\d+$/.test(raw)) timing.mcpReadyAt = Number(raw);
-      await rm(receipt, { force: true }).catch(() => {});
+      await closeAttempt({ ainsep, runId, timing });
     }
   }
 
@@ -426,7 +460,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       const runAttempt = (resume: string | null) => {
         const timing: AttemptTiming = { mode: resume ? 'resume' : 'fresh', agyApproved, onProgress: turn.onProgress };
         timings.push(timing);
-        return attempt({ ...turn, selection }, daemon, timing, resume, observeNativeTool);
+        return attempt({ turn: { ...turn, selection }, daemon, timing, resumeSessionId: resume }, { observeNativeTool });
       };
       let result = await runAttempt(session?.resumeSessionId ?? null);
       if (result.retry && !scope.previewRepair) result = await runAttempt(null);
