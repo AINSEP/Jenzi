@@ -2,7 +2,7 @@ import type { ShippingBackupPort, ShippingConnectionsPort as ShippingPort } from
 import type { PluginSummary } from '@jenzi/plugins';
 import type { AppBackendStatus } from '../../../../features/app-backend/src/index.ts';
 import type { AppAdminSection } from './shell-pages.ts';
-import type { AgentPluginToolRow } from '@jenzi/agent-plugins';
+import type { AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginToolRow } from '@jenzi/agent-plugins';
 import type { AdminTrashPageDto, AdminTrashPurgeReportDto, AdminTrashRestoreReportDto } from '@jini-ai/core/contracts/site/cms-trash';
 import type { ReversibleChange } from './reverse-changes.ts';
 import type { DesignOperations } from './design.ts';
@@ -89,6 +89,7 @@ export type Operations = DesignOperations & {
   'plugins.disable': { input: { id: string }; output: PluginSummary };
   'plugins.remove': { input: { id: string }; output: { id: string; removed: true } };
   'agent_plugins.list': { input: Record<string, never>; output: AgentPluginToolRow[] };
+  'agent_plugins.read_skill': { input: AgentPluginSkillInput; output: AgentPluginSkillContent };
   'agent_plugins.install': { input: { path: string } | { zipBase64: string }; output: AgentPluginToolRow[] };
   'agent_plugins.enable': { input: { id: string }; output: AgentPluginToolRow };
   'agent_plugins.disable': { input: { id: string }; output: AgentPluginToolRow };

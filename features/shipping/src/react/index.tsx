@@ -32,13 +32,13 @@ const noTokenPreview = () => null;
 // Host the slots used by this panel. The package facades carry separate React CSS type pins.
 const credentialKit = { components: { SecretInput: KitSecretInput }, query: { useFetchQuery } } as unknown as AdminKit;
 
-export function ShippingConnections(props: { port: ShippingConnectionsPort; backup: ShippingBackupPort }) {
+export function ShippingConnections(props: { port: ShippingConnectionsPort; backup: ShippingBackupPort; appName: string }) {
   return <AdminKitProvider kit={credentialKit}><FetchQueryProvider>
     <ConnectedShip {...props} />
   </FetchQueryProvider></AdminKitProvider>;
 }
 
-function ConnectedShip({ port, backup }: Parameters<typeof ShippingConnections>[0]) {
+function ConnectedShip({ port, backup, appName }: Parameters<typeof ShippingConnections>[0]) {
   const credentials = useShippingConnections(port);
   const source = credentials.rows?.find(row => row.providerId === 'github')?.saved;
   return <><section className="site-transfer" aria-labelledby="ship-connections">
@@ -50,11 +50,39 @@ function ConnectedShip({ port, backup }: Parameters<typeof ShippingConnections>[
         fieldHelpText={fieldHelpText} fieldNameHandleSegment={({ fieldName }) => fieldNameHandleSegment({ fieldName, asciiSlug })}
         copy={{ providersRegionLabel: 'Connect GitHub for this app', storedTokenHint: 'Stored encrypted. Jenzi never displays the saved token.' }} />
   </section>
-    {source && <ShippingBackup port={backup} saved={source} />}
+    {source && <ShippingBackup port={backup} saved={source} appName={appName} />}
   </>;
 }
 
-function ShippingBackup({ port, saved }: { port: ShippingBackupPort; saved: Parameters<typeof useShippingBackup>[1] }) {
+function ShippingBackup({ port, saved, appName }: { port: ShippingBackupPort; saved: Parameters<typeof useShippingBackup>[1]; appName: string }) {
   const controller = useShippingBackup(port, saved);
+  const { phase, plan, progress } = controller;
+  // Jini 0.7.8 renders the site folder inline and has no plan-summary slot. Only the
+  // app-specific review changes here. The kit hook still owns every action and transition.
+  if (plan && (phase === 'planned' || phase === 'pushing')) {
+    const pushing = phase === 'pushing';
+    return <section className="jini-card jini-import-export-card jini-import-export-card-wide" aria-labelledby="import-export-git-backup-title"
+      {...agentHandle({ handle: 'import-export-git-backup-card' }, { role: 'region', label: 'Push source to GitHub' })}>
+      <h2 id="import-export-git-backup-title" className="jini-card-title">{sourceText('Git backup')}</h2>
+      <p className="jini-card-lead">{sourceText('Commit this site to a private Git repository.')}</p>
+      <ul className="jini-import-export-git-backup-facts">
+        <li><strong>{plan.repository}</strong> · {plan.branch}</li>
+        <li>{plan.folderExists ? 'Replaces the folder for' : 'Creates a folder for'} {appName}.</li>
+        <li>{plan.fileCount} files, {plan.totalSize}</li>
+        {plan.skipped.length > 0 && <li>{plan.skipped.length} skipped</li>}
+      </ul>
+      <details className="jenzi-ship-push-details">
+        <summary>Details</summary>
+        <dl><dt>Folder</dt><dd><code>{plan.folder}</code></dd></dl>
+      </details>
+      {pushing && progress && <p className="jini-field-hint" role="status">Uploaded {progress.filesDone} of {progress.filesTotal} files…</p>}
+      <div className="jini-import-export-git-backup-actions">
+        <Button variant="primary" agentHandle="import-export-git-backup-push" disabled={pushing} pending={pushing} onPress={() => void controller.pushBackup()}>
+          {sourceText(pushing ? 'Pushing…' : 'Push backup')}
+        </Button>
+        {!pushing && <Button variant="secondary" agentHandle="import-export-git-backup-cancel" onPress={controller.reset}>Cancel</Button>}
+      </div>
+    </section>;
+  }
   return <GitBackupCard controller={controller} t={sourceText} agentHandle={agentHandle} />;
 }

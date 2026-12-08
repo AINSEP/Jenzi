@@ -217,7 +217,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
       render: () => unavailable ? <AppUnavailable title="Secrets" />
         : <Secrets appId={appNav.status === 'ready' ? routeAppId(pathname, query) : undefined} /> },
     { id: 'ship', description: 'Ship the saved React app',
-      render: () => appNav.app?.platform === 'react' ? <ShippingPage id={appNav.app.id} />
+      render: () => appNav.app?.platform === 'react' ? <ShippingPage id={appNav.app.id} appName={appNav.app.name} />
         : appNav.status === 'loading' ? <p role="status">{t('Loading…')}</p> : <AppUnavailable title="Ship" /> },
     { id: 'app-admin', description: 'The app’s own local Admin',
       render: () => appNav.app ? <AppAdminPage app={appNav.app} section={appAdminSection(query.get('section'))}

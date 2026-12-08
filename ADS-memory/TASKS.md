@@ -526,4 +526,9 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
 - [x] All report claims confirmed or fixed with red→green: tsc 22 errors → 0 (Coordinator re-ran: exit 0), push approval card is one unclipped card with Details, dock mode persists, trash flag, parity, two-tab-nav fixtures. Report: reports/jenzi-verify-today-report.md.
 - [ ] Known red, outside scope: Pages step 4 ("shipping.publish_plan is not available"), app-backend members (no data endpoint), native observability, agent_plugins.read_skill.
 - [ ] Polish nit: the Ship page's Push section still shows the raw folder UUID ("Creates folder jenzi-<uuid>").
-- [ ] Owner: say "commit" in THIS session (tovu-04 relayed one; a relayed approval doesn't count).
+- [x] COMMITTED 467c7da (owner "Commit and do whatever", 2026-12-07). .pnpm-store now gitignored.
+- [~] Codex jenzi-polish-4: Ship folder UUID in plain words + agent_plugins.read_skill (ports 5580s).
+- [~] Codex jenzi-plan-feature-packages-2 (read-only): refresh the restructure plan against 467c7da -> reports/plans/feature-packages.md; Claude approves/cuts, then Codex builds phase by phase.
+- Jini overnight (tovu-04, 2026-12-07, branch codex/jini-bugs-1207): Pages fast-forward-only opt-in, owner-set ACTIVE member, BYOK presetCredentials fill-when-empty. When they land: unblock Ship step 4 and app-backend members, and drop Jenzi's local BYOK copy.
+  - MCP OAuth redesign (owner rule relayed by tovu-04, 12-07): third-party sign-ins open in the DEFAULT browser, never an in-app window, with a loopback or deep-link callback. Round C must be planned that way.
+  - Held for the Jini 0.7.10 plan: incident ID, admin-surfaces gaps. No HTML/JS plugin runtime in 0.7.9.

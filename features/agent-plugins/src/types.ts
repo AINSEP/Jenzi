@@ -1,5 +1,8 @@
 export type AgentPluginOrigin = 'bundled' | 'operator-installed';
 
+export type AgentPluginSkillInput = { id: string; skill?: string; file?: string };
+export type AgentPluginSkillContent = { pluginId: string; skillName: string; guidance: string; files: readonly string[]; note?: string };
+
 export interface AgentPluginRow {
   pluginId: string;
   displayName: string;

@@ -5,5 +5,5 @@ export async function bindAgentPlugins(dataDir: string, providers: ProviderActiv
   const store = await createJiniAgentPluginStore({ root: guidanceRoot(dataDir), workspaceId: guidanceWorkspaceId, productName: 'Jenzi',
     readSkillSummary: frontmatterField });
   const service = createAgentPluginsService({ store, providers });
-  return { service, ...createAgentPluginTools(service) };
+  return { service, ...createAgentPluginTools(service, input => store.readSkill(input, providers)) };
 }

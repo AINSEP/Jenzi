@@ -197,6 +197,48 @@ test('replaces a saved GitHub slot twice without reloading', { timeout: 90_000 }
   assert.equal(github.writes().length, 0);
 });
 
+test('Ship source push review keeps the folder ID under Details', { timeout: 120_000 }, async t => {
+  const { fx, id, github, page, request } = await fixture(t);
+  const folder = github.folder = 'jenzi-' + id;
+  github.state.tip = 'a'.repeat(40);
+  assert.equal((await request('shipping.credential_save', {
+    providerId: 'github', repository: repo, token: 'github_pat_' + randomBytes(28).toString('hex'),
+  })).status, 200);
+  const { revision } = await fx.call('workspace.read_source', { id });
+  await fx.call('workspace.write_files', { id, revision, files: entry('Folder disclosure fixture') });
+  const tab = await page();
+  await tab.getByLabel('Owner', { exact: true }).fill('octo');
+  await tab.getByLabel('Repository', { exact: true }).fill('backups');
+  await tab.getByRole('button', { name: 'Review source push', exact: true }).click();
+  await tab.getByRole('button', { name: 'Push source', exact: true }).waitFor();
+  const card = tab.getByRole('heading', { name: 'Push source to GitHub', exact: true }).locator('..');
+  const collapsed = await card.innerText();
+  assert.ok(!collapsed.includes(folder), `The collapsed Ship review exposes the raw folder ID:\n${collapsed}`);
+  assert.match(collapsed, /Creates a folder for Ship fixture\./);
+  const details = card.locator('details:has(> summary:text-is("Details"))');
+  assert.equal(await details.count(), 1);
+  assert.equal(await details.getAttribute('open'), null);
+  await shot(tab, 'push-plan-summary');
+  await details.locator('summary').click();
+  assert.ok((await details.innerText()).includes(folder));
+  await shot(tab, 'push-plan-details');
+  assert.deepEqual(github.writeRoutes(), [], 'Review and Details must not push anything');
+
+  await card.getByRole('button', { name: 'Push source', exact: true }).click();
+  const approval = tab.getByRole('dialog', { name: 'Confirm action' });
+  const frame = approval.frameLocator('iframe');
+  const deny = frame.getByRole('button', { name: 'Deny', exact: true });
+  await deny.waitFor();
+  const approvalDetails = frame.locator('details:has(> summary:text-is("Details"))');
+  assert.ok(!(await frame.locator('body').innerText()).includes(folder));
+  await approvalDetails.locator('summary').click();
+  assert.ok((await approvalDetails.innerText()).includes(folder));
+  await deny.click();
+  await approval.waitFor({ state: 'hidden' });
+  await card.getByRole('alert').filter({ hasText: /did not approve/ }).waitFor();
+  assert.deepEqual(github.writeRoutes(), [], 'Denying the approval must not push anything');
+});
+
 test('push approval is one unclipped card with a plain summary and optional technical details', { timeout: 120_000 }, async t => {
   const { fx, id, github, page, request } = await fixture(t);
   github.folder = 'jenzi-' + id;

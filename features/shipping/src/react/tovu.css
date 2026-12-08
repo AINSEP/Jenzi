@@ -103,6 +103,10 @@
   color: var(--fg-2); overflow-wrap: anywhere;
 }
 .jenzi-ship .jini-import-export-git-backup-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.jenzi-ship-push-details { color: var(--muted); min-inline-size: 0; }
+.jenzi-ship-push-details > summary { cursor: pointer; inline-size: fit-content; }
+.jenzi-ship-push-details > dl { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: var(--space-2) 0 0; }
+.jenzi-ship-push-details dd { margin: 0; color: var(--fg); overflow-wrap: anywhere; min-inline-size: 0; }
 .jenzi-ship .jini-import-export-card :is(.jini-btn-primary, .jini-btn-secondary) {
   border-radius: var(--r-sm); padding: 0.5rem 0.95rem; cursor: pointer;
   font-family: var(--font-ui); font-size: 0.85rem; font-weight: 600; letter-spacing: 0.01em;

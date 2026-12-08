@@ -12,6 +12,44 @@ const target = 'probe-face';
 const linked = 'This is both an agent plugin and a regular plugin. It can only be turned on in the Plugins page.';
 const navigation = { waitUntil: 'commit' };
 
+test('the in-app agent reads an owner-installed plugin skill only while enabled', { timeout: 120_000 }, async t => {
+  const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
+  assert.ok(scratchRoot, 'Set the repo-local scratch root');
+  const repoRoot = join(scratchRoot, 'plugin-checkout');
+  await mkdir(repoRoot, { recursive: true });
+  const app = await actionFixture(t, { scratchRoot, sandbox: true, shellOptions: { repoRoot } });
+  const id = 'zip-demo';
+  await app.call('agent_plugins.install', { zipBase64: (await pluginArchive(id, { reference: true })).toString('base64') });
+  const tab = await app.page('/agent-plugins', navigation);
+  const row = tab.getByRole('listitem', { name: 'Zip Demo', exact: true });
+  await row.getByRole('switch', { checked: false }).click();
+  await row.getByRole('switch', { checked: true }).waitFor();
+
+  const toolId = 'agent_plugins.read_skill';
+  const readSkill = (skill, file) => ({ toolId, input: { id, skill, ...(file === undefined ? {} : { file }) }, read: true });
+  const { results: [read, missing, escaped, reference, inventory, bundled] } = await app.turn([
+    readSkill(id), readSkill('not-declared'), readSkill(id, '../../plugin.json'), readSkill(id, 'references/example.md'),
+    { toolId: 'agent_plugins.list', input: {}, read: true },
+    { toolId, input: { id: 'how-jenzi-works' }, read: true },
+  ], undefined, { message: 'Read the installed Zip Demo skill and check that undeclared skills and files are refused.' });
+  const loaded = toolOutput(read, toolId);
+  assert.equal(loaded.skillName, id);
+  assert.match(loaded.guidance, /# Test skill/);
+  assert.deepEqual(loaded.files, ['references/example.md']);
+  assert.equal(toolOutput(reference, toolId).guidance, '# Supporting example\n');
+  assert.deepEqual(await app.call(toolId, { id }), loaded);
+  assert.ok(toolOutput(inventory, 'agent_plugins.list').some(plugin => plugin.id === id && plugin.enabled && plugin.skills.includes(id)));
+  assert.ok(missing.isError, 'An unknown skill must not fall back');
+  assert.ok(escaped.isError, 'The plugin manifest must not be read as skill guidance');
+  assert.ok(bundled.isError, 'Bundled guidance must continue to use its reviewed tools');
+
+  await row.getByRole('switch', { checked: true }).click();
+  await row.getByRole('switch', { checked: false }).waitFor();
+  const refused = (await app.turn([readSkill(id)])).results[0];
+  assert.ok(refused.isError, 'Disabled owner-installed guidance must not reach the in-app agent');
+  assert.doesNotMatch(JSON.stringify(refused), /# Test skill/);
+});
+
 test('the Agent plugins page lists all seven pinned Jini plugins', { timeout: 120_000 }, async t => {
   const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
   assert.ok(scratchRoot, 'Set the repo-local screenshot scratch root');
