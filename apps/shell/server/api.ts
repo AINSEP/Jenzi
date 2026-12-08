@@ -22,7 +22,7 @@ import { maxPreviewErrorLength, previewRenderFailureMessage, redactPreviewMessag
 import { bindChat, operator } from './composition/slices/chat.ts';
 import { attachedFolders, bindFolders, FolderPickerBusy } from './composition/slices/chat-folders.ts';
 import { routeHost } from './daemon-http.ts';
-import { createObservability } from './composition/observability.ts';
+import { createObservability, type MemoryPreviews, type ReadMemorySnapshot } from './composition/observability.ts';
 import { createObservabilityRoutes } from './composition/observability-routes.ts';
 import { isShippingTool, type ShippingTransport } from './composition/slices/shipping.ts';
 import { BadRequest, createProjectTools, object, string, type AgentToolScope } from './project-tools.ts';
@@ -82,10 +82,10 @@ function json(response: ServerResponse, status: number, value: unknown) {
 }
 
 /** Host browser actions and the PTY routes on the same loopback origin. */
-export async function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport }: {
+export async function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot }: {
   dataDir: string; repoRoot: string; origin: string; folderPicker: NativeFolderPicker; portPlan: PortPlan;
   linkedPreview?: LinkedPreviewListeners; agyConfigHome?: string; pluginSurfaceHandlers?: PluginSurfaceHandlers; skillFetch?: typeof fetch;
-  providerAdapters?: import('@jini-ai/agent-runtime/providers/tool-turn').ProviderTurnAdapters; externalMcpTestOrigin?: string; shippingTransport?: ShippingTransport;
+  providerAdapters?: import('@jini-ai/agent-runtime/providers/tool-turn').ProviderTurnAdapters; externalMcpTestOrigin?: string; shippingTransport?: ShippingTransport; readMemorySnapshot?: ReadMemorySnapshot;
 }) {
   const observability = createObservability(dataDir);
   const { reporter, ingress } = observability;
@@ -132,7 +132,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
   const { integrations, installedSkills, closeIntegrationsStore } = bindLocalIntegrations({ dataDir, origin,
     ownerId: operator.id, observability, skills: skills.service, guidance: guidanceSeed, testOrigin: externalMcpTestOrigin });
   const projects = createProjectTools(dataDir, origin, notifyWorkspace, portPlan, linkedPreview, previewObservation, plugins, agentPlugins, observability, execution,
-    skills.bindManagementTools(), appBackend, integrations, operator.id, shippingTransport);
+    skills.bindManagementTools(), appBackend, integrations, operator.id, shippingTransport, readMemorySnapshot);
   const { designId } = projects.design;
   const { agents, history, attachments } = bindChat({ dataDir, repoRoot, origin, projects, portPlan, observability,
     agyConfigHome, providerAdapters, installedSkills });
@@ -749,7 +749,15 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     void task.finally(() => pending.delete(task));
   }
 
-  return { handle, readApp: projects.readApp, async close() {
+  function memoryPreviews(): MemoryPreviews {
+    const metro = projects.liveMetro();
+    // A connected, acknowledged local view leases shell-hosted resources, not a separate child.
+    const sharedAppIds = [...new Set([...previewViews.values()].filter(view => view.notify && view.shown?.visible &&
+      view.shown.artifact.revision).map(view => view.id))];
+    return { sharedAppIds, owned: metro ? [{ ...metro, kind: 'metro' }] : [] };
+  }
+
+  return { handle, readApp: projects.readApp, memoryPreviews, stopPhonePreview: projects.stopPhonePreview, async close() {
     shutdown.abort();
     for (const view of previewViews.values()) clearTimeout(view.expiry);
     await Promise.allSettled([terminals.close(), agents.dispose(), ...pending]);

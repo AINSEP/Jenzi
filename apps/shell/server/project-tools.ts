@@ -1,4 +1,4 @@
-import type { ShellObservability } from './composition/observability.ts';
+import { bindMemoryReadTool, memoryToolDefinition, type ReadMemorySnapshot, type ShellObservability } from './composition/observability.ts';
 import { observabilityWorkspaceId } from './composition/observability-routes.ts';
 import { serverLogsAgentToolCatalog } from '@jini-ai/diagnostics/server-logs/agent-tools';
 import { buildServerLogsRegistrations } from '@jini-ai/diagnostics/server-logs/tool-registrations';
@@ -11,7 +11,7 @@ import { appEntryRegistrations, appEntryToolCatalog, type bindAppBackend } from 
 import { integrationToolCatalog, type bindIntegrations } from './composition/slices/integrations.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
-import { bindExpoPreview, bindWorkspacePreview, ExpoSetupRequired, InvalidBoardCommand, type LinkedPreviewListeners } from './composition/slices/preview.ts';
+import { bindExpoPreview, bindWorkspacePreview, ExpoSetupRequired, InvalidBoardCommand, stopLivePhonePreview, type LinkedPreviewListeners } from './composition/slices/preview.ts';
 import { bindAppDirectory } from './composition/slices/apps.ts';
 import { bindSecrets } from './composition/slices/secrets.ts';
 import { createAppearance } from './composition/slices/appearance.ts';
@@ -155,17 +155,18 @@ function catalogEntry(tool: ProjectTool): { tool: ProjectTool; capability: Capab
 export const serverLogsToolId = 'system_read_server_logs';
 // Packaged domain registrations own their full JSON Schemas. In particular, a settings value
 // can be any JSON until the ledger validates it against the selected definition.
-function domainCatalogEntry({ name, description, inputSchema, sideEffects }: AgentToolDefinition) {
+function domainCatalogEntry({ name, description, inputSchema, sideEffects }: Pick<AgentToolDefinition, 'name' | 'description' | 'inputSchema' | 'sideEffects'>) {
   return { tool: name, capability: {
     id: name, description, risk: sideEffects === 'none' ? 'read' : 'write', surface: 'server', inputSchema,
   } satisfies Omit<CapabilityDef, 'inputSchema'> & Pick<AgentToolDefinition, 'inputSchema'> };
 }
-export const engineToolCatalog = (workspace: boolean, appEntries = false) => [
+export const engineToolCatalog = (workspace: boolean, appEntries = false, desktopMemory = false) => [
   ...toolIds.filter(tool => availableIn(tool, workspace)).map(catalogEntry),
   ...executionToolCatalog.map(domainCatalogEntry),
   ...integrationToolCatalog.map(domainCatalogEntry),
   ...(workspace && appEntries ? appEntryToolCatalog.map(domainCatalogEntry) : []),
   ...serverLogsAgentToolCatalog.map(domainCatalogEntry),
+  ...(desktopMemory ? [domainCatalogEntry(memoryToolDefinition)] : []),
 ];
 
 export type WorkspaceScope = { id: string; snapshot: WorkspaceSource; updated?: WorkspaceSource; turnId?: string; renamedApp?: AppSummary };
@@ -218,7 +219,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   linkedPreview: LinkedPreviewListeners | undefined, previewObservation: (id: string, windowId?: string) => PreviewObservation,
   plugins: Awaited<ReturnType<typeof bindPlugins>>, agentPlugins: Awaited<ReturnType<typeof bindAgentPlugins>>, observability: ShellObservability,
   execution: ExecutionSettings, skillsTools: SkillsManagementTools, appBackend: ReturnType<typeof bindAppBackend>,
-  integrations: ReturnType<typeof bindIntegrations> | undefined, ownerId: string, shippingTransport?: ShippingTransport) {
+  integrations: ReturnType<typeof bindIntegrations> | undefined, ownerId: string, shippingTransport?: ShippingTransport, readMemorySnapshot?: ReadMemorySnapshot) {
   const expo = bindExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview);
   const apps = bindAppDirectory(dataDir, message => { throw new BadRequest(message); });
   const projects = createProjects(apps, host => bindWorkspacePreview(apps.location, expo, host), onChanged, observability.reporter);
@@ -677,7 +678,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       if (!scope?.appEntries || !scope.workspace || !scope.ownerEntries) return;
       return { entries: scope.ownerEntries, onConfirm: scope.onConfirm, onToolActivity: scope.onToolActivity };
     }, principalId);
-    return [logs, ...settings, ...integrationTools, ...entryTools, ...toolIds.map(catalogEntry).map<ToolRegistration>(({ tool, capability }) => {
+    const memory = readMemorySnapshot ? [bindMemoryReadTool(readMemorySnapshot, scopeOf, principalId)] : [];
+    return [logs, ...memory, ...settings, ...integrationTools, ...entryTools, ...toolIds.map(catalogEntry).map<ToolRegistration>(({ tool, capability }) => {
       const scoped = (runId: string) => {
         const scope = scopeOf({ runId });
         return scope && availableIn(tool, Boolean(scope.workspace)) ? scope : null;
@@ -736,6 +738,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   }
 
   return { dispatch, shipping, design, registrations, confirmation, beginTurn: projects.beginTurn, finishTurn: projects.finishTurn, openPreviewView: expo.openView, readSource: projects.readSource, openPhonePreview,
+    liveMetro: expo.phone.liveMetro,
+    stopPhonePreview: (id: string) => stopLivePhonePreview(expo.phone, id),
+    engineToolCatalog: (workspace: boolean, appEntries?: boolean) => engineToolCatalog(workspace, appEntries, !!readMemorySnapshot),
     appEntriesAvailable: appBackend.available,
     expoInstalled: (platform: 'expo' | 'linked') => platform === 'linked' ? expo.linked.installed() : expo.installed(),
     installApprovedExpo: (platform: 'expo' | 'linked', signal: AbortSignal) =>

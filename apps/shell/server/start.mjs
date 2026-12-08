@@ -14,17 +14,18 @@ const checkoutRoot = resolve(root, '../..');
  * host?: '127.0.0.1' | '::1', port?: number, portPlan?: import('./port-plan.ts').PortPlan,
  * linkedPreview?: import('./composition/slices/preview.ts').LinkedPreviewListeners, agyConfigHome?: string, repoRoot?: string,
  * pluginSurfaceHandlers?: import('./composition/slices/plugins.ts').PluginSurfaceHandlers, skillFetch?: typeof fetch, externalMcpTestOrigin?: string,
+ * readMemorySnapshot?: import('./composition/observability.ts').ReadMemorySnapshot,
  * shippingTransport?: import('./composition/slices/shipping.ts').ShippingTransport,
  * providerAdapters?: import('@jini-ai/agent-runtime/providers/tool-turn').ProviderTurnAdapters }} options */
 export async function startShell({
   defaultDataDir = join(homedir(), '.jenzi', 'workspace'),
   folderPicker = createNativeFolderPicker({ platform: process.platform, env: process.env }),
-  host = '127.0.0.1', port, portPlan = createPortPlan(port), linkedPreview, agyConfigHome, repoRoot = checkoutRoot, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport,
+  host = '127.0.0.1', port, portPlan = createPortPlan(port), linkedPreview, agyConfigHome, repoRoot = checkoutRoot, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot,
 } = {}) {
   const shellPort = portPlan.shellPort;
   const url = `http://${host === '::1' ? '[::1]' : host}:${shellPort}`;
   const dataDir = resolve(process.env.JENZI_SHELL_DATA_DIR || defaultDataDir);
-  const api = await createApi({ dataDir, repoRoot, origin: url, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport });
+  const api = await createApi({ dataDir, repoRoot, origin: url, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot });
   const server = await startEmbeddedVite(() => createServer({
     configFile: false,
     root,
@@ -116,5 +117,5 @@ export async function startShell({
     if (portInUse(error)) throw new Error(`Jenzi shell port ${shellPort} is in use. Set JENZI_PORT to a free port in the range.`);
     throw error;
   }
-  return { url, readApp: api.readApp, close: async () => { await Promise.all([api.close(), server.close()]); } };
+  return { url, readApp: api.readApp, memoryPreviews: api.memoryPreviews, stopPhonePreview: api.stopPhonePreview, close: async () => { await Promise.all([api.close(), server.close()]); } };
 }

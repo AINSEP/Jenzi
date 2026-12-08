@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 type Files = Record<string, string>;
-import type { PhoneBuild } from './expo-phone-lan.ts';
+import type { MetroChild, PhoneBuild } from './expo-phone-lan.ts';
 import type { PreviewPhoneRunner } from './expo-host.ts';
 
 type LinkedPhone = { files: Files; modules: string; metroConfig: string; board: NonNullable<PhoneBuild['board']> };
@@ -30,7 +30,7 @@ module.exports = (asset) => {
 export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone, expoAppFiles, expoVersion }: {
   dataDir: string; expoModules: string; metroConfig: string; runPhone: PreviewPhoneRunner; expoAppFiles: Files; expoVersion: string;
 }) {
-  type Session = { id: string; signal: AbortSignal; controller: AbortController; ready: boolean; done: Promise<void> };
+  type Session = { id: string; signal: AbortSignal; controller: AbortController; ready: boolean; done: Promise<void>; metro?: MetroChild };
   let session: Session | undefined;
 
   async function open({ id, signal: requestSignal, send, prepare }: {
@@ -51,6 +51,7 @@ export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone
     session = active;
     active.done = prepare(signal).then(({ app, files, linked }) => runPhone({
       signal, name: app.name, sdk: expoVersion,
+      onMetro(child) { active.metro = child; },
       send(url) {
         signal.throwIfAborted();
         active.ready = true;
@@ -110,5 +111,12 @@ export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone
     await session.done;
   }
 
-  return { open, status, stop };
+  function liveMetro(): { appId: string; pid: number; identity: object } | undefined {
+    const active = session;
+    const child = active?.metro;
+    if (!active || active.signal.aborted || !child?.pid || child.exitCode !== null || child.signalCode !== null) return;
+    return { appId: active.id, pid: child.pid, identity: child };
+  }
+
+  return { open, status, stop, liveMetro };
 }

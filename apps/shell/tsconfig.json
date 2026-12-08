@@ -13,5 +13,5 @@
       "react/*": ["./node_modules/@types/react/*"]
     }
   },
-  "include": ["src", "server", "desktop.mjs"]
+  "include": ["src", "server", "composition/desktop", "desktop.mjs"]
 }

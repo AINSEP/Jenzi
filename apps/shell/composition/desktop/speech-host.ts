@@ -1,6 +1,7 @@
 import { registerNativeSpeechIpc, type TranscriptionPort } from '@jini-ai/voice/desktop';
 import { unavailablePort } from '@jini-ai/voice/macos';
 import type { IpcMain, Session, WebContents } from 'electron';
+import { createOwnerFrameGuard } from './owner-frame.ts';
 
 const channelNamespace = 'jenzi:speech';
 const messages = {
@@ -16,13 +17,7 @@ export function bindSpeechHost({ ipcMain, session, origin, paths, ownerContents,
   ipcMain: IpcMain; session: Session; origin: string; paths: readonly string[];
   ownerContents: () => WebContents | undefined; port?: TranscriptionPort;
 }) {
-  function shellUrl(candidate: string) {
-    const url = URL.parse(candidate);
-    return url?.origin === origin && paths.includes(url.pathname);
-  }
-  function owns(contents: WebContents | null, url: string) {
-    return !!contents && contents === ownerContents() && shellUrl(url);
-  }
+  const { shellUrl, owns, fromOwner } = createOwnerFrameGuard({ ownerContents, origin, paths });
   const speech = port ?? unavailablePort({
     reason: process.platform === 'darwin' ? 'no-voice-source' : `unsupported-platform:${process.platform}`,
     message: () => 'On-device speech recognition is not configured in this Jenzi desktop.',
@@ -40,8 +35,7 @@ export function bindSpeechHost({ ipcMain, session, origin, paths, ownerContents,
   const unregister = registerNativeSpeechIpc({
     ipcMain: {
       handle: (channel, handler) => ipcMain.handle(channel, (event, ...args) => {
-        const frame = event.senderFrame;
-        if (!frame || frame !== event.sender.mainFrame || !owns(event.sender, frame.url)) throw new Error(messages.senderRefused);
+        if (!fromOwner(event)) throw new Error(messages.senderRefused);
         return handler(event, ...args);
       }),
       removeHandler: (channel) => ipcMain.removeHandler(channel),

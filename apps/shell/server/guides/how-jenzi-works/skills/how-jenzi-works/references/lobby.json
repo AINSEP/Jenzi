@@ -2,6 +2,7 @@
   "page": "apps",
   "shows": "The user's local app list and the unscoped assistant. React and Expo projects start empty. Linked projects start with a paired Web + Expo task app.",
   "tools": {
+    "diagnostics.memory.get": "When offered by the desktop shell, read memory and CPU for Jenzi and owned preview processes. Null is unavailable, not zero. Do not present shared-process previews as separately measured.",
     "shell.page_context": "Read where this window was at send time. Lobby or chat may have no current app.",
     "apps.list": "Find the exact app ID and platform.",
     "apps.create": "Create a local app with name and platform: react, expo, or linked.",

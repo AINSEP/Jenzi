@@ -471,6 +471,7 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
     - point the navigation text "observability error boundaries" at operations: jini-observability-boundaries moves there.
 
 ## Memory profiling (owner via tovu-93, 2026-12-06)
+- [~] (2026-12-08) PLAN approved with cuts (reports/plans/memory-chip.md). Codex jenzi-build-memory-chip is building runs 1 and 3 (snapshot, owner IPC, diagnostics.memory.get). The UI (run 2) is next: Jini has no composite, so it's app code on @jini-ai/ui/resource-monitor, built after runs 1 and 3.
 - [ ] Jenzi desktop: put a memory summary chip in the Settings area. Clicking it opens a modal with the full breakdown: an App group (main, renderers, GPU) and a group per running app preview (server, agent, children), each with a Stop button.
   - Import from Jini 0.7.5, which is already installed: @jini-ai/desktop-host/electron/memory-sampler (readDesktopMemory), @jini-ai/platform/process, @jini-ai/core/contracts/site/contracts-resources, @jini-ai/ui/resource-monitor (ResourceTable, useResourceReadings, createResourceStop).
   - Policy, as in Tovu apps/desktop/src/desktop-resources.ts + renderer/ResourcesPanel.tsx: count only our own process tree; warn at 1.5 GB per app and at CPU >=80% over two samples; show unknown as unavailable, never 0.

@@ -1,6 +1,8 @@
 import { app, BrowserWindow, dialog, ipcMain, session } from 'electron';
 import { spawn, spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
+import { bindMemoryHost } from './composition/desktop/memory-host.ts';
+import { bindDesktopMemory } from './composition/desktop/memory-sampler.ts';
 import { bindSpeechHost } from './composition/desktop/speech-host.ts';
 import { bundleOwnerPreload } from './composition/desktop/owner-preload.mjs';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -153,8 +155,9 @@ function bindPreviewWindows(shell, { ownerPreload, speechPort }) {
     preview?.window.close();
   });
 
+  const ownerContents = () => owner && !owner.isDestroyed() ? owner.webContents : undefined;
   const closeSpeech = bindSpeechHost({ ipcMain, session: session.defaultSession, origin: shell.url, paths: ownerPaths,
-    ownerContents: () => owner && !owner.isDestroyed() ? owner.webContents : undefined, port: speechPort });
+    ownerContents, port: speechPort });
   const open = () => {
     const window = openWindow({ url: shell.url, title: 'Jenzi', preload: ownerPreload });
     owner = window;
@@ -164,7 +167,7 @@ function bindPreviewWindows(shell, { ownerPreload, speechPort }) {
     });
     return window;
   };
-  return { open, closeSpeech };
+  return { open, closeSpeech, ownerContents };
 }
 
 /** @param {{speechPort?: Parameters<typeof bindSpeechHost>[0]['port']}} [options] */
@@ -178,8 +181,11 @@ export async function startDesktop({ speechPort } = {}) {
   applyDesktopDockIcon({ dock: app.dock });
   const ownerPreload = await bundleOwnerPreload({ origin: `http://127.0.0.1:${portPlan.shellPort}`,
     preloadPath, ownerPaths, userData: app.getPath('userData') });
+  /** @type {Parameters<typeof bindDesktopMemory>[0]} */
+  let readPreviews = () => ({ sharedAppIds: [], owned: [] });
+  const readMemorySnapshot = bindDesktopMemory(() => readPreviews());
   const shell = await startShell({
-    portPlan,
+    portPlan, readMemorySnapshot,
     defaultDataDir: join(app.getPath('userData'), 'workspace'),
     folderPicker: { available: true, async pick() {
       const owner = BrowserWindow.getAllWindows().find((window) => URL.parse(window.webContents.getURL())?.pathname !== livePreviewRoute);
@@ -188,26 +194,30 @@ export async function startDesktop({ speechPort } = {}) {
       return result.canceled ? null : result.filePaths[0] ?? null;
     } },
   });
-  const { open: openShellWindow, closeSpeech } = bindPreviewWindows(shell, { ownerPreload, speechPort });
-  const window = openShellWindow();
-  if (cdpURL) {
-    try {
-      await confirmCdp(cdpURL, window.webContents.getOrCreateDevToolsTargetId());
-    } catch (error) {
-      closeSpeech();
-      await shell.close();
-      throw error;
-    }
+  readPreviews = shell.memoryPreviews;
+  let closeBindings = () => {};
+  try {
+    const { open: openShellWindow, closeSpeech, ownerContents } = bindPreviewWindows(shell, { ownerPreload, speechPort });
+    closeBindings = closeSpeech;
+    const closeMemory = bindMemoryHost({ ipcMain, origin: shell.url, paths: ownerPaths, ownerContents,
+      readSnapshot: readMemorySnapshot, stopPhonePreview: shell.stopPhonePreview });
+    closeBindings = () => { closeMemory(); closeSpeech(); };
+    const window = openShellWindow();
+    if (cdpURL) await confirmCdp(cdpURL, window.webContents.getOrCreateDevToolsTargetId());
+    console.log(`Jenzi desktop is running at ${shell.url} (PID ${process.pid}, CDP ${cdpURL ?? 'off'})`);
+    app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) openShellWindow(); });
+    app.on('window-all-closed', () => app.quit());
+    for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => app.quit());
+    app.once('before-quit', (event) => {
+      event.preventDefault();
+      closeBindings();
+      void shell.close().finally(() => app.quit());
+    });
+  } catch (error) {
+    closeBindings();
+    await shell.close();
+    throw error;
   }
-  console.log(`Jenzi desktop is running at ${shell.url} (PID ${process.pid}, CDP ${cdpURL ?? 'off'})`);
-  app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) openShellWindow(); });
-  app.on('window-all-closed', () => app.quit());
-  for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => app.quit());
-  app.once('before-quit', (event) => {
-    event.preventDefault();
-    closeSpeech();
-    void shell.close().finally(() => app.quit());
-  });
 }
 
 async function launchDesktop() {

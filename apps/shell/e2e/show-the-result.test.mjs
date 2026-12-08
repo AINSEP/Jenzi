@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { engineToolCatalog } from '../server/project-tools.ts';
-import { checkParity, parity } from '../server/tool-parity.ts';
+import { checkParity, browserParity as parity } from '../server/tool-parity.ts';
 
 const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT ?? join(homedir(), '.local/share/jenzi-test-scratch/show-the-result');
 const context = { toolId: 'shell.page_context', input: {}, read: true };

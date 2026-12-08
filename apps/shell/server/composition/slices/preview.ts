@@ -32,6 +32,13 @@ export function bindExpoPreview(dataDir: string, origin: string, portPlan: PortP
   }, linkedPreview);
 }
 
+/** Use the same app-scoped stop that closes the phone stream and releases its Metro lease. */
+export async function stopLivePhonePreview(phone: Pick<ExpoPreviewRuntime<Board>['phone'], 'status' | 'stop'>, id: string) {
+  if (phone.status(id) === 'stopped') throw new Error('That phone preview is not running.');
+  try { await phone.stop(id); }
+  catch { throw new Error('Jenzi could not stop that phone preview.'); }
+}
+
 const previewBuilds = channel('jenzi.preview.build');
 const reactRenderHost = {
   root: fileURLToPath(new URL('../../../', import.meta.url)),

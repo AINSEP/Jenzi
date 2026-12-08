@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createServer, request, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { networkInterfaces } from 'node:os';
@@ -107,9 +107,12 @@ function proxyMetro(req: IncomingMessage, res: ServerResponse, path: string, aut
   upstream.end();
 }
 
+export type MetroChild = Pick<ChildProcess, 'pid' | 'exitCode' | 'signalCode'>;
+
 /** Only this listener binds to the LAN. Metro remains loopback-only and gets an allowlisted path. */
-export async function runPhonePreview({ signal, name, sdk, portPlan, listenTcp, send, stage }: {
+export async function runPhonePreview({ signal, name, sdk, portPlan, listenTcp, send, stage, onMetro }: {
   signal: AbortSignal; name: string; sdk: string; portPlan: PreviewPortPlan; listenTcp: ListenTcp; send: (url: string) => void;
+  onMetro?: (child: MetroChild) => void;
   stage: (input: { prefix: string; origin: string; signal: AbortSignal }) => Promise<PhoneBuild>;
 }) {
   signal.throwIfAborted();
@@ -194,6 +197,7 @@ export async function runPhonePreview({ signal, name, sdk, portPlan, listenTcp, 
       child!.once('exit', resolve);
       child!.once('error', resolve);
     }).then(() => stop.abort());
+    onMetro?.(child);
     const starting = AbortSignal.any([lifetime, AbortSignal.timeout(55_000)]);
     try {
       while (true) {

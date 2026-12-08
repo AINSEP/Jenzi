@@ -18,12 +18,13 @@ export async function resolveTurnCredential(config: ExecutionConfig, principalId
 
 type TurnCredential = NonNullable<Awaited<ReturnType<typeof resolveTurnCredential>>>;
 
-export async function runHostedTurn({ credential, messages, system, registry, execute, onEvent, signal, adapters = providerTurnAdapters }: {
+export async function runHostedTurn({ credential, messages, system, registry, execute, onEvent, signal, adapters = providerTurnAdapters, numericDiagnosticToolIds = [] }: {
   credential: TurnCredential; messages: readonly ProviderChatMessage[];
   system: string; registry: Pick<ToolRegistry, 'list'>; execute: (toolId: string, input: unknown) => Promise<{ status: string; output?: unknown; error?: string }>; onEvent: (event: ProviderTurnEvent) => void;
-  signal: AbortSignal; adapters?: ProviderTurnAdapters;
+  signal: AbortSignal; adapters?: ProviderTurnAdapters; numericDiagnosticToolIds?: readonly string[];
 }) {
-  const safe = (input: string) => redactSecrets({ input: input.replaceAll(credential.apiKey, '[redacted key]') });
+  const safe = (input: string, redactPii = true) =>
+    redactSecrets({ input: input.replaceAll(credential.apiKey, '[redacted key]') }, { redactPii });
   let failed = false;
   const result = await runProviderToolTurn({
     adapters, ...credential, system, messages,
@@ -31,7 +32,10 @@ export async function runHostedTurn({ credential, messages, system, registry, ex
     async executeTool({ name, input }) {
       signal.throwIfAborted();
       const result = await execute(name, input);
-      if (result.status === 'completed') return { content: safe(JSON.stringify(result.output ?? null)) };
+      if (result.status === 'completed') {
+        // Phone-number patterns must not turn trusted numeric diagnostics into invalid JSON.
+        return { content: safe(JSON.stringify(result.output ?? null), !numericDiagnosticToolIds.includes(name)) };
+      }
       return { isError: true, content: safe(result.error ?? `Tool did not complete (${result.status}).`) };
     },
     onEvent(event) {

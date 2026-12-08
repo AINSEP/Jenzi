@@ -11,7 +11,7 @@ export type UiOnlyControl =
   | 'design.screen.build' | 'design.canvas.view' | 'design.image.upload' | 'design.image.read' | 'design.screen.capture'
   | 'workspace.preview_status' | 'workspace.undo'
   | 'shipping.push'
-  | 'observability.open' | 'observability.logs' | 'observability.copy' | 'observability.gaps'
+  | 'observability.memory' | 'observability.open' | 'observability.logs' | 'observability.copy' | 'observability.gaps'
   | 'plugins.inspect' | 'agent_plugins.inspect' | 'plugins.select' | 'agent_plugins.select'
   | 'agent_plugins.choose_zip' | 'plugins.surface_frame'
   | 'app_admin.setup' | 'app_admin.sign_in' | 'app_admin.sign_out'
@@ -32,6 +32,7 @@ export const parity = {
   'observability.logs': { tool: 'system_read_server_logs' },
   'observability.copy': { tool: 'system_read_server_logs' },
   'observability.gaps': { tool: 'tool_gaps_list' },
+  'observability.memory': { tool: 'diagnostics.memory.get' },
   'observability.status': { tool: 'observability.status' },
   'plugins.list': { tool: 'plugins.list' },
   'plugins.install': { tool: 'plugins.install' },
@@ -174,6 +175,8 @@ export const parity = {
   'design.screen.build': { exempt: 'owner-chat', reason: 'Prefills a workspace chat draft without sending it.' },
   'design.canvas.view': { exempt: 'ui-layout', reason: 'Pan and zoom change only the local canvas view.' },
 } satisfies Record<keyof Operations | UiOnlyControl | DelegatedOnlyOperation | typeof phonePreviewOperation, Entry>;
+
+export const { 'observability.memory': desktopMemoryParity, ...browserParity } = parity;
 
 /** Variant-level parity for the optional local Admin, checked with the opted-in tool catalog. */
 export const appBackendParity = {

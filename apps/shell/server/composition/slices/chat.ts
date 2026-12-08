@@ -10,9 +10,9 @@ import { ownerApprovalInstruction, resultLandingInstruction } from '../../agent-
 import { ainsepRegistrations, ainsepRun, browserGate, loadAinsepTools } from '../../ainsep-tools.ts';
 import { createAssistantBridge, routeHost } from '../../daemon-http.ts';
 import type { PortPlan } from '../../port-plan.ts';
-import { BadRequest, engineToolCatalog, object, string, type AgentToolScope, type createProjectTools } from '../../project-tools.ts';
+import { BadRequest, object, string, type AgentToolScope, type createProjectTools } from '../../project-tools.ts';
 import type { attachInstalledSkills } from '../installed-extension-tools.ts';
-import { versions, type ShellObservability } from '../observability.ts';
+import { memoryToolDefinition, versions, type ShellObservability } from '../observability.ts';
 
 export const operator: Principal = { id: 'jenzi-operator', roles: ['owner'] };
 const invalidInput = (message: string) => new BadRequest(message);
@@ -33,10 +33,12 @@ export function bindChat({ dataDir, repoRoot, origin, projects, portPlan, observ
       legacyAgy: connector(new URL('../../ainsep-agy.mjs', import.meta.url)) },
     bridge: scopeOf => createAssistantBridge(portPlan, scopeOf, observability),
     browser: { load: loadAinsepTools, openRun: ainsepRun, gateIds: Object.values(browserGate), registrations: ainsepRegistrations },
-    tools: { catalogForScope: engineToolCatalog, registrations: projects.registrations, confirmation: projects.confirmation },
+    tools: { catalogForScope: projects.engineToolCatalog, registrations: projects.registrations, confirmation: projects.confirmation },
     workspace: { root: projects.root, readSource: projects.readSource, beginTurn: projects.beginTurn,
       finishTurn: projects.finishTurn, appEntriesAvailable: projects.appEntriesAvailable },
-    runHostedTurn: input => runHostedTurn({ ...input, adapters: providerAdapters }),
+    runHostedTurn: input => runHostedTurn({ ...input, adapters: providerAdapters,
+      // This host-owned tool returns metrics and opaque app IDs, not unrestricted text.
+      numericDiagnosticToolIds: [memoryToolDefinition.name] }),
   }, agyConfigHome);
   const { transport, ...store } = createChatAttachments(dataDir, invalidInput, routesFor => {
     const dispatcher = createNodeDispatcher({}, { reporter });

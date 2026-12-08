@@ -33,7 +33,7 @@ test('an unmapped operation or unguided tool fails parity', async () => {
 });
 
 test('the live shell tool catalog and guide cover every mapped control', async () => {
-  const { parity, checkParity } = await import('../server/tool-parity.ts');
+  const { browserParity: parity, checkParity } = await import('../server/tool-parity.ts');
   const root = new URL('../server/guides/how-jenzi-works/skills/how-jenzi-works/', import.meta.url);
   const refs = new URL('references/', root);
   const guideText = (await Promise.all([readFile(new URL('SKILL.md', root), 'utf8'),
@@ -132,4 +132,32 @@ test('MCP parity maps anonymous Integrations controls in both chat scopes', asyn
     const guideText = await readFile(new URL(scope ? 'app-chat.json' : 'lobby.json', guides), 'utf8');
     assert.deepEqual(checkParity({ parity: actions, catalog: Object.values(actions).map(({ tool }) => tool), guideText }), []);
   }
+});
+
+test('desktop Memory maps to exactly one live read tool', { timeout: 45_000 }, async t => {
+  const { parity, checkParity } = await import('../server/tool-parity.ts');
+  const tool = 'diagnostics.memory.get';
+  assert.deepEqual(parity['observability.memory'], { tool }, 'Desktop Memory has no parity entry');
+  for (const workspace of [false, true]) {
+    assert.ok(!engineToolCatalog(workspace).some(entry => entry.tool === tool));
+    const entries = engineToolCatalog(workspace, false, true).filter(entry => entry.tool === tool);
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0].capability.risk, 'read');
+    assert.deepEqual(entries[0].capability.inputSchema, { type: 'object', properties: {}, additionalProperties: false });
+    const file = workspace ? 'app-chat.json' : 'lobby.json';
+    const guideText = await readFile(new URL(`../server/guides/how-jenzi-works/skills/how-jenzi-works/references/${file}`, import.meta.url), 'utf8');
+    assert.deepEqual(checkParity({ parity: { 'observability.memory': parity['observability.memory'] }, catalog: [tool], guideText }), []);
+  }
+  const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
+  assert.ok(scratchRoot, 'Set JENZI_TEST_SCRATCH_ROOT for desktop parity');
+  const fixture = await actionFixture(t, { scratchRoot, sandbox: true, shellOptions: {
+    async readMemorySnapshot() { assert.fail('Discovering the memory tool must not sample the desktop'); },
+  } });
+  const page = await fixture.page('/apps');
+  await page.getByRole('link', { name: 'Apps', exact: true }).first().waitFor();
+  const { results: [result] } = await fixture.turn([{ toolId: 'search_tools', input: { query: tool } }],
+    undefined, { message: 'Inspect the desktop shell tool roster.' });
+  assert.ok(!result.isError, JSON.stringify(result));
+  const hits = JSON.parse(result.content.find(block => block.type === 'text').text);
+  assert.equal(hits.filter(hit => hit.id === tool).length, 1);
 });
