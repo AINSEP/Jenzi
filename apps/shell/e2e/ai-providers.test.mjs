@@ -78,8 +78,10 @@ async function byokDiscovery(t) {
     await promise;
     await route.fulfill({ json: { ok: true, models: [firstLiveModel, secondLiveModel] } });
   });
-  await settings(tab);
-  await tab.getByRole('tab', { name: /^BYOK/ }).click();
+  // The direct URL already selects AI agent. Wait for BYOK on a cold mount
+  // instead of gating this flow on the outer tab and the Local CLI Rescan control.
+  await tab.getByRole('tabpanel', { name: 'AI agent', exact: true })
+    .getByRole('tab', { name: /^BYOK/ }).click({ timeout: 30_000 });
   const discovering = tab.waitForRequest(request => request.url().endsWith('/api/ai-providers/models'), visible);
   await tab.locator('.jini-byok-card input[autocomplete="new-password"]').fill('sk-ant-fixture-do-not-send-anywhere-7rQx');
   await tab.getByRole('button', { name: 'Save key', exact: true }).click();
