@@ -10,3 +10,5 @@ Use the environment's start skill for env vars (TMPDIR, JENZI_TEST_SCRATCH_ROOT 
 3. **LOW: the cross-page "Fix it launches once" count.** Confirm whether 7eb7356 already fixed it. If not, fix the counter.
 
 Run dock-parity, startup-timing, cross-page-evals and the new migration test twice each, plus tsc and boundaries. Report in ADS-memory/reports/jenzi-fix-reattach-findings-report.md, 8 lines or fewer.
+
+**Addendum from tovu-86, 12-08:** Jini's ensureChatHistoryTables must not migrate, and the host owns the upgrade. So make the fix a numbered Jenzi migration that runs ALTER ADD COLUMN for run_id, run_status, last_run_event_id, plus every other column old files lack compared with CHAT_HISTORY_DDL from @jini-ai/chat/store/sqlite. Jini's probeRun (durable-run-queries.ts:51) is unscoped, and that is already logged as [Jini]. Scope Jenzi's callers.
