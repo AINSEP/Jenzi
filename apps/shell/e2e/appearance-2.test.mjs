@@ -556,6 +556,96 @@ test('Appearance 2: agents can export the active design system, and the guide do
   assert.match(guide, /appearance\.export/);
 });
 
+fixTest('browser and agent export the same saved look', async t => {
+  const { tab, call, turn } = await appearancePage(t);
+  const bytes = await readFile(join(katex, '../KaTeX_Size3-Regular.woff2'));
+  await call('appearance.import', { package: fontPackage(bytes) });
+  await call('appearance.set', { mode: 'dark', accent: '#526a94' });
+  await tab.reload();
+  await choice(tab, 'Design system', 'Paper').waitFor();
+  await tab.evaluate(() => {
+    window.__exportFiles = {};
+    const dir = (path = '') => ({
+      getDirectoryHandle: async name => dir(path + name + '/'),
+      getFileHandle: async name => ({ createWritable: async () => ({
+        write: async data => { window.__exportFiles[path + name] = Array.from(new Uint8Array(await new Blob([data]).arrayBuffer())); },
+        close: async () => {},
+      }) }),
+    });
+    window.showDirectoryPicker = async () => dir();
+  });
+  await tab.getByRole('button', { name: 'Export design system' }).click();
+  await waitFor(tab, () => Object.keys(window.__exportFiles).length === 3);
+  const files = Object.fromEntries(Object.entries(await tab.evaluate(() => window.__exportFiles))
+    .map(([path, data]) => [path.slice(path.indexOf('/') + 1), Buffer.from(data)]));
+  const manifest = JSON.parse(files['manifest.json'].toString('utf8'));
+  const { results } = await turn([{ toolId: 'appearance.export', input: {}, read: true }]);
+  const exported = toolOutput(results[0], 'appearance.export');
+  assert.deepEqual(manifest, exported.manifest);
+  assert.equal(files['theme.css'].toString('utf8'), exported.css);
+  assert.match(exported.css, /--highlight: #526a94/);
+  const [savedFont] = manifest.fonts;
+  assert.match(savedFont.file, /^fonts\/[^/]+\.woff2$/);
+  assert.deepEqual(Object.keys(files).filter(path => path.startsWith('fonts/')), [savedFont.file]);
+  assert.deepEqual(exported.fonts, { [savedFont.file]: bytes.toString('base64') });
+  assert.deepEqual(files[savedFont.file], bytes);
+});
+
+fixTest('oversized multi-font packages are refused on both surfaces', async t => {
+  const { tab, call, turn, request, log, scratch } = await appearancePage(t);
+  const saved = await call('appearance.import', { package: fontPackage(await readFile(katex)) });
+  await tab.reload();
+  await choice(tab, 'Design system', 'Paper').waitFor();
+  const original = await readFile(katex);
+  // WOFF2 allows a private data block after the glyph tables. Each file fits, but together they do not.
+  const font = Buffer.alloc(150_001);
+  original.copy(font);
+  const offset = (original.length + 3) & ~3;
+  font.writeUInt32BE(font.length, 8);
+  font.writeUInt32BE(offset, 40);
+  font.writeUInt32BE(font.length - offset, 44);
+  const fonts = [1, 2].map(index => ({ family: 'Fixture ' + index, file: 'fonts/fixture-' + index + '.woff2' }));
+  const manifest = { name: 'Over budget', fonts };
+  const folder = await packageFolder(scratch, 'over-budget', { manifest, font: false });
+  for (const { file } of fonts) await writeFile(join(folder, file), font);
+  const reason = /Font files can add up to 300 KB in total\./;
+  await tab.getByLabel('Upload design system folder').setInputFiles(folder);
+  await tab.getByRole('alert').filter({ hasText: reason }).waitFor();
+  assert.equal(await checked(tab, 'Design system'), 'Paper');
+  assert.equal((await call('appearance.get', {})).theme, saved.theme);
+
+  const upload = { manifest, css: packageCss, fonts: Object.fromEntries(fonts.map(({ file }) => [file, font.toString('base64')])) };
+  const { results } = await turn([{ toolId: 'appearance.get', input: {}, read: true }]);
+  assert.equal(toolOutput(results[0], 'appearance.get').theme, saved.theme);
+  const { cwd } = (await log()).findLast(row => row.cwd);
+  // Feed the existing Claude fixture out of band, so the large tool input is not also a chat prompt.
+  await writeFile(join(scratch, 'repair-steps.json'), JSON.stringify({ cwd, steps: [{ toolId: 'appearance.import', input: { package: upload } }] }));
+  const reply = await request('agent.reply', { selection: { agentId: 'claude', model: 'claude-sonnet-fixture' },
+    prompt: 'Import the fixture design system.', preferSubagents: false }, 'text/event-stream');
+  assert.equal(reply.status, 200);
+  assert.match(await reply.text(), /^event: end$/m);
+  const result = (await log()).find(row => row.toolId === 'appearance.import')?.result;
+  assert.ok(result?.isError, 'The import must reach the agent tool and be refused');
+  assert.match(JSON.stringify(result), reason);
+  const after = await call('appearance.get', {});
+  assert.equal(after.theme, saved.theme);
+  assert.deepEqual(after.imported.map(theme => theme.name), ['Paper']);
+});
+
+fixTest('the shared contract keeps Jenzi font URLs and cross-sheet scheme precedence', async () => {
+  const { effectiveTokens } = await import('@jenzi/appearance/contract');
+  const rules = ':root { --bg: white; } :root[data-color-scheme="dark"] { --bg: black; }';
+  const url = 'https://fonts.googleapis.com/css2';
+  const css = suffix => `@import url('${url}${suffix}'); ${rules}`;
+  assert.ok(validateThemeCss(css('?family=DM+Sans:wght@400;500&display=swap')).ok);
+  for (const suffix of ['', '?', '?family=a/b', '?family=a?b', '/../css2?family=a', '?family=a#fragment']) {
+    assert.equal(validateThemeCss(css(suffix)).ok, false, suffix);
+  }
+  const sheets = [rules, ':root { --bg: red; }'];
+  assert.equal(effectiveTokens(sheets, 'light').get('--bg'), 'red');
+  assert.equal(effectiveTokens(sheets, 'dark').get('--bg'), 'black');
+});
+
 test('Appearance 2: sidebar links show and hide sidebar items, persist, and stay at the bottom of the sidebar', { timeout: 60_000 }, async t => {
   const { tab } = await appearancePage(t, { route: '/' });
   const nav = tab.getByRole('navigation', { name: 'Jenzi navigation' });
