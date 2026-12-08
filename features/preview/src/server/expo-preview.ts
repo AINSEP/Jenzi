@@ -37,7 +37,7 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
   const { serveStatic, runPhone, enableStaticPreviewStorage, isAppId } = hostPorts;
   const work = join(dataDir, 'expo');
   const sdk = join(work, 'sdk-' + expoDependencies.expo);
-  const cache = createExpoCache(work, isAppId);
+  const cache = createExpoCache(work, isAppId, hostPorts.shellStaticRoot);
   const linked = createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, listeners: linkedPreview, expoVersion: expoDependencies.expo, host: hostPorts });
   const phone = createPhonePreview({ dataDir, expoModules: join(sdk, 'node_modules'), metroConfig, runPhone, expoAppFiles, expoVersion: expoDependencies.expo });
   const shutdown = new AbortController();
@@ -151,7 +151,7 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
     }
   }
 
-  return { render, linked, phone, installed, installApproved, openView: cache.openView, removeApp, async lastGood(id: string) {
+  return { render, linked, phone, installed, installApproved, openView: cache.openView, restoreReact: cache.restoreReact, removeApp, async lastGood(id: string) {
     const good = await cache.lastGood(id);
     return good && { ...good, url: await exportUrl(good.key) };
   }, async close() {

@@ -108,10 +108,11 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
   }
   const chatIncident = (error: unknown) => incident(error, 'Run engine', 'jenzi.chat',
     'Jenzi could not finish this reply.', 'Try sending your message again.');
-  type Offer = { revision?: string; key?: string; reportsErrors: boolean; linked?: ReturnType<ReturnType<typeof createProjectTools>['linkedMarker']> };
+  type Offer = { revision?: string; key?: string; reportsErrors: boolean; react?: Extract<PreviewArtifact, { html: string }>;
+    linked?: ReturnType<ReturnType<typeof createProjectTools>['linkedMarker']> };
   type Shown = { version: number; visible: boolean; order: number; artifact: Offer };
   type PreviewConnection = {
-    id: string; windowId?: string; offers: Map<number, Offer>; shown?: Shown; deliberatelyClosed?: true;
+    id: string; windowId?: string; offers: Map<number, Offer>; shown?: Shown; deliberatelyClosed?: true; lastReactOffer?: number;
     errors: (PreviewRuntimeReport & { revision: string; key?: string })[];
     observedKey?: string;
     lease: ReturnType<ReturnType<typeof createProjectTools>['openPreviewView']>;
@@ -244,7 +245,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     if (view && (view.id !== id || view.windowId !== windowId)) return json(response, 400, { error: 'Invalid preview view.' });
     if (!view) {
       if (previewViews.size >= 24) return json(response, 503, { error: 'Too many open preview views.' });
-      view = { id, windowId, errors: [], offers: new Map(), lease: projects.openPreviewView(), stopWatching: projects.watchSource(id) };
+      view = { id, windowId, errors: [], offers: new Map(), lease: projects.openPreviewView(id), stopWatching: projects.watchSource(id) };
       previewViews.set(viewId, view);
     }
     const connection = view;
@@ -284,21 +285,27 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     const order = ++shownOrder;
     return view.lease.shown(version, signal, () => {
       if (previewViews.get(viewId) !== view || (visible && (!view.notify || view.deliberatelyClosed)) || (view.shown &&
-        (version < view.shown.version || version === view.shown.version && order < view.shown.order))) return;
-      const wasLinked = view.shown?.visible && view.shown.artifact.linked;
+        (version < view.shown.version || version === view.shown.version &&
+          (order < view.shown.order || visible && !view.shown.visible && artifact.react)))) return;
+      const marked = visible ? artifact : view.shown?.visible ? view.shown.artifact : undefined;
       const next = { version, visible, order, artifact };
       const commit = () => {
         view.shown = next;
         for (const offered of view.offers.keys()) if (offered < version) view.offers.delete(offered);
       };
-      if (visible ? !artifact.linked : !wasLinked) return { commit };
-      // Keep one marker per app. An explicit hide only removes the last visible linked view.
+      const kind = marked?.react ? 'react' : marked?.linked ? 'linked' : undefined;
+      if (!kind) return { commit };
+      // A deliberate hide leaves the newest still-shown view of this app.
       let latest: Shown | undefined;
       for (const other of previewViews.values()) {
         const shown = other === view ? next : other.shown;
-        if (other.id === view.id && shown?.visible && shown.artifact.linked && (!latest || latest.order < shown.order)) latest = shown;
+        if (other.id === view.id && !other.deliberatelyClosed && shown?.visible && shown.artifact[kind] &&
+            (!latest || latest.order < shown.order)) latest = shown;
       }
-      return { update: { id: view.id, export: latest?.artifact.linked ?? null }, commit };
+      if (kind === 'linked') return { update: { linked: latest?.artifact.linked ?? null }, commit };
+      const react = latest?.artifact.react ?? null;
+      const closingKey = visible ? undefined : marked?.react?.key;
+      return { update: { react, closingKey }, commit: () => { commit(); if (!react) projects.clearReactRestore(view.id); } };
     });
   }
 
@@ -310,8 +317,16 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
       for (const [viewId, view] of previewViews) {
         if (view.windowId !== windowId) continue;
         view.deliberatelyClosed = true;
+        // The first React ack may be writing under the lock without a committed shown view yet.
+        // Queue its hide behind that write using the latest offer, even if nothing has committed.
+        const version = view.lastReactOffer;
+        const offered = version === undefined ? undefined : view.offers.get(version);
+        if (version !== undefined && offered?.react) {
+          await acknowledgePreview(viewId, view, version, offered, false, signal);
+          continue;
+        }
         const shown = view.shown;
-        if (shown?.visible && shown.artifact.linked) {
+        if (shown?.visible && (shown.artifact.linked || shown.artifact.react)) {
           await acknowledgePreview(viewId, view, shown.version, shown.artifact, false, signal);
         }
       }
@@ -331,8 +346,13 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
       const artifact: PreviewArtifact | null = preview.artifact;
       const url = artifact && 'expoUrl' in artifact ? artifact.expoUrl : undefined;
       const leaseVersion = await view.lease.offer(url, signal);
+      const react = artifact && 'html' in artifact ? artifact : undefined;
+      if (react) {
+        if (view.lastReactOffer !== undefined && view.shown?.version !== view.lastReactOffer) view.offers.delete(view.lastReactOffer);
+        view.lastReactOffer = leaseVersion;
+      }
       view.offers.set(leaseVersion, { revision: artifact?.revision,
-        key: artifact?.key,
+        key: artifact?.key, react,
         linked: artifact ? projects.linkedMarker(artifact) : undefined,
         reportsErrors: Boolean(artifact && ('html' in artifact || artifact.webUrl)) });
       return { ...preview, leaseVersion };
@@ -344,8 +364,10 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     if (!artifact) return {};
     if (tool === 'workspace.preview_shown') {
       if (input.visible !== undefined && typeof input.visible !== 'boolean') throw new BadRequest('Invalid preview visibility.');
-      await acknowledgePreview(viewId, view, version, artifact, input.visible !== false, signal);
-      return {};
+      signal.throwIfAborted();
+      // As with native Return, drain a deliberate hide already admitted when quit starts.
+      return acknowledgePreview(viewId, view, version, artifact, input.visible !== false,
+        input.visible === false ? new AbortController().signal : signal);
     }
     if (artifact.reportsErrors && artifact.revision && artifact.revision === input.revision) {
       const { kind, message } = object(input.report);

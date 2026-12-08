@@ -21,11 +21,12 @@ import type { WorkspacePreviewHost, WorkspacePreviewPort } from '../../projects.
 export { ExpoSetupRequired, expoRegistry, InvalidBoardCommand, observePreview, type LinkedPreviewListeners } from '@jenzi/preview/server';
 
 const linkedTemplate = fileURLToPath(new URL('../../../../../examples/linked-task-list/', import.meta.url));
+const shellRoot = fileURLToPath(new URL('../../../', import.meta.url));
 export const provisionLinkedStarter = () => linkedStarterFiles(linkedTemplate);
 
 export function bindExpoPreview(dataDir: string, origin: string, portPlan: PortPlan, linkedPreview?: LinkedPreviewListeners): ExpoPreviewRuntime<Board> {
   return createExpoPreview(dataDir, origin, portPlan, { expoAppFiles, expoDependencies }, {
-    linkedTemplate, listenTcp, runPhone: bindExpoPhoneRuntime(portPlan), enableStaticPreviewStorage, previewErrorScript,
+    linkedTemplate, shellStaticRoot: shellRoot, listenTcp, runPhone: bindExpoPhoneRuntime(portPlan), enableStaticPreviewStorage, previewErrorScript,
     serveStatic: config => startEmbeddedVite(() => serveStatic(config)),
     isAppId: id => appIdPattern.test(id),
     linkedBoard: { initialBoard, maxTitleLength, reduceBoard: ({ command, ...input }) => reduceBoard({ ...input, command: command as Command }) },
@@ -41,7 +42,7 @@ export async function stopLivePhonePreview(phone: Pick<ExpoPreviewRuntime<Board>
 
 const previewBuilds = channel('jenzi.preview.build');
 const reactRenderHost = {
-  root: fileURLToPath(new URL('../../../', import.meta.url)),
+  root: shellRoot,
   resolveRuntime: (specifier: string) => fileURLToPath(import.meta.resolve(specifier)),
   dependencyNames, packageNameForImport, errorScript: previewErrorScript, storageScript: previewStorageScript,
 };
@@ -62,8 +63,9 @@ export function bindWorkspacePreview(location: (id: string) => string, expo: Exp
   };
   const cache = createPreviewBuildCache(host, compiler);
   return {
-    ...cache, async reconcile(isLinkedApp) {
+    ...cache, async reconcile(isLinkedApp, isLiveReact) {
       for (const [id, seed] of await expo.linked.reconcile(isLinkedApp)) cache.seedLinked(id, seed);
+      for (const [id, seed] of await expo.restoreReact(isLiveReact).catch(() => [])) cache.seedReact(id, seed);
     }, close: expo.close, removeApp: expo.removeApp,
     isLinkedScaffold, isLinkedSourcePath,
   };

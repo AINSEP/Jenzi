@@ -1,4 +1,5 @@
-export type PreviewArtifact = { key: string; revision: string } & ({ html: string } | { expoUrl: string; webUrl?: string; nativeCommand?: string });
+export type ReactPreviewArtifact = { key: string; revision: string; html: string };
+export type PreviewArtifact = ReactPreviewArtifact | { key: string; revision: string; expoUrl: string; webUrl?: string; nativeCommand?: string };
 export type PreviewRuntimeReport = { kind: 'error' | 'unhandledrejection' | 'render'; message: string };
 // A rejected build-gated edit never receives a committed revision.
 export type PreviewBuildStatus = { revision: string | null; ok: boolean; error?: string };
@@ -17,10 +18,13 @@ export type PreviewRevision = { readonly revisionId: string; readonly generation
 export type LinkedPreviewListeners = { staticHost: '127.0.0.1' | '::1'; staticPort: number; apiHost: '127.0.0.1' | '::1'; apiPort: number };
 export type LinkedExportIdentity = { key: string; listeners: LinkedPreviewListeners; token: string; titleLimit: number };
 export type ActiveLinkedExport = LinkedExportIdentity & { revision: string };
-type ShownDecision = { update?: { id: string; export: ActiveLinkedExport | null }; commit: () => void };
+export type ActiveReactFrame = { version: 1; appId: string; key: string; revision: string; digest: string; bytes: number };
+export type PreviewShownResult = { error?: string };
+type ShownDecision = { update?: ({ linked: ActiveLinkedExport | null } | { react: ReactPreviewArtifact | null; closingKey?: string });
+  commit: () => void };
 export type PreviewViewLease = {
   offer: (url: string | undefined, signal: AbortSignal) => Promise<number>;
-  shown: (version: number, signal: AbortSignal, decide?: () => ShownDecision | undefined) => Promise<void>;
+  shown: (version: number, signal: AbortSignal, decide: () => ShownDecision | undefined) => Promise<PreviewShownResult>;
   close: () => Promise<void>;
 };
 export type BuiltPreview = { preview: string | null; reservation?: {

@@ -1,6 +1,6 @@
 import type { ChatOperations, EngineSelection, PreviewRepairIntent } from '../../composition/chat-contract.ts';
 export { engineNames, type AgentInventory, type EngineId, type EngineSelection, type WindowEvent } from '../../composition/chat-contract.ts';
-import type { PreviewView, PreviewRuntimeReport } from '../../composition/preview-contract.ts';
+import type { PreviewView, PreviewRuntimeReport, PreviewShownResult } from '../../composition/preview-contract.ts';
 export type { ActiveLinkedExport, BuiltPreview, PreviewView, PreviewArtifact, PreviewBuildStatus, PreviewObservation, PreviewRuntimeReport, PreviewStatus, PreviewRepairState } from '../../composition/preview-contract.ts';
 import type { AppPlatform, AppSummary } from '../../composition/app-catalog.ts';
 export { appIdPattern, appPlatforms, type AppPlatform, type AppSummary } from '../../composition/app-catalog.ts';
@@ -111,7 +111,7 @@ export type Operations = DesignOperations & ChatOperations & {
   'workspace.board': { input: { id: string }; output: Board };
   'workspace.save_file': { input: { id: string; path: string; content: string; revision: RevisionToken }; output: WorkspaceSource };
   'workspace.preview': { input: { id: string; viewId?: string }; output: PreviewView };
-  'workspace.preview_shown': { input: { id: string; viewId: string; leaseVersion: number; visible?: boolean }; output: object };
+  'workspace.preview_shown': { input: { id: string; viewId: string; leaseVersion: number; visible?: boolean }; output: PreviewShownResult };
   'workspace.preview_errors': { input: { id: string; viewId: string; leaseVersion: number; revision: string; report: PreviewRuntimeReport }; output: object };
   'workspace.preview_repair_state': { input: { id: string; viewId: string; leaseVersion: number; windowId: string; observed?: true }; output: import('../../composition/preview-contract.ts').PreviewRepairState };
   'workspace.expo_offer': { input: { id: string }; output: { html?: string } };

@@ -19,6 +19,7 @@ export type LinkedBoardPort<Board extends { tasks: readonly unknown[] }> = {
 };
 export type ExpoHost<Board extends { tasks: readonly unknown[] }> = {
   linkedTemplate: string;
+  shellStaticRoot?: string;
   linkedBoard: LinkedBoardPort<Board>;
   listenTcp: ListenTcp;
   runPhone: PreviewPhoneRunner;

@@ -86,7 +86,7 @@ export function PaneEmpty({ icon, children }: { icon: string; children: ReactNod
   return <div className="panel-empty"><RemixIcon name={icon} size={23} /><div>{children}</div></div>;
 }
 
-export function PreviewFrame({ artifact, updating, reportScope, empty, host, onReport, onLoad }: Pick<Model, 'artifact' | 'updating' | 'reportScope'> & {
+export function PreviewFrame({ artifact, updating, reportScope, loaded, empty, host, onReport, onLoad }: Pick<Model, 'artifact' | 'updating' | 'reportScope' | 'loaded'> & {
   empty: string; host: PreviewHost; onReport?: () => void; onLoad?: (key: string) => void;
 }) {
   const errorFrame = usePreviewErrors(reportScope, host, onReport);
@@ -119,7 +119,10 @@ export function PreviewFrame({ artifact, updating, reportScope, empty, host, onR
   }
   return <div className="preview-render">
     {storageStatus}
-    {artifact && srcDoc ? <iframe ref={errorFrame} key={artifact.key} title="React app preview" srcDoc={srcDoc} onLoad={() => onLoad?.(artifact.key)}
+    {artifact && srcDoc ? <iframe ref={errorFrame} key={artifact.key} title="React app preview" srcDoc={srcDoc} onLoad={() => {
+      loaded(artifact.key);
+      onLoad?.(artifact.key);
+    }}
       sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" />
       : <PaneEmpty icon="window-line">{updating ? 'Preparing preview…' : empty}</PaneEmpty>}
   </div>;
@@ -144,7 +147,7 @@ function LivePreviewWindow({ app, host }: { app: PreviewApp; host: PreviewHost }
       if (desktop) await desktop.returnToJenzi();
       else {
         const { viewId, leaseVersion } = preview.reportScope;
-        if (app.platform === 'linked' && leaseVersion !== undefined) {
+        if (app.platform !== 'expo' && leaseVersion !== undefined) {
           await host.shown({ id: app.id, viewId, leaseVersion, visible: false });
         }
         if (window.opener) {

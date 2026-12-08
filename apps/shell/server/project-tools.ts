@@ -225,9 +225,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   execution: ExecutionSettings, skillsTools: SkillsManagementTools, appBackend: ReturnType<typeof bindAppBackend>,
   integrations: ReturnType<typeof bindIntegrations> | undefined, ownerId: string, shippingTransport?: ShippingTransport, readMemorySnapshot?: ReadMemorySnapshot) {
   const expo = bindExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview);
-  const openPreviewView: () => PreviewViewLease = expo.openView;
   const apps = bindAppDirectory(dataDir, message => { throw new BadRequest(message); });
   const projects = createProjects(apps, host => bindWorkspacePreview(apps.location, expo, host), onChanged, observability.reporter);
+  const openPreviewView = (id: string): PreviewViewLease => expo.openView(id, projects.isLiveReact);
   const undoOffers = new Map<string, { id: string; turnId: string; paths: string[]; expiresAt: number }>();
   const design: DesignTools = bindDesignTools(dataDir);
   const { designId } = design;
@@ -752,7 +752,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     } });
   }
 
-  return { dispatch, shipping, design, registrations, confirmation, beginTurn: projects.beginTurn, finishTurn: projects.finishTurn, openPreviewView, readSource: projects.readSource, openPhonePreview,
+  return { dispatch, shipping, design, registrations, confirmation, beginTurn: projects.beginTurn, finishTurn: projects.finishTurn, openPreviewView,
+    clearReactRestore: projects.clearReactRestore, readSource: projects.readSource, openPhonePreview,
     liveMetro: expo.phone.liveMetro,
     stopPhonePreview: (id: string) => stopLivePhonePreview(expo.phone, id),
     engineToolCatalog: (workspace: boolean, appEntries?: boolean, repair?: boolean) =>

@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { channel } from 'node:diagnostics_channel';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { Server as TcpServer } from 'node:net';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mock, test } from 'node:test';
 import * as shellCommands from '@jini-ai/platform/shell';
+import * as platformFs from '@jini-ai/platform/fs';
 import { chromium } from 'playwright';
 import { openExpoWebExport } from './expo-web-export.fixture.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';
@@ -28,6 +29,18 @@ mock.module('@jini-ai/platform/shell', { namedExports: { ...shellCommands, async
   return { ok: true, stdout: '', stderr: '' };
 } } });
 
+let pauseReactCheckpoint, failReactCheckpoint;
+mock.module('@jini-ai/platform/fs', { namedExports: { ...platformFs, async writeFileAtomicAsync(input, options) {
+  if (failReactCheckpoint && input.filePath.includes('/react-previews/') && input.filePath.includes(`.${failReactCheckpoint}.`)) {
+    throw Object.assign(new Error('Fixture could not save this React frame'), { code: 'ENOSPC' });
+  }
+  if (pauseReactCheckpoint && input.filePath.includes('/react-previews/')) {
+    pauseReactCheckpoint.entered.resolve();
+    await pauseReactCheckpoint.resume.promise;
+  }
+  return platformFs.writeFileAtomicAsync(input, options);
+} } });
+
 // Fail initialization of the shell HTTP server, after any earlier resources have started.
 const embeddedVite = new URL('../server/embedded-vite.ts', import.meta.url).href;
 const realEmbeddedVite = await import(embeddedVite);
@@ -40,18 +53,25 @@ mock.module(embeddedVite, { namedExports: { async startEmbeddedVite(start) {
 } } });
 
 const { startShell } = await import('../server/start.mjs');
-const { unseal } = await import('./action-fixture.mjs');
+const { unseal, toolOutput } = await import('./action-fixture.mjs');
 const scratch = fileURLToPath(new URL('../../../ADS-memory/.local-artifacts/preview-restart/', import.meta.url));
 const ports = '5690-5699';
 const buildChannel = channel('jenzi.preview.build');
 const boundedFetch = (url, options) => fetch(url, { signal: AbortSignal.timeout(5000), ...options });
 
-async function fixture(t) {
+async function fixture(t, { scriptedStatus = false, profileParent = scratch } = {}) {
   assert.equal(process.env.JENZI_PORT_RANGE, ports, 'Use the isolated 5690–5699 preview range');
   assert.ok(!process.env.JENZI_SHELL_DATA_DIR, 'Do not run against a configured shell profile');
-  await mkdir(scratch, { recursive: true });
-  const data = await mkdtemp(join(scratch, 'profile-'));
+  await mkdir(profileParent, { recursive: true });
+  const data = await mkdtemp(join(profileParent, 'profile-'));
   const sandbox = await sandboxShell(data);
+  const launches = join(data, 'launches.jsonl');
+  const fixtureRepo = join(data, 'fixture-repo');
+  if (scriptedStatus) {
+    const script = await readFile(new URL('./fixtures/claude.mjs', import.meta.url), 'utf8');
+    await writeFile(join(data, 'discovery-bin', 'claude'), script.replace(/'__LAUNCH_LOG__'/, JSON.stringify(launches)), { mode: 0o700 });
+    await mkdir(fixtureRepo);
+  }
   const sdk = join(data, 'expo', 'linked-sdk-' + expoDependencies.expo);
   const bin = join(sdk, 'node_modules', 'expo', 'bin');
   await mkdir(bin, { recursive: true });
@@ -61,7 +81,7 @@ async function fixture(t) {
   const capture = event => builds.push(event.appId);
   buildChannel.subscribe(capture);
   let shell;
-  const start = async () => { shell = await startShell({ defaultDataDir: data, port: 5690 }); };
+  const start = async () => { shell = await startShell({ defaultDataDir: data, port: 5690, ...(scriptedStatus && { repoRoot: fixtureRepo }) }); };
   const close = async () => { const current = shell; shell = undefined; await current?.close(); };
   t.after(async () => {
     buildChannel.unsubscribe(capture);
@@ -74,22 +94,23 @@ async function fixture(t) {
   await start();
   const url = shell.url;
   async function call(tool, input) {
-    const response = await boundedFetch(url + '/api/tools/call', { method: 'POST', headers: {
+    const response = await boundedFetch(url + '/api/tools/call', { signal: AbortSignal.timeout(25_000), method: 'POST', headers: {
       origin: url, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin',
     }, body: JSON.stringify({ tool, input }) });
     const body = await response.json();
     assert.equal(response.status, 200, tool + ': ' + (body.error ?? response.status));
     return body;
   }
-  async function open(id, windowId) {
+  async function open(id, windowId, platform = 'linked') {
     const viewId = randomUUID();
     const query = new URLSearchParams({ app: id, view: viewId, ...(windowId && { window: windowId }) });
     const stream = await boundedFetch(`${url}/api/preview/changes?${query}`, { headers: { origin: url } });
     assert.equal(stream.status, 200);
     const preview = await call('workspace.preview', { id, viewId });
-    assert.ok(preview.artifact?.webUrl && preview.artifact?.expoUrl, preview.error);
-    const shown = (visible = true) => call('workspace.preview_shown', { id, viewId, leaseVersion: preview.leaseVersion, visible });
-    return { artifact: preview.artifact, shown, disconnect: () => stream.body.cancel() };
+    if (platform === 'linked') assert.ok(preview.artifact?.webUrl && preview.artifact?.expoUrl, preview.error);
+    return { ...preview, offer: () => call('workspace.preview', { id, viewId }),
+      shown: (visible = true, leaseVersion = preview.leaseVersion) => call('workspace.preview_shown', { id, viewId, leaseVersion, visible }),
+      disconnect: () => stream.body.cancel() };
   }
   async function create(name, limit = 100) {
     const { id } = await call('apps.create', { name, platform: 'linked' });
@@ -103,8 +124,17 @@ async function fixture(t) {
       [path]: files[path].replace(/maxTitleLength = \d+/, 'maxTitleLength = ' + limit),
     } });
   }
+  async function status(id) {
+    const target = randomUUID();
+    const step = { toolId: 'workspace.preview_status', input: {}, read: true, target };
+    await call('agent.reply', { id, prompt: 'Fixture tool calls ' + Buffer.from(JSON.stringify([step])).toString('base64url'),
+      selection: { agentId: 'claude', model: 'claude-sonnet-fixture' }, preferSubagents: false });
+    const rows = (await readFile(launches, 'utf8')).trim().split('\n').map(line => JSON.parse(line)).filter(row => row.target === target);
+    assert.deepEqual(rows.map(({ toolId, input }) => ({ toolId, input })), [{ toolId: step.toolId, input: {} }]);
+    return toolOutput(rows[0].result, step.toolId);
+  }
   return { data, url, start, close, closePreviewWindow: id => shell.closePreviewWindow(id),
-    async restart() { await close(); await start(); assert.equal(shell.url, url); }, call, create, edit, open, builds };
+    async restart() { await close(); await start(); assert.equal(shell.url, url); }, call, create, edit, open, status, builds };
 }
 
 async function exportHtml(url) {
@@ -301,4 +331,229 @@ test('Quitting immediately after a deliberate native preview close does not rest
   await f.start();
   await assert.rejects(boundedFetch(view.artifact.webUrl), error => error.cause?.code === 'ECONNREFUSED',
     'A deliberate close must be durable even if quit starts before the disk write');
+});
+
+async function reactApp(f, name) {
+  const { id } = await f.call('apps.create', { name, platform: 'react' });
+  await reactEdit(f, id, name);
+  return id;
+}
+
+async function reactEdit(f, id, heading) {
+  const { revision } = await f.call('workspace.read_source', { id });
+  await f.call('workspace.write_files', { id, revision, files: { 'src/main.jsx':
+    `import { createRoot } from 'react-dom/client'; createRoot(document.getElementById('root')).render(<h1>{${JSON.stringify(heading)}}</h1>);` } });
+}
+
+async function reactPage(t, f) {
+  const browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('**/*', route => route.request().url().startsWith(f.url + '/') ? route.fallback() : route.abort());
+  const frame = page.frameLocator('iframe[title="React app preview"]');
+  return { page, frame };
+}
+
+const pinsPath = f => join(f.data, 'expo', 'pins.json');
+const blobPath = (f, row) => join(f.data, 'react-previews', `${row.appId}.${row.key}.${row.digest}.html`);
+const readReactRows = async f => JSON.parse(await readFile(pinsPath(f), 'utf8').catch(error => {
+  if (error.code !== 'ENOENT') throw error;
+  return '{}';
+})).activeReact ?? {};
+
+test('React restart never writes its bundled HTML into the shell public tree', {
+  timeout: 45_000,
+  skip: process.env.JENZI_TEST_STATIC_PROFILE !== '1' && 'requires an isolated checkout inside verification scratch',
+}, async t => {
+  const profileParent = fileURLToPath(new URL('../public/', import.meta.url));
+  assert.match(profileParent, /\/ADS-memory\/\.local-artifacts\/[^/]+\/[^/]+\/apps\/shell\/public\/$/);
+  const f = await fixture(t, { profileParent });
+  const id = await reactApp(f, 'Private rendered frame');
+  const view = await f.open(id, undefined, 'react');
+  assert.match(view.artifact.html, /Private rendered frame/);
+  await view.shown();
+  const savedFiles = await readdir(join(f.data, 'react-previews')).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return [];
+  });
+  assert.deepEqual(savedFiles, [], 'A shown React frame must not create a saved HTML asset inside the shell public tree');
+});
+
+test('React restart sweeps a saved frame whose app no longer exists', { timeout: 45_000 }, async t => {
+  const f = await fixture(t);
+  const removed = await reactApp(f, 'Removed outside Jenzi');
+  const healthy = await reactApp(f, 'Still present in Jenzi');
+  for (const id of [removed, healthy]) {
+    const view = await f.open(id, undefined, 'react');
+    await view.shown();
+  }
+  await f.close();
+  const saved = await readReactRows(f);
+  await rename(join(f.data, removed), join(f.data, 'removed-app'));
+  await f.start();
+  assert.equal(Object.hasOwn(await readReactRows(f), removed), false, 'An absent app must not retain a React checkpoint or its disk budget');
+  if (saved[removed]) await assert.rejects(readFile(blobPath(f, saved[removed])), { code: 'ENOENT' });
+  const { artifact } = await f.call('workspace.preview', { id: healthy });
+  assert.match(artifact.html, /Still present in Jenzi/);
+  if (saved[healthy]) assert.equal(artifact.key, saved[healthy].key);
+});
+
+test('React restart does not keep a closed checkpoint if saving the surviving view fails', { timeout: 45_000 }, async t => {
+  const f = await fixture(t);
+  const id = await reactApp(f, 'Survivor cannot be saved');
+  const survivor = await f.open(id, undefined, 'react');
+  failReactCheckpoint = survivor.artifact.key;
+  t.after(() => { failReactCheckpoint = undefined; });
+  const refused = await survivor.shown();
+  await reactEdit(f, id, 'This saved view closes');
+  const closing = await f.open(id, undefined, 'react');
+  await closing.shown();
+  const saved = (await readReactRows(f))[id];
+  if (saved) {
+    assert.match(refused.error, /not saved for restart/);
+    assert.equal(saved.key, closing.artifact.key);
+  }
+  await closing.shown(false);
+  await f.restart();
+  assert.equal((await readReactRows(f))[id], undefined, 'A failed survivor write must not leave the deliberately closed frame as the restart checkpoint');
+  if (saved) await assert.rejects(readFile(blobPath(f, saved)), { code: 'ENOENT' });
+});
+
+test('React reopens the last shown frame after a newer unseen edit', { timeout: 90_000 }, async t => {
+  const f = await fixture(t);
+  const id = await reactApp(f, 'Shown A');
+  const a = await f.open(id, undefined, 'react');
+  assert.match(a.artifact.html, /Shown A/);
+  await a.shown();
+  await reactEdit(f, id, 'Unseen B');
+  const b = await a.offer();
+  assert.match(b.artifact.html, /Unseen B/);
+  assert.notEqual(b.artifact.revision, a.artifact.revision);
+  await a.disconnect();
+
+  const deps = join(f.data, id, 'deps');
+  await mkdir(deps, { recursive: true });
+  await writeFile(join(deps, 'package.json'), '{"dependencies":{}}');
+  const paths = [join(f.data, id, 'files', 'src', 'main.jsx'), join(deps, 'package.json')];
+  const readInputs = () => Promise.all(paths.map(path => readFile(path, 'utf8')));
+  const inputs = await readInputs();
+  const before = [...f.builds];
+  await f.restart();
+  const restored = await f.call('workspace.preview', { id });
+  assert.equal(restored.artifact?.key, a.artifact.key, 'First read after restart must offer shown A’s key, not a build of unseen B');
+  assert.deepEqual(restored.artifact, a.artifact, 'Restore the original revision and exact HTML bundle');
+  const { page, frame } = await reactPage(t, f);
+  const route = f.url + '/workspace?app=' + id;
+  await page.goto(route);
+  await frame.getByRole('heading', { name: 'Shown A' }).waitFor();
+  assert.equal(await page.locator('iframe[title="React app preview"]').getAttribute('sandbox'), 'allow-scripts allow-forms');
+  await page.reload();
+  await frame.getByRole('heading', { name: 'Shown A' }).waitFor();
+  assert.deepEqual(f.builds, before, 'Boot, first read and re-entry do not build');
+  assert.deepEqual(await readInputs(), inputs, 'Restore does not rewrite sources or dependency metadata');
+  await page.getByRole('button', { name: 'Run build' }).click();
+  await frame.getByRole('heading', { name: 'Unseen B' }).waitFor();
+  assert.equal((await f.call('workspace.preview', { id })).artifact.revision, b.artifact.revision);
+});
+
+test('Corrupt React artifacts stay unavailable while healthy apps restore', { timeout: 90_000 }, async t => {
+  const f = await fixture(t);
+  const bad = await reactApp(f, 'Corrupt React');
+  const foreign = await reactApp(f, 'Wrong app key');
+  const healthy = await reactApp(f, 'Healthy React');
+  const linked = await f.create('Linked with React');
+  const views = [];
+  for (const id of [bad, foreign, healthy, linked]) {
+    const view = await f.open(id, undefined, id === linked ? 'linked' : 'react');
+    await view.shown();
+    views.push(view);
+  }
+  const boardUrl = await boardRoute(views[3].artifact);
+  await f.close();
+
+  const pins = JSON.parse(await readFile(pinsPath(f), 'utf8'));
+  // Inject faults when the feature exists. On Cut 1 reach the same post-restart refusal assertion.
+  if (pins.activeReact) {
+    await writeFile(blobPath(f, pins.activeReact[bad]), 'not the saved HTML');
+    pins.activeReact[foreign] = { ...pins.activeReact[foreign], key: pins.activeReact[healthy].key };
+    await writeFile(pinsPath(f), JSON.stringify(pins));
+  }
+  const before = [...f.builds];
+  await f.start();
+  for (const id of [bad, foreign]) {
+    const preview = await f.open(id, undefined, 'react');
+    assert.match(preview.error ?? '(no error)', /unavailable/i, 'Bad saved React frame must report unavailable instead of rebuilding');
+    assert.equal(preview.artifact, null);
+  }
+  assert.ok(pins.activeReact, 'The corrupt and wrong-app fixtures must have had persisted records');
+  assert.equal(await boardRoute(views[3].artifact), boardUrl);
+  assert.equal((await board(boardUrl)).status, 200);
+  assert.deepEqual((await f.open(healthy, undefined, 'react')).artifact, views[2].artifact);
+  const { page, frame } = await reactPage(t, f);
+  await page.goto(f.url + '/workspace?app=' + healthy);
+  await frame.getByRole('heading', { name: 'Healthy React' }).waitFor();
+  assert.deepEqual(f.builds, before, 'Integrity refusals and healthy restores must not compile');
+});
+
+test('Only the last deliberate React close clears restart intent, even racing quit', { timeout: 90_000 }, async t => {
+  const f = await fixture(t, { scriptedStatus: true });
+  const id = await reactApp(f, 'Surviving frame');
+  const never = await reactApp(f, 'Offered but never shown');
+  await f.open(never, undefined, 'react');
+  const a = await f.open(id, undefined, 'react');
+  await a.shown();
+  await reactEdit(f, id, 'Closing frame');
+  const b = await f.open(id, undefined, 'react');
+  const next = await b.offer();
+  await b.shown(true, next.leaseVersion);
+  await b.shown(true); // Stale offer cannot supersede the frame actually acknowledged.
+  await b.shown(false, next.leaseVersion);
+  await b.shown(true, next.leaseVersion); // A delayed duplicate cannot reopen a hidden frame.
+
+  const before = [...f.builds];
+  await f.restart();
+  const nativeWindow = randomUUID();
+  const surviving = await f.open(id, nativeWindow, 'react');
+  assert.equal(surviving.artifact?.key, a.artifact.key, 'Closing a view must restore the surviving shown frame, not the newer closed frame');
+  await surviving.shown();
+  await Promise.all([f.closePreviewWindow(nativeWindow), f.close()]);
+  await f.start();
+  for (const closed of [id, never]) {
+    const status = await f.status(closed);
+    assert.equal(status.lastBuild, null, 'No boot seed for the last deliberately closed or never-shown app');
+    assert.equal(status.shownRevision, null);
+  }
+  assert.deepEqual(f.builds, before, 'Read-only status after a deliberate close never builds');
+  assert.deepEqual(await readdir(join(f.data, 'react-previews')), [], 'The last close would leave no owned blob');
+
+  const { page, frame } = await reactPage(t, f);
+  const shown = page.waitForResponse(response => response.ok() && response.url().endsWith('/api/tools/call') &&
+    response.request().postDataJSON()?.tool === 'workspace.preview_shown' && response.request().postDataJSON().input.visible === true);
+  await page.goto(f.url + '/live-preview?app=' + id);
+  await frame.getByRole('heading', { name: 'Closing frame' }).waitFor();
+  await shown;
+  // Stop the destination workspace from legitimately showing a new frame after Return.
+  await page.route(f.url + '/workspace?app=' + id, route => route.fulfill({ body: 'Returned to Jenzi' }));
+  await page.getByRole('button', { name: 'Return to Jenzi' }).click();
+  await page.waitForURL('**/workspace?app=' + id);
+  await f.restart();
+  assert.equal((await f.status(id)).lastBuild, null, 'Browser Return also clears the restart seed');
+
+  const racingWindow = randomUUID();
+  const pending = await f.open(id, racingWindow, 'react');
+  const pause = { entered: Promise.withResolvers(), resume: Promise.withResolvers() };
+  pauseReactCheckpoint = pause;
+  const ack = Promise.allSettled([pending.shown()]);
+  let closed;
+  try {
+    await Promise.race([pause.entered.promise, ack.then(() => assert.fail('React acknowledgement did not reach the atomic checkpoint write'))]);
+    closed = Promise.all([f.closePreviewWindow(racingWindow), f.close()]);
+  } finally {
+    pause.resume.resolve();
+    pauseReactCheckpoint = undefined;
+    await ack;
+  }
+  await closed;
+  await f.start();
+  assert.equal((await f.status(id)).lastBuild, null, 'Native Return racing the first shown write must not leave a boot seed');
 });

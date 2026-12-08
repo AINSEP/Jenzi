@@ -18,23 +18,47 @@ export function useLivePreview(id: string, { viewId, revision }: ReturnType<type
     const view = await host.render(source, viewId, signal);
     return JSON.stringify(view);
   }, [host, viewId]);
-  const preview = useDebouncedHtmlPreview({ source: revision ? id : '', render }, { revision: String(revision), delayMs: 300 });
+  const [reentry, setReentry] = useState(0);
+  const preview = useDebouncedHtmlPreview({ source: revision ? id : '', render }, { revision: `${revision}:${reentry}`, delayMs: 300 });
   const view: PreviewView = preview.document ? JSON.parse(preview.document) : { artifact: null };
   const { leaseVersion } = view;
   const artifactKey = view.artifact?.key;
+  const react = view.artifact !== null && 'html' in view.artifact;
+  const [loadedKey, loaded] = useState<string>();
+  const reactShown = useRef<number | undefined>(undefined);
+  const retired = useRef(0);
+  const wasVisible = useRef(visible);
   const [shownVersion, setShownVersion] = useState<number>();
+  const [saveError, setSaveError] = useState<{ version: number; message?: string }>();
   useLayoutEffect(() => {
-    if (leaseVersion !== undefined) {
-      let mounted = true;
-      // A later successful acknowledgement or closing the view also releases this pin.
-      void host.shown({ id, viewId, leaseVersion, visible }).then(() => {
-        if (mounted) setShownVersion(visible ? leaseVersion : undefined);
-      }).catch(() => {});
-      return () => { mounted = false; };
+    if (visible && !wasVisible.current && retired.current) setReentry(value => value + 1);
+    wasVisible.current = visible;
+  }, [visible]);
+  useLayoutEffect(() => {
+    if (leaseVersion === undefined) return;
+    if (react) {
+      if (visible) {
+        if (loadedKey !== artifactKey || leaseVersion <= retired.current) return;
+        reactShown.current = leaseVersion;
+      } else {
+        if (reactShown.current === undefined) return;
+        reactShown.current = undefined;
+        retired.current = leaseVersion;
+      }
     }
-  }, [host, id, viewId, leaseVersion, artifactKey, visible]);
+    let mounted = true;
+    // Hiding is explicit. Unmount, reload and SSE disconnect don't revoke intent.
+    void host.shown({ id, viewId, leaseVersion, visible }).then(result => {
+      if (!mounted) return;
+      setShownVersion(visible ? leaseVersion : undefined);
+      if (react && visible) setSaveError({ version: leaseVersion, message: result.error });
+    }).catch(() => {});
+    return () => { mounted = false; };
+  }, [host, id, viewId, leaseVersion, artifactKey, visible, react, loadedKey]);
   const reportScope = { id, viewId, leaseVersion, revision: view.artifact?.revision };
-  return { ...view, reportScope, shownVersion, error: preview.loading ? undefined : preview.error ?? view.error, updating: !revision || preview.loading };
+  const checkpointError = saveError?.version === leaseVersion ? saveError?.message : undefined;
+  return { ...view, reportScope, shownVersion, loaded, error: preview.loading ? undefined : preview.error ?? view.error ?? checkpointError,
+    updating: !revision || preview.loading };
 }
 
 /** Only the mounted React iframe can report errors for its offered revision. */

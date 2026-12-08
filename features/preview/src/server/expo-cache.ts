@@ -4,7 +4,8 @@ import { dirname, join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { withFileLock, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { createNodeDurableJsonPorts } from '@jini-ai/platform/fs/durable-json';
-import type { ActiveLinkedExport, PreviewRevision as RevisionToken, PreviewViewLease } from '../contract.ts';
+import type { ActiveLinkedExport, ActiveReactFrame, PreviewRevision as RevisionToken, PreviewShownResult, PreviewViewLease } from '../contract.ts';
+import { createReactCheckpoints } from './react-checkpoints.ts';
 
 export const maxExportCacheBytes = 64 * 1024 * 1024;
 export const expoRegistry = 'https://registry.npmjs.org/';
@@ -18,6 +19,7 @@ type Pins = {
   lastGood: Record<string, GoodExport>;
   leases: Record<string, { owner: string; pid: number; keys: string[] }>;
   activeLinked?: Record<string, ActiveLinkedExport>;
+  activeReact?: Record<string, ActiveReactFrame>;
 };
 
 function missing(error: NodeJS.ErrnoException) {
@@ -57,7 +59,7 @@ function keyFromUrl(url: string, isAppId: (value: string) => boolean) {
 }
 
 /** Keep last-good and active view pins visible to every shell sharing this profile. */
-export function createExpoCache(work: string, isAppId: (value: string) => boolean) {
+export function createExpoCache(work: string, isAppId: (value: string) => boolean, shellStaticRoot?: string) {
   const directory = join(work, 'exports');
   const manifest = join(work, 'pins.json');
   const owner = randomUUID();
@@ -66,6 +68,8 @@ export function createExpoCache(work: string, isAppId: (value: string) => boolea
   const lock = <T>(signal: AbortSignal, run: () => Promise<T>) => waitForExpoLock({ lockPath, signal, run });
   const { process: processIdentity } = createNodeDurableJsonPorts({});
   const cleanupSignal = new AbortController().signal;
+  const react = createReactCheckpoints(dirname(work), isAppId, shellStaticRoot);
+  const reactViews = new Map<string, { id: string; revoke: () => void }>();
 
   async function read(): Promise<Pins> {
     const raw = await readFile(manifest, 'utf8').catch((error: NodeJS.ErrnoException) => { missing(error); return undefined; });
@@ -75,6 +79,9 @@ export function createExpoCache(work: string, isAppId: (value: string) => boolea
   }
 
   const write = (pins: Pins) => writeJsonFileAtomicAsync({ filePath: manifest, data: pins }, { mode: 0o600 });
+  const sweepReact = (pins: Pins) => react.sweep(pins.activeReact ?? {}).catch((error: NodeJS.ErrnoException) => {
+    console.warn('[Jenzi] Could not clean up saved React previews.', error.code);
+  });
 
   async function completeLinkedExport(id: string, key: string, binding: string) {
     if (!isAppId(id) || !key.startsWith(id + '/') || !hashPattern.test(key.slice(id.length + 1))) return false;
@@ -211,6 +218,12 @@ export function createExpoCache(work: string, isAppId: (value: string) => boolea
         delete pins.activeLinked[id];
         changed = true;
       }
+      const removedReact = pins.activeReact && Object.hasOwn(pins.activeReact, id);
+      if (removedReact) {
+        delete pins.activeReact![id];
+        changed = true;
+      }
+      for (const view of reactViews.values()) if (view.id === id) view.revoke();
       for (const [slot, lease] of Object.entries(pins.leases)) {
         const keys = lease.keys.filter(key => !key.startsWith(id + '/'));
         if (keys.length === lease.keys.length) continue;
@@ -220,16 +233,19 @@ export function createExpoCache(work: string, isAppId: (value: string) => boolea
       }
       await rm(join(directory, id), { recursive: true, force: true });
       if (changed) await write(pins);
+      if (removedReact) await sweepReact(pins);
     });
   }
 
   /** A view holds the shown export plus offers not yet acknowledged by the renderer. */
-  function openView(): PreviewViewLease {
+  function openView(id: string, isLiveReact: (id: string) => Promise<boolean>): PreviewViewLease {
     const slot = randomUUID();
     let version = 0;
     let current = 0;
     const offers = new Map<number, string | undefined>();
     let closed = false;
+    let revoked = false;
+    reactViews.set(slot, { id, revoke: () => { revoked = true; } });
     return {
       offer: (url: string | undefined, signal: AbortSignal) => lock(signal, async () => {
         if (closed) throw new Error('The preview view closed.');
@@ -246,24 +262,25 @@ export function createExpoCache(work: string, isAppId: (value: string) => boolea
         return version;
       }),
       shown: (shown, signal, decide) => lock(signal, async () => {
-        if (closed || shown < current || !offers.has(shown)) return;
+        if (closed || shown < current || !offers.has(shown)) return {};
         const pins = await read();
         const lease = pins.leases[slot];
         const key = offers.get(shown);
         // Trash can revoke a lease while an acknowledgement is in flight.
-        if (key && !lease?.keys.includes(key)) return;
-        const decision = decide?.();
-        const update = decision?.update;
+        if (key && !lease?.keys.includes(key)) return {};
+        const decision = decide();
+        if (!decision) return {};
+        const { update } = decision;
         let changed = false;
-        if (update && isAppId(update.id)) {
+        if (update && 'linked' in update) {
           const active = pins.activeLinked ??= {};
-          if (update.export) {
-            if (JSON.stringify(active[update.id]) !== JSON.stringify(update.export)) {
-              active[update.id] = update.export;
+          if (update.linked) {
+            if (JSON.stringify(active[id]) !== JSON.stringify(update.linked)) {
+              active[id] = update.linked;
               changed = true;
             }
-          } else if (Object.hasOwn(active, update.id)) {
-            delete active[update.id];
+          } else if (Object.hasOwn(active, id)) {
+            delete active[id];
             changed = true;
           }
         }
@@ -273,16 +290,67 @@ export function createExpoCache(work: string, isAppId: (value: string) => boolea
           putLease(pins, slot, lease.keys.filter(key => retained.has(key)));
           changed = true;
         }
-        if (changed) await write(pins);
-        decision?.commit();
+        let result: PreviewShownResult = {};
+        if (update && 'react' in update) {
+          if (revoked || (update.react && !await isLiveReact(id))) return {};
+          const active = pins.activeReact ??= {};
+          try {
+            if (update.react) {
+              const row = await react.stage(id, update.react, active);
+              if (row) { active[id] = row; changed = true; }
+            } else if (Object.hasOwn(active, id)) {
+              delete active[id];
+              changed = true;
+            }
+            if (changed) await write(pins);
+          } catch (error) {
+            // Do not sweep against an unpublished pointer, even if staging succeeded.
+            const published = await read().catch(() => undefined);
+            if (published) {
+              // A failed replacement may retain a prior checkpoint, but not the frame just deliberately closed.
+              const saved = published.activeReact;
+              if (saved && update.closingKey && saved[id]?.key === update.closingKey) {
+                delete saved[id];
+                await write(published);
+              }
+              await sweepReact(published);
+            }
+            if (!update.react) throw error;
+            result = { error: 'This React frame was not saved for restart.' };
+            changed = false;
+          }
+          if (changed) await sweepReact(pins);
+        } else if (changed) await write(pins);
+        decision.commit();
         current = shown;
         for (const sequence of offers.keys()) if (sequence < shown) offers.delete(sequence);
+        return result;
       }),
-      async close() { closed = true; await release(slot); },
+      async close() { closed = true; reactViews.delete(slot); await release(slot); },
     };
   }
 
   return { directory, reserve, openView, removeApp, completeLinkedExport,
+    restoreReact(isLiveReact: (id: string) => Promise<boolean>) {
+      return lock(cleanupSignal, async () => {
+        const pins = await read();
+        const rows = pins.activeReact ?? {};
+        const seeds = await react.restore(rows, isLiveReact);
+        // Keep unavailable rows for live apps so they still report a failed restore, but release dead apps' disk budget.
+        const ids = Object.keys(rows);
+        if (ids.some(id => !seeds.has(id))) {
+          const activeReact = Object.fromEntries(ids.filter(id => seeds.has(id)).map(id => [id, rows[id]]));
+          try {
+            await write({ ...pins, activeReact });
+            pins.activeReact = activeReact;
+          } catch (error) {
+            console.warn('[Jenzi] Could not remove inactive React preview checkpoints.', (error as NodeJS.ErrnoException).code);
+          }
+        }
+        await sweepReact(pins);
+        return seeds;
+      });
+    },
     async activeLinked() {
       if (!await exists(manifest)) return [];
       return lock(cleanupSignal, async () => Object.entries((await read()).activeLinked ?? {}));

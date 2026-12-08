@@ -1,8 +1,8 @@
 import { addAbortListener } from 'node:events';
 import { watch, type FSWatcher } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
-import { lstat } from 'node:fs/promises';
-import { join, sep } from 'node:path';
+import { lstat, realpath } from 'node:fs/promises';
+import { dirname, join, sep } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
 import { createGuardedFileReader, createNodeGuardedReaderFilesystem, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { openFileTreeProject, ProjectError, type FileChange, type FileTreeProject, type ProjectFilesystemPort, type RevisionToken } from '@jini-ai/vibecoding/node';
@@ -44,8 +44,9 @@ export type WorkspacePreviewHost = {
   waitForWork: <T>(work: Promise<T>, signal: AbortSignal) => Promise<T>;
 };
 export type WorkspacePreviewPort = {
-  reconcile: (isLinkedApp: (id: string) => Promise<boolean>) => Promise<void>;
+  reconcile: (isLinkedApp: (id: string) => Promise<boolean>, isLiveReact: (id: string) => Promise<boolean>) => Promise<void>;
   linkedMarker: (artifact: PreviewArtifact) => ActiveLinkedExport | undefined;
+  clearReactRestore: (id: string) => void;
   sourceChanged: (id: string) => void;
   build: (id: string, platform: AppPlatform, files: Files, signal: AbortSignal) => Promise<BuiltPreview>;
   rememberBuild: (id: string, revision: RevisionToken, output: BuiltPreview) => Promise<PreviewView>;
@@ -421,11 +422,25 @@ export function createProjects({ location, summary, root }: {
     finally { writes.delete(id); removing.delete(id); }
   }
 
+  async function isLiveReact(id: string) {
+    if (removing.has(id)) return false;
+    try {
+      const appDir = location(id);
+      const [directory, canonicalDir, profile, metadata] = await Promise.all([
+        lstat(appDir), realpath(appDir), realpath(dirname(appDir)), lstat(join(appDir, 'app.json')),
+      ]);
+      if (!directory.isDirectory() || canonicalDir !== join(profile, id) || !metadata.isFile()) return false;
+      const app = await summary(id);
+      return app.id === id && app.platform === 'react' && !removing.has(id);
+    } catch { return false; }
+  }
+
   return { withAppRemoval, readWorkspace, readSource, readShippingSource, readPreview: preview.readPreview, update, addPackage,
     reconcilePreview: () => preview.reconcile(async id => {
       const app = await summary(id).catch(() => undefined);
       return app?.id === id && app.platform === 'linked';
-    }), linkedMarker: (artifact: PreviewArtifact) => preview.linkedMarker(artifact),
+    }, isLiveReact), isLiveReact, clearReactRestore: preview.clearReactRestore,
+    linkedMarker: (artifact: PreviewArtifact) => preview.linkedMarker(artifact),
     beginTurn: (id: string, snapshot: WorkspaceSource, cwd: string, previewRepair?: true) => turns.begin(id, snapshot, cwd, () =>
       sourcePaths(sourceReader(cwd), snapshot.platform), path =>
       sourcePolicy({ relativePath: path, platform: snapshot.platform })

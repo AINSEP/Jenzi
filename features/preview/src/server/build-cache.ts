@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { redactSecrets } from '@jini-ai/core';
-import type { ActiveLinkedExport, BuiltPreview, PreviewArtifact, PreviewBuildStatus, PreviewPlatform, PreviewRevision, PreviewView } from '../contract.ts';
+import type { ActiveLinkedExport, BuiltPreview, PreviewArtifact, PreviewBuildStatus, PreviewPlatform, PreviewRevision, PreviewView, ReactPreviewArtifact } from '../contract.ts';
 
 type PendingBuild = { view: Promise<PreviewView>; forced: boolean; abort: AbortController; waiters: number };
-type BuildEntry = { revisionId?: string; lastGood: PreviewView['artifact']; result?: PreviewView; pending?: PendingBuild; restored?: true };
+type BuildEntry = { revisionId?: string; lastGood: PreviewView['artifact']; result?: PreviewView; pending?: PendingBuild; restored?: 'linked' | 'react' };
 
 type Files = Record<string, string>;
 type PreviewBuildHost = {
@@ -38,17 +38,16 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
     return entry;
   }
 
-  function seedLinked(id: string, seed: { error: string } | { artifact: PreviewArtifact; record: ActiveLinkedExport }) {
+  function seedRestored(id: string, kind: NonNullable<BuildEntry['restored']>, seed: { error: string } | { artifact: PreviewArtifact }) {
     const result = 'error' in seed ? { artifact: null, error: seed.error } : { artifact: seed.artifact };
     const revisionId = result.artifact?.revision;
-    builds.set(id, { result, lastGood: result.artifact, revisionId, restored: true });
-    if ('record' in seed) linkedExports.set(seed.artifact, seed.record);
+    builds.set(id, { result, lastGood: result.artifact, revisionId, restored: kind });
     lastBuilds.set(id, 'error' in seed ? { ok: false, revision: null, error: seed.error } : { ok: true, revision: seed.artifact.revision });
   }
 
   function build(id: string, platform: PreviewPlatform, files: Files, signal: AbortSignal) {
     const entry = builds.get(id);
-    if (entry?.restored && entry.result?.error) throw new Error(entry.result.error);
+    if (entry?.restored === 'linked' && entry.result?.error) throw new Error(entry.result.error);
     return preview.build(id, platform, files, signal);
   }
 
@@ -128,7 +127,7 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
       await host.waitForWork(writing.catch(() => {}), signal);
       return readPreview(id, { force, signal });
     }
-    if (!active && entry.restored && entry.result && (!force || entry.result.error)) return entry.result;
+    if (!active && entry.restored && entry.result && (!force || entry.restored === 'linked' && entry.result.error)) return entry.result;
     if (force) entry.restored = undefined;
     const pending = active ?? (() => {
       const abort = new AbortController();
@@ -142,14 +141,24 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
   }
 
   return {
-    build, readPreview, rememberBuild, rememberBuildFailure, seedLinked,
+    build, readPreview, rememberBuild, rememberBuildFailure,
+    seedLinked(id: string, seed: { error: string } | { artifact: PreviewArtifact; record: ActiveLinkedExport }) {
+      seedRestored(id, 'linked', seed);
+      if ('record' in seed) linkedExports.set(seed.artifact, seed.record);
+    },
+    seedReact(id: string, seed: ReactPreviewArtifact | { error: string }) {
+      seedRestored(id, 'react', 'error' in seed ? seed : { artifact: seed });
+    },
+    clearReactRestore(id: string) {
+      if (builds.get(id)?.restored === 'react') { builds.delete(id); lastBuilds.delete(id); }
+    },
     linkedMarker: (artifact: PreviewArtifact) => linkedExports.get(artifact),
     lastBuild: (id: string) => lastBuilds.get(id) ?? null,
     pendingBuild: (id: string) => builds.get(id)?.pending?.view,
     pendingBuilds: () => [...builds.values()].flatMap(entry => entry.pending ? [entry.pending.view] : []),
     sourceChanged(id: string) {
       const entry = builds.get(id);
-      if (entry?.restored && !entry.result?.error) {
+      if (entry?.restored && (entry.restored === 'react' || !entry.result?.error)) {
         entry.result = undefined;
         entry.restored = undefined;
       }
