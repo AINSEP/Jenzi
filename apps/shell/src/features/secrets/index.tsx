@@ -4,7 +4,6 @@ import { AdminKitProvider, type AdminKit, type TabBarProps } from '@jini-ai/admi
 import { RemixIcon, useT } from '@jini-ai/ui';
 import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button, SecretInput as KitSecretInput } from '@jini-ai/ui-kit/react';
-import { translateShell } from '../settings/i18n';
 import { SecretScope, useAdminLocale, useSecretPermissions, useSecrets } from './hooks';
 
 const description = 'Store API keys and tokens for Jenzi or for a specific project. Saved values are never displayed.';
@@ -60,13 +59,12 @@ const tabs = (props: TabBarProps) => <TabBar {...props} />;
 const adminKit = { components: { SecretInput: KitSecretInput } } satisfies { [Key in keyof AdminKit]?: Partial<AdminKit[Key]> };
 const securityKit = { TabBar: tabs, AccessTokensIcon: keyIcon, SiteKeyIcon: keyIcon };
 const securityPanels = { AccessTokens: Vault, SiteKey: absent, Totp: absent, RecoveryCodes: absent, Passkeys: absent };
-function securityCopy({ locale, key }: { locale: string; key: string }) {
-  const copyKey = key === 'Operations' ? 'Administration' : key.startsWith('One place to see') ? description : key;
-  return translateShell({ locale, key: copyKey });
-}
-
 // Use the bound screen's underlying layout without requiring unused CMS access-token and site-key controllers.
-export function Secrets({ appId }: { appId?: string } = {}) {
+export function Secrets({ appId, translate }: { appId?: string; translate: (copy: { locale: string; key: string }) => string }) {
+  function securityCopy({ locale, key }: { locale: string; key: string }) {
+    const copyKey = key === 'Operations' ? 'Administration' : key.startsWith('One place to see') ? description : key;
+    return translate({ locale, key: copyKey });
+  }
   return <SecretScope.Provider value={appId}><div className="jenzi-secrets"><AdminKitProvider kit={adminKit as unknown as AdminKit}><Security useAdminLocaleHook={useAdminLocale} useSecurityPermissionsHook={useSecretPermissions}
     kit={securityKit} panels={securityPanels} copy={{ t: securityCopy, headerHandleLabel: 'Secrets', accessTokensHandleLabel: 'Saved secrets' }}
     onTabChange={() => {}} /></AdminKitProvider></div></SecretScope.Provider>;

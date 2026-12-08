@@ -13,7 +13,7 @@ import { parseServerLogFilters, readServerLogs, ServerLogFilterError } from '@ji
 import { routeHost } from '../daemon-http.ts';
 import type { ShellObservability } from './observability.ts';
 
-import { observabilityWorkspaceId } from '../../../../features/observability/src/index.ts';
+import { observabilityWorkspaceId } from '@jenzi/observability/server';
 export { observabilityWorkspaceId };
 
 export function createObservabilityRoutes(origin: string, observability: ShellObservability, ownerId: string,

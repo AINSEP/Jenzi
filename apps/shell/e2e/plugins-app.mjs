@@ -1,14 +1,17 @@
 import { cp, copyFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { actionFixture } from '../../../apps/shell/e2e/action-fixture.mjs';
+import { actionFixture } from './action-fixture.mjs';
 
-const require = createRequire(new URL('../../../apps/shell/package.json', import.meta.url));
+const require = createRequire(import.meta.url);
 
-export async function openPluginsApp(t, { outsideRepoAgent = true } = {}) {
+export async function openPluginsApp(t, { outsideRepoAgent = process.env.JENZI_E2E_REPO_LOCAL !== '1' } = {}) {
   const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
-  if (!scratchRoot || !/^546[0-9]$/.test(process.env.JENZI_PORT ?? '') || process.env.JENZI_PORT_RANGE !== '5460-5469') {
-    throw new Error('Set the repo-local scratch root and private 5460–5469 port range.');
+  const range = process.env.JENZI_PORT_RANGE;
+  const bounds = /^(\d+)-(\d+)$/.exec(range ?? '');
+  const port = Number(process.env.JENZI_PORT);
+  if (!scratchRoot || !bounds || !Number.isInteger(port) || port < Number(bounds[1]) || port > Number(bounds[2])) {
+    throw new Error('Set a repo-local scratch root and a shell port in an explicit private port range.');
   }
   const app = await actionFixture(t, { scratchRoot, sandbox: true, outsideRepoAgent,
     shellOptions: { pluginSurfaceHandlers: id => id === 'probe-widget' ? { ping: async () => 'pong' } : {} } });

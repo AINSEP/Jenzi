@@ -6,7 +6,6 @@ import { InfoTip, useInfoTip, infoTipBubbleStyle } from '@jini-ai/ui/admin-widge
 import { useFocusTrap, useSettlementGeneration } from '@jini-ai/ui/panel-kit';
 import { useConfirmController } from '@jini-ai/ui-kit/react';
 import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
-import { translateShell } from '../settings/i18n';
 import { useJenziTrash } from './hooks';
 
 const kit = {
@@ -15,11 +14,11 @@ const kit = {
   hooks: { useT, useFocusTrap, useSettlementGeneration, useConfirmController, useNativeDialog, useInfoTip },
   values: { infoTipBubbleStyle },
 } satisfies { [Key in keyof AdminKit]?: Partial<AdminKit[Key]> };
-export function Trash() {
+export function Trash({ translate }: { translate: (copy: { locale: string; key: string }) => string }) {
   return <div className="jenzi-trash">
     <FetchQueryProvider>
       <AdminKitProvider kit={kit as unknown as AdminKit}>
-        <TrashView useTrashHook={useJenziTrash} translateAdminNavLabel={translateShell} />
+        <TrashView useTrashHook={useJenziTrash} translateAdminNavLabel={translate} />
       </AdminKitProvider>
     </FetchQueryProvider>
   </div>;

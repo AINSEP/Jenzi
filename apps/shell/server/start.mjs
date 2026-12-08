@@ -14,7 +14,7 @@ const checkoutRoot = resolve(root, '../..');
  * host?: '127.0.0.1' | '::1', port?: number, portPlan?: import('./port-plan.ts').PortPlan,
  * linkedPreview?: import('./linked.ts').LinkedPreviewListeners, agyConfigHome?: string, repoRoot?: string,
  * pluginSurfaceHandlers?: import('./composition/slices/plugins.ts').PluginSurfaceHandlers, skillFetch?: typeof fetch, externalMcpTestOrigin?: string,
- * shippingTransport?: import('../../../features/shipping/src/github.ts').ShippingTransport,
+ * shippingTransport?: import('./composition/slices/shipping.ts').ShippingTransport,
  * providerAdapters?: import('@jini-ai/agent-runtime/providers/tool-turn').ProviderTurnAdapters }} options */
 export async function startShell({
   defaultDataDir = join(homedir(), '.jenzi', 'workspace'),
@@ -90,11 +90,15 @@ export async function startShell({
       '@jini-ai/mcp/react/external-mcp/hooks/use-external-mcp.hooks', '@jini-ai/mcp/react/external-mcp/hooks/use-external-mcp-admissions.hooks',
       '@jini-ai/ui/browser', '@jini-ai/admin/browser'] },
     server: { host, port: shellPort, strictPort: true, hmr: false, cors: false,
-      fs: { allow: [root, resolve(checkoutRoot, 'node_modules'), resolve(checkoutRoot, 'features/plugins'), resolve(checkoutRoot, 'features/agent-plugins'), resolve(checkoutRoot, 'features/skills'), resolve(checkoutRoot, 'features/observability'), resolve(checkoutRoot, 'features/ai-providers'), resolve(checkoutRoot, 'features/voice-input'), resolve(checkoutRoot, 'features/terminal'),
+      fs: { allow: [root, resolve(checkoutRoot, 'node_modules'), resolve(checkoutRoot, 'features/ai-providers'), resolve(checkoutRoot, 'features/voice-input'), resolve(checkoutRoot, 'features/terminal'),
+        resolve(checkoutRoot, 'features/plugins/src/react'), resolve(checkoutRoot, 'features/agent-plugins/src/react'),
+        resolve(checkoutRoot, 'features/skills/src/react'), resolve(checkoutRoot, 'features/skills/src/scope.ts'),
+        resolve(checkoutRoot, 'features/observability/src/react'), resolve(checkoutRoot, 'features/observability/src/index.ts'),
         resolve(checkoutRoot, 'features/app-backend/src/react'), resolve(checkoutRoot, 'features/app-backend/node_modules'),
         resolve(checkoutRoot, 'features/integrations/src/react'), resolve(checkoutRoot, 'features/integrations/src/scope.ts'),
-        resolve(checkoutRoot, 'features/shipping/src/react'), resolve(checkoutRoot, 'features/shipping/node_modules')],
-        deny: ['**/.env*', '**/secrets.json*', '**/.jenzi-secrets-key*', '**/.jenzi-integrations-key*', '**/integrations.sqlite*', '**/.trash-apps/**', '*.{crt,pem}', '**/.git/**', '**/ADS-memory/**', '**/.claude/**'] } },
+        resolve(checkoutRoot, 'features/shipping/src/react'), resolve(checkoutRoot, 'features/shipping/node_modules'),
+        resolve(checkoutRoot, 'features/sidebar-links/src/react'), resolve(checkoutRoot, 'features/settings/src/react')],
+        deny: ['**/.env*', '**/secrets.json*', '**/.jenzi-secrets-key*', '**/.jenzi-integrations-key*', '**/integrations.sqlite*', '**/.trash-apps/**', '*.{crt,pem}', '**/.git/**', '**/ADS-memory/**', '**/.claude/**', '**/features/observability/src/server/**', '**/features/shipping/src/server/**'] } },
     plugins: [{ name: 'jenzi-local-tools', configureServer(vite) { vite.middlewares.use(api.handle); } }],
   }));
   try { await server.listen(); }

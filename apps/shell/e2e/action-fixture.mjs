@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
 import { startShell } from '../server/start.mjs';
@@ -16,11 +17,18 @@ async function unseal(path) {
 }
 
 export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = false, sandbox = false, shellOptions, outsideRepoAgent = false, outsideRepoWorkspace = false, selectFixtureModel = false, executionReadyTimeoutMs = 25_000 } = {}) {
+  const repoLocal = process.env.JENZI_E2E_REPO_LOCAL === '1';
+  if (repoLocal && !relative(fileURLToPath(new URL('../../../', import.meta.url)), scratchRoot).startsWith('ADS-memory/.local-artifacts/')) {
+    throw new Error('A repo-local scripted engine requires a sandbox and repository scratch root.');
+  }
   await mkdir(scratchRoot, { recursive: true });
   const scratch = await mkdtemp(join(scratchRoot, 'jenzi-actions-'));
   // A real Jenzi engine intentionally cannot start with its working directory inside the source tree.
-  const outside = outsideRepoAgent ? await mkdtemp(join(homedir(), '.jenzi-e2e-isolation-')) : undefined;
-  const isolated = sandbox ? await sandboxShell(scratch, { outsideRepoHome: outside && join(outside, 'home') }) : undefined;
+  // The scripted engine can use separate sibling roots within scratch: no native CLI reads repo instructions.
+  const fixtureRepo = repoLocal ? join(scratch, 'fixture-repo') : undefined;
+  if (fixtureRepo) await mkdir(fixtureRepo);
+  const outside = outsideRepoAgent && !repoLocal ? await mkdtemp(join(homedir(), '.jenzi-e2e-isolation-')) : undefined;
+  const isolated = sandbox || repoLocal ? await sandboxShell(scratch, { outsideRepoHome: outside && join(outside, 'home') }) : undefined;
   const profile = join(outsideRepoWorkspace && outside ? outside : scratch, 'profile');
   const bin = join(scratch, 'bin');
   const launches = join(scratch, 'launches.jsonl');
@@ -62,7 +70,7 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
   }
   process.env.PATH = bin + ':' + path;
   process.env.JENZI_SHELL_DATA_DIR = profile;
-  shell = await startShell(shellOptions);
+  shell = await startShell({ ...shellOptions, ...(fixtureRepo && { repoRoot: fixtureRepo }) });
   if (selectFixtureModel) {
     const settingsUrl = shell.url + '/api/ai-providers/settings';
     const headers = { origin: shell.url, 'content-type': 'application/json' };
@@ -87,6 +95,7 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
   async function page(route = '/agent-chat', navigationOptions) {
     browser ??= await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
     const context = await browser.newContext({ viewport: { width: 1440, height: 950 } });
+    if (repoLocal) await context.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());
     const tab = await context.newPage();
     if (selectFixtureModel) {
       // Same deterministic inventory as the AI Providers browser fixture. Agent replies

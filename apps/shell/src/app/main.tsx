@@ -16,13 +16,12 @@ import '../styles/pages.css';
 import '../styles/assistant.css';
 import '../styles/workspace.css';
 import { Shell } from './Shell';
-import { dictionaries } from '../features/settings/i18n';
-import { initialLocale, localePersistence } from '../features/settings/hooks';
+import { dictionaries, initialLocale, localePersistence } from '../composition/slices/settings';
 import { themeEnvironment } from './hooks';
 import { bootAppearance, getAppearance } from '../features/appearance/runtime';
 import { LivePreviewEntry } from '../features/workspace';
 import { livePreviewRoute } from '../shared/paths';
-import { installRendererTelemetry, rendererReporter } from '../features/observability/browser-telemetry';
+import { installRendererTelemetry, rendererReporter } from './browser-telemetry';
 
 // React render failures are owned by the recovery mount. Tovu's listener binding covers the rest.
 installRendererTelemetry();

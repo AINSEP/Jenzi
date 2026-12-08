@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Button, Notice, SecretInput as KitSecretInput } from '@jini-ai/ui-kit/react';
 import { AdminKitProvider, type AdminKit } from '@jini-ai/admin/react/kit';
 import { ProvidersTab } from '@jini-ai/devops/source-control/react/ProvidersTab';
@@ -13,6 +14,18 @@ import { agentHandle } from '@jini-ai/core/agent-handles';
 import { sourceText, useShippingBackup, useSourceDownload, useShippingConnections, type ShippingBackupPort, type ShippingConnectionsPort } from './hooks';
 export type { ShippingBackupPort, ShippingConnectionsPort } from './hooks';
 import './tovu.css';
+
+export function ShippingView({ id, appName, header, download, port, backup, confirmation }: {
+  id: string; appName: string; header: ReactNode; download: Parameters<typeof SourceDownload>[0]['download'];
+  port: ShippingConnectionsPort; backup: ShippingBackupPort; confirmation?: ReactNode;
+}) {
+  return <section className="jini-page jenzi-ship">
+    {header}
+    <SourceDownload key={id} download={download} />
+    <ShippingConnections key={id + ':connections'} port={port} backup={backup} appName={appName} />
+    {confirmation}
+  </section>;
+}
 
 export function SourceDownload({ download }: { download: () => Promise<{ url: string; filename: string }> }) {
   const state = useSourceDownload(download);

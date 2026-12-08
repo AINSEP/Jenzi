@@ -1,8 +1,7 @@
-import type { ShippingBackupPort, ShippingConnectionsPort as ShippingPort } from '../../../../features/shipping/src/react/hooks';
-import type { PluginSummary } from '@jenzi/plugins';
+import type { ShippingBackupPort, ShippingConnectionsPort as ShippingPort } from '../composition/slices/shipping';
+import type { AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginToolRow, PluginSummary } from '../composition/add-ons';
 import type { AppBackendStatus } from '../../../../features/app-backend/src/index.ts';
 import type { AppAdminSection } from './shell-pages.ts';
-import type { AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginToolRow } from '@jenzi/agent-plugins';
 import type { AdminTrashPageDto, AdminTrashPurgeReportDto, AdminTrashRestoreReportDto } from '@jini-ai/core/contracts/site/cms-trash';
 import type { ReversibleChange } from './reverse-changes.ts';
 import type { DesignOperations } from './design.ts';

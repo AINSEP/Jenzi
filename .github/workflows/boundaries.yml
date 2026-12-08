@@ -1,0 +1,42 @@
+name: Feature boundaries
+
+on: pull_request
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  boundaries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.2.0
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --filter jenzi --frozen-lockfile --ignore-scripts
+      - name: Reject new or stale boundary allowances
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          base_snapshot="$RUNNER_TEMP/jenzi-base-allowances.json"
+          if git cat-file -e "$BASE_SHA:development/scripts/boundaries-allowances.json"; then
+            git show "$BASE_SHA:development/scripts/boundaries-allowances.json" > "$base_snapshot"
+          else
+            # First adoption only. Inventory Run 00's reviewed source, not the old
+            # 23-site report or the current PR's proposed allowances.
+            reviewed_source=5de067860c4d05af6095353d47c83dcff1547120
+            base_tree="$RUNNER_TEMP/jenzi-boundary-bootstrap"
+            mkdir -p "$base_tree"
+            git archive "$reviewed_source" | tar -x -C "$base_tree"
+            pnpm --silent jenzi:boundaries --snapshot --root "$base_tree" > "$base_snapshot"
+          fi
+          pnpm jenzi:boundaries:ci --against "$base_snapshot"

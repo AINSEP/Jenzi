@@ -527,8 +527,13 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
 - [ ] Known red, outside scope: Pages step 4 ("shipping.publish_plan is not available"), app-backend members (no data endpoint), native observability, agent_plugins.read_skill.
 - [ ] Polish nit: the Ship page's Push section still shows the raw folder UUID ("Creates folder jenzi-<uuid>").
 - [x] COMMITTED 467c7da (owner "Commit and do whatever", 2026-12-07). .pnpm-store now gitignored.
-- [~] Codex jenzi-polish-4: Ship folder UUID in plain words + agent_plugins.read_skill (ports 5580s).
-- [~] Codex jenzi-plan-feature-packages-2 (read-only): refresh the restructure plan against 467c7da -> reports/plans/feature-packages.md; Claude approves/cuts, then Codex builds phase by phase.
+- [x] polish-4 DONE + committed 5de0678: Ship push names the app (ID under Details); agent_plugins.read_skill red→green.
+- [x] Restructure plan refreshed (23 runs, ~10-17 days) and APPROVED with holds (see bottom of reports/plans/feature-packages.md).
+- [~] Codex jenzi-restructure-a: runs 00-06 (boundary guard, CI gate, Sidebar Links, Observability, Add-ons, Settings, Shipping). Then batch B (07, 09-13). Run 08 unheld (local theme engine). Batch C = 14-21 on LOCAL code, except run 16 (Workspace undo) waits for Jini 0.7.9's per-scope undo.
+- RULE (owner 2026-12-08): if Codex runs out of credits, STOP coding (no Claude fallback), note where it stopped here, and wait for the owner in the morning.
+- [ ] Reply length: CANCELLED app-level default (owner correction 2026-12-08: Jini chat sets Short, apps inherit). Watch: Jenzi api.ts:365 drops anything but short/detailed. If Jini adds medium/long, Jenzi must accept them.
+- [ ] Theming check: is downloading @jini-ai/theming 0.7.8 (~99 KB, npm) OK? Waiting for the owner's yes. Then tell tovu-04 which of the 6 theming asks it already covers.
+- [x] (sent to tovu-04) Codex jenzi-jini-0710-asks (read-only), report reports/jenzi-jini-0710-asks.md: 0.7.10 asks for the ainsep bridge, port picker, dependencies, sample boards, Expo lease, and theming gaps. Then send them to tovu-04.
 - Jini overnight (tovu-04, 2026-12-07, branch codex/jini-bugs-1207): Pages fast-forward-only opt-in, owner-set ACTIVE member, BYOK presetCredentials fill-when-empty. When they land: unblock Ship step 4 and app-backend members, and drop Jenzi's local BYOK copy.
   - MCP OAuth redesign (owner rule relayed by tovu-04, 12-07): third-party sign-ins open in the DEFAULT browser, never an in-app window, with a loopback or deep-link callback. Round C must be planned that way.
   - Held for the Jini 0.7.10 plan: incident ID, admin-surfaces gaps. No HTML/JS plugin runtime in 0.7.9.

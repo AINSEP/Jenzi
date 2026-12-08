@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./react": "./src/react/index.tsx"
+    "./react": "./src/react/index.tsx",
+    "./server": "./src/server/index.ts"
   },
   "dependencies": {
     "@jini-ai/admin": "0.7.8",

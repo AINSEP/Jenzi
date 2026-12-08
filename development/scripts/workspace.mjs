@@ -33,7 +33,9 @@ function workspacePatterns(source) {
 
 export function workspacePackages(root) {
   const directories = new Set();
-  for (const pattern of workspacePatterns(readFileSync(resolve(root, 'pnpm-workspace.yaml'), 'utf8'))) {
+  const patterns = workspacePatterns(readFileSync(resolve(root, 'pnpm-workspace.yaml'), 'utf8'));
+  // Package placement is the policy. Removing the workspace glob cannot hide a feature.
+  for (const pattern of new Set([...patterns, 'features/*'])) {
     if (!pattern.endsWith('*')) {
       directories.add(resolve(root, pattern));
       continue;
@@ -56,7 +58,9 @@ export function workspacePackages(root) {
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
     if (typeof manifest.name !== 'string' || !manifest.name) throw new Error(`Missing workspace package name: ${directory}`);
     if (packages.has(manifest.name)) throw new Error(`Duplicate workspace package name: ${manifest.name}`);
-    packages.set(manifest.name, { name: manifest.name, kind: manifest.jenzi?.kind, path });
+    const kind = contains(resolve(root, 'features'), directory) ? 'feature'
+      : contains(resolve(root, 'apps'), directory) ? 'app' : manifest.jenzi?.kind;
+    packages.set(manifest.name, { name: manifest.name, kind, path, manifest });
   }
   return [...packages.values()].sort((a, b) => b.path.length - a.path.length);
 }

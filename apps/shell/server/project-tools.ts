@@ -2,17 +2,14 @@ import type { ShellObservability } from './composition/observability.ts';
 import { observabilityWorkspaceId } from './composition/observability-routes.ts';
 import { serverLogsAgentToolCatalog } from '@jini-ai/diagnostics/server-logs/agent-tools';
 import { buildServerLogsRegistrations } from '@jini-ai/diagnostics/server-logs/tool-registrations';
-import { agentPluginCapabilities, agentPluginEffects, isAgentPluginTool } from '@jenzi/agent-plugins';
 import { executionToolCatalog, type ExecutionSettings } from '@jenzi/ai-providers/settings';
-import { isSkillsTool, skillsCapabilities, skillsEffects, type bindSkillsTools } from '@jenzi/skills/tools';
-import { integrationToolCatalog } from '@jenzi/integrations/tools';
+import { isSkillsTool, skillsCapabilities, skillsEffects, type SkillsManagementTools } from './composition/slices/skills.ts';
 import { isPluginsTool, pluginsCapabilities, pluginsEffects, type bindPlugins } from './composition/slices/plugins.ts';
-import type { bindAgentPlugins } from './composition/slices/agent-plugins.ts';
-import type { ShippingTransport } from '../../../features/shipping/src/github.ts';
-import { bindShipping, isShippingTool, shippingCapabilities } from './composition/slices/shipping.ts';
+import { agentPluginCapabilities, agentPluginEffects, isAgentPluginTool, type bindAgentPlugins } from './composition/slices/agent-plugins.ts';
+import { bindShipping, isShippingTool, shippingCapabilities, type ShippingTransport } from './composition/slices/shipping.ts';
 import type { bindAppBackend } from './composition/slices/app-backend.ts';
 import { appEntryRegistrations, appEntryToolCatalog, type OwnerEntriesAccess } from '../../../features/app-backend/src/server/tools.ts';
-import type { bindIntegrations } from './composition/slices/integrations.ts';
+import { integrationToolCatalog, type bindIntegrations } from './composition/slices/integrations.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
 import { createSecrets } from './secrets.ts';
@@ -224,7 +221,7 @@ function platform(value: unknown): AppPlatform | undefined {
 export function createProjectTools(dataDir: string, shellOrigin: string, onChanged: (id: string) => void, portPlan: PortPlan,
   linkedPreview: LinkedPreviewListeners | undefined, previewObservation: (id: string, windowId?: string) => PreviewObservation,
   plugins: Awaited<ReturnType<typeof bindPlugins>>, agentPlugins: Awaited<ReturnType<typeof bindAgentPlugins>>, observability: ShellObservability,
-  execution: ExecutionSettings, skillsTools: ReturnType<typeof bindSkillsTools>, appBackend: ReturnType<typeof bindAppBackend>,
+  execution: ExecutionSettings, skillsTools: SkillsManagementTools, appBackend: ReturnType<typeof bindAppBackend>,
   integrations: ReturnType<typeof bindIntegrations> | undefined, ownerId: string, shippingTransport?: ShippingTransport) {
   const expo = createExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview);
   const projects = createProjects(dataDir, expo, onChanged, observability.reporter);

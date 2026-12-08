@@ -72,3 +72,15 @@ For each new module, the build report names the file and records “Tovu does X 
 - Before each run, re-read shared files, baseline the exact named case, then repeat it against the same isolated wiring. Existing green is preservation, not bug-fix evidence. For any bug, first add a named E2E/AI-task reproducer, quote the right red failure on current code, then show the same test green. AI tasks assert tool calls, approvals and final state, not prose. Leave unproved bugs open.
 - Run one named case at a time under `heavy.lock` and release it afterward. If load ≥16 or locked, check every 60 s for up to three hours and continue lightweight work. Use installed Playwright/fixture transports and batch known browser steps. Set repo-local scratch/data/profile and temp dirs (including `TMPDIR` for indirect users), a checked free loopback range, and dedicated CDP. Dock parity requires the 5421–5429 alternative under this job's port rules. Do not run any fixture with hard-coded 5410–5419/9420, external home or downloads until isolated, and never touch those ports. In particular do not use existing CDP, QR verify, Expo download approval or preview recovery scripts as-is. No whole suites, git writes or edits outside Jenzi in this planning job.
 - **Inputs and handoff.** Dec 6 Codex report, HEAD/diff, `ADS-memory/TASKS.md:436` and today's verification, OM `396f37ca5` package/composition layout, DIFM `f6566dc1` layout and its Dec 6 Gemini/master plans, the Tovu playbook read-only and the paths above. The Dec 5 graph cache was too old for this delta. HEAD source and the live checker are the evidence. Claude reviews and trims, then the next Codex build starts with 00. Review the completed guard before moving packages.
+
+## Coordinator review (jenzi-66, 2026-12-07): APPROVED with these holds
+- **Batch A, go now:** runs 00–06, sequential in one Codex job. Stop at the first run whose gate can't go green, and write up why.
+- **Batch B, after I review A:** runs 07, 09–13.
+- **HOLD run 08** (Appearance) until tovu-04 answers the theming question.
+- **HOLD runs 14–21** (Design Node, Workspace/Preview, Chat). They touch the same files Jini 0.7.9 is lifting (turn-changes, port picker, dependencies, samples). Plan them after 0.7.9 lands.
+- **Run 22** goes last, after the holds clear.
+- **Cut:** the run 01 CI workflow only if this repo has no CI runner configured. In that case, make strict mode a `pnpm` script plus a test, and note it.
+- **Update after tovu-04 answered (2026-12-07):**
+  - Run 08 is UNHELD. It runs on Jenzi's local theme engine and joins Batch B (07–13).
+  - Runs 14–21 run on Jenzi's LOCAL code, as Batch C after B. Only run 16 (Workspace undo) waits for Jini 0.7.9's generic per-scope undo, so turn-changes maps onto it once instead of being moved twice.
+  - Nothing else in the 0.7.9 list touches this plan. The ainsep tools/bridge, port picker, dependencies, sample boards and Expo lease are 0.7.10 asks (jenzi-jini-0710-asks).

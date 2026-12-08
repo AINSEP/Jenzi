@@ -1,6 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Sidebar, useSidebar, type SidebarNavProps } from '@jini-ai/admin/react';
-import { AdminShell, type AdminShellLabels, type AdminShellPanel, type AdminShellRenderArgs, type AdminShellSidebarArgs } from '@jini-ai/admin/react/shell';
+import { AdminShell, type AdminShellLabels, type AdminShellPanel, type AdminShellRenderArgs } from '@jini-ai/admin/react/shell';
 import { ChatFab } from '@jini-ai/admin/shell/components/ChatFab/ChatFab';
 import { KitErrorBoundary, RemixIcon, useT } from '@jini-ai/ui';
 import { IconButton } from '@jini-ai/ui-kit/react';
@@ -8,18 +7,16 @@ import { AppRows, AppsPage } from '../features/apps';
 import { AssistantDock } from '../features/chat';
 import { DockKit } from '../features/chat/kit';
 import { Workspace, usePreviewWindow, useWorkspace } from '../features/workspace';
-import { Settings } from '../features/settings';
+import { SettingsPage, translateShell, useInterfaceSettings } from '../composition/slices/settings';
 import { Secrets } from '../features/secrets';
 import { Trash } from '../features/trash';
 import { Appearance } from '../features/appearance';
-import { ShippingPage } from '../features/shipping';
+import { ShippingPage } from '../composition/slices/shipping';
 import { AppAdminPage } from '../features/app-admin';
-import { PluginsPanel } from '../composition/slices/plugins';
-import { AgentPluginsPage } from '../composition/slices/agent-plugins';
-import { AppUnavailable, SidebarTabs, routeAppId, useAppNav, type AppNav } from '../features/app-nav';
-import { SidebarLinks, filterNav, useSidebarLinks } from '../features/sidebar-links';
+import { buildAddOnPanels } from '../composition/add-ons';
+import { AppUnavailable, routeAppId, useAppNav } from '../composition/app-nav';
+import { ShellSidebar, assistantIcon, navIcons } from '../composition/sidebar';
 import { useColorMode, useColorModeToggle } from '../features/appearance/hooks';
-import { useInterfaceSettings } from '../features/settings/hooks';
 import { panelNavigation, stepPageHistory, useHistoryNav } from './history.hooks';
 import { PageHeader } from '../shared/PageHeader';
 import { appAdminSection } from '../shared/shell-pages';
@@ -32,21 +29,11 @@ const shellLabels: AdminShellLabels = {
   retry: 'Retry', expandSidebar: 'Expand sidebar', collapseSidebar: 'Collapse sidebar', soon: 'Coming soon',
 };
 const Design = lazy(() => import('../features/design'));
-const Observability = lazy(() => import('../features/observability'));
-const Skills = lazy(() => import('../composition/slices/skills').then(({ SkillsPage }) => ({ default: SkillsPage })));
-const Integrations = lazy(() => import('../composition/slices/integrations').then(({ IntegrationsPage }) => ({ default: IntegrationsPage })));
+const Observability = lazy(() => import('../composition/slices/observability'));
 const openRoute = (routePath: string) => navigation.navigate({ base: '', routePath });
 const replaceRoute = (routePath: string) => navigation.navigate({ base: '', routePath }, { replace: true });
 const administration = 'Administration';
-const addOns = 'Add-ons';
-/** The assistant's one icon: the top bar toggle, the sidebar row and the Dashboard action. */
-const assistantIcon = 'sparkling-2-line';
 const workspaceScope = { id: 'local' };
-const navIcons: Readonly<Record<string, string>> = {
-  design: 'palette-line', apps: 'apps-2-line', workspace: 'code-box-line',
-  dashboard: 'dashboard-line', 'agent-chat': assistantIcon, settings: 'settings-3-line', appearance: 'brush-3-line', secrets: 'key-2-line', trash: 'delete-bin-line',
-  observability: 'pulse-line', plugins: 'plug-line', 'agent-plugins': 'box-3-line', skills: 'file-list-3-line', integrations: 'links-line',
-};
 function PageBar({ chatOpen, toggleChat }: { chatOpen: boolean; toggleChat: () => void }) {
   const t = useT();
   const history = useHistoryNav();
@@ -75,48 +62,6 @@ function PageBar({ chatOpen, toggleChat }: { chatOpen: boolean; toggleChat: () =
       </IconButton>)}
     </div>
   </div>;
-}
-
-/**
- * Use the shared sidebar's active and rail behavior with Jini's RemixIcon renderer. "Soon" rows get
- * the same CSS pill as the App admin rows, so it stays out of the row's accessible name.
- */
-function SidebarItems({ groups, openChat }: Pick<SidebarNavProps, 'groups'> & { openChat: () => void }) {
-  const t = useT();
-  const { railTooltipProps } = useSidebar();
-  const renderItem: NonNullable<SidebarNavProps['renderItem']> = (item, { active, href }) =>
-    item.id === 'agent-chat' ? <button type="button" className="cms-item cms-chat-action"
-      onClick={openChat} {...railTooltipProps(item.label)}>
-      <RemixIcon name={navIcons[item.id]} size={16} /><span>{item.label}</span>
-    </button> : <a className={active ? 'cms-item active' : 'cms-item'} href={href}
-      aria-current={active ? 'page' : undefined} data-soon={item.soon ? t('Soon') : undefined} {...railTooltipProps(item.label)}>
-      <RemixIcon name={navIcons[item.id] ?? 'file-line'} size={16} /><span>{item.label}</span>
-    </a>;
-  return <Sidebar.Nav groups={groups} renderItem={renderItem} />;
-}
-
-/** Compose Jini's sidebar slots in the order used by Tovu's admin shell. */
-function ShellSidebar({ sidebarProps, setDrawerOpen, nav, openChat, appNav, colorMode }: AdminShellSidebarArgs & {
-  openChat: () => void; appNav: AppNav; colorMode: ReturnType<typeof useColorMode>;
-}) {
-  const t = useT();
-  const links = useSidebarLinks();
-  return <Sidebar {...sidebarProps}>
-    <Sidebar.MobileHeader title={t("Navigation")} onClose={() => setDrawerOpen(false)} />
-    <a className="sidebar-brand" href="/">
-      <picture>
-        {colorMode === 'system' && <source media="(prefers-color-scheme: light)" srcSet="/brand/jenzi-mark-white-64.png" />}
-        <img className="brand-mark" alt="" src={colorMode === 'light' ? '/brand/jenzi-mark-white-64.png' : '/brand/jenzi-mark-black-64.png'} />
-      </picture>
-      <span>Jenzi</span>
-    </a>
-    <SidebarTabs nav={appNav}
-      jenzi={<SidebarItems groups={filterNav(nav, links.hidden)} openChat={() => { setDrawerOpen(false); openChat(); }} />} />
-    <Sidebar.Footer className="jenzi-sidebar-foot">
-      <SidebarLinks groups={nav} links={links} navId={sidebarProps.id} />
-      <Sidebar.RailToggle expandLabel={t(shellLabels.expandSidebar)} collapseLabel={t(shellLabels.collapseSidebar)} />
-    </Sidebar.Footer>
-  </Sidebar>;
 }
 
 function Dashboard({ apps, openChat }: { apps: ReturnType<typeof useShell>['apps']; openChat: () => void }) {
@@ -197,25 +142,14 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
       render: () => unavailable ? <AppUnavailable title="Design" /> : <Suspense fallback={<p role="status">Opening Design…</p>}><Design
         apps={apps.apps} id={activeApp?.id} route={route} boardId={query.get('board') ?? undefined}
         screenId={query.get('screen') ?? undefined} navigate={openRoute} replaceRoute={replaceRoute} openDraft={openDesignDraft} /></Suspense> },
-    { id: 'plugins', description: 'Manage local plugins and open their views',
-      nav: { label: 'Plugins', group: addOns, order: 40 },
-      render: () => <PluginsPanel focusedId={query.get('plugin') ?? undefined} onRefresh={subscribePluginRefresh} /> },
-    { id: 'agent-plugins', description: 'Manage Agent plugins and inspect skill packages',
-      nav: { label: 'Agent plugins', group: addOns, order: 41 },
-      render: () => <AgentPluginsPage onRefresh={subscribePluginRefresh} /> },
-    { id: 'skills', description: 'Manage the skills available to your agents',
-      nav: { label: 'Skills', group: addOns, order: 42 },
-      render: () => <Suspense fallback={<p role="status">{t('Loading…')}</p>}><Skills /></Suspense> },
-    { id: 'integrations', description: 'Manage remote MCP servers and their tool access',
-      nav: { label: 'Integrations', group: addOns, order: 43, soon: true, soonPreviewable: true },
-      render: () => <Suspense fallback={<p role="status">{t('Loading…')}</p>}><Integrations /></Suspense> },
+    ...buildAddOnPanels({ focusedPlugin: query.get('plugin') ?? undefined, onRefresh: subscribePluginRefresh, loadingLabel: t('Loading…') }),
     { id: 'settings', description: 'Manage Jenzi preferences', nav: { label: 'Settings', group: administration, order: 10 },
-      render: () => <Settings interfaceSettings={interfaceSettings} tab={query.get('tab')} replaceRoute={replaceRoute} /> },
+      render: () => <SettingsPage interfaceSettings={interfaceSettings} tab={query.get('tab')} replaceRoute={replaceRoute} /> },
     { id: 'appearance', description: 'Change how Jenzi looks', nav: { label: 'Appearance', group: administration, order: 15 },
       render: () => <Appearance /> },
     { id: 'secrets', description: 'Manage app and project credentials', nav: { label: 'Secrets', group: administration, order: 20 },
       render: () => unavailable ? <AppUnavailable title="Secrets" />
-        : <Secrets appId={appNav.status === 'ready' ? routeAppId(pathname, query) : undefined} /> },
+        : <Secrets appId={appNav.status === 'ready' ? routeAppId(pathname, query) : undefined} translate={translateShell} /> },
     { id: 'ship', description: 'Ship the saved React app',
       render: () => appNav.app?.platform === 'react' ? <ShippingPage id={appNav.app.id} appName={appNav.app.name} />
         : appNav.status === 'loading' ? <p role="status">{t('Loading…')}</p> : <AppUnavailable title="Ship" /> },
@@ -229,7 +163,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
         <Observability tabId={query.get('tab')} />
       </Suspense> },
     { id: 'trash', description: 'Restore or permanently delete removed work', nav: { label: 'Trash', group: administration, order: 30 },
-      render: () => <Trash /> },
+      render: () => <Trash translate={translateShell} /> },
     { id: 'templates', description: 'Templates',
       render: () => <section className="jini-page"><PageHeader title="Templates" /></section> },
     { id: 'dashboard', description: 'Dashboard', nav: { label: 'Dashboard', order: 0 }, render: dashboard },
@@ -240,7 +174,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
     defaultPanelId="dashboard" railStorageKey="jenzi-shell-sidebar" navigation={panelNavigation} panels={panels.map(recoverPanel)} labels={labels} translateNav={translateNav} colorScheme={colorMode}
     useHostSession={useLocalSession} useThemeHook={useShellTheme}
     themeEnvironment={themeEnvironment}
-    slots={{ login: () => null, sidebar: (args) => <ShellSidebar {...args} openChat={openChat} appNav={appNav} colorMode={colorMode} />,
+    slots={{ login: () => null, sidebar: (args) => <ShellSidebar {...args} openChat={openChat} appNav={appNav} colorMode={colorMode} railLabels={shellLabels} />,
       topbar: <PageBar chatOpen={chatOpen} toggleChat={chatOpen ? closeChat : openChat} />,
       assistantAside: <DockKit>
         <aside ref={dockRef} className={`admin-chat-dock${expanded ? ' is-expanded' : ''}`}

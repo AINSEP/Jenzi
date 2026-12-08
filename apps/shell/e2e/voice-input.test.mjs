@@ -10,8 +10,8 @@ import { sandboxShell } from './sandbox-shell.mjs';
 
 const require = createRequire(import.meta.url);
 const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
-const port = 5470;
-const cdpPort = 5479;
+const port = Number(process.env.JENZI_PORT ?? 5470);
+const cdpPort = Number(process.env.JENZI_E2E_CDP_PORT ?? 5479);
 const url = 'http://127.0.0.1:' + port;
 const visible = { timeout: 8_000 };
 
@@ -39,8 +39,9 @@ async function desktop(t) {
       },
     } }).catch(error => { console.error(error); process.exit(1); });
   `);
-  const child = spawn(require('electron'), [bootstrap], { stdio: ['ignore', 'pipe', 'pipe'], env: {
-    ...process.env, JENZI_PORT: String(port), JENZI_CDP_PORT: String(cdpPort), JENZI_PORT_RANGE: '5470-5479',
+  const noExternal = process.env.JENZI_E2E_REPO_LOCAL === '1' ? ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] : [];
+  const child = spawn(require('electron'), [bootstrap, ...noExternal], { stdio: ['ignore', 'pipe', 'pipe'], env: {
+    ...process.env, JENZI_PORT: String(port), JENZI_CDP_PORT: String(cdpPort), JENZI_PORT_RANGE: process.env.JENZI_PORT_RANGE ?? '5470-5479',
     JENZI_SHELL_DATA_DIR: join(scratch, 'workspace'), JENZI_ELECTRON_PROFILE: join(scratch, 'profile'),
   } });
   sandbox.restore();

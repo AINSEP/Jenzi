@@ -1,4 +1,4 @@
-import { bindObservability } from '../../../../../features/observability/src/react/index.tsx';
+import { bindObservability } from '@jenzi/observability/react';
 import { ApiError } from '../../shared/api';
 import { navigation } from '../../app/history.hooks';
 

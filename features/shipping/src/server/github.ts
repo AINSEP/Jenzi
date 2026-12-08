@@ -57,12 +57,12 @@ export function createShippingGitHub(transport?: ShippingTransport) {
     refusal: undefined, logDetail: 'GitHub transport failed.',
   }) } }, { httpClient: { send }, fetchFn, ...(transport ? { sleep: async () => {} } : {}) });
 
-  // Absolute specifiers from the package export map, never from a user or installed extension.
-  function bundledModule<T>(specifier: string): Promise<T> {
-    return import(specifier).then(({ default: module }) => module as T);
-  }
-  const sourceModule = bundledModule<SourceControlProviderModule>('@jini-ai/agent-plugins/github/source-control/github.mjs');
-  const pagesModule = () => bundledModule<DeployTargetModule>('@jini-ai/agent-plugins/github-pages/targets/github-pages.mjs');
+  // The 0.7.8 built-in bundles are JavaScript assets. Keep their public paths visible
+  // to the module checker, and use the published DevOps contracts at the load boundary.
+  // @ts-expect-error The GitHub source plugin asset has no declaration file.
+  const sourceModule: Promise<SourceControlProviderModule> = import('@jini-ai/agent-plugins/github/source-control/github.mjs').then(bundle => bundle.default);
+  // @ts-expect-error The GitHub Pages plugin asset has no declaration file.
+  const pagesModule = (): Promise<DeployTargetModule> => import('@jini-ai/agent-plugins/github-pages/targets/github-pages.mjs').then(bundle => bundle.default);
   const source = (transport = send) => sourceModule.then(module => module.create({ kit: providerKit(transport) }));
   async function target(repository: unknown, token: string): Promise<CredentialedRepositoryTarget> {
     const [owner, repo, extra] = typeof repository === 'string' && repository.length <= 140 ? repository.trim().toLowerCase().split('/') : [];

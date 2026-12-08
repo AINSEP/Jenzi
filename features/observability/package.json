@@ -4,6 +4,10 @@
   "version": "0.0.0",
   "type": "module",
   "description": "Tovu-derived local incident storage and Jenzi observability host bindings.",
+  "exports": {
+    "./react": "./src/react/index.tsx",
+    "./server": "./src/server/index.ts"
+  },
   "dependencies": {
     "@jini-ai/admin": "0.7.8",
     "@jini-ai/core": "0.7.8",

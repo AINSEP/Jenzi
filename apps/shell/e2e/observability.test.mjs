@@ -8,9 +8,10 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createApi } from '../server/api.ts';
 import { createPortPlan, listenTcp } from '../server/port-plan.ts';
+import { sandboxShell } from './sandbox-shell.mjs';
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
-const scratch = join(repoRoot, 'ADS-memory/.local-artifacts/obs-scratch');
+const scratch = process.env.JENZI_TEST_SCRATCH_ROOT ?? join(repoRoot, 'ADS-memory/.local-artifacts/obs-scratch');
 const incidentId = /ERR-[A-F0-9]{4}(?:-[A-F0-9]{4}){3}/;
 const fault = 'Synthetic failure token=fixture-observability-token /Users/incident-owner/private/file';
 const incidents = dataDir => join(dataDir, 'observability', 'incidents.jsonl');
@@ -18,7 +19,11 @@ const incidents = dataDir => join(dataDir, 'observability', 'incidents.jsonl');
 async function fixture(t, options = {}) {
   await mkdir(scratch, { recursive: true });
   const dataDir = await mkdtemp(join(scratch, 'incident-'));
-  const portPlan = createPortPlan(5478, '5470-5479');
+  if (process.env.JENZI_E2E_REPO_LOCAL === '1') {
+    const sandbox = await sandboxShell(dataDir);
+    t.after(() => sandbox.restore());
+  }
+  const portPlan = createPortPlan(Number(process.env.JENZI_PORT ?? 5478), process.env.JENZI_PORT_RANGE ?? '5470-5479');
   const origin = 'http://127.0.0.1:' + portPlan.shellPort;
   let api;
   const start = async () => {
@@ -196,6 +201,10 @@ async function browserFixture(t) {
   const dataDir = await mkdtemp(join(browserScratch, 'browser-'));
   const portPlan = createPortPlan(Number(process.env.JENZI_PORT ?? 5478), process.env.JENZI_PORT_RANGE ?? '5470-5479');
   const profile = join(dataDir, 'profile');
+  if (process.env.JENZI_E2E_REPO_LOCAL === '1') {
+    const sandbox = await sandboxShell(dataDir);
+    t.after(() => sandbox.restore());
+  }
   const shell = await startShell({ defaultDataDir: profile, portPlan, agyConfigHome: dataDir,
     folderPicker: { available: true, pick: async () => { throw new Error(fault); } } });
   t.after(() => shell.close());
@@ -204,6 +213,9 @@ async function browserFixture(t) {
   t.after(() => browser.close());
   const context = await browser.newContext({ viewport: { width: 1440, height: 950 },
     permissions: ['clipboard-read', 'clipboard-write'] });
+  if (process.env.JENZI_E2E_REPO_LOCAL === '1') {
+    await context.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());
+  }
   const page = await context.newPage();
   const shot = name => page.screenshot({ path: join(shots, name + '.png'), fullPage: true });
   const pick = () => fetch(shell.url + '/api/tools/call', { method: 'POST',
@@ -319,7 +331,7 @@ async function renderWithFault(t, root = false) {
   page.on('pageerror', error => { if (errors.length < 4) errors.push(error.message); });
   const probe = root
     ? await crashComponent(page, origin, '/src/app/Shell.tsx', 'Shell', '__obsRootCrash')
-    : await crashComponent(page, origin, '/src/features/settings/index.tsx', 'Settings', '__obsPageCrash');
+    : await crashComponent(page, origin, '/src/composition/slices/settings.tsx', 'SettingsPage', '__obsPageCrash');
   return { ...fixture, errors, async open() {
     await page.goto(origin + (root ? '/' : '/settings'), { waitUntil: 'commit' });
     await page.waitForFunction(() => window.__obsCrashReached === true, undefined, { timeout: 45_000 })

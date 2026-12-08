@@ -275,12 +275,21 @@ importers:
       '@jenzi/integrations':
         specifier: workspace:^
         version: link:../../features/integrations
+      '@jenzi/observability':
+        specifier: workspace:*
+        version: link:../../features/observability
       '@jenzi/plugins':
         specifier: workspace:*
         version: link:../../features/plugins
+      '@jenzi/settings':
+        specifier: workspace:*
+        version: link:../../features/settings
       '@jenzi/shipping':
         specifier: workspace:*
         version: link:../../features/shipping
+      '@jenzi/sidebar-links':
+        specifier: workspace:*
+        version: link:../../features/sidebar-links
       '@jenzi/skills':
         specifier: workspace:^
         version: link:../../features/skills
@@ -691,6 +700,24 @@ importers:
         specifier: 2.1.9
         version: 2.1.9(@types/node@22.20.1)(sass@1.51.0)
 
+  features/settings:
+    dependencies:
+      '@jini-ai/admin':
+        specifier: 0.7.8
+        version: 0.7.8(@jini-ai/agentic@0.7.8(@jini-ai/core@0.7.8)(@jini-ai/protocol@0.7.8)(react@19.2.4))(@jini-ai/core@0.7.8)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+      '@jini-ai/core':
+        specifier: 0.7.8
+        version: 0.7.8
+      '@jini-ai/ui':
+        specifier: 0.7.8
+        version: 0.7.8(@radix-ui/react-slot@1.5.2(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@tanstack/react-query@5.102.8(react@19.2.4))(clsx@2.1.1)(parse5@7.3.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.6.7)
+      react:
+        specifier: 19.2.4
+        version: 19.2.4
+      react-dom:
+        specifier: 19.2.4
+        version: 19.2.4(react@19.2.4)
+
   features/shipping:
     dependencies:
       '@jini-ai/admin':
@@ -730,6 +757,24 @@ importers:
       '@types/react':
         specifier: 19.2.2
         version: 19.2.2
+
+  features/sidebar-links:
+    dependencies:
+      '@jini-ai/admin':
+        specifier: 0.7.8
+        version: 0.7.8(@jini-ai/agentic@0.7.8(@jini-ai/core@0.7.8)(@jini-ai/protocol@0.7.8)(react@19.2.4))(@jini-ai/core@0.7.8)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+      '@jini-ai/ui':
+        specifier: 0.7.8
+        version: 0.7.8(@radix-ui/react-slot@1.5.2(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.2.4(react@19.2.4))(react@19.2.4))(@tanstack/react-query@5.102.8(react@19.2.4))(clsx@2.1.1)(parse5@7.3.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.6.7)
+      '@jini-ai/ui-kit':
+        specifier: 0.7.8
+        version: 0.7.8(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
+      react:
+        specifier: 19.2.4
+        version: 19.2.4
+      react-dom:
+        specifier: 19.2.4
+        version: 19.2.4(react@19.2.4)
 
   features/skills:
     dependencies:

@@ -1,14 +1,9 @@
-import { PluginError } from '@jenzi/plugins';
-import { AgentPluginError } from '@jenzi/agent-plugins';
-import { bindSkillsTools } from '@jenzi/skills/tools';
-import { openIntegrationsStore } from '@jenzi/integrations';
 import { adminSurfaceBootstrapHeaders } from '@jini-ai/agent-plugins/admin-surfaces';
 import { bindPlugins, type PluginSurfaceHandlers } from './composition/slices/plugins.ts';
 import { bindAgentPlugins } from './composition/slices/agent-plugins.ts';
 import { bindSkills } from './composition/slices/skills.ts';
-import { bindIntegrations } from './composition/slices/integrations.ts';
 import { bindAppBackend } from './composition/slices/app-backend.ts';
-import { attachInstalledSkills } from './composition/installed-extension-tools.ts';
+import { bindLocalIntegrations, describePluginRefusal } from './composition/add-ons.ts';
 import { followPluginActivation, providerActivations } from './composition/bridges/plugins-agent-plugins.ts';
 import { seedJenziGuidance } from './agent-guidance.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -31,8 +26,7 @@ import { createChatAttachments } from './chat-attachments.ts';
 import { routeHost } from './daemon-http.ts';
 import { createObservability } from './composition/observability.ts';
 import { createObservabilityRoutes } from './composition/observability-routes.ts';
-import type { ShippingTransport } from '../../../features/shipping/src/github.ts';
-import { isShippingTool } from './composition/slices/shipping.ts';
+import { isShippingTool, type ShippingTransport } from './composition/slices/shipping.ts';
 import { BadRequest, createProjectTools, object, string, type AgentToolScope } from './project-tools.ts';
 import { expoRegistry, ExpoSetupRequired } from './expo-cache.ts';
 import type { LinkedPreviewListeners } from './linked.ts';
@@ -103,9 +97,8 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
   const observability = createObservability(dataDir);
   const { reporter, ingress } = observability;
   function refusal(error: unknown): { status: number; body: { error: string; code?: string } } | undefined {
-    if (error instanceof PluginError || error instanceof AgentPluginError) {
-      return { status: 422, body: { error: error.message, code: error.code } };
-    }
+    const pluginRefusal = describePluginRefusal(error);
+    if (pluginRefusal) return { status: 422, body: pluginRefusal };
     if (error instanceof FolderPickerBusy || error instanceof BadRequest || error instanceof ToolInputError || error instanceof ExpoSetupRequired) {
       return { status: error instanceof FolderPickerBusy ? 409 : 400, body: { error: error.message } };
     }
@@ -157,11 +150,10 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
   await followPluginActivation(plugins.service, agentPlugins.service);
   const execution = await openExecutionSettings(dataDir, operator);
   const appBackend = bindAppBackend(dataDir, origin, reporter);
-  const integrationsStore = openIntegrationsStore(dataDir);
-  const installedSkills = attachInstalledSkills(skills.service, operator.id, reporter, { store: integrationsStore, testOrigin: externalMcpTestOrigin }, guidanceSeed);
-  const integrations = bindIntegrations({ origin, ownerId: operator.id, observability, store: integrationsStore, federation: installedSkills.federation });
+  const { integrations, installedSkills, closeIntegrationsStore } = bindLocalIntegrations({ dataDir, origin,
+    ownerId: operator.id, observability, skills: skills.service, guidance: guidanceSeed, testOrigin: externalMcpTestOrigin });
   const projects = createProjectTools(dataDir, origin, notifyWorkspace, portPlan, linkedPreview, previewObservation, plugins, agentPlugins, observability, execution,
-    bindSkillsTools(skills.service, operator.id), appBackend, integrations, operator.id, shippingTransport);
+    skills.bindManagementTools(), appBackend, integrations, operator.id, shippingTransport);
   const history = createChatHistory(dataDir, projects.readApp);
   const folders = bindFolders(folderPicker);
   const agents = createAgentRuntime(dataDir, repoRoot, projects, portPlan, observability, { agyConfigHome, providerAdapters,
@@ -784,6 +776,6 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     for (const view of previewViews.values()) clearTimeout(view.expiry);
     await Promise.allSettled([terminals.close(), agents.dispose(), ...pending]);
     try { await Promise.all([projects.close(), appBackend.close(), installedSkills.federation.close()]); }
-    finally { integrationsStore.close(); previewViews.clear(); plugins.close(); history.close(); execution.close(); await attachments.close(); }
+    finally { closeIntegrationsStore(); previewViews.clear(); plugins.close(); history.close(); execution.close(); await attachments.close(); }
   } };
 }

@@ -4,7 +4,7 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { openPluginsApp } from '../../../features/plugins/e2e/plugins-app.mjs';
+import { openPluginsApp } from './plugins-app.mjs';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { pluginArchive } from './fixtures/agent-plugins/archive.mjs';
 const face = fileURLToPath(new URL('./fixtures/agent-plugins/linked/', import.meta.url));

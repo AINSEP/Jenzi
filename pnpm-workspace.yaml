@@ -1,11 +1,8 @@
-# Jenzi owns no first-party packages. `packages/{core,db,ai}` were retired on 2026-09-05
-# (see ADS-memory/governance/adrs/ADR-0001-rigid-core-flexible-edges.md); shared
-# code lives in Jini and reaches each app as `@jini-ai/*` symlinks under its own
-# node_modules (apps/server/setup-links.sh), not through this workspace.
+# Jini owns the platform, registry and reusable capabilities. Jenzi product features
+# live in private packages under features/* and are bound by app composition.
 #
-# The `packages/*` glob is kept deliberately, and it is not a suggestion to fill it:
-# adding `packages/<x>` here is asserting that <x> must NOT be a Jini package. Retiring
-# the chassis was that argument going the other way for three packages at once.
+# packages/* is reserved for genuinely shared, pure Jenzi contracts that cannot be
+# injected or reused from Jini. See ADR-0001. It is not a new platform layer.
 packages:
   - "apps/*"
   - "packages/*"

@@ -12,8 +12,7 @@ import { runWithErrorReportScope, type ErrorReportScope } from '@jini-ai/diagnos
 import type { ServerLogSourcePort } from '@jini-ai/diagnostics/server-logs/read-server-logs';
 import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only';
 import manifest from '../../package.json' with { type: 'json' };
-import { createLogBuffer, DEFAULT_MAX_ENTRIES, type IncidentLogEntry } from '../../../../features/observability/src/server/log-buffer.ts';
-import { createRotatingLogFileSink, readLogFileTail } from '../../../../features/observability/src/server/log-file.ts';
+import { createLogBuffer, DEFAULT_MAX_ENTRIES, createRotatingLogFileSink, readLogFileTail, type IncidentLogEntry } from '@jenzi/observability/server';
 
 export const versions = {
   app: manifest.version,

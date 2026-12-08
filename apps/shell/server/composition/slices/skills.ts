@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createSkillsService, skillsWorkspaceId } from '@jenzi/skills';
+import { bindSkillsTools } from '@jenzi/skills/tools';
 import { MAX_SKILL_BYTES, SkillInputError } from '@jini-ai/agentic/skills/install';
 import { buildSkillToolRegistrations } from '@jini-ai/agentic/skills/site/tool-registrations';
 import type { InstalledSkillToolSource } from '@jini-ai/agentic/skills/tools';
@@ -14,6 +15,9 @@ import { rejectRoute, RouteRefusalError } from '@jini-ai/core/errors/route-refus
 import { createNodeDispatcher, sendWebResponse } from '@jini-ai/http-kit/node-bridge';
 import type { ShellObservability } from '../observability.ts';
 import { routeHost } from '../../daemon-http.ts';
+
+export { isSkillsTool, skillsCapabilities, skillsEffects } from '@jenzi/skills/tools';
+export type SkillsManagementTools = ReturnType<typeof bindSkillsTools>;
 
 export async function bindSkills({ dataDir, origin, ownerId, observability, skillFetch }: {
   dataDir: string; origin: string; ownerId: string; observability: ShellObservability; skillFetch?: typeof fetch;
@@ -63,6 +67,7 @@ export async function bindSkills({ dataDir, origin, ownerId, observability, skil
   mount(skillUninstallRoute, { workspaceId, isSkillInputError, uninstallSkill: service.remove });
   return {
     service,
+    bindManagementTools: () => bindSkillsTools(service, ownerId),
     matches: (path: string) => /^\/api\/admin\/v1\/workspaces\/[^/]+\/skills(?:\/|$)/.test(path),
     handle(incoming: IncomingMessage, out: ServerResponse) {
       const headers = incoming.headers;

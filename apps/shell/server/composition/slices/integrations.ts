@@ -17,6 +17,8 @@ import type { ShellObservability } from '../observability.ts';
 import { integrationConfirmation } from '../integration-confirmation.ts';
 import { routeHost } from '../../daemon-http.ts';
 
+export { integrationToolCatalog } from '@jenzi/integrations/tools';
+
 export function bindIntegrations({ origin, ownerId, observability, store, federation }: {
   origin: string; ownerId: string; observability: ShellObservability;
   store: ReturnType<typeof openIntegrationsStore>; federation: ReturnType<typeof bindMcpFederation>;

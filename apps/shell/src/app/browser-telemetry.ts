@@ -1,7 +1,7 @@
 import { createBrowserTelemetry, installBrowserErrorListeners, type BrowserTelemetry } from '@jini-ai/admin/browser';
 import { UNAVAILABLE_ERROR_ID, type ActionFailureReporter } from '@jini-ai/core/errors/reporter';
-import { livePreviewRoute } from '../../shared/paths';
-import { pagePaths } from '../../shared/shell-pages';
+import { livePreviewRoute } from '../shared/paths';
+import { pagePaths } from '../shared/shell-pages';
 
 // Tovu binds the collector to its admin client. Jenzi has only the loopback owner relay.
 const shellPaths = new Set<string>([...Object.values(pagePaths), livePreviewRoute]);
