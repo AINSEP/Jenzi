@@ -57,7 +57,7 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
   const transport = useMemo((): ChatTransport => {
     const base = options.transport as ScopedTransport;
     return { ...base, reattachRun(runId, handlers, opts) {
-      return threadId && saved?.runId === runId && base.follow && !runId.startsWith(legacyRunPrefix)
+      return threadId && saved?.runId === runId && !runId.startsWith(legacyRunPrefix)
         ? base.follow(runId, threadId, handlers, Number(saved.lastRunEventId ?? 0), opts?.signal)
         : base.reattachRun(runId, handlers, opts);
     } };

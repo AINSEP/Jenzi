@@ -105,7 +105,7 @@ export function createChatHistory(dataDir: string, readApp: (id: string) => Prom
   function byId(owner: string, runId: string, scope: string, thread: string) {
     return database().prepare('SELECT * FROM jenzi_chat_runs WHERE owner = ? AND runId = ? AND scope = ? AND thread = ?')
       .get(owner, runId, scope, thread) as {
-      owner: string; replyId: string; runId: string; fingerprint: string; status: ChatRunStatus; seq: number;
+      owner: string; scope: string; thread: string; replyId: string; runId: string; fingerprint: string; status: ChatRunStatus; seq: number;
     } | undefined;
   }
   function frames(runId: string, after: number) {

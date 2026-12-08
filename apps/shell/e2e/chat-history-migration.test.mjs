@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { createChatHistory } from '../../../features/chat/src/server/chat-history.ts';
+import { createChatHistory } from '@jenzi/chat/server';
 
 // ecd20bf^ delegates to Jini rather than embedding DDL. Freeze the legacy table
 // layout from that adapter, omitting the columns absent in the reported profiles.

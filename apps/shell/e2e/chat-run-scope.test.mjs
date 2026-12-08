@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createChatHistory } from '../../../features/chat/src/server/chat-history.ts';
+import { createChatHistory } from '@jenzi/chat/server';
 
 test('the shared run lookup for follow, stop and status requires the exact chat scope', async t => {
   const dir = mkdtempSync(join(process.env.JENZI_TEST_SCRATCH_ROOT ?? tmpdir(), 'jenzi-run-scope-'));

@@ -1,9 +1,9 @@
 import type { AgentEvent, ChatRunStatus } from '@jini-ai/chat/core';
 import type { AgentReply, WindowEvent } from '../src/shared/contracts.ts';
 
-type Row = { owner: string; runId: string; status: ChatRunStatus; seq: number };
+type Row = { owner: string; scope: string; thread: string; runId: string; status: ChatRunStatus; seq: number };
 type Store = {
-  byId(owner: string, runId: string): Row | undefined;
+  byId(owner: string, runId: string, scope: string, thread: string): Row | undefined;
   frames(runId: string, after: number): { seq: number; kind: string; data: unknown }[];
   events(runId: string): AgentEvent[];
   checkpoint(runId: string, kind: 'status' | 'agent' | 'end', data: unknown, status?: Exclude<ChatRunStatus, 'queued'>): void;
@@ -79,7 +79,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
   }
 
   async function follow(row: Row, after: number, windowId: string | undefined, signal: AbortSignal, send: Publish) {
-    const { owner, runId } = row;
+    const { owner, runId, scope, thread } = row;
     const live = active.get(runId);
     const ownsEffects = windowId !== undefined && live?.windowId === windowId && live.openLive;
     if (ownsEffects && live) {
@@ -95,7 +95,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
           after = frame.seq;
         }
         replay = false;
-        const current = store.byId(owner, runId);
+        const current = store.byId(owner, runId, scope, thread);
         if (!current || terminal(current.status) || !live) return;
         await new Promise<void>(resolve => {
           const wake = () => {
@@ -107,7 +107,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
           signal.addEventListener('abort', wake, { once: true });
           if (signal.aborted) wake();
         });
-        if (!active.has(runId) && !terminal(store.byId(owner, runId)?.status ?? 'failed')) return;
+        if (!active.has(runId) && !terminal(store.byId(owner, runId, scope, thread)?.status ?? 'failed')) return;
       }
     } finally {
       if (ownsEffects && live) live.live = undefined;
@@ -118,7 +118,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
     const run = active.get(row.runId);
     if (!terminal(row.status)) run?.stop.abort();
     await run?.done;
-    const receipt = store.byId(row.owner, row.runId);
+    const receipt = store.byId(row.owner, row.runId, row.scope, row.thread);
     if (!receipt || !terminal(receipt.status)) return;
     const end = store.frames(row.runId, Math.max(0, receipt.seq - 1))[0]?.data as { error?: string } | undefined;
     return { ...runReceipt(receipt), error: end?.error, events: store.events(row.runId) };
