@@ -1,0 +1,15 @@
+# Jenzi CI and tool coverage
+
+- One workflow on every PR and every push to `main`. Use a per-PR/ref concurrency key with `cancel-in-progress`, read-only checkout, and a `timeout-minutes` on every job. No `pull_request_target`.
+- Pin Node 24, the sibling Jini revision and each repo’s pnpm version. Cache the pnpm store by both lockfiles, build Jini first for Jenzi's `link:` dependencies, then install Jenzi frozen and provision pinned Playwright Chromium. Build and run in isolated workspace scratch and a disposable home.
+- Fold `boundaries.yml` into this workflow so the boundary scan runs once. Keep its reviewed-source bootstrap and compare with the PR base or the previous main commit. Run shell `tsc`, boundary CI, all deterministic unit/integration/fixture E2E files. Keep fixture-backed scripted cases separate from live evals. No owner sign-ins, vendors, real engine CLIs, or demos.
+- Run one file per process. Use one job unless the measured total pushes it beyond ~20 min. If it does, use balanced E2E shards and a final read-only merge/gate step; even on failures publish only fixture diagnostics, never count failed cases.
+
+## Evidence and gate
+
+- Extend `apps/shell/e2e/ai-tool-coverage.test.mjs` to export `tool-catalog.json` from the running isolated fixture: assembled pre-truncation registry, unpaginated MCP `tools/list`, bundled plugin and skill loaders, and separate unavailable rows with reasons. Keep exact scope and IDs through the export, flatten only for the union. No live credentials.
+- Add one `proveTool(t, id, scope)` helper called immediately after a concrete outcome or receipt assertion. Buffer by case/attempt, join with final passing results, and write deduplicated `covered-tools.json` only for passes, never for listing, discovery, mentions, TODOs, or failed retries.
+- Copy `om-gate.mjs` verbatim (30 lines). Add a small Jenzi adapter (≤60 lines) to require all expected fixture inputs, report per-scope counts and deduplicate the executable union, then join it with passing evidence and the reviewed exact-ID allowlist. New uncovered IDs fail; absent or covered exceptions fail as stale; exceptions need a todo and must shrink against the PR base (or previous `main` on push). Target zero.
+- Initial audit at `25d23ae` (50.9 s, 4/4) proves lobby 7/57, workspace 9/91, opted-in entries 9/96, browser add-on 2/11, hosted 1/81, union 13/111. See [catalog and exact IDs](../../.local-artifacts/ci-tool-coverage/catalog-evidence.json). Seven pinned plugin payloads are unavailable; provision digest-verified copies before the CI baseline.
+- Bootstrap at most 98 exact-ID exceptions on the measured fixture, then remove IDs proven by the wider suite. Re-enumerate with the reviewed bundled payload before locking the first allowlist. Typecheck passed (26.9 s), boundaries passed (5.7 s, nine existing findings). Sequential file timings are in progress.
+- Estimated change size: workflow ~55 lines, catalog export ~25, evidence helper ~20 plus 1–2 per case, adapter ≤60 plus copied 30-line OM gate, allowlist one line per ID. No dashboard or new framework.
