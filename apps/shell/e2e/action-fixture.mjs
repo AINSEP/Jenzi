@@ -55,7 +55,7 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
             await rm(outside, { recursive: true, force: true });
           }
           await unseal(scratch);
-          await rm(scratch, { recursive: true, force: true });
+          await rm(scratch, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 });
         } finally { isolated?.restore(); }
       }
     }

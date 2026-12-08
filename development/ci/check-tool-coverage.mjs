@@ -28,7 +28,6 @@ export function checkCoverage({ catalog, evidence, allowlist, base }) {
   const result = toolCoverage({ catalog: [...union].map(([name, available]) => ({ name, available })), tested, allowlist, base, capabilities: [] });
   return { ...result, perScope, total: [...union.values()].filter(Boolean).length };
 }
-
 if (import.meta.main) {
   const [root, count = '1'] = process.argv.slice(2);
   assert(root && Number.isInteger(+count) && +count > 0, 'Pass the fixture artifact directory and shard count');
@@ -40,21 +39,22 @@ if (import.meta.main) {
   const evidence = shards.flatMap(({ files }, i) => {
     const receipt = read(join(folder(i), 'covered-tools.json'));
     assert.deepEqual(receipt.files, files.filter(isE2E), 'Missing fixture evidence in shard ' + i);
-    return receipt.tools;
+    assert(Array.isArray(receipt.tools), 'Invalid tool evidence in shard ' + i); return receipt.tools;
   });
   const missing = new Set(Object.values(catalog).flatMap(scope => scope.unavailable.filter(row => row.missingReviewedPayload).map(row => row.id)));
   assert(!missing.size, 'Missing digest-verified bundled payloads: ' + [...missing].sort().join(', '));
-  const path = 'development/ci/allowlist.json';
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  const baseSha = process.env.BASE_SHA || git('merge-base', 'HEAD', 'origin/main');
+  const path = 'development/ci/allowlist.json', baseSha = process.env.BASE_SHA || git('merge-base', 'HEAD', 'origin/main');
   let base; try { base = JSON.parse(git('show', `${baseSha}:${path}`)); }
-  catch (error) { if (!(error.status > 0)) throw error; throw new Error('The reviewed bootstrap allowlist is required before the first merge.'); }
-  const result = checkCoverage({ catalog, evidence, allowlist: read(path), base });
-  for (const [scope, { proven, total, unavailable }] of Object.entries(result.perScope)) {
-    console.log(`${scope}: ${proven}/${total}`);
-    for (const { id, reason } of unavailable) console.log(`  Unavailable ${id}: ${reason}`);
+  catch (error) {
+    if (!(error.status > 0)) throw error;
+    const bootstrap = readFileSync('development/ci/bootstrap-allowlist.ref', 'utf8').trim();
+    assert(/^[a-f0-9]{40}$/.test(bootstrap), 'Pin the commit containing the reviewed bootstrap allowlist');
+    base = JSON.parse(git('show', `${bootstrap}:${path}`));
   }
-  console.log(`Union: ${result.covered.length}/${result.total}`);
-  for (const failure of result.failures) console.error(failure);
+  const result = checkCoverage({ catalog, evidence, allowlist: read(path), base });
+  for (const [scope, { proven, total, unavailable }] of Object.entries(result.perScope)) console.log(`${scope}: ${proven}/${total}` +
+    unavailable.map(({ id, reason }) => `\n  Unavailable ${id}: ${reason}`).join(''));
+  console.log(`Union: ${result.covered.length}/${result.total}`); result.failures.forEach(failure => console.error(failure));
   process.exitCode = Number(result.failures.length > 0);
 }
