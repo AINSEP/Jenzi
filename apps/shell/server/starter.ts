@@ -23,6 +23,30 @@ export const appFiles: Files = {
   'src/main.jsx': reactEntry,
 };
 
+// Managed Preview compiles this entry directly. Vite is only for standalone development.
+export const vueAppFiles: Files = {
+  'package.json': JSON.stringify({ name: 'jenzi-vue-app', private: true, type: 'module',
+    scripts: { dev: 'vite', build: 'vite build' }, dependencies: { vue: '3.5.43' },
+    devDependencies: { vite: shellManifest.dependencies.vite } }, null, 2) + '\n',
+  'index.html': '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Vue app</title><div id="root"></div><script type="module" src="/src/main.js"></script></html>\n',
+  'src/main.js': `import { createApp, h, ref } from 'vue';
+
+createApp({
+  setup() {
+    const count = ref(0);
+    return () => h('main', [
+      h('h1', 'Vue starter'),
+      h('button', { type: 'button', onClick: () => count.value++ }, \`Count: \${count.value}\`),
+    ]);
+  },
+}).mount('#root');
+`,
+  'vite.config.js': `export default {
+  server: { host: '127.0.0.1', port: process.env.PORT === undefined ? 5173 : Number(process.env.PORT), strictPort: true },
+};
+`,
+};
+
 export const expoDependencies = {
   expo: '58.1.1', '@expo/metro-runtime': '58.0.18', react: '19.3.0', 'react-dom': '19.3.0',
   'react-native': '0.88.1', 'react-native-web': '0.21.4',

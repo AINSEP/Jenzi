@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { preview as serveStatic } from 'vite';
 import {
   createExpoPreview, createPreviewBuildCache, ExpoSetupRequired, isLinkedScaffold, isLinkedSourcePath, linkedStarterFiles,
-  renderReactPreview, type ExpoPreviewRuntime, type LinkedPreviewListeners,
+  renderReactPreview, renderVuePreview, type ExpoPreviewRuntime, type LinkedPreviewListeners,
 } from '@jenzi/preview/server';
 import { listenTcp, type PortPlan } from '../../port-plan.ts';
 import { bindExpoPhoneRuntime } from '../phone-runtime.ts';
@@ -22,6 +22,7 @@ export { ExpoSetupRequired, expoRegistry, InvalidBoardCommand, observePreview, t
 
 const linkedTemplate = fileURLToPath(new URL('../../../../../examples/linked-task-list/', import.meta.url));
 const shellRoot = fileURLToPath(new URL('../../../', import.meta.url));
+const vueRuntime = new URL('../../assets/vue/vue.runtime.esm-browser.prod.js', import.meta.url);
 export const provisionLinkedStarter = () => linkedStarterFiles(linkedTemplate);
 
 export function bindExpoPreview(dataDir: string, origin: string, portPlan: PortPlan, linkedPreview?: LinkedPreviewListeners): ExpoPreviewRuntime<Board> {
@@ -41,7 +42,7 @@ export async function stopLivePhonePreview(phone: Pick<ExpoPreviewRuntime<Board>
 }
 
 const previewBuilds = channel('jenzi.preview.build');
-const reactRenderHost = {
+const webRenderHost = {
   root: shellRoot,
   resolveRuntime: (specifier: string) => fileURLToPath(import.meta.resolve(specifier)),
   dependencyNames, packageNameForImport, errorScript: previewErrorScript, storageScript: previewStorageScript,
@@ -57,7 +58,8 @@ export function bindWorkspacePreview(location: (id: string) => string, expo: Exp
     async build(id, platform, files, signal) {
       if (Object.keys(files).length) previewBuilds.publish({ appId: id, platform });
       if (platform === 'linked') return { preview: null, reservation: await expo.linked.render(id, files, signal) };
-      if (platform === 'react') return { preview: await renderReactPreview(reactRenderHost, files, join(location(id), 'deps')) };
+      if (platform === 'react') return { preview: await renderReactPreview(webRenderHost, files, join(location(id), 'deps')) };
+      if (platform === 'vue') return { preview: await renderVuePreview(webRenderHost, files, vueRuntime) };
       if (!Object.keys(files).length) return { preview: null };
       return { preview: null, reservation: await expo.render(id, files, signal) };
     },

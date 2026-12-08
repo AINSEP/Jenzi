@@ -44,6 +44,9 @@ Remix Icon assets shipped inside `@jini-ai/ui` and imported by `apps/admin`) --
 are not listed here; their licences ship inside their own packages. This
 follows the same convention Tovu's own NOTICE file uses.
 
+Jenzi vendors the Vue 3.5.43 browser runtime under the MIT License. The
+unmodified runtime and upstream LICENSE are in apps/shell/server/assets/vue/.
+
 This NOTICE does not restate Tovu's or Jini's own third-party attributions
 (vendored theme assets, fonts, and the like). For the full provenance of what
 each project vendors or ports from elsewhere, see Tovu's `NOTICE` file and

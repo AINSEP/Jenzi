@@ -62,7 +62,8 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
   const [buildError, setBuildError] = useState<{ message: string; revisionId: string }>();
   const readOnce = useRef(false);
   const pickedTab = useRef(Boolean(landingTab));
-  const preferredPath = snapshot?.platform === 'linked' ? 'packages/core/logic.ts' : snapshot?.platform === 'expo' ? 'src/App.tsx' : 'src/App.jsx';
+  const preferredPath = snapshot?.platform === 'linked' ? 'packages/core/logic.ts'
+    : snapshot?.platform === 'expo' ? 'src/App.tsx' : snapshot?.platform === 'vue' ? 'src/main.js' : 'src/App.jsx';
   const files = snapshot?.files ?? {};
   const path = selectedPath ?? (Object.hasOwn(files, preferredPath) ? preferredPath
     : Object.keys(files).find(isEditableSourcePath) ?? preferredPath);

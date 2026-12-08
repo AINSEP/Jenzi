@@ -4,8 +4,10 @@ import { dirname, join } from 'node:path';
 import { withFileLock, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { appIdPattern, type AppPlatform, type AppSummary } from '../contract.ts';
 
-export function createAppDirectory(dataDir: string, { provisionStarter, invalid }: {
-  provisionStarter: () => Promise<Record<string, string>>; invalid: (message: string) => never;
+type Starter = Record<string, string>;
+
+export function createAppDirectory(dataDir: string, { starters, invalid }: {
+  starters: Partial<Record<AppPlatform, () => Starter | Promise<Starter>>>; invalid: (message: string) => never;
 }) {
   function location(id: string) {
     if (!appIdPattern.test(id)) throw new Error('Invalid app ID.');
@@ -14,10 +16,11 @@ export function createAppDirectory(dataDir: string, { provisionStarter, invalid 
 
   async function summary(id: string): Promise<AppSummary> {
     const app = JSON.parse(await readFile(join(location(id), 'app.json'), 'utf8')) as AppSummary;
+    if (app.platform === 'linked' || app.platform === 'vue') return app;
     const expoManifest = await lstat(join(location(id), 'files', 'app.json')).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
     });
-    return { ...app, platform: app.platform === 'linked' ? 'linked' : expoManifest?.isFile() ? 'expo' : app.platform ?? 'react' };
+    return { ...app, platform: expoManifest?.isFile() ? 'expo' : app.platform ?? 'react' };
   }
 
   async function list(): Promise<AppSummary[]> {
@@ -39,7 +42,8 @@ export function createAppDirectory(dataDir: string, { provisionStarter, invalid 
     const app = { id: randomUUID(), name, platform, createdAt: new Date().toISOString() };
     const directory = location(app.id);
     await mkdir(directory, { recursive: true });
-    if (platform === 'linked') {
+    const provisionStarter = starters[platform];
+    if (provisionStarter) {
       const starter = await provisionStarter();
       await Promise.all(Object.entries(starter).map(async ([path, content]) => {
         const target = join(directory, 'files', path);

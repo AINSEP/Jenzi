@@ -10,7 +10,7 @@ import { isEditableSourcePath, type ActiveLinkedExport, type AppPlatform, type A
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { dependencyPins, installPackage, type packagePin } from './dependencies.ts';
 import { createTurnChanges } from './turn-changes.ts';
-import { appFiles, expoAppFiles } from './starter.ts';
+import { appFiles, expoAppFiles, vueAppFiles } from './starter.ts';
 
 export const maxSourceBytes = 64_000;
 export const maxProjectFiles = 48;
@@ -95,9 +95,11 @@ export function createProjects({ location, summary, root }: {
   const sourcePolicy = ({ relativePath, platform }: { relativePath: string; platform?: AppPlatform }) => {
     const editable = isSourcePath(relativePath);
     const linked = isLinkedScaffold(relativePath) || (editable && isLinkedSourcePath(relativePath));
+    const src = editable && relativePath.startsWith('src/');
+    const vue = Object.hasOwn(vueAppFiles, relativePath) || src;
     const single = Object.hasOwn(appFiles, relativePath) || Object.hasOwn(expoAppFiles, relativePath)
-      || (editable && relativePath.startsWith('src/'));
-    return platform === undefined ? linked || single : platform === 'linked' ? linked : single;
+      || src;
+    return platform === undefined ? linked || single || vue : platform === 'linked' ? linked : platform === 'vue' ? vue : single;
   };
 
   function sourcePaths(reader: ReturnType<typeof sourceReader>, platform: AppPlatform) {
@@ -308,7 +310,7 @@ export function createProjects({ location, summary, root }: {
         }
         const hasFiles = Boolean(Object.keys(previous).length);
         const current = await summary(id);
-        if (requestedPlatform && requestedPlatform !== current.platform && (hasFiles || current.platform !== 'react' || requestedPlatform === 'linked')) {
+        if (requestedPlatform && requestedPlatform !== current.platform && (hasFiles || current.platform !== 'react' || requestedPlatform !== 'expo')) {
           throw new ToolInputError({ message: `This project already targets ${current.platform}. Omit platform or keep its current value.` });
         }
         const platform = requestedPlatform ?? current.platform;
@@ -320,7 +322,8 @@ export function createProjects({ location, summary, root }: {
         if (deletePaths.some(path => !Object.hasOwn(previous, path))) {
           throw new ToolInputError({ message: 'A file to delete is no longer in the project.' });
         }
-        const updates = hasFiles || restoring ? patch : { ...(platform === 'expo' ? expoAppFiles : appFiles), ...patch };
+        const scaffold = platform === 'vue' ? vueAppFiles : platform === 'expo' ? expoAppFiles : appFiles;
+        const updates = hasFiles || restoring ? patch : { ...scaffold, ...patch };
         const files = { ...previous, ...updates };
         for (const path of deletePaths) delete files[path];
         if (Object.keys(files).length > maxProjectFiles) throw new ToolInputError({ message: `A project can contain up to ${maxProjectFiles} files.` });
@@ -370,7 +373,7 @@ export function createProjects({ location, summary, root }: {
     const writing = Promise.resolve().then(async () => {
       if (building) await waitForWork(building.catch(() => {}), signal);
       if ((await summary(id)).platform !== 'react') {
-        throw new ToolInputError({ message: 'Preview packages are not yet supported for Expo or linked apps.' });
+        throw new ToolInputError({ message: 'Preview packages are only supported for React web apps.' });
       }
       await installPackage(location(id), pin, registry, signal);
       preview.invalidate(id);

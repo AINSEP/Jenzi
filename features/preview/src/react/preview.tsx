@@ -72,7 +72,7 @@ export function useWorkspacePreview({ app, active, platform, phonePrompted, show
       {poppedOut ? <PaneEmpty icon="external-link-line">
         <p>Preview is open in its own window.</p>
         <Button variant="secondary" onPress={() => void previewWindow.bringBack()}>Bring preview back</Button>
-      </PaneEmpty> : app.platform !== 'expo' && <PreviewFrame host={host} {...preview}
+      </PaneEmpty> : app.platform !== 'expo' && <PreviewFrame host={host} {...preview} platform={platform}
         onReport={reactWorkspace ? repair.refresh : undefined} onLoad={reactWorkspace ? repair.loaded : undefined}
         empty="Build an app to see a preview." />}
     </div>
@@ -86,8 +86,8 @@ export function PaneEmpty({ icon, children }: { icon: string; children: ReactNod
   return <div className="panel-empty"><RemixIcon name={icon} size={23} /><div>{children}</div></div>;
 }
 
-export function PreviewFrame({ artifact, updating, reportScope, loaded, empty, host, onReport, onLoad }: Pick<Model, 'artifact' | 'updating' | 'reportScope' | 'loaded'> & {
-  empty: string; host: PreviewHost; onReport?: () => void; onLoad?: (key: string) => void;
+export function PreviewFrame({ artifact, updating, reportScope, loaded, empty, host, platform, onReport, onLoad }: Pick<Model, 'artifact' | 'updating' | 'reportScope' | 'loaded'> & {
+  empty: string; host: PreviewHost; platform: PreviewApp['platform']; onReport?: () => void; onLoad?: (key: string) => void;
 }) {
   const errorFrame = usePreviewErrors(reportScope, host, onReport);
   const [storageFailure, setStorageFailure] = useState<string>();
@@ -119,7 +119,7 @@ export function PreviewFrame({ artifact, updating, reportScope, loaded, empty, h
   }
   return <div className="preview-render">
     {storageStatus}
-    {artifact && srcDoc ? <iframe ref={errorFrame} key={artifact.key} title="React app preview" srcDoc={srcDoc} onLoad={() => {
+    {artifact && srcDoc ? <iframe ref={errorFrame} key={artifact.key} title={platform === 'vue' ? 'Vue app preview' : 'React app preview'} srcDoc={srcDoc} onLoad={() => {
       loaded(artifact.key);
       onLoad?.(artifact.key);
     }}
@@ -169,7 +169,7 @@ function LivePreviewWindow({ app, host }: { app: PreviewApp; host: PreviewHost }
     {preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id} />}
     {(app.platform === 'expo' || app.platform === 'linked') &&
       <PhonePreview startPhone={host.startPhone} key={app.id} id={app.id} standalone={app.platform === 'expo'} needsExpoSdk={preview.needsExpoSdk} />}
-    {app.platform !== 'expo' && <PreviewFrame host={host} {...preview} empty="Build an app in Jenzi to see a preview." />}
+    {app.platform !== 'expo' && <PreviewFrame host={host} {...preview} platform={app.platform} empty="Build an app in Jenzi to see a preview." />}
   </main>;
 }
 

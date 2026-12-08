@@ -1,6 +1,6 @@
-import type { PreviewRepairState, PreviewRuntimeReport, PreviewShownResult, PreviewView } from '../contract.ts';
+import type { PreviewPlatform, PreviewRepairState, PreviewRuntimeReport, PreviewShownResult, PreviewView } from '../contract.ts';
 
-export type PreviewApp = { id: string; name: string; platform: 'react' | 'expo' | 'linked' };
+export type PreviewApp = { id: string; name: string; platform: PreviewPlatform };
 export type DesktopPreview = {
   open: (appId: string) => Promise<void>;
   close: () => Promise<void>;

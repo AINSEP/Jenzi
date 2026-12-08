@@ -12,7 +12,7 @@ export type PreviewRepairState = {
   outcome?: 'running' | 'stopped' | 'unverified';
 };
 
-export type PreviewPlatform = 'react' | 'expo' | 'linked';
+export type PreviewPlatform = 'react' | 'vue' | 'expo' | 'linked';
 export type PreviewRevision = { readonly revisionId: string; readonly generation: number };
 // Internal publication metadata. Only PreviewArtifact crosses the tool/renderer boundary.
 export type LinkedPreviewListeners = { staticHost: '127.0.0.1' | '::1'; staticPort: number; apiHost: '127.0.0.1' | '::1'; apiPort: number };

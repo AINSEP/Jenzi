@@ -49,7 +49,7 @@ test('Vue New App seeds source and renders an interactive Preview offline', { ti
   assert.equal(before.platform, 'vue');
   assert.deepEqual(Object.keys(before.files).sort(), ['index.html', 'package.json', entry, 'vite.config.js']);
   assert.equal(JSON.parse(before.files['package.json']).dependencies.vue, '3.5.43');
-  assert.equal(await readFile(join(profile, 'apps', id, 'files', entry), 'utf8'), before.files[entry]);
+  assert.equal(await readFile(join(profile, id, 'files', entry), 'utf8'), before.files[entry]);
 
   await tab.getByRole('tab', { name: 'Preview', exact: true }).click();
   const iframe = tab.frameLocator('iframe[title="Vue app preview"]');

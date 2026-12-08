@@ -98,10 +98,10 @@ const capabilities = {
     properties: { items: trashTargets }, required: ['items'] },
   'trash.purge': { description: 'Ask the owner to approve permanently deleting items from Trash. Pass the Trash row IDs from trash.list.', risk: 'write',
     properties: { ids: trashIds }, required: ['ids'] },
-  'apps.create': { description: 'Create a Jenzi project. Use react for browser, expo for mobile, or linked for the paired Web + Expo task template.', risk: 'write', properties: { name: { type: 'string' }, platform: platformInput }, required: ['name'] },
+  'apps.create': { description: 'Create a Jenzi project. Use react or vue for browser, expo for mobile, or linked for the paired Web + Expo task template.', risk: 'write', properties: { name: { type: 'string' }, platform: platformInput }, required: ['name'] },
   'workspace.rename_app': { description: 'Rename the current Jenzi app. This updates its displayed name without moving or rebuilding the project.', risk: 'write', properties: { name: { type: 'string' } }, required: ['name'] },
   'workspace.read': { description: 'List the current project files. Pass a path to read that file.', risk: 'read', properties: { path: { type: 'string' } } },
-  'workspace.write_files': { description: 'Save full source files as one revision. For linked apps, use apps/web/src, apps/mobile/src, and packages/core. Send files as an array of {path, content}. Existing callers may also send a path-to-content object. In an empty workspace, platform selects react or expo. For React, default-export src/App.jsx to use the supplied recovery entry or provide your own src/main.jsx. Expo needs a default component in src/App.tsx and logic in src/hooks.ts. The build must pass before saving.', risk: 'write', properties: { files: filesInput, platform: platformInput }, required: ['files'] },
+  'workspace.write_files': { description: 'Save full source files as one revision. For linked apps, use apps/web/src, apps/mobile/src, and packages/core. Send files as an array of {path, content}. Existing callers may also send a path-to-content object. In an empty React workspace, platform selects react or expo. For React, default-export src/App.jsx to use the supplied recovery entry or provide your own src/main.jsx. Vue apps use src/main.js with the bundled vue import. Expo needs a default component in src/App.tsx and logic in src/hooks.ts. The build must pass before saving.', risk: 'write', properties: { files: filesInput, platform: platformInput }, required: ['files'] },
   'workspace.terminal': { description: 'Ask the owner to open, close or interrupt the terminal on the current visible Workbench. No shell command, cwd, stdin or output is available through this tool.',
     risk: 'write', properties: { action: { type: 'string', enum: ['open', 'close', 'interrupt'] } }, required: ['action'] },
   'workspace.turns': { description: 'List up to ten recent AI turns with source changes, newest first, to find a turnId for undo.', risk: 'read', properties: {} },
@@ -214,8 +214,9 @@ function revision(value: unknown) {
 }
 
 function platform(value: unknown): AppPlatform | undefined {
-  if (value === undefined || value === 'react' || value === 'expo' || value === 'linked') return value;
-  throw new BadRequest('Choose React, React Native (Expo), or Web + Expo.');
+  if (value === undefined) return undefined;
+  if (typeof value === 'string' && Object.hasOwn(appPlatforms, value)) return value as AppPlatform;
+  throw new BadRequest('Choose React, Vue, React Native (Expo), or Web + Expo.');
 }
 
 /** The same project action entry point handles the shell and the scoped CLI tool server. */
@@ -262,7 +263,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     const tab = tabName === 'phone' ? 'Preview' : workbenchTab(tabName);
     const namedPage = tabName === 'design' ? 'design' : tabName === 'secrets' ? 'secrets' : tab ? 'workspace' : undefined;
     if (tabName !== undefined && !namedPage) throw new BadRequest('Choose Code, Diff, Preview, Design, Phone, or Secrets.');
-    if (tabName === 'phone' && app.platform === 'react') throw new BadRequest('This app does not use Expo.');
+    if (tabName === 'phone' && app.platform !== 'expo' && app.platform !== 'linked') throw new BadRequest('This app does not use Expo.');
     const page = args.page ?? namedPage ?? (args.boardId !== undefined || args.screenId !== undefined ? 'design' : 'workspace');
     if (page !== 'workspace' && page !== 'design' && page !== 'secrets') throw new BadRequest('Choose Workspace, Design, or Secrets.');
     if (namedPage && namedPage !== page) throw new BadRequest('The page and tab must match.');

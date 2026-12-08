@@ -8,6 +8,7 @@ import type { useApps } from './hooks';
 export { useApps, type AppsPort } from './hooks';
 const platformOptions = [
   { value: 'react', label: 'React (web)', icon: 'computer-line', description: 'Build a web app that runs in a browser.' },
+  { value: 'vue', label: 'Vue (web)', icon: 'code-s-slash-line', description: 'Start with an interactive Vue app for the browser.' },
   { value: 'expo', label: 'React Native (Expo)', icon: 'smartphone-line', description: 'Build a mobile app for iOS and Android.' },
   { value: 'linked', label: 'Web + Expo', icon: 'layout-2-line', description: 'Start with Fieldnotes, a shared task board for web and phone.' },
 ] as const;
@@ -60,7 +61,7 @@ export function AppsPage({ useAppsHook, appHref, Header }: {
   }, []);
   return (
     <section className="jini-page overview-page apps-page">
-      <Header title="Apps" description="Open a project or start a new React or Expo app."
+      <Header title="Apps" description="Open a project or start a new React, Vue, or Expo app."
         actions={<Button ref={createButton} variant="primary" onPress={() => model.setShowForm(true)}
           disabled={model.showForm}><RemixIcon name="add-line" size={17} /> New app</Button>} />
       {model.showForm && <form className="dash-panel new-app" aria-label="New app"
