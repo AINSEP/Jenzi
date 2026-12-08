@@ -1,0 +1,14 @@
+# Independent Jenzi sidebar reorder verification
+- Reviewed `b36fc03..92e64ef`, tested `daccbb2` (same feature code). Ran one E2E file at a time with scratch under `/workspace`. The runner retained its read-only home.
+- Reuse/state: `Sidebar.CustomizableNav` in `apps/shell/src/composition/sidebar.tsx:34`, Jini `createSidebarCustomization`, `@jini-ai/ui/sortable`, and serial writes in `features/sidebar-links/src/react/hooks.ts:45`. No custom drag or new state in TSX.
+- Plan/Coordinator: the build brief records the Dec 8 owner lift of the dnd-kit download hold. The versioned store, legacy migration, keyboard/rail controls and owner WebMCP bindings are present.
+- Low (plan variance) — Compare `apps/shell/src/composition/app-nav/index.tsx:65` with `b36fc03`. The App tab wrapper changed to keep the Jenzi controls mounted, despite the plan's unchanged-file instruction. App row order and navigation checks passed.
+- React: all 49 workspace React/React DOM declarations accept `19.2.4` (`^19.0.0`, `^19.2.4`, or exact). Recursive `pnpm why` resolved only `19.2.4` for both.
+- `pnpm install --frozen-lockfile`: exit 0. `pnpm exec tsc --noEmit -p .` (shell): exit 0. `pnpm -s jenzi:boundaries:ci`: “Boundary check passed with 9 reviewed findings.” All three also passed on base.
+- `e2e/sidebar-reorder`: 5/5 twice. `two-tab-nav`: 8/8. `visual-polish`: 5/5.
+- `shell-nav`: 4/6. Both failed cases also fail on base with `EROFS` at `apps/shell/e2e/action-fixture.mjs:33` (outside-repo fixture tries to create a directory in the read-only home).
+- `appearance`: 10/13 on both, same failed agent-reply cases (`apps/shell/e2e/appearance.test.mjs:72`, `:362`, `:475`).
+- `dock-parity`: 10/20 on both, same failed cases (`apps/shell/e2e/dock-parity.test.mjs:150`, `:199`, `:351`, `:444`, `:531`, `:587`, `:656`, `:704`, `:728`, `:758`), including “First checkpoint was never written.”
+- Medium (regression) — `features/sidebar-links/src/react/hooks.ts:25`. Open two same-profile tabs, move Apps above Dashboard and hide Settings in A, then hide Trash in B. B stays stale and overwrites both A changes. Base synced visibility and kept both hidden links.
+- Low (crash durability) — `features/sidebar-links/src/react/hooks.ts:40`. Move Apps above Dashboard, confirm `localStorage`, SIGKILL Electron immediately, then relaunch the same profile/origin. Default order returned on all three immediate kills (10–15 ms). The new order persisted after an 8.5s wait. Base also lost a just-changed visibility setting on SIGKILL.
+- Fixtures/live UI: `706a7f4` correctly tests graceful restart, not hard quit (`apps/shell/e2e/sidebar-reorder.test.mjs:123`). `e65fde3` fixes the heading locator (the info button contributes to the accessible name). Hiding and re-showing Trash worked live, and `/trash` opened without revealing its hidden sidebar link (`:227`).
