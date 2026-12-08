@@ -68,7 +68,7 @@ test('Appearance modal: the design-system guide is a themed modal with one close
   await tab.emulateMedia({ colorScheme: 'light' });
   await tab.getByRole('radiogroup', { name: 'Design system' }).waitFor();
   const dock = tab.getByRole('complementary', { name: 'Assistant' });
-  if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Agent chat', exact: true }).click();
+  if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
   await dock.waitFor();
   if (shots) await mkdir(shots, { recursive: true });
 

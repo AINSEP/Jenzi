@@ -658,9 +658,9 @@ test('Appearance 2: sidebar links show and hide sidebar items, persist, and stay
   await nav.getByRole('link', { name: 'Secrets', exact: true }).waitFor();
   assert.equal(await nav.getByRole('link', { name: 'Trash', exact: true }).count(), 0, 'A hidden sidebar link came back after reload');
   await tab.setViewportSize({ width: 1200, height: 420 });
-  const bottoms = await tab.evaluate(() => {
-    const navBox = document.querySelector('.cms-nav').getBoundingClientRect();
-    const foot = document.querySelector('.jenzi-sidebar-links').closest('.cms-foot, .jenzi-sidebar-foot').getBoundingClientRect();
+  const bottoms = await links.evaluate(summary => {
+    const navBox = summary.closest('.cms-nav').getBoundingClientRect();
+    const foot = summary.closest('.cms-foot, .jenzi-sidebar-foot').getBoundingClientRect();
     return { nav: Math.round(navBox.bottom), foot: Math.round(foot.bottom) };
   });
   assert.ok(Math.abs(bottoms.nav - bottoms.foot) <= 12, `Sidebar links are not pinned to the bottom (${JSON.stringify(bottoms)})`);
