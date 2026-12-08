@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
 import { chromium } from 'playwright';
+import { decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
 import { pluginArchive } from './fixtures/agent-plugins/archive.mjs';
 
 const bootChannel = channel('jenzi.startup');
@@ -32,12 +33,12 @@ function listen(t, source) {
   t.after(() => source.unsubscribe(add));
   return events;
 }
-async function fixture(t) {
+async function fixture(t, options = {}) {
   assert.equal(process.env.JENZI_E2E_REPO_LOCAL, '1');
   const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
   assert.ok(scratchRoot);
   const offline = () => assert.fail('Unexpected provider call');
-  return actionFixture(t, { scratchRoot, sandbox: true, shellOptions: {
+  return actionFixture(t, { scratchRoot, sandbox: true, ...options, shellOptions: {
     providerAdapters: { anthropic: offline, openai: offline, azure: offline, google: offline }, skillFetch: offline,
   } });
 }
@@ -301,25 +302,136 @@ test('Settings reads and saves with thirty enabled add-ons; toggling updates the
   assert.equal(await hasTool(), false, 'Turning off the add-on must revoke the next run’s tool without a restart');
 });
 
-test('Starting chat returns a run ID that can reattach without a second submission',
-  { ...timeout, todo: 'The streaming reply has no durable client-facing start/attach contract' }, async t => {
-  const f = await fixture(t);
-  const step = { toolId: 'apps.list', input: {}, read: true, waitForFixture: 'allow-chat-tool' };
+async function heldReply(t, options) {
+  const f = await fixture(t, options);
+  const { id: threadId } = await f.call('chat.create', {});
+  const target = randomUUID();
+  const step = { target, toolId: 'apps.list', input: {}, read: true, waitForFixture: 'allow-chat-tool' };
   const prompt = 'Fixture tool calls ' + Buffer.from(JSON.stringify([step])).toString('base64url');
-  const client = new AbortController();
-  const signal = AbortSignal.any([client.signal, AbortSignal.timeout(3000)]);
-  const start = performance.now();
+  const release = () => writeFile(join(f.scratch, step.waitForFixture), '');
+  const bounded = AbortSignal.timeout(8000);
+  return { ...f, target, release, input: { prompt, message: prompt, threadId, replyId: randomUUID(),
+    selection: { agentId: 'claude', model: 'claude-sonnet-fixture' }, preferSubagents: false },
+    start: (input, signal = bounded) => f.request('agent.reply.start', input, 'application/json', signal),
+    async *follow(runId, after = 0, signal = AbortSignal.timeout(10_000)) {
+      const response = await f.request('agent.reply.follow', { runId, after }, 'text/event-stream', signal);
+      assert.equal(response.status, 200, 'An accepted reply must have an attachable SSE stream');
+      for await (const { id, event, data } of decodeSseStream({ source: response.body })) {
+        yield { seq: Number(id), event, data: JSON.parse(data) };
+      }
+    },
+  };
+}
+async function drain(stream) {
+  const frames = [];
+  for await (const frame of stream) frames.push(frame);
+  return frames;
+}
+const terminal = frames => frames.filter(({ event }) => event === 'end');
+const actualCalls = async f => (await f.log()).filter(row => row.target === f.target && row.toolId === 'apps.list');
+
+test('Starting chat returns a run ID that can reattach without a second submission', timeout, async t => {
+  const f = await heldReply(t);
   try {
-    const response = await f.request('agent.reply', { prompt, threadId: randomUUID(), replyId: randomUUID(),
-      selection: { agentId: 'claude', model: 'claude-sonnet-fixture' }, preferSubagents: false }, 'text/event-stream', signal);
-    assert.ok(response.ok);
-    timed(t, 'chat response headers', performance.now() - start, 500);
-    const first = await response.body.getReader().read().then(({ value }) => new TextDecoder().decode(value),
-      error => { if (error.name !== 'TimeoutError') throw error; return ''; });
-    assert.ok(response.headers.has('x-jenzi-run-id') || /"runId":"[^"]+"/.test(first),
-      'The started chat stream has no stable run ID to reattach after client timeout');
-  } finally {
+    const response = await f.start(f.input);
+    assert.equal(response.status, 202, 'Start must return 202 and a stable receipt before the held tool is released');
+    const { runId } = await response.json();
+    assert.match(runId, /^[0-9a-f-]{36}$/);
+    assert.equal((await actualCalls(f)).length, 0);
+    const client = new AbortController();
+    const stream = f.follow(runId, 0, AbortSignal.any([client.signal, AbortSignal.timeout(8000)]));
+    const first = await stream.next();
+    assert.ok(first.value?.seq > 0, 'First attachment must receive a sequenced checkpoint');
     client.abort();
-    await writeFile(join(f.scratch, 'allow-chat-tool'), '');
-  }
+    await stream.return();
+    await f.release();
+    const replay = await drain(f.follow(runId, first.value.seq));
+    assert.ok(replay.every(({ seq }) => seq > first.value.seq), 'Follow must replay only unseen checkpoints');
+    assert.equal(terminal(replay).length, 1);
+    assert.equal(terminal(replay)[0].data.status, 'succeeded');
+    assert.equal((await actualCalls(f)).length, 1);
+  } finally { await f.release(); }
+});
+
+test('Lost start receipt resolves by reply ID', timeout, async t => {
+  const f = await heldReply(t);
+  try {
+    // Let the server receive the request, but never hand its response body to the caller.
+    await (await f.start(f.input)).body.cancel();
+    const { threadId, replyId } = f.input;
+    const response = await f.request('agent.reply.status', { threadId, replyId });
+    assert.equal(response.status, 200, 'A lost start receipt must be recoverable by scoped reply ID');
+    const { runId } = await response.json();
+    assert.ok(runId);
+    assert.equal((await (await f.start(f.input)).json()).runId, runId);
+    assert.equal((await f.start({ ...f.input, prompt: f.input.prompt + ' changed' })).status, 409);
+    await f.release();
+    assert.equal(terminal(await drain(f.follow(runId)))[0].data.status, 'succeeded');
+    assert.equal((await (await f.start(f.input)).json()).runId, runId);
+    assert.equal((await actualCalls(f)).length, 1);
+  } finally { await f.release(); }
+});
+
+test('Reloaded in-flight reply reconnects without canceling', timeout, async t => {
+  const f = await heldReply(t, { selectFixtureModel: true });
+  const cli = join(f.scratch, 'bin/claude');
+  const original = await readFile(cli, 'utf8');
+  await writeFile(cli, original.replace('if (scripted || repairSteps) {', `if (scripted) emit({
+    type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: 'Partial held reply.' }] },
+  });
+if (scripted || repairSteps) {`));
+  const page = await f.page();
+  const dock = page.getByRole('complementary', { name: 'Assistant' });
+  const composer = dock.getByPlaceholder('Message Jenzi…');
+  const requests = [];
+  page.on('request', request => {
+    const tool = request.url().endsWith('/api/tools/call') && request.postDataJSON()?.tool;
+    if (tool === 'agent.reply.start' || tool === 'agent.reply.follow' || tool === 'agent.reply') requests.push(request.postDataJSON());
+  });
+  try {
+    await composer.fill(f.input.prompt);
+    await dock.getByRole('button', { name: 'Send', exact: true }).click();
+    await dock.getByText('Partial held reply.', { exact: true }).waitFor({ timeout: 8000 });
+    assert.equal(requests[0]?.tool, 'agent.reply.start', 'The dock must use a durable start so an in-flight reply can survive reload');
+    await composer.fill('Keep this unsent draft');
+    await page.reload();
+    await dock.getByText('Partial held reply.', { exact: true }).waitFor({ timeout: 8000 });
+    await page.waitForFunction(() => document.querySelector('[placeholder="Message Jenzi…"]')?.value === 'Keep this unsent draft');
+    assert.equal(await dock.getByText('Partial held reply.', { exact: true }).count(), 1);
+    assert.ok(requests.filter(({ tool }) => tool === 'agent.reply.follow').at(-1)?.input.after > 0);
+    // Complete while disconnected, then restore the authoritative result.
+    await page.goto('about:blank');
+    await f.release();
+    const { threadId, replyId } = requests[0].input;
+    const { runId } = await (await f.request('agent.reply.status', { threadId, replyId })).json();
+    assert.equal(terminal(await drain(f.follow(runId)))[0].data.status, 'succeeded');
+    await page.goto(f.url + '/agent-chat');
+    await dock.getByText('Fixture engine replied.', { exact: false }).waitFor({ timeout: 8000 });
+    assert.equal(await composer.inputValue(), 'Keep this unsent draft');
+    assert.equal(requests.filter(({ tool }) => tool === 'agent.reply.start' || tool === 'agent.reply').length, 1);
+    assert.equal((await actualCalls(f)).length, 1);
+  } finally { await f.release(); }
+});
+
+test('Stop cancels the run, disconnect only detaches', timeout, async t => {
+  const f = await heldReply(t);
+  try {
+    const response = await f.start(f.input);
+    assert.equal(response.status, 202, 'Stop needs a run owned by the shell, not by the follower connection');
+    const { runId } = await response.json();
+    const follower = new AbortController();
+    const stream = f.follow(runId, 0, AbortSignal.any([follower.signal, AbortSignal.timeout(8000)]));
+    assert.equal((await stream.next()).done, false);
+    follower.abort();
+    await stream.return();
+    const before = await f.call('agent.reply.status', { runId });
+    assert.ok(['queued', 'running'].includes(before.status), 'Closing a follower must not cancel the run');
+    await f.call('agent.reply.stop', { runId });
+    assert.equal(terminal(await drain(f.follow(runId)))[0].data.status, 'canceled');
+    const messages = await f.call('chat.messages', { id: f.input.threadId });
+    const saved = messages.find(message => message.id === f.input.replyId);
+    assert.equal(saved?.runId, runId);
+    assert.equal(saved?.runStatus, 'canceled');
+    assert.equal((await actualCalls(f)).length, 0);
+  } finally { await f.release(); }
 });
