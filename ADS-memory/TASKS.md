@@ -561,4 +561,11 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
   - Theming phase 1: 6b1853a4.
   - Sidebar two-tab sync fix: 6b185489. This is the Medium regression from verify 8749355 on jenzi/verify-sidebar-reorder.
 - Copy reports/bug-inbox-drafts.md into the Tovu bug-inbox after the AI suites and sweep land.
+- [x] 2026-12-08 Vue starter shipped (c087707, 6aa99e6, 40df9b3). The two Vue cases pass twice, gates green.
+- [x] 2026-12-08 AI suites built (63d513a). 13 [Jenzi] entries and the status of all 43 OPEN entries were copied into the Tovu bug-inbox.
+- [ ] Kept-red AI cases have cloud briefs, waiting their turn in the composer:
+  - cloud-fix-ai-reds-a: list_agents 404, Ship receipt;
+  - cloud-fix-ai-reds-b: progressive inventory;
+  - cloud-plan-reply-reattach.
+- Jini h4 Markdown went to tovu-86.
 
