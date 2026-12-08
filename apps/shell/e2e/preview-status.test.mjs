@@ -120,7 +120,7 @@ test('Preview status records a rejected agent write without replacing the good r
 });
 
 test("agent reads the running Preview's runtime error without rebuilding", { timeout: 145_000 }, async t => {
-  const { call, page, turn } = await actionFixture(t);
+  const { call, page, turn } = await actionFixture(t, { previewListeners: true });
   const { id } = await call('apps.create', { name: 'Running Preview observation', platform: 'react' });
   let buildCount = 0;
   const builds = channel('jenzi.preview.build');
