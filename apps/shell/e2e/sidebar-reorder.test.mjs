@@ -120,11 +120,17 @@ async function desktopFixture(t) {
     const signal = name => {
       try { process.kill(-child.pid, name); } catch (error) { if (error.code !== 'ESRCH') throw error; }
     };
-    const stop = async () => {
-      await browser?.close();
-      if (!child.pid || ended) return;
-      signal('SIGTERM');
-      if (!await Promise.race([closed, sleep(5_000, false, { ref: false })])) { signal('SIGKILL'); await closed; }
+    const stop = async (requireCleanExit = false) => {
+      let exit;
+      try {
+        if (!child.pid) return;
+        // Let the desktop process quit through app.quit() and flush its Chromium profile.
+        // Signalling the whole group can kill the storage process before that flush.
+        if (!ended) child.kill('SIGTERM');
+        exit = await Promise.race([closed, sleep(10_000, null, { ref: false })]);
+        if (!exit) { signal('SIGKILL'); await closed; }
+      } finally { await browser?.close(); }
+      if (requireCleanExit) assert.deepEqual(exit, { code: 0, signal: null }, `Electron did not shut down cleanly\n${log}`);
     };
     stopCurrent = stop;
     const startLine = `Jenzi desktop is running at ${shellURL}`;
@@ -137,7 +143,7 @@ async function desktopFixture(t) {
     assert.ok(page, 'The isolated desktop should have one owner window');
     await page.waitForURL(url => url.origin === shellURL, { timeout: visible.timeout });
     await link(shellNav(page), 'Apps').waitFor(visible);
-    return { page, stop };
+    return { page, stop: () => stop(true) };
   }
   return { launch, shellURL };
 }
