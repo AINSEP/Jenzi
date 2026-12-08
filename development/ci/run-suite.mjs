@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { basename, delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isE2E, planSuite } from './suite-plan.mjs';
 
@@ -35,6 +35,8 @@ for (const file of shard.files) {
     : join(local.has(name) ? repoScratch : root, `scratch-${index}`, name);
   const temp = join(root, `tmp-${index}`, name);
   const env = { ...process.env, HOME: home, CODEX_HOME: join(home, '.codex'), CLAUDE_CONFIG_DIR: join(home, '.claude'),
+    PATH: (process.env.PATH ?? '').split(delimiter).filter(dir => dir !== '/opt/codex/bin').join(delimiter),
+    CLAUDE_BIN: '', CODEX_BIN: '', AGENT_RUNTIME_HOME: home, AGENT_RUNTIME_RESOURCE_ROOT: home,
     TMPDIR: temp, TMP: temp, TEMP: temp, JENZI_TEST_SCRATCH_ROOT: scratch,
     COREPACK_HOME: process.env.COREPACK_HOME ?? join(root, 'corepack'), JENZI_CDP_PORT: 'off',
     JENZI_AGENT_PLUGINS_DIR: join(workspace, 'jini-se-plugin/packages/agent-plugins'),
