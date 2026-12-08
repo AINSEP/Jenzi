@@ -13,7 +13,7 @@ export interface TerminalPort {
 }
 
 type SessionLease = { id: string; stream: ReturnType<TerminalPort['connect']>; ignoreExit?: boolean; closing?: Promise<void> };
-function release(lease: SessionLease, port: TerminalPort) {
+function release({ lease, port }: { lease: SessionLease; port: TerminalPort }) {
   lease.closing ??= port.close(lease.id)
     .then(({ ok }) => {
       if (!ok && !lease.ignoreExit) throw new Error('The terminal did not close.');
@@ -26,12 +26,7 @@ function release(lease: SessionLease, port: TerminalPort) {
   return lease.closing;
 }
 
-/** Shell-local ownership only. The Jini daemon owns the PTY, output cursors and replay. */
-export function useWorkbenchTerminal(appId: string, port: TerminalPort) {
-  const [session, setSession] = useState<TerminalState | null>(null);
-  const [output, setOutput] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+function useTerminalOwner({ appId, port }: { appId: string; port: TerminalPort }) {
   const owner = useRef<{ pending: boolean; lease?: SessionLease } | null>(null);
 
   useEffect(() => {
@@ -41,11 +36,24 @@ export function useWorkbenchTerminal(appId: string, port: TerminalPort) {
       owner.current = null;
       if (!mounted.lease) return;
       mounted.lease.stream.close();
-      void release(mounted.lease, port).catch(() => {});
+      void release({ lease: mounted.lease, port }).catch(() => {});
     };
   }, [appId, port]);
 
-  async function open() {
+  return owner;
+}
+
+type TerminalOwner = ReturnType<typeof useTerminalOwner>;
+type TerminalWriters = {
+  setSession: (state: TerminalState | null) => void;
+  setOutput: (output: string | ((previous: string) => string)) => void;
+  setError: (error: string) => void;
+  setBusy: (busy: boolean) => void;
+};
+
+function bindTerminalOpen({ owner, port, appId, writers }: { owner: TerminalOwner; port: TerminalPort; appId: string; writers: TerminalWriters }) {
+  const { setSession, setOutput, setError, setBusy } = writers;
+  return async function open() {
     const mounted = owner.current;
     if (!mounted || mounted.pending || mounted.lease) return;
     mounted.pending = true;
@@ -79,9 +87,12 @@ export function useWorkbenchTerminal(appId: string, port: TerminalPort) {
       mounted.pending = false;
       if (owner.current === mounted) setBusy(false);
     }
-  }
+  };
+}
 
-  async function close() {
+function bindTerminalClose({ owner, port, writers }: { owner: TerminalOwner; port: TerminalPort; writers: TerminalWriters }) {
+  const { setSession, setOutput, setError, setBusy } = writers;
+  return async function close() {
     const mounted = owner.current;
     const lease = mounted?.lease;
     if (!mounted || !lease || mounted.pending) return;
@@ -89,7 +100,7 @@ export function useWorkbenchTerminal(appId: string, port: TerminalPort) {
     setBusy(true);
     setError('');
     try {
-      if (!lease.ignoreExit) await release(lease, port);
+      if (!lease.ignoreExit) await release({ lease, port });
       if (owner.current !== mounted) return;
       mounted.lease = undefined;
       setSession(null);
@@ -100,9 +111,12 @@ export function useWorkbenchTerminal(appId: string, port: TerminalPort) {
       mounted.pending = false;
       if (owner.current === mounted) setBusy(false);
     }
-  }
+  };
+}
 
-  async function send(data: string) {
+function bindTerminalSend({ owner, port, writers }: { owner: TerminalOwner; port: TerminalPort; writers: TerminalWriters }) {
+  const { setError } = writers;
+  return async function send(data: string) {
     const mounted = owner.current;
     const lease = mounted?.lease;
     if (!mounted || !lease || lease.ignoreExit || mounted.pending) return;
@@ -112,19 +126,58 @@ export function useWorkbenchTerminal(appId: string, port: TerminalPort) {
     } catch (cause) {
       if (owner.current === mounted && mounted.lease === lease) setError((cause as Error).message);
     }
+  };
+}
+
+/** Shell-local ownership only. The Jini daemon owns the PTY, output cursors and replay. */
+function useWorkbenchTerminal({ appId, port }: { appId: string; port: TerminalPort }) {
+  const [session, setSession] = useState<TerminalState | null>(null);
+  const [output, setOutput] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const owner = useTerminalOwner({ appId, port });
+  const writers = { setSession, setOutput, setError, setBusy };
+  const open = bindTerminalOpen({ owner, port, appId, writers });
+  const close = bindTerminalClose({ owner, port, writers });
+  const send = bindTerminalSend({ owner, port, writers });
+  return { session, busy, error, output, open, close, send };
+}
+
+export function useWorkspaceTerminal({ appId, port }: { appId: string; port: TerminalPort }) {
+  const { session, busy, error, output, open, close, send } = useWorkbenchTerminal({ appId, port });
+  const [command, setCommand] = useState('');
+  const scrollback = useRef<HTMLPreElement>(null);
+  const running = session?.status === 'running';
+
+  function closeTerminal() { setCommand(''); void close(); }
+  function interrupt() { void send('\x03'); }
+  function submit() {
+    if (!running || busy) return;
+    void send(command + '\r');
+    setCommand('');
   }
 
-  return { session, busy, error, output, open, close, send };
+  useEffect(() => subscribeTerminalAction({ appId, listener: action => {
+    if (action === 'open') void open();
+    else if (action === 'close') closeTerminal();
+    else if (action === 'interrupt') interrupt();
+  } }), [appId, open, close, send]);
+
+  useEffect(() => {
+    if (scrollback.current) scrollback.current.scrollTop = scrollback.current.scrollHeight;
+  }, [output]);
+
+  return { session, busy, error, output, open, command, setCommand, scrollback, running, closeTerminal, interrupt, submit };
 }
 
 export type TerminalAction = 'open' | 'close' | 'interrupt';
 // As with the assistant-prompt bus, this is local to the window. Terminal actions are only
 // delivered to the current Workbench, and are not replayed to a later app or restored page.
 const actionListeners = new Map<string, (action: TerminalAction) => void>();
-export function publishTerminalAction(appId: string, action: TerminalAction) {
+export function publishTerminalAction({ appId, action }: { appId: string; action: TerminalAction }) {
   actionListeners.get(appId)?.(action);
 }
-export function subscribeTerminalAction(appId: string, listener: (action: TerminalAction) => void) {
+function subscribeTerminalAction({ appId, listener }: { appId: string; listener: (action: TerminalAction) => void }) {
   actionListeners.set(appId, listener);
   return () => { if (actionListeners.get(appId) === listener) actionListeners.delete(appId); };
 }

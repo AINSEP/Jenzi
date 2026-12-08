@@ -3,7 +3,7 @@ import { WorkspaceTerminal as Panel, publishTerminalAction, type TerminalAction,
 const endpoint = '/api/terminals';
 const pathFor = (id: string) => '/' + encodeURIComponent(id);
 
-async function terminalRequest<T>(path: string, method: 'POST' | 'DELETE', value?: object): Promise<T> {
+async function terminalRequest<T>({ path, method }: { path: string; method: 'POST' | 'DELETE' }, { value }: { value?: object } = {}): Promise<T> {
   const response = await fetch(endpoint + path, {
     method, keepalive: method === 'DELETE', headers: { 'Content-Type': 'application/json' },
     body: value === undefined ? undefined : JSON.stringify(value),
@@ -14,9 +14,9 @@ async function terminalRequest<T>(path: string, method: 'POST' | 'DELETE', value
 }
 
 const port: TerminalPort = {
-  open: appId => terminalRequest('', 'POST', { resourceRef: appId }),
-  close: id => terminalRequest(pathFor(id), 'DELETE'),
-  write: (id, data) => terminalRequest(pathFor(id) + '/stdin', 'POST', { data }),
+  open: appId => terminalRequest({ path: '', method: 'POST' }, { value: { resourceRef: appId } }),
+  close: id => terminalRequest({ path: pathFor(id), method: 'DELETE' }),
+  write: (id, data) => terminalRequest({ path: pathFor(id) + '/stdin', method: 'POST' }, { value: { data } }),
   connect(id) {
     const stream = new EventSource(endpoint + pathFor(id) + '/stream');
     return { close: () => stream.close(), listen(onData, onExit) {
@@ -30,4 +30,4 @@ const port: TerminalPort = {
 };
 
 export const WorkspaceTerminal = ({ appId }: { appId: string }) => <Panel appId={appId} port={port} />;
-export const onTerminalAction = ({ appId, action }: { appId: string; action: TerminalAction }) => publishTerminalAction(appId, action);
+export const onTerminalAction = ({ appId, action }: { appId: string; action: TerminalAction }) => publishTerminalAction({ appId, action });
