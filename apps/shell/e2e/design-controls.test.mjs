@@ -11,8 +11,8 @@ test('Design toolbar and inspector follow the shared shell theme', { timeout: 90
     html: '<style>body { background: #f4efe4; color: #263e30; font: 18px system-ui; padding: 28px } h1 { font: bold 48px Georgia; margin: 32px 0 } p { line-height: 1.55 } hr { border: 0; border-top: 1px solid #879b89 }</style><small>FIELD NOTES / WEEKEND GUIDE</small><h1>Take the long way.</h1><p>A trail, a thermos, and no particular hurry.</p><hr><p>01 · The ridge walk<br>02 · A quieter trail</p>' });
   const tab = await page('/design?app=' + id + '&board=' + boardId);
   await tab.frameLocator('iframe[title="Trail overview"]').getByRole('heading', { name: 'Take the long way.' }).waitFor();
-  const dark = tab.getByRole('button', { name: 'Switch to dark theme', exact: true });
-  const light = tab.getByRole('button', { name: 'Switch to light theme', exact: true });
+  const dark = tab.getByRole('button', { name: 'Switch to dark mode', exact: true });
+  const light = tab.getByRole('button', { name: 'Switch to light mode', exact: true });
   if (await light.isVisible()) await light.click();
   await dark.waitFor();
 
