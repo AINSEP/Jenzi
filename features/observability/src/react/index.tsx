@@ -9,6 +9,8 @@ import '@jini-ai/admin/screens/observability/recent-errors.css';
 import { bindObservabilityHooks } from './hooks.ts';
 import './observability.css';
 
+export { MemoryChip } from './memory-chip.tsx';
+
 const kit = {
   components: { SettingsDialogShell, I18nProvider },
   query: { useFetchQuery },

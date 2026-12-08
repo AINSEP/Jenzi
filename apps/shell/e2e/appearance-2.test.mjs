@@ -411,7 +411,8 @@ test('Appearance 2: the page heading shows a focus ring only for keyboard focus'
 
 test('Appearance 2: shell and page weights follow the theme heading, strong and body weights', { timeout: 60_000 }, async t => {
   const sources = ['src/styles/shell.css', 'src/styles/pages.css', 'src/styles/workspace.css',
-    '../../features/terminal/src/react/terminal.css', '../../features/design/src/react/design.css'];
+    '../../features/terminal/src/react/terminal.css', '../../features/design/src/react/design.css',
+    '../../features/observability/src/react/memory-chip.css'];
   for (const file of sources) {
     const css = await readFile(new URL('../' + file, import.meta.url), 'utf8');
     const fixed = css.split('\n').map((line, index) => [index + 1, line])

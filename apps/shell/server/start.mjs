@@ -55,7 +55,7 @@ export async function startShell({
       '@jini-ai/admin/screens/observability/hooks/use-recent-error-item.hooks',
       '@jini-ai/admin/screens/observability/hooks/use-observability-tab.hooks',
       '@jini-ai/admin/screens/observability/hooks/use-queries-tab.hooks',
-      '@jini-ai/admin/screens/observability/observability-i18n', '@jini-ai/ui/core', '@jini-ai/ui/fetch-query',
+      '@jini-ai/admin/screens/observability/observability-i18n', '@jini-ai/ui/core', '@jini-ai/ui/fetch-query', '@jini-ai/ui/resource-monitor',
       '@jenzi/shipping > @jini-ai/devops/source-control/react/ProvidersTab',
       '@jenzi/shipping > @jini-ai/devops/source-control/react/hooks/use-source-control-credentials.hooks',
       '@jenzi/shipping > @jini-ai/devops/deploy/react/rules',

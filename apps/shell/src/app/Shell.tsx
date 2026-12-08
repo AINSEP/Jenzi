@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import { AdminShell, type AdminShellLabels, type AdminShellPanel, type AdminShellRenderArgs } from '@jini-ai/admin/react/shell';
 import { ChatFab } from '@jini-ai/admin/shell/components/ChatFab/ChatFab';
 import { KitErrorBoundary, RemixIcon, useT } from '@jini-ai/ui';
@@ -14,6 +14,7 @@ import { Appearance, useColorMode, useColorModeToggle } from '../composition/sli
 import { ShippingPage } from '../composition/slices/shipping';
 import { AppAdminPage } from '../composition/slices/app-backend';
 import { Design } from '../composition/slices/design';
+import Observability, { ObservabilityMemorySlot } from '../composition/slices/observability';
 import { onTerminalAction, WorkspaceTerminal } from '../composition/slices/terminal';
 import { buildAddOnPanels } from '../composition/add-ons';
 import { AppUnavailable, routeAppId, useAppNav } from '../composition/app-nav';
@@ -28,12 +29,11 @@ const shellLabels: AdminShellLabels = {
   skipToContent: 'Skip to content', loading: 'Loading Jenzi…', sessionError: 'Jenzi could not open',
   retry: 'Retry', expandSidebar: 'Expand sidebar', collapseSidebar: 'Collapse sidebar', soon: 'Coming soon',
 };
-const Observability = lazy(() => import('../composition/slices/observability'));
 const openRoute = (routePath: string) => navigation.navigate({ base: '', routePath });
 const replaceRoute = (routePath: string) => navigation.navigate({ base: '', routePath }, { replace: true });
 const administration = 'Administration';
 const workspaceScope = { id: 'local' };
-function PageBar({ chatOpen, toggleChat }: { chatOpen: boolean; toggleChat: () => void }) {
+function PageBar({ chatOpen, toggleChat, memory }: { chatOpen: boolean; toggleChat: () => void; memory: ReactNode }) {
   const t = useT();
   const history = useHistoryNav();
   const colorMode = useColorModeToggle();
@@ -55,10 +55,13 @@ function PageBar({ chatOpen, toggleChat }: { chatOpen: boolean; toggleChat: () =
         onPress={toggleChat}><RemixIcon name={assistantIcon} size={16} /></IconButton>
       <IconButton label={modeLabel} variant="ghost" ref={button => { if (button) button.title = modeLabel; }} className="jenzi-page-button"
         onPress={colorMode.toggle}><RemixIcon name={colorMode.icon} size={16} /></IconButton>
-      {(['Secrets', 'Settings'] as const).map(label => <IconButton key={label} label={t(label)} variant="ghost"
-        className="jenzi-page-button" onPress={() => openRoute('/' + label.toLowerCase())}>
-        <RemixIcon name={navIcons[label.toLowerCase()]} size={16} />
-      </IconButton>)}
+      <IconButton label={t('Secrets')} variant="ghost" className="jenzi-page-button" onPress={() => openRoute('/secrets')}>
+        <RemixIcon name={navIcons.secrets} size={16} />
+      </IconButton>
+      {memory}
+      <IconButton label={t('Settings')} variant="ghost" className="jenzi-page-button" onPress={() => openRoute('/settings')}>
+        <RemixIcon name={navIcons.settings} size={16} />
+      </IconButton>
     </div>
   </div>;
 }
@@ -175,7 +178,8 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
     useHostSession={useLocalSession} useThemeHook={useShellTheme}
     themeEnvironment={themeEnvironment}
     slots={{ login: () => null, sidebar: (args) => <ShellSidebar {...args} openChat={openChat} appNav={appNav} colorMode={colorMode} railLabels={shellLabels} />,
-      topbar: <PageBar chatOpen={chatOpen} toggleChat={chatOpen ? closeChat : openChat} />,
+      topbar: <PageBar chatOpen={chatOpen} toggleChat={chatOpen ? closeChat : openChat}
+        memory={<ObservabilityMemorySlot apps={apps.apps} />} />,
       assistantAside: <DockKit>
         <aside ref={dockRef} className={`admin-chat-dock${expanded ? ' is-expanded' : ''}`}
           hidden={!chatOpen} inert={!chatOpen} tabIndex={-1} aria-label="Assistant" data-jini-tip-bounds="">
