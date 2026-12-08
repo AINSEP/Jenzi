@@ -167,9 +167,11 @@ export function bindScopedThread({ invoke, isAppId, statusOf }: Pick<ChatDockPor
   } });
 
   /** Bind scoped storage and the one-time legacy import to Jini's history controller. */
-  return function useScopedThread(appId?: string): UseAssistantChats {
+  return function useScopedThread(appId?: string): UseAssistantChats & { opening: string | undefined } {
     const scope = appId ?? 'agent';
-    const { lastConversation, port } = useMemo(() => {
+    const [restored, setRestored] = useState(false);
+    const [creating, setCreating] = useState(false);
+    const { lastConversation, rememberedId, port } = useMemo(() => {
       const remembered = createLastConversationStore({ scope: 'jenzi:' + scope });
       const threadKey = 'jenzi-thread:' + scope;
       const transcriptKey = 'jenzi-chat:' + scope;
@@ -195,8 +197,25 @@ export function bindScopedThread({ invoke, isAppId, statusOf }: Pick<ChatDockPor
       }
       let migration: Promise<void> | undefined;
       const migrate = () => migration ??= migrateSnapshot().finally(() => { migration = undefined; });
-      return { lastConversation, port: {
-        async listConversations() { await migrate(); return invoke('chat.list', { appId }); },
+      const rememberedId = lastConversation.read();
+      async function list() { await migrate(); return invoke('chat.list', { appId }); }
+      let initialList: ReturnType<typeof list> | undefined;
+      let checkedRestore = false;
+      return { lastConversation, rememberedId, port: {
+        listConversations() {
+          if (rememberedId === null || checkedRestore) return list();
+          // Strict Mode may request the first list twice. Give the UI and Jini the same
+          // result so one response cannot enable the old pane while the other restores it.
+          return initialList ??= list().then(conversations => {
+            if (chatClient.resolveRememberedConversation({ remembered: rememberedId, conversations, listFailed: false }) !== 'restore') {
+              setRestored(true);
+            }
+            return conversations;
+          }, error => {
+            setRestored(true);
+            throw error;
+          }).finally(() => { checkedRestore = true; initialList = undefined; });
+        },
         async createConversation() { await migrate(); return invoke('chat.create', { appId }); },
         async loadMessages({ conversationId }: { conversationId: string }) {
           const messages = await invoke('chat.messages', { appId, id: conversationId });
@@ -211,7 +230,19 @@ export function bindScopedThread({ invoke, isAppId, statusOf }: Pick<ChatDockPor
         async deleteConversation({ id }: { id: string }) { await invoke('chat.delete', { appId, id }); },
       } };
     }, [appId, scope]);
-    return useAssistantChats({ port, client: chatClient, lastConversation });
+    const chats = useAssistantChats({ port, client: chatClient, lastConversation });
+    useLayoutEffect(() => {
+      // Jini commits the transcript and active ID together. The list response alone is
+      // not enough to let controls on the placeholder pane accept input.
+      if (rememberedId !== null && chats.activeId !== null) setRestored(true);
+    }, [rememberedId, chats.activeId]);
+    const create = useCallback(async () => {
+      setCreating(true);
+      try { await chats.create(); }
+      finally { setCreating(false); }
+    }, [chats.create]);
+    const restoring = rememberedId !== null && !restored && chats.activeId === null;
+    return { ...chats, create, opening: restoring ? 'Restoring chat…' : creating ? 'Opening new chat…' : undefined };
   };
 }
 

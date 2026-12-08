@@ -521,6 +521,7 @@ test('multi-agent defaults on and the gear toggle changes engine launch policy',
   await until(() => call('chat.messages', { appId: id, id: second.threadId }).then(r => r.json()),
     rows => rows.some(({ id, runStatus }) => id === second.replyId && runStatus === 'succeeded'), 'The disabled run did not settle');
   await page.reload();
+  await visible(dock(page).getByText('Fixture engine replied.', { exact: true }).nth(1));
   await settings.click();
   assert.equal(await toggle.getAttribute('aria-checked'), 'false', 'The disabled preference should survive reload');
   await toggle.click();
@@ -647,4 +648,108 @@ test('long folder paths leave the confirmation dismiss button on-screen', async 
     return dismiss.right <= row.right && dismiss.bottom <= row.bottom;
   });
   assert.ok(fits, 'Long folder notice pushes its dismiss control outside the composer');
+});
+
+async function holdChatResponse(t, page, tool, matches = () => true) {
+  const arrived = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const intercept = async route => {
+    const request = route.request().postDataJSON();
+    if (request?.tool !== tool || !matches(request.input)) return route.fallback();
+    arrived.resolve();
+    await release.promise;
+    return route.continue();
+  };
+  const path = '**/api/tools/call';
+  await page.route(path, intercept);
+  t.after(() => release.resolve());
+  return {
+    arrived: arrived.promise,
+    async release() {
+      release.resolve();
+      await page.unroute(path, intercept);
+    },
+  };
+}
+
+test('the dock cannot send from the old thread while New chat is pending', { timeout: 30_000 }, async t => {
+  const { page } = await workspace(t, { setupPage: stubInventory });
+  const first = await send(page, 'Fixture original thread');
+  await visible(dock(page).getByText('Fixture engine replied.', { exact: true }));
+  const pending = await holdChatResponse(t, page, 'chat.create');
+  await openChats(page);
+  await page.getByTestId('conversation-new').click();
+  await pending.arrived;
+  const composer = dock(page).getByPlaceholder('Message Jenzi…');
+  try {
+    if (await composer.isEditable()) {
+      const premature = await send(page, 'Fixture sent during New chat');
+      assert.notEqual(premature.threadId, first.threadId, 'New chat sent from the old thread while creation was pending');
+      assert.fail('The old composer accepted a message before the new thread opened');
+    }
+  } finally {
+    await pending.release();
+  }
+  await until(() => active(page), id => id && id !== first.threadId, 'The new chat did not become active');
+  const fresh = await send(page, 'Fixture new thread');
+  assert.equal(fresh.threadId, await active(page));
+  assert.notEqual(fresh.threadId, first.threadId);
+});
+
+test('the dock cannot lose a draft to New chat after reloading a workspace', { timeout: 30_000 }, async t => {
+  const { page } = await workspace(t, { setupPage: stubInventory });
+  const first = await send(page, 'Fixture thread before reload');
+  await visible(dock(page).getByText('Fixture engine replied.', { exact: true }));
+  await page.reload();
+  await visible(dock(page).getByRole('heading', { name: 'Fixture thread before reload', exact: true }));
+  const pending = await holdChatResponse(t, page, 'chat.create');
+  await openChats(page);
+  await page.getByTestId('conversation-new').click();
+  await pending.arrived;
+  const composer = dock(page).getByPlaceholder('Message Jenzi…');
+  const draft = 'Fixture draft after reload';
+  let typedWhileCreating = false;
+  try {
+    if (await composer.isEditable()) {
+      await composer.fill(draft);
+      typedWhileCreating = true;
+    }
+  } finally {
+    await pending.release();
+  }
+  await until(() => active(page), id => id && id !== first.threadId, 'The new chat did not become active after reload');
+  if (typedWhileCreating) {
+    assert.equal(await composer.inputValue(), draft, 'New chat discarded the draft typed after reload before Send');
+  }
+  const fresh = await send(page, draft);
+  assert.equal(fresh.threadId, await active(page));
+  assert.notEqual(fresh.threadId, first.threadId);
+});
+
+test('the dock does not expose a gear menu that history restoration will replace', { timeout: 30_000 }, async t => {
+  const { page, id } = await workspace(t, { name: 'Restore chat', setupPage: stubInventory });
+  const first = await send(page, 'Fixture saved thread');
+  await visible(dock(page).getByText('Fixture engine replied.', { exact: true }));
+  const pending = await holdChatResponse(t, page, 'chat.messages', input => input.appId === id && input.id === first.threadId);
+  await page.reload();
+  await pending.arrived;
+  const settings = dock(page).getByRole('button', { name: 'Settings', exact: true });
+  const toggle = page.getByRole('menuitemcheckbox', { name: 'Multi-agent', exact: true });
+  let openedBeforeRestore = false;
+  try {
+    if (await settings.isVisible() && await settings.isEnabled()) {
+      await settings.click();
+      await visible(toggle);
+      openedBeforeRestore = true;
+    }
+  } finally {
+    await pending.release();
+  }
+  await visible(dock(page).getByRole('heading', { name: 'Fixture saved thread', exact: true }));
+  if (openedBeforeRestore) {
+    assert.ok(await toggle.isVisible(), 'History restoration detached the open Multi-agent menu');
+  }
+  await settings.click();
+  await toggle.click();
+  assert.equal(await toggle.getAttribute('aria-checked'), 'false');
 });

@@ -60,7 +60,8 @@ function useDockChatPane(options: UseChatPaneOptions) {
 }
 
 function ScopedChatPane(props: ChatPaneProps) {
-  return <ChatPane {...props} useChatPaneHook={useDockChatPane} />;
+  const { chats } = useDockHost();
+  return <ChatPane {...props} disabled={props.disabled || !!chats.opening} useChatPaneHook={useDockChatPane} />;
 }
 
 function DockTitle({ displayTitle, ...props }: Parameters<typeof ConversationTitle>[0]) {
@@ -204,9 +205,11 @@ export function bindChatDock(ports: ChatDockPorts) {
         DockCleanupHeader: ({ chatCleanup: _cleanup, ChatCleanupSelectionActions: _actions, ...header }) => {
           const host = useDockHost();
           return <>
-            <DockHeader {...header} runtime={header.runtime && { ...header.runtime,
-              visible: { ...header.runtime.visible, preferSubagents: header.mode === 'local-cli' && supportsMultiAgent(header.agentId) } }}
-              conversationTools={null} />
+            {host.chats.opening
+              ? <div className="jini-chat-pane__header" role="status">{host.chats.opening}</div>
+              : <DockHeader {...header} runtime={header.runtime && { ...header.runtime,
+                visible: { ...header.runtime.visible, preferSubagents: header.mode === 'local-cli' && supportsMultiAgent(header.agentId) } }}
+                conversationTools={null} />}
             <div className="jenzi-dock-actions">
               <button type="button" className="jini-assistant-dock-icon-button jenzi-dock-expand"
                 aria-label={host.expanded ? 'Collapse assistant panel' : 'Expand assistant panel'}
