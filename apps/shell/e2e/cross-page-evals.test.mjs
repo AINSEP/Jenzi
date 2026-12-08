@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createPortPlan } from '../server/port-plan.ts';
 import { FakeGitHub } from './fixtures/ship-fake-github.ts';
+import { clickRepair, repairAction, scriptReactRepair } from './fixtures/preview-repair.mjs';
 
 const repo = 'octo/backups';
 const range = '5700-5709';
@@ -155,7 +156,22 @@ async function journey(t, github) {
       await noObserverApproval();
       return { results, events, token: answer?.token };
     }
-    return { caller, turn };
+    async function repair(id) {
+      const before = (await fx.log()).filter(row => row.toolId).length;
+      const request = await clickRepair(caller);
+      assert.equal(request.id, id, 'Repair targets the caller’s app');
+      assert.equal(request.windowId, windowId, 'Repair stays in the caller window');
+      assert.equal(replies.length, ++launches, 'Fix it launches once');
+      await noObserverApproval();
+      assert.equal(await repairAction(observer).count(), 0);
+      return (await fx.log()).filter(row => row.toolId).slice(before);
+    }
+    async function reloadCaller() {
+      await caller.reload({ waitUntil: 'domcontentloaded' });
+      // Jenzi deliberately issues a new window-channel ID to a freshly loaded document.
+      windowId = undefined;
+    }
+    return { caller, turn, repair, reloadCaller };
   }
   return { ...fx, windows, toolOutput };
 }
@@ -174,11 +190,12 @@ async function selectedDesign(tab, appId, board, screen) {
 
 test('Dashboard → Design → Workspace → Ship reviews and pushes only the approved saved revision.', { timeout: 300_000 }, async t => {
   const github = new FakeGitHub();
-  const { call, log, windows, toolOutput } = await journey(t, github);
-  const { caller, turn } = await windows('/', '/');
+  const f = await journey(t, github);
+  const { call, log, windows, toolOutput } = f;
+  const { caller, turn, repair, reloadCaller } = await windows('/', '/');
   await caller.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor(wait);
   const name = 'Reviewed React App';
-  let id, design, board, screen, selected, workspace, ship;
+  let id, design, board, screen, selected, workspace;
   await turn('Create a React app and open its Design page.', { page: 'dashboard', route: '/' }, [
     tools('apps.create', { name, platform: 'react' }), open({ appId: '$step1.id', tab: 'Design' }),
   ], ([, created, opened]) => {
@@ -223,20 +240,65 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   });
   await caller.getByRole('heading', { name, exact: true }).waitFor(wait);
   await caller.getByRole('tabpanel', { name: 'Preview' }).waitFor(wait);
-  const bytes = source(label);
-  ship = '/ship?app=' + id;
-  await turn('Implement the selected screen in React and open the source connection form.', { route: workspace, page: 'workspace', appId: id, tab: 'preview' }, [
-    tools('workspace.write_files', { files: [{ path: sourcePath, content: bytes }] }), tools('shipping.connect'),
-  ], ([, written, connected]) => {
-    const output = toolOutput(written, 'workspace.write_files');
-    assert.equal(output.built, true);
-    assert.deepEqual([...output.changed].sort(), ['index.html', 'package.json', sourcePath]);
-    assert.deepEqual(toolOutput(connected, 'shipping.connect'), { href: ship, queued: true });
-    return ship;
-  });
+  const workContext = { route: workspace, page: 'workspace', appId: id, tab: 'preview' };
+  const bytes = source(label + ' (repaired)');
+  const runtimeError = 'Fixture saved runtime error';
+  const broken = source(label) + '\nthrow new Error(' + JSON.stringify(runtimeError) + ');';
+  const preview = caller.frameLocator('iframe[title="React app preview"]');
+  const initial = await call('workspace.read_source', { id });
+  const reported = caller.waitForResponse(res => res.ok() && res.request().postDataJSON()?.tool === 'workspace.preview_errors', wait);
+  void reported.catch(() => {});
+  const edit = await turn('List the existing source. Implement the selected screen in React.', workContext, [
+    tools('workspace.read', {}, true),
+    tools('workspace.write_files', { files: [{ path: sourcePath, content: broken }] }),
+  ]);
+  const original = toolOutput(edit.results[1], 'workspace.read');
+  assert.deepEqual(original, { platform: 'react', files: Object.keys(initial.files) });
+  const output = toolOutput(edit.results[2], 'workspace.write_files');
+  assert.equal(output.built, true);
+  assert.deepEqual([...output.changed].sort(), ['index.html', 'package.json', sourcePath]);
+  const failed = await call('workspace.read_source', { id });
+  assert.notEqual(failed.revision.revisionId, initial.revision.revisionId, 'Edited Preview refreshes in place');
+  assert.equal(failed.files[sourcePath], broken);
+  await preview.getByRole('heading', { name: label, exact: true }).waitFor(wait);
+  assert.equal(caller.url(), f.url + workspace);
+  assert.equal((await reported).request().postDataJSON().input.report.message, 'Uncaught Error: ' + runtimeError);
+  const error = caller.getByRole('tabpanel', { name: 'Preview' }).getByRole('alert').filter({ hasText: runtimeError });
+  await error.waitFor(wait);
+  await scriptReactRepair(f, id, sourcePath, bytes);
+  const rows = await repair(id);
+  assert.deepEqual(rows.map(row => row.toolId), ['workspace.preview_status', 'workspace.read', 'workspace.write_files']);
+  const status = toolOutput(rows[0].result, rows[0].toolId);
+  assert.equal(status.shownRevision, failed.revision.revisionId, 'Fix it clears only the caller’s failed revision');
+  assert.match(JSON.stringify(status.runtimeErrors), /Fixture saved runtime error/);
+  assert.equal(toolOutput(rows[1].result, rows[1].toolId).content, broken);
+  assert.equal(toolOutput(rows[2].result, rows[2].toolId).built, true);
+  await preview.getByRole('heading', { name: label + ' (repaired)', exact: true }).waitFor(wait);
+  await error.waitFor({ state: 'hidden', ...wait });
   const saved = await call('workspace.read_source', { id });
-  assert.equal(saved.files[sourcePath], bytes, 'Review must use the implementation saved for this app');
-  assert.ok(saved.revision.revisionId);
+  assert.equal(saved.files[sourcePath], bytes);
+  assert.notEqual(saved.revision.revisionId, failed.revision.revisionId);
+
+  const secrets = '/secrets?app=' + id;
+  await turn('Open this app’s Secrets page.', workContext, [open({ appId: id, tab: 'Secrets' })], () => secrets);
+  const secretName = 'FIXTURE_BUILD_TOKEN';
+  const secretValue = 'fixture-jenzi-value-' + randomBytes(12).toString('hex');
+  const scope = caller.getByRole('combobox', { name: 'Scope', exact: true });
+  await scope.locator(`option[value="${id}"]`).waitFor({ state: 'attached', ...wait });
+  await caller.getByLabel('Secret name').fill(secretName);
+  await caller.getByLabel('Secret value', { exact: true }).fill(secretValue);
+  await caller.getByRole('button', { name: 'Save secret' }).click();
+  await caller.getByRole('row', { name: new RegExp(secretName) }).waitFor(wait);
+  await reloadCaller();
+  await scope.locator(`option[value="${id}"]`).waitFor({ state: 'attached', ...wait });
+  assert.equal(await scope.inputValue(), id, 'Secrets reload retains the selected app');
+  const ship = '/ship?app=' + id;
+  const readSecrets = await turn('Read only secret metadata, then open the source connection form.',
+    { route: secrets, page: 'secrets', appId: id }, [tools('secrets.list', {}, true), tools('shipping.connect')], () => ship);
+  const metadata = toolOutput(readSecrets.results[1], 'secrets.list');
+  assert.deepEqual(metadata.map(row => [row.appId, row.name]), [[id, secretName]]);
+  assert.ok(!JSON.stringify(readSecrets).includes(secretValue));
+  assert.deepEqual(toolOutput(readSecrets.results[2], 'shipping.connect'), { href: ship, queued: true });
 
   // Owner input only, using the real credential UI and the fake's guarded HTTP port.
   github.folder = 'jenzi-' + id;
@@ -256,13 +318,13 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   assert.ok(github.calls.some(({ method, url }) => method === 'GET' && new URL(url).pathname === '/user'));
   assert.deepEqual(github.writeRoutes(), []);
 
-  const { results, events } = await turn('Plan a source push to the saved repository, then ask me to approve that plan.',
+  const reviewPush = button => turn('Plan a source push to the saved repository, then ask me to approve that plan.',
     { route: ship, page: 'ship', appId: id }, [
       tools('shipping.push_plan', { repo }, true), tools('shipping.push', { planId: '$step1.planId' }),
-    ], undefined, { button: 'Allow once', async check(card) {
+    ], undefined, { button, async check(card) {
       const details = card.locator('details:has(> summary:text-is("Details"))');
       await details.locator('summary').click();
-      const entry = (await log()).find(({ toolId }) => toolId === 'shipping.push_plan');
+      const entry = (await log()).findLast(({ toolId }) => toolId === 'shipping.push_plan');
       assert.ok(entry, 'The rendered approval follows a real plan from the same scripted turn');
       const plan = toolOutput(entry.result, 'shipping.push_plan');
       assert.deepEqual([plan.repository, plan.folder, plan.revision], [repo, github.folder, saved.revision.revisionId]);
@@ -272,10 +334,19 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
       for (const value of [github.folder, plan.revision, plan.digest]) assert.ok(disclosure.includes(value), 'Card discloses the reviewed app, revision and digest');
       assert.deepEqual(github.writeRoutes(), [], 'GitHub must not be written before Allow');
     } });
+  const denied = await reviewPush('Deny');
+  assert.equal(toolOutput(denied.results[2], 'shipping.push').pushed, false);
+  assert.deepEqual(github.writeRoutes(), [], 'GitHub must not be written after Deny');
+  const { results, events, token } = await reviewPush('Allow once');
+  assert.notEqual(token, denied.token);
   const plan = toolOutput(results[1], 'shipping.push_plan');
   const pushed = toolOutput(results[2], 'shipping.push');
   assert.deepEqual([pushed.pushed, pushed.commitSha], [true, github.commitSha]);
-  assert.ok(!JSON.stringify(events).includes(synthetic));
+  for (const value of [secretValue, synthetic]) {
+    assert.ok(!JSON.stringify([events, results, denied]).includes(value), 'No credential in turn output');
+    assert.ok(!(await caller.locator('body').innerText()).includes(value), 'No credential in visible text');
+  }
+  assert.ok(!JSON.stringify(github.calls).includes(secretValue), 'App secret never reaches the transport');
   const writes = github.writeRoutes();
   assert.equal(writes.filter(route => route === 'POST /git/commits').length, 1);
   assert.equal(writes.filter(route => route === 'PATCH /git/refs/heads/main').length, 1);
@@ -291,6 +362,12 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
     assert.equal(createHash('sha256').update(blob).digest('hex'), file.sha256);
   }
   assert.deepEqual(github.unexpected, []);
+
+  await t.test('Ship sends only the approved repaired revision and shows a receipt',
+    { todo: 'The delegated push has an MCP receipt but no independently rendered receipt' }, async () => {
+    assert.ok(await caller.getByText(/pushed.*octo\/backups/i).first().isVisible(),
+      'Approved repaired revision reached the fake branch but no source-push receipt was visible');
+  });
 
   await caller.reload({ waitUntil: 'domcontentloaded' });
   await caller.getByRole('heading', { name: 'Source ZIP', exact: true }).waitFor(wait);

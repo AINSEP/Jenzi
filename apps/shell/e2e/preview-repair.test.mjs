@@ -7,6 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import * as shellCommands from '@jini-ai/platform/shell';
 import { expoAppFiles, expoDependencies } from '../server/starter.ts';
 import { openExpoWebExport } from './expo-web-export.fixture.mjs';
+import { clickRepair, repairAction as action, scriptReactRepair } from './fixtures/preview-repair.mjs';
 
 const expoPath = 'src/App.tsx';
 const expoBroken = 'Unable to resolve "./fixture-expo-missing" from "src/App.tsx"';
@@ -52,7 +53,6 @@ const runtime = (message = runtimeError, suffix = '') => `
 const repaired = render('After the repair');
 const repairRetry = render('Unexpected second repair write');
 const panel = tab => tab.getByRole('tabpanel', { name: 'Preview' });
-const action = tab => panel(tab).getByRole('button', { name: 'Fix it', exact: true });
 const frame = tab => tab.frameLocator('iframe[title="React app preview"]');
 const responseFor = (tab, tool) => tab.waitForResponse(res =>
   res.url().endsWith('/api/tools/call') && res.request().postDataJSON()?.tool === tool, { timeout: 15000 });
@@ -73,12 +73,7 @@ async function setup(t) {
     const root = await cwd();
     return (await fixture.log()).filter(row => row.args && row.cwd === root);
   };
-  const script = async (source, extra = []) => writeFile(join(fixture.scratch, 'repair-steps.json'), JSON.stringify({ cwd: await cwd(), steps: [
-    { toolId: 'workspace.preview_status', input: {}, read: true },
-    { toolId: 'workspace.read', input: { path }, read: true },
-    { toolId: 'workspace.write_files', input: { files: { [path]: source } } },
-    ...extra,
-  ] }));
+  const script = (source, extra) => scriptReactRepair(fixture, id, path, source, extra);
   return { ...fixture, id, read, write, route, launches, script };
 }
 
@@ -115,30 +110,6 @@ async function runtimeFailure(fixture, { width = 850 } = {}) {
   assert.equal(error.ok(), true);
   assert.match(error.request().postDataJSON().input.report.message, /Fixture narrow-window-only error/);
   return tab;
-}
-
-async function clickRepair(tab, onReply) {
-  // Jini cancels its own reader at the terminal frame. Keep a fixture-only stream reader.
-  await tab.evaluate(() => {
-    const fetchOriginal = window.fetch;
-    window.__repairStream = new Promise((resolve, reject) => {
-      window.fetch = async (...args) => {
-        const response = await fetchOriginal(...args);
-        if (response.headers.get('content-type')?.startsWith('text/event-stream')) {
-          window.fetch = fetchOriginal;
-          response.clone().text().then(resolve, reject);
-        }
-        return response;
-      };
-    });
-  });
-  const [response] = await Promise.all([responseFor(tab, 'agent.reply'), action(tab).click()]);
-  if (!response.ok()) assert.fail('Repair admission refused: ' + response.status() + ' ' + await response.text());
-  await onReply?.(response.request().postDataJSON().input);
-  const body = await tab.evaluate(() => window.__repairStream);
-  assert.match(body, /event: end/, body);
-  assert.doesNotMatch(body, /event: error/, body);
-  return response.request().postDataJSON().input;
 }
 
 async function undo(tab, options = {}) {
