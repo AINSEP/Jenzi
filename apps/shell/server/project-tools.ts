@@ -747,7 +747,14 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         return scope && availableIn(tool, Boolean(scope.workspace)) ? scope : null;
       };
       return {
-        descriptor: { id: tool, description: capability.description, inputSchema: capability.inputSchema,
+        descriptor: { id: tool, description: capability.description,
+          // The handler normalizes legacy path maps, but the model gateway validates before it runs.
+          inputSchema: tool === 'workspace.write_files' ? {
+            ...capability.inputSchema,
+            properties: { ...capability.inputSchema.properties, files: { description: filesInput.description, anyOf: [
+              filesInput, { type: 'object', minProperties: 1, maxProperties: maxProjectFiles, additionalProperties: { type: 'string' } },
+            ] } },
+          } : capability.inputSchema,
           readOnly: capability.risk === 'read', inputExample: capability.inputExample,
           // Ship uses the same window delegate inside its handler, after taking the exact reviewed plan.
           requiresConfirmation: tool !== 'shipping.push' &&
