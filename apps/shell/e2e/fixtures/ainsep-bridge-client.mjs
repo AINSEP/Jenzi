@@ -31,13 +31,28 @@ export async function exercise(servers, prompt) {
     });
     send({ jsonrpc: '2.0', id, method, params });
   });
+  // Follow Jini's same-run paging tool for oversized results, as a native agent would.
+  const unpage = async result => {
+    const text = result?.content?.[0]?.text;
+    const resultId = typeof text === 'string' && text.startsWith('Saved tool result (')
+      ? /"resultId":"([^"]+)"/.exec(text)?.[1] : undefined;
+    if (!resultId) return result;
+    let whole = '', offset = 0;
+    do {
+      const page = (await request('tools/call', { name: 'read_tool_result', arguments: { resultId, offset } })).content[0].text;
+      const split = page.indexOf('\n');
+      whole += page.slice(split + 1);
+      offset = JSON.parse(page.slice(0, split)).nextOffset;
+    } while (offset !== null);
+    return { ...result, content: [{ type: 'text', text: whole }, ...result.content.slice(1)] };
+  };
   const replies = [];
   try {
     await request('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'jenzi-e2e', version: '1' } });
     send({ jsonrpc: '2.0', method: 'notifications/initialized' });
     for (const [name, input] of operations) {
       const callName = name === 'use-described' ? JSON.parse(replies[input.from].content[0].text).call : name;
-      replies.push(await request('tools/call', { name: callName, arguments: name === 'use-described' ? input.args : input }));
+      replies.push(await unpage(await request('tools/call', { name: callName, arguments: name === 'use-described' ? input.args : input })));
     }
   } catch (error) {
     replies.push({ clientError: error.message });
