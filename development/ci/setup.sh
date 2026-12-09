@@ -8,6 +8,8 @@ mkdir -p "$TMPDIR" "$workspace/.ci/bin"
 # Jini package scripts call bare `pnpm`, so put corepack shims on PATH.
 corepack enable --install-directory "$workspace/.ci/bin"
 export PATH="$workspace/.ci/bin:$PATH"
+# Later workflow steps (tests spawn `pnpm`) need the shims too.
+if [ -n "${GITHUB_PATH:-}" ]; then echo "$workspace/.ci/bin" >> "$GITHUB_PATH"; fi
 store=${JENZI_CI_PNPM_STORE:-$workspace/.ci/pnpm}
 (cd "$workspace/Jini" && corepack pnpm install --frozen-lockfile --store-dir "$store" && corepack pnpm -r build)
 corepack pnpm install --frozen-lockfile --store-dir "$store"
