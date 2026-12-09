@@ -608,3 +608,5 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
 - [ ] (2026-12-09) Owner: run the plan §5 real chat check on desktop (BYOK model, /agent-chat), prompt in reports/plans/jini-0711-switch.md §5.
 - [ ] (2026-12-09) CI never ran for Phase A: Jenzi CI runs only on PRs and main, and jenzi/visible-shell is 313 commits ahead of main with no open PR (the last one merged 12-06). Owner decides whether to open a PR into main.
 - [ ] (2026-12-09) Owner: WAIT for the next Jini round. tovu-86 is queueing the paging and redaction gaps. When it ships: repin, delete the turn.ts JSON walker and the ainsep catalog example re-attach, then plan the native cutover (Phase B).
+- [x] (2026-12-09) Owner (via tovu-8f): real chat check run on Local CLI (Opus 5.5) instead of BYOK. PASS: search_tools → describe_tool apps.list → execute_readonly_delegated_tool returned "My app", matching the Apps list. Merged into main as 5d950e5 (no PR, owner-approved).
+- [ ] (2026-12-09) BYOK chat check: NOT TESTED YET (no key). No Anthropic or OpenAI key is saved in Settings → AI agent → BYOK. The owner adds a key, then rerun the plan §5 prompt on BYOK.
