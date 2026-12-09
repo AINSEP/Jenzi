@@ -582,3 +582,11 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
 - [ ] (2026-12-08) delete-legacy-apps SENT: https://chatgpt.com/local/6b18909b-31b0-83ea-b510-98c06e131189 (Jenzi / High). Review the report jenzi-delete-legacy-apps-report.md when it lands.
 - [ ] (2026-12-08) Opus review of batch A: ACCEPT-WITH-FIXES. Behaviour is preserved, but some one-caller helpers exist only to dodge the counter. Send cloud-fix-batch-a-overengineering.md AFTER batch A finishes. New rule: no counter-dodging helpers.
 - [ ] (2026-12-08) tovu-86 plans an email-scrub force-push of AINSEP/Jenzi history (approval relayed by peer). Once the delete-legacy and batch A tasks land: tell tovu-86, then FREEZE pushes until it says done. The OWNER CONFIRMED directly (12-08): after tovu-86 says done, fetch and reset to the new remote with a clean tree. Send fix-batch-a-overengineering only after that, from the new remote.
+- [x] (2026-12-08) Owner rule: accept tovu-86 requests unless bizarre; destructive or outward-facing actions still go to the owner (saved to Claude memory).
+- [ ] (2026-12-08) Owner-request audit (local Codex, 94 requests): DONE 65, PARTIAL 16, LOST 5, TRACKED 4, IN-PROGRESS 1, OBSOLETE 3. Re-tracked from LOST/PARTIAL:
+  - [ ] Design canvas: individual screens draggable plus editing controls back. BoardCanvas still sets viewModeEnabled (asked twice).
+  - [ ] Full-access CLI guidance and the Codex session-index slowdown go into the shared app playbook. That's Tovu's file, so it's routed to tovu-86.
+  - [ ] Chrome microphone input not working: diagnose.
+  - [ ] Default starter design: dark glass with swappable looks (choices built, default never set).
+  - [ ] Jini agent-plugin publish: tovu-86 is merging software-engineering-plugin-0.3.0, then publishing; re-pin after.
+  - (Obsolete: one-off browser and display actions from 12-08.)
