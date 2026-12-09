@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { stripVTControlCharacters } from 'node:util';
 import { once } from 'node:events';
 import { mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
@@ -127,7 +128,8 @@ test('Vue starter dev binds the assigned PORT offline', { timeout: 90_000 }, asy
     if (await fetch(devUrl).then(value => value.ok, () => false) || dev.child.exitCode !== null) break;
     await delay(100);
   }
-  assert.match(dev.logs(), new RegExp(`localhost:${port}|127\\.0\\.0\\.1:${port}`), 'Vite must bind the assigned PORT');
+  // CI terminals colour Vite's port number, which splits it from the host in the raw log.
+  assert.match(stripVTControlCharacters(dev.logs()), new RegExp(`localhost:${port}|127\\.0\\.0\\.1:${port}`), 'Vite must bind the assigned PORT');
   const tab = await page('/__vue_fixture__.txt');
   await tab.context().route('**/*', route => route.request().url().startsWith(devUrl) ? route.continue() : route.abort());
   assert.ok((await tab.goto(devUrl)).ok());
