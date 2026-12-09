@@ -1,5 +1,5 @@
 import { createStoredExecutionCredentialPort } from '@jini-ai/agent-runtime/providers/credentials';
-import { providerTurnAdapters, runProviderToolTurn, type ProviderToolTurnInput, type ProviderTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
+import { providerTurnAdapters, runProviderToolTurn, type ProviderToolResult, type ProviderToolTurnInput, type ProviderTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { redactSecrets } from '@jini-ai/core';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
 import { workspaceId, type ExecutionCredentials } from './credentials.ts';
@@ -19,21 +19,41 @@ export async function resolveTurnCredential(config: ExecutionConfig, principalId
 type TurnCredential = NonNullable<Awaited<ReturnType<typeof resolveTurnCredential>>>;
 
 export async function runHostedTurn({ credential, messages, system, tools, executeTool, onEvent, signal, adapters = providerTurnAdapters, preserveNumericDiagnostic }:
-  Pick<ProviderToolTurnInput, 'messages' | 'system' | 'tools' | 'executeTool' | 'onEvent'> & {
+  Pick<ProviderToolTurnInput, 'messages' | 'system' | 'tools' | 'onEvent'> & {
     credential: TurnCredential; signal: AbortSignal; adapters?: ProviderTurnAdapters;
+    executeTool: (call: Parameters<ProviderToolTurnInput['executeTool']>[0]) => Promise<ProviderToolResult & { publicContract?: boolean }>;
     preserveNumericDiagnostic?: (call: Parameters<ProviderToolTurnInput['executeTool']>[0]) => boolean;
   }) {
-  const safe = (input: string, redactPii = true) =>
-    redactSecrets({ input: input.replaceAll(credential.apiKey, '[redacted key]') }, { redactPii });
+  const safe = (text: string, redactPii: boolean, publicContract: boolean) => {
+    const redact = (input: string) => redactSecrets({ input }, { redactPii, exactSecrets: [credential.apiKey] });
+    const prefix = /^\[jini:[a-z_]+\][^\n]*\n/.exec(text)?.[0] ?? '';
+    try {
+      // Redact JSON values rather than replacing delimiters in an already serialized result.
+      return prefix + JSON.stringify(JSON.parse(text.slice(prefix.length)), (key, value: unknown) => {
+        if (typeof value === 'string') {
+          const label = `${key}="jenzi-value-probe"`;
+          return !publicContract && key && redact(label) !== label ? '[redacted key]' : redact(value);
+        }
+        if (typeof value === 'number' && redactPii) {
+          const scrubbed = redact(String(value));
+          return scrubbed === String(value) ? value : scrubbed;
+        }
+        return value && typeof value === 'object' && !Array.isArray(value)
+          ? Object.fromEntries(Object.entries(value).map(([name, field]) => [redact(name), field])) : value;
+      });
+    } catch {
+      return redact(text);
+    }
+  };
   let failed = false;
   const result = await runProviderToolTurn({
     adapters, ...credential, system, messages, tools,
     async executeTool(call) {
       signal.throwIfAborted();
-      const { content, isError } = await executeTool(call);
+      const { content, isError, publicContract = false } = await executeTool(call);
       const redactPii = isError || !preserveNumericDiagnostic?.(call);
-      return { isError, content: typeof content === 'string' ? safe(content, redactPii)
-        : content.map(block => block.type === 'text' ? { ...block, text: safe(block.text, redactPii) } : block) };
+      return { isError, content: typeof content === 'string' ? safe(content, redactPii, publicContract)
+        : content.map(block => block.type === 'text' ? { ...block, text: safe(block.text, redactPii, publicContract) } : block) };
     },
     onEvent(event) {
       if (event.type === 'error') {

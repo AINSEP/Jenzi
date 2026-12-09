@@ -53,7 +53,10 @@ export function bindChat({ dataDir, repoRoot, origin, projects, portPlan, observ
         },
       });
       return runHostedTurn({ ...turn, adapters: providerAdapters, tools: surface.providerTools,
-        executeTool: ({ name, input }) => surface.executeTool({ name, input, signal: turn.signal }, { context: caller }),
+        executeTool: async ({ name, input }) => ({
+          ...await surface.executeTool({ name, input, signal: turn.signal }, { context: caller }),
+          publicContract: name === META_TOOLS.search || name === META_TOOLS.describe,
+        }),
         // The trusted memory read returns metrics/opaque IDs, not unrestricted text.
         preserveNumericDiagnostic: ({ name, input: value }) => {
           const input = { value };

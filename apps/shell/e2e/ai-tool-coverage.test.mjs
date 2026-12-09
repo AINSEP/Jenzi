@@ -219,6 +219,7 @@ test('Hosted tools use the actual provider projection and execute without a nati
           const contract = JSON.parse(described.content);
           assert.equal(contract.callAs, 'gateway', id + ': ' + JSON.stringify(contract));
           if (id === memoryId) assert.equal(contract.inputSchema?.type, 'object');
+          if (id === 'settings_set_value') assert.equal(contract.inputExample.key, 'mode', 'Redaction changed the public command example');
           hosted.push(id);
         }
         const hidden = await options.executeTool({ id: 'describe-hidden', name: META_TOOLS.describe, input: { id: 'jenzi.bridge_read' } });
