@@ -6,10 +6,9 @@
   "packageManager": "pnpm@9.0.0",
   "scripts": {
     "desktop": "pnpm --filter @jenzi/shell desktop",
-    "dev": "pnpm --filter @jenzi/server dev",
+    "dev": "pnpm desktop",
     "test": "vitest run --passWithNoTests",
     "typecheck": "pnpm -r --if-present run typecheck",
-    "desktop:legacy": "pnpm --filter @jenzi/desktop dev",
     "browser": "pnpm --filter @jenzi/shell browser",
     "jenzi:boundaries": "node development/scripts/boundaries.mjs",
     "jenzi:boundaries:ci": "node development/scripts/boundaries.mjs --check-baseline"

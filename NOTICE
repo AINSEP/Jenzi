@@ -20,16 +20,11 @@ projects are licensed Apache License, Version 2.0:
 
 Ported / derived code in this repository:
 
-  apps/admin/  -- ported from Tovu's admin. Retains Tovu's structure and much of
-                  its source, adapted to Jenzi's own data layer where the
-                  in-source comments note a port.
-  apps/admin/, apps/vibecoding/, apps/server/
-               -- depend on `@jini-ai/*` packages (agent runtime, protocol, UI,
-                  chat, admin, agentic, vibecoding, http-kit, server, sidecar,
-                  sqlite, etc.) as declared dependencies, not vendored source.
-                  Some are published to the public registry; others, including
-                  `@jini-ai/server` and `@jini-ai/vibecoding`, are resolved from
-                  a local Jini checkout.
+  apps/shell/ and features/
+               -- include UI patterns, styling and other adaptations from Tovu;
+                  in-source comments identify the upstream sources.
+               -- depend on published `@jini-ai/*` packages for the agent runtime,
+                  UI, chat, admin, server and other capabilities.
 
 Modified files carry prominent notices per Apache License, Version 2.0,
 Section 4(b), where changed.
@@ -40,7 +35,7 @@ THIRD-PARTY COMPONENTS
 
 Third-party dependencies installed from a package registry -- including the
 `@jini-ai/*` packages above and anything they in turn bundle (for example,
-Remix Icon assets shipped inside `@jini-ai/ui` and imported by `apps/admin`) --
+Remix Icon assets shipped inside `@jini-ai/ui` and used by the shell) --
 are not listed here; their licences ship inside their own packages. This
 follows the same convention Tovu's own NOTICE file uses.
 

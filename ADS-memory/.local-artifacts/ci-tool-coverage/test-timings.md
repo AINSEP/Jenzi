@@ -8,25 +8,10 @@ Original setup took about 6m18s (cached Jini install, full Jini build, Jenzi ins
 
 Local fake provider accounts and fake engine binaries are fixtures, not real logins. Native desktop checks go in a separate Linux-display or macOS lane. Red deterministic cases stay in the proposed inventory; establish a green baseline before requiring the check. The `cross-page-evals` file times scripted wiring against a fake engine/vendor, not real model evals.
 
+The table omits 17 retired app tests (11 historical reds). The totals above describe the original measurement.
+
 | File | Wall s | Result | Scope or note |
 | --- | ---: | --- | --- |
-| `apps/admin/__tests__/entity-draft-rules.test.ts` | 1.89 | Red | Linked Admin field-rule signature mismatch. |
-| `apps/admin/__tests__/in-memory-entity-port.test.ts` | 1.13 | Pass |  |
-| `apps/desktop/__tests__/credential-vault.test.ts` | 1.29 | Red | Linked Sidecar expects an atomic writer port. |
-| `apps/desktop/__tests__/project-identity.test.ts` | 1.07 | Pass |  |
-| `apps/desktop/__tests__/project-lifecycle.test.ts` | 1.36 | Red | Red on the untouched baseline. |
-| `apps/desktop/__tests__/project-ports.test.ts` | 1.23 | Red | Red on the untouched baseline. |
-| `apps/desktop/__tests__/project-process.test.ts` | 6.55 | Red | Red on the untouched baseline. |
-| `apps/desktop/__tests__/project-registry.test.ts` | 1.41 | Red | Red on the untouched baseline. |
-| `apps/desktop/__tests__/project-storage.test.ts` | 1.19 | Pass |  |
-| `apps/desktop/__tests__/project-supervisor.test.ts` | 1.71 | Red | Red on the untouched baseline. |
-| `apps/server/__tests__/admin-routes.test.ts` | 0.96 | Pass |  |
-| `apps/server/__tests__/sandbox-routes.test.ts` | 1.75 | Pass |  |
-| `apps/server/__tests__/sandbox/errors.test.ts` | 0.93 | Red | Linked Sandbox error lacks legacy category. |
-| `apps/server/__tests__/sandbox/local-session.test.ts` | 3.52 | Red | Red on the untouched baseline. |
-| `apps/server/__tests__/sandbox/local-template.test.ts` | 0.78 | Pass |  |
-| `apps/server/__tests__/sandbox/project-root.test.ts` | 0.83 | Red | Linked Sandbox error lacks legacy category. |
-| `apps/server/__tests__/security.test.ts` | 61.76 | Red | Linked HTTP Kit no longer exports bearerTokenFromHeader; HTTP cases timed out. |
 | `apps/shell/__tests__/memory-ipc.test.ts` | 0.47 | Pass | Uses node:test rather than Vitest. Two Node runs passed. |
 | `apps/shell/e2e/agent-plugins.test.mjs` | 91.59 | Red | Reviewed seven-plugin payload is missing. |
 | `apps/shell/e2e/agy-approval.test.mjs` | 11.99 | Pass |  |

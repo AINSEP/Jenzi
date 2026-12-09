@@ -201,7 +201,7 @@ function runtimeOf(file) {
   if (!file) return undefined;
   // Shell theme defaults/token data, like its shared validators, are used in both runtimes.
   if (/^apps\/shell\/src\/(?:shared\/|themes\/(?:config|contract)\.ts$)/.test(file)) return undefined;
-  if (/^apps\/shell\/src\//.test(file) || /^apps\/admin\/src\//.test(file)
+  if (/^apps\/shell\/src\//.test(file)
     || /^features\/[^/]+\/src\/(?:react|browser)\//.test(file)) return 'browser';
   if (/^apps\/shell\/server\//.test(file) || /^apps\/shell\/(?:desktop|preload)[^/]*\.[cm]?[jt]s$/.test(file)
     || /^features\/[^/]+\/src\/(?:server|node|desktop)\//.test(file)) return 'node';
