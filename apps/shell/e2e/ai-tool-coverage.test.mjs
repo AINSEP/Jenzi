@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, mock, test } from 'node:test';
-import { createToolNameMap } from '@jini-ai/core/tool-exposure';
+import { META_TOOLS } from '@jini-ai/mcp';
 import * as catalogs from '@jini-ai/registry/tool-catalog-builder';
 import { launchOptions } from '../src/shared/engine-policy.ts';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
@@ -201,15 +201,27 @@ test('Known tool is buried in search; user request has no tool', timeout, async 
 
 test('Hosted tools use the actual provider projection and execute without a native bridge', timeout, async t => {
   let tools, actual, expected;
+  const hosted = [];
   const memoryId = 'diagnostics.memory.get';
-  const wire = createToolNameMap({ toolIds: [memoryId] }).wireNameFor({ toolId: memoryId });
   const f = await profile(t, { readMemorySnapshot: async () => snapshot, providerAdapters: {
     openai: noProvider, azure: noProvider, google: noProvider,
     async anthropic(required, options) {
       tools = options.tools;
-      const memory = tools.find(tool => tool.name === wire);
-      assert.equal(memory?.input_schema?.type, 'object', 'Hosted desktop does not advertise a typed Memory tool');
-      actual = await options.executeTool({ id: 'fixture-memory', name: wire, input: {} });
+      assert.deepEqual(tools.map(tool => tool.name).sort(), Object.values(META_TOOLS).sort());
+      const hits = await options.executeTool({ id: 'find-memory', name: META_TOOLS.search, input: { query: memoryId } });
+      assert.ok(JSON.parse(hits.content).some(row => row.id === memoryId));
+      for (const id of expected) {
+        const described = await options.executeTool({ id: 'describe-' + id, name: META_TOOLS.describe, input: { id } });
+        assert.ok(!described.isError, JSON.stringify(described));
+        const contract = JSON.parse(described.content);
+        assert.equal(contract.callAs, 'gateway', id + ': ' + JSON.stringify(contract));
+        if (id === memoryId) assert.equal(contract.inputSchema?.type, 'object');
+        hosted.push(id);
+      }
+      const hidden = await options.executeTool({ id: 'describe-hidden', name: META_TOOLS.describe, input: { id: 'jenzi.bridge_read' } });
+      assert.equal(hidden.isError, true);
+      assert.deepEqual(options.getTools().map(tool => tool.name).sort(), Object.values(META_TOOLS).sort());
+      actual = await options.executeTool({ id: 'fixture-memory', name: META_TOOLS.executeReadonly, input: { toolId: memoryId, input: {} } });
       required.onEvent({ type: 'text_delta', delta: 'Fixture hosted reply' });
       return { stopReason: 'end_turn', toolTurns: 1 };
     },
@@ -240,13 +252,9 @@ test('Hosted tools use the actual provider projection and execute without a nati
   const content = typeof actual.content === 'string' ? actual.content : actual.content[0].text;
   assert.deepEqual(JSON.parse(content), snapshot);
   proveTool(t, memoryId, 'hosted workspace');
-  const wireNames = createToolNameMap({ toolIds: expected });
-  const localIds = new Map(expected.map(id => [wireNames.wireNameFor({ toolId: id }), id]));
-  const hosted = tools.map(row => localIds.get(row.name) ?? row.name).sort();
+  assert.deepEqual(hosted.sort(), expected);
   assert.ok(!hosted.some(id => id.startsWith('ainsep.') || isBrowserGate(id)));
   assert.ok(!hosted.includes('start_run') && !hosted.includes('list_agents'));
-  catalog('hosted workspace', hosted, [], [], await f.call('agent_plugins.list', {}));
-  t.diagnostic('Hosted-only IDs: ' + hosted.filter(id => !expected.includes(id)).join(', '));
-  t.diagnostic('CLI-only local IDs: ' + expected.filter(id => !hosted.includes(id)).join(', '));
+  catalog('hosted workspace', hosted, tools.map(row => row.name), [], await f.call('agent_plugins.list', {}));
   t.diagnostic('Hosted IDs without execution: ' + hosted.filter(id => id !== memoryId).join(', '));
 });

@@ -7,14 +7,13 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { providerTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
-import { createToolNameMap } from '@jini-ai/core/tool-exposure';
+import { META_TOOLS } from '@jini-ai/mcp';
 import { chromium } from 'playwright';
 import { expoDependencies } from '../server/starter.ts';
 import { actionFixture, toolOutput, unseal } from './action-fixture.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';
 
 const toolId = 'diagnostics.memory.get';
-const wire = createToolNameMap({ toolIds: [toolId] }).wireNameFor({ toolId });
 const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
 const options = { scratchRoot, sandbox: true };
 const metrics = { memoryBytes: 150_000_000, memoryMetric: 'rss', cpuPercent: null, memoryWarning: false, cpuWarning: false };
@@ -54,16 +53,16 @@ test('diagnostics.memory.get returns the fixture snapshot with zero approvals an
       fetchImpl: async ({ url, init }) => {
         assert.equal(new URL(url).origin, 'https://api.anthropic.com');
         const body = JSON.parse(init.body);
-        hostedCatalog ??= body.tools.filter(entry => entry.name === wire);
+        hostedCatalog ??= body.tools.map(entry => entry.name);
         const result = body.messages.flatMap(message => Array.isArray(message.content) ? message.content : [])
           .find(item => item.type === 'tool_result' && item.tool_use_id === 'fixture_memory');
         if (result) hostedResult = result;
         return frames([
           { type: 'message_start', message: { id: 'fixture-hosted-memory', usage: { input_tokens: 1 } } },
           { type: 'content_block_start', index: 0, content_block: result
-            ? { type: 'text', text: '' } : { type: 'tool_use', id: 'fixture_memory', name: wire, input: {} } },
+            ? { type: 'text', text: '' } : { type: 'tool_use', id: 'fixture_memory', name: META_TOOLS.executeReadonly, input: {} } },
           { type: 'content_block_delta', index: 0, delta: result
-            ? { type: 'text_delta', text: 'Complete.' } : { type: 'input_json_delta', partial_json: '{}' } },
+            ? { type: 'text_delta', text: 'Complete.' } : { type: 'input_json_delta', partial_json: JSON.stringify({ toolId, input: {} }) } },
           { type: 'content_block_stop', index: 0 },
           { type: 'message_delta', delta: { stop_reason: result ? 'end_turn' : 'tool_use' }, usage: { output_tokens: 1 } },
           { type: 'message_stop' },
@@ -100,11 +99,7 @@ test('diagnostics.memory.get returns the fixture snapshot with zero approvals an
   assert.equal(reply.status, 200);
   const sse = await reply.text();
   assert.match(sse, /^event: end$/m, sse);
-  assert.equal(hostedCatalog?.length, 1, 'Hosted chat must offer the memory read exactly once');
-  const schema = hostedCatalog[0].input_schema;
-  assert.equal(schema.type, 'object');
-  assert.equal(schema.additionalProperties, false);
-  assert.deepEqual(schema.properties ?? {}, {});
+  assert.deepEqual(hostedCatalog?.sort(), Object.values(META_TOOLS).sort());
   assert.doesNotMatch(sse, /"type":"confirmation"|"kind":"approval(?:_request)?"/);
   assert.ok(hostedResult && !hostedResult.is_error, JSON.stringify(hostedResult));
   const content = typeof hostedResult.content === 'string' ? hostedResult.content : hostedResult.content[0].text;

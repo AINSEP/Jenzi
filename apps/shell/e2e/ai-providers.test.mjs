@@ -5,15 +5,13 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { providerTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
-import { createToolNameMap } from '@jini-ai/core/tool-exposure';
+import { META_TOOLS } from '@jini-ai/mcp';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
 const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
 const visible = { timeout: 8_000 };
 const name = 'Fixture Sonnet';
 const models = [{ id: 'claude-default-fixture', label: 'Fixture Default' }, { id: 'claude-sonnet-fixture', label: name }];
-const toolNames = createToolNameMap({ toolIds: ['secrets.delete', 'workspace.rename_app', 'apps.create', 'settings_set_value', 'shell.open_page'] });
-const wire = toolId => toolNames.wireNameFor({ toolId });
 const inventory = async tab => tab.route('**/api/tools/call', route =>
   route.request().postDataJSON()?.tool === 'agent.inventory'
     ? route.fulfill({ json: [{ id: 'claude', name: 'Claude Code', available: true, authStatus: 'ok', models }] })
@@ -334,16 +332,14 @@ test('Selected model handles the next Jenzi tool turn', { timeout: 120_000 }, as
     const body = JSON.parse(init.body);
     received.push(body);
     if (received.length === 1) {
-      assert.ok(body.tools.some(tool => tool.name === wire('secrets.delete')));
-      assert.ok(body.tools.some(tool => tool.name === wire('workspace.rename_app')));
-      assert.ok(!body.tools.some(tool => tool.name === wire('apps.create')));
+      assert.deepEqual(body.tools.map(tool => tool.name).sort(), Object.values(META_TOOLS).sort());
       return providerReply([
         ['message_start', { type: 'message_start', message: { id: 'fixture-tool-turn', usage: { input_tokens: 9 } } }],
-        ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'delete_fixture', name: wire('secrets.delete'), input: {} } }],
-        ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify({ id: secret.id }) } }],
+        ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'delete_fixture', name: META_TOOLS.execute, input: {} } }],
+        ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify({ toolId: 'secrets.delete', input: { id: secret.id } }) } }],
         ['content_block_stop', { type: 'content_block_stop', index: 0 }],
-        ['content_block_start', { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'rename_fixture', name: wire('workspace.rename_app'), input: {} } }],
-        ['content_block_delta', { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: JSON.stringify({ name: 'Updated provider project' }) } }],
+        ['content_block_start', { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'rename_fixture', name: META_TOOLS.execute, input: {} } }],
+        ['content_block_delta', { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: JSON.stringify({ toolId: 'workspace.rename_app', input: { name: 'Updated provider project' } }) } }],
         ['content_block_stop', { type: 'content_block_stop', index: 1 }],
         ['message_delta', { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 3 } }],
         ['message_stop', { type: 'message_stop' }],
@@ -452,8 +448,9 @@ test('An agent changes execution settings only after owner approval', { timeout:
   const proposedModel = 'fixture-approved-model';
   let advertised;
   let requests = 0;
-  const selectTool = { name: wire('settings_set_value'), args: { namespace: 'core.execution', key: 'byok.model', scope: 'workspace', value: proposedModel } };
-  const openTool = { name: wire('shell.open_page'), args: { page: 'settings', tab: 'agents' } };
+  const selectTool = { name: META_TOOLS.execute, args: { toolId: 'settings_set_value',
+    input: { namespace: 'core.execution', key: 'byok.model', scope: 'workspace', value: proposedModel } } };
+  const openTool = { name: META_TOOLS.execute, args: { toolId: 'shell.open_page', input: { page: 'settings', tab: 'agents' } } };
   globalThis.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     if (url.origin !== 'https://api.anthropic.com') return nativeFetch(input, init);
@@ -497,8 +494,7 @@ test('An agent changes execution settings only after owner approval', { timeout:
     assert.ok(advertised.includes(selectTool.name), 'The hosted tool roster has no protected execution settings action.');
     assert.fail('Changing execution settings did not request approval: ' + error.message.split('\n')[0]);
   });
-  assert.ok(advertised.includes(selectTool.name));
-  assert.ok(!advertised.some(tool => /execution.*credential|provider.*key/.test(tool)));
+  assert.deepEqual(advertised.sort(), Object.values(META_TOOLS).sort());
   assert.equal((await read()).byok.model, currentModel);
   await screenshot(tab, 'execution-change-approval.png');
   await allow.click();

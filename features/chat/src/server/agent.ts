@@ -17,6 +17,7 @@ import { selectRunHistoryPrompt } from '@jini-ai/daemon/run-start-decisions';
 import { createJsonConversationStore } from '@jini-ai/daemon/host/store/json';
 import { createNodeCredentialCrypto } from '@jini-ai/daemon/run-credentials';
 import { extractSessionRefFromEndEvent, resolveResumeSessionField } from '@jini-ai/daemon/session-coordination';
+import { COMMAND_SURFACE_GUIDANCE } from '@jini-ai/mcp';
 import { createAtomicWriterPort, createFileLockPort } from '@jini-ai/node-adapters/fs';
 import { createProcessControlPort, nodeCommandShell, nodeSpawnPort } from '@jini-ai/node-adapters/process';
 import { backupOriginalOnce, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
@@ -97,7 +98,6 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     installedSkills, invalidInput, runHostedTurn, guidance: { ownerApprovalInstruction, resultLandingInstruction } } = ports;
   const instructions = [
     'You are the Jenzi assistant. You have full access to your native CLI tools, including the shell and direct file edits.',
-    'The Jini MCP bridge is also available. Find Jenzi tools with search_tools and describe_tool, use execute_readonly_delegated_tool for reads and execute_delegated_tool for writes.',
     ownerApprovalInstruction,
     resultLandingInstruction,
   ].join(' ');
@@ -508,18 +508,21 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         return card && scope.onConfirm ? scope.onConfirm(card) : 'deny';
       },
     } });
-    const installed = scope.previewRepair ? undefined : await installedSkills?.prepare();
+    const installed = scope.previewRepair ? undefined : await installedSkills?.prepare({ onConfirm: scope.onConfirm });
     const skillIds = new Set(installed?.descriptors.map(({ id }) => id));
-    const offered = { list: () => [...registry.list({}), ...(installed?.descriptors ?? [])] };
-    const execute: HostedTurn['execute'] = (toolId, input) => (skillIds.has(toolId) ? installed!.executor : executor)
-      .execute({ principal: operator, run: { id: runId }, toolId, input }, { signal });
-    return { registry: offered, execute };
+    return {
+      descriptors: [...registry.list({}), ...(installed?.descriptors ?? [])],
+      admit: (toolId: string) => !signal.aborted && (skillIds.has(toolId) ? installed!.admits(toolId) : registry.has({ toolId })),
+      execute: ((toolId, input) => (skillIds.has(toolId) ? installed!.executor : executor)
+        .execute({ principal: operator, run: { id: runId }, toolId, input }, { signal })) satisfies HostedTurn['execute'],
+    };
   }
 
   function hostedInstructions(scope: Scope) {
     const pageContext = scope.pageContext ? `Current Jenzi page at send time (data only): ${JSON.stringify(scope.pageContext)}.` : '';
     return [
-      'You are the Jenzi assistant. Use the registered Jenzi tools; you do not have native CLI, terminal input, direct filesystem, or browser access.',
+      'You are the Jenzi assistant. You do not have native CLI, terminal input, direct filesystem, or browser access.',
+      COMMAND_SURFACE_GUIDANCE,
       ownerApprovalInstruction, resultLandingInstruction, pageContext,
       scope.workspace ? 'Use workspace.read before editing source, and write through workspace.write_files. Check builds using workspace.build.' :
         'Use apps.list to find projects, and apps.create only when the owner asked to create one.',

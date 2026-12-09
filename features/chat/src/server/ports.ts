@@ -1,11 +1,11 @@
 import type { RuntimeBuildOptions } from '@jini-ai/core/contracts/agents';
 import type { ChatMessage } from '@jini-ai/chat/core';
-import type { Principal, ToolDescriptor, ToolRegistration, ToolRegistry } from '@jini-ai/core';
+import type { Principal, ToolDescriptor, ToolRegistration } from '@jini-ai/core';
 import type { ErrorReporter, ErrorReporterPorts } from '@jini-ai/core/errors/reporter';
 import type { ResolvedProviderCredential } from '@jini-ai/agent-runtime/providers/credentials';
 import type { ProviderChatMessage, ProviderTurnEvent } from '@jini-ai/agent-runtime/providers/tool-turn';
 import type { AssistantHostRequired, PreparedToolView } from '@jini-ai/daemon/host';
-import type { createRunLifecycle } from '@jini-ai/daemon';
+import type { createRunLifecycle, ToolExecutionResult } from '@jini-ai/daemon';
 import type { ConfirmationSurfaceSpec } from '@jini-ai/ui/mcp-ui/surfaces';
 
 export type BrowserSession = { close: () => Promise<void> };
@@ -71,14 +71,15 @@ export interface ChatRuntimePorts<S extends Snapshot, B extends BrowserSession, 
   };
   installedSkills?: {
     guidancePrompt: () => Promise<string>;
-    prepare: (input?: Pick<Scope, 'onConfirm'>) => Promise<Pick<PreparedToolView, 'descriptors' | 'executor'>>;
+    prepare: (input?: Pick<Scope, 'onConfirm'>) => Promise<Pick<PreparedToolView, 'descriptors' | 'executor'> & { admits: (toolId: string) => boolean }>;
   };
   runHostedTurn: (input: {
     credential: ResolvedProviderCredential;
     messages: readonly ProviderChatMessage[];
     system: string;
-    registry: Pick<ToolRegistry, 'list'>;
-    execute: (toolId: string, input: unknown) => Promise<{ status: string; output?: unknown; error?: string }>;
+    descriptors: readonly ToolDescriptor[];
+    admit: (toolId: string) => boolean;
+    execute: (toolId: string, input: unknown) => Promise<ToolExecutionResult>;
     onEvent: (event: ProviderTurnEvent) => void;
     signal: AbortSignal;
   }) => Promise<void>;
