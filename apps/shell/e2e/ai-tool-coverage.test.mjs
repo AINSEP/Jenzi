@@ -120,7 +120,9 @@ test('Advertised tool has no scripted execution; listed tool is denied in its in
     for (const [index, id] of ids.entries()) {
       const result = results[index];
       assert.ok(!result.isError, 'Advertised tool is unreachable: ' + name + '/' + id + ' ' + JSON.stringify(result));
-      assert.equal(data(result).inputSchema?.type, 'object', name + '/' + id);
+      const contract = data(result);
+      assert.equal(contract.unavailableReason, undefined, name + '/' + id + ': ' + JSON.stringify(contract));
+      assert.equal(contract.inputSchema?.type, 'object', name + '/' + id);
     }
     for (const [index, id] of hidden.entries()) {
       assert.equal(results[ids.length + index].isError, true, 'Internal bridge gate must not be model-visible: ' + id);
@@ -206,24 +208,29 @@ test('Hosted tools use the actual provider projection and execute without a nati
   const f = await profile(t, { readMemorySnapshot: async () => snapshot, providerAdapters: {
     openai: noProvider, azure: noProvider, google: noProvider,
     async anthropic(required, options) {
-      tools = options.tools;
-      assert.deepEqual(tools.map(tool => tool.name).sort(), Object.values(META_TOOLS).sort());
-      const hits = await options.executeTool({ id: 'find-memory', name: META_TOOLS.search, input: { query: memoryId } });
-      assert.ok(JSON.parse(hits.content).some(row => row.id === memoryId));
-      for (const id of expected) {
-        const described = await options.executeTool({ id: 'describe-' + id, name: META_TOOLS.describe, input: { id } });
-        assert.ok(!described.isError, JSON.stringify(described));
-        const contract = JSON.parse(described.content);
-        assert.equal(contract.callAs, 'gateway', id + ': ' + JSON.stringify(contract));
-        if (id === memoryId) assert.equal(contract.inputSchema?.type, 'object');
-        hosted.push(id);
+      try {
+        tools = options.tools;
+        assert.deepEqual(tools.map(tool => tool.name).sort(), Object.values(META_TOOLS).sort());
+        const hits = await options.executeTool({ id: 'find-memory', name: META_TOOLS.search, input: { query: memoryId } });
+        assert.ok(JSON.parse(hits.content).some(row => row.id === memoryId));
+        for (const id of expected) {
+          const described = await options.executeTool({ id: 'describe-' + id, name: META_TOOLS.describe, input: { id } });
+          assert.ok(!described.isError, JSON.stringify(described));
+          const contract = JSON.parse(described.content);
+          assert.equal(contract.callAs, 'gateway', id + ': ' + JSON.stringify(contract));
+          if (id === memoryId) assert.equal(contract.inputSchema?.type, 'object');
+          hosted.push(id);
+        }
+        const hidden = await options.executeTool({ id: 'describe-hidden', name: META_TOOLS.describe, input: { id: 'jenzi.bridge_read' } });
+        assert.equal(hidden.isError, true);
+        assert.deepEqual(options.getTools().map(tool => tool.name).sort(), Object.values(META_TOOLS).sort());
+        actual = await options.executeTool({ id: 'fixture-memory', name: META_TOOLS.executeReadonly, input: { toolId: memoryId, input: {} } });
+        required.onEvent({ type: 'text_delta', delta: 'Fixture hosted reply' });
+        return { stopReason: 'end_turn', toolTurns: 1 };
+      } catch (error) {
+        t.diagnostic(error.stack ?? String(error));
+        throw error;
       }
-      const hidden = await options.executeTool({ id: 'describe-hidden', name: META_TOOLS.describe, input: { id: 'jenzi.bridge_read' } });
-      assert.equal(hidden.isError, true);
-      assert.deepEqual(options.getTools().map(tool => tool.name).sort(), Object.values(META_TOOLS).sort());
-      actual = await options.executeTool({ id: 'fixture-memory', name: META_TOOLS.executeReadonly, input: { toolId: memoryId, input: {} } });
-      required.onEvent({ type: 'text_delta', delta: 'Fixture hosted reply' });
-      return { stopReason: 'end_turn', toolTurns: 1 };
     },
   } });
   const { id } = await f.call('apps.create', { name: 'Hosted coverage', platform: 'react' });
