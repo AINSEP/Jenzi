@@ -585,7 +585,7 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
 - [x] (2026-12-08) Owner rule: accept tovu-86 requests unless bizarre; destructive or outward-facing actions still go to the owner (saved to Claude memory).
 - [ ] (2026-12-08) Owner-request audit (local Codex, 94 requests): DONE 65, PARTIAL 16, LOST 5, TRACKED 4, IN-PROGRESS 1, OBSOLETE 3. Re-tracked from LOST/PARTIAL:
   - [ ] Design canvas: individual screens draggable plus editing controls back. BoardCanvas still sets viewModeEnabled (asked twice).
-  - [ ] Full-access CLI guidance and the Codex session-index slowdown go into the shared app playbook. That's Tovu's file, so it's routed to tovu-86.
+  - [x] Full-access CLI guidance and the Codex session-index slowdown: already in Tovu ai-app-template.md (~544, ~561). Verified; the audit had missed them.
   - [ ] Chrome microphone input not working: diagnose.
   - [ ] Default starter design: dark glass with swappable looks (choices built, default never set).
   - [ ] Jini agent-plugin publish: tovu-86 is merging software-engineering-plugin-0.3.0, then publishing; re-pin after.
