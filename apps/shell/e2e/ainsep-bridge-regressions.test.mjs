@@ -110,11 +110,12 @@ test('AINSEP handoff waits longer than five seconds', { timeout: 45_000 }, async
 
 test('AINSEP read-only routing follows companion annotations', { timeout: 35_000 }, async t => {
   const run = await lane(t);
-  const [extract, tabs, extracted, listed, blocked] = await run([
+  const [extract, tabs, extracted, listed, blocked, ...authoredExamples] = await run([
     describe('browser_extract'), describe('browser_list_tabs'),
     use(true, 'browser_extract', { tabId: 27, fields: [{ name: 'title', kind: 'title' }] }),
     use(true, 'browser_list_tabs', {}),
     use(true, 'browser_open', { url: 'https://example.invalid/must-not-call' }),
+    ...['browser_open', 'browser_snapshot', 'browser_extract', 'browser_upload', 'browser_screenshot'].map(describe),
   ]);
   const catalog = JSON.parse(await readFile(fixture('descriptors.json'), 'utf8')).chrome;
   for (const [result, name] of [[extract, 'browser_extract'], [tabs, 'browser_list_tabs']]) {
@@ -127,6 +128,10 @@ test('AINSEP read-only routing follows companion annotations', { timeout: 35_000
   ok(extracted);
   ok(listed);
   assert.equal(blocked.isError, true);
+  for (const result of authoredExamples) {
+    const contract = data(result);
+    assert.ok(!result.isError && !contract.unavailableReason && contract.inputExample, JSON.stringify(contract));
+  }
 });
 
 test('AINSEP catalog follows Firefox selections and tool-list notifications', { timeout: 45_000 }, async t => {

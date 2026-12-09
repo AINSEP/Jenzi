@@ -103,3 +103,12 @@
 - **Generic fix:** Keep an extended executable fixture in the same module format as its base. Assert a terminal event, exact file edit and approved Undo rather than counting launch as coverage.
 - **Applied:** Jenzi 4a68f58. **Not affected:** real Antigravity and the separate scripted Claude and Codex launchers.
 - **Status:** FIXED-IN-Jenzi
+
+### [Jenzi] The public authenticated command mount cannot page a delegated result (2026-12-09)
+- **Prompt/flow:** Authenticate a synthetic caller, list the four tools, read a 64 KiB command result, and try the read-only gateway with `toolId: "read_tool_result"`. [Minimal proof](proofs/jini-0711-authenticated-paging.md).
+- **Failed:** The mount returned all 65,536 bytes inline without a cursor; the delegated page call returned “This command is unavailable for this caller.” Stock assistant-host assembly still enables result paging.
+- **Cause:** Jini gap. **5 Whys:** (1) The four-tool HTTP mount has no page binding. (2) Its stateless adapter forwards surface results directly. (3) The pager lives in the stock MCP tool server, not in the command surface. (4) The stock run assembly registers its reader as a separate tool. (5) The public run transport does not compose authenticated page storage with delegated commands.
+- **Root:** Native assistant-host transport and result paging are coupled to the legacy tool roster. **Layer:** Jini.
+- **Generic fix:** Provide a public standard assistant-host binding with per-run authenticated paging, accessible through the read-only gateway without adding a fifth model tool.
+- **Applied:** Proof only. **Not affected:** Jenzi's stock native `serve` path remains in use.
+- **Status:** OPEN

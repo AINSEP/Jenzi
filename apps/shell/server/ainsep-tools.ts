@@ -110,7 +110,8 @@ function descriptors(tools: RemoteToolDescriptor[]): ToolDescriptor[] {
     .map(tool => [tool.name, {
       id: browserNamespace + tool.name, description: `AINSEP ${tool.name}. ${tool.description ?? ''}`,
       inputSchema: tool.inputSchema, readOnly: tool.annotations?.readOnlyHint === true && tool.annotations.destructiveHint !== true,
-      inputExample: Object.hasOwn(browserExamples, tool.name) ? browserExamples[tool.name] : undefined,
+      ...(Object.hasOwn(browserExamples, tool.name) ? { inputExample: browserExamples[tool.name],
+        usageNotes: 'Use the current shared tab, snapshot reference, and attachment IDs instead of example values.' } : {}),
       timeoutMs: toolTimeoutMs,
       ...(Object.hasOwn(keywords, tool.name) ? { metadata: { search: { keywords: keywords[tool.name] } } } : {}),
     }])).values()];
@@ -166,7 +167,17 @@ export function ainsepRun(initial: ToolDescriptor[], reportRefreshError: (error:
   }
 
   return {
-    async catalog() { await refreshWork; return catalog; },
+    async catalog() {
+      await refreshWork;
+      const { search, describe } = catalog;
+      const descriptors = current;
+      return { search, describe({ id }: { id: string }) {
+        const row = describe({ id });
+        const descriptor = descriptors.get(id);
+        // The ranking index retains schemas, but not descriptor examples.
+        return row && descriptor ? { ...row, inputExample: descriptor.inputExample, usageNotes: descriptor.usageNotes } : null;
+      } };
+    },
     async descriptor(id: string) { await refreshWork; return current.get(id); },
     async call(id: string, input: unknown, readOnly: boolean, signal: AbortSignal) {
       if (closed) throw new ToolInputError({ message: 'This browser session has ended.' });
@@ -202,8 +213,8 @@ export function ainsepRegistrations(scopeOf: (input: { runId: string }) =>
     descriptor: { id: readOnly ? browserGate.read : browserGate.action, readOnly,
       inputSchema: { type: 'object', properties: { id: { type: 'string' }, arguments: { type: 'object' } },
         required: ['id', 'arguments'], additionalProperties: false },
-      inputExample: readOnly ? { id: 'ainsep.browser_snapshot', arguments: { tabId: 27 } }
-        : { id: 'ainsep.browser_open', arguments: { url: 'https://example.org/' } } },
+      inputExample: { id: readOnly ? 'ainsep.browser_snapshot' : 'ainsep.browser_open',
+        arguments: browserExamples[readOnly ? 'browser_snapshot' : 'browser_open']! } },
     policy: { async authorize({ principal, run }) {
       return principal.id === principalId && scopeOf({ runId: run.id })?.ainsep ? 'allow' : 'deny';
     } },
