@@ -32,11 +32,12 @@ const remove = deleteCatalog.find(tool => tool.name === 'external_mcp_delete')!;
 const list = original.find(({ name }) => name === copy.listToolName)!;
 export const integrationToolCatalog: readonly AgentToolDefinition[] = [
   { ...list, description: 'List the saved anonymous MCP servers and their current grants in Add-ons → Integrations.' },
-  { ...setup, inputSchema: schema, description: 'Propose adding or editing one anonymous hosted MCP server. Use id and url to configure it, or id and enabled/allowedToolNames/writeAllowedToolNames to change access. The owner must confirm every save. Add new servers with no grants, then probe and request changes to the verified tools.' },
-  ...diagnostics.map(tool => ({ ...tool, description: tool.name === 'external_mcp_probe_connection'
-    ? 'Probe a saved hosted MCP endpoint and list its advertised tools without calling any.'
-    : 'Read the assistant’s live MCP admissions and connection failures.' })),
-  { ...remove, description: 'Permanently remove the saved MCP connection by serverId. Waits for one explicit owner confirmation.' },
+  { ...setup, inputSchema: schema, inputExample: { id: 'example-mcp', url: 'https://example.org/mcp', transport: 'streamable_http', authMode: 'none', allowedToolNames: '', writeAllowedToolNames: '' },
+    description: 'Propose adding or editing one anonymous hosted MCP server. Use id and url to configure it, or id and enabled/allowedToolNames/writeAllowedToolNames to change access. The owner must confirm every save. Add new servers with no grants, then probe and request changes to the verified tools.' },
+  ...diagnostics.map(tool => tool.name === 'external_mcp_probe_connection'
+    ? { ...tool, inputExample: { id: 'example-mcp' }, description: 'Probe a saved hosted MCP endpoint and list its advertised tools without calling any.' }
+    : { ...tool, description: 'Read the assistant’s live MCP admissions and connection failures.' }),
+  { ...remove, inputExample: { serverId: 'example-mcp' }, description: 'Permanently remove the saved MCP connection by serverId. Waits for one explicit owner confirmation.' },
 ];
 const definitions = new Map(integrationToolCatalog.map(tool => [tool.name, tool]));
 
@@ -107,7 +108,7 @@ export function integrationsToolRegistrations({ store, federation, ownerId, appr
     const definition = definitions.get(registration.descriptor.id);
     if (!definition) return [];
     return [{ ...registration, descriptor: {
-      ...registration.descriptor, inputSchema: definition.inputSchema, description: definition.description,
+      ...registration.descriptor, inputSchema: definition.inputSchema, description: definition.description, inputExample: definition.inputExample,
     }, handler: (ctx: Parameters<typeof registration.handler>[0], options: Parameters<typeof registration.handler>[1]) => {
       if (registration.descriptor.id !== setup.name) return registration.handler(ctx, options);
       const input = requireInputRecord({ input: ctx.input });

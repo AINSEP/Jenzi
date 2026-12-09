@@ -17,16 +17,16 @@ export const agentPluginCapabilities = {
     risk: 'read', properties: {} },
   'agent_plugins.read_skill': { description: 'Read guidance from an enabled owner-installed Agent plugin. Find its ID and skill names with agent_plugins.list. Returns local text only and does not run plugin code.',
     risk: 'read', required: ['id'], properties: { id: pluginId,
-      skill: { type: 'string', description: 'A declared skill name. Omit to read the default skill.' },
+      skill: { type: 'string', description: 'A declared skill name. Omit to read the default skill.', inputExample: { id: 'ui-ux-design' } },
       file: { type: 'string', description: 'A supporting text file relative to the skill folder. Omit to read SKILL.md.' } } },
   'agent_plugins.install': { description: 'Install an Agent plugin from a folder or a .zip file on this computer. Pass its path. It is checked against the Agent Plugins Specification first and installed switched off.',
     risk: 'write', properties: { path: { type: 'string' }, zipBase64: { type: 'string', description: 'The .zip contents, base64. Used by the Add button; prefer path.' } } },
   'agent_plugins.enable': { description: 'Turn an Agent plugin on. A plugin tied to a regular plugin cannot be switched here: use the Plugins page.',
-    risk: 'write', properties: { id: pluginId }, required: ['id'] },
+    risk: 'write', properties: { id: pluginId }, required: ['id'], inputExample: { id: 'ui-ux-design' } },
   'agent_plugins.disable': { description: 'Turn an Agent plugin off. A plugin tied to a regular plugin cannot be switched here: use the Plugins page.',
-    risk: 'write', properties: { id: pluginId }, required: ['id'] },
+    risk: 'write', properties: { id: pluginId }, required: ['id'], inputExample: { id: 'ui-ux-design' } },
   'agent_plugins.uninstall': { description: 'Ask the owner to approve removing an Agent plugin they added. It must be off first. Bundled plugins cannot be removed.',
-    risk: 'write', properties: { id: pluginId }, required: ['id'] },
+    risk: 'write', properties: { id: pluginId }, required: ['id'], inputExample: { id: 'ui-ux-design' } },
 } as const;
 
 export const agentPluginEffects: Record<AgentPluginToolId, readonly Effect[]> = {

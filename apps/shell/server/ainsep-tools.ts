@@ -95,12 +95,22 @@ const keywords: Readonly<Record<string, string>> = {
   browser_screenshot: 'screenshot picture capture website tab page',
 };
 
+// AINSEP supplies the live schemas; these examples illustrate shapes, never live tab or file IDs.
+const browserExamples: Readonly<Record<string, NonNullable<ToolDescriptor['inputExample']>>> = {
+  browser_open: { url: 'https://example.org/' },
+  browser_snapshot: { tabId: 27 },
+  browser_screenshot: { tabId: 27 },
+  browser_extract: { tabId: 27, fields: [{ name: 'pageTitle', kind: 'title' }] },
+  browser_upload: { tabId: 27, ref: '00000000-0000-4000-8000-000000000001:1', fileIds: ['00000000-0000-4000-8000-000000000002'] },
+};
+
 function descriptors(tools: RemoteToolDescriptor[]): ToolDescriptor[] {
   return [...new Map(tools.filter(tool => /^[a-zA-Z0-9_-]+$/.test(tool.name)
     && browserObject(tool.inputSchema) && tool.inputSchema.type === 'object')
     .map(tool => [tool.name, {
       id: browserNamespace + tool.name, description: `AINSEP ${tool.name}. ${tool.description ?? ''}`,
       inputSchema: tool.inputSchema, readOnly: tool.annotations?.readOnlyHint === true && tool.annotations.destructiveHint !== true,
+      inputExample: Object.hasOwn(browserExamples, tool.name) ? browserExamples[tool.name] : undefined,
       timeoutMs: toolTimeoutMs,
       ...(Object.hasOwn(keywords, tool.name) ? { metadata: { search: { keywords: keywords[tool.name] } } } : {}),
     }])).values()];
@@ -188,7 +198,7 @@ export function ainsepRun(initial: ToolDescriptor[], reportRefreshError: (error:
  * audit and read-only gates while the run's real browser descriptors can change. */
 export function ainsepRegistrations(scopeOf: (input: { runId: string }) =>
   { ainsep?: ReturnType<typeof ainsepRun>; onToolActivity?: () => void } | null, principalId: string): ToolRegistration[] {
-  return [true, false].map(readOnly => ({
+  return [true, false].map<ToolRegistration>(readOnly => ({
     descriptor: { id: readOnly ? browserGate.read : browserGate.action, readOnly,
       inputSchema: { type: 'object', properties: { id: { type: 'string' }, arguments: { type: 'object' } },
         required: ['id', 'arguments'], additionalProperties: false },

@@ -12,14 +12,14 @@ const idProperties = { toolId: skillId };
 export const skillsCapabilities = {
   'skills.list': { description: 'List standalone Jenzi skills, their tool IDs, provenance and enabled state.', risk: 'read', properties: {} },
   'skills.files': { description: 'Inspect contained files of an installed standalone skill. Use its toolId from skills.list.',
-    risk: 'read', properties: idProperties, required: ['toolId'] },
+    risk: 'read', properties: idProperties, required: ['toolId'], inputExample: { toolId: 'skill_release_notes' } },
   [SKILLS_INSTALL_TOOL_ID]: { properties: githubSchema.properties, required: githubSchema.required,
-    description: github.description, risk: 'write' },
+    description: github.description, risk: 'write', inputExample: { githubUrl: 'https://github.com/example/example-skills/tree/main/skills/release-notes' } },
   'skills.set_enabled': { description: 'Enable or disable an installed standalone skill in this Jenzi profile.',
-    risk: 'write', properties: { ...idProperties, enabled: { type: 'boolean' } }, required: ['toolId', 'enabled'] },
+    risk: 'write', properties: { ...idProperties, enabled: { type: 'boolean' } }, required: ['toolId', 'enabled'], inputExample: { toolId: 'skill_release_notes', enabled: true } },
   'skills.remove': { description: 'Ask the owner to remove an installed standalone skill and its files. Use its toolId from skills.list.',
-    risk: 'write', properties: idProperties, required: ['toolId'] },
-} satisfies Record<string, Omit<CapabilityInputSchema, 'type'> & { description: string; risk: 'read' | 'write' }>;
+    risk: 'write', properties: idProperties, required: ['toolId'], inputExample: { toolId: 'skill_release_notes' } },
+} satisfies Record<string, Omit<CapabilityInputSchema, 'type'> & { description: string; risk: 'read' | 'write'; inputExample?: Record<string, string | boolean> }>;
 
 type SkillsToolId = keyof typeof skillsCapabilities;
 export const isSkillsTool = (id: unknown): id is SkillsToolId => typeof id === 'string' && Object.hasOwn(skillsCapabilities, id);

@@ -26,9 +26,9 @@ const idInput = z.object({ id: pluginIdSchema }).strict();
 const definitions = [
   { name: 'plugins_list', description: 'List installed plugins with their on/off state.', input: z.object({}).strict() },
   { name: 'plugins_install', description: 'Install a plugin from a folder that contains jenzi.plugin.json. It starts switched off.', input: z.object({ path: z.string().min(1).max(1024) }).strict() },
-  { name: 'plugins_enable', description: 'Switch an installed plugin on.', input: idInput },
-  { name: 'plugins_disable', description: 'Switch an installed plugin off.', input: idInput },
-  { name: 'plugins_remove', description: 'Remove a switched-off plugin and its files.', input: idInput },
+  { name: 'plugins_enable', description: 'Switch an installed plugin on.', input: idInput, inputExample: { id: 'example-plugin' } },
+  { name: 'plugins_disable', description: 'Switch an installed plugin off.', input: idInput, inputExample: { id: 'example-plugin' } },
+  { name: 'plugins_remove', description: 'Remove a switched-off plugin and its files.', input: idInput, inputExample: { id: 'example-plugin' } },
 ] as const;
 
 export type PluginToolName = typeof definitions[number]["name"];

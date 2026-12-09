@@ -18,7 +18,10 @@ import { defaultExecution, settingsPath } from './config.ts';
 export { settingsPath };
 
 const executionToolIds = new Set(['settings_set_value', 'settings_list_definitions', 'settings_get_effective']);
-export const executionToolCatalog = getSettingsAgentToolCatalog().filter(({ name }) => executionToolIds.has(name));
+export const executionToolCatalog = getSettingsAgentToolCatalog().filter(({ name }) => executionToolIds.has(name))
+  .map(tool => tool.name === 'settings_set_value' ? { ...tool,
+    inputExample: { namespace: EXECUTION_NAMESPACE, key: 'mode', scope: 'workspace', value: 'local-cli' },
+  } : tool);
 const agentEditableKeys = new Set(['mode', 'localCli.model', 'byok.model']);
 type ConfirmExecutionSetting = NonNullable<SettingsToolDeps['confirmWrite']>;
 
@@ -104,7 +107,10 @@ export async function openExecutionSettings(dataDir: string, operator: Principal
           extraDeniedSettings: [...definitions.map(({ key }) => key), 'byok.apiKey'].filter(key => !agentEditableKeys.has(key))
             .map(key => ({ namespace: EXECUTION_NAMESPACE, key, reason: 'Only the owner can change this in AI agent Settings.' })),
           confirmWrite,
-        }).filter(({ descriptor }) => executionToolIds.has(descriptor.id));
+        }).filter(({ descriptor }) => executionToolIds.has(descriptor.id))
+          .map(registration => ({ ...registration, descriptor: { ...registration.descriptor,
+            inputExample: executionToolCatalog.find(({ name }) => name === registration.descriptor.id)?.inputExample,
+          } }));
       },
       save(next: ExecutionConfig, previous: ExecutionConfig) {
         return repo.transaction(() => ledger.saveExecutionConfig({ next, previous }));

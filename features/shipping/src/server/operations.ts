@@ -15,7 +15,7 @@ export const shippingCapabilities = {
   'shipping.push_plan': { description: 'Review a source push to the saved private GitHub repository and its existing default branch. Never writes to GitHub.', risk: 'read',
     properties: { repo: { type: 'string', description: 'Optional saved repository in owner/name form.' }, branch: { type: 'string' } } },
   'shipping.push': { description: 'Ask the owner to approve this exact plan in the current Jenzi window, then push it once. Never takes credentials or an approval flag.', risk: 'write',
-    properties: { planId: { type: 'string' } }, required: ['planId'] },
+    properties: { planId: { type: 'string' } }, required: ['planId'], inputExample: { planId: 'plan-example' } },
 } as const;
 
 export const isShippingTool = (tool: unknown): tool is keyof typeof shippingCapabilities =>

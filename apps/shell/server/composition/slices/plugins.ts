@@ -12,11 +12,12 @@ export const pluginsEffects = {
   'plugins.disable': ['write'], 'plugins.remove': ['delete'],
 } as const satisfies Record<PluginsToolId, readonly ToolEffect[]>;
 
-export const pluginsCapabilities = Object.fromEntries(pluginToolCatalog.map(({ name, description, inputSchema }) => {
+export const pluginsCapabilities = Object.fromEntries(pluginToolCatalog.map(tool => {
+  const { name, description, inputSchema } = tool;
   const id = toShellId(name);
   const { properties, required } = inputSchema as unknown as CapabilityInputSchema;
-  return [id, { description, risk: id === 'plugins.list' ? 'read' : 'write', properties, required }] as const;
-})) as Record<PluginsToolId, { description: string; risk: 'read' | 'write' } & Omit<CapabilityInputSchema, 'type'>>;
+  return [id, { description, risk: id === 'plugins.list' ? 'read' : 'write', properties, required, inputExample: 'inputExample' in tool ? tool.inputExample : undefined }] as const;
+})) as Record<PluginsToolId, { description: string; risk: 'read' | 'write'; inputExample?: { id: string } } & Omit<CapabilityInputSchema, 'type'>>;
 
 export type PluginSurfaceHandlers = Parameters<typeof createPluginSurfaceHost>[0]['handlers'];
 export async function bindPlugins(dataDir: string, handlers?: PluginSurfaceHandlers) {

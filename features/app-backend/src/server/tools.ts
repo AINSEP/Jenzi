@@ -8,9 +8,13 @@ type Card = { title: string; description: string; details: { label: string; valu
 type Scope = { entries: OwnerEntriesAccess; onConfirm?: (card: Card) => Promise<'confirm' | 'deny'>; onToolActivity?: () => void };
 
 export const appEntryToolCatalog = entriesAgentToolCatalog.map(tool => {
+  if (tool.name === 'collections_entry_update') return { ...tool, inputExample: { id: 'entry-example', expectedVersion: 1, title: 'Updated example' } };
+  if (tool.name === 'collections_entry_publish' || tool.name === 'collections_entry_unpublish') {
+    return { ...tool, inputExample: { id: 'entry-example', expectedVersion: 1 } };
+  }
   if (tool.name !== 'collections_entry_create' || !tool.inputSchema) return tool;
   const { bodyJson: _unsupported, ...properties } = tool.inputSchema.properties as Record<string, unknown>;
-  return { ...tool, inputSchema: { ...tool.inputSchema, properties } };
+  return { ...tool, inputSchema: { ...tool.inputSchema, properties }, inputExample: { type: 'article', slug: 'example', title: 'Example' } };
 });
 
 /** Tovu's packaged entry registrations with Jenzi's app owner and live-action confirmation ports. */

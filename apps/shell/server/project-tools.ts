@@ -66,7 +66,7 @@ const capabilities = {
   ...agentPluginCapabilities,
   ...skillsCapabilities,
   'observability.status': { description: 'Read local incident capture and export status without reading any credentials.', risk: 'read', properties: {} },
-  'apps.list': { description: 'List existing Jenzi apps with their IDs, names and platforms.', risk: 'read', properties: {} },
+  'apps.list': { description: 'List existing Jenzi apps with their IDs, names and platforms.', risk: 'read', properties: {}, required: [], additionalProperties: false },
   'apps.open': { description: 'Finish by opening the result in the calling Jenzi window. Use appId and tab (Code, Diff, Preview, Design, Phone, or Secrets). Secrets opens the app tab’s Secrets page, scoped to that app. Use file with Code or boardId and screenId with Design. Returns the validated route and selection and queues one landing for the end of the turn. Without a caller window it only returns the destination.',
     risk: 'write', properties: {
       appId: { type: 'string' }, id: { type: 'string', description: 'Legacy alias for appId.' },
@@ -88,16 +88,16 @@ const capabilities = {
   'shell.back': { description: 'Go back one page in the calling Jenzi window after the turn. Never leaves Jenzi.', risk: 'write', properties: {} },
   'shell.forward': { description: 'Go forward one page in the calling Jenzi window after the turn.', risk: 'write', properties: {} },
   'apps.delete': { description: 'Move a Jenzi app to Trash. This can be undone.', risk: 'write',
-    properties: { id: { type: 'string' } }, required: ['id'] },
+    properties: { id: { type: 'string' } }, required: ['id'], inputExample: { id: 'app-example' } },
   'secrets.list': { description: 'List global secret metadata and, in a project chat, that project’s secret metadata. Values are never returned.', risk: 'read', properties: {} },
   'secrets.delete': { description: 'Ask the owner to approve removing a stored secret. Provide its ID, never the value.', risk: 'write',
-    properties: { id: { type: 'string' } }, required: ['id'] },
+    properties: { id: { type: 'string' } }, required: ['id'], inputExample: { id: 'secret-example' } },
   'trash.list': { description: 'List apps, Design boards and screens in Trash and their item IDs.', risk: 'read',
     properties: { cursor: { type: 'string' } } },
   'trash.restore': { description: 'Restore items using their entityType and entityId from trash.list.', risk: 'write',
     properties: { items: trashTargets }, required: ['items'] },
   'trash.purge': { description: 'Ask the owner to approve permanently deleting items from Trash. Pass the Trash row IDs from trash.list.', risk: 'write',
-    properties: { ids: trashIds }, required: ['ids'] },
+    properties: { ids: trashIds }, required: ['ids'], inputExample: { ids: ['trash-example'] } },
   'apps.create': { description: 'Create a Jenzi project. Use react or vue for browser, expo for mobile, or linked for the paired Web + Expo task template.', risk: 'write', properties: { name: { type: 'string' }, platform: platformInput }, required: ['name'] },
   'workspace.rename_app': { description: 'Rename the current Jenzi app. This updates its displayed name without moving or rebuilding the project.', risk: 'write', properties: { name: { type: 'string' } }, required: ['name'] },
   'workspace.read': { description: 'List the current project files. Pass a path to read that file.', risk: 'read', properties: { path: { type: 'string' } } },
@@ -105,7 +105,7 @@ const capabilities = {
   'workspace.terminal': { description: 'Ask the owner to open, close or interrupt the terminal on the current visible Workbench. No shell command, cwd, stdin or output is available through this tool.',
     risk: 'write', properties: { action: { type: 'string', enum: ['open', 'close', 'interrupt'] } }, required: ['action'] },
   'workspace.turns': { description: 'List up to ten recent AI turns with source changes, newest first, to find a turnId for undo.', risk: 'read', properties: {} },
-  'workspace.undo_turn': { description: 'Restore source edited in a recent AI turn in one build-gated revision. Requires owner confirmation for unverified edits. Reports conflicts without writing anything and returns created paths as needsDelete. After a successful undo, use apps.open with tab Diff to show the result unless the owner asks to stay.', risk: 'write', properties: { turnId: { type: 'string' } }, required: ['turnId'] },
+  'workspace.undo_turn': { description: 'Restore source edited in a recent AI turn in one build-gated revision. Requires owner confirmation for unverified edits. Reports conflicts without writing anything and returns created paths as needsDelete. After a successful undo, use apps.open with tab Diff to show the result unless the owner asks to stay.', risk: 'write', properties: { turnId: { type: 'string' } }, required: ['turnId'], inputExample: { turnId: 'turn-example' } },
   'workspace.delete_files': { description: 'Delete specific editable source paths in one build-gated revision, only after owner approval. Use after undo only if the owner wants the created files removed.', risk: 'write', properties: { paths: pathsInput }, required: ['paths'] },
   'workspace.add_package': { description: 'Request owner approval to download one exact npm package for this React app’s Preview. Pass a registry package name and exact semver version. Does not edit app source. Expo and linked apps are not yet supported.',
     risk: 'write', properties: { name: { type: 'string' }, version: { type: 'string' } }, required: ['name', 'version'] },
@@ -126,7 +126,7 @@ const capabilities = {
     } } },
   'workspace.build': { description: 'Compile the current project and return the build result.', risk: 'write', properties: {} },
   'workspace.refresh_preview': { description: 'Rebuild Preview from the current files and notify open previews.', risk: 'write', properties: {} },
-} satisfies Record<string, { description: string; risk: CapabilityDef['risk'] } & Omit<CapabilityInputSchema, 'type'>>;
+} satisfies Record<string, { description: string; risk: CapabilityDef['risk']; inputExample?: CapabilityDef['inputExample'] } & Omit<CapabilityInputSchema, 'type'>>;
 
 type ProjectTool = keyof typeof capabilities;
 type DesignTool = keyof typeof designCapabilities;
@@ -150,17 +150,18 @@ const availableIn = (tool: string, workspace: boolean) => tool === 'apps.open' |
 const toolIds = Object.keys(capabilities) as ProjectTool[];
 
 function catalogEntry(tool: ProjectTool): { tool: ProjectTool; capability: CapabilityDef } {
-  const { description, risk, ...schema } = capabilities[tool];
+  const { description, risk, inputExample, ...schema } = capabilities[tool] as Omit<CapabilityInputSchema, 'type'> & Pick<CapabilityDef, 'description' | 'risk' | 'inputExample'>;
   const capability: CapabilityDef = { id: tool.replace('.', '_'), description, risk, surface: 'server',
-    inputSchema: { type: 'object', additionalProperties: false, ...schema } };
+    inputSchema: { type: 'object', additionalProperties: false, ...schema }, inputExample };
   return { tool, capability };
 }
 export const serverLogsToolId = 'system_read_server_logs';
 // Packaged domain registrations own their full JSON Schemas. In particular, a settings value
 // can be any JSON until the ledger validates it against the selected definition.
-function domainCatalogEntry({ name, description, inputSchema, sideEffects }: Pick<AgentToolDefinition, 'name' | 'description' | 'inputSchema' | 'sideEffects'>) {
+function domainCatalogEntry({ name, description, inputSchema, inputExample, usageNotes, sideEffects }:
+  Pick<AgentToolDefinition, 'name' | 'description' | 'inputSchema' | 'inputExample' | 'usageNotes' | 'sideEffects'>) {
   return { tool: name, capability: {
-    id: name, description, risk: sideEffects === 'none' ? 'read' : 'write', surface: 'server', inputSchema,
+    id: name, description, risk: sideEffects === 'none' ? 'read' : 'write', surface: 'server', inputSchema, inputExample, usageNotes,
   } satisfies Omit<CapabilityDef, 'inputSchema'> & Pick<AgentToolDefinition, 'inputSchema'> };
 }
 export const engineToolCatalog = (workspace: boolean, appEntries = false, desktopMemory = false) => [
@@ -747,7 +748,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       };
       return {
         descriptor: { id: tool, description: capability.description, inputSchema: capability.inputSchema,
-          readOnly: capability.risk === 'read',
+          readOnly: capability.risk === 'read', inputExample: capability.inputExample,
           // Ship uses the same window delegate inside its handler, after taking the exact reviewed plan.
           requiresConfirmation: tool !== 'shipping.push' &&
             (tool === 'workspace.terminal' || needsApproval(isDesignTool(tool) ? [designCapabilities[tool].risk] : effects[tool])),
