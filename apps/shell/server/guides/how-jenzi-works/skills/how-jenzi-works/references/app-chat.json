@@ -1,10 +1,29 @@
 {
   "page": "agent-chat",
   "shows": "The dock conversation. Inside an app, source tools and the native CLI working directory are scoped to that app. Lobby chat has no source project.",
+  "appMemory": "For memory UI in a web app you build, load references/app-memory.json. The desktop diagnostics tool is not the app's sampler.",
   "tools": {
+    "diagnostics.memory.get": "When offered by the desktop shell, read memory and CPU for Jenzi and owned preview processes. Null is unavailable, not zero. Do not present shared-process previews as separately measured.",
     "shell.page_context": "Read the underlying page, app, tab, and selection. This is a snapshot of the calling window, not a new navigation.",
+    "shipping.download": "Make an expiring owner-only ZIP link for this React app’s saved source.",
+    "shipping.connect": "Open this app’s Ship page for the owner to enter and verify a GitHub token. Never ask for the token in chat.",
+    "shipping.connections": "List only app-scoped GitHub connection metadata.",
+    "shipping.verify": "Verify the selected saved GitHub connection without changing it.",
+    "shipping.push_plan": "Inspect a push of the saved React source and dependency pins to the connected private repo and its existing default branch. Does not write to GitHub.",
+    "shipping.push": "Use the planId in the same app and window to open a fresh owner approval card. Never submit an approval flag or token. Only report a commit when the tool returns its SHA and link. This does not deploy to Pages.",
     "workspace.rename_app": "Save the current app's displayed name without rebuilding or moving its files.",
-    "apps.open": "After the rename, show the app workspace with its saved heading. Use appId and tab Code or Preview as appropriate."
+    "apps.open": "After the rename, show the app workspace with its saved heading. Use appId and tab Code or Preview as appropriate.",
+    "shell.open_page": "Use page skills or integrations to open the corresponding Add-ons page without leaving this project's chat.",
+    "skills.list": "List profile-wide standalone skills and their tool IDs and enabled status.",
+    "skills.files": "Inspect the installed package by toolId. To use enabled guidance, call the skill's own tool and pass file for a bundled reference.",
+    "skills_install": "Install from a public GitHub URL after the owner approves the download. Only the owner can select local files.",
+    "skills.set_enabled": "Set profile-wide activation by toolId.",
+    "skills.remove": "Request owner approval to remove the installed standalone skill by toolId.",
+    "external_mcp_list": "Find anonymous hosted MCP connections and their saved grants.",
+    "external_mcp_save": "Propose one anonymous connection, edit its details or change verified tool access. The owner confirms every save. Start with zero grants and use the Integrations Tools picker for initial access.",
+    "external_mcp_probe_connection": "Test the saved server live and list its tools without invoking any.",
+    "external_mcp_get_admissions": "Read the assistant's actual external tool admissions and connection failures.",
+    "external_mcp_delete": "Ask the owner to remove a saved integration by serverId. Confirmation is required before removal."
   },
   "approval": "Ordinary local field changes need no extra approval. The owner controls sending chat messages, attaching files and approving global Antigravity setup. For workspace package downloads and source deletion, use the typed tool and wait for the owner’s confirmation card. For undo and its Diff landing, load references/diff.json."
 }

@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "probe-widget",
+  "name": "Probe widget",
+  "version": "1.0.0",
+  "surfaces": [{
+    "id": "main",
+    "title": "Probe",
+    "entry": "ui/index.html",
+    "files": ["ui/app.js", "ui/surface-client.js"],
+    "actions": [{ "name": "ping", "input": { "type": "object" } }]
+  }]
+}

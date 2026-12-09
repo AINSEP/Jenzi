@@ -184,7 +184,8 @@ test('the web preview stays readable when the assistant narrows a desktop worksp
   const page = await browser.newPage({ viewport: { width: 1024, height: 760 } });
   await page.goto(shell.url + '/workspace?app=' + id);
   const dock = page.getByRole('complementary', { name: 'Assistant' });
-  if (!await dock.isVisible()) await page.getByRole('button', { name: 'Agent chat', exact: true }).click();
+  // Open the dock from the top bar without leaving the workspace.
+  if (!await dock.isVisible()) await page.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
   await visible(dock);
   await page.getByRole('tab', { name: 'Preview' }).click();
   const web = page.locator('iframe[title="React web preview"]');

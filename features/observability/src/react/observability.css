@@ -1,0 +1,101 @@
+/* Tovu apps/admin/src/styles.css: Observability's page-flow layout. */
+.settings-ui-section--page-flow,
+.settings-ui-section--page-flow .jini-tabbed-dialog,
+.settings-ui-section--page-flow .jini-tabbed-dialog-body {
+  height: auto;
+  max-height: none;
+}
+.settings-ui-section--page-flow .jini-tabbed-dialog {
+  width: auto;
+  overflow: visible;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: var(--jini-panel-shadow-flat);
+}
+.settings-ui-section--page-flow .jini-tabbed-dialog-content {
+  overflow: visible;
+  overscroll-behavior: auto;
+}
+.settings-ui-section--page-flow .jini-tabbed-dialog-head { display: none; }
+.settings-ui-section--page-flow .jini-tabbed-dialog-content { padding-inline: 0; }
+.settings-ui-section--page-flow.observability-section .jini-tabbed-dialog-content { max-width: none; }
+.observability-page-title { display: flex; align-items: center; gap: var(--space-2); }
+
+/* Tovu apps/admin/src/styles.css: “Page mode: settings nav as a top tab strip”.
+   Jini still owns the markup and the button semantics. Only this screen opts in. */
+.observability-section .jini-tabbed-dialog--inline .jini-tabbed-dialog-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.observability-section .jini-tabbed-dialog--inline .jini-tabbed-dialog-sidebar {
+  flex: 0 0 auto;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 0 2px;
+  padding: 0 var(--jini-modal-padding);
+  background: transparent;
+  border-right: none;
+  border-bottom: 1px solid var(--jini-border);
+  overflow: visible;
+}
+.observability-section .jini-tabbed-dialog--inline .jini-tabbed-dialog-nav-item {
+  width: auto;
+  grid-template-columns: auto auto;
+  gap: 7px;
+  padding: 9px 11px;
+  border-radius: var(--jini-radius-sm) var(--jini-radius-sm) 0 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  color: var(--jini-text-muted);
+}
+.observability-section .jini-tabbed-dialog--inline .jini-tabbed-dialog-nav-item strong { white-space: nowrap; }
+.observability-section .jini-tabbed-dialog--inline .jini-tabbed-dialog-nav-item.active,
+.observability-section .jini-tabbed-dialog--inline .jini-tabbed-dialog-nav-item.active:hover {
+  background: transparent;
+  color: var(--selected-text);
+  border-bottom-color: var(--selected-ring);
+}
+.observability-section .jini-tabbed-dialog--inline .jini-tabbed-dialog-nav-item.active svg,
+.observability-section .jini-tabbed-dialog--inline .jini-tabbed-dialog-nav-item.active .jini-tabbed-dialog-nav-icon { opacity: 1; }
+.observability-section .jini-tabbed-dialog--inline .jini-tabbed-dialog-sidebar-toggle { display: none; }
+.observability-section .jini-tabbed-dialog--inline .jini-tabbed-dialog-content {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* Tovu's pane-width rule for Observability, adapted to Jini's prefixed classes. */
+@container admin-content (max-width: 620px) {
+  .observability-section .jini-tabbed-dialog--inline .jini-tabbed-dialog-sidebar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+    padding-inline: 0;
+    border-bottom: none;
+    box-shadow: var(--jini-panel-shadow-divider);
+    mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 32px), transparent);
+  }
+  .observability-section .jini-tabbed-dialog--inline .jini-tabbed-dialog-nav-item {
+    flex-shrink: 0;
+    margin-bottom: 0;
+    padding-inline: 6px;
+    gap: 5px;
+  }
+  .observability-section .jini-tabbed-dialog--inline .jini-tabbed-dialog-nav-item strong { font-size: 12px; }
+}
+
+/* Tovu's host anchor and Classic link tokens, scoped to the docs link. */
+.observability-section { --link: oklch(45% 0.13 250); }
+[data-color-scheme="dark"] .observability-section { --link: oklch(74% 0.11 245); }
+.observability-section a[data-agent-element="observability-otel-docs-link"] {
+  color: var(--link);
+  text-decoration: none;
+}
+.observability-section a[data-agent-element="observability-otel-docs-link"]:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

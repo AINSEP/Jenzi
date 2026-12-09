@@ -1,0 +1,390 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { actionFixture, toolOutput } from './action-fixture.mjs';
+
+const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
+const path = '/api/admin/v1/workspaces/local/mcp-servers';
+const serverId = 'round-b';
+const id = '/' + serverId;
+const remotePort = Number(process.env.JENZI_E2E_MCP_PORT ?? 5489);
+const remoteUrl = `http://127.0.0.1:${remotePort}/mcp`;
+const serverFields = { label: 'Round B fixture', transport: 'streamable_http', authMode: 'none', url: remoteUrl };
+const lookup = 'lookup_fixture';
+const remove = 'delete_fixture';
+const timeout = { timeout: 120_000 };
+const descriptor = (name, readOnlyHint) => ({
+  name, description: 'Round B fixture operation ' + name,
+  inputSchema: { type: 'object', properties: { item: { type: 'string' } }, required: ['item'] },
+  annotations: { readOnlyHint },
+});
+
+async function fixture(t, { withRemote = true, useLoopback = true, probeCodex = false, agyConfigHome } = {}) {
+  assert.ok(scratchRoot, 'Set JENZI_TEST_SCRATCH_ROOT to the MCP scratch directory');
+  const repoRoot = join(scratchRoot, 'fixture-checkout');
+  await mkdir(repoRoot, { recursive: true });
+  const calls = [];
+  const messages = [];
+  if (withRemote) {
+    const remote = createServer(async (req, res) => {
+      if (req.method === 'DELETE' || req.method === 'GET') return res.writeHead(405).end();
+      let raw = '';
+      for await (const chunk of req) raw += chunk;
+      const { jsonrpc, id: callId, method, params } = JSON.parse(raw);
+      messages.push(method);
+      if (method === 'notifications/initialized') return res.writeHead(202).end();
+      let result;
+      if (method === 'initialize') result = { protocolVersion: params.protocolVersion,
+        serverInfo: { name: 'round-b-fixture', version: '1' }, capabilities: { tools: {} } };
+      if (method === 'tools/list') result = { tools: [descriptor(lookup, true), descriptor(remove, false)] };
+      if (method === 'tools/call') {
+        calls.push(params);
+        result = { content: [{ type: 'text', text: 'fixture:' + params.arguments.item }] };
+      }
+      res.writeHead(result ? 200 : 400, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ jsonrpc, id: callId, result }));
+    });
+    await new Promise((resolve, reject) => remote.once('error', reject).listen(remotePort, '127.0.0.1', resolve));
+    t.after(() => new Promise(resolve => remote.close(resolve)));
+  }
+  const app = await actionFixture(t, { scratchRoot, sandbox: true, probeCodex, shellOptions: {
+    repoRoot, agyConfigHome, ...(useLoopback ? { externalMcpTestOrigin: new URL(remoteUrl).origin } : {}),
+  } });
+  const request = (method, suffix = '', body, { headers = {}, base = path } = {}) => fetch(app.url + base + suffix, {
+    method, headers: { origin: app.url, 'sec-fetch-site': 'same-origin', accept: 'application/json',
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const json = async (status, method, suffix, body, options) => {
+    const response = await request(method, suffix, body, options);
+    assert.equal(response.status, status, method + ' MCP' + (suffix ?? '') + ' should return ' + status);
+    assert.match(response.headers.get('content-type') ?? '', /^application\/json/, 'MCP must reach the API, not the SPA');
+    return response.json();
+  };
+  const save = (fields = {}) => json(200, 'PUT', id, { ...serverFields, ...fields });
+  const list = async () => (await json(200, 'GET')).servers;
+  return { ...app, json, save, list, calls, messages };
+}
+
+test('MCP HTTP saves no grants, probes, changes access and survives restart', timeout, async t => {
+  const { save, json, list, calls, restartShell } = await fixture(t);
+  const { server } = await save();
+  assert.deepEqual(server.allowedToolNames, []);
+  assert.deepEqual(server.writeAllowedToolNames, []);
+  await restartShell();
+  assert.deepEqual(await list(), [server]);
+  const probe = await json(200, 'POST', id + '/probe', {});
+  assert.deepEqual(probe.tools.map(tool => tool.remoteName), [lookup, remove]);
+  const admissions = await json(200, 'GET', '/admissions');
+  assert.ok(admissions.connections.some(row => row.connectionId === serverId), JSON.stringify(admissions));
+  await save({ allowedToolNames: lookup });
+  assert.deepEqual((await list())[0].allowedToolNames, [lookup]);
+  await save({ enabled: false, allowedToolNames: lookup });
+  await restartShell();
+  assert.equal((await list())[0].enabled, false);
+  await json(200, 'DELETE', id);
+  await restartShell();
+  assert.deepEqual(await list(), []);
+  assert.deepEqual(calls, []);
+});
+
+test('MCP HTTP refuses requests outside the local owner boundary', timeout, async t => {
+  const { json, list } = await fixture(t, { withRemote: false });
+  for (const headers of [{ 'sec-fetch-site': 'cross-site' }, { origin: 'https://other.invalid' }, { authorization: 'Bearer fixture' }]) {
+    await json(403, 'PUT', id, serverFields, { headers });
+  }
+  await json(404, 'GET', '', undefined, { base: path.replace('/local/', '/somewhere-else/') });
+  assert.deepEqual(await list(), []);
+});
+
+test('MCP HTTP refuses unsupported transports and sign-in inputs', timeout, async t => {
+  const { json, list, messages } = await fixture(t);
+  for (const fields of [{ transport: 'stdio', command: 'no-process' }, { url: 'file:///no-file' },
+    { url: 'http://example.invalid/mcp' },
+    { authMode: 'oauth' }, { authMode: 'static_env' }, { accessToken: 'not-a-real-token' },
+    { url: 'https://user:pass@example.invalid/mcp' }]) {
+    await json(400, 'PUT', id, { ...serverFields, ...fields });
+  }
+  assert.deepEqual(await list(), []);
+  assert.deepEqual(messages, []);
+});
+
+test('MCP HTTP never connects to loopback without the fixture port', timeout, async t => {
+  const { save, json, messages } = await fixture(t, { useLoopback: false });
+  await save();
+  await json(502, 'POST', id + '/probe', {});
+  assert.deepEqual(messages, []);
+});
+
+const toolId = name => 'mcp__' + serverId + '__' + name;
+const search = { toolId: 'search_tools', input: { query: 'lookup_fixture' } };
+const invoke = (name, item) => ({ toolId: toolId(name), input: { item } });
+
+test('MCP AI discovers a newly granted tool and calls it exactly once', timeout, async t => {
+  const { save, turn, calls, profile } = await fixture(t);
+  const threadId = randomUUID();
+  let previousReplyId;
+  async function resumed(steps, message) {
+    const replyId = randomUUID();
+    const result = await turn(steps, undefined, { threadId, replyId, previousReplyId, message });
+    previousReplyId = replyId;
+    return result;
+  }
+  await save();
+  const unavailable = await resumed([search, invoke(lookup, 'not granted')], 'Look up the fixture if it is available.');
+  assert.ok(!JSON.stringify(unavailable.results[0]).includes(toolId(lookup)));
+  assert.deepEqual(calls, []);
+  await save({ allowedToolNames: lookup });
+  const { results } = await resumed([search, invoke(lookup, 'allowed')], 'Find the Round B fixture lookup and look up allowed.');
+  assert.ok(JSON.stringify(results[0]).includes(toolId(lookup)), 'Granted MCP tool is missing from chat discovery');
+  assert.match(JSON.stringify(toolOutput(results[1], toolId(lookup))), /fixture:allowed/);
+  assert.deepEqual(calls, [{ name: lookup, arguments: { item: 'allowed' } }]);
+  await save({ enabled: false, allowedToolNames: lookup });
+  const disabled = await resumed([search, invoke(lookup, 'disabled')], 'Try that lookup again if it is still available.');
+  assert.ok(!JSON.stringify(disabled.results[0]).includes(toolId(lookup)));
+  assert.equal(calls.length, 1);
+  assert.ok((await readFile(join(dirname(profile), 'launches.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse)
+    .some(row => row.resume), 'Expected the CLI to resume its prior conversation');
+});
+
+test('MCP AI enforces per-call protected approval and stale revocation', timeout, async t => {
+  const { save, turn, calls } = await fixture(t);
+  await save({ allowedToolNames: remove, writeAllowedToolNames: remove });
+  const declines = [
+    { decision: 'deny', before: async () => {} },
+    { decision: 'approve', before: async () => { await save({ enabled: false }); } },
+  ];
+  for (const { decision, before } of declines) {
+    const { approvals } = await turn([invoke(remove, decision)], undefined, {
+      onApproval: async () => { assert.deepEqual(calls, []); await before(); return decision; },
+    });
+    assert.equal(approvals, 1, 'Protected external tool must request owner approval');
+    assert.deepEqual(calls, []);
+  }
+  await save({ allowedToolNames: remove, writeAllowedToolNames: remove });
+  const accepted = await turn([invoke(remove, 'approved')], undefined, { onApproval: () => 'approve' });
+  assert.equal(accepted.approvals, 1);
+  assert.deepEqual(calls, [{ name: remove, arguments: { item: 'approved' } }]);
+});
+
+test('MCP AI routes a granted tool through the Codex bridge', timeout, async t => {
+  const { save, probe, calls } = await fixture(t, { probeCodex: true });
+  await save({ allowedToolNames: lookup });
+  await probe('codex', 'Look up the Round B fixture. Fixture delegated MCP lookup');
+  assert.deepEqual(calls, [{ name: lookup, arguments: { item: 'codex' } }]);
+});
+
+test('MCP AI routes a granted tool through the Antigravity bridge', timeout, async t => {
+  const agyConfigHome = await mkdtemp(join(scratchRoot, 'agy-config-'));
+  const { save, call, request, calls, profile } = await fixture(t, { agyConfigHome });
+  const source = await readFile(new URL('./fixtures/agy.mjs', import.meta.url), 'utf8');
+  const launchLog = join(dirname(profile), 'agy-launch.jsonl');
+  await writeFile(join(dirname(profile), 'bin', 'agy'), source
+    .replace('__NODE__', process.execPath)
+    .replace("'__REGISTRY__'", JSON.stringify(join(agyConfigHome, '.gemini/config/mcp_config.json')))
+    .replace("'__SETTINGS__'", JSON.stringify(join(agyConfigHome, '.gemini/antigravity-cli/settings.json')))
+    .replace("'__LAUNCH_LOG__'", JSON.stringify(launchLog))
+    .replace("'execute_readonly_delegated_tool'", "'execute_delegated_tool'")
+    .replace("toolId: 'apps.list', input: {}", `toolId: '${toolId(lookup)}', input: { item: 'agy' }`), { mode: 0o700 });
+  const { token } = await call('agent.agy_setup_offer', {});
+  await call('agent.agy_setup_answer', { token, decision: 'approve' });
+  await save({ allowedToolNames: lookup });
+  const response = await request('agent.reply', { selection: { agentId: 'antigravity' }, preferSubagents: false,
+    prompt: 'Look up the Round B fixture.' }, 'text/event-stream');
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /^event: end$/m);
+  const launch = JSON.parse((await readFile(launchLog, 'utf8')).trim());
+  assert.match(JSON.stringify(launch.result), /fixture:agy/, 'Antigravity did not reach the granted external tool');
+  assert.deepEqual(calls, [{ name: lookup, arguments: { item: 'agy' } }]);
+});
+
+test('MCP UI opens the no-sign-in connection form', timeout, async t => {
+  const { page, list } = await fixture(t);
+  const tab = await page('/addons/integrations', { waitUntil: 'commit' });
+  const snap = name => tab.screenshot({ path: join(scratchRoot, 'shots', name + '.png'), fullPage: true });
+  tab.on('console', message => { if (message.type() === 'error') t.diagnostic(message.text()); });
+  tab.on('response', response => { if (response.status() >= 400) t.diagnostic(`${response.status()} ${new URL(response.url()).pathname}`); });
+  await tab.getByRole('heading', { name: 'Integrations', exact: true }).waitFor({ timeout: 55_000 }).catch(async error => {
+    t.diagnostic((await tab.locator('body').innerText()).slice(0, 1000));
+    await snap('diagnostic-startup');
+    throw error;
+  });
+  const add = tab.getByRole('button', { name: 'Add server', exact: true });
+  await add.waitFor({ timeout: 8000 });
+  await tab.getByText('No MCP servers configured.', { exact: true }).waitFor({ timeout: 8000 });
+  await snap('integrations-empty');
+  await add.click();
+  const url = tab.getByRole('textbox', { name: /^URL\b/ });
+  await url.waitFor({ timeout: 8000 });
+  assert.equal(await tab.getByRole('combobox', { name: /sign-in|transport|credentials|connection type/i }).count(), 0);
+  await snap('integrations-add');
+  await tab.getByRole('textbox', { name: /^ID\b/ }).fill(serverId);
+  await url.fill(remoteUrl);
+  await tab.locator('form').filter({ has: url }).getByRole('button', { name: 'Add server', exact: true }).click();
+  const tools = tab.getByRole('button', { name: /Open tool permissions/ });
+  await tools.waitFor({ timeout: 8000 });
+  assert.deepEqual((await list())[0].allowedToolNames, []);
+  const staleAdmissions = await tab.getByText(/Restart the assistant to load it/).waitFor({ state: 'hidden', timeout: 5000 })
+    .then(() => false, () => true);
+  await snap('integrations-configured');
+  await tools.click();
+  const picker = tab.getByRole('dialog');
+  await picker.getByRole('checkbox', { name: new RegExp(lookup) }).check({ timeout: 8000 }).catch(async error => {
+    t.diagnostic((await tab.locator('body').innerText()).slice(-1500));
+    await snap('diagnostic-picker');
+    throw error;
+  });
+  await snap('integrations-tools');
+  const pickerStyle = await picker.evaluate(node => {
+    const { display, flexDirection, backgroundColor } = getComputedStyle(node);
+    return { display, flexDirection, backgroundColor };
+  });
+  await picker.getByRole('button', { name: 'Save', exact: true }).click();
+  await tools.waitFor({ timeout: 8000 });
+  await picker.getByRole('button', { name: 'Close', exact: true }).click();
+  await tab.reload({ waitUntil: 'commit' });
+  await tab.getByRole('button', { name: /Open tool permissions.*1 enabled/ }).waitFor({ timeout: 8000 });
+  assert.deepEqual((await list())[0].allowedToolNames, [lookup]);
+  const toggle = tab.getByRole('checkbox', { name: /^Enable /i });
+  await toggle.click();
+  await tab.getByRole('checkbox', { name: /^Enable /i, checked: false }).waitFor({ timeout: 8000 });
+  assert.equal((await list())[0].enabled, false);
+  const removeButton = tab.getByRole('button', { name: 'Remove', exact: true });
+  await removeButton.click();
+  const dialog = tab.getByRole('dialog', { name: /remove/i });
+  await dialog.waitFor({ timeout: 8000 });
+  await snap('integrations-remove');
+  await dialog.getByRole('button', { name: /cancel/i }).click();
+  assert.equal((await list()).length, 1);
+  await removeButton.click();
+  await dialog.getByRole('button', { name: /remove/i }).click();
+  await tools.waitFor({ state: 'detached' });
+  assert.deepEqual(await list(), []);
+  assert.deepEqual({ dialogLayout: pickerStyle.display + ' ' + pickerStyle.flexDirection,
+    dialogOpaque: pickerStyle.backgroundColor !== 'rgba(0, 0, 0, 0)', staleAdmissions },
+  { dialogLayout: 'flex column', dialogOpaque: true, staleAdmissions: false },
+  'Tools needs Tovu’s flex layout and opaque surface, and admissions must refresh after saving');
+});
+
+test('Integrations clears diagnostics and restart notice when a server is switched off', timeout, async t => {
+  const { page, save, json, list } = await fixture(t);
+  await save({ allowedToolNames: lookup });
+  const { connections } = await json(200, 'GET', '/admissions');
+  assert.ok(connections.some(row => row.connectionId === serverId && row.report.admitted.some(tool => tool.remoteName === lookup)),
+    'The fixture tool must be admitted before disabling the server');
+  const tab = await page('/addons/integrations', { waitUntil: 'commit' });
+  const toggle = tab.getByRole('checkbox', { name: /^Enable /i, checked: true });
+  await toggle.click({ timeout: 25_000 });
+  await tab.getByRole('checkbox', { name: /^Enable /i, checked: false }).waitFor({ timeout: 8_000 });
+  assert.equal((await list())[0].enabled, false);
+  const diagnostics = tab.locator('.external-mcp-drift-connection').filter({ has: tab.getByRole('heading', { name: serverId, exact: true }) });
+  const restart = tab.getByText(/Restart the assistant to unload it/);
+  const refreshed = await json(200, 'GET', '/admissions');
+  const stillReported = refreshed.connections.some(row => row.connectionId === serverId);
+  const expectedState = stillReported ? 'visible' : 'hidden';
+  await restart.waitFor({ state: expectedState, timeout: 5_000 }).catch(() => {});
+  if (process.env.JENZI_E2E_SCREENSHOTS) await tab.screenshot({
+    path: join(process.env.JENZI_E2E_SCREENSHOTS, `integrations-disabled-${process.env.JENZI_POLISH_PHASE}.png`), fullPage: true,
+  });
+  assert.deepEqual({ stillReported, diagnostics: await diagnostics.isVisible(), restart: await restart.allTextContents() },
+    { stillReported: false, diagnostics: false, restart: [] },
+    'Disabling the server must clear its diagnostics and restart notice without a restart');
+});
+
+test('polish 2: Integrations Tools sits inside the server row card', timeout, async t => {
+  const { page, save } = await fixture(t);
+  await save();
+  const tab = await page('/addons/integrations', { waitUntil: 'commit' });
+  const tools = tab.getByRole('button', { name: /Open tool permissions/ });
+  await tools.waitFor();
+  await tab.screenshot({ path: join(scratchRoot, 'shots', `integrations-row-${process.env.JENZI_POLISH_PHASE}.png`), fullPage: true });
+  const insideCard = await tools.evaluate(button => {
+    const row = button.closest('.external-mcp-source-row');
+    const card = row?.querySelector('[data-testid="source-config-item-card"]');
+    return Boolean(card && (card.contains(button) || (
+      parseFloat(getComputedStyle(row).borderTopWidth) > 0 &&
+      getComputedStyle(card).backgroundColor === 'rgba(0, 0, 0, 0)' &&
+      button.getBoundingClientRect().right < row.getBoundingClientRect().right
+    )));
+  });
+  assert.ok(insideCard, 'Tools and the server controls should share a single bordered card');
+  await tools.click();
+  await tab.getByRole('dialog').getByRole('checkbox', { name: new RegExp(lookup) }).waitFor();
+});
+
+test('MCP AI lists the same roster as the owner screen', timeout, async t => {
+  const { turn, list, save } = await fixture(t);
+  await save();
+  const { results } = await turn([{ toolId: 'external_mcp_list', input: {}, read: true }], undefined, {
+    message: 'List my external MCP integrations.',
+  });
+  const roster = (await list()).map(({ builtIn, ...server }) => {
+    assert.equal(builtIn, false); // The admin route adds ownership metadata for its row controls.
+    return server;
+  });
+  assert.equal(roster.length, 1);
+  assert.deepEqual(toolOutput(results[0], 'external_mcp_list').servers, roster);
+});
+
+test('MCP AI probes and reads live admissions without calling remote tools', timeout, async t => {
+  const { turn, save, calls } = await fixture(t);
+  await save();
+  const steps = [{ toolId: 'external_mcp_probe_connection', input: { id: serverId } },
+    { toolId: 'external_mcp_get_admissions', input: {} }];
+  const { results } = await turn(steps, undefined, { message: 'Test the Round B connection and inspect live admissions.' });
+  assert.deepEqual(toolOutput(results[0], steps[0].toolId).tools.map(tool => tool.remoteName), [lookup, remove]);
+  assert.ok(toolOutput(results[1], steps[1].toolId).connections.some(row => row.connectionId === serverId));
+  assert.deepEqual(calls, []);
+});
+
+test('MCP AI proposes an anonymous connection and grants only after approval', timeout, async t => {
+  const { turn, list, calls, save: ownerSave } = await fixture(t);
+  const toolId = 'external_mcp_save';
+  const { label, ...fields } = serverFields;
+  const save = { toolId, input: { id: serverId, ...fields } };
+  for (const decision of ['deny', 'approve']) {
+    const outcome = await turn([save], undefined, { message: 'Propose adding this anonymous MCP integration.',
+      onApproval: async () => { assert.deepEqual(await list(), []); return decision; } });
+    assert.equal(outcome.approvals, 1, 'Adding an MCP server must request owner approval');
+    assert.equal(toolOutput(outcome.results[0], toolId).saved, decision === 'approve');
+  }
+  assert.deepEqual((await list())[0].allowedToolNames, []);
+  const edit = await turn([{ toolId, input: { id: serverId, label } }], undefined, {
+    message: 'Propose editing the integration display name.',
+    onApproval: async () => { assert.notEqual((await list())[0].label, label); return 'approve'; },
+  });
+  assert.equal(edit.approvals, 1, 'Editing an MCP server must request owner approval');
+  assert.equal((await list())[0].label, label);
+  // Tovu's verified access port reads Jini's frozen listing. A zero-grant admission closes
+  // the session and has no such listing. The owner makes the first selection in Tools.
+  const firstGrant = await turn([{ toolId, input: { id: serverId, allowedToolNames: lookup } }]);
+  assert.equal(firstGrant.approvals, 0);
+  assert.deepEqual((await list())[0].allowedToolNames, []);
+  await ownerSave({ allowedToolNames: lookup });
+  const grants = { toolId, input: { id: serverId, allowedToolNames: lookup + ', ' + remove, writeAllowedToolNames: remove } };
+  const outcome = await turn([grants], undefined, { message: 'Propose adding the fixture delete tool to the current grants.',
+    onApproval: async () => { assert.deepEqual((await list())[0].allowedToolNames, [lookup]); return 'approve'; } });
+  assert.equal(outcome.approvals, 1, 'Changing grants must request owner approval');
+  assert.ok(toolOutput(outcome.results[0], toolId).saved);
+  assert.deepEqual((await list())[0].allowedToolNames, [lookup, remove]);
+  assert.deepEqual((await list())[0].writeAllowedToolNames, [remove]);
+  assert.deepEqual(calls, []);
+});
+
+test('MCP AI removes an integration only after the owner confirms', timeout, async t => {
+  const { save, turn, list } = await fixture(t);
+  await save();
+  const toolId = 'external_mcp_delete';
+  for (const decision of ['deny', 'approve']) {
+    const outcome = await turn([{ toolId, input: { serverId } }], undefined, {
+      message: 'Remove the Round B integration.',
+      onApproval: async () => { assert.equal((await list()).length, 1); return decision; },
+    });
+    assert.equal(outcome.approvals, 1, 'Removing an MCP server must request owner approval');
+    assert.equal((await list()).length, decision === 'approve' ? 0 : 1);
+    if (decision === 'approve') assert.equal(toolOutput(outcome.results[0], toolId).removed, true);
+  }
+});

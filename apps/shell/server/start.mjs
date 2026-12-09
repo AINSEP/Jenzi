@@ -1,3 +1,4 @@
+import { channel } from 'node:diagnostics_channel';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,20 +9,45 @@ import { startEmbeddedVite } from './embedded-vite.ts';
 import { createPortPlan, portInUse } from './port-plan.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const repoRoot = resolve(root, '../..');
+const checkoutRoot = resolve(root, '../..');
+
+const startup = channel('jenzi.startup');
+
+/** @param {string} phase @param {'start'|'end'|'error'} state */
+function markStartup(phase, state) {
+  if (startup.hasSubscribers) startup.publish({ phase, state, at: performance.now() });
+}
+
+/** @template T @param {string} phase @param {() => Promise<T>} work */
+export async function startupPhase(phase, work) {
+  markStartup(phase, 'start');
+  try {
+    const result = await work();
+    markStartup(phase, 'end');
+    return result;
+  } catch (error) {
+    markStartup(phase, 'error');
+    throw error;
+  }
+}
 
 /** @param {{ defaultDataDir?: string, folderPicker?: ReturnType<typeof createNativeFolderPicker>,
  * host?: '127.0.0.1' | '::1', port?: number, portPlan?: import('./port-plan.ts').PortPlan,
- * linkedPreview?: import('./linked.ts').LinkedPreviewListeners, agyConfigHome?: string }} options */
+ * linkedPreview?: import('./composition/slices/preview.ts').LinkedPreviewListeners, agyConfigHome?: string, repoRoot?: string,
+ * pluginSurfaceHandlers?: import('./composition/slices/plugins.ts').PluginSurfaceHandlers, skillFetch?: typeof fetch, externalMcpTestOrigin?: string,
+ * readMemorySnapshot?: import('./composition/observability.ts').ReadMemorySnapshot,
+ * shippingTransport?: import('./composition/slices/shipping.ts').ShippingTransport,
+ * providerAdapters?: import('@jini-ai/agent-runtime/providers/tool-turn').ProviderTurnAdapters }} options */
 export async function startShell({
   defaultDataDir = join(homedir(), '.jenzi', 'workspace'),
   folderPicker = createNativeFolderPicker({ platform: process.platform, env: process.env }),
-  host = '127.0.0.1', port, portPlan = createPortPlan(port), linkedPreview, agyConfigHome,
+  host = '127.0.0.1', port, portPlan = createPortPlan(port), linkedPreview, agyConfigHome, repoRoot = checkoutRoot, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot,
 } = {}) {
   const shellPort = portPlan.shellPort;
   const url = `http://${host === '::1' ? '[::1]' : host}:${shellPort}`;
   const dataDir = resolve(process.env.JENZI_SHELL_DATA_DIR || defaultDataDir);
-  const api = createApi({ dataDir, repoRoot, origin: url, folderPicker, portPlan, linkedPreview, agyConfigHome });
+  const api = await startupPhase('api', () => createApi({ dataDir, repoRoot, origin: url, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot }));
+  markStartup('vite', 'start');
   const server = await startEmbeddedVite(() => createServer({
     configFile: false,
     root,
@@ -30,17 +56,97 @@ export async function startShell({
     resolve: { dedupe: ['react', 'react-dom'] },
     // Scan the optional engine up front so opening Design does not start a
     // second optimizer generation with a different React module in this tab.
-    optimizeDeps: { include: ['@jini-ai/ui/sketch-editor', '@excalidraw/excalidraw'] },
+    // Deep Jini hook paths are listed too: one found late (after the cache was
+    // built) is bundled in a new generation with its own React -> black window.
+    optimizeDeps: { include: ['@jenzi/preview > qrcode.react', '@jini-ai/canvas/sketch-editor', '@jini-ai/canvas/adapters/excalidraw', '@excalidraw/excalidraw', '@jini-ai/admin/shell/hooks/use-sidebar-empty-click-toggle.hooks',
+      '@jini-ai/admin/react/sidebar-customization', '@jini-ai/agentic/dom', '@jini-ai/ui/sortable', '@jini-ai/ui/sortable/react',
+      '@jini-ai/admin/screens/plugins/PluginRow', '@jini-ai/admin/screens/plugins/AgentPluginRow',
+      '@jini-ai/admin/screens/plugins/AgentPluginSurfaceFrame', '@jini-ai/admin/screens/plugins/hooks/use-admin-surface-frame.hooks',
+      '@jini-ai/admin/screens/plugins/rules', '@jini-ai/admin/screens/plugins/rules-context', '@jini-ai/ui/tab-strip', '@jini-ai/ui-kit/react', '@jini-ai/admin/react/kit', '@jini-ai/ui/admin-widgets', '@jini-ai/agent-plugins/admin-surfaces', '@jini-ai/ui/panel-kit', '@jini-ai/admin/shell/lib/execution-settings-ledger',
+      '@jini-ai/admin/shell/lib/settings-refresh-bus', '@jini-ai/admin/shell/components/AssistantDock/local-cli-selection-echo',
+      '@jini-ai/admin/shell/lib/stored-credential-endpoint', '@jini-ai/admin/shell/components/AdminByokKeyPanel.hooks',
+      '@jenzi/ai-providers > @jini-ai/integrations/react/admin-credentials/AdminByokKeyPanel',
+      '@jenzi/ai-providers > @jini-ai/integrations/react/admin-credentials/byok-footer-status',
+      '@jenzi/ai-providers > @jini-ai/integrations/media-providers/catalog',
+      '@jenzi/voice-input > @jini-ai/voice/react', '@jenzi/voice-input > @jini-ai/voice/browser',
+      '@jini-ai/admin/screens/observability/Observability',
+      '@jini-ai/admin/screens/observability/api/observability-api',
+      '@jini-ai/admin/screens/observability/hooks/observability-status-dependencies.hooks',
+      '@jini-ai/admin/screens/observability/hooks/recent-server-errors-dependencies.hooks',
+      '@jini-ai/admin/screens/observability/hooks/use-observability-status.hooks',
+      '@jini-ai/admin/screens/observability/hooks/use-recent-server-errors.hooks',
+      '@jini-ai/admin/screens/observability/hooks/use-recent-error-item.hooks',
+      '@jini-ai/admin/screens/observability/hooks/use-observability-tab.hooks',
+      '@jini-ai/admin/screens/observability/hooks/use-queries-tab.hooks',
+      '@jini-ai/admin/screens/observability/observability-i18n', '@jini-ai/ui/core', '@jini-ai/ui/fetch-query', '@jini-ai/ui/resource-monitor',
+      '@jenzi/shipping > @jini-ai/devops/source-control/react/ProvidersTab',
+      '@jenzi/shipping > @jini-ai/devops/source-control/react/hooks/use-source-control-credentials.hooks',
+      '@jenzi/shipping > @jini-ai/devops/deploy/react/rules',
+      '@jenzi/shipping > @jini-ai/admin/react/kit',
+      // The hook imports AdminKit relatively. Optimize it from the same shell package
+      // as the top-level AdminKitProvider, not Ship's separate pnpm peer installation.
+      '@jini-ai/admin/screens/import-export/GitBackupCard',
+      '@jini-ai/admin/screens/import-export/hooks/use-git-backup.hooks',
+      '@jenzi/shipping > @jini-ai/core/agent-handles',
+      '@jenzi/shipping > @jini-ai/admin/shell/components/SecretInput/SecretInput',
+      '@jenzi/shipping > @jini-ai/admin/shell/components/line-icon',
+      '@jenzi/shipping > @jini-ai/admin/shell/lib/ascii-slug',
+      '@jenzi/shipping > @jini-ai/admin/shell/lib/viewer-time-zone',
+      '@jenzi/shipping > @jini-ai/admin/shell/lib/descriptor-i18n',
+      '@jenzi/shipping > @jini-ai/admin/source-control/source-control-i18n',
+      '@jenzi/shipping > @jini-ai/admin/security',
+      '@jenzi/shipping > @jini-ai/platform/secrets/credential-token',
+      '@jenzi/shipping > @jini-ai/ui/fetch-query', '@jenzi/shipping > @jini-ai/ui-kit/react',
+      '@jini-ai/admin/screens/skills/Skills', '@jini-ai/admin/screens/skills/Skills.hooks',
+      '@jini-ai/admin/screens/skills/skill-upload', '@jini-ai/admin/screens/skills/skill-failure',
+      '@jini-ai/admin/screens/skills/use-skill-confirmation.hooks', '@jini-ai/admin/screens/plugins/PackageFilesModal',
+      '@jini-ai/admin/shell/components/InstallTabCard/InstallTabCard', '@jini-ai/admin/shell/components/PlainTextBlocks',
+      '@jini-ai/admin/agent-plugins/react', '@jini-ai/ui/preview-modal-shell', '@jini-ai/core/admin-runtime',
+      '@jini-ai/agentic/react/skills/api', '@jini-ai/agentic/react/skills/use-skills.hooks',
+      '@jini-ai/agentic/react/skills/use-skill-files.hooks', '@jini-ai/agentic/react/skills/use-skill-install.hooks',
+      '@jini-ai/admin/screens/integrations/api/integrations-api',
+      '@jini-ai/admin/screens/settings/external-mcp-settings-binding', '@jini-ai/admin/screens/settings/ExternalMcpToolPicker.hooks',
+      '@jini-ai/admin/screens/settings/hooks/use-external-mcp-tool-picker.hooks', '@jini-ai/admin/screens/settings/external-mcp-i18n',
+      '@jini-ai/admin/screens/settings/external-mcp-drift-copy', '@jini-ai/admin/screens/settings/external-mcp-connection-drift',
+      '@jini-ai/admin/screens/settings/external-mcp-tool-drift', '@jini-ai/admin/screens/settings/rules',
+      '@jini-ai/admin/shell/components/ConfirmActionDialog', '@jini-ai/admin/shell/lib/version-conflict',
+      '@jini-ai/mcp/react/external-mcp/ExternalMcpSettingsPanel', '@jini-ai/mcp/react/external-mcp/ExternalMcpSettingsPanel.hooks',
+      '@jini-ai/mcp/react/external-mcp/hooks/use-external-mcp.hooks', '@jini-ai/mcp/react/external-mcp/hooks/use-external-mcp-admissions.hooks',
+      '@jini-ai/ui/browser', '@jini-ai/admin/browser'] },
     server: { host, port: shellPort, strictPort: true, hmr: false, cors: false,
-      fs: { allow: [root, resolve(root, '../../node_modules')],
-        deny: ['**/.env*', '**/secrets.json*', '**/.jenzi-secrets-key*', '**/.trash-apps/**', '*.{crt,pem}', '**/.git/**', '**/ADS-memory/**', '**/.claude/**'] } },
+      fs: { allow: [root, resolve(checkoutRoot, 'node_modules'), resolve(checkoutRoot, 'features/ai-providers'), resolve(checkoutRoot, 'features/voice-input'), resolve(checkoutRoot, 'features/terminal/src/react'),
+        resolve(checkoutRoot, 'features/plugins/src/react'), resolve(checkoutRoot, 'features/agent-plugins/src/react'),
+        resolve(checkoutRoot, 'features/skills/src/react'), resolve(checkoutRoot, 'features/skills/src/scope.ts'),
+        resolve(checkoutRoot, 'features/observability/src/react'), resolve(checkoutRoot, 'features/observability/src/index.ts'),
+        resolve(checkoutRoot, 'features/app-backend/src/react'), resolve(checkoutRoot, 'features/app-backend/node_modules'),
+        resolve(checkoutRoot, 'features/appearance/src/react'), resolve(checkoutRoot, 'features/appearance/src/shared'),
+        resolve(checkoutRoot, 'features/appearance/src/themes'),
+        resolve(checkoutRoot, 'features/apps/src/react'), resolve(checkoutRoot, 'features/apps/src/contract.ts'),
+        resolve(checkoutRoot, 'features/preview/src/react'), resolve(checkoutRoot, 'features/preview/src/contract.ts'),
+        resolve(checkoutRoot, 'features/chat/src/react'), resolve(checkoutRoot, 'features/chat/src/contract.ts'),
+        resolve(checkoutRoot, 'features/chat/src/attachment-policy.ts'),
+        resolve(checkoutRoot, 'features/design/src/react'), resolve(checkoutRoot, 'features/design/src/contract.ts'),
+        resolve(checkoutRoot, 'features/integrations/src/react'), resolve(checkoutRoot, 'features/integrations/src/scope.ts'),
+        resolve(checkoutRoot, 'features/shipping/src/react'), resolve(checkoutRoot, 'features/shipping/node_modules'),
+        resolve(checkoutRoot, 'features/sidebar-links/src/react'), resolve(checkoutRoot, 'features/settings/src/react'),
+        resolve(checkoutRoot, 'features/secrets/src/react'), resolve(checkoutRoot, 'features/trash/src/react')],
+        deny: ['**/apps/shell/composition/desktop/**', '**/react-previews/**',
+          '**/.env*', '**/secrets.json*', '**/.jenzi-secrets-key*', '**/.jenzi-integrations-key*', '**/integrations.sqlite*', '**/.trash-apps/**', '*.{crt,pem}', '**/.git/**', '**/ADS-memory/**', '**/.claude/**', '**/features/app-backend/src/server/**', '**/features/appearance/src/server/**', '**/features/apps/src/server/**', '**/features/chat/src/server/**', '**/features/design/src/server/**', '**/features/preview/src/server/**', '**/features/observability/src/server/**', '**/features/secrets/src/server/**', '**/features/shipping/src/server/**', '**/features/terminal/src/server/**', '**/features/trash/src/server/**'] } },
     plugins: [{ name: 'jenzi-local-tools', configureServer(vite) { vite.middlewares.use(api.handle); } }],
-  }));
+  })).catch(async error => {
+    markStartup('vite', 'error');
+    // The API can already own restored listeners before Vite creates the shell server.
+    await api.close().catch(() => {});
+    throw error;
+  });
   try { await server.listen(); }
   catch (error) {
+    markStartup('vite', 'error');
     await Promise.allSettled([api.close(), server.close()]);
     if (portInUse(error)) throw new Error(`Jenzi shell port ${shellPort} is in use. Set JENZI_PORT to a free port in the range.`);
     throw error;
   }
-  return { url, readApp: api.readApp, close: async () => { await Promise.all([api.close(), server.close()]); } };
+  markStartup('vite', 'end');
+  return { url, readApp: api.readApp, memoryPreviews: api.memoryPreviews, stopPhonePreview: api.stopPhonePreview,
+    closePreviewWindow: api.closePreviewWindow, close: async () => { await Promise.all([api.close(), server.close()]); } };
 }

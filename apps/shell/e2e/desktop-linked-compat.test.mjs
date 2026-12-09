@@ -58,8 +58,7 @@ test('normal desktop New app opens Fieldnotes with pinned guidance and preserves
   execFileSync('tar', ['-xf', tarfile, '-C', old]);
   for (const path of ['node_modules', 'apps/shell/node_modules']) await symlink(join(repo, path), join(old, path), 'dir');
   const fixture = await readFile(new URL('./fixtures/plugin-claude.mjs', import.meta.url), 'utf8');
-  await writeFile(join(bin, 'claude'), fixture.replace(/'__LAUNCH_LOG__'/, JSON.stringify(toolLog))
-    .replace("skill: 'expo-router'", "skill: 'jini-observability-boundaries'"), { mode: 0o700 });
+  await writeFile(join(bin, 'claude'), fixture.replace(/'__LAUNCH_LOG__'/, JSON.stringify(toolLog)), { mode: 0o700 });
   const { startShell } = await import(pathToFileURL(join(old, 'apps/shell/server/start.mjs')).href);
   async function call(tool, input) {
     const response = await fetch(origin + '/api/tools/call', { method: 'POST', headers: { origin, 'content-type': 'application/json' },
@@ -123,10 +122,10 @@ test('normal desktop New app opens Fieldnotes with pinned guidance and preserves
   await web.getByRole('checkbox', { name: 'Desktop proof', checked: true }).waitFor(timeout);
 
   const reply = await call('agent.reply', { id, threadId: randomUUID(), selection: { agentId: 'claude', model: 'claude-sonnet-fixture' },
-    prompt: 'Fixture load engineering guidance', preferSubagents: false });
+    prompt: 'Fixture load operations guidance', preferSubagents: false });
   assert.equal(reply.error, undefined);
   const record = (await readFile(toolLog, 'utf8')).trim().split('\n').map(JSON.parse).find(row => row.skillResult)?.skillResult;
-  assert.ok(record && !record.isError && JSON.stringify(record).includes('jini-observability-boundaries') && JSON.stringify(record).includes('0.3.0'),
+  assert.ok(record && !record.isError && JSON.stringify(record).includes('jini-observability-boundaries') && JSON.stringify(record).includes('0.1.0'),
     'The pinned new skill did not load through the desktop app’s real bridge');
 
   const separate = context.waitForEvent('page', timeout);

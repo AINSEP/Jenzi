@@ -5,6 +5,22 @@ import { actionFixture, toolOutput } from './action-fixture.mjs';
 
 const inspect = { toolId: 'workspace.preview_status', input: {}, read: true };
 
+test('Workspace mounts Code and the composed Preview tab', { timeout: 60_000 }, async t => {
+  const { call, page, url } = await actionFixture(t);
+  const { id } = await call('apps.create', { name: 'Workspace composition fixture', platform: 'react' });
+  const tab = await page('/workspace?app=' + id);
+  const workbench = tab.getByRole('region', { name: 'Workbench' });
+  try {
+    await workbench.getByRole('tab', { name: 'Code', exact: true }).waitFor({ timeout: 6000 });
+  } catch (error) {
+    const module = await tab.request.get(url + '/src/features/workspace/index.tsx');
+    assert.equal(module.status(), 200, 'Workspace module must compile: ' + (await module.text()).slice(0, 850));
+    throw error;
+  }
+  await workbench.getByRole('tab', { name: 'Preview', exact: true }).click();
+  await workbench.getByRole('tabpanel', { name: 'Preview' }).waitFor();
+});
+
 async function reactPreview(call, source) {
   const { id } = await call('apps.create', { name: 'Preview status regression', platform: 'react' });
   const { revision } = await call('workspace.read_source', { id });
@@ -104,7 +120,7 @@ test('Preview status records a rejected agent write without replacing the good r
 });
 
 test("agent reads the running Preview's runtime error without rebuilding", { timeout: 145_000 }, async t => {
-  const { call, page, turn } = await actionFixture(t);
+  const { call, page, turn } = await actionFixture(t, { previewListeners: true });
   const { id } = await call('apps.create', { name: 'Running Preview observation', platform: 'react' });
   let buildCount = 0;
   const builds = channel('jenzi.preview.build');

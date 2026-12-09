@@ -1,0 +1,11 @@
+[
+  ["feature-to-app","apps/shell/server/projects.ts","../src/shared/contracts.ts","apps/shell/src/shared/contracts.ts","import",false,1],
+  ["feature-to-app","apps/shell/server/projects.ts","./dependencies.ts","apps/shell/server/dependencies.ts","import",false,1],
+  ["feature-to-app","apps/shell/server/projects.ts","./turn-changes.ts","apps/shell/server/turn-changes.ts","import",false,1],
+  ["feature-to-app","apps/shell/server/starter.ts","../package.json","apps/shell/package.json","import",false,1],
+  ["feature-to-app","apps/shell/server/starter.ts","../src/shared/contracts.ts","apps/shell/src/shared/contracts.ts","import",true,1],
+  ["feature-to-app","apps/shell/src/features/workspace/hooks.ts","../../app/page-context","apps/shell/src/app/page-context.ts","import",false,1],
+  ["feature-to-app","apps/shell/src/features/workspace/hooks.ts","../../shared/contracts","apps/shell/src/shared/contracts.ts","import",false,1],
+  ["feature-to-app","apps/shell/src/features/workspace/hooks.ts","../../shared/shell-pages","apps/shell/src/shared/shell-pages.ts","import",false,1],
+  ["feature-to-app","apps/shell/src/features/workspace/index.tsx","../../shared/contracts","apps/shell/src/shared/contracts.ts","import",false,1]
+]

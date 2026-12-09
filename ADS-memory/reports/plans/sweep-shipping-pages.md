@@ -1,0 +1,5 @@
+# Sweep follow-up — Ship Pages
+- Keep the fake-only `publishes the approved static revision and reports only verified live` case red while `shipping.publish_plan` is absent. Reuse [the prior Pages plan](known-red-pages.md).
+- Tovu binds Jini static publishing through `apps/admin/src/features/deployment/hooks/use-static-publish.hooks.ts` and `apps/website/src/features/deployments/static-publish/adapter.ts`. [Jini capabilities](../../../../Jini/CAPABILITIES.md) list the admin-read and publish-run owners. Use those and the existing Jenzi shipping approvals.
+- Installed 0.7.8 Pages target creates refs and forces updates. `1addc0d` records the Jini main existing-branch/fast-forward flags (`4273be825`), targeted for 0.7.9. Wait for an approved dependency release. Do not fork the deploy target.
+- Extend the existing E2E before editing production to assert zero writes on refusal, replay or stale approval, a single non-force update on approval, and live only after matching-commit verification. Use `FakeGitHub` only. Run it red, then green twice, then rerun the file and both gates.

@@ -1,0 +1,6 @@
+# Sweep follow-up — App Backend members
+- Keep `member sees only their app’s published records` and `publish one record from the right app` red at `generated app has no data endpoint`. Membership and the visitor records route are unshipped. Extend the member case with any missing origin/session checks and show red before production edits.
+- Reuse [the existing implementation plan](known-red-app-backend-members.md). Tovu wires People in `apps/admin/src/features/members/members-screen-props.tsx`, visitor sessions in `apps/website/src/server/runtime/composition/modules/public-members.ts`, and isolated Electron sessions via `apps/desktop/src/desktop-auth.ts#sitePartition`.
+- [Jini capabilities](../../../../Jini/CAPABILITIES.md) list member screens, auth and CMS routes. `1addc0d` records owner provisioning in Jini main (`5ba977d7a`), targeted for 0.7.9. Wait for the owner-approved dependency release. Never activate pending members via SQL or treat different ports as isolation.
+- Bind per-app session and published-record ports to the existing SQLite kernel. Keep anonymous, staff, sibling-app and draft reads out. Run each identical E2E green twice, then the file and both gates.
+- Questions for Tovu — What browser-only binding should Jenzi use to isolate member cookies per generated app when Electron session partitions are unavailable?

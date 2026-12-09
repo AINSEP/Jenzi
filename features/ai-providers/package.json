@@ -1,0 +1,36 @@
+{
+  "name": "@jenzi/ai-providers",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    "./settings": {
+      "@jenzi/source": "./src/settings.ts",
+      "types": "./src/settings.ts",
+      "default": "./src/settings.ts"
+    },
+    "./react": {
+      "@jenzi/source": "./src/react/hooks.ts",
+      "types": "./src/react/hooks.ts",
+      "default": "./src/react/hooks.ts"
+    },
+    "./routes": "./src/routes.ts",
+    "./vendor": "./src/vendor.ts",
+    "./react/settings": "./src/react/SettingsExecution.tsx",
+    "./react/credential": "./src/react/settings-credential.hooks.ts",
+    "./turn": "./src/turn.ts"
+  },
+  "dependencies": {
+    "@jini-ai/admin": "0.7.11",
+    "@jini-ai/agent-runtime": "0.7.11",
+    "@jini-ai/cms": "0.7.11",
+    "@jini-ai/core": "0.7.11",
+    "@jini-ai/db": "0.7.11",
+    "@jini-ai/integrations": "0.7.11",
+    "@jini-ai/platform": "0.7.11",
+    "@jini-ai/ui": "0.7.11",
+    "@jini-ai/ui-kit": "0.7.11",
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  }
+}

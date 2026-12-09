@@ -1,0 +1,39 @@
+/* Tovu apps/admin/src/styles.css, Login rules for the same Jini screen. */
+.jini-login-screen { display: grid; place-items: center; align-content: center; gap: var(--space-4); min-height: 100vh; box-sizing: border-box; padding: var(--space-3); background: var(--surface-2); }
+.jini-login-card { background: var(--surface); padding: 2.5rem; border: 1px solid var(--border); border-radius: var(--r-lg); width: min(22rem, 100%); box-sizing: border-box; display: flex; flex-direction: column; gap: 0.9rem; box-shadow: var(--shadow-md); }
+.jini-login-card h1 { margin: 0; font-family: var(--font-display); font-size: 1.8rem; letter-spacing: -0.01em; }
+.jini-login-card p { margin: 0; color: var(--muted); }
+.jini-login-card label { display: flex; flex-direction: column; gap: 0.3rem; font-size: var(--text-2xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.jini-login-field { display: flex; flex-direction: column; gap: 0.3rem; }
+.jini-login-error { color: var(--danger); font-size: 0.85rem; }
+
+/* Tovu's shared form-control rules scoped to this login card so other Jenzi pages stay unchanged. */
+.jini-login-card input {
+  padding: 0.55rem 0.7rem; border: var(--jini-border-width, 1px) solid var(--jini-control-border); border-radius: var(--r-sm);
+  font-family: var(--font-ui); font-size: var(--text-sm); background: var(--jini-control-bg); color: var(--fg);
+  min-height: 37px; box-sizing: border-box; transition: border-color 0.14s, box-shadow 0.14s;
+  box-shadow: var(--jini-control-shadow-inset, none);
+}
+.jini-login-card input:where(:not(:focus):not(:disabled)):hover { box-shadow: var(--jini-control-shadow-hover, none); }
+.jini-login-card input:focus { outline: none; border-color: var(--primary); box-shadow: var(--jini-control-shadow-focus); }
+.jini-login-card > button, .owner-backend a.jini-btn-primary {
+  background: var(--primary); color: var(--primary-ink); border: 1px solid transparent;
+  border-radius: var(--r-sm); padding: 0.5rem 0.95rem; cursor: pointer;
+  font-family: var(--font-ui); font-size: 0.85rem; font-weight: 600; letter-spacing: 0.01em;
+  transition: opacity 0.14s, box-shadow 0.14s;
+}
+.jini-login-card > button:hover, .owner-backend a.jini-btn-primary:hover { opacity: 0.88; }
+.jini-login-card > button:disabled { cursor: not-allowed; opacity: 1; background: var(--surface-3); color: var(--muted); }
+.jini-login-card .jini-secret { position: relative; display: flex; flex-direction: column; min-width: 0; }
+.jini-login-card .jini-secret input { width: 100%; padding-right: 2.75rem; }
+.jini-login-card .jini-secret-toggle {
+  position: absolute; top: 50%; right: 0; width: 40px; height: 40px; min-height: 0; margin: 0; transform: translateY(-50%);
+  display: inline-flex; align-items: center; justify-content: center; background: none; border: 0; box-shadow: none;
+  padding: 0; border-radius: var(--r-sm); color: var(--muted); cursor: pointer;
+}
+.jini-login-card .jini-secret-toggle:hover:not(:disabled), .jini-login-card .jini-secret-toggle:focus-visible { color: var(--accent-text); background: none; }
+.jini-login-card .jini-secret-toggle:focus-visible { outline-offset: -5px; }
+
+/* Tovu's page-actions and primary anchor rules for the existing Admin handoff. */
+.owner-backend .jini-page-actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; max-width: 100%; }
+.owner-backend a.jini-btn-primary { display: inline-flex; align-items: center; text-decoration: none; }

@@ -15,6 +15,7 @@ type NativeToolEvent =
   | { type: 'tool_result'; toolUseId: string; isError?: boolean };
 type ActiveTurn = {
   turnId: string; at: string; last: Files; generation: number;
+  previewRepair?: true;
   initial: Files; observed: Files; recorded: Map<string, Change>; foreign: Set<string>;
   nativeWrites: Map<string, Receipt>; pendingShells: number; untrackedNativeEdit?: true;
 };
@@ -106,8 +107,9 @@ export function createTurnChanges(location: (id: string) => string) {
     writeFileAtomicAsync({ filePath: path(id), content: turns.slice(0, 10).map(turn => JSON.stringify({ ...turn, version: 2 }) + '\n').join('') });
 
   function begin(id: string, source: WorkspaceSource, cwd: string, listSource: () => string[],
-    sourceLimit: (path: string) => number | undefined) {
+    sourceLimit: (path: string) => number | undefined, previewRepair?: true) {
     const turn: ActiveTurn = { turnId: randomUUID(), at: new Date().toISOString(), last: source.files,
+      previewRepair,
       initial: source.files, observed: { ...source.files }, generation: source.revision.generation,
       recorded: new Map(), foreign: new Set(), nativeWrites: new Map(), pendingShells: 0 };
     let group = active.get(id);
@@ -247,7 +249,7 @@ export function createTurnChanges(location: (id: string) => string) {
     }
     const untracked = turn.untrackedNativeEdit ? { untrackedNativeEdit: true as const } : {};
     if (changes.length || turn.untrackedNativeEdit) {
-      await locked(id, async () => persist(id, [{ turnId, at: turn.at, changes, ...untracked }, ...await list(id)]));
+      await locked(id, async () => persist(id, [{ turnId, at: turn.at, changes, previewRepair: turn.previewRepair, ...untracked }, ...await list(id)]));
     }
     return { ...source, changes, ...untracked };
   }

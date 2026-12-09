@@ -1,0 +1,324 @@
+import assert from 'node:assert/strict';
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
+import test from 'node:test';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+import { openPluginsApp } from './plugins-app.mjs';
+import { actionFixture, toolOutput } from './action-fixture.mjs';
+import { pluginArchive } from './fixtures/agent-plugins/archive.mjs';
+const face = fileURLToPath(new URL('./fixtures/agent-plugins/linked/', import.meta.url));
+const target = 'probe-face';
+const linked = 'This is both an agent plugin and a regular plugin. It can only be turned on in the Plugins page.';
+const navigation = { waitUntil: 'commit' };
+
+test('the in-app agent reads an owner-installed plugin skill only while enabled', { timeout: 120_000 }, async t => {
+  const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
+  assert.ok(scratchRoot, 'Set the repo-local scratch root');
+  const repoRoot = join(scratchRoot, 'plugin-checkout');
+  await mkdir(repoRoot, { recursive: true });
+  const app = await actionFixture(t, { scratchRoot, sandbox: true, shellOptions: { repoRoot } });
+  const id = 'zip-demo';
+  await app.call('agent_plugins.install', { zipBase64: (await pluginArchive(id, { reference: true })).toString('base64') });
+  const tab = await app.page('/agent-plugins', navigation);
+  const row = tab.getByRole('listitem', { name: 'Zip Demo', exact: true });
+  await row.getByRole('switch', { checked: false }).click();
+  await row.getByRole('switch', { checked: true }).waitFor();
+
+  const toolId = 'agent_plugins.read_skill';
+  const readSkill = (skill, file) => ({ toolId, input: { id, skill, ...(file === undefined ? {} : { file }) }, read: true });
+  const { results: [read, missing, escaped, reference, inventory, bundled] } = await app.turn([
+    readSkill(id), readSkill('not-declared'), readSkill(id, '../../plugin.json'), readSkill(id, 'references/example.md'),
+    { toolId: 'agent_plugins.list', input: {}, read: true },
+    { toolId, input: { id: 'how-jenzi-works' }, read: true },
+  ], undefined, { message: 'Read the installed Zip Demo skill and check that undeclared skills and files are refused.' });
+  const loaded = toolOutput(read, toolId);
+  assert.equal(loaded.skillName, id);
+  assert.match(loaded.guidance, /# Test skill/);
+  assert.deepEqual(loaded.files, ['references/example.md']);
+  assert.equal(toolOutput(reference, toolId).guidance, '# Supporting example\n');
+  assert.deepEqual(await app.call(toolId, { id }), loaded);
+  assert.ok(toolOutput(inventory, 'agent_plugins.list').some(plugin => plugin.id === id && plugin.enabled && plugin.skills.includes(id)));
+  assert.ok(missing.isError, 'An unknown skill must not fall back');
+  assert.ok(escaped.isError, 'The plugin manifest must not be read as skill guidance');
+  assert.ok(bundled.isError, 'Bundled guidance must continue to use its reviewed tools');
+
+  await row.getByRole('switch', { checked: true }).click();
+  await row.getByRole('switch', { checked: false }).waitFor();
+  const refused = (await app.turn([readSkill(id)])).results[0];
+  assert.ok(refused.isError, 'Disabled owner-installed guidance must not reach the in-app agent');
+  assert.doesNotMatch(JSON.stringify(refused), /# Test skill/);
+  proveTool(t, toolId, 'lobby');
+});
+
+test('the Agent plugins page lists all seven pinned Jini plugins', { timeout: 120_000 }, async t => {
+  const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
+  assert.ok(scratchRoot, 'Set the repo-local screenshot scratch root');
+  const app = await actionFixture(t, { scratchRoot, sandbox: true });
+  const tab = await app.page('/agent-plugins', navigation);
+  const enabled = ['Software Engineering', 'React', 'Expo and React Native', 'Database Engineering', 'Operations', 'AI Engineering'];
+  await tab.getByRole('heading', { name: 'Agent plugins', exact: true }).waitFor();
+  await tab.getByRole('listitem', { name: 'How Jenzi works', exact: true }).waitFor();
+  for (const name of [...enabled, 'Design Taste']) {
+    const row = tab.getByRole('listitem', { name, exact: true });
+    assert.equal(await row.count(), 1, `${name} must be listed`);
+    assert.equal(await row.getByRole('switch').getAttribute('aria-checked'), String(enabled.includes(name)), name);
+  }
+  await tab.evaluate(() => document.fonts.ready.then(() => {}));
+  await tab.screenshot({ path: join(scratchRoot, 'agent-plugins.png'), fullPage: true, animations: 'disabled' });
+
+  const design = tab.getByRole('listitem', { name: 'Design Taste', exact: true });
+  await design.getByRole('switch', { checked: false }).click();
+  await design.getByRole('switch', { checked: true }).waitFor();
+  await app.restartShell();
+  const installed = await app.call('agent_plugins.list', {});
+  assert.equal(installed.find(row => row.id === 'design-taste')?.enabled, true, 'The owner’s choice survives boot seeding');
+});
+
+test('polish 2: Design Taste hot-registers and revokes without a restart', { timeout: 120_000 }, async t => {
+  const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
+  assert.ok(scratchRoot);
+  const repoRoot = join(scratchRoot, 'plugin-checkout');
+  await mkdir(repoRoot, { recursive: true });
+  const app = await actionFixture(t, { scratchRoot, sandbox: true, shellOptions: { repoRoot } });
+  const tab = await app.page('/agent-plugins', navigation);
+  const design = tab.getByRole('listitem', { name: 'Design Taste', exact: true });
+  const toolId = 'agent_plugin_design_taste';
+  const search = { toolId: 'search_tools', input: { query: toolId }, read: true };
+  const read = { toolId, input: { skill: 'design-taste' }, read: true };
+  const findsDesign = result => {
+    assert.ok(!result.isError, JSON.stringify(result));
+    const matches = JSON.parse(result.content.find(block => block.type === 'text').text);
+    return Array.isArray(matches) && matches.some(hit => hit.id === toolId);
+  };
+  const screenshot = () => tab.screenshot({ path: join(scratchRoot, 'shots', `design-taste-${process.env.JENZI_POLISH_PHASE}.png`), fullPage: true });
+  await design.getByRole('switch', { checked: false }).waitFor();
+  assert.equal(findsDesign((await app.turn([search])).results[0]), false);
+  await design.getByRole('switch', { checked: false }).click();
+  await design.getByRole('switch', { checked: true }).waitFor();
+  await screenshot();
+  const { results: [found, guidance] } = await app.turn([search, read]);
+  assert.ok(findsDesign(found),
+    'The assistant still cannot discover Design Taste after enabling it without a restart');
+  assert.equal(toolOutput(guidance, toolId).skillName, 'design-taste');
+  await design.getByRole('switch', { checked: true }).click();
+  await design.getByRole('switch', { checked: false }).waitFor();
+  const { results: [hidden, refused] } = await app.turn([search, read]);
+  assert.equal(findsDesign(hidden), false);
+  assert.ok(refused.isError, 'Disabled Design Taste guidance must not execute');
+});
+
+test('polish 2: normal startup never seeds the Probe face fixture', { timeout: 120_000 }, async t => {
+  const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
+  assert.ok(scratchRoot);
+  const app = await actionFixture(t, { scratchRoot, sandbox: true });
+  const tab = await app.page('/agent-plugins', navigation);
+  await tab.getByRole('listitem', { name: 'How Jenzi works', exact: true }).waitFor();
+  await tab.screenshot({ path: join(scratchRoot, 'shots', `probe-normal-${process.env.JENZI_POLISH_PHASE}.png`), fullPage: true });
+  assert.equal(await tab.getByRole('listitem', { name: 'Probe face', exact: true }).count(), 0);
+  assert.ok(!(await app.call('agent_plugins.list', {})).some(row => row.id === target));
+});
+
+test('installed Agent plugin rows align the eye and trash and use a neutral linked lock', { timeout: 120_000 }, async t => {
+  const app = await openPluginsApp(t, { outsideRepoAgent: false });
+  await app.call('plugins.install', { path: app.folder });
+  await app.call('plugins.enable', { id: 'probe-widget' });
+  await app.call('agent_plugins.install', { path: face });
+  await app.call('agent_plugins.install', { zipBase64: (await pluginArchive('zip-demo')).toString('base64') });
+  const tab = await app.page('/agent-plugins', navigation);
+  const rows = tab.getByRole('listitem').filter({ has: tab.getByRole('button', { name: /^Inspect package files/ }) });
+  const faceRow = tab.getByRole('listitem', { name: 'Probe face' });
+  const lock = faceRow.getByRole('button', { name: linked });
+  await lock.waitFor({ timeout: 12_000 });
+  await rows.filter({ has: tab.getByRole('button', { name: /Inspect package files.*Zip Demo/ }) }).waitFor();
+  assert.ok(await rows.count() >= 3, 'Include linked, standalone and bundled rows');
+  for (const [name, label] of [['eye', /^Inspect package files/], ['trash', /^Uninstall /]]) {
+    await t.test(`every ${name} shares the same x position down the list`, async () => {
+      const positions = await Promise.all((await rows.all()).map(async row => {
+        const box = await row.getByRole('button', { name: label }).boundingBox();
+        assert.ok(box, `Every row must show a ${name}`);
+        return box.x;
+      }));
+      assert.ok(Math.max(...positions) - Math.min(...positions) < 1, `${name} x positions differ: ${positions.join(', ')}`);
+    });
+  }
+  await t.test('the linked lock uses muted, not danger, ink', async () => {
+    const colors = await lock.evaluate(button => {
+      const ink = getComputedStyle(button.querySelector('svg')).color;
+      const swatch = button.appendChild(document.createElement('span'));
+      swatch.style.color = 'var(--danger)';
+      const danger = getComputedStyle(swatch).color;
+      swatch.style.color = 'var(--muted)';
+      const muted = getComputedStyle(swatch).color;
+      swatch.remove();
+      return { ink, danger, muted };
+    });
+    assert.notEqual(colors.ink, colors.danger, 'Linked lock uses the danger color');
+    assert.equal(colors.ink, colors.muted);
+  });
+});
+
+test('both Plugins tab strips sit one content inset above their first text', { timeout: 120_000 }, async t => {
+  const app = await openPluginsApp(t, { outsideRepoAgent: false });
+  for (const [route, name, text] of [
+    ['/plugins', 'Plugin sections', /^No plugins installed yet\.$/],
+    ['/agent-plugins', 'Agent plugin sections', /^Agent plugins package skills\./],
+  ]) {
+    await t.test(route, async () => {
+      const tab = await app.page(route, navigation);
+      const first = tab.getByRole('tabpanel').getByText(text);
+      await first.waitFor({ timeout: 12_000 });
+      await tab.evaluate(() => document.fonts.ready.then(() => {}));
+      const tabs = await tab.getByRole('tablist', { name }).boundingBox();
+      const paragraph = await first.boundingBox();
+      assert.ok(tabs && paragraph);
+      const gap = paragraph.y - (tabs.y + tabs.height);
+      assert.ok(gap >= 0 && gap <= 24, `${route}: expected one tab content inset (at most 24px), got ${gap}px`);
+    });
+  }
+});
+
+test('regular plugin activation survives restart in the Jini SQLite table', { timeout: 120_000 }, async t => {
+  const app = await openPluginsApp(t, { outsideRepoAgent: false });
+  await app.call('plugins.install', { path: app.folder });
+  await app.call('plugins.enable', { id: 'probe-widget' });
+  await app.restartShell();
+  const { plugins } = await app.call('plugins.list', {});
+  assert.equal(plugins.find(plugin => plugin.id === 'probe-widget')?.enabled, true);
+  const root = join(app.profile, 'plugins');
+  const entries = await readdir(root);
+  assert.ok(!entries.includes('registry.json'), 'Regular plugin writes still use registry.json');
+  const db = new DatabaseSync(join(root, 'activations.sqlite'), { readOnly: true });
+  try {
+    const row = db.prepare('SELECT enabled FROM plugin_activations WHERE plugin_id = ?').get('probe-widget');
+    assert.equal(row?.enabled, 1, 'Jini SQLite must record the enabled plugin');
+  } finally { db.close(); }
+});
+
+test('the regular switch mirrors the agent face and its lock focuses the regular plugin', { timeout: 120_000 }, async t => {
+  const app = await openPluginsApp(t);
+  await app.call('plugins.install', { path: app.folder });
+  await app.call('agent_plugins.install', { path: face });
+  const row = async () => (await app.call('agent_plugins.list', {})).find(row => row.id === target);
+  assert.equal((await row()).enabled, false);
+  await app.call('plugins.enable', { id: 'probe-widget' });
+  const enabled = await row();
+  assert.equal(enabled.enabled, true, 'The regular toggle returned before the face followed it');
+  assert.equal(enabled.providerPlugin, 'probe-widget');
+  assert.ok(enabled.archiveDigest && enabled.files.includes('skills/probe/SKILL.md'));
+  assert.deepEqual(enabled.skillDetails, [{ name: 'probe', summary: 'Check the local probe widget.' }]);
+  const tab = await app.page('/agent-plugins', navigation);
+  const faceRow = tab.getByRole('listitem', { name: 'Probe face' });
+  try { await faceRow.waitFor({ timeout: 12_000 }); }
+  catch (error) {
+    t.diagnostic(await tab.locator('main').innerText({ timeout: 2000 }).catch(() => '<no main>'));
+    throw error;
+  }
+  assert.equal(await faceRow.getByRole('switch').count(), 0);
+  assert.equal(await faceRow.getByText('Enabled', { exact: true }).count(), 1);
+  await faceRow.getByRole('button', { name: linked }).click();
+  await tab.waitForURL(app.url + '/plugins?plugin=probe-widget');
+  const focused = tab.locator('.jini-plugin-row[data-focused="true"]');
+  await focused.getByRole('button', { name: /^Probe widget\b/ }).waitFor({ timeout: 12_000 });
+  assert.equal(await focused.evaluate(row => row.contains(document.activeElement)), true);
+  await tab.getByRole('button', { name: 'Go back', exact: true }).click();
+  await tab.waitForURL(app.url + '/agent-plugins');
+  for (const tool of ['agent_plugins.enable', 'agent_plugins.disable']) {
+    const response = await app.request(tool, { id: target });
+    assert.ok(!response.ok);
+    assert.equal((await response.json()).code, 'AGENT_PLUGIN_LINKED');
+    assert.equal((await row()).enabled, true);
+  }
+  await app.call('plugins.disable', { id: 'probe-widget' });
+  assert.equal((await row()).enabled, false);
+});
+
+test('Agent plugins install refuses unsupported schemas without publishing', { timeout: 120_000 }, async t => {
+  const app = await openPluginsApp(t);
+  const bad = join(dirname(app.profile), 'bad-schema');
+  await mkdir(bad);
+  const manifest = JSON.parse(await readFile(join(face, 'plugin.json'), 'utf8'));
+  await writeFile(join(bad, 'plugin.json'), JSON.stringify({ ...manifest, $schema: manifest.$schema.replace('1.0.0', '2.0.0') }));
+  const wrongSchema = await app.request('agent_plugins.install', { path: bad });
+  assert.equal((await wrongSchema.json()).code, 'AGENT_PLUGIN_INVALID_MANIFEST', 'A different Agent Plugins schema version must be rejected');
+  assert.ok(!(await app.call('agent_plugins.list', {})).some(row => row.id === target));
+});
+
+test('Agent plugins reports the existing request-size ceiling', { timeout: 120_000 }, async t => {
+  const app = await openPluginsApp(t);
+  const large = await app.request('agent_plugins.install', { zipBase64: 'A'.repeat(512_000) });
+  assert.equal(large.status, 400);
+  assert.match((await large.json()).error, /512.?000 bytes/);
+  assert.ok(!(await app.call('agent_plugins.list', {})).some(row => row.id === target));
+});
+
+test('the dock can land on Agent plugins and list them through the shared dispatcher', { timeout: 120_000 }, async t => {
+  const app = await openPluginsApp(t);
+  const tab = await app.page('/', navigation);
+  const steps = [
+    { toolId: 'agent_plugins.list', input: {}, read: true },
+    { toolId: 'shell.open_page', input: { page: 'agent-plugins' } },
+  ];
+  const { results } = await app.send(tab, steps);
+  const list = results[0];
+  assert.ok(list.structuredContent || list.content.some(block => block.type === 'text' && block.text.startsWith('{')),
+    'The fixture agent must read the saved MCP result pages before using the plugin list.');
+  const expected = (await app.call('agent_plugins.list', {})).map(row => row.id).sort();
+  assert.deepEqual(toolOutput(list, steps[0].toolId).map(row => row.id).sort(), expected);
+  assert.equal(toolOutput(results[1], steps[1].toolId).route, '/agent-plugins');
+  await tab.waitForURL(app.url + '/agent-plugins');
+  await tab.getByRole('heading', { name: 'Agent plugins', exact: true }).waitFor();
+});
+
+test('Agent plugins refuses an oversized local ZIP before installing it', { timeout: 120_000 }, async t => {
+  const app = await openPluginsApp(t);
+  const path = join(dirname(app.profile), 'large.zip');
+  await writeFile(path, await pluginArchive('large-plugin', { large: true }));
+  const response = await app.request('agent_plugins.install', { path });
+  const body = await response.json();
+  assert.equal(body.code, 'AGENT_PLUGIN_TOO_LARGE', JSON.stringify(body));
+  assert.ok(!(await app.call('agent_plugins.list', {})).some(row => row.id === 'large-plugin'));
+});
+
+test('Agent plugins installs a ZIP, rejects unsafe archives and requires approval for AI uninstall', { timeout: 120_000 }, async t => {
+  const app = await openPluginsApp(t);
+  for (const [id, kind] of [['escape-demo', 'escape'], ['link-demo', 'symlink']]) {
+    const bytes = await pluginArchive(id, { [kind]: true });
+    const response = await app.request('agent_plugins.install', { zipBase64: bytes.toString('base64') });
+    assert.equal((await response.json()).code, 'AGENT_PLUGIN_UNSAFE_ARCHIVE');
+    assert.ok(!(await app.call('agent_plugins.list', {})).some(row => row.id === id));
+  }
+  const id = 'zip-demo';
+  const bytes = await pluginArchive(id);
+  const rows = await app.call('agent_plugins.install', { zipBase64: bytes.toString('base64') });
+  assert.equal(rows.find(row => row.id === id)?.enabled, false);
+  assert.equal((await app.call('agent_plugins.enable', { id })).enabled, true);
+  const refusal = await app.request('agent_plugins.uninstall', { id });
+  assert.equal((await refusal.json()).code, 'AGENT_PLUGIN_ENABLED');
+  assert.equal((await app.call('agent_plugins.disable', { id })).enabled, false);
+  const tab = await app.page('/agent-plugins', navigation);
+  const row = tab.getByRole('listitem', { name: 'Zip Demo' });
+  try { await row.waitFor({ timeout: 12_000 }); }
+  catch (error) {
+    t.diagnostic(await tab.locator('main').innerText({ timeout: 2000 }).catch(() => '<no main>'));
+    throw error;
+  }
+  const toolId = 'agent_plugins.uninstall';
+  const pending = app.send(tab, [{ toolId, input: { id } }]);
+  void pending.catch(() => {});
+  await tab.getByRole('dialog', { name: 'Confirm action' }).waitFor();
+  assert.ok((await app.call('agent_plugins.list', {})).some(row => row.id === id));
+  await tab.frameLocator('iframe[title="Confirm action"]').getByRole('button', { name: 'Allow once' }).click();
+  assert.equal(toolOutput((await pending).results[0], toolId).removed, id);
+  assert.ok(!(await app.call('agent_plugins.list', {})).some(row => row.id === id));
+  await row.waitFor({ state: 'detached' });
+});
+
+test('boot-seeded guidance is bundled and cannot be uninstalled', { timeout: 120_000 }, async t => {
+  const app = await openPluginsApp(t);
+  const bundled = (await app.call('agent_plugins.list', {})).find(row => row.id === 'how-jenzi-works');
+  assert.equal(bundled?.origin, 'bundled', 'The management list must recognize the reviewed guidance digest');
+  const response = await app.request('agent_plugins.uninstall', { id: bundled.id });
+  assert.equal((await response.json()).code, 'AGENT_PLUGIN_NOT_UNINSTALLABLE');
+});

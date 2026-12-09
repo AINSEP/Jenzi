@@ -1,20 +1,16 @@
-import { PhonePreview } from './phone-preview';
-import { useEffect, useRef } from 'react';
+import { useCallback, useRef, type ComponentType, type ReactNode } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
 import { TabBar } from '@jini-ai/ui/tab-strip';
-import { Button, IconButton, TextField } from '@jini-ai/ui-kit/react';
+import { Button, TextField } from '@jini-ai/ui-kit/react';
 import { isEditableSourcePath, unverifiedUndoTitle, unverifiedUndoDescription, type AppSummary } from '../../shared/contracts';
-import { tabs, useAppNameEditor, type useWorkspace } from './hooks';
-import { useLivePreview } from './preview.hooks';
-import { ExpoDownloadApproval, PaneEmpty, PreviewError, PreviewFrame, PreviewStatus } from './preview';
-import type { usePreviewWindow } from './preview-window.hooks';
-import { WorkspaceTerminal } from './terminal';
+import { tabs, useAgentWorkspaceUpdate, useAppNameEditor, useUndoDialog, type AgentWorkspaceUpdate, type useWorkspace } from './hooks';
 
-export { useWorkspace } from './hooks';
-export { LivePreviewEntry } from './preview';
-export { usePreviewWindow } from './preview-window.hooks';
 type Model = ReturnType<typeof useWorkspace>;
 type View = typeof tabs[number];
+type EmptyPane = ComponentType<{ icon: string; children: ReactNode }>;
+type UsePreview = (input: {
+  active: boolean; phonePrompted: boolean; platform: AppSummary['platform']; showPreview: () => void;
+}) => { pane: ReactNode; updating: boolean };
 
 const tabIcons: Record<View, string> = { Code: 'code-s-slash-line', Diff: 'git-merge-line', Preview: 'window-line' };
 const workbenchTabs = tabs.map((tab) => ({ id: tab, label: tab, icon: <RemixIcon name={tabIcons[tab]} size={16} /> }));
@@ -40,7 +36,7 @@ function SourceEditor({ model, source, readOnly }: { model: Model; source: strin
   </div>;
 }
 
-function Code({ model }: { model: Model }) {
+function Code({ model, EmptyPane }: { model: Model; EmptyPane: EmptyPane }) {
   const files = model.snapshot?.files ?? {};
   const paths = Object.keys(files).sort();
   const sourcePaths = paths.filter(isEditableSourcePath);
@@ -55,7 +51,7 @@ function Code({ model }: { model: Model }) {
         {paths.filter((path) => !isEditableSourcePath(path)).map((path) => <FileButton key={path} path={path} model={model} />)}
         {!paths.length && <p>No files yet</p>}
       </section>
-      {content === undefined ? <PaneEmpty icon="file-code-line">Generated files appear here.</PaneEmpty> : <div className="editor">
+      {content === undefined ? <EmptyPane icon="file-code-line">Generated files appear here.</EmptyPane> : <div className="editor">
         <header>
           <span className="editor-path" title={model.path}>{model.path}</span>
           {readOnly ? <span className="editor-status">Read only</span> : <div className="editor-actions">
@@ -71,12 +67,7 @@ function Code({ model }: { model: Model }) {
 }
 
 function UndoConfirmation({ model, offer }: { model: Model; offer: NonNullable<Model['undoOffer']> }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
+  const dialog = useUndoDialog();
   return <dialog ref={dialog} className="jenzi-agy-approval" aria-label={unverifiedUndoTitle}
     onCancel={event => { event.preventDefault(); model.cancelUndo(); }}>
     <h2>{unverifiedUndoTitle}</h2>
@@ -89,9 +80,12 @@ function UndoConfirmation({ model, offer }: { model: Model; offer: NonNullable<M
   </dialog>;
 }
 
-function Diff({ model }: { model: Model }) {
-  const changes = model.snapshot?.changes ?? [];
-  if (!changes.length && !model.turns.length && !model.turnStatus) return <PaneEmpty icon="git-merge-line">No changes in this session.</PaneEmpty>;
+function Diff({ model, EmptyPane }: { model: Model; EmptyPane: EmptyPane }) {
+  // Reopening Workspace has no in-session diff. The existing repair checkpoint
+  // still has the prior bytes, even when restoring them would fail the build.
+  const changes = model.snapshot?.changes.length ? model.snapshot.changes
+    : model.turns.find(turn => turn.previewRepair && !turn.undone)?.changes ?? [];
+  if (!changes.length && !model.turns.length && !model.turnStatus) return <EmptyPane icon="git-merge-line">No changes in this session.</EmptyPane>;
   return <div className="diff-pane">
     {model.undoOffer && <UndoConfirmation model={model} offer={model.undoOffer} />}
     {!!model.turns.length && <section aria-label="Recent AI turns">
@@ -114,8 +108,6 @@ function Diff({ model }: { model: Model }) {
   </section>)}</div>;
 }
 
-const popoutLabel = 'Open preview in its own window';
-
 function AppName({ app, renameApp }: { app: AppSummary; renameApp: (id: string, name: string) => Promise<void> }) {
   const { draft, error, saving, trigger, focusEditor, start, change, cancel, save } = useAppNameEditor(app, renameApp);
 
@@ -137,30 +129,17 @@ function AppName({ app, renameApp }: { app: AppSummary; renameApp: (id: string, 
   </form>;
 }
 
-export function Workspace({ app, agentUpdate, previewWindow, renameApp, useWorkspaceHook }: {
-  app: AppSummary; agentUpdate?: { reply?: Parameters<Model['onReply']>[0] };
-  previewWindow: ReturnType<typeof usePreviewWindow>; renameApp: (id: string, name: string) => Promise<void>; useWorkspaceHook: () => Model;
+export function Workspace({ app, agentUpdate, renameApp, useWorkspaceHook, usePreview, EmptyPane, terminal }: {
+  app: AppSummary; terminal: ReactNode; agentUpdate?: AgentWorkspaceUpdate;
+  renameApp: (id: string, name: string) => Promise<void>; useWorkspaceHook: () => Model;
+  usePreview: UsePreview; EmptyPane: EmptyPane;
 }) {
   const model = useWorkspaceHook();
   const { onReply, setTab, phonePrompted } = model;
-  const poppedOut = previewWindow.appId === app.id;
-  const preview = useLivePreview(app.id, model.previewConnection, model.tab === 'Preview' && !poppedOut && app.platform !== 'expo');
-  const wasPoppedOut = useRef(poppedOut);
-  const popoutButton = useRef<HTMLButtonElement>(null);
-  const appliedUpdate = useRef(agentUpdate);
-  useEffect(() => {
-    if (!agentUpdate || appliedUpdate.current === agentUpdate) return;
-    appliedUpdate.current = agentUpdate;
-    if (agentUpdate.reply) onReply(agentUpdate.reply);
-  }, [agentUpdate, onReply]);
-  useEffect(() => {
-    const returning = wasPoppedOut.current && !poppedOut;
-    wasPoppedOut.current = poppedOut;
-    if (!returning) return;
-    setTab('Preview');
-    const frame = requestAnimationFrame(() => popoutButton.current?.focus());
-    return () => cancelAnimationFrame(frame);
-  }, [poppedOut, setTab]);
+  const showPreview = useCallback(() => setTab('Preview'), [setTab]);
+  const preview = usePreview({ active: model.tab === 'Preview', phonePrompted,
+    platform: model.snapshot?.platform ?? app.platform, showPreview });
+  useAgentWorkspaceUpdate({ agentUpdate, onReply });
   return (
     <section className="workspace-page">
       <header className="workspace-heading">
@@ -171,27 +150,9 @@ export function Workspace({ app, agentUpdate, previewWindow, renameApp, useWorks
         <TabBar tabs={workbenchTabs} activeId={model.tab} ariaLabel="Workbench views"
           onChange={(id) => { const tab = tabs.find((tab) => tab === id); if (tab) model.setTab(tab); }} />
         {model.error && <p role="alert" className="page-error workbench-error">{model.error}</p>}
-        <div className="workbench-body" role="tabpanel" aria-label="Code" hidden={model.tab !== 'Code'}><Code model={model} /></div>
-        <div className="workbench-body" role="tabpanel" aria-label="Diff" hidden={model.tab !== 'Diff'}><Diff model={model} /></div>
-        <div className="workbench-body preview-pane" role="tabpanel" aria-label="Preview" hidden={model.tab !== 'Preview'}>
-          <header className="preview-toolbar">
-            <PreviewStatus updating={preview.updating} />
-            {!poppedOut && <IconButton ref={popoutButton} label={popoutLabel} variant="ghost"
-              className="jini-tooltip" attrs={{ 'data-tooltip': popoutLabel, 'data-tooltip-placement': 'left' }}
-              onPress={() => void previewWindow.open({ ...app, platform: model.snapshot?.platform ?? app.platform })}>
-              <RemixIcon name="external-link-line" size={18} />
-            </IconButton>}
-          </header>
-          <PreviewError error={previewWindow.error || preview.error} />
-          {model.tab === 'Preview' && !poppedOut && preview.needsExpoSdk && <ExpoDownloadApproval key={app.id} id={app.id} />}
-          {model.tab === 'Preview' && (!poppedOut || phonePrompted) && (app.platform === 'expo' || app.platform === 'linked') &&
-            <PhonePreview key={app.id} id={app.id} standalone={app.platform === 'expo'}
-              needsExpoSdk={preview.needsExpoSdk} prompted={phonePrompted} />}
-          {poppedOut ? <PaneEmpty icon="external-link-line">
-            <p>Preview is open in its own window.</p>
-            <Button variant="secondary" onPress={() => void previewWindow.bringBack()}>Bring preview back</Button>
-          </PaneEmpty> : app.platform !== 'expo' && <PreviewFrame {...preview} empty="Build an app to see a preview." />}
-        </div>
+        <div className="workbench-body" role="tabpanel" aria-label="Code" hidden={model.tab !== 'Code'}><Code model={model} EmptyPane={EmptyPane} /></div>
+        <div className="workbench-body" role="tabpanel" aria-label="Diff" hidden={model.tab !== 'Diff'}><Diff model={model} EmptyPane={EmptyPane} /></div>
+        {preview.pane}
         <div className="workspace-actions">
           {model.snapshot?.platform === 'react' && !Object.keys(model.snapshot.files).length
             ? <Button variant="ghost" disabled={model.busy} onPress={() => void model.loadStarter()}>Use offline todo starter</Button>
@@ -204,7 +165,7 @@ export function Workspace({ app, agentUpdate, previewWindow, renameApp, useWorks
           {(model.tab !== 'Preview' && preview.updating) || model.buildStatus
             ? <span role="status" className="build-status">{model.tab !== 'Preview' && preview.updating ? 'Updating…' : model.buildStatus}</span> : null}
         </div>
-        <WorkspaceTerminal appId={app.id} />
+        {terminal}
       </section>
     </section>
   );

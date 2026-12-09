@@ -21,8 +21,14 @@ const record = (row) => appendFileSync('__LAUNCH_LOG__', JSON.stringify(row) + '
 record({ args, prompt, resume, session, cwd: process.cwd() });
 const emit = (payload) => console.log(JSON.stringify(payload));
 emit({ type: 'system', subtype: 'init', session_id: session });
-const design = prompt.includes('Fixture load design guidance');
-if (design || prompt.includes('Fixture load engineering guidance')) {
+const requests = prompt.includes('Fixture load design guidance') ? [['ui-ux-design', 'interface-design']]
+  : prompt.includes('Fixture load engineering guidance') ? [['expo-rn', 'expo-router']]
+  : prompt.includes('Fixture load operations guidance') ? [['operations', 'jini-observability-boundaries']]
+  : prompt.includes('Fixture load pinned plugin roster') ? [
+    ['software-engineering'], ['react'], ['expo-rn'], ['database'], ['operations', 'jini-observability-boundaries'],
+    ['ai-engineering'], ['design-taste'],
+  ] : [];
+if (requests.length) {
   try {
     const configArg = args[args.indexOf('--mcp-config') + 1];
     const config = JSON.parse(configArg.startsWith('{') ? configArg : readFileSync(configArg, 'utf8'));
@@ -45,11 +51,13 @@ if (design || prompt.includes('Fixture load engineering guidance')) {
       const tool = list.tools.find(x => x.name === 'execute_readonly_delegated_tool');
       if (!tool) throw new Error(JSON.stringify(list));
       const fields = tool.inputSchema.properties;
-      const params = Object.fromEntries(Object.keys(fields).flatMap(key =>
-        /^(tool|toolId|toolName|tool_id|name)$/.test(key) ? [[key, design ? 'agent_plugin_ui_ux_design' : 'agent_plugin_software_engineering']]
-          : /^(args|arguments|input|tool_input|toolInput)$/.test(key) ? [[key, { skill: design ? 'interface-design' : 'expo-router' }]] : []));
-      const result = await request(3, 'tools/call', { name: tool.name, arguments: params });
-      record({ skillResult: result });
+      for (const [index, [pluginId, skill]] of requests.entries()) {
+        const params = Object.fromEntries(Object.keys(fields).flatMap(key =>
+          /^(tool|toolId|toolName|tool_id|name)$/.test(key) ? [[key, `agent_plugin_${pluginId.replaceAll('-', '_')}`]]
+            : /^(args|arguments|input|tool_input|toolInput)$/.test(key) ? [[key, skill ? { skill } : {}]] : []));
+        const result = await request(3 + index, 'tools/call', { name: tool.name, arguments: params });
+        record({ pluginId, skillResult: result });
+      }
     } finally { mcp.kill(); }
   } catch (error) { record({ skillResult: { isError: true, message: error.message } }); }
 }

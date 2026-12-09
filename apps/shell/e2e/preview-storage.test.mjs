@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { startShell } from '../server/start.mjs';
+import { unseal } from './action-fixture.mjs';
+import { sandboxShell } from './sandbox-shell.mjs';
 
 const state = `
 const key = 'fixture-data';
@@ -42,13 +44,26 @@ async function fixture(t) {
   const data = join(scratch, 'workspace');
   const browserDir = join(scratch, 'browser');
   const port = Number(process.env.JENZI_PORT ?? 5421);
+  const repoLocal = process.env.JENZI_E2E_REPO_LOCAL === '1';
+  const isolated = repoLocal ? await sandboxShell(scratch) : undefined;
   let shell, context;
   t.after(async () => {
-    try { await context?.close(); await shell?.close(); }
-    finally { await rm(scratch, { recursive: true, force: true }); }
+    try { await context?.close(); }
+    finally {
+      try { await shell?.close(); }
+      finally {
+        isolated?.restore();
+        await unseal(scratch);
+        await rm(scratch, { recursive: true, force: true });
+      }
+    }
   });
   const start = () => startShell({ defaultDataDir: data, port });
-  const launch = () => chromium.launchPersistentContext(browserDir, { executablePath: process.env.JENZI_E2E_CHROMIUM });
+  const launch = async () => {
+    const browser = await chromium.launchPersistentContext(browserDir, { executablePath: process.env.JENZI_E2E_CHROMIUM });
+    if (repoLocal) await browser.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());
+    return browser;
+  };
   shell = await start();
   context = await launch();
   async function call(tool, input) {

@@ -2,18 +2,19 @@ import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 /** Isolate vendor discovery, including home-relative executable and config lookups. */
-export async function sandboxShell(scratch) {
-  const home = join(scratch, 'home');
+export async function sandboxShell(scratch, { outsideRepoHome } = {}) {
+  const home = outsideRepoHome ?? join(scratch, 'home');
   const bin = join(scratch, 'discovery-bin');
   const temp = join(scratch, 'temp');
   const agyLog = join(scratch, 'agy-argv.jsonl');
-  await Promise.all([home, bin, temp].map(path => mkdir(path, { mode: 0o700 })));
+  await Promise.all([home, bin, temp].map(path => mkdir(path, { mode: 0o700, recursive: true })));
   await symlink(process.execPath, join(bin, 'node'));
   await writeFile(agyLog, '');
   for (const [name, version] of Object.entries({ claude: '2.1.100 (Claude Code)', codex: 'codex-cli 0.172.0', agy: 'agy 1.4.2', gemini: '0.1.0' })) {
     await writeFile(join(bin, name), `#!${process.execPath}
+${name === 'agy' ? "import { appendFileSync } from 'node:fs';" : ''}
 const args = process.argv.slice(2);
-${name === 'agy' ? `require('node:fs').appendFileSync(${JSON.stringify(agyLog)}, JSON.stringify(args) + '\\n');` : ''}
+${name === 'agy' ? `appendFileSync(${JSON.stringify(agyLog)}, JSON.stringify(args) + '\\n');` : ''}
 if (args.includes('--version')) console.log(${JSON.stringify(version)});
 else if (args[0] === 'auth') console.log(JSON.stringify({ loggedIn: true }));
 else if (args[0] === 'login') console.log('Logged in using ChatGPT');
@@ -35,4 +36,16 @@ else if (args[0] === 'login') console.log('Logged in using ChatGPT');
       }
     },
   };
+}
+
+/** Bind each preview case to its own test range within a sequential file. */
+export function useFixturePorts(t, range) {
+  const previous = { JENZI_PORT: process.env.JENZI_PORT, JENZI_PORT_RANGE: process.env.JENZI_PORT_RANGE };
+  Object.assign(process.env, { JENZI_PORT: range.split('-')[0], JENZI_PORT_RANGE: range });
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
 }

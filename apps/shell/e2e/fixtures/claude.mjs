@@ -3,6 +3,7 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as wait } from 'node:timers/promises';
 
@@ -15,14 +16,18 @@ const stdin = createInterface({ input: process.stdin });
 const line = await new Promise(resolve => stdin.once('line', resolve));
 stdin.close();
 process.stdin.pause();
-const prompt = JSON.stringify(JSON.parse(line).message);
+const envelope = JSON.parse(line);
+// Jini also invokes stream-json for model discovery. It is not an assistant turn.
+if (envelope.type === 'control_request' && envelope.request?.subtype === 'initialize') process.exit(0);
+const prompt = JSON.stringify(envelope.message);
 const resume = args.includes('--resume') ? args[args.indexOf('--resume') + 1] : null;
 const session = resume ?? randomUUID();
-const record = (row) => appendFileSync('__LAUNCH_LOG__', JSON.stringify(row) + '\n');
+const launchLog = '__LAUNCH_LOG__';
+const record = (row) => appendFileSync(launchLog, JSON.stringify(row) + '\n');
 record({ args, prompt, resume, session, cwd: process.cwd() });
 const emit = (payload) => console.log(JSON.stringify(payload));
 emit({ type: 'system', subtype: 'init', session_id: session });
-const current = JSON.parse(line).message.content;
+const current = envelope.message.content;
 const rosterTarget = [...prompt.matchAll(/Fixture tool roster ([\w-]+)/g)].at(-1)?.[1];
 if (rosterTarget) {
   try {
@@ -80,9 +85,16 @@ if (job === 'continue') {
   record({ watchdog: 'continued', hasBoth: readFileSync('src/main.jsx', 'utf8').includes('First checkpoint')
     && readFileSync('src/checkpoint.js', 'utf8').includes('second checkpoint') });
 }
+// A real button sends the host's prompt, not fixture commands. Supply the script out of band.
+let repairSteps;
+try {
+  const fixture = JSON.parse(readFileSync(join(dirname(launchLog), 'repair-steps.json'), 'utf8'));
+  if (fixture.cwd === process.cwd()) repairSteps = fixture.steps;
+}
+catch (error) { if (error.code !== 'ENOENT') throw error; }
 const scripted = [...prompt.matchAll(/Fixture tool calls ([A-Za-z0-9_-]+)/g)].at(-1);
-if (scripted) {
-  const steps = JSON.parse(Buffer.from(scripted[1], 'base64url').toString('utf8'));
+if (scripted || repairSteps) {
+  const steps = scripted ? JSON.parse(Buffer.from(scripted[1], 'base64url').toString('utf8')) : repairSteps;
   try {
     const configArg = args[args.indexOf('--mcp-config') + 1];
     const config = JSON.parse(configArg.startsWith('{') ? configArg : readFileSync(configArg, 'utf8'));
@@ -103,21 +115,73 @@ if (scripted) {
       });
       await request('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'jenzi-action-fixture', version: '1' } });
       mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
-      const list = await request('tools/list', {});
+      const advertised = [];
+      let cursor;
+      do {
+        const page = await request('tools/list', cursor ? { cursor } : {});
+        advertised.push(...page.tools);
+        cursor = page.nextCursor;
+      } while (cursor);
+      let readToolResultPages = 0;
+      async function readSavedResults(result) {
+        readToolResultPages = 0;
+        if (result?.isError || !result?.content) return result;
+        const content = [];
+        for (const block of result.content) {
+          const resultId = block.type === 'text' && block.text.startsWith('Saved tool result (')
+            ? /"resultId":"([^"]+)"/.exec(block.text)?.[1] : undefined;
+          if (!resultId) { content.push(block); continue; }
+          // Follow Jini's same-run paging tool, just as a native agent would.
+          const pages = [];
+          let offset = 0;
+          do {
+            const page = await request('tools/call', { name: 'read_tool_result', arguments: { resultId, offset } });
+            readToolResultPages++;
+            const text = page?.content?.[0]?.text;
+            const split = typeof text === 'string' ? text.indexOf('\n') : -1;
+            if (page?.isError || split < 0) throw new Error('The MCP host did not return a saved result page.');
+            const cursor = JSON.parse(text.slice(0, split));
+            if (cursor.resultId !== resultId || cursor.offset !== offset ||
+                (cursor.nextOffset !== null && (!Number.isSafeInteger(cursor.nextOffset) || cursor.nextOffset <= offset))) {
+              throw new Error('The MCP host returned an invalid saved result cursor.');
+            }
+            pages.push(text.slice(split + 1));
+            offset = cursor.nextOffset;
+          } while (offset !== null);
+          content.push({ ...block, text: pages.join('') });
+        }
+        return { ...result, content };
+      }
       const outputs = [];
-      for (const { toolId, input, read, target } of steps) {
+      for (const { toolId, input, read, mcp: direct, target, waitForFixture } of steps) {
+        if (waitForFixture) {
+          const deadline = Date.now() + 15_000;
+          while (true) {
+            try { readFileSync(join(dirname(launchLog), waitForFixture)); break; }
+            catch (error) { if (error.code !== 'ENOENT' || Date.now() >= deadline) throw error; }
+            await wait(25);
+          }
+        }
+        if (direct || toolId === 'search_tools') {
+          if (!advertised.some(tool => tool.name === toolId)) throw new Error('Missing advertised MCP tool: ' + toolId);
+          const result = await readSavedResults(await request('tools/call', { name: toolId, arguments: input }));
+          const body = result?.content?.find(block => block.type === 'text')?.text;
+          outputs.push(result?.structuredContent ?? (!result?.isError && /^[{[]/.test(body ?? '') ? JSON.parse(body) : undefined));
+          record({ target, toolId, input, result, wire: toolId, readToolResultPages });
+          continue;
+        }
         const resolved = Object.fromEntries(Object.entries(input).map(([key, value]) => [key,
           typeof value === 'string' && /^\$step\d+\./.test(value) ? value.slice(5).split('.').reduce((at, path) => at?.[path], outputs) : value]));
         const name = read ? 'execute_readonly_delegated_tool' : 'execute_delegated_tool';
-        const tool = list.tools.find(x => x.name === name);
+        const tool = advertised.find(x => x.name === name);
         if (!tool) throw new Error('Missing bridge tool: ' + name);
         const params = Object.fromEntries(Object.keys(tool.inputSchema.properties).flatMap(key =>
           /^(tool|toolId|toolName|tool_id|name)$/.test(key) ? [[key, toolId]]
             : /^(args|arguments|input|tool_input|toolInput)$/.test(key) ? [[key, resolved]] : []));
-        const result = await request('tools/call', { name, arguments: params });
+        const result = await readSavedResults(await request('tools/call', { name, arguments: params }));
         const raw = result?.content?.find(block => block.type === 'text')?.text;
         outputs.push(result?.structuredContent?.output ?? (raw?.startsWith('{') ? JSON.parse(raw).output : undefined));
-        record({ target, toolId, input, result });
+        record({ target, toolId, input, result, wire: name, readToolResultPages });
       }
     } finally { mcp.kill(); }
   } catch (error) { record({ fixtureError: error.message }); }
@@ -151,7 +215,9 @@ if (prompt.includes('Fixture call rename tool')) {
     } finally { mcp.kill(); }
   } catch (error) { record({ renameToolResult: { isError: true, message: error.message } }); }
 }
-const answer = prompt.includes('Fixture long reply') ? 'Fixture long response: ' + 'x'.repeat(70_000) : 'Fixture engine replied.';
+const answer = prompt.includes('Fixture long reply') ? 'Fixture long response: ' + 'x'.repeat(70_000)
+  : prompt.includes('Fixture markdown depth') ? '#### Before Sending (Checklist)\n\n- Verify the preview'
+  : 'Fixture engine replied.';
 emit({ type: 'assistant', session_id: session, message: {
   id: randomUUID(), role: 'assistant', model: 'claude-sonnet-fixture', stop_reason: 'end_turn',
   content: [{ type: 'text', text: answer }], usage: { input_tokens: 1, output_tokens: 1 },

@@ -1,0 +1,36 @@
+import type { ChatMessage } from '@jini-ai/chat/core';
+import type { ChatConversation } from '@jini-ai/chat/store';
+
+export const engineNames = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' } as const;
+export type EngineId = keyof typeof engineNames;
+export type EngineSelection = { agentId: EngineId; model?: string; reasoning?: string };
+export type PreviewRepairIntent = { viewId: string; offer: string };
+export type WindowEvent = { type: 'terminal'; appId: string; action: 'open' | 'close' | 'interrupt' }
+  | { type: 'execution-settings' }
+  | { type: 'navigate'; route: string; actor?: 'agent' }
+  | { type: 'history'; direction: 'back' | 'forward'; actor: 'agent' }
+  | { type: 'confirmation'; token: string; html?: string };
+export type AgentInventory = {
+  id: EngineId; name: string; available: boolean; authStatus?: 'ok' | 'missing' | 'unknown';
+  needsSetup?: true;
+  models?: { id: string; label: string }[];
+};
+export type ChatOperations = {
+  'chat.list': { input: { appId?: string }; output: ChatConversation[] };
+  'chat.create': { input: { appId?: string }; output: ChatConversation };
+  'chat.messages': { input: { appId?: string; id: string }; output: ChatMessage[] };
+  'chat.rename': { input: { appId?: string; id: string; title: string }; output: object };
+  'chat.delete': { input: { appId?: string; id: string }; output: object };
+  'chat.save': { input: { appId?: string; id: string; message: ChatMessage }; output: object };
+  'chat.import': { input: { appId?: string; id?: string; messages: ChatMessage[] }; output: object };
+  'folders.probe': { input: Record<string, never>; output: object };
+  'folders.pick': { input: Record<string, never>; output: { path: string | null } };
+  'folders.validate': { input: { path: string }; output: { path: string } };
+  'workspace.confirmation_answer': { input: { windowId: string; token: string; decision: 'approve' | 'deny' }; output: object };
+  'agent.agy_setup_offer': { input: object; output: { token?: string } };
+  'agent.agy_setup_answer': { input: { token: string; decision: 'approve' | 'cancel' }; output: object };
+  'agent.inventory': { input: { rescan?: boolean }; output: AgentInventory[] };
+};
+export type ChatInvoke = <K extends keyof ChatOperations>(
+  tool: K, input: ChatOperations[K]['input'], signal?: AbortSignal,
+) => Promise<ChatOperations[K]['output']>;

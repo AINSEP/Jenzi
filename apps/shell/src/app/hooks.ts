@@ -1,16 +1,16 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { useAdminTheme, type AdminShellSessionController, type AdminThemePreferenceStorePort } from '@jini-ai/admin/react/shell';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useAdminTheme, type AdminShellSessionController } from '@jini-ai/admin/react/shell';
+import { getAgentModelContext } from '@jini-ai/agentic/dom';
 import { requestAssistantPrompt } from '@jini-ai/admin/shell/lib/assistant-prompt-bus';
 import { isEscapeOwnedByInnerLayer } from '@jini-ai/admin/shell/lib/escape-owned-by-inner-layer';
 import { orFallbackSync } from '@jini-ai/core/errors/idioms';
 import { useT } from '@jini-ai/ui';
 import type { AgentReply, AppSummary } from '../shared/contracts';
-import { navigation } from './history.hooks';
-import { useApps } from '../features/apps';
+import { addonsRoute, navigation, replacePluginAlias } from './history.hooks';
+import { useApps } from '../composition/slices/apps';
 import { applyAdminTheme, defaultAdminTheme, resolveColorScheme } from '@jini-ai/ui/theme';
-import { invoke } from '../shared/api';
 import { workspacePath } from '../shared/paths';
-import { pagePaths } from '../shared/shell-pages';
+import { addonsPaths, pagePaths } from '../shared/shell-pages';
 
 export { navigation } from './history.hooks';
 const base = '';
@@ -23,6 +23,19 @@ const localSession: AdminShellSessionController = {
 };
 
 export function useLocalSession() { return localSession; }
+
+export function useOwnerSidebarAgent(userId: string) {
+  return useMemo(() => {
+    const isEnabled = () => userId === 'local' && window.top === window &&
+      ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname);
+    if (!isEnabled()) return undefined;
+    const modelContext = getAgentModelContext({ host: { candidates: () => [
+      'modelContext' in document ? document.modelContext : undefined,
+      'modelContext' in navigator ? navigator.modelContext : undefined,
+    ] } });
+    return modelContext ? { modelContext, isEnabled } : undefined;
+  }, [userId]);
+}
 
 const dockOpenKey = 'jenzi-shell-dock-open';
 
@@ -41,14 +54,47 @@ export function useDockOpen(forceOpen: boolean) {
   return [open, update] as const;
 }
 
+/**
+ * Mark the content landmark when the skip link moved focus there, so only that keyboard jump rings
+ * the page heading. Route changes and clicks also focus the landmark and must stay quiet.
+ */
+export function useSkipLinkFocus() {
+  useEffect(() => {
+    const mark = (event: MouseEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest('.jini-admin-skip-link')) return;
+      const main = document.querySelector<HTMLElement>('.jini-admin-content');
+      if (!main) return;
+      main.dataset.skipTarget = '';
+      main.addEventListener('blur', () => { delete main.dataset.skipTarget; }, { once: true });
+    };
+    document.addEventListener('click', mark, true);
+    return () => document.removeEventListener('click', mark, true);
+  }, []);
+}
+
 export function useShell() {
   const route = useSyncExternalStore(subscribe, readRoute);
   const pathname = new URL(route, window.location.origin).pathname.replace(/\/+$/, '') || '/';
-  const apps = useApps({ invoke, openApp, route: pathname });
+  const apps = useApps({ openApp, route: pathname });
   const query = new URL(route, window.location.origin).searchParams;
   const requestedId = query.get('app');
+  const providerId = query.get('plugin');
   const [lastId, setLastId] = useState(() => sessionStorage.getItem('jenzi-current-app'));
   const activeApp = apps.apps.find(({ id }) => id === (requestedId ?? lastId));
+  useEffect(() => {
+    const { redirectPath } = addonsRoute(route);
+    if (redirectPath) navigation.navigate({ base, routePath: redirectPath }, { replace: true });
+  }, [route]);
+  useEffect(() => {
+    if (pathname !== '/admin/addons/plugins') return;
+    // Jini's shared linked-state lock navigates on its own fixed admin base.
+    replacePluginAlias(pagePaths.plugins + (providerId ? '?plugin=' + encodeURIComponent(providerId) : ''));
+  }, [pathname, providerId]);
+  useEffect(() => {
+    if (pathname !== '/board') return;
+    // Old task links name a project. Retire the task selection without adding a history entry.
+    navigation.navigate({ base, routePath: requestedId ? workspacePath(requestedId) : pagePaths.workspace }, { replace: true });
+  }, [pathname, requestedId]);
   useEffect(() => {
     if (!requestedId || activeApp?.id !== requestedId) return;
     sessionStorage.setItem('jenzi-current-app', requestedId);
@@ -63,53 +109,35 @@ export const themeEnvironment = {
   matchMedia: (query: string) => window.matchMedia(query),
 };
 
-export function readShellScheme(): 'light' | 'dark' | 'system' | null {
-  try {
-    const value = localStorage.getItem('jenzi-shell-color-scheme');
-    return value === 'light' || value === 'dark' || value === 'system' ? value : null;
-  } catch {
-    return null;
-  }
-}
-
-export const themePreferenceStore: AdminThemePreferenceStorePort = {
-  read: readShellScheme,
-  write({ preference }) {
-    try {
-      localStorage.setItem('jenzi-shell-color-scheme', preference);
-    } catch {
-      // The shell still applies the pick for the current session.
-    }
-  },
-};
-
+// Jini applies only the color scheme; the design system comes from the Appearance feature.
 const themeKit = { applyAdminTheme, defaultAdminTheme, resolveColorScheme };
 
 export const useShellTheme: typeof useAdminTheme = (scope, options) =>
   useAdminTheme(scope, { ...options, useThemeKit: () => themeKit });
 
-export function useShellScheme() {
-  const [scheme, setScheme] = useState(() => readShellScheme() ?? 'system');
-  return { scheme, setScheme: (preference: typeof scheme) => {
-    themePreferenceStore.write({ userId: 'local', workspace: { id: 'local' }, preference });
-    setScheme(preference);
-  } };
-}
-
-export function useTranslatedNav() {
+export function useTranslatedNav(groupIds: ReadonlyMap<string | undefined, string>) {
   const t = useT();
   return useCallback<NonNullable<import('@jini-ai/admin/react/shell').AdminShellHostProps['translateNav']>>(({ groups }) =>
-    groups.map(({ label, items }) => ({ label: label && t(label), items: items.map(item => ({ ...item, label: t(item.label) })) })), [t]);
+    groups.map(({ label, items }) => ({ id: groupIds.get(label) ?? `group:${label}`, label: label && t(label), items: items.map(item => ({
+      ...item, label: t(item.label), href: Object.hasOwn(addonsPaths, item.id) ? addonsPaths[item.id as keyof typeof addonsPaths] : item.href,
+    })) })), [groupIds, t]);
 }
 
 const visibleLayers = {
   querySelector: (selector: string) =>
     [...document.querySelectorAll(selector)].find((node) => node.getClientRects().length > 0) ?? null,
 };
-const administrationPaths = new Set<string>([pagePaths.settings, pagePaths.secrets, pagePaths.trash]);
+const administrationPaths = new Set<string>([pagePaths.settings, pagePaths.appearance, pagePaths.secrets, pagePaths.trash,
+  pagePaths.plugins, pagePaths['agent-plugins'], pagePaths.skills, pagePaths.integrations, '/integrations', pagePaths.observability]);
+
+const pluginRefreshEvent = 'jenzi:plugins-refresh';
+export function subscribePluginRefresh(listener: () => void) {
+  window.addEventListener(pluginRefreshEvent, listener);
+  return () => window.removeEventListener(pluginRefreshEvent, listener);
+}
 
 export function useShellDock(pathname: string, workspaceApp: AppSummary | undefined, refresh: () => void) {
-  // Settings, Secrets and Trash are interruptions, not a switch to another project's chat.
+  // Settings, Secrets, Trash and the Add-ons pages are interruptions, not a switch to another project's chat.
   const [lastProject, setLastProject] = useState(workspaceApp);
   const administration = administrationPaths.has(pathname);
   const dockApp = workspaceApp ?? (administration ? lastProject : undefined);
@@ -139,7 +167,7 @@ export function useShellDock(pathname: string, workspaceApp: AppSummary | undefi
     // Record ownership before a document-level picker listener closes its non-modal portal.
     const owned = new WeakSet<KeyboardEvent>();
     const recordOwner = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && (visibleLayers.querySelector('.jini-runtime-popover, .jini-dock-settings-menu, .jini-conv-menu, .jini-conv-rename') ||
+      if (event.key === 'Escape' && (visibleLayers.querySelector('.jini-runtime-popover, .jini-dock-settings-menu, .jini-conv-menu, .jini-conv-rename, .design-popover:popover-open') ||
         isEscapeOwnedByInnerLayer({ key: event.key, defaultPrevented: event.defaultPrevented, root: visibleLayers, orFallbackSync }))) {
         owned.add(event);
       }
@@ -159,6 +187,7 @@ export function useShellDock(pathname: string, workspaceApp: AppSummary | undefi
     if (workspaceId && reply.workspace) setWorkspaceReply({ id: workspaceId, reply });
   }, [workspaceId, refresh]);
   const onSettled = useCallback(() => {
+    window.dispatchEvent(new Event(pluginRefreshEvent));
     if (workspaceId) setWorkspaceReply({ id: workspaceId });
     else refresh();
   }, [workspaceId, refresh]);

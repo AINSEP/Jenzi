@@ -1,0 +1,75 @@
+/* Jenzi | <app> sidebar tabs. A two-segment switch on the sidebar's own surface, then the panel's rows. */
+.jenzi-app-nav { display: flex; flex: 1; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.jenzi-app-nav .jini-ui-tab-bar {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px; margin: 0 0 var(--space-1); padding: 3px;
+  background: var(--surface-2); border: 1px solid var(--nav-border); border-radius: var(--r-md);
+}
+/* TabBar labels are bare text: a block item is what lets a long app name end in an ellipsis. */
+.jenzi-app-nav .jini-ui-tab-bar-item {
+  display: block; min-width: 0; padding: 6px 8px; overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap;
+  border: 1px solid transparent; border-radius: calc(var(--r-md) - 3px); background: none;
+  font: var(--weight-body) var(--text-sm)/18px var(--font-ui); color: var(--muted); cursor: pointer;
+}
+/* The icon box is exactly one line (18px) tall and top-aligned, so its centre is the text's centre. */
+.jenzi-app-nav .jini-ui-tab-bar-icon {
+  display: inline-flex; align-items: center; justify-content: center; height: 18px; margin: 0 6px 0 0; vertical-align: top;
+}
+.jenzi-app-nav .jini-ui-tab-bar-icon svg, .jenzi-app-nav .jini-ui-tab-bar-icon i { display: block; }
+.jenzi-app-nav .jini-ui-tab-bar-item:hover { color: var(--fg); background: none; }
+.jenzi-app-nav .jini-ui-tab-bar-item[aria-selected="true"] {
+  color: var(--fg); font-weight: var(--weight-strong); background: var(--surface);
+  border-color: var(--border); box-shadow: var(--shadow-sm);
+}
+/* Dark schemes paint --surface as dark as the strip's --surface-2 (Glide 1.09:1, Mono 1.14:1), so the
+   open segment is lifted toward the ink instead. Derived from tokens, so every theme follows. */
+:root[data-color-scheme="dark"] .jenzi-app-nav .jini-ui-tab-bar-item[aria-selected="true"] {
+  background: color-mix(in srgb, var(--fg) 20%, var(--surface-2));
+}
+/* The unavailable message may wrap. Real app names still end in an ellipsis when needed. */
+.jenzi-app-nav[data-app-status="unavailable"] .jini-ui-tab-bar-item { white-space: normal; overflow-wrap: anywhere; }
+.jenzi-app-nav .jini-ui-tab-bar-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.jenzi-app-nav-panel { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.jenzi-app-nav[data-app-tab] .jini-sortable { display: none; }
+
+/* The app tab opens on the app's name, which is also its switcher, and where it runs. */
+.jenzi-app-nav-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: 2px 0 var(--space-2); }
+.jenzi-app-nav-head .jini-field { flex: 0 1 auto; min-width: 0; padding: 0; }
+.jenzi-app-nav-head .jenzi-app-nav-env { margin-inline-start: auto; }
+.jenzi-app-nav-env {
+  display: inline-flex; align-items: center; gap: 5px; flex: none; padding: 1px 8px 1px 7px;
+  border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--surface);
+  font-size: var(--text-2xs); font-weight: var(--weight-strong); color: var(--fg-2);
+}
+.jenzi-app-nav-env::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+
+/* The switcher's visible context is the app name above it; its label stays for assistive tech. */
+.jenzi-app-nav-panel .jini-field { display: grid; padding: var(--space-1) 0 var(--space-2); }
+.jenzi-app-nav-panel .jini-field-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.jenzi-app-switcher {
+  width: 100%; min-width: 0; min-height: 34px; padding: 6px 30px 6px 10px; appearance: none;
+  border: 1px solid var(--border-strong); border-radius: var(--r-sm); background-color: var(--surface); color: var(--fg);
+  font: var(--weight-body) var(--text-sm)/1.2 var(--font-ui); cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%; background-size: 5px 5px; background-repeat: no-repeat;
+}
+.jenzi-app-switcher:hover { border-color: var(--muted); }
+.jenzi-app-switcher.jenzi-app-nav-name {
+  max-width: 100%; min-height: 36px; padding-inline: 10px 26px; border-color: transparent; background-color: transparent;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: var(--weight-heading) var(--text-md)/1.3 var(--font-display); letter-spacing: var(--tracking-display, 0);
+  background-position: calc(100% - 13px) 55%, calc(100% - 8px) 55%;
+}
+.jenzi-app-switcher.jenzi-app-nav-name:hover { border-color: transparent; background-color: var(--surface-2); }
+.jenzi-app-nav-empty { display: grid; gap: var(--space-1); padding: var(--space-2) 10px 0; font-size: var(--text-sm); color: var(--fg-2); }
+.jenzi-app-nav-empty p { margin: 0; line-height: 1.45; }
+.jenzi-app-nav-empty strong { color: var(--fg); }
+.jenzi-app-nav-empty .jini-field { padding-top: var(--space-2); }
+
+/* Rows that are not built yet (App admin, Add-ons): a quiet tag at the row's end, hidden in the icon rail. */
+.jenzi-app-nav-panel .cms-item[data-soon]::after {
+  content: attr(data-soon); margin-inline-start: auto; padding: 0 6px; flex: none;
+  border: 1px solid var(--border); border-radius: var(--r-pill);
+  font-size: var(--text-2xs); font-weight: var(--weight-strong); line-height: 16px; color: var(--muted);
+}
+.jenzi-app-nav-panel .cms-item.active[data-soon]::after { border-color: currentColor; color: inherit; opacity: .7; }
+.cms-nav.is-rail .jenzi-app-nav-panel .cms-item[data-soon]::after { display: none; }

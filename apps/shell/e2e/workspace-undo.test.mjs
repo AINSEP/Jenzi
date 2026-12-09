@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -26,8 +27,9 @@ test("undo reverses only the AI turn and keeps the owner's edit", { timeout: 200
   const ready = join(dirname(profile), 'first-write');
   const cli = join(dirname(profile), 'bin', 'claude');
   const fixture = await readFile(cli, 'utf8');
-  const marker = 'record({ target, toolId, input, result });';
-  assert.ok(fixture.includes(marker));
+  // Use the delegated write trace, not the separate search-tool trace.
+  const marker = '\n        record({ target, toolId, input, result, wire: name, readToolResultPages });';
+  assert.equal(fixture.split(marker).length, 2);
   await writeFile(cli, fixture.replace(marker, marker + `
         if (input.files?.[${JSON.stringify(a)}] === ${JSON.stringify(source('first AI write'))}) {
           writeFileSync(${JSON.stringify(ready)}, '');
@@ -55,6 +57,7 @@ test("undo reverses only the AI turn and keeps the owner's edit", { timeout: 200
   const first = await turn(ai, id);
   toolOutput(first.results[0], ai[0].toolId);
   assert.equal((await read()).files[c], source('AI created C'));
+  proveTool(t, 'workspace.write_files', 'workspace');
   await save(b, source('Owner edited B'));
   const before = await read();
   const [firstTurn] = await list();
@@ -113,13 +116,19 @@ test("undo reverses only the AI turn and keeps the owner's edit", { timeout: 200
   assert.deepEqual(blocked.conflicts, [a]);
   assert.deepEqual(await read(), beforeInterleavedUndo, 'An interleaved save must block all inverse writes');
 
+  const beforeLatest = await read();
   const latest = write({ [a]: source('Final AI edit') });
   toolOutput((await turn([latest], id)).results[0], latest.toolId);
   const caller = await page(route + '&tab=code');
   const last = await send(caller, [turns, undo('$step0.0.turnId'), { toolId: 'apps.open', input: { appId: id, tab: 'Diff' } }], 'Undo the latest AI turn');
+  assert.equal(toolOutput(last.results[0], 'workspace.turns')[0].changes[0].path, a);
+  proveTool(t, 'workspace.turns', 'workspace');
   assert.deepEqual(toolOutput(last.results[1], 'workspace.undo_turn').conflicts, []);
+  assert.deepEqual((await read()).files, beforeLatest.files);
+  proveTool(t, 'workspace.undo_turn', 'workspace');
   assert.deepEqual(last.events.at(-2), { kind: 'window', data: { type: 'navigate', route: route + '&tab=diff', actor: 'agent' } });
   await caller.waitForURL(url + route + '&tab=diff');
+  proveTool(t, 'apps.open', 'workspace');
   await caller.getByRole('tabpanel', { name: 'Diff' }).getByText('Final AI edit', { exact: false }).waitFor();
   const beforeDelete = await read();
   const approved = send(caller, [deleteStep], 'Delete the file after reviewing its path');
@@ -132,5 +141,6 @@ test("undo reverses only the AI turn and keeps the owner's edit", { timeout: 200
   const { [c]: removed, ...remaining } = beforeDelete.files;
   assert.ok(removed);
   assert.deepEqual(afterDelete.files, remaining);
+  proveTool(t, 'workspace.delete_files', 'workspace');
   t.diagnostic('One new revision restored A, preserved B and kept C. Denial and both conflicts wrote nothing. Chat undo landed on Diff. Approved deletion used one new revision.');
 });

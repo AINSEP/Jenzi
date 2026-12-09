@@ -5,7 +5,10 @@
   "tools": {
     "workspace.build": "Check the current revision without a dependency download.",
     "workspace.refresh_preview": "Rebuild from the current files and notify open views.",
+    "system_read_server_logs": "Search the active app’s local incidents by error reference. An unavailable capture is not a clean result.",
+    "observability.status": "Read whether local capture and export are active.",
     "workspace.preview_status": "Check last build, shown revision and observed browser errors. A missing observation does not mean the runtime is clean.",
+    "workspace.board": "Read the linked sample app's task data with no command. To save, use a typed command: theme with id, add with title and optional fields, toggle with id, or set with id and fields. Fields merge and support up to eight camel-case keys with strings up to 500 characters, finite numbers or booleans. Task commands do not edit source or start a build.",
     "workspace.add_package": "Request one exact npm registry name and semver version for React Preview, for example my-package at 1.2.3. The owner sees the package and registry on a confirmation card. Wait for completion before importing it. Expo and linked apps are not yet supported.",
     "apps.open": "Use appId and tab Preview for a visual result after saving and checking the build."
   },

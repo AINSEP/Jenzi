@@ -1,0 +1,26 @@
+.jenzi-agy-approval {
+  width: min(32rem, calc(100vw - 2rem));
+  padding: 1.25rem;
+  border: 1px solid GrayText;
+  border-radius: .75rem;
+  background: Canvas;
+  color: CanvasText;
+}
+
+.jenzi-agy-approval::backdrop { background: var(--overlay); }
+.jenzi-agy-approval h2 { margin-top: 0; }
+.jenzi-agy-approval code { overflow-wrap: anywhere; }
+.jenzi-agy-approval-actions { display: flex; justify-content: flex-end; gap: .5rem; }
+
+/* The Jini surface paints the only card. Let the modal scroll on short windows, not the iframe. */
+.jenzi-tool-confirmation {
+  width: min(42rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  overflow: auto;
+}
+.jenzi-tool-confirmation::backdrop { background: var(--overlay); }
+.jenzi-tool-confirmation iframe { display: block; border: 0; width: 100%; color-scheme: normal; }

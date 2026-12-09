@@ -1,7 +1,8 @@
 import { ToolInputError, type ToolDescriptor, type ToolRegistration } from '@jini-ai/core';
 import { defaultFederationMessages, type McpSessionPort, type RemoteToolDescriptor, type RemoteToolResult } from '@jini-ai/mcp/federation';
 import { connectMcpStdioSession, spawnMcpStdioChannel } from '@jini-ai/mcp/federation/stdio';
-import { buildToolCatalogQuery, createMemoryCatalogStoreFactory, createSearchEnricher } from '@jini-ai/registry/tool-catalog-builder';
+import { createSearchEnricher } from '@jini-ai/core/tool-catalog-memory';
+import { buildToolCatalogQuery, createMemoryCatalogStoreFactory } from '@jini-ai/registry/tool-catalog-builder';
 import { ainsepInstall, discoverAinsep } from './ainsep-discovery.mjs';
 
 type Companion = NonNullable<Awaited<ReturnType<typeof discoverAinsep>>>;
@@ -94,12 +95,23 @@ const keywords: Readonly<Record<string, string>> = {
   browser_screenshot: 'screenshot picture capture website tab page',
 };
 
+// AINSEP supplies the live schemas; these examples illustrate shapes, never live tab or file IDs.
+const browserExamples: Readonly<Record<string, NonNullable<ToolDescriptor['inputExample']>>> = {
+  browser_open: { url: 'https://example.org/' },
+  browser_snapshot: { tabId: 27 },
+  browser_screenshot: { tabId: 27 },
+  browser_extract: { tabId: 27, fields: [{ name: 'pageTitle', kind: 'title' }] },
+  browser_upload: { tabId: 27, ref: '00000000-0000-4000-8000-000000000001:1', fileIds: ['00000000-0000-4000-8000-000000000002'] },
+};
+
 function descriptors(tools: RemoteToolDescriptor[]): ToolDescriptor[] {
   return [...new Map(tools.filter(tool => /^[a-zA-Z0-9_-]+$/.test(tool.name)
     && browserObject(tool.inputSchema) && tool.inputSchema.type === 'object')
     .map(tool => [tool.name, {
       id: browserNamespace + tool.name, description: `AINSEP ${tool.name}. ${tool.description ?? ''}`,
       inputSchema: tool.inputSchema, readOnly: tool.annotations?.readOnlyHint === true && tool.annotations.destructiveHint !== true,
+      ...(Object.hasOwn(browserExamples, tool.name) ? { inputExample: browserExamples[tool.name],
+        usageNotes: 'Use the current shared tab, snapshot reference, and attachment IDs instead of example values.' } : {}),
       timeoutMs: toolTimeoutMs,
       ...(Object.hasOwn(keywords, tool.name) ? { metadata: { search: { keywords: keywords[tool.name] } } } : {}),
     }])).values()];
@@ -155,7 +167,17 @@ export function ainsepRun(initial: ToolDescriptor[], reportRefreshError: (error:
   }
 
   return {
-    async catalog() { await refreshWork; return catalog; },
+    async catalog() {
+      await refreshWork;
+      const { search, describe } = catalog;
+      const descriptors = current;
+      return { search, describe({ id }: { id: string }) {
+        const row = describe({ id });
+        const descriptor = descriptors.get(id);
+        // The ranking index retains schemas, but not descriptor examples.
+        return row && descriptor ? { ...row, inputExample: descriptor.inputExample, usageNotes: descriptor.usageNotes } : null;
+      } };
+    },
     async descriptor(id: string) { await refreshWork; return current.get(id); },
     async call(id: string, input: unknown, readOnly: boolean, signal: AbortSignal) {
       if (closed) throw new ToolInputError({ message: 'This browser session has ended.' });
@@ -187,8 +209,12 @@ export function ainsepRun(initial: ToolDescriptor[], reportRefreshError: (error:
  * audit and read-only gates while the run's real browser descriptors can change. */
 export function ainsepRegistrations(scopeOf: (input: { runId: string }) =>
   { ainsep?: ReturnType<typeof ainsepRun>; onToolActivity?: () => void } | null, principalId: string): ToolRegistration[] {
-  return [true, false].map(readOnly => ({
-    descriptor: { id: readOnly ? browserGate.read : browserGate.action, readOnly },
+  return [true, false].map<ToolRegistration>(readOnly => ({
+    descriptor: { id: readOnly ? browserGate.read : browserGate.action, readOnly,
+      inputSchema: { type: 'object', properties: { id: { type: 'string' }, arguments: { type: 'object' } },
+        required: ['id', 'arguments'], additionalProperties: false },
+      inputExample: { id: readOnly ? 'ainsep.browser_snapshot' : 'ainsep.browser_open',
+        arguments: browserExamples[readOnly ? 'browser_snapshot' : 'browser_open']! } },
     policy: { async authorize({ principal, run }) {
       return principal.id === principalId && scopeOf({ runId: run.id })?.ainsep ? 'allow' : 'deny';
     } },

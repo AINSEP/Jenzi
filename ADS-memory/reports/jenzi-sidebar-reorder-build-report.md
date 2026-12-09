@@ -1,0 +1,12 @@
+# Jenzi sidebar reorder build report
+- Base `b36fc03` — TypeScript passed, 9 reviewed boundary findings, and all 19 regressions passed. Both checkout-local navigation fixture failures also reproduced on base.
+- From `apps/shell`, `HOME=/workspace/cloud-home pnpm exec node --experimental-test-module-mocks --test --test-concurrency=1 --test-reporter=tap e2e/sidebar-reorder.test.mjs`, using isolated scratch and ports.
+- Red 0/5 — drag “Dragging Apps must pick up the Jenzi sidebar link” and keyboard “Space must pick up the focused Apps link”.
+- Red restart — “Reordered rows cannot be saved without sortable pickup”.
+- Red reset — “Reset sidebar links must be available in the disclosure”.
+- Red registry — “The owner sidebar must register both WebMCP commands”.
+- Green 5/5 and 5/5. `pnpm exec tsc --noEmit -p .` passed.
+- Root `pnpm -s jenzi:boundaries:ci` passed with 9 reviewed findings and no allowance changes.
+- `pnpm e2e` (one file at a time) — `e2e/shell-nav.test.mjs` 6/6, `e2e/two-tab-nav.test.mjs` 8/8, `e2e/visual-polish.test.mjs` 5/5.
+- Jini UI 0.7.8, dnd-kit core 6.3.1, sortable 10.0.0, utilities 3.2.2, React and React DOM 19.2.4.
+- `pnpm why react-dom --filter @jenzi/shell` — `@dnd-kit/core 6.3.1` / `└── react-dom 19.2.4 peer`. Recursive `pnpm -r why react-dom --json` yielded only `19.2.4`.

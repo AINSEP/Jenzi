@@ -1,0 +1,11 @@
+# Jenzi theming phase 1
+- Rows 1–3 adopted Jini 0.7.8's contract, CSS/export helpers and fallback. Product TypeScript: 431 lines removed, 72 added.
+- Kept Jenzi IDs, fonts, defaults, CSS cascade, strict Google Fonts URLs and the 300 KB aggregate WOFF2 cap. UI, runtime, server, starters, sidebar source and shell bridge are unchanged.
+- Before product edits, both new parity tests were green guards: “✔ Appearance package fixes: browser and agent export the same saved look” and “✔ Appearance package fixes: oversized multi-font packages are refused on both surfaces.”
+- After adoption, run 1: “✔ Appearance package fixes: browser and agent export the same saved look” and “✔ Appearance package fixes: oversized multi-font packages are refused on both surfaces.”
+- After adoption, run 2: “✔ Appearance package fixes: browser and agent export the same saved look” and “✔ Appearance package fixes: oversized multi-font packages are refused on both surfaces.”
+- Two unrelated reds reproduced on `dd15880`: “Cannot read properties of null (reading 'closest')” and “waiting for getByRole('button', { name: 'Agent chat', exact: true })”.
+- Refreshed test selectors only. Focused greens: “✔ Appearance 2: sidebar links show and hide sidebar items” and “✔ Appearance modal: the design-system guide is a themed modal”. Both were green again in their full files.
+- On `c2bb5ed`, all seven files passed serially (81/81): appearance, appearance-2, appearance-modal, topbar-color-mode, visual-polish, tool-parity and shell-typecheck.
+- `pnpm -C apps/shell exec tsc --noEmit` and `pnpm -s jenzi:boundaries:ci` passed with 9 reviewed findings and unchanged allowances.
+- Pushed `dd15880` (parity guards), `a55732e` (adoption), and `c2bb5ed` (test selectors) to `jenzi/visible-shell`.

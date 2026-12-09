@@ -1,0 +1,6 @@
+# L480 — Memory recipe for built web apps
+- The local guide now separates desktop diagnostics from app-owned server sampling. Lobby and app chat point to the same recipe, which defaults to read-only and requires owner confirmation for Stop.
+- Tovu groups owned processes and reuses its power flow via `apps/desktop/src/renderer/ResourcesPanel.tsx`. Jini provides `@jini-ai/ui/resource-monitor` (checked `Jini/CAPABILITIES.md` and `@jini-ai/ui` 0.7.8 `dist/features/resource-monitor`). No new runtime code.
+- Red → green — “File request refused: file is missing, unreadable, or resolves outside this skill folder.” The same scripted app turn then received the recipe through `agent_plugin_how_jenzi_works`. [Red](../.local-artifacts/memory-recipe/red.log) · [Green](../.local-artifacts/memory-recipe/green.log)
+- Gates passed — both guide cases, tool parity 7/7, shell `tsc --noEmit`, and matching lobby/app-chat memory references. [Existing guide](../.local-artifacts/memory-recipe/existing-guide-isolated.log) · [Parity](../.local-artifacts/memory-recipe/tool-parity.log) · [Typecheck](../.local-artifacts/memory-recipe/shell-tsc.log)
+- The existing guide case needed the prior test-only Design checkout rebase to keep scratch repo-local. Runs used `heavy.lock`, launch load below 16, and ports 5680–5689. No downloads or git writes.

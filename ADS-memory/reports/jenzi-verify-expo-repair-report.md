@@ -1,0 +1,10 @@
+# Expo “Fix it” verification
+
+- **COMMIT** — No regression introduced by this build was found. No source changes were needed.
+- Launcher — Historical red was “An Expo launcher failure must not replace the saved source diagnostic.” The unchanged tree retained the saved diagnostic and made no offer for the new revision in [green 1](../.local-artifacts/verify-expo-repair/launcher-current.log) and [green 2](../.local-artifacts/verify-expo-repair/launcher-current-2.log).
+- Production, excluding E2E — [11 files, +88/−39](../.local-artifacts/verify-expo-repair/production-numstat.tsv), +49 net and 127 lines of churn. Additions are within 80–120. Exporter/cache/ports grew to 48 additions for revision-tagged diagnostics and verification. No clear scope creep.
+- Cases — 42/46 passed. Shell-nav 6/6, cross-page 3/3, Agent chat/scoped parity 4/4, repair 8/8, dock 18/20, and approvals 3/5. [Case ledger](../.local-artifacts/verify-expo-repair/results.tsv).
+- Both dock engine-scope failures matched archived `3916a84` under the same offline preload. [Follow-up working](../.local-artifacts/verify-expo-repair/dock-parity-03.log) / [HEAD](../.local-artifacts/verify-expo-repair/dock-parity-03-head.log) and [picker working](../.local-artifacts/verify-expo-repair/dock-parity-04.log) / [HEAD](../.local-artifacts/verify-expo-repair/dock-parity-04-head.log).
+- Expo download approval waited unsuccessfully for “Show phone preview” to enable on both [working tree](../.local-artifacts/verify-expo-repair/expo-download-approval-01.log) and [HEAD](../.local-artifacts/verify-expo-repair/expo-download-approval-01-head.log).
+- Antigravity inventory missed the post-approval `--version` probe on both [working tree](../.local-artifacts/verify-expo-repair/agy-inventory-01.log) and [HEAD](../.local-artifacts/verify-expo-repair/agy-inventory-01-head.log). First-turn owner approval passed.
+- [Shell typecheck](../.local-artifacts/verify-expo-repair/shell-typecheck.log) and diff whitespace passed. Cases ran individually under `heavy.lock`, with load below 16, ports 5760–5769 and repo-local scratch. No downloads, dependency changes or Git writes.

@@ -1,0 +1,33 @@
+{
+  "name": "@jenzi/integrations",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./react": "./src/react/index.tsx",
+    "./tools": "./src/tools.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.1",
+    "@types/react": "19.2.2",
+    "react": "19.2.4",
+    "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "@jini-ai/admin": "0.7.11",
+    "@jini-ai/cms": "0.7.11",
+    "@jini-ai/core": "0.7.11",
+    "@jini-ai/db": "0.7.11",
+    "@jini-ai/mcp": "0.7.11",
+    "@jini-ai/platform": "0.7.11",
+    "@jini-ai/ui": "0.7.11"
+  }
+}

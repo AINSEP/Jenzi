@@ -1,0 +1,42 @@
+import { SETTINGS_DIALOG_DICTIONARIES } from '@jini-ai/ui';
+
+const spanish: Record<string, string> = {
+  Dashboard: 'Inicio', 'Agent chat': 'Chat del agente', Studio: 'Estudio', 'Add-ons': 'Complementos',
+  Administration: 'Administración', Observability: 'Observabilidad', Apps: 'Aplicaciones', Workspace: 'Espacio de trabajo',
+  Design: 'Diseño', Templates: 'Plantillas',
+  Settings: 'Ajustes', Appearance: 'Apariencia', Secrets: 'Secretos', Trash: 'Papelera', Language: 'Idioma',
+  'User interface': 'Interfaz de usuario', 'AI agent': 'Agente de IA', About: 'Acerca de',
+  'Jenzi navigation': 'Navegación de Jenzi', 'Open navigation': 'Abrir navegación',
+  'Close navigation': 'Cerrar navegación', 'Skip to content': 'Saltar al contenido',
+  'Loading Jenzi…': 'Cargando Jenzi…', 'Jenzi could not open': 'No se pudo abrir Jenzi',
+  Retry: 'Reintentar', 'Expand sidebar': 'Expandir barra lateral', 'Collapse sidebar': 'Contraer barra lateral',
+  'Coming soon': 'Próximamente', Navigation: 'Navegación', 'Page history': 'Historial de páginas',
+  'App controls': 'Controles de la aplicación', 'Go back': 'Atrás', 'Go forward': 'Adelante',
+  'Toggle assistant': 'Mostrar u ocultar asistente', Theme: 'Tema', System: 'Sistema',
+  Light: 'Claro', Dark: 'Oscuro', Version: 'Versión', Installed: 'Instalado',
+  'Not found': 'No encontrado', 'Rescan local agents': 'Volver a buscar agentes locales',
+  'Secret name': 'Nombre del secreto', 'Secret value': 'Valor del secreto', Scope: 'Ámbito',
+  'Save secret': 'Guardar secreto', Replace: 'Reemplazar', Delete: 'Eliminar', Cancel: 'Cancelar',
+  'Design system': 'Sistema de diseño', 'Color mode': 'Modo de color', Font: 'Fuente', 'Accent colour': 'Color de acento',
+  'Theme default': 'Predeterminada del tema', 'Theme files': 'Archivos de tema', 'Theme name': 'Nombre del tema',
+  'Theme CSS': 'CSS del tema', 'Upload theme.css': 'Subir theme.css', 'Import theme.css': 'Importar theme.css',
+  'Export theme.css': 'Exportar theme.css', Duplicate: 'Duplicar', Remove: 'Quitar', 'Reset accent': 'Restablecer acento',
+  'Your accent': 'Tu acento', 'The design system’s own accent': 'El acento del sistema de diseño', 'Open Appearance': 'Abrir Apariencia',
+  'How Jenzi looks on this computer. Every change applies at once.': 'Cómo se ve Jenzi en este equipo. Cada cambio se aplica al instante.',
+  'Design system, color mode, font and accent colour live on the Appearance page.': 'El sistema de diseño, el modo de color, la fuente y el color de acento están en la página Apariencia.',
+  'Access Tokens': 'Tokens de acceso', Operations: 'Administración',
+  'Jenzi settings': 'Ajustes de Jenzi', 'Settings sections': 'Secciones de ajustes',
+  'Language, interface and the local AI agent for Jenzi on this computer.':
+    'Idioma, interfaz y el agente de IA local de Jenzi en este equipo.',
+  Soon: 'Pronto', Plugins: 'Complementos', 'Agent plugins': 'Complementos de agente', Skills: 'Habilidades',
+  'Plugin sections': 'Secciones de complementos', 'Agent plugin sections': 'Secciones de complementos de agente',
+  Downloaded: 'Descargados', 'Add a plugin': 'Añadir un complemento', Marketplace: 'Mercado', Integrations: 'Integraciones',
+  'Store API keys and tokens for Jenzi or for a specific project. Saved values are never displayed.':
+    'Guarda claves de API y tokens para Jenzi o para un proyecto específico. Los valores guardados nunca se muestran.',
+};
+export const dictionaries = {
+  en: SETTINGS_DIALOG_DICTIONARIES.en,
+  es: { ...SETTINGS_DIALOG_DICTIONARIES.es, ...spanish },
+};
+export const translateShell = ({ locale, key }: { locale: string; key: string }) =>
+  (locale === 'es' ? spanish[key] : undefined) ?? key;

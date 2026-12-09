@@ -1,0 +1,128 @@
+import type { AgentEvent, ChatRunStatus } from '@jini-ai/chat/core';
+import type { AgentReply, WindowEvent } from '../src/shared/contracts.ts';
+
+type Row = { owner: string; scope: string; thread: string; runId: string; status: ChatRunStatus; seq: number };
+type Store = {
+  byId(owner: string, runId: string, scope: string, thread: string): Row | undefined;
+  frames(runId: string, after: number): { seq: number; kind: string; data: unknown }[];
+  events(runId: string): AgentEvent[];
+  checkpoint(runId: string, kind: 'status' | 'agent' | 'end', data: unknown, status?: Exclude<ChatRunStatus, 'queued'>): void;
+};
+type Publish = (kind: string, data: unknown, seq?: number, backlog?: boolean) => void;
+type Effect = { kind: 'window' | 'workspace' | 'app'; data: unknown };
+type Terminal = Exclude<ChatRunStatus, 'queued' | 'running'>;
+const terminal = (status: ChatRunStatus): status is Terminal => status !== 'queued' && status !== 'running';
+export const runReceipt = ({ runId, status }: Row) => ({ runId, status });
+
+export function createChatRuns(store: Store, shutdown: AbortSignal, report: (error: unknown) => void) {
+  const active = new Map<string, {
+    stop: AbortController; done: Promise<void>; changed: Set<() => void>;
+    windowId?: string; openLive: boolean; effects: Effect[]; live?: Publish;
+  }>();
+
+  function launch(row: Row, windowId: string | undefined, run: (signal: AbortSignal, event: (ev: AgentEvent) => void,
+    effect: (ev: WindowEvent) => void) => Promise<AgentReply>, release: () => void) {
+    const stop = new AbortController();
+    const signal = AbortSignal.any([stop.signal, shutdown]);
+    const live: NonNullable<ReturnType<typeof active.get>> = {
+      stop, done: Promise.resolve(), changed: new Set(), windowId, openLive: !!windowId, effects: [],
+    };
+    const key = row.runId;
+    active.set(key, live);
+    function persist(kind: 'status' | 'agent' | 'end', data: unknown,
+      status?: Exclude<ChatRunStatus, 'queued'>) {
+      store.checkpoint(key, kind, data, status);
+      for (const wake of live.changed) wake();
+    }
+    function effect(kind: Effect['kind'], data: unknown) {
+      if (live.live) live.live(kind, data);
+      else if (live.openLive && live.effects.length < 128) live.effects.push({ kind, data });
+    }
+    // Admission has already committed. Starting on the next turn does not bind to the HTTP signal.
+    live.done = new Promise<void>(resolve => setImmediate(resolve)).then(async () => {
+      let result: AgentReply;
+      let sawText = false;
+      const agent = (event: AgentEvent) => {
+        if (event.kind === 'text' && event.text) sawText = true;
+        persist('agent', event);
+      };
+      let landing: WindowEvent | undefined;
+      try {
+        signal.throwIfAborted();
+        persist('status', { status: 'running' }, 'running');
+        result = await run(signal, agent, event => {
+          if (event.type === 'navigate' || event.type === 'history') landing = event;
+          else effect('window', event);
+        });
+      } catch (error) {
+        if (!signal.aborted) report(error);
+        result = { text: '', error: 'Jenzi could not finish this reply.' };
+      }
+      const status = result.error ? (stop.signal.aborted ? 'canceled' : 'failed') : 'succeeded';
+      const error = shutdown.aborted && status === 'failed' ? 'The shell closed before this reply finished.' : result.error;
+      if (!sawText && result.text) agent({ kind: 'text', text: result.text });
+      if (result.workspace) effect('workspace', result.workspace);
+      if (result.app) effect('app', result.app);
+      if (landing && status === 'succeeded') effect('window', landing);
+      // A completed approval card is never delivered to a late follower.
+      live.effects = live.effects.filter(frame => frame.kind !== 'window' ||
+        (frame.data as WindowEvent).type !== 'confirmation');
+      persist('end', { status, error }, status);
+    }).catch(report).finally(() => {
+      release();
+      for (const wake of live.changed) wake();
+      // A fast run can finish before the original browser opens its first follower.
+      if (live.openLive && live.effects.length) setTimeout(() => active.delete(key), 15_000).unref();
+      else active.delete(key);
+    });
+    return live.done;
+  }
+
+  async function follow(row: Row, after: number, windowId: string | undefined, signal: AbortSignal, send: Publish) {
+    const { owner, runId, scope, thread } = row;
+    const live = active.get(runId);
+    const ownsEffects = windowId !== undefined && live?.windowId === windowId && live.openLive;
+    if (ownsEffects && live) {
+      live.openLive = false;
+      live.live = send;
+      for (const frame of live.effects.splice(0)) send(frame.kind, frame.data);
+    }
+    try {
+      let replay = true;
+      while (!signal.aborted) {
+        for (const frame of store.frames(runId, after)) {
+          send(frame.kind, frame.data, frame.seq, replay);
+          after = frame.seq;
+        }
+        replay = false;
+        const current = store.byId(owner, runId, scope, thread);
+        if (!current || terminal(current.status) || !live) return;
+        await new Promise<void>(resolve => {
+          const wake = () => {
+            live.changed.delete(wake);
+            signal.removeEventListener('abort', wake);
+            resolve();
+          };
+          live.changed.add(wake);
+          signal.addEventListener('abort', wake, { once: true });
+          if (signal.aborted) wake();
+        });
+        if (!active.has(runId) && !terminal(store.byId(owner, runId, scope, thread)?.status ?? 'failed')) return;
+      }
+    } finally {
+      if (ownsEffects && live) live.live = undefined;
+    }
+  }
+
+  async function stop(row: Row) {
+    const run = active.get(row.runId);
+    if (!terminal(row.status)) run?.stop.abort();
+    await run?.done;
+    const receipt = store.byId(row.owner, row.runId, row.scope, row.thread);
+    if (!receipt || !terminal(receipt.status)) return;
+    const end = store.frames(row.runId, Math.max(0, receipt.seq - 1))[0]?.data as { error?: string } | undefined;
+    return { ...runReceipt(receipt), error: end?.error, events: store.events(row.runId) };
+  }
+
+  return { launch, follow, stop };
+}

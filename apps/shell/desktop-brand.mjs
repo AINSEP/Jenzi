@@ -1,0 +1,61 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { applyDockIcon } from '@jini-ai/desktop-host/electron/windows';
+
+export const desktopName = 'Jenzi';
+export const desktopIconPath = fileURLToPath(new URL('./brand/jenzi-macos-black-1024.png', import.meta.url));
+const bundleIcon = fileURLToPath(new URL('./brand/Jenzi-black.icns', import.meta.url));
+const bundleName = desktopName + '.app';
+const bundleCache = fileURLToPath(new URL('../../.jenzi-desktop-data/electron/', import.meta.url));
+
+/** @param {{dock: import('electron').App['dock']}} options */
+export function applyDesktopDockIcon({ dock }) {
+  applyDockIcon({ dock, iconPath: desktopIconPath, reportFailure: ({ error }) => {
+    console.warn('Jenzi desktop could not set the Dock icon:', error);
+  } });
+}
+
+/** Prepare a dev-only copy. macOS reads the Dock label from the bundle, not app.setName().
+ * @param {{executable: string, version: string, cache?: string}} options */
+export function prepareDesktopBundle({ executable, version, cache = bundleCache }) {
+  const source = join(dirname(executable), '../..');
+  if (basename(source) === bundleName) return executable;
+  const iconHash = createHash('sha256').update(readFileSync(bundleIcon)).digest('hex').slice(0, 16);
+  const directory = join(cache, `${version}-${process.arch}-${iconHash}`);
+  const bundle = join(directory, bundleName);
+  const executablePath = join('Contents/MacOS', basename(executable));
+  const brandedExecutable = join(bundle, executablePath);
+  if (existsSync(brandedExecutable)) return brandedExecutable;
+
+  mkdirSync(directory, { recursive: true });
+  const staging = mkdtempSync(join(directory, '.copy-'));
+  try {
+    const copy = join(staging, bundleName);
+    execFileSync('/usr/bin/ditto', [source, copy]);
+    const plist = join(copy, 'Contents/Info.plist');
+    copyFileSync(bundleIcon, join(copy, 'Contents/Resources', basename(bundleIcon)));
+    for (const [key, value] of Object.entries({
+      CFBundleName: desktopName,
+      CFBundleDisplayName: desktopName,
+      CFBundleIconFile: basename(bundleIcon),
+      CFBundleIdentifier: 'app.jenzi.desktop.dev',
+    })) {
+      execFileSync('/usr/bin/plutil', ['-replace', key, '-string', value, plist]);
+    }
+    // Editing the plist invalidates an existing signature. Only the outer bundle changed.
+    if (spawnSync('/usr/bin/codesign', ['--display', source], { stdio: 'ignore' }).status === 0) {
+      execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', '--preserve-metadata=entitlements,flags,runtime', copy]);
+    }
+    try { renameSync(copy, bundle); }
+    catch (error) {
+      // A simultaneous launch may have published the same complete bundle first.
+      if (!existsSync(brandedExecutable)) throw error;
+    }
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
+  return brandedExecutable;
+}

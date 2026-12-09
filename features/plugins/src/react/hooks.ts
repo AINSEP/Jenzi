@@ -1,0 +1,140 @@
+/** @file ALL React state for the Plugins page. Components stay thin; the client port is injected. */
+import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { useAdminSurfaceFrame } from '@jini-ai/admin/screens/plugins/hooks/use-admin-surface-frame.hooks';
+import type { AgentPluginSurfaceFrame } from '@jini-ai/admin/screens/plugins/AgentPluginSurfaceFrame';
+import type { ComponentProps } from 'react';
+
+export interface PluginListItem { readonly id: string; readonly name: string; readonly version: string; readonly enabled: boolean; readonly description?: string; readonly agentPlugin?: string }
+/** The page's port: the shell binds it to HTTP/IPC, tests bind it to a fake. Each call has a tool twin. */
+export interface PluginsClient {
+  list(): Promise<readonly PluginListItem[]>;
+  install(path: string): Promise<void>;
+  setEnabled(id: string, enabled: boolean): Promise<void>;
+  remove(id: string): Promise<void>;
+}
+export interface PluginsState {
+  readonly status: 'idle' | 'loading' | 'ready' | 'error';
+  readonly plugins: readonly PluginListItem[];
+  /** Id of the plugin with a change in flight. */
+  readonly busyId: string | null;
+  readonly error: string | null;
+}
+
+/** Framework-free store so the logic is testable without a DOM. */
+export function createPluginsController(deps: { readonly client: PluginsClient }) {
+  const { client } = deps;
+  let state: PluginsState = { status: 'idle', plugins: [], busyId: null, error: null };
+  const listeners = new Set<() => void>();
+  const set = (patch: Partial<PluginsState>) => { state = { ...state, ...patch }; for (const listener of [...listeners]) listener(); };
+  const message = (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong.');
+
+  async function refresh(): Promise<void> {
+    set({ status: state.status === 'ready' ? 'ready' : 'loading' });
+    try { set({ status: 'ready', plugins: await client.list() }); }
+    catch (error) { set({ status: 'error', error: message(error) }); }
+  }
+  async function act(busyId: string, work: () => Promise<void>): Promise<boolean> {
+    set({ busyId });
+    let ok = false;
+    try { await work(); ok = true; set({ error: null }); } catch (error) { set({ error: message(error) }); }
+    try { set({ plugins: await client.list(), status: 'ready' }); } catch (error) { set({ error: message(error) }); }
+    set({ busyId: null });
+    return ok;
+  }
+  return {
+    getSnapshot: () => state,
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    refresh,
+    install: (path: string) => act('install', () => client.install(path)),
+    toggle: (id: string) => act(id, () => client.setEnabled(id, !state.plugins.find((plugin) => plugin.id === id)?.enabled)),
+    remove: (id: string) => act(id, () => client.remove(id)),
+  };
+}
+export type PluginsController = ReturnType<typeof createPluginsController>;
+
+/** The one hook: subscribes a component to the controller. */
+export function usePlugins(controller: PluginsController): PluginsState {
+  return useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
+}
+
+
+type FrameProps = ComponentProps<typeof AgentPluginSurfaceFrame>;
+type SurfacesPort = FrameProps['port'];
+type SurfaceView = FrameProps['surface'];
+
+export const pluginTabs = [
+  { id: 'installed', label: 'Installed', icon: 'stack-line' },
+  { id: 'downloaded', label: 'Downloaded', icon: 'download-line' },
+  { id: 'add', label: 'Add a plugin', icon: 'upload-line' },
+  { id: 'marketplace', label: 'Marketplace', icon: 'store-2-line' },
+] as const;
+
+export interface PluginsPanelOptions {
+  client: PluginsClient;
+  surfaces: SurfacesPort;
+  focusedId?: string;
+  onRefresh?: (listener: () => void) => () => void;
+}
+
+export function usePluginsPanel({ client, surfaces, focusedId, onRefresh }: PluginsPanelOptions) {
+  const controller = useMemo(() => createPluginsController({ client }), [client]);
+  const state = usePlugins(controller);
+  const [tab, setTab] = useState('installed');
+  const [expanded, setExpanded] = useState<string>();
+  const [folder, setFolder] = useState('');
+  const [inspectedId, inspect] = useState<string>();
+  const [removal, setRemoval] = useState<PluginListItem | null>(null);
+  const [viewId, selectSurface] = useState<string>();
+  const [listing, setListing] = useState<{ id: string; views: readonly SurfaceView[]; error?: string }>();
+  useEffect(() => {
+    void controller.refresh();
+    return onRefresh?.(() => void controller.refresh());
+  }, [controller, onRefresh]);
+  useEffect(() => { if (focusedId) setTab('installed'); }, [focusedId]);
+
+  const inspected = state.plugins.find(row => row.id === inspectedId);
+  const enabledId = inspected?.enabled && tab !== 'add' ? inspected.id : undefined;
+  useEffect(() => {
+    setListing(undefined);
+    selectSurface(undefined);
+    if (!enabledId) return;
+    let current = true;
+    void surfaces.list({ pluginId: enabledId }).then(({ surfaces: views }) => {
+      if (current) setListing({ id: enabledId, views });
+    }, (error: unknown) => {
+      if (current) setListing({ id: enabledId, views: [], error: error instanceof Error ? error.message : 'Could not open the plugin view.' });
+    });
+    return () => { current = false; };
+  }, [enabledId, surfaces]);
+  const active = enabledId && listing?.id === enabledId ? listing : undefined;
+  return {
+    ...state, tab, focusedId, expanded, folder, inspected, removal, selectSurface,
+    views: active?.views ?? [], surface: active?.views.find(view => view.id === viewId) ?? active?.views[0], surfaceError: active?.error,
+    selectTab: (id: string) => { if (pluginTabs.some(tab => tab.id === id && tab.id !== 'marketplace')) setTab(id); },
+    setFolder, inspect, closeInspect: () => inspect(undefined),
+    toggleExpanded: (id: string) => setExpanded(current => current === id ? undefined : id),
+    toggle: controller.toggle,
+    async submit(event: FormEvent) {
+      event.preventDefault();
+      if (!folder.trim() || state.busyId !== null) return;
+      if (await controller.install(folder.trim())) { setFolder(''); setTab('installed'); }
+    },
+    requestRemove: (row: PluginListItem) => setRemoval(row),
+    cancelRemove: () => setRemoval(null),
+    async confirmRemove() {
+      if (!removal) return;
+      await controller.remove(removal.id);
+      setRemoval(null);
+    },
+  };
+}
+
+const themeSources = {
+  '--jini-bg': '--bg', '--jini-surface': '--surface', '--jini-bg-subtle': '--surface-2',
+  '--jini-text': '--fg', '--jini-text-muted': '--muted', '--jini-border': '--border',
+  '--jini-primary': '--primary', '--jini-primary-ink': '--primary-ink', '--jini-link': '--accent-text',
+  '--jini-font-ui': '--font-ui', '--jini-font-mono': '--font-mono', '--jini-radius-md': '--r-md',
+} as const;
+
+export const useJenziSurfaceFrame: FrameProps['useAdminSurfaceFrame'] = input =>
+  useAdminSurfaceFrame({ ...input, themeSources });

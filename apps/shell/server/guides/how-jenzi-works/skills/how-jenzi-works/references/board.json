@@ -1,9 +1,0 @@
-{
-  "page": "board",
-  "shows": "Live task data for a linked Web + Expo app. The result page shows the selected task and its saved fields without requiring a build.",
-  "tools": {
-    "workspace.board": "Read the current Board with no command. To save, supply a typed command: theme with id, add with title and optional fields, toggle with id, or set with id and fields. Fields merge and support up to eight camel-case keys with strings up to 500 characters, finite numbers or booleans.",
-    "apps.open": "Use appId, tab Board and taskId from the saved Board to show that task. Leave out taskId for a Board-wide change like theme."
-  },
-  "approval": "Local task writes need no extra approval and do not change project files or start a build."
-}

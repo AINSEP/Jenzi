@@ -7,7 +7,12 @@
     "noEmit": true,
     "allowJs": true,
     "checkJs": true,
-    "allowImportingTsExtensions": true
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "react": ["./node_modules/@types/react/index.d.ts"],
+      "react/*": ["./node_modules/@types/react/*"]
+    }
   },
-  "include": ["src", "server", "desktop.mjs"]
+  "include": ["src", "server", "composition/desktop", "desktop.mjs"],
+  "exclude": ["server/assets/vue/vue.runtime.esm-browser.prod.js"]
 }

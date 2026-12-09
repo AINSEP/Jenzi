@@ -1,0 +1,193 @@
+/* Tovu apps/admin/src/styles.css: Skills host classes, scoped to the stock Skills page. */
+.jini-skills-page {
+  --jini-admin-row-text-min: 15rem;
+  --jini-text-muted: var(--muted);
+  --jini-admin-space-2: var(--space-2);
+  --jini-admin-space-3: var(--space-3);
+  --jini-admin-space-4: var(--space-4);
+}
+/* Tovu's inline tabbed-dialog rules. Keep the stock aria-pressed buttons and full-width strip. */
+.jini-skills-page .jini-tabbed-dialog--inline .jini-tabbed-dialog-body {
+  display: flex; flex-direction: column; min-width: 0;
+}
+.jini-skills-page .jini-tabbed-dialog--inline .jini-tabbed-dialog-sidebar {
+  flex: 0 0 auto; flex-direction: row; flex-wrap: wrap; align-items: stretch;
+  gap: 0 2px; padding: 0; background: transparent; border-right: none;
+  border-bottom: 1px solid var(--border); overflow: visible;
+}
+.jini-skills-page .jini-tabbed-dialog--inline .jini-tabbed-dialog-nav-item {
+  width: auto; grid-template-columns: auto auto; gap: 7px; padding: 9px 11px;
+  border-radius: var(--r-sm) var(--r-sm) 0 0;
+  border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--muted);
+}
+.jini-skills-page .jini-tabbed-dialog--inline .jini-tabbed-dialog-nav-item strong { white-space: nowrap; }
+.jini-skills-page .jini-tabbed-dialog--inline .jini-tabbed-dialog-nav-item.active,
+.jini-skills-page .jini-tabbed-dialog--inline .jini-tabbed-dialog-nav-item.active:hover {
+  background: transparent; color: var(--selected-text); border-bottom-color: var(--selected-ring);
+}
+.jini-skills-page .jini-tabbed-dialog--inline .jini-tabbed-dialog-nav-item.active :is(svg, .jini-tabbed-dialog-nav-icon) { opacity: 1; }
+.jini-skills-page .jini-tabbed-dialog--inline .jini-tabbed-dialog-sidebar-toggle { display: none; }
+.jini-skills-page .jini-tabbed-dialog--inline .jini-tabbed-dialog-content { flex: 1 1 auto; min-height: 0; }
+.jini-skills-page .field-label {
+  font-size: var(--text-2xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted);
+}
+.jini-skills-page .jini-install-tab-field input {
+  padding: 0.55rem 0.7rem; border: var(--jini-border-width, 1px) solid var(--jini-control-border, var(--border)); border-radius: var(--r-sm);
+  font-family: var(--font-ui); font-size: var(--text-sm); background: var(--jini-control-bg, var(--surface)); color: var(--fg);
+  min-height: 37px; box-sizing: border-box; transition: border-color 0.14s, box-shadow 0.14s;
+  box-shadow: var(--jini-control-shadow-inset, none);
+}
+.jini-skills-page .jini-install-tab-field input::placeholder { color: var(--faint); }
+.jini-skills-page .jini-install-tab-field input:focus {
+  outline: none; border-color: var(--primary); box-shadow: var(--jini-control-shadow-focus, 0 0 0 2px var(--focus-ring));
+}
+.jini-skills-page .jini-agent-plugin-row-actions > .jini-agent-plugin-icon-btn:last-child { min-width: 0; }
+.jini-skills-page .field-hint { font-size: var(--text-xs); color: var(--muted); margin: 0; }
+.jini-skills-page .editor-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
+.jini-skills-page :is(.btn-primary, .btn-secondary, .btn-danger) {
+  background: var(--primary); color: var(--primary-ink); border: 1px solid transparent;
+  border-radius: var(--r-sm); padding: 0.5rem 0.95rem; cursor: pointer;
+  font-family: var(--font-ui); font-size: 0.85rem; font-weight: 600; letter-spacing: 0.01em;
+  transition: opacity 0.14s, box-shadow 0.14s;
+}
+.jini-skills-page .btn-secondary { background: var(--surface); color: var(--fg-2); border-color: var(--border); }
+.jini-skills-page .btn-danger { background: var(--danger-bg); color: var(--danger); border-color: var(--danger); }
+.jini-skills-page :is(.btn-primary, .btn-secondary, .btn-danger):disabled { background: var(--surface-3); color: var(--muted); cursor: not-allowed; }
+.jini-skills-page .settings-dialog-backdrop {
+  position: fixed; inset: 0; background: var(--jini-theme-overlay-bg); display: grid; place-items: center; z-index: 80;
+}
+.jini-skills-page .settings-dialog {
+  background: var(--surface); border-radius: var(--r-lg); padding: 1.5rem 1.6rem; max-width: 26rem;
+  box-shadow: var(--shadow-lg); display: flex; flex-direction: column; gap: 0.9rem;
+}
+.jini-skills-page .settings-dialog h2 { margin: 0; font-family: var(--font-display); font-size: 1.15rem; }
+.jini-skills-page .settings-dialog p { margin: 0; color: var(--fg-2); font-size: 0.9rem; line-height: 1.5; }
+
+/* Tovu's stock PackageFilesModal layout below, with Jenzi theme tokens for the surface. */
+body:has(.jini-agent-plugin-source-modal) .chat-fab { display: none; }
+.jini-agent-plugin-source-modal {
+  z-index: 80;
+  padding: var(--space-4);
+  background: var(--jini-theme-overlay-bg);
+  backdrop-filter: none;
+}
+.jini-agent-plugin-source-modal [data-preview-modal] {
+  max-width: 72rem;
+  max-height: min(52rem, calc(100vh - 2rem));
+  overflow: hidden;
+  background: var(--surface);
+  color: var(--fg);
+  border: var(--jini-border-width, 1px) solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-lg);
+  background-image: var(--jini-panel-texture, none); backdrop-filter: var(--jini-panel-backdrop, none);
+}
+
+.jini-agent-plugin-source-modal [data-preview-modal-header] {
+  flex-wrap: wrap;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+.jini-agent-plugin-source-modal [data-preview-modal-title-block] { order: 0; flex: 1 1 calc(100% - 3rem - 12px); min-width: 0; }
+.jini-agent-plugin-source-modal [data-preview-modal-close] { order: 1; }
+.jini-agent-plugin-source-modal [data-preview-modal-tabs] { order: 2; }
+.jini-agent-plugin-source-modal [data-preview-modal-actions] { order: 3; }
+
+.jini-agent-plugin-source-modal [data-preview-modal-actions]:empty { display: none !important; }
+.jini-agent-plugin-source-modal [data-preview-modal-title] { font-weight: 700; color: var(--fg); }
+.jini-agent-plugin-source-modal [data-preview-modal-subtitle] { margin-top: 2px; font-size: var(--text-sm); color: var(--muted); }
+.jini-agent-plugin-source-modal [data-preview-modal-close],
+.jini-agent-plugin-source-modal [data-preview-modal-stage-fullscreen] {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 2rem; min-height: 2rem; padding: 0.4rem;
+  color: var(--fg-2); background: transparent;
+  border: 1px solid var(--border); border-radius: var(--r-sm);
+}
+.jini-agent-plugin-source-modal [data-preview-modal-stage-fullscreen] { position: absolute; z-index: 1; top: var(--space-3); right: var(--space-3); }
+.jini-agent-plugin-source-modal [data-preview-modal-stage-custom] { width: 100%; height: 100%; min-height: 0; }
+
+.jini-agent-plugin-source-modal [data-preview-modal-stage] { background: var(--surface); color: var(--fg); }
+.jini-agent-plugin-source-browser { display: grid; grid-template-columns: minmax(14rem, min(16rem, 24%)) minmax(0, 1fr); width: 100%; height: 100%; min-height: 0; }
+.jini-agent-plugin-source-files {
+  display: flex; flex-direction: column; gap: 2px;
+  min-width: 0; padding: var(--space-2) 0; overflow: auto;
+  border-right: 1px solid var(--border); background: var(--surface-2);
+}
+.jini-agent-plugin-source-files > .page-description { margin: 0 var(--space-3) var(--space-2); }
+
+.jini-agent-plugin-source-tree {
+  --tree-indent: 12px;
+  --tree-guide: var(--border-strong);
+  display: flex; flex-direction: column; min-width: 0;
+  font-family: var(--font-mono); font-size: var(--text-xs);
+}
+.jini-agent-plugin-source-tree-row {
+  display: flex; align-items: center; gap: 4px;
+  height: 24px; min-width: 0; padding: 0 var(--space-3) 0 var(--space-2);
+  color: var(--fg-2); cursor: pointer; user-select: none; outline: none;
+}
+.jini-agent-plugin-source-tree-row:hover { color: var(--fg); background: var(--surface-3); }
+.jini-agent-plugin-source-tree-row[aria-selected="true"] { color: var(--fg); background: var(--accent-dim); font-weight: 600; }
+.jini-agent-plugin-source-tree-row:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.jini-agent-plugin-source-tree-indent {
+  flex-shrink: 0; align-self: stretch;
+  background: repeating-linear-gradient(to right,
+    transparent 0 calc(var(--tree-indent) / 2 + 1.5px),
+    var(--tree-guide) calc(var(--tree-indent) / 2 + 1.5px) calc(var(--tree-indent) / 2 + 2.5px),
+    transparent calc(var(--tree-indent) / 2 + 2.5px) var(--tree-indent));
+}
+.jini-agent-plugin-source-tree-twistie { flex-shrink: 0; width: 16px; color: var(--muted); }
+.jini-agent-plugin-source-tree-icon { flex-shrink: 0; color: var(--muted); }
+.jini-agent-plugin-source-tree-icon.is-folder { color: var(--jini-file-icon-folder); }
+.jini-agent-plugin-source-tree-icon.is-json { color: var(--jini-file-icon-json); }
+.jini-agent-plugin-source-tree-icon.is-markdown { color: var(--jini-file-icon-markdown); }
+.jini-agent-plugin-source-tree-icon.is-javascript { color: var(--jini-file-icon-javascript); }
+.jini-agent-plugin-source-tree-icon.is-typescript { color: var(--jini-file-icon-typescript); }
+.jini-agent-plugin-source-tree-icon.is-config { color: var(--jini-file-icon-config); }
+.jini-agent-plugin-source-tree-icon.is-html { color: var(--jini-file-icon-html); }
+.jini-agent-plugin-source-tree-icon.is-css { color: var(--jini-file-icon-css); }
+.jini-agent-plugin-source-tree-icon.is-image { color: var(--jini-file-icon-image); }
+.jini-agent-plugin-source-tree-icon.is-shell { color: var(--jini-file-icon-shell); }
+.jini-agent-plugin-source-tree-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jini-agent-plugin-source-content { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+
+.jini-agent-plugin-source-content-header {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
+  padding: var(--space-3) 4rem var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+.jini-agent-plugin-source-content-header h3 {
+  margin: 0; min-width: 0; font: 600 var(--text-sm)/1.4 var(--font-mono); overflow-wrap: anywhere;
+}
+.jini-agent-plugin-source-content-header button {
+  flex-shrink: 0; padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--r-sm);
+  background: var(--surface-2); color: var(--fg-2); font-size: 12px; cursor: pointer;
+}
+.jini-agent-plugin-source-content-header button:hover { border-color: var(--border-strong); }
+.jini-agent-plugin-source-content-header button[aria-pressed="true"] {
+  color: var(--fg); background: var(--surface); border-color: var(--selected-ring);
+}
+.jini-agent-plugin-source-content .code-viewer {
+  display: grid; grid-template-columns: auto minmax(max-content, 1fr);
+  flex: 1; min-height: 0; margin: 0; overflow: auto;
+  color: var(--fg-2); background: var(--surface); font: var(--text-xs)/1.6 var(--font-mono);
+}
+.jini-agent-plugin-source-content .code-viewer code { display: block; padding: var(--space-4); white-space: pre; }
+.jini-agent-plugin-source-content .code-viewer .gutter {
+  position: sticky; left: 0; text-align: right; user-select: none;
+  color: var(--faint); background: var(--surface-2); border-right: 1px solid var(--border);
+}
+
+.jini-agent-plugin-source-content .jini-code-viewer--wrap {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: start;
+  padding: var(--space-4) 0;
+}
+.jini-agent-plugin-source-content .jini-code-viewer--wrap .jini-code-viewer__line-number {
+  position: sticky; left: 0; text-align: right; user-select: none; padding: 0 var(--space-3);
+  color: var(--faint); background: var(--surface-2); border-right: 1px solid var(--border);
+}
+.jini-agent-plugin-source-content .jini-code-viewer--wrap .jini-code-viewer__line-content {
+  padding: 0 var(--space-4); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+

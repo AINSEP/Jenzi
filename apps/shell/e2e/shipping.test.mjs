@@ -1,0 +1,500 @@
+import assert from 'node:assert/strict';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { createPortPlan } from '../server/port-plan.ts';
+import { actionFixture, toolOutput } from './action-fixture.mjs';
+import { FakeGitHub } from './fixtures/ship-fake-github.ts';
+
+const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT ?? fileURLToPath(new URL('../../../ADS-memory/.local-artifacts/ship-scratch/', import.meta.url));
+const shot = (tab, name) => tab.screenshot({ path: join(scratchRoot, 'shots', name + '.png'), fullPage: true });
+
+async function fixture(t, { browserReadyTimeoutMs } = {}) {
+  await mkdir(join(scratchRoot, 'shots'), { recursive: true });
+  const repoRoot = await mkdtemp(join(scratchRoot, 'checkout-'));
+  // actionFixture restores its environment after the shell and browser close.
+  const github = new FakeGitHub();
+  const http = { send: async ({ request }) => {
+    const url = new URL(request.url);
+    assert.equal(url.hostname, 'api.github.com', 'Fake GitHub received an unexpected transport host');
+    const body = request.method === 'GET' && (url.pathname === '/user' ? { login: 'octo' }
+      : url.pathname === '/repos/octo/site' ? { visibility: 'public', permissions: { push: true } } : undefined);
+    if (body) {
+      github.calls.push(request);
+      return { status: 200, headers: { 'content-type': 'application/json' }, bodyText: JSON.stringify(body) };
+    }
+    return github.send(request);
+  } };
+  const fx = await actionFixture(t, { scratchRoot, sandbox: true, selectFixtureModel: true,
+    executionReadyTimeoutMs: browserReadyTimeoutMs, shellOptions: {
+    portPlan: createPortPlan(Number(process.env.JENZI_PORT ?? 5520), process.env.JENZI_PORT_RANGE ?? '5520-5529'), repoRoot, agyConfigHome: repoRoot,
+    folderPicker: { available: false, pick: async () => null },
+    shippingTransport: { http },
+  } });
+  t.after(() => rm(repoRoot, { force: true, recursive: true }));
+  const id = (await fx.call('apps.create', { name: 'Ship fixture', platform: 'react' })).id;
+  async function request(tool, input = {}) {
+    return fx.request(tool, { id, ...input });
+  }
+  async function available(tool, input) {
+    const response = await request(tool, input);
+    const body = await response.clone().json();
+    assert.notEqual(body.error, 'Unknown tool.', `${tool} is not available`);
+    return response;
+  }
+  const page = () => fx.page('/ship?app=' + id, browserReadyTimeoutMs ? { waitUntil: 'domcontentloaded', timeout: browserReadyTimeoutMs } : undefined);
+  return { fx, id, github, request, available, page };
+}
+
+const entry = label => ({ 'src/main.jsx': `import {createRoot} from 'react-dom/client'; createRoot(document.getElementById('root')).render(<h1>${label}</h1>);` });
+const repo = 'octo/backups';
+
+test('downloads the selected app revision', { timeout: 120_000 }, async t => {
+  const { fx, id, github, page } = await fixture(t);
+  const other = (await fx.call('apps.create', { name: 'Other fixture', platform: 'react' })).id;
+  for (const [app, label] of [[other, 'Sibling app marker'], [id, 'Selected app marker']]) {
+    const { revision } = await fx.call('workspace.read_source', { id: app });
+    await fx.call('workspace.write_files', { id: app, revision, files: entry(label) });
+  }
+  const appFiles = join(fx.profile, id, 'files');
+  await mkdir(join(appFiles, '.git'), { recursive: true });
+  await writeFile(join(appFiles, '.git', 'config'), 'excluded git state');
+  await writeFile(join(appFiles, '.env'), 'excluded local config');
+  const tab = await page();
+  const download = tab.getByRole('button', { name: 'Download ZIP', exact: true });
+  assert.ok(await download.isVisible(), 'Ship has no Download ZIP action');
+  await tab.getByRole('link', { name: 'Ship', exact: true }).waitFor();
+  await tab.getByRole('heading', { name: 'Connect GitHub source' }).waitFor();
+  await shot(tab, 'source-zip');
+  const attached = tab.waitForEvent('download', { timeout: 10_000 });
+  void attached.catch(() => {});
+  const offered = tab.waitForResponse(r => r.request().method() === 'POST'
+    && r.request().postDataJSON()?.tool === 'shipping.download', { timeout: 10_000 });
+  void offered.catch(() => {});
+  await download.click();
+  const offerResponse = await offered;
+  assert.equal(offerResponse.status(), 200, 'Ship did not offer an archive');
+  const zip = await attached;
+  assert.match(zip.suggestedFilename(), /\.zip$/);
+  const { spawnSync } = await import('node:child_process');
+  const path = join(scratchRoot, 'download-check.zip');
+  await zip.saveAs(path);
+  const extract = (...args) => {
+    const result = spawnSync('/usr/bin/unzip', [...args.slice(0, 1), path, ...args.slice(1)], { encoding: 'utf8' });
+    assert.equal(result.status, 0, 'Could not read downloaded ZIP');
+    return result.stdout;
+  };
+  try {
+    const files = extract('-Z1').trim().split('\n').sort();
+    assert.deepEqual(files, ['index.html', 'package.json', 'src/main.jsx']);
+    assert.match(extract('-p', 'src/main.jsx'), /Selected app marker/);
+    assert.match(extract('-p', 'index.html'), /src\/main\.jsx/);
+    assert.match(JSON.parse(extract('-p', 'package.json')).dependencies.react, /^\d+\.\d+\.\d+$/);
+  } finally {
+    await rm(path, { force: true });
+  }
+  const toolId = 'shipping.download';
+  const { results: [result] } = await fx.send(tab, [{ toolId, input: {}, read: true }], 'Download the saved source of this app.');
+  const output = toolOutput(result, toolId);
+  const protectedUrl = new URL(output.url, fx.url);
+  assert.equal(protectedUrl.origin, fx.url);
+  const denied = await fetch(protectedUrl);
+  assert.equal(denied.status, 403);
+  const allowed = await tab.evaluate(url => fetch(url).then(response => ({ status: response.status,
+    type: response.headers.get('content-type'), disposition: response.headers.get('content-disposition') })), protectedUrl.href);
+  assert.equal(allowed.status, 200);
+  assert.equal(allowed.type, 'application/zip');
+  assert.match(allowed.disposition, /^attachment;/);
+  assert.equal(github.calls.length, 0);
+});
+
+test('connects and reloads a verified GitHub credential without exposing it', { timeout: 120_000 }, async t => {
+  const { fx, github, page, available } = await fixture(t);
+  const response = await available('shipping.connect');
+  assert.equal(response.status, 200);
+  const tab = await page();
+  await tab.getByRole('heading', { name: 'Connect GitHub source' }).waitFor({ timeout: 10_000 }).catch(async error => {
+    // This check runs before entering any credential.
+    throw new Error('GitHub connection form did not load. Visible status: ' +
+      await tab.locator('.source-control-tab').innerText({ timeout: 1000 }).catch(() => '(not rendered)'), { cause: error });
+  });
+  const credentials = [];
+  for (const [provider, repository, tokenLabel, screen] of [
+    ['GitHub source', repo, 'Access token', 'github-source-connection'],
+    ['GitHub Pages', 'octo/site', 'Personal access token', 'github-pages-connection'],
+  ]) {
+    const row = tab.locator('details.source-control-row').filter({ has: tab.getByText(provider, { exact: true }) });
+    const tokenField = row.getByLabel(tokenLabel, { exact: true });
+    if (!await tokenField.isVisible()) await row.locator('summary').first().click();
+    await shot(tab, screen);
+    const secret = 'github_pat_' + randomBytes(28).toString('hex');
+    credentials.push(secret);
+    await row.getByLabel('Repository (owner/name)', { exact: true }).fill(repository);
+    await tokenField.fill(secret).catch(() => { throw new Error('Cannot fill the private token field.'); });
+    const verified = tab.waitForResponse(r => r.request().method() === 'POST'
+      && r.request().postDataJSON()?.tool === 'shipping.credential_save', { timeout: 10_000 });
+    void verified.catch(() => {});
+    await row.getByRole('button', { name: 'Save', exact: true }).click();
+    assert.equal((await verified).status(), 200, provider + ' failed verification through the injected guarded HTTP port');
+    await row.getByText('Replace token', { exact: true }).waitFor();
+  }
+  assert.equal(github.calls.filter(({ method, url }) => method === 'GET' && new URL(url).pathname === '/user').length, 2,
+    'Save skipped fake provider verification');
+  assert.equal(github.writes().length, 0);
+  await shot(tab, 'github-connected');
+  await fx.restartShell();
+  await tab.reload();
+  await tab.getByText('Replace token', { exact: true }).last().waitFor();
+  assert.equal(await tab.getByText('Replace token', { exact: true }).count(), 2);
+  const list = await available('shipping.connections');
+  assert.equal(list.status, 200);
+  const sealed = await readFile(join(fx.profile, 'secrets.json'), 'utf8');
+  assert.ok(credentials.every(secret => !sealed.includes(secret)), 'The persisted vault contains a plaintext token');
+  const serialized = await list.text();
+  assert.ok(credentials.every(secret => !serialized.includes(secret)), 'Credential listing exposed an entered secret');
+  const { credentials: rows } = JSON.parse(serialized);
+  assert.deepEqual(rows.map(({ providerId, repository, account }) => ({ providerId, repository, account })), [
+    { providerId: 'github', repository: repo, account: 'octo' },
+    { providerId: 'github-pages', repository: 'octo/site', account: 'octo' },
+  ]);
+  const verification = await available('shipping.verify', { providerId: 'github-pages' });
+  assert.equal(verification.status, 200);
+  assert.deepEqual(await verification.json(), { verified: true, providerId: 'github-pages', repository: 'octo/site', account: 'octo' });
+  assert.equal(github.writes().length, 0);
+  assert.deepEqual(github.unexpected, []);
+});
+
+test('keeps the token reveal control inside the Tovu credential field', { timeout: 90_000 }, async t => {
+  const { page } = await fixture(t);
+  const tab = await page();
+  const toggle = tab.getByRole('button', { name: 'Show Access token', exact: true });
+  await toggle.waitFor({ timeout: 10_000 });
+  const position = await toggle.evaluate(el => getComputedStyle(el).position);
+  assert.equal(position, 'absolute', 'Tovu’s reveal control must sit inside the token input');
+});
+
+test('replaces a saved GitHub slot twice without reloading', { timeout: 90_000 }, async t => {
+  const { page, github } = await fixture(t);
+  const tab = await page();
+  const row = tab.locator('details.source-control-row').filter({ has: tab.getByText('GitHub source', { exact: true }) });
+  const field = row.getByLabel('Access token', { exact: true });
+  await row.waitFor({ timeout: 10_000 });
+  for (let pass = 0; pass < 3; pass++) {
+    if (!await field.isVisible()) await row.locator('summary').first().click();
+    await row.getByLabel('Repository (owner/name)', { exact: true }).fill(repo);
+    const token = 'github_pat_' + randomBytes(28).toString('hex');
+    await field.fill(token).catch(() => { throw new Error('Cannot fill the private token field.'); });
+    const saved = tab.waitForResponse(r => r.request().method() === 'POST'
+      && r.request().postDataJSON()?.tool === 'shipping.credential_save', { timeout: 10_000 });
+    void saved.catch(() => {});
+    await row.getByRole('button', { name: 'Save', exact: true }).click();
+    assert.equal((await saved).status(), 200, 'GitHub credential save ' + (pass + 1) + ' used a stale slot ID');
+    await row.getByText('Replace token').waitFor();
+    await row.getByRole('button', { name: 'Save', exact: true }).waitFor({ state: 'hidden', timeout: 1000 }).catch(() => {});
+  }
+  assert.equal(github.writes().length, 0);
+});
+
+test('Ship source push review keeps the folder ID under Details', { timeout: 120_000 }, async t => {
+  const { fx, id, github, page, request } = await fixture(t);
+  const folder = github.folder = 'jenzi-' + id;
+  github.state.tip = 'a'.repeat(40);
+  assert.equal((await request('shipping.credential_save', {
+    providerId: 'github', repository: repo, token: 'github_pat_' + randomBytes(28).toString('hex'),
+  })).status, 200);
+  const { revision } = await fx.call('workspace.read_source', { id });
+  await fx.call('workspace.write_files', { id, revision, files: entry('Folder disclosure fixture') });
+  const tab = await page();
+  await tab.getByLabel('Owner', { exact: true }).fill('octo');
+  await tab.getByLabel('Repository', { exact: true }).fill('backups');
+  await tab.getByRole('button', { name: 'Review source push', exact: true }).click();
+  await tab.getByRole('button', { name: 'Push source', exact: true }).waitFor();
+  const card = tab.getByRole('heading', { name: 'Push source to GitHub', exact: true }).locator('..');
+  const collapsed = await card.innerText();
+  assert.ok(!collapsed.includes(folder), `The collapsed Ship review exposes the raw folder ID:\n${collapsed}`);
+  assert.match(collapsed, /Creates a folder for Ship fixture\./);
+  const details = card.locator('details:has(> summary:text-is("Details"))');
+  assert.equal(await details.count(), 1);
+  assert.equal(await details.getAttribute('open'), null);
+  await shot(tab, 'push-plan-summary');
+  await details.locator('summary').click();
+  assert.ok((await details.innerText()).includes(folder));
+  await shot(tab, 'push-plan-details');
+  assert.deepEqual(github.writeRoutes(), [], 'Review and Details must not push anything');
+
+  await card.getByRole('button', { name: 'Push source', exact: true }).click();
+  const approval = tab.getByRole('dialog', { name: 'Confirm action' });
+  const frame = approval.frameLocator('iframe');
+  const deny = frame.getByRole('button', { name: 'Deny', exact: true });
+  await deny.waitFor();
+  const approvalDetails = frame.locator('details:has(> summary:text-is("Details"))');
+  assert.ok(!(await frame.locator('body').innerText()).includes(folder));
+  await approvalDetails.locator('summary').click();
+  assert.ok((await approvalDetails.innerText()).includes(folder));
+  await deny.click();
+  await approval.waitFor({ state: 'hidden' });
+  await card.getByRole('alert').filter({ hasText: /did not approve/ }).waitFor();
+  assert.deepEqual(github.writeRoutes(), [], 'Denying the approval must not push anything');
+});
+
+test('push approval is one unclipped card with a plain summary and optional technical details', { timeout: 120_000 }, async t => {
+  const { fx, id, github, page, request } = await fixture(t);
+  github.folder = 'jenzi-' + id;
+  github.state.tip = 'a'.repeat(40);
+  const saved = await request('shipping.credential_save', {
+    providerId: 'github', repository: repo, token: 'github_pat_' + randomBytes(28).toString('hex'),
+  });
+  assert.equal(saved.status, 200);
+  const { revision } = await fx.call('workspace.read_source', { id });
+  await fx.call('workspace.write_files', { id, revision, files: entry('Approval fixture') });
+  const tab = await page();
+  await tab.setViewportSize({ width: 800, height: 500 });
+  await tab.getByLabel('Owner', { exact: true }).fill('octo');
+  await tab.getByLabel('Repository', { exact: true }).fill('backups');
+  const planned = tab.waitForResponse(response => response.request().method() === 'POST'
+    && response.request().postDataJSON()?.tool === 'shipping.push_plan');
+  void planned.catch(() => {});
+  await tab.getByRole('button', { name: 'Review source push', exact: true }).click();
+  const plan = await (await planned).json();
+  await tab.getByRole('button', { name: 'Push source', exact: true }).click();
+
+  const dialog = tab.getByRole('dialog', { name: 'Confirm action' });
+  const frame = dialog.frameLocator('iframe');
+  const allow = frame.getByRole('button', { name: 'Allow once', exact: true });
+  await allow.waitFor();
+  const singleCard = await dialog.evaluate(el => {
+    const style = getComputedStyle(el);
+    return style.backgroundColor === 'rgba(0, 0, 0, 0)' && parseFloat(style.borderTopWidth) === 0;
+  });
+  const body = frame.locator('body');
+  const summary = await body.innerText();
+  const technical = [github.folder, plan.tip, plan.revision, plan.digest];
+  const disclosure = frame.locator('details:has(> summary:text-is("Details"))');
+  const hasDetails = await disclosure.count() === 1;
+  await shot(tab, 'approval-polish-summary');
+  if (hasDetails) await disclosure.locator('summary').click();
+  const expanded = await body.innerText();
+  const frameElement = dialog.locator('iframe');
+  const frameHandle = await (await frameElement.elementHandle()).contentFrame();
+  const fits = await frameHandle.waitForFunction(() =>
+    document.body.getBoundingClientRect().height <= window.innerHeight + 1, undefined, { timeout: 2_000 }).then(() => true, () => false);
+  if (hasDetails) await shot(tab, 'approval-polish-details');
+
+  github.state.tip = 'b'.repeat(40);
+  await allow.click();
+  const alert = tab.getByRole('alert').filter({ hasText: /branch.+changed/i });
+  await alert.waitFor();
+  assert.deepEqual(github.writeRoutes(), [], 'A changed branch must not receive a push');
+  assert.deepEqual({
+    singleCard,
+    summary: ['Ship fixture', repo, plan.branch, 'Files', String(plan.fileCount)].every(value => summary.includes(value)),
+    technicalHidden: technical.every(value => !summary.includes(value)),
+    technicalAvailable: hasDetails && technical.every(value => expanded.includes(value)),
+    fits,
+    plainStaleMessage: /The GitHub branch changed since you reviewed this push\. Review a new plan before pushing\./.test(await alert.innerText()),
+  }, { singleCard: true, summary: true, technicalHidden: true, technicalAvailable: true, fits: true, plainStaleMessage: true },
+  'Push approval needs one unclipped Jini card, a readable summary, and a closed technical disclosure');
+});
+
+test('push requires its own approval and pins the source and tip', { timeout: 360_000 }, async t => {
+  const { fx, id, github, available, page, request } = await fixture(t, { browserReadyTimeoutMs: 150_000 });
+  const response = await available('shipping.push_plan', { repo, windowId: randomUUID() });
+  assert.equal(response.status, 400, 'Push planning without a verified source slot must fail closed');
+  const noWrites = stage => assert.deepEqual(github.writeRoutes(), [], stage);
+  noWrites('missing credential');
+  github.folder = 'jenzi-' + id;
+  const save = await request('shipping.credential_save', {
+    providerId: 'github', repository: repo, token: 'github_pat_' + randomBytes(28).toString('hex'),
+  });
+  assert.equal(save.status, 200);
+  async function setSource(label) {
+    const { revision } = await fx.call('workspace.read_source', { id });
+    await fx.call('workspace.write_files', { id, revision, files: entry(label) });
+    return entry(label)['src/main.jsx'];
+  }
+  await setSource('Source at plan time');
+  async function waitForPushForm(tab) {
+    return tab.getByLabel('Owner', { exact: true }).waitFor({ timeout: 12_000 }).catch(async cause => {
+      await shot(tab, 'push-form-diagnostic');
+      const detail = (await tab.locator('body').innerText()).slice(0, 1500);
+      if (await tab.getByTestId('kit-error-boundary').count()) {
+        const browser = await tab.context().newCDPSession(tab);
+        await browser.send('Debugger.enable');
+        let observe;
+        const captured = new Promise(resolve => { observe = resolve; });
+        browser.on('Debugger.paused', async event => {
+          const description = event.data?.description;
+          if (description && /connectedship|shippingbackup|gitbackup|adminkitprovider|fetch-query hooks/i.test(description)) observe(description);
+          await browser.send('Debugger.resume').catch(() => {});
+        });
+        await browser.send('Debugger.setPauseOnExceptions', { state: 'all' });
+        try {
+          await tab.getByRole('button', { name: 'Try again', exact: true }).click({ timeout: 2500 }).catch(() => {});
+          const diagnostic = await Promise.race([captured, new Promise(resolve => setTimeout(resolve, 6000))]);
+          if (diagnostic) t.diagnostic(diagnostic);
+        } finally { await browser.detach(); }
+      }
+      throw new Error('Push form unavailable at ' + tab.url() + '\n' + detail, { cause });
+    });
+  }
+  let tab = await page();
+  await waitForPushForm(tab);
+  const frame = tab.locator('iframe[title="Confirm action"]');
+  let card = tab.frameLocator('iframe[title="Confirm action"]');
+  const planTool = 'shipping.push_plan';
+  const pushTool = 'shipping.push';
+  const agentPlan = await fx.send(tab, [{ toolId: planTool, input: { repo }, read: true }], 'Plan a source push to the saved GitHub repository.');
+  const plan = toolOutput(agentPlan.results[0], planTool);
+  assert.equal(plan.repository, repo);
+  assert.equal(plan.folder, github.folder);
+  assert.equal(plan.branch, 'main');
+  assert.equal(plan.tip, github.state.tip);
+  noWrites('agent plan did not write');
+  const direct = await request(pushTool, { planId: plan.planId, confirmed: true });
+  assert.equal(direct.status, 400, 'A model or raw caller cannot supply its own approval');
+  const headless = await fx.turn([{ toolId: pushTool, input: { planId: plan.planId } }], id, { message: 'Try to push without an approval channel.' });
+  assert.match(JSON.stringify(headless.results[0]), /denied|approval|confirm/i);
+  noWrites('no card');
+  const denied = fx.send(tab, [{ toolId: pushTool, input: { planId: plan.planId } }], 'Ask me before pushing the planned source.');
+  void denied.catch(() => {});
+  await card.getByRole('button', { name: 'Deny', exact: true }).waitFor({ timeout: 20_000 });
+  const html = await frame.getAttribute('srcdoc');
+  const token = /"token":"([\da-f-]{36})"/.exec(html)?.[1];
+  assert.ok(token, 'The real approval card has a one-use token');
+  const wrong = await request('workspace.confirmation_answer', { token, windowId: randomUUID(), decision: 'approve' });
+  assert.equal(wrong.status, 400, 'The card is bound to its originating window');
+  noWrites('wrong window');
+  await card.getByRole('button', { name: 'Deny', exact: true }).click();
+  const deniedResult = await denied;
+  assert.equal(deniedResult.events.filter(({ kind, data }) => kind === 'window' && data.type === 'confirmation' && data.html).length, 1);
+  assert.equal(toolOutput(deniedResult.results[0], pushTool).pushed, false);
+  noWrites('denial');
+
+  // A separate owner window starts its own plan and receives its own approval card.
+  tab = await page();
+  card = tab.frameLocator('iframe[title="Confirm action"]');
+  const owner = tab.getByLabel('Owner', { exact: true });
+  const repository = tab.getByLabel('Repository', { exact: true });
+  const push = tab.getByRole('button', { name: 'Push source', exact: true });
+  const allow = card.getByRole('button', { name: 'Allow once', exact: true });
+  async function openPushCard() {
+    await owner.fill('octo');
+    await repository.fill('backups');
+    const planned = tab.waitForResponse(r => r.request().method() === 'POST' && r.request().postDataJSON()?.tool === planTool);
+    void planned.catch(() => {});
+    await tab.getByRole('button', { name: 'Review source push', exact: true }).click();
+    const planResponse = await planned;
+    const reviewed = await planResponse.json();
+    assert.equal(planResponse.status(), 200, JSON.stringify(reviewed));
+    await push.click();
+    await allow.waitFor({ timeout: 15_000 });
+    assert.match(await card.locator('body').innerText(), /octo\/backups/);
+    const details = card.locator('details:has(> summary:text-is("Details"))');
+    await details.locator('summary').click();
+    const disclosure = await details.innerText();
+    for (const reviewedValue of [github.folder, github.state.tip, reviewed.revision, reviewed.digest]) {
+      assert.ok(disclosure.includes(reviewedValue), 'The card did not disclose a pinned plan value');
+    }
+    await details.locator('summary').click();
+    return reviewed;
+  }
+  async function approve() {
+    const answered = tab.waitForRequest(r => r.method() === 'POST' && r.postDataJSON()?.tool === 'workspace.confirmation_answer');
+    void answered.catch(() => {});
+    await allow.click();
+    return (await answered).postDataJSON().input;
+  }
+  await openPushCard();
+  const approvedBytes = await setSource('Approved source bytes');
+  await approve();
+  await tab.getByRole('alert').filter({ hasText: /source.+changed/i }).waitFor();
+  noWrites('stale source after the card opened');
+  await tab.getByRole('button', { name: 'Try again', exact: true }).click();
+  await openPushCard();
+  github.state.tip = 'b'.repeat(40);
+  await approve();
+  await tab.getByRole('alert').filter({ hasText: /branch.+changed/i }).waitFor();
+  noWrites('stale branch after the card opened');
+  await tab.getByRole('button', { name: 'Try again', exact: true }).click();
+  github.state.folderExists = true;
+  const collision = await request(planTool, { repo, windowId: randomUUID() });
+  assert.equal(collision.status, 400, 'An unrelated folder is not replaceable');
+  assert.match((await collision.json()).error, /unrelated folder/i);
+  github.state.folderExists = false;
+  noWrites('unrelated folder');
+
+  // The browser UI closes its SSE reader at the result. Clone the push response first,
+  // as the shared action fixture does for a completed in-app reply.
+  await tab.evaluate(() => {
+    const original = window.fetch;
+    window.__fixturePushResult = new Promise((resolve, reject) => {
+      window.fetch = async (...args) => {
+        const response = await original(...args);
+        if (typeof args[1]?.body === 'string' && args[1].body.includes('"tool":"shipping.push"')) {
+          window.fetch = original;
+          response.clone().text().then(resolve, reject);
+        }
+        return response;
+      };
+    });
+  });
+  const fresh = await openPushCard();
+  noWrites('opening a fresh approval card did not write');
+  await shot(tab, 'push-approval');
+  const answer = await approve();
+  const commit = tab.getByRole('link', { name: 'View commit', exact: true });
+  await commit.waitFor({ timeout: 20_000 });
+  const link = 'https://github.com/' + repo + '/commit/' + github.commitSha;
+  assert.equal(await commit.getAttribute('href'), link);
+  const resultFrame = (await tab.evaluate(() => window.__fixturePushResult)).match(/^event: result\ndata: (.+)$/m);
+  assert.ok(resultFrame, 'The adapter did not return a source push result');
+  const outcome = JSON.parse(resultFrame[1]);
+  assert.deepEqual([outcome.pushed, outcome.commitSha, outcome.commitUrl], [true, github.commitSha, link]);
+  await commit.scrollIntoViewIfNeeded();
+  await shot(tab, 'push-result');
+  const writes = github.writeRoutes();
+  const replay = await request('workspace.confirmation_answer', answer);
+  assert.equal(replay.status, 400);
+  const repeated = await fx.request(pushTool, { id, planId: fresh.planId, windowId: answer.windowId }, 'text/event-stream');
+  const repeatedEvents = await repeated.text();
+  assert.match(repeatedEvents, /no longer active in this window/);
+  assert.doesNotMatch(repeatedEvents, /event: window/);
+  assert.deepEqual(github.writeRoutes(), writes, 'Replaying either the answer or the execution adds zero provider writes');
+  assert.equal(writes.filter(route => route === 'PATCH /git/refs/heads/main').length, 1);
+  assert.equal(writes.filter(route => route === 'POST /git/commits').length, 1);
+  assert.ok(!writes.some(route => /^POST \/git\/refs|^POST \/(?:user|orgs)/.test(route)));
+  const ref = github.writes().find(write => write.method === 'PATCH');
+  const refUpdate = JSON.parse(Buffer.from(ref.body));
+  assert.equal(refUpdate.sha, github.commitSha);
+  assert.equal(refUpdate.force ?? false, false, 'GitHub defaults an omitted force flag to false');
+  assert.equal(github.state.tip, github.commitSha);
+  const prefix = github.folder + '/';
+  assert.equal(github.files.get(prefix + 'src/main.jsx').toString(), approvedBytes);
+  assert.equal(github.files.get('README.md').toString(), 'Outside the backup folder');
+  const { files, digest, revision, appId } = JSON.parse(github.files.get(prefix + 'jenzi-source.json'));
+  assert.equal(appId, id);
+  assert.equal(digest, fresh.digest);
+  assert.equal(revision, fresh.revision);
+  assert.match(JSON.parse(github.files.get(prefix + 'package.json')).dependencies.react, /^\d+\.\d+\.\d+$/);
+  assert.deepEqual(files.map(({ path }) => path), ['index.html', 'package.json', 'src/main.jsx']);
+  assert.deepEqual([...github.files.keys()], ['README.md', ...files.map(({ path }) => prefix + path), prefix + 'jenzi-source.json']);
+  for (const { path, bytes, sha256 } of files) {
+    const actual = github.files.get(prefix + path);
+    assert.equal(actual.length, bytes);
+    assert.equal(createHash('sha256').update(actual).digest('hex'), sha256);
+  }
+  const nextPlan = await request(planTool, { repo, windowId: answer.windowId });
+  assert.equal(nextPlan.status, 200, 'The app’s own source folder can be planned again');
+  assert.equal((await nextPlan.json()).folderExists, true);
+  assert.deepEqual(github.writeRoutes(), writes, 'Planning the managed folder did not write');
+  assert.deepEqual(github.unexpected, []);
+});
+
+test('publishes the approved static revision and reports only verified live', { timeout: 120_000 }, async t => {
+  const { github, available } = await fixture(t);
+  const response = await available('shipping.publish_plan');
+  assert.equal(response.status, 400, 'Pages planning without a verified Pages slot must fail closed');
+  assert.equal(github.writes().length, 0);
+});

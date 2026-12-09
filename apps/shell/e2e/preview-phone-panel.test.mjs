@@ -5,15 +5,23 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { startShell } from '../server/start.mjs';
+import { unseal } from './action-fixture.mjs';
+import { sandboxShell } from './sandbox-shell.mjs';
 
 test('Preview uses full-width React and the real phone QR, with no Expo web box or sidebar page', { timeout: 60_000 }, async (t) => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-phone-panel-'));
+  const repoLocal = process.env.JENZI_E2E_REPO_LOCAL === '1';
+  const isolated = repoLocal ? await sandboxShell(data) : undefined;
   let shell, browser;
   t.after(async () => {
     try { await browser?.close(); }
     finally {
       try { await shell?.close(); }
-      finally { await rm(data, { recursive: true, force: true }); }
+      finally {
+        isolated?.restore();
+        await unseal(data);
+        await rm(data, { recursive: true, force: true });
+      }
     }
   });
   shell = await startShell({ defaultDataDir: data });
@@ -29,6 +37,7 @@ test('Preview uses full-width React and the real phone QR, with no Expo web box 
   const expo = await createApp('Expo Only', 'expo');
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1024 } });
+  if (repoLocal) await page.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());
   page.setDefaultTimeout(20_000);
   const go = (path) => page.goto(shell.url + path, { waitUntil: 'commit' });
 
@@ -83,7 +92,7 @@ test('Preview uses full-width React and the real phone QR, with no Expo web box 
   }
 
   await openWorkspace(linked, 'Fieldnotes Preview');
-  await assertLinkedPreview(page.getByRole('tabpanel', { name: 'Preview' }));
+  await assertLinkedPreview(page.getByRole('tabpanel', { name: 'Preview', exact: true }));
   assert.equal(await page.getByRole('link', { name: oldTitle, exact: true, includeHidden: true }).count(), 0);
   await go('/live-preview?app=' + linked);
   await assertLinkedPreview(page.getByRole('main'));

@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { chmod, mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { buildCodexArgs } from '@jini-ai/agent-runtime';
 import { startShell } from '../server/start.mjs';
 import { launchOptions } from '../src/shared/engine-policy.ts';
+import { unseal } from './action-fixture.mjs';
+import { sandboxShell } from './sandbox-shell.mjs';
 
 import { chromium } from 'playwright';
 const out = process.env.JENZI_E2E_SCREENSHOTS;
@@ -17,10 +19,15 @@ const launches = join(scratch, 'launches.jsonl');
 const logRows = async () => (await readFile(launches, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map(JSON.parse);
 const longTitle = 'The longest migration title you can imagine';
 const hint = /PNG, JPEG, GIF or WebP up to 4 MB/;
-let shell, browser;
+const repoLocal = process.env.JENZI_E2E_REPO_LOCAL === '1';
+let shell, browser, isolated;
 before(async () => {
   const port = Number(process.env.JENZI_PORT ?? '5418');
   assert.ok((port >= 5411 && port <= 5419) || (port >= 5421 && port <= 5429), 'Use an isolated test port.');
+  if (repoLocal) assert.ok(port >= 5421 && port <= 5429, 'Use the alternative range for repo-local dock parity.');
+  isolated = repoLocal ? await sandboxShell(scratch) : undefined;
+  const repoRoot = repoLocal ? join(scratch, 'fixture-repo') : undefined;
+  if (repoRoot) await mkdir(repoRoot);
   process.env.JENZI_PORT = String(port);
   process.env.JENZI_SHELL_DATA_DIR = join(scratch, 'profile');
   await mkdir(chosen);
@@ -31,7 +38,7 @@ before(async () => {
   process.env.PATH = bin + ':' + process.env.PATH;
   if (out) await mkdir(out, { recursive: true });
   const host = process.env.JENZI_DOCK_E2E_IPV6 ? '::1' : '127.0.0.1';
-  shell = await startShell({ host, folderPicker: { available: true, pick: async () => chosen } });
+  shell = await startShell({ host, repoRoot, folderPicker: { available: true, pick: async () => chosen } });
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
 });
 after(async () => {
@@ -39,17 +46,8 @@ after(async () => {
   await shell?.close();
   const profileHash = createHash('sha256').update(join(scratch, 'profile')).digest('hex').slice(0, 24);
   await rm(join(homedir(), '.jenzi-agent-' + profileHash), { recursive: true, force: true });
-  // The plugin lifecycle deliberately makes installed revisions read-only.
-  async function unlockGuidance(dir) {
-    const children = await readdir(dir, { withFileTypes: true }).catch(error => {
-      if (error.code === 'ENOENT') return null;
-      throw error;
-    });
-    if (!children) return;
-    await chmod(dir, 0o700);
-    for (const child of children) if (child.isDirectory()) await unlockGuidance(join(dir, child.name));
-  }
-  await unlockGuidance(join(scratch, 'profile', 'agent', 'guidance'));
+  isolated?.restore();
+  await unseal(scratch);
   await rm(scratch, { recursive: true, force: true });
 });
 
@@ -94,7 +92,8 @@ async function workspace(t, { name = 'Dock workspace', messages, viewport = { wi
   await setupPage?.(page);
   await page.goto(shell.url + '/workspace?app=' + id);
   await visible(page.getByRole('heading', { level: 1, name, exact: true }));
-  if (!await dock(page).isVisible()) await page.getByRole('button', { name: 'Agent chat', exact: true }).click();
+  // Open the dock from the top bar without leaving the workspace.
+  if (!await dock(page).isVisible()) await page.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
   await visible(dock(page).getByPlaceholder('Message Jenzi…'));
   return { page, id, legacyId };
 }
@@ -102,7 +101,7 @@ const user = (content) => ({ id: randomUUID(), role: 'user', content });
 const assistant = (content) => ({ id: randomUUID(), role: 'assistant', content, runStatus: 'succeeded' });
 async function send(page, message) {
   await dock(page).getByPlaceholder('Message Jenzi…').fill(message);
-  const request = page.waitForRequest(req => req.url().endsWith('/api/tools/call') && req.postDataJSON()?.tool === 'agent.reply', { timeout: 10_000 });
+  const request = page.waitForRequest(req => req.url().endsWith('/api/tools/call') && req.postDataJSON()?.tool === 'agent.reply.start', { timeout: 10_000 });
   await dock(page).getByRole('button', { name: 'Send', exact: true }).click({ timeout: 12_000 });
   return (await request).postDataJSON().input;
 }
@@ -124,23 +123,48 @@ function stubInventory(page) {
     ? route.fulfill({ json: fixtureAgents }) : route.fallback());
 }
 
+const executionPath = '/api/ai-providers/settings';
+const executionSettings = (page, agentId) => page.waitForResponse(response =>
+  response.ok() && response.url().endsWith(executionPath) && (agentId === undefined
+    ? response.request().method() === 'GET'
+    : response.request().postDataJSON()?.next?.localCli?.agentId === agentId));
+
+async function preserveExecutionSettings(t) {
+  const url = shell.url + executionPath;
+  const headers = { origin: shell.url, 'content-type': 'application/json' };
+  async function read() {
+    const response = await fetch(url, { headers });
+    assert.equal(response.status, 200);
+    return response.json();
+  }
+  const next = await read();
+  // The file shares one shell. Don't leave the profile on Codex for the Claude fixtures below.
+  t.after(async () => {
+    const previous = await read();
+    const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify({ next, previous }) });
+    assert.equal(response.status, 200);
+    await response.json();
+  });
+}
+
 test('the dock keeps tool-only builds active past three minutes, but ends idle, disconnected and stopped builds', { timeout: 285_000 }, async t => {
   const active = await workspace(t, { name: 'Active checkpoints', setupPage: stubInventory });
   const idle = await workspace(t, { name: 'Idle engine', setupPage: stubInventory });
   const disconnected = await workspace(t, { name: 'Disconnected engine', setupPage: stubInventory });
   const stop = page => dock(page).getByRole('button', { name: 'Stop run', exact: true });
-  const reply = page => page.waitForResponse(res => res.request().postDataJSON()?.tool === 'agent.reply', { timeout: 30_000 });
+  const completed = (page, status) => dock(page).locator(`[data-run-status="${status}"]`).waitFor({ timeout: 240_000 });
   const first = Date.now();
-  const [activeResponse] = await Promise.all([reply(active.page), send(active.page, 'Fixture watchdog active')]);
+  await send(active.page, 'Fixture watchdog active');
   await visible(stop(active.page));
   await until(logRows, rows => rows.some(r => r.watchdog === 'first'), 'First checkpoint was never written', 350);
-  const [idleResponse] = await Promise.all([reply(idle.page), send(idle.page, 'Fixture watchdog idle')]);
-  const [failed] = await Promise.all([reply(disconnected.page), send(disconnected.page, 'Fixture watchdog disconnect')]);
-  assert.match(await failed.text(), /event: error/, 'An exited CLI did not end its turn');
+  await send(idle.page, 'Fixture watchdog idle');
+  await send(disconnected.page, 'Fixture watchdog disconnect');
+  await completed(disconnected.page, 'failed');
 
   const progress = dock(active.page).locator('.jini-chat-pane').getByText(/Write|src\/main\.jsx/).first();
   await progress.waitFor({ state: 'visible', timeout: 12_000 });
-  const ended = activeResponse.text().then(body => ({ body }), error => ({ body: String(error) }));
+  const ended = Promise.race(['failed', 'succeeded', 'canceled'].map(status => completed(active.page, status)
+    .then(() => ({ body: status }), error => ({ body: String(error) }))));
   let settled = false;
   const second = (async () => {
     while (!settled && Date.now() - first < 240_000) {
@@ -158,7 +182,7 @@ test('the dock keeps tool-only builds active past three minutes, but ends idle, 
   await hidden(stop(active.page));
   const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
   await until(() => alive(result.row.pid), living => !living, 'Stop left the engine running');
-  assert.match(await idleResponse.text(), /event: error/, 'A genuinely idle engine did not time out');
+  await completed(idle.page, 'failed');
   assert.equal((await logRows()).some(row => row.watchdog === 'too-late'), false);
   const saved = await (await call('workspace.read_source', { id: active.id })).json();
   assert.ok(saved.files['src/main.jsx'] && saved.files['src/checkpoint.js'], 'Both checkpoints should be saved in the workspace');
@@ -166,8 +190,7 @@ test('the dock keeps tool-only builds active past three minutes, but ends idle, 
   await active.page.reload();
   await visible(active.page.getByRole('heading', { name: 'Active checkpoints', level: 1 }));
   await newChat(active.page);
-  const [followUp] = await Promise.all([reply(active.page), send(active.page, 'Fixture watchdog continue')]);
-  assert.ok(followUp.ok(), 'The dock did not accept the follow-up');
+  await send(active.page, 'Fixture watchdog continue');
   const rows = await until(logRows, rows => rows.some(row => row.watchdog === 'continued'), 'Follow-up did not run');
   assert.equal(rows.find(row => row.watchdog === 'continued').hasBoth, true, 'Stopping the engine lost the saved checkpoints');
   await hidden(stop(active.page));
@@ -234,14 +257,20 @@ test('a form built on a blank React workspace submits by click and Enter in the 
   await visible(second);
 });
 
-test('changing a workspace engine does not change another workspace’s reloaded follow-up', { timeout: 55_000 }, async t => {
+test('a reloaded workspace uses the owner’s latest engine without changing its chat thread', { timeout: 55_000 }, async t => {
+  await preserveExecutionSettings(t);
   const sharedContext = await browser.newContext();
   t.after(() => sharedContext.close());
+  if (repoLocal) await sharedContext.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());
   const setupPage = async page => {
     await stubInventory(page);
-    await page.route('**/api/tools/call', route => route.request().postDataJSON()?.tool === 'agent.reply'
-      ? route.fulfill({ contentType: 'text/event-stream', body: 'event: agent\ndata: {"kind":"text","text":"Fixture finished."}\n\nevent: end\ndata: {}\n\n' })
-      : route.fallback());
+    await page.route('**/api/tools/call', route => {
+      const tool = route.request().postDataJSON()?.tool;
+      if (tool === 'agent.reply.start') return route.fulfill({ status: 202, json: { runId: randomUUID(), status: 'queued' } });
+      if (tool === 'agent.reply.follow') return route.fulfill({ contentType: 'text/event-stream',
+        body: 'id: 1\nevent: agent\ndata: {"kind":"text","text":"Fixture finished."}\n\nid: 2\nevent: end\ndata: {"status":"succeeded"}\n\n' });
+      return route.fallback();
+    });
   };
   const a = await workspace(t, { name: 'Engine A', sharedContext, setupPage });
   const b = await workspace(t, { name: 'Engine B', sharedContext, setupPage });
@@ -254,17 +283,64 @@ test('changing a workspace engine does not change another workspace’s reloaded
   await choose(a.page, /Claude Code/);
   const first = await send(a.page, 'First task in A');
   assert.equal(first.selection.agentId, 'claude');
+  const saveB = executionSettings(b.page, 'codex');
+  void saveB.catch(() => {});
   await choose(b.page, /Codex/);
   assert.equal((await send(b.page, 'First task in B')).selection.agentId, 'codex');
+  await saveB;
+  const readyA = executionSettings(a.page);
+  void readyA.catch(() => {});
   await a.page.reload();
+  const persistedA = await (await readyA).json();
+  assert.equal(persistedA.localCli.agentId, 'codex', 'Workspace A must load the owner’s saved engine');
   await visible(a.page.getByRole('heading', { name: 'Engine A', level: 1 }));
-  const next = await send(a.page, 'Follow up in A after reloading');
-  assert.equal(next.selection.agentId, 'claude', 'A was silently switched to B’s engine');
+  const next = await send(a.page, 'Follow up in A after reloading').catch(async error => {
+    t.diagnostic((await dock(a.page).getByRole('alert').allTextContents()).join(' '));
+    throw error;
+  });
+  assert.equal(next.selection.agentId, 'codex', 'The follow-up must use the owner’s saved engine');
   assert.ok(first.threadId);
   assert.equal(next.threadId, first.threadId);
+  const readyB = executionSettings(b.page);
+  void readyB.catch(() => {});
   await b.page.reload();
+  await readyB;
   await visible(b.page.getByRole('heading', { name: 'Engine B', level: 1 }));
   assert.equal((await send(b.page, 'Follow up in B after reloading')).selection.agentId, 'codex');
+});
+
+test('a reloaded workspace dock shows the owner’s saved local CLI engine', { timeout: 60_000 }, async t => {
+  await preserveExecutionSettings(t);
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  if (repoLocal) await context.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());
+  const ready = new Map();
+  const setupPage = async page => {
+    await stubInventory(page);
+    const loaded = executionSettings(page);
+    void loaded.catch(() => {});
+    ready.set(page, loaded);
+  };
+  const a = await workspace(t, { name: 'Engine owner A', sharedContext: context, setupPage });
+  const b = await workspace(t, { name: 'Engine owner B', sharedContext: context, setupPage });
+  await Promise.all([ready.get(a.page), ready.get(b.page)]);
+  const picker = page => dock(page).getByRole('button', { name: 'Choose AI runtime' });
+  await picker(a.page).click();
+  await visible(a.page.getByRole('radio', { name: /Claude Code/, checked: true }));
+  const saveB = executionSettings(b.page, 'codex');
+  void saveB.catch(() => {});
+  await picker(b.page).click();
+  await b.page.getByRole('radio', { name: /Codex/ }).click();
+  await saveB;
+  const readyA = executionSettings(a.page);
+  void readyA.catch(() => {});
+  await a.page.reload();
+  await readyA;
+  await picker(a.page).click();
+  const selected = a.page.getByRole('radio', { name: /Claude Code|Codex/, checked: true });
+  await selected.waitFor({ timeout: 6000 });
+  const chosen = await selected.getAttribute('aria-label');
+  assert.match(chosen, /Codex/, 'Workspace A must show the engine the owner saved in Workspace B');
 });
 
 test('attachment limits are only shown on refusal', async (t) => {
@@ -478,6 +554,7 @@ test('multi-agent defaults on and the gear toggle changes engine launch policy',
   await until(() => call('chat.messages', { appId: id, id: second.threadId }).then(r => r.json()),
     rows => rows.some(({ id, runStatus }) => id === second.replyId && runStatus === 'succeeded'), 'The disabled run did not settle');
   await page.reload();
+  await visible(dock(page).getByText('Fixture engine replied.', { exact: true }).nth(1));
   await settings.click();
   assert.equal(await toggle.getAttribute('aria-checked'), 'false', 'The disabled preference should survive reload');
   await toggle.click();
@@ -604,4 +681,108 @@ test('long folder paths leave the confirmation dismiss button on-screen', async 
     return dismiss.right <= row.right && dismiss.bottom <= row.bottom;
   });
   assert.ok(fits, 'Long folder notice pushes its dismiss control outside the composer');
+});
+
+async function holdChatResponse(t, page, tool, matches = () => true) {
+  const arrived = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const intercept = async route => {
+    const request = route.request().postDataJSON();
+    if (request?.tool !== tool || !matches(request.input)) return route.fallback();
+    arrived.resolve();
+    await release.promise;
+    return route.continue();
+  };
+  const path = '**/api/tools/call';
+  await page.route(path, intercept);
+  t.after(() => release.resolve());
+  return {
+    arrived: arrived.promise,
+    async release() {
+      release.resolve();
+      await page.unroute(path, intercept);
+    },
+  };
+}
+
+test('the dock cannot send from the old thread while New chat is pending', { timeout: 30_000 }, async t => {
+  const { page } = await workspace(t, { setupPage: stubInventory });
+  const first = await send(page, 'Fixture original thread');
+  await visible(dock(page).getByText('Fixture engine replied.', { exact: true }));
+  const pending = await holdChatResponse(t, page, 'chat.create');
+  await openChats(page);
+  await page.getByTestId('conversation-new').click();
+  await pending.arrived;
+  const composer = dock(page).getByPlaceholder('Message Jenzi…');
+  try {
+    if (await composer.isEditable()) {
+      const premature = await send(page, 'Fixture sent during New chat');
+      assert.notEqual(premature.threadId, first.threadId, 'New chat sent from the old thread while creation was pending');
+      assert.fail('The old composer accepted a message before the new thread opened');
+    }
+  } finally {
+    await pending.release();
+  }
+  await until(() => active(page), id => id && id !== first.threadId, 'The new chat did not become active');
+  const fresh = await send(page, 'Fixture new thread');
+  assert.equal(fresh.threadId, await active(page));
+  assert.notEqual(fresh.threadId, first.threadId);
+});
+
+test('the dock cannot lose a draft to New chat after reloading a workspace', { timeout: 30_000 }, async t => {
+  const { page } = await workspace(t, { setupPage: stubInventory });
+  const first = await send(page, 'Fixture thread before reload');
+  await visible(dock(page).getByText('Fixture engine replied.', { exact: true }));
+  await page.reload();
+  await visible(dock(page).getByRole('heading', { name: 'Fixture thread before reload', exact: true }));
+  const pending = await holdChatResponse(t, page, 'chat.create');
+  await openChats(page);
+  await page.getByTestId('conversation-new').click();
+  await pending.arrived;
+  const composer = dock(page).getByPlaceholder('Message Jenzi…');
+  const draft = 'Fixture draft after reload';
+  let typedWhileCreating = false;
+  try {
+    if (await composer.isEditable()) {
+      await composer.fill(draft);
+      typedWhileCreating = true;
+    }
+  } finally {
+    await pending.release();
+  }
+  await until(() => active(page), id => id && id !== first.threadId, 'The new chat did not become active after reload');
+  if (typedWhileCreating) {
+    assert.equal(await composer.inputValue(), draft, 'New chat discarded the draft typed after reload before Send');
+  }
+  const fresh = await send(page, draft);
+  assert.equal(fresh.threadId, await active(page));
+  assert.notEqual(fresh.threadId, first.threadId);
+});
+
+test('the dock does not expose a gear menu that history restoration will replace', { timeout: 30_000 }, async t => {
+  const { page, id } = await workspace(t, { name: 'Restore chat', setupPage: stubInventory });
+  const first = await send(page, 'Fixture saved thread');
+  await visible(dock(page).getByText('Fixture engine replied.', { exact: true }));
+  const pending = await holdChatResponse(t, page, 'chat.messages', input => input.appId === id && input.id === first.threadId);
+  await page.reload();
+  await pending.arrived;
+  const settings = dock(page).getByRole('button', { name: 'Settings', exact: true });
+  const toggle = page.getByRole('menuitemcheckbox', { name: 'Multi-agent', exact: true });
+  let openedBeforeRestore = false;
+  try {
+    if (await settings.isVisible() && await settings.isEnabled()) {
+      await settings.click();
+      await visible(toggle);
+      openedBeforeRestore = true;
+    }
+  } finally {
+    await pending.release();
+  }
+  await visible(dock(page).getByRole('heading', { name: 'Fixture saved thread', exact: true }));
+  if (openedBeforeRestore) {
+    assert.ok(await toggle.isVisible(), 'History restoration detached the open Multi-agent menu');
+  }
+  await settings.click();
+  await toggle.click();
+  assert.equal(await toggle.getAttribute('aria-checked'), 'false');
 });

@@ -29,35 +29,26 @@ test('Undo preserves native owner edits even while an AI turn is running', { tim
   assert.deepEqual(await read(), afterNative);
   t.diagnostic('A native owner edit after the AI turn correctly blocked undo without writing.');
 
-  const marker = 'record({ target, toolId, input, result });';
-  const cli = join(dirname(profile), 'bin', 'claude');
-  const checkpoint = join(dirname(profile), 'native-owner-saved');
-  const ready = join(dirname(profile), 'native-first-write');
-  const engine = await readFile(cli, 'utf8');
-  assert.ok(engine.includes(marker));
-  await writeFile(cli, engine.replace(marker, marker + `
-        if (input.files?.[${JSON.stringify(a)}] === ${JSON.stringify(source('AI wrote A first'))}) {
-          writeFileSync(${JSON.stringify(ready)}, '');
-          for (const until = Date.now() + 25_000;;) {
-            try { readFileSync(${JSON.stringify(checkpoint)}); break; }
-            catch (error) { if (error.code !== 'ENOENT' || Date.now() >= until) throw error; }
-            await wait(40);
-          }
-        }
-  `));
-
-  const steps = [write(a, 'AI wrote A first'), { toolId: 'workspace.read', input: {}, read: true }, write(d, 'AI wrote D second')];
+  const checkpoint = 'native-owner-saved';
+  const first = 'AI wrote A first';
+  const steps = [
+    write(a, first),
+    { toolId: 'workspace.read', input: {}, read: true, waitForFixture: checkpoint },
+    write(d, 'AI wrote D second'),
+  ];
   const running = turn(steps, id);
   await Promise.race([(async () => {
     for (const until = Date.now() + 40_000;;) {
-      try { await readFile(ready); return; }
-      catch (error) { if (error.code !== 'ENOENT' || Date.now() >= until) throw error; }
+      try {
+        if (await readFile(join(profile, id, 'files', a), 'utf8') === source(first)) return;
+      } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      if (Date.now() >= until) assert.fail('The first AI write was not saved');
       await delay(40);
     }
   })(), running.then(() => assert.fail('The AI finished before the native owner edit'))]);
   await nativeSave(a, 'owner changed A during the turn');
   await nativeSave(b, 'owner changed unrelated B during the turn');
-  await writeFile(checkpoint, '');
+  await writeFile(join(dirname(profile), checkpoint), '');
   const finishedSteps = (await running).results;
   toolOutput(finishedSteps[0], steps[0].toolId);
   toolOutput(finishedSteps[2], steps[2].toolId);

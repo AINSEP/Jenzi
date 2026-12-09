@@ -42,7 +42,7 @@ export async function listMcpRoster(servers, onBrowserUse, browse) {
           return result.structuredContent ?? JSON.parse(result.content[0].text);
         };
         const hits = output(await call(4, 'search_tools', { query: browse.query }));
-        const hit = hits.find(({ id }) => id.endsWith(browse.name));
+        const hit = Array.isArray(hits) ? hits.find(({ id }) => id.endsWith(browse.name)) : undefined;
         if (!hit) throw new Error('search_tools did not find ' + browse.name);
         const descriptor = output(await call(5, 'describe_tool', { id: hit.id }));
         if (descriptor.inputSchema?.type !== 'object') throw new Error('Missing browser tool input schema');

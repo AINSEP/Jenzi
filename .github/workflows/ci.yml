@@ -1,0 +1,68 @@
+name: Jenzi CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: jenzi-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci/chromium
+      JENZI_CI_PLAYWRIGHT_DEPS: '1'
+    defaults:
+      run:
+        shell: bash
+        working-directory: Jenzi
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: Jenzi, fetch-depth: 0, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {repository: AINSEP/Jini, path: Jini, ref: 7e278ef3fcbcacc50f0dbf3acc2f97274c14ceb1, persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: 24.22.3}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .ci/pnpm
+            .ci/chromium
+          key: ${{ runner.os }}-${{ runner.arch }}-ci-${{ hashFiles('Jini/pnpm-lock.yaml', 'Jenzi/pnpm-lock.yaml') }}
+      - run: bash development/ci/setup.sh
+      - if: matrix.shard == 0
+        run: bash development/ci/check-source.sh
+      - id: bundles
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with: {repository: AINSEP/Jini, path: jini-se-plugin, ref: 6d91ed0486d2fd42772ae5f8db52610e7a8bb8ae, persist-credentials: false}
+      - run: node development/ci/run-suite.mjs ${{ matrix.shard }} 3
+      - if: always() && steps.bundles.outcome == 'failure'
+        run: echo 'The reviewed Jini guidance revision is unavailable.' >&2; exit 1
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fixture-tools-${{ matrix.shard }}
+          path: .ci/fixture-tools-${{ matrix.shard }}/*.json
+  tool-coverage:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0, persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: 24.22.3}
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'fixture-tools-*', path: .ci}
+      - run: node development/ci/check-tool-coverage.mjs .ci 3

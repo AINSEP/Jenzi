@@ -2,7 +2,8 @@
 
 - **Status:** Accepted
 - **Date:** 2026-09-05
-- **Scope glob:** `apps/**`, `packages/**`, `pnpm-workspace.yaml`
+- **Scope glob:** `apps/**`, `features/**`, `packages/**`, `pnpm-workspace.yaml`
+- **Amended:** 2026-12-07, feature packages and enforcement clarified below
 - **Supersedes:** the code in `packages/{core,db,ai}` and `apps/daemon` (deleted this date)
 - **Decided by:** Refactor Agent, executing `12-server-reuse-plan.md` §5 / §6 Stage 0
 
@@ -67,8 +68,11 @@ TODO was standing in for.
 **Accepted:**
 - Jenzi's port vocabulary is now versioned outside Jenzi. A capability Jenzi needs and Jini lacks
   is a Jini change, not a local one. That is the intended cost of convergence.
-- `packages/` is empty. `pnpm-workspace.yaml` keeps the `packages/*` glob with a comment naming
-  the constraint: adding `packages/<x>` asserts that `<x>` must **not** be a Jini package.
+- Private `@jenzi/<feature>` packages own Jenzi product policy and presentation. App composition
+  binds published entries, callbacks and slots. Routes, caller policy, lifecycle, window context and
+  transports remain with the app. Add runtime-specific entries only when a consumer needs them.
+- `packages/*` is reserved for genuinely shared pure Jenzi contracts that cannot be injected or
+  reused from Jini. Contracts cannot import apps, features, React or Node code.
 
 **Rejected alternative:** keeping a thin `@chassis/core` re-export shim during transition
 (floated in `05-integration-architecture.md` §1). Nothing imported `@chassis/*` outside the
@@ -86,15 +90,18 @@ not design them.
 2. A new hand-written capability union, port interface, or provider registry inside Jenzi is an
    ADR violation. Extend `CapabilityId` in Jini instead, or record a superseding ADR here
    explaining why the capability cannot live in the shared vocabulary.
-3. `pnpm-workspace.yaml`'s comment is the enforcement point for rule 2 at the package level.
+3. Features cannot import other features or apps, including types, re-exports, lazy imports and tests.
+   App composition alone binds feature public entries. Keep Node and browser entries isolated and
+   production imports out of testing entries.
+4. `pnpm jenzi:boundaries` prints a report without writing files. PR CI checks against the reviewed
+   exact allowance multiset. New findings, stale counts and allowance growth against the target
+   branch all fail. When an edge is removed, refresh the reviewed allowance file explicitly with
+   `pnpm --silent jenzi:boundaries --snapshot` and review the diff. Use `--strict` for the final zero-debt gate.
 
 ## 7. Directory structure
 
-No `__specs__`/`__tests__` decision is introduced: this ADR retires code and adds none. Jenzi's
-existing convention (tests in a `tests/` dir sibling to `src/`, never inside it —
-`vitest.config.ts`) is unchanged. It currently matches zero files, because the only tests in
-the repo were `packages/core/tests/{provider,tools}.test.ts`, deleted here; the root `test`
-script carries `--passWithNoTests` so the empty suite reports honestly instead of failing.
+Vitest discovers `__tests__/` files beside `src/` in features, apps and packages. Shell behavior
+E2E stays under `apps/shell/e2e/`. Tests inside a feature are still subject to feature boundaries.
 
 ## 8. Related
 

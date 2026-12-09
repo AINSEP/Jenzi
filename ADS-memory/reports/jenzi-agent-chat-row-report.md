@@ -1,0 +1,8 @@
+# L225 · Remove the Agent chat sidebar row
+- Removed only the sidebar entry. The Dashboard card, top-bar toggle, and `/agent-chat` bookmark still open the dock. The guide points to those paths. The `agent-chat` page ID and `shell.open_page` destinations are unchanged.
+- [Red](../.local-artifacts/agent-chat-row/red.log) failed before the fix with “Agent chat must not have a sidebar row” (`2 !== 0`). The [identical case passed](../.local-artifacts/agent-chat-row/green.log) after the fix.
+- [Shell nav](../.local-artifacts/agent-chat-row/shell-nav.log) 6/6, [visual polish](../.local-artifacts/agent-chat-row/visual-polish.log) 5/5, and chat-related [tool parity](../.local-artifacts/agent-chat-row/tool-parity.log) 3/3 plus [AI Settings open_page](../.local-artifacts/agent-chat-row/open-page-ai-settings.log) 1/1 passed.
+- All eight two-tab cases passed across the [initial 7/8 run](../.local-artifacts/agent-chat-row/two-tab-nav.log) and [focused Trash rerun](../.local-artifacts/agent-chat-row/two-tab-trash-isolated.log) using the existing isolated-checkout preload.
+- [Shell tsc](../.local-artifacts/agent-chat-row/shell-tsc.log) and [boundaries](../.local-artifacts/agent-chat-row/boundaries.log) passed, with 9 findings and no new allowances. Runs used `heavy.lock`, load below 16, and ports 5650–5659.
+- Tovu mounts its dock independently of sidebar navigation in `apps/admin/src/App.tsx` (`AssistantChrome`). Jenzi retained Jini 0.7.8’s `@jini-ai/admin/react/shell` panel with no `nav`. No new module.
+- [After screenshot](../.local-artifacts/agent-chat-row/green/agent-chat-after.png) · Dashboard and open dock, with no Agent chat row.

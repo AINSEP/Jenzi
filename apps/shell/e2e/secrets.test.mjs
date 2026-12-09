@@ -2,8 +2,29 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createSecrets } from '../server/secrets.ts';
+import { bindSecrets } from '../server/composition/slices/secrets.ts';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
+
+test('Secrets uses white cards and unfilled-looking fields with hairline borders in light mode', { timeout: 120_000 }, async t => {
+  const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
+  const { page } = await actionFixture(t, { scratchRoot, sandbox: true });
+  const tab = await page('/secrets');
+  await tab.emulateMedia({ colorScheme: 'light' });
+  await tab.getByRole('heading', { name: 'Secrets', exact: true }).waitFor();
+  const stage = process.env.JENZI_UI_POLISH_STATE;
+  if (scratchRoot && stage) await tab.screenshot({ path: join(scratchRoot, stage + '-secrets.png') });
+  const vault = tab.locator('.jenzi-secrets form').filter({ has: tab.getByRole('button', { name: 'Save secret' }) });
+  const actual = [];
+  for (const [name, element] of [['card', vault], ...['Scope', 'Secret name', 'Secret value'].map(label =>
+    [label, vault.getByLabel(label, { exact: true })])]) {
+    actual.push(await element.evaluate((node, name) => {
+      const style = getComputedStyle(node);
+      return [name, style.backgroundColor, style.borderTopWidth, style.borderTopStyle, style.borderTopColor !== style.backgroundColor];
+    }, name));
+  }
+  assert.deepEqual(actual, ['card', 'Scope', 'Secret name', 'Secret value'].map(label =>
+    [label, 'rgb(255, 255, 255)', '1px', 'solid', true]), 'Secrets card and all form fields must use white fills and visible hairlines');
+});
 
 test('Secrets are write-only in the UI, scoped to app or project and require agent approval to delete', { timeout: 120_000 }, async t => {
   const { page, call, profile, send } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
@@ -42,7 +63,7 @@ test('Secrets are write-only in the UI, scoped to app or project and require age
     assert.ok(!JSON.stringify(await call('secrets.list', {})).includes(raw));
     assert.ok(!(await readFile(join(profile, 'secrets.json'), 'utf8')).includes(raw));
   }
-  const resolver = createSecrets(profile, () => call('apps.list', {}));
+  const resolver = bindSecrets(profile, () => call('apps.list', {}));
   assert.equal(await resolver.openForTool({ name: 'BUILD_TOKEN' }), second);
   assert.equal(await resolver.openForTool({ appId: id, name: 'PROJECT_TOKEN' }), first);
   assert.equal(await resolver.openForTool({ name: 'PROJECT_TOKEN' }), undefined);

@@ -1,0 +1,15 @@
+{
+  "name": "@jenzi/voice-input",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    "./react": "./src/react/voice-jini078.ts"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "dependencies": {
+    "@jini-ai/voice": "0.7.11"
+  }
+}

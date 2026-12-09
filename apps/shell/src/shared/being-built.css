@@ -1,0 +1,20 @@
+/* "Being built" pages behind Soon rows: the same panel roles as the Dashboard, read-only. */
+.being-built-page .jini-page-header { align-items: center; }
+.being-built-status { flex: none; }
+.being-built-scope {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--text-sm); color: var(--muted);
+}
+.being-built-parts { display: grid; margin: 0; padding: 0; list-style: none; }
+.being-built-parts li {
+  display: flex; align-items: center; gap: var(--space-3);
+  padding: var(--space-4) var(--space-5); border-top: 1px solid var(--border);
+}
+.being-built-parts li:first-child { border-top: 0; }
+.being-built-part-icon {
+  display: grid; place-items: center; flex: none; width: 36px; height: 36px;
+  border-radius: var(--r-md); background: var(--surface-2); color: var(--fg-2);
+}
+.being-built-parts strong { display: block; color: var(--fg); font-weight: var(--weight-strong); }
+.being-built-parts small { display: block; margin-top: 2px; color: var(--muted); font-size: var(--text-sm); line-height: 1.45; }
+.being-built-note { margin: 0; max-width: 60ch; color: var(--muted); font-size: var(--text-sm); }

@@ -13,7 +13,7 @@ const directions = [
 ];
 
 test('Design adds an editable sample board with twelve rendered mobile screens in three directions', { timeout: 150_000 }, async t => {
-  const { call, page, turn } = await actionFixture(t, { scratchRoot });
+  const { call, page, turn } = await actionFixture(t, { scratchRoot, sandbox: true });
   const { id } = await call('apps.create', { name: 'Sample design fixture', platform: 'react' });
   const tab = await page('/design?app=' + id);
   const errors = [];
@@ -125,11 +125,24 @@ test('Design adds an editable sample board with twelve rendered mobile screens i
   const cloned = await call('design.board.open', { id, boardId: copy.id });
   assert.deepEqual(cloned.screens.map(({ title, html }) => [title, html]), board.screens.map(({ title, html }) => [title, html]));
   assert.ok(cloned.screens.every(screen => !board.screens.some(original => screen.id === original.id)));
-  await tab.getByRole('combobox', { name: 'Board', exact: true }).selectOption(copy.id, { timeout: 8000 });
+  await tab.getByRole('button', { name: 'Board: Samples: black and white', exact: true }).click();
+  await tab.getByRole('list', { name: 'Design boards' }).locator(`a[href="${copy.route}"]`).click({ timeout: 8000 });
   await tab.waitForURL('**' + copy.route);
   const inspector = tab.getByRole('complementary', { name: 'Design controls' });
   await inspector.getByLabel('Title', { exact: true }).first().fill('Onboarding edited');
   await inspector.getByRole('button', { name: 'Save screen', exact: true }).click();
   await tab.frameLocator('iframe[title="Onboarding edited"]').getByRole('heading', { level: 1 }).waitFor();
   assert.equal((await call('design.board.open', { id, boardId })).screens[0].title, 'Onboarding');
+
+  // At a phone-width viewport, controls can wrap without clipping the title or the menu.
+  await tab.setViewportSize({ width: 390, height: 844 });
+  const switcher = tab.getByRole('button', { name: 'Board: Samples: black and white', exact: true });
+  const title = switcher.getByText('Samples: black and white', { exact: true });
+  assert.ok(await title.evaluate(node => node.scrollWidth <= node.clientWidth));
+  await switcher.click();
+  const menu = tab.getByRole('list', { name: 'Design boards' });
+  const bounds = await menu.boundingBox();
+  assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 390, 'Board choices must stay in the viewport');
+  await menu.locator(`a[href="/design?app=${id}&board=${boardId}"]`).click();
+  await tab.waitForURL('**/design?app=' + id + '&board=' + boardId);
 });

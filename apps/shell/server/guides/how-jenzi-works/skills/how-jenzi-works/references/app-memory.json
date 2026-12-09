@@ -1,0 +1,11 @@
+{
+  "page": "app-memory",
+  "sampling": "Sample the web app server's own process tree on the server, never the browser. Report only processes it owns. Missing readings are unavailable, not zero.",
+  "approval": "Read-only by default. An optional Stop action requires explicit owner confirmation. Enforce confirmation and recheck ownership on the server. Target a managed worker by its app-assigned ID, not a PID supplied by the browser.",
+  "ui": {
+    "package": "@jini-ai/ui/resource-monitor",
+    "exports": ["useResourceReadings", "ResourceTable", "createResourceStop"],
+    "wiring": "Reuse the same Jini UI as Jenzi's memory chip. Bind the polling hook to the app's read endpoint and render the snapshot in the table. If Stop is enabled, wire the stop helper to the owner confirmation flow.",
+    "tovuPattern": "apps/desktop/src/renderer/ResourcesPanel.tsx"
+  }
+}

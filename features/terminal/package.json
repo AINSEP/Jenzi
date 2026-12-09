@@ -1,0 +1,21 @@
+{
+  "name": "@jenzi/terminal",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    "./react": "./src/react/index.ts",
+    "./server": "./src/server/index.ts"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "19.2.4"
+  },
+  "dependencies": {
+    "@jini-ai/core": "0.7.11",
+    "@jini-ai/daemon": "0.7.11",
+    "@jini-ai/platform": "0.7.11",
+    "@jini-ai/ui": "0.7.11",
+    "@jini-ai/ui-kit": "0.7.11"
+  }
+}

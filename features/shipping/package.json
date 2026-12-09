@@ -1,0 +1,26 @@
+{
+  "name": "@jenzi/shipping",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./react": "./src/react/index.tsx",
+    "./server": "./src/server/index.ts"
+  },
+  "dependencies": {
+    "@jini-ai/admin": "0.7.11",
+    "@jini-ai/agent-plugins": "0.7.11",
+    "@jini-ai/cms": "0.7.11",
+    "@jini-ai/core": "0.7.11",
+    "@jini-ai/devops": "0.7.11",
+    "@jini-ai/diagnostics": "0.7.11",
+    "@jini-ai/platform": "0.7.11",
+    "@jini-ai/ui": "0.7.11",
+    "@jini-ai/ui-kit": "0.7.11",
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.2"
+  }
+}

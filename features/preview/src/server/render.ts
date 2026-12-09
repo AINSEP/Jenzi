@@ -1,0 +1,106 @@
+import { build, type BuildFailure } from 'esbuild';
+import { ToolInputError } from '@jini-ai/core';
+import { readFile, realpath } from 'node:fs/promises';
+import { isAbsolute, join, posix, relative, sep } from 'node:path';
+type WebRenderHost = {
+  root: string;
+  resolveRuntime: (specifier: string) => string;
+  dependencyNames: (directory: string) => Promise<Set<string>>;
+  packageNameForImport: (specifier: string) => string | undefined;
+  errorScript: string;
+  storageScript: string;
+};
+type WebEntry = { platform: 'react'; deps?: string } | { platform: 'vue'; runtimeAsset: URL };
+
+const bundledImports = new Set(['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom/client', '@jini-ai/ui']);
+
+const extensions = ['.jsx', '.js', '.tsx', '.ts', '.css', '.json'];
+
+function inside(directory: string, path: string) {
+  const rel = relative(directory, path);
+  return rel !== '' && rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel);
+}
+const unsupported = (path: string) => ({ errors: [{ text: `Unsupported import: ${path}` }] });
+
+export function renderReactPreview(host: WebRenderHost, files: Record<string, string>, deps?: string) {
+  return renderWebPreview(host, files, { platform: 'react', deps });
+}
+
+export function renderVuePreview(host: WebRenderHost, files: Record<string, string>, runtimeAsset: URL) {
+  return renderWebPreview(host, files, { platform: 'vue', runtimeAsset });
+}
+
+/** Bundle virtual source and the platform's allowed runtime imports. */
+async function renderWebPreview({ root, resolveRuntime, dependencyNames, packageNameForImport, errorScript, storageScript }: WebRenderHost,
+  files: Record<string, string>, entry: WebEntry): Promise<string | null> {
+  if (!Object.keys(files).length) return null;
+  const deps = entry.platform === 'react' ? entry.deps : undefined;
+  const names = deps ? await dependencyNames(deps) : new Set<string>();
+  const modules = deps && names.size ? await realpath(join(deps, 'node_modules')).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+  }) : undefined;
+  const bundle = await build({
+    absWorkingDir: root,
+    entryPoints: [entry.platform === 'vue' ? 'src/main.js' : 'src/main.jsx'],
+    outdir: 'preview',
+    bundle: true,
+    jsx: entry.platform === 'react' ? 'automatic' : undefined,
+    write: false,
+    minify: true,
+    logLevel: 'silent',
+    plugins: [{ name: 'workspace-files', setup(builder) {
+      const resolvingDependency = Symbol();
+      if (entry.platform === 'vue') {
+        // Read via the host so this works for assets inside Electron's ASAR too.
+        builder.onResolve({ filter: /^vue$/, namespace: 'workspace' }, () => ({ path: 'vue', namespace: 'host-vue' }));
+        builder.onLoad({ filter: /^vue$/, namespace: 'host-vue' }, async () => ({
+          contents: await readFile(entry.runtimeAsset), loader: 'js',
+        }));
+      }
+      builder.onResolve({ filter: /.*/ }, async ({ path, importer, namespace, kind, resolveDir, pluginData }) => {
+        if (pluginData === resolvingDependency) return;
+        const fromDisk = namespace === 'file' && Boolean(importer);
+        const fromPackage = fromDisk && modules && inside(modules, importer);
+        // Pinned shell packages use ordinary resolution. App-installed packages may
+        // share that runtime but cannot resolve other files outside deps.
+        if (fromDisk && !fromPackage) return;
+        if (entry.platform === 'react' && bundledImports.has(path)) return { path: resolveRuntime(path) };
+        const name = !fromDisk && packageNameForImport(path);
+        if (modules && (fromPackage || name && names.has(name))) {
+          const resolved = await builder.resolve(path, { kind, namespace: 'file',
+            importer: fromPackage ? importer : '', resolveDir: fromPackage ? resolveDir : deps,
+            pluginData: resolvingDependency });
+          if (resolved.errors.length || resolved.external) return unsupported(path);
+          if (resolved.namespace === 'empty') return { path: resolved.path, namespace: 'empty' };
+          if (resolved.namespace !== 'file') return unsupported(path);
+          const target = await realpath(resolved.path);
+          if (!inside(modules, target)) return unsupported(path);
+          return { path: target, namespace: 'file', sideEffects: resolved.sideEffects, suffix: resolved.suffix, warnings: resolved.warnings };
+        }
+        const resolved = path.startsWith('.') ? posix.join(posix.dirname(importer), path) : importer ? '' : path;
+        if (resolved.startsWith('src/')) {
+          const candidates = [resolved, ...extensions.map((ext) => resolved + ext),
+            ...extensions.map((ext) => `${resolved}/index${ext}`)];
+          const match = candidates.find((candidate) => Object.hasOwn(files, candidate));
+          if (match) return { path: match, namespace: 'workspace' };
+        }
+        return unsupported(path);
+      });
+      builder.onLoad({ filter: /.*/, namespace: 'workspace' }, ({ path }) => ({
+        contents: files[path], loader: (path.endsWith('.js') ? 'jsx' : posix.extname(path).slice(1)) as 'jsx' | 'tsx' | 'ts' | 'css' | 'json',
+      }));
+    } }],
+  }).catch((error: BuildFailure) => {
+    const diagnostics = error.errors?.filter(({ location, pluginName }) =>
+      location?.namespace === 'workspace' || location?.file.startsWith('workspace:') || pluginName === 'workspace-files');
+    if (diagnostics?.length) {
+      throw new ToolInputError({ message: diagnostics.map(({ location, text }) =>
+        location ? `${location.file}:${location.line}: ${text}` : text).join('\n').slice(0, 2000) });
+    }
+    throw error;
+  });
+  const script = bundle.outputFiles.find(({ path }) => path.endsWith('.js'))?.text ?? '';
+  const style = bundle.outputFiles.find(({ path }) => path.endsWith('.css'))?.text ?? '';
+  const title = entry.platform === 'vue' ? 'Vue preview' : 'React preview';
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>${style.replace(/<\/style/gi, '<\\/style')}</style><script>${errorScript}</script>${storageScript}</head><body><div id="root"></div><script type="application/x-jenzi-preview" data-jenzi-entry="classic">${script.replace(/<\/script/gi, '<\\/script')}</script></body></html>`;
+}

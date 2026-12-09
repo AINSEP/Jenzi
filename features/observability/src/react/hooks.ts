@@ -1,0 +1,85 @@
+import { useCallback } from 'react';
+import {
+  createBrowserViewerClipboard, useCopyToClipboard, useI18n, useTabbedDialog,
+} from '@jini-ai/ui';
+import { useAdminKitValues } from '@jini-ai/admin/react/kit';
+import { createObservabilityApi } from '@jini-ai/admin/screens/observability/api/observability-api';
+import { createObservabilityStatusPort } from '@jini-ai/admin/screens/observability/hooks/observability-status-dependencies.hooks';
+import { createRecentServerErrorsPort } from '@jini-ai/admin/screens/observability/hooks/recent-server-errors-dependencies.hooks';
+import { useObservabilityStatus } from '@jini-ai/admin/screens/observability/hooks/use-observability-status.hooks';
+import { useRecentServerErrors } from '@jini-ai/admin/screens/observability/hooks/use-recent-server-errors.hooks';
+import { useRecentErrorItem, type RecentErrorItemArgs } from '@jini-ai/admin/screens/observability/hooks/use-recent-error-item.hooks';
+import { useObservabilityTab, type ObservabilityTabArgs } from '@jini-ai/admin/screens/observability/hooks/use-observability-tab.hooks';
+import { useQueriesTab } from '@jini-ai/admin/screens/observability/hooks/use-queries-tab.hooks';
+import { t as translate } from '@jini-ai/admin/screens/observability/observability-i18n';
+import { observabilityWorkspaceId } from '../index.ts';
+
+type Request = Parameters<typeof createObservabilityApi>[0]['request'];
+type Host = {
+  request: Request;
+  describeError: (input: { e: unknown; fallback: string }) => string;
+  replaceRoute: (route: string) => void;
+};
+
+const localCopy: Readonly<Record<string, string>> = {
+  "What OpenTelemetry is, and whether it's on right now.": 'What Jenzi records locally and whether anything is exported.',
+  'OpenTelemetry is OFF (the default) — nothing is being recorded.': 'Export is off. Incidents are stored locally.',
+  'OpenTelemetry is the open standard {product} uses to report what the server is doing — how long requests take, and which ones fail — to a monitoring tool you run or subscribe to. {product} never sends this data anywhere on its own.':
+    '{product} keeps a bounded local incident log. Use Recent errors to find or copy a reference.',
+  'A "provider" is that monitoring tool — for example a metrics service or a tracing service. Turning this on means pointing {product} at the provider’s own collector address (and, for most providers, a key) so it knows where to send what it records. Until that is configured, {product} keeps recording nothing, at no cost.':
+    'The owner and the assistant can read the same redacted records. In an app chat, the assistant can only see that app’s incidents.',
+  'No provider endpoint is configured on this server, so {product} is running its safe, no-op default: requests are handled normally and nothing is sent anywhere.':
+    'No provider is connected. Nothing is sent anywhere.',
+  "The newest errors this site's server logged, including its assistant. Secret values are hidden.":
+    'The newest local server and assistant errors. Secret values are hidden.',
+  'Until then, the Overview tab reports whether OpenTelemetry itself is on or off.':
+    'Recent errors are available locally without a provider.',
+};
+
+const spanish: Readonly<Record<string, string>> = {
+  'What Jenzi records locally and whether anything is exported.': 'Qué registra Jenzi en este equipo y si se exporta.',
+  'Export is off. Incidents are stored locally.': 'La exportación está desactivada. Los incidentes se guardan en este equipo.',
+  'Export is off. Durable capture is unavailable.': 'La exportación está desactivada. No se pueden guardar los incidentes.',
+  '{product} keeps a bounded local incident log. Use Recent errors to find or copy a reference.':
+    '{product} conserva un registro local de tamaño limitado. Consulta Errores recientes para buscar o copiar una referencia.',
+  'The owner and the assistant can read the same redacted records. In an app chat, the assistant can only see that app’s incidents.':
+    'El propietario y el asistente pueden leer los mismos registros depurados. En el chat de una aplicación, el asistente solo ve los incidentes de esa aplicación.',
+  'No provider is connected. Nothing is sent anywhere.': 'No hay ningún proveedor conectado. No se envían datos.',
+  'The newest local server and assistant errors. Secret values are hidden.':
+    'Los errores locales más recientes del servidor y del asistente. Los valores secretos están ocultos.',
+  'Recent errors are available locally without a provider.': 'Los errores recientes están disponibles en este equipo sin un proveedor.',
+};
+const localize = (text: string, locale: string) => locale.startsWith('es') ? spanish[text] ?? text : text;
+
+export function bindObservabilityHooks({ request, describeError, replaceRoute }: Host) {
+  const api = createObservabilityApi({ request, workspaceId: observabilityWorkspaceId });
+  const { getObservabilityStatus } = createObservabilityStatusPort({ api });
+  const statusPort = { getObservabilityStatus };
+  const errorPort = createRecentServerErrorsPort({ api, clipboard: createBrowserViewerClipboard() });
+  function useCopy() {
+    const { locale } = useI18n();
+    return { locale, t: useCallback((key: string) => localCopy[key] ? localize(localCopy[key], locale) : translate({ locale, key }), [locale]) };
+  }
+  return {
+    useObservabilityStatusHook() {
+      const copy = useCopy();
+      // Match Tovu's Overview: status is read on mount, while Recent errors owns Refresh.
+      const { refresh: _refresh, ...controller } = useObservabilityStatus({ ...copy, port: statusPort, describeError });
+      const capture = controller.status as (typeof controller.status & { capturing?: boolean });
+      return capture?.capturing === false ? {
+        ...controller, t: (key: string) => key === 'OpenTelemetry is OFF (the default) — nothing is being recorded.'
+          ? localize('Export is off. Durable capture is unavailable.', copy.locale) : copy.t(key),
+      } : controller;
+    },
+    useRecentServerErrorsHook() { return useRecentServerErrors({ ...useCopy(), port: errorPort, describeError }); },
+    useRecentErrorItemHook(input: Omit<RecentErrorItemArgs, 'useCopyToClipboardHook'>) {
+      return useRecentErrorItem({ ...input, useCopyToClipboardHook: useCopyToClipboard });
+    },
+    useQueriesTabHook: () => useQueriesTab({ adapter: 'builtin', port: { me: async () => ({}) } }),
+    useObservabilityTabHook(input: Pick<ObservabilityTabArgs, 'tabs' | 'tabId'>) {
+      return useObservabilityTab({ ...input, useTabbedDialogHook: useTabbedDialog, useAdminKitValuesHook: useAdminKitValues,
+        navigate: ({ routePath }) => replaceRoute(routePath) });
+    },
+    readToolGaps: api.getToolGaps,
+  };
+}

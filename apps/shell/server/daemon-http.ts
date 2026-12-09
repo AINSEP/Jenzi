@@ -1,27 +1,18 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
-import { createLocalSameOriginPolicy } from '@jini-ai/core/contracts/server';
-import { createErrorCatalog } from '@jini-ai/core/errors/catalog';
-import { createErrorReporter } from '@jini-ai/core/errors/reporter';
-import { createConsoleLogger } from '@jini-ai/core/primitives';
+import { AGENT_DEFS } from '@jini-ai/agent-runtime';
+import { createLocalSameOriginPolicy, hostedJsonRoute } from '@jini-ai/core/contracts/server';
+import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
+import type { ShellObservability } from './composition/observability.ts';
 import type { AssistantBridgeAppPort } from '@jini-ai/daemon/host';
-import type { DaemonRouteHost } from '@jini-ai/daemon/http';
+import { agentListRoute, type DaemonRouteHost } from '@jini-ai/daemon/http';
 import { createReporterRouteInternalError } from '@jini-ai/http-kit';
 import { createNodeDispatcher } from '@jini-ai/http-kit/node-bridge';
+import { engineNames } from '../src/shared/contracts.ts';
 import { listenTcp, type PortPlan } from './port-plan.ts';
 import { withAinsepCatalog } from './ainsep-bridge.ts';
 
-export const versions = { app: 'Jenzi', jini: '0.7.5' };
-export const reporter = createErrorReporter({
-  ids: { newId: () => 'ERR-' + Array.from({ length: 4 }, () => randomBytes(2).toString('hex').toUpperCase()).join('-') },
-  clock: { nowMs: Date.now },
-  logger: createConsoleLogger({ prefix: '[Jenzi]' }),
-  observability: { reportError() {} },
-  catalog: createErrorCatalog({ sentences: [], scopes: [] }),
-  versions,
-});
-
-export function routeHost(port: () => number): DaemonRouteHost {
+export function routeHost(port: () => number, reporter: ErrorReporter): DaemonRouteHost {
   return {
     context: { originPolicy: createLocalSameOriginPolicy({ port, env: {}, config: {
       bindHostEnvVar: 'JINI_BIND_HOST', webPortEnvVar: 'JINI_WEB_PORT', allowedOriginsEnvVar: 'JINI_ALLOWED_ORIGINS',
@@ -37,12 +28,17 @@ export function routeHost(port: () => number): DaemonRouteHost {
 }
 
 /** Bind the Jini run-scoped MCP routes to an authenticated IPv4 loopback listener. */
-export function createAssistantBridge(portPlan: PortPlan, scopeOf: Parameters<typeof withAinsepCatalog>[3]): AssistantBridgeAppPort {
+export function createAssistantBridge(portPlan: PortPlan, scopeOf: Parameters<typeof withAinsepCatalog>[3], { reporter, ingress }: ShellObservability): AssistantBridgeAppPort {
   return {
     prepare({ authenticate }) {
       const dispatcher = createNodeDispatcher({}, { reporter });
       let boundPort = 0;
-      const hostRoutes = routeHost(() => boundPort);
+      const hostRoutes = routeHost(() => boundPort, reporter);
+      // RUN_TOOLS advertises list_agents against this bridge. Serve the static, host-supported
+      // registration only; CLI discovery and rescan are not part of the MCP contract.
+      dispatcher.server.route(hostedJsonRoute({ spec: agentListRoute, host: hostRoutes, deps: {
+        listAgents: () => AGENT_DEFS.filter(({ id }) => Object.hasOwn(engineNames, id)).map(({ id, name }) => ({ id, name })),
+      } }));
       return {
         routeHost: hostRoutes,
         mount: ({ routes }) => {
@@ -57,7 +53,7 @@ export function createAssistantBridge(portPlan: PortPlan, scopeOf: Parameters<ty
                 out.end(JSON.stringify({ error: decision.error }));
                 return;
               }
-              void dispatcher.handle({ incoming, out }, { origin: `http://${host}:${port}` });
+              void ingress(() => dispatcher.handle({ incoming, out }, { origin: `http://${host}:${port}` }));
             });
             await listenTcp(server, port, host);
             boundPort = port;

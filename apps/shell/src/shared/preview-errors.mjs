@@ -1,5 +1,6 @@
 export const previewRuntimeEvent = 'jenzi:preview-runtime-error';
 export const maxPreviewErrorLength = 500;
+export const previewRenderFailureMessage = 'Preview could not render';
 
 /** Strip locations and common credential labels without serializing a stack or an arbitrary object.
  * @param {string} text
@@ -18,24 +19,40 @@ export function redactPreviewMessage(text, limit) {
  * @param {string} type
  * @param {(value: string, limit: number) => string} clean
  * @param {number} limit
+ * @param {string} renderMessage
  */
-function installReporter(type, clean, limit) {
+function installReporter(type, clean, limit, renderMessage) {
   let started = 0;
   let count = 0;
-  /** @param {'error' | 'unhandledrejection'} kind @param {unknown} value */
+  const recovered = new WeakSet();
+  /** @param {unknown} value */
+  const canTrack = value => (value !== null && typeof value === 'object') || typeof value === 'function';
+  /** @param {'error' | 'unhandledrejection' | 'render'} kind @param {unknown} value */
   const report = (kind, value) => {
     if (window.parent === window) return;
     const now = Date.now();
     if (now - started >= 1000) { started = now; count = 0; }
     if (++count > 30) return;
     const text = typeof value === 'string' ? value : value instanceof Error ? value.message : '';
-    const message = clean(text, limit) || (kind === 'error' ? 'Runtime error' : 'Unhandled rejection');
+    const message = kind === 'render' ? renderMessage
+      : clean(text, limit) || (kind === 'error' ? 'Runtime error' : 'Unhandled rejection');
     // These previews are sandboxed on an opaque origin. The owner shell checks the posting frame.
     window.parent.postMessage({ type, kind, message }, '*');
   };
-  window.addEventListener('error', event => report('error', event.message));
+  Reflect.set(window, '__jenziPreviewRenderFault', (/** @type {unknown} */ error) => {
+    if (canTrack(error)) {
+      if (recovered.has(error)) return;
+      recovered.add(error);
+    }
+    report('render', undefined);
+  });
+  // Give the render boundary first ownership if React also fires a window error for it.
+  window.addEventListener('error', event => setTimeout(() => {
+    if (!canTrack(event.error) || !recovered.has(event.error)) report('error', event.message);
+  }, 0));
   window.addEventListener('unhandledrejection', event => report('unhandledrejection', event.reason));
 }
 
 export const previewErrorScript = '(' + installReporter.toString() + ')(' +
-  JSON.stringify(previewRuntimeEvent) + ', ' + redactPreviewMessage.toString() + ', ' + maxPreviewErrorLength + ');';
+  JSON.stringify(previewRuntimeEvent) + ', ' + redactPreviewMessage.toString() + ', ' + maxPreviewErrorLength +
+  ', ' + JSON.stringify(previewRenderFailureMessage) + ');';

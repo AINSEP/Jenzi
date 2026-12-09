@@ -1,0 +1,179 @@
+import { readFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { createAgentPluginLayout, createAgentPluginLifecycle, AgentPluginInstallError, AgentPluginNotInstalledError }
+  from '@jini-ai/agent-plugins/lifecycle';
+import { createAgentPluginToolGate, loadInstalledAgentPluginToolSources, type AgentPluginHostToolPorts } from '@jini-ai/agent-plugins/lifecycle/host-tools';
+import { createSetAgentPluginEnabled } from '@jini-ai/agent-plugins/site/set-enabled';
+import { PROVIDER_LINK_ACTOR } from '@jini-ai/agent-plugins/site/provider-plugin-link';
+import { ToolInputError } from '@jini-ai/core';
+import { createNodeAgentPluginEffects } from '@jini-ai/node-adapters/agent-plugins';
+import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
+import { readBootIdentity, withFileLock } from '@jini-ai/platform/fs/file-lock';
+import { AgentPluginError, type AgentPluginErrorCode } from './errors.ts';
+import { readDisplayName, readProviderPlugin } from './manifest.ts';
+import type { AgentPluginRow, AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginStore, ProviderActivationPort } from './types.ts';
+import { jszipArchiveReader } from './zip.ts';
+
+const installLimits = { maxEntries: 1500, maxDepth: 16, maxFiles: 1000, maxFileBytes: 1_210_000, maxTotalBytes: 7_200_000, maxArchiveBytes: 7_200_000 };
+
+const installCodes: Record<string, AgentPluginErrorCode> = {
+  MANIFEST_MISSING: 'AGENT_PLUGIN_INVALID_MANIFEST', MANIFEST_INVALID: 'AGENT_PLUGIN_INVALID_MANIFEST',
+  UNSAFE_ENTRY_PATH: 'AGENT_PLUGIN_UNSAFE_ARCHIVE', SYMLINK_ENTRY_REJECTED: 'AGENT_PLUGIN_UNSAFE_ARCHIVE',
+  UNSUPPORTED_ENTRY_KIND: 'AGENT_PLUGIN_UNSAFE_ARCHIVE', DUPLICATE_ENTRY: 'AGENT_PLUGIN_UNSAFE_ARCHIVE',
+  ARCHIVE_TOO_LARGE: 'AGENT_PLUGIN_TOO_LARGE', TOO_MANY_ENTRIES: 'AGENT_PLUGIN_TOO_LARGE', FILE_TOO_LARGE: 'AGENT_PLUGIN_TOO_LARGE',
+  DECOMPRESSION_BOMB: 'AGENT_PLUGIN_TOO_LARGE', TOTAL_SIZE_EXCEEDED: 'AGENT_PLUGIN_TOO_LARGE', PLUGIN_ID_CONFLICT: 'AGENT_PLUGIN_ID_CONFLICT',
+};
+
+function unavailable(): never { throw new Error('Agent plugins from the owner are skills-only: no network, no MCP servers.'); }
+
+function mapError(error: unknown): never {
+  if (error instanceof AgentPluginError) throw error;
+  if (error instanceof AgentPluginInstallError) throw new AgentPluginError(installCodes[error.code] ?? 'AGENT_PLUGIN_INSTALL_FAILED', error.message, { cause: error });
+  if (error instanceof AgentPluginNotInstalledError) throw new AgentPluginError('AGENT_PLUGIN_NOT_INSTALLED', error.message, { cause: error });
+  throw new AgentPluginError('AGENT_PLUGIN_INSTALL_FAILED', error instanceof Error ? error.message : String(error), { cause: error });
+}
+
+/**
+ * The store over Jini's own lifecycle. `root`/`workspaceId` may be the folder the guidance loader already
+ * uses: bundled rows are then the ones recorded in its digests ledger, and nothing here re-seeds them.
+ * `bundled` is for hosts (and tests) that want this store to seed sources itself.
+ */
+export async function createJiniAgentPluginStore({ root, workspaceId, productName, bundled = [], readSkillSummary }: {
+  root: string; workspaceId: string; productName: string; bundled?: { sourceDir: string }[];
+  readSkillSummary?: (input: { markdown: string; key: string }) => string | undefined;
+}): Promise<AgentPluginStore & {
+  readSkill(input: AgentPluginSkillInput, providers: ProviderActivationPort): Promise<AgentPluginSkillContent>;
+}> {
+  const layout = createAgentPluginLayout({ root });
+  const workspaceRoot = layout.forWorkspace({ workspaceId }).root;
+  const agentPluginLayout = { ...layout, workspacesDir: dirname(workspaceRoot) };
+  const effects = createNodeAgentPluginEffects({ withFileLock, writeJsonFileAtomicAsync, readBootIdentity });
+  const lifecycle = createAgentPluginLifecycle({ ...effects, layout, productName, extensionNamespace: 'jini', deliveryMode: 'pointer',
+    formatPluginToolPointer: ({ pluginId, skill, file }) => `read ${pluginId} ${skill}${file ? ` ${file}` : ''}`,
+    seededEnabledPluginIds: new Set(), retiredBundledPlugins: new Map(), bundledArchiveMagic: 'JENZIGUIDANCE1\n',
+    fetch: unavailable, outboundGuard: { assertAllowed: unavailable },
+    mcpProvisioning: { provision: unavailable, setEnabled: unavailable, remove: unavailable, notifyRosterChanged: unavailable },
+  });
+
+  async function publish(archive: Uint8Array, sha: string, reader: Parameters<typeof lifecycle.installAgentPlugin>[0]['archiveReader']) {
+    return lifecycle.installAgentPlugin({ archive, expectedSha256: sha, archiveReader: reader, layout, workspaceId }, { pruneSupersededRevisions: false });
+  }
+
+  for (const source of bundled) {
+    try {
+      const packed = await lifecycle.packAgentPluginDirectory({ sourceDir: source.sourceDir }, { digestEncoding: 'canonical-files-v1',
+        symlinkPolicy: 'reject', specialFilePolicy: 'reject', limits: installLimits });
+      const plugin = await publish(packed.bytes, packed.sha256, packed.archiveReader!);
+      await lifecycle.recordBundledAgentPluginDigests({ workspaceRoot, seeded: [{ pluginId: plugin.pluginId, archiveDigest: packed.sha256 }] });
+      await lifecycle.recordBundledAgentPluginIfAbsent({ workspaceRoot, pluginId: plugin.pluginId }, { enabled: true });
+    } catch (error) { mapError(error); }
+  }
+
+  async function recordInstalled(pluginId: string) {
+    await lifecycle.setAgentPluginActivation({ workspaceRoot, pluginId, enabled: false, actor: 'owner' }, { origin: 'operator-installed' });
+  }
+
+  const listInstalled = () => lifecycle.listInstalledPlugins({ workspaceRoot });
+  const readManifest = async (packageRoot: string) => JSON.parse(await readFile(join(packageRoot, 'plugin.json'), 'utf8'));
+  const setAgentPluginEnabled = createSetAgentPluginEnabled({
+    createLifecycle: () => lifecycle,
+    bindProviderFacePorts: () => ({ links: async () => new Map((await Promise.all((await listInstalled()).map(async plugin =>
+      [plugin.pluginId, readProviderPlugin(await readManifest(plugin.packageRoot))] as const)))
+      .flatMap(([id, provider]) => provider ? [[id, provider] as const] : [])) }),
+    // The installed lifecycle also owns the maturity check for the activation write.
+    assertAgentPluginReady: async () => {},
+    AgentPluginLinkedError: class extends AgentPluginError {
+      constructor({ pluginId, providerPluginId }: { pluginId: string; providerPluginId: string }) {
+        super('AGENT_PLUGIN_LINKED', `"${pluginId}" is the assistant face of "${providerPluginId}". Switch it on the Plugins screen.`);
+      }
+    },
+  });
+
+  return {
+    async readSkill({ id, skill, file }, providers) {
+      const refused = () => new ToolInputError({ message: 'Choose an enabled owner-installed plugin with one installed version from agent_plugins.list.' });
+      const ownerEnabled = async () => {
+        const { plugins } = await lifecycle.readAgentPluginActivations({ workspaceRoot });
+        const record = Object.hasOwn(plugins, id) ? plugins[id] : undefined;
+        return record?.origin === 'operator-installed' && record.enabled;
+      };
+      if (!(await ownerEnabled())) throw refused();
+      const bundledDigests = await lifecycle.readBundledAgentPluginDigests({ workspaceRoot });
+      if (bundledDigests.has(id)) throw refused();
+      const candidates = (await listInstalled()).filter(plugin => plugin.pluginId === id);
+      const ports: AgentPluginHostToolPorts = {
+        layout, activations: lifecycle,
+        lifecycle: { ...lifecycle, listInstalledPlugins: async () => candidates, readBundledAgentPluginDigests: async () => bundledDigests },
+        permissions: { use: 'jenzi.guidance.read', enable: 'jenzi.guidance.manage' },
+        readFrontmatterField: readSkillSummary ?? (() => undefined),
+        memory: { pluginMemory: lifecycle.pluginMemory, appendNotes: async ({ guidance }) => guidance },
+      };
+      // Tovu's Jini loader refuses ambiguous digests. The stable Jenzi tool binds only one ID
+      // and looks it up at call time, so installing or disabling never needs a chat-host restart.
+      const [source] = await loadInstalledAgentPluginToolSources({ workspaceId, ports });
+      const installed = candidates.find(candidate => candidate.archiveDigest === source?.archiveDigest);
+      if (!source || !installed) throw refused();
+      const manifest = await readManifest(installed.packageRoot).catch(() => { throw refused(); });
+      const provider = readProviderPlugin(manifest);
+      const gate = createAgentPluginToolGate({ workspaceId, ports });
+      const admitted = async () => (await ownerEnabled()) && (!provider || await providers.isEnabled(provider)) && await gate.isCallable(source);
+      if (!(await admitted())) throw refused();
+      const selected = source.skills.find(entry => entry.name === (skill ?? source.defaultSkillName));
+      if (!selected?.readFile) throw new ToolInputError({ message: 'Choose a declared skill from agent_plugins.list.' });
+      const { text, files, note } = await selected.readFile({}, file === undefined ? {} : { file });
+      if (!(await admitted())) throw refused();
+      if (!text && note) throw new ToolInputError({ message: note });
+      return { pluginId: id, skillName: selected.name, guidance: text, files, ...(note ? { note } : {}) };
+    },
+    async list() {
+      const [plugins, activations, digests] = await Promise.all([lifecycle.listInstalledPlugins({ workspaceRoot }),
+        lifecycle.readAgentPluginActivations({ workspaceRoot }), lifecycle.readBundledAgentPluginDigests({ workspaceRoot })]);
+      const rows: AgentPluginRow[] = [];
+      for (const plugin of plugins) {
+        const manifest = await readManifest(plugin.packageRoot).catch(() => ({}));
+        const record = activations.plugins[plugin.pluginId];
+        const link = readProviderPlugin(manifest);
+        const mcpServerIds = await lifecycle.readInstalledMcpServerIds({ packageRoot: plugin.packageRoot }).catch(() => []);
+        const skills = await Promise.all(plugin.skills.map(async ({ name, skillPath }) => {
+          const markdown = readSkillSummary && await lifecycle.readInstalledSkillMarkdown({
+            packageRoot: plugin.packageRoot, skillPath,
+          }).catch(() => undefined);
+          const summary = markdown ? readSkillSummary?.({ markdown, key: 'description' }) : undefined;
+          return summary ? { name, summary } : { name };
+        }));
+        rows.push({ pluginId: plugin.pluginId, displayName: plugin.displayName ?? readDisplayName(manifest), version: plugin.version ?? null,
+          description: plugin.description ?? null, keywords: [...(plugin.keywords ?? [])], skills,
+          mcpServerIds: [...mcpServerIds], enabled: record ? record.enabled : true,
+          origin: record?.origin === 'bundled' || digests.get(plugin.pluginId) === plugin.archiveDigest ? 'bundled' : 'operator-installed',
+          archiveDigest: plugin.archiveDigest, files: [...plugin.files], ...(link ? { providerPlugin: link } : {}) });
+      }
+      return rows.sort((a, b) => a.pluginId.localeCompare(b.pluginId));
+    },
+    async installFolder(path) {
+      try {
+        const packed = await lifecycle.packAgentPluginDirectory({ sourceDir: path }, { digestEncoding: 'canonical-files-v1',
+          symlinkPolicy: 'reject', specialFilePolicy: 'reject', limits: installLimits });
+        const plugin = await publish(packed.bytes, packed.sha256, packed.archiveReader!);
+        await recordInstalled(plugin.pluginId);
+      } catch (error) { mapError(error); }
+    },
+    async installZip(bytes) {
+      try {
+        const { createHash } = await import('node:crypto');
+        const plugin = await publish(bytes, createHash('sha256').update(bytes).digest('hex'), jszipArchiveReader);
+        await recordInstalled(plugin.pluginId);
+      } catch (error) { mapError(error); }
+    },
+    async setEnabled(pluginId, enabled, actor) {
+      try { await setAgentPluginEnabled({ workspaceId, pluginId, enabled, actor, agentPluginLayout }, { lifecycle }); } catch (error) { mapError(error); }
+    },
+    reconcileLinked(pluginId, resolveEnabled) {
+      return lifecycle.reconcileAgentPluginActivation({ workspaceRoot, pluginId, actor: PROVIDER_LINK_ACTOR, resolveEnabled },
+        { origin: 'operator-installed' });
+    },
+    async remove(pluginId) {
+      try { await lifecycle.uninstallAgentPlugin({ layout, workspaceId, pluginId }); await lifecycle.deleteAgentPluginActivation({ workspaceRoot, pluginId }); }
+      catch (error) { mapError(error); }
+    },
+  };
+}

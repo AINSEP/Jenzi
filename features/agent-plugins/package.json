@@ -1,0 +1,24 @@
+{
+  "name": "@jenzi/agent-plugins",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": { "@jenzi/source": "./src/index.ts", "types": "./src/index.ts", "default": "./src/index.ts" },
+    "./react": { "@jenzi/source": "./src/react/index.tsx", "types": "./src/react/index.tsx", "default": "./src/react/index.tsx" },
+    "./testing": { "@jenzi/source": "./src/testing/index.ts", "types": "./src/testing/index.ts", "default": "./src/testing/index.ts" }
+  },
+  "scripts": { "typecheck": "tsc --noEmit" },
+  "dependencies": {
+    "@jini-ai/admin": "0.7.11",
+    "@jini-ai/agent-plugins": "0.7.11",
+    "@jini-ai/core": "0.7.11",
+    "@jini-ai/node-adapters": "0.7.11",
+    "@jini-ai/platform": "0.7.11",
+    "@jini-ai/ui": "0.7.11",
+    "@jini-ai/ui-kit": "0.7.11",
+    "jszip": "3.10.2"
+  },
+  "peerDependencies": { "react": "19.2.4", "react-dom": "19.2.4" },
+  "devDependencies": { "@types/node": "22.20.1", "@types/react": "19.2.2", "react": "19.2.4", "typescript": "5.9.3" }
+}

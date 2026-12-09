@@ -1,0 +1,43 @@
+import { LivePreviewEntry, usePreviewWindow, type DesktopPreview, type PreviewHost, type PreviewWindowControls } from '@jenzi/preview/react';
+import { invoke, shellWindowId } from '../../shared/api';
+import { appIdPattern, phonePreviewOperation } from '../../shared/contracts';
+import { livePreviewPath, livePreviewRoute, workspacePath } from '../../shared/paths';
+import { maxPreviewErrorLength, previewRuntimeEvent } from '../../shared/preview-errors.mjs';
+import { bindPreviewStorage } from '../../shared/preview-storage';
+
+declare global {
+  interface Window { jenziPreview?: DesktopPreview }
+}
+
+export const previewHost: PreviewHost = {
+  subscribeChanges(id, viewId, onChange) {
+    const nativeWindow = window.jenziPreview && window.location.pathname === livePreviewRoute
+      ? new URLSearchParams(window.location.search).get('previewWindow') : undefined;
+    const source = new EventSource('/api/preview/changes?' + new URLSearchParams({ app: id, view: viewId,
+      window: nativeWindow && appIdPattern.test(nativeWindow) ? nativeWindow : shellWindowId() }));
+    source.onmessage = onChange;
+    return () => source.close();
+  },
+  render: (id, viewId, signal) => invoke('workspace.preview', { id, viewId }, signal),
+  shown: input => invoke('workspace.preview_shown', input),
+  report: input => invoke('workspace.preview_errors', input),
+  repairState: (input, signal) => invoke('workspace.preview_repair_state', { ...input, windowId: shellWindowId() }, signal),
+  runtimeEvent: previewRuntimeEvent, maxErrorLength: maxPreviewErrorLength, bindStorage: bindPreviewStorage,
+  isAppId: id => appIdPattern.test(id),
+  listApps: signal => invoke('apps.list', {}, signal),
+  workspacePath,
+  desktop: () => window.jenziPreview,
+  async startPhone(id, signal) {
+    const reply = await fetch('/api/tools/call', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tool: phonePreviewOperation, input: { id } }), signal,
+    });
+    if (!reply.ok) throw new Error((await reply.json()).error);
+    return reply.body!;
+  },
+  requestExpoApproval: (id, signal) => invoke('workspace.expo_offer', { id }, signal),
+  answerExpoApproval: (id, token, decision, signal) => invoke('workspace.expo_answer', { id, token, decision }, signal),
+};
+
+export const LivePreview = ({ id }: { id: string }) => <LivePreviewEntry id={id} host={previewHost} />;
+export const useShellPreviewWindow = (): PreviewWindowControls => usePreviewWindow(previewHost.desktop(), livePreviewPath);

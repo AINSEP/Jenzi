@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { createCommandSurface, META_TOOLS } from '@jini-ai/mcp';
+import { ainsepRegistrations, browserGate } from '../server/ainsep-tools.ts';
 import { actionFixture } from './action-fixture.mjs';
 
 const fixture = name => new URL('./fixtures/ainsep-bridge-' + name, import.meta.url);
@@ -12,12 +14,44 @@ const use = (readOnly, name, input) => [readOnly ? 'execute_readonly_delegated_t
 const data = result => result.structuredContent ?? JSON.parse(result.content[0].text);
 const ok = result => assert.ok(result && !result.isError, JSON.stringify(result));
 
+test('AINSEP internal gates validate and forward the nested browser envelope', async () => {
+  const calls = [];
+  const run = { id: 'fixture-run' };
+  const principal = { id: 'fixture-owner', roles: ['owner'] };
+  const gates = ainsepRegistrations(() => ({ ainsep: { call(id, args, readOnly) {
+    calls.push({ id, args, readOnly });
+    return { forwarded: true };
+  } } }), principal.id);
+  const surface = createCommandSurface({ commands: gates.map(({ descriptor }) => descriptor),
+    dispatch: ({ toolId, input }) => gates.find(row => row.descriptor.id === toolId).handler({
+      run, principal, input, signal: new AbortController().signal,
+    }) });
+  const invoke = (name, toolId, input) => surface.call({ name, input: { toolId, input } });
+  const read = { id: 'ainsep.browser_snapshot', arguments: { tabId: 27 } };
+  const action = { id: 'ainsep.browser_open', arguments: { url: 'https://example.invalid/' } };
+  const valid = await Promise.all([
+    invoke(META_TOOLS.executeReadonly, browserGate.read, read),
+    invoke(META_TOOLS.execute, browserGate.action, action),
+  ]);
+  assert.ok(valid.every(result => !result.isError), JSON.stringify(valid));
+  assert.deepEqual(calls, [
+    { id: read.id, args: read.arguments, readOnly: true },
+    { id: action.id, args: action.arguments, readOnly: false },
+  ]);
+  for (const invalid of [{ id: read.id }, { id: read.id, arguments: 'invalid' }]) {
+    const result = await invoke(META_TOOLS.executeReadonly, browserGate.read, invalid);
+    assert.match(result.content[0].text, /invalid_command_arguments/);
+  }
+  assert.equal((await invoke(META_TOOLS.executeReadonly, browserGate.action, action)).isError, true);
+  assert.equal(calls.length, 2);
+});
+
 async function lane(t) {
   const { url, profile, isolated } = await actionFixture(t, { sandbox: true, probeCodex: true });
   for (const engine of ['claude', 'codex']) {
     const file = join(dirname(profile), 'bin', engine);
     const old = await readFile(file, 'utf8');
-    const from = engine === 'claude' ? 'listMcpRoster(servers, onBrowserUse, browse)' : 'listMcpRoster(servers)';
+    const from = engine === 'claude' ? 'listMcpRoster(servers, onBrowserUse, browse)' : 'listMcpRoster(servers, undefined, external)';
     assert.ok(old.includes(from));
     await writeFile(file, old.replace(from,
       `(await import(${JSON.stringify(fixture('client.mjs').href)})).exercise(servers,prompt)`));
@@ -76,11 +110,12 @@ test('AINSEP handoff waits longer than five seconds', { timeout: 45_000 }, async
 
 test('AINSEP read-only routing follows companion annotations', { timeout: 35_000 }, async t => {
   const run = await lane(t);
-  const [extract, tabs, extracted, listed, blocked] = await run([
+  const [extract, tabs, extracted, listed, blocked, ...authoredExamples] = await run([
     describe('browser_extract'), describe('browser_list_tabs'),
     use(true, 'browser_extract', { tabId: 27, fields: [{ name: 'title', kind: 'title' }] }),
     use(true, 'browser_list_tabs', {}),
     use(true, 'browser_open', { url: 'https://example.invalid/must-not-call' }),
+    ...['browser_open', 'browser_snapshot', 'browser_extract', 'browser_upload', 'browser_screenshot'].map(describe),
   ]);
   const catalog = JSON.parse(await readFile(fixture('descriptors.json'), 'utf8')).chrome;
   for (const [result, name] of [[extract, 'browser_extract'], [tabs, 'browser_list_tabs']]) {
@@ -93,6 +128,10 @@ test('AINSEP read-only routing follows companion annotations', { timeout: 35_000
   ok(extracted);
   ok(listed);
   assert.equal(blocked.isError, true);
+  for (const result of authoredExamples) {
+    const contract = data(result);
+    assert.ok(!result.isError && !contract.unavailableReason && contract.inputExample, JSON.stringify(contract));
+  }
 });
 
 test('AINSEP catalog follows Firefox selections and tool-list notifications', { timeout: 45_000 }, async t => {
@@ -120,7 +159,11 @@ test('AINSEP catalog follows Firefox selections and tool-list notifications', { 
   ok(snapshot);
   assert.equal(notifiedRecord.isError, true);
   assert.equal(chromeOnly(notifiedUpload), false);
-  assert.ok(!data(hits).some(hit => hit.id === 'ainsep.browser_record'));
+  ok(hits);
+  // The no-match response puts guidance in structuredContent, and ranked hits in its first text block.
+  const ranked = JSON.parse(hits.content[0].text);
+  assert.ok(Array.isArray(ranked));
+  assert.ok(!ranked.some(hit => hit.id === 'ainsep.browser_record'));
   const [fresh] = await run([describe('browser_record')], 'codex');
   ok(fresh);
 });

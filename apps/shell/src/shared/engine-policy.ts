@@ -8,7 +8,13 @@ export const nativeLaunchOptions = {
 /** Claude and Codex have an enforceable package-level native subagent restriction. */
 export const supportsMultiAgent = (agentId: string | null | undefined) => agentId === 'claude' || agentId === 'codex';
 
-export function launchOptions(preferSubagents: boolean | undefined, agentId: string | null | undefined, agyApproved = false) {
+export function launchOptions(preferSubagents: boolean | undefined, agentId: string | null | undefined, agyApproved = false, repair = false) {
+  // 0.7.8 requires the MCP switch on for admission. With native tools locked, both
+  // package adapters stage only the app bridge and do not inherit personal MCP.
+  if (repair) return { ...nativeLaunchOptions, cliParity: false, nativeToolAccess: false,
+    ...(agentId === 'claude' ? { allowedTools: ['mcp__jini__*'] } : {}),
+    nativeCapabilities: { ...nativeLaunchOptions.nativeCapabilities, shell: false, fileWrite: false,
+      userMcp: true, userSettings: false, subagents: false, web: false, workflows: false } };
   const userMcp = agentId === 'antigravity' ? agyApproved : supportsMultiAgent(agentId);
   const subagents = !(preferSubagents === false && supportsMultiAgent(agentId));
   return { ...nativeLaunchOptions, nativeCapabilities: { ...nativeLaunchOptions.nativeCapabilities, userMcp, subagents } };

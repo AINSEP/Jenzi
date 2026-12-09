@@ -1,0 +1,149 @@
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ByokConfig, ExecutionCardAgent, ExecutionConfig, ExecutionPort } from '@jini-ai/core/contracts/execution';
+import { decodeSseStream } from '@jini-ai/core/primitives';
+import { EXECUTION_NAMESPACE, reconcileExecutionConfigRefresh } from '@jini-ai/admin/shell/lib/execution-settings-ledger';
+import { publishSettingsRefresh, subscribeToSettingsRefresh } from '@jini-ai/admin/shell/lib/settings-refresh-bus';
+import { useSettingsSlice, type SettingsSliceRefreshPort } from '@jini-ai/ui/panel-kit';
+import { defaultExecution, settingsPath } from '../config.ts';
+import { providerProbes } from './settings-credential.hooks.ts';
+
+export { defaultExecution };
+
+const refreshPort: SettingsSliceRefreshPort = {
+  publish: ({ namespaces }) => publishSettingsRefresh(namespaces),
+  subscribe: ({ listener }) => subscribeToSettingsRefresh(listener),
+};
+
+async function request<T>(path: string, body?: object): Promise<T> {
+  const response = await fetch(path, body ? {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  } : undefined);
+  const value = await response.json();
+  if (!response.ok) throw new Error(value.error ?? 'Could not load execution settings.');
+  return value;
+}
+
+// Project only non-secret fields across the autosave boundary.
+function nonSecret(config: ExecutionConfig) {
+  const { providerId, protocol, baseUrl, model, maxTokens } = config.byok;
+  const { agentId, modelByAgentId, reasoningByAgentId } = config.localCli;
+  return { mode: config.mode, byok: { providerId, protocol, baseUrl, model, maxTokens, apiKey: '' },
+    localCli: { agentId, modelByAgentId, reasoningByAgentId } };
+}
+
+export function useExecutionSettings() {
+  return useSettingsSlice({
+    defaultValue: defaultExecution,
+    load: () => request<ExecutionConfig>(settingsPath),
+    async save({ next, previous }) {
+      return request<string[]>(settingsPath, { next: nonSecret(next), previous: nonSecret(previous) });
+    },
+    namespaces: [EXECUTION_NAMESPACE], refreshPort,
+    reconcileRefresh: reconcileExecutionConfigRefresh,
+  });
+}
+
+type ListModels = NonNullable<ExecutionPort['listModels']>;
+
+export function useByokModelDiscovery(config: ExecutionConfig, change: (next: ExecutionConfig) => void, canDiscover: boolean) {
+  const { mode, byok: { providerId, protocol, baseUrl } } = config;
+  const active = useRef<{ listModels: ListModels; config: ExecutionConfig; change: typeof change } | null>(null);
+  const listModels = useMemo(() => {
+    const load = providerProbes.listModels;
+    if (!canDiscover || mode !== 'byok' || !load) return;
+    let latestRequest = 0;
+    return async function discover(request: ByokConfig) {
+      const ticket = ++latestRequest;
+      const models = await load(request);
+      const current = active.current;
+      // The owner may select a model or change providers while live discovery is in flight.
+      if (current?.listModels === discover && ticket === latestRequest && models[0] &&
+          request.providerId === providerId && request.protocol === protocol && request.baseUrl === baseUrl &&
+          !current.config.byok.model.trim()) {
+        current.change({ ...current.config, byok: { ...current.config.byok, model: models[0] } });
+      }
+      return models;
+    };
+  }, [canDiscover, mode, providerId, protocol, baseUrl]);
+  useLayoutEffect(() => {
+    active.current = listModels ? { listModels, config, change } : null;
+    return () => { active.current = null; };
+  }, [listModels, config, change]);
+  return listModels;
+}
+
+type Inventory = { id: string; name: string; available: boolean; needsSetup?: boolean;
+  authStatus?: 'ok' | 'missing' | 'unknown'; models?: { id: string; label: string }[] };
+
+async function streamInventory(rescan: boolean, signal: AbortSignal, onAgent: (row: ExecutionCardAgent) => void) {
+  const response = await fetch('/api/tools/call', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    body: JSON.stringify({ tool: 'agent.inventory', input: { rescan } }), signal,
+  });
+  const failure = 'Could not scan local CLIs.';
+  if (!response.ok || !response.body) throw new Error(failure);
+  const publish = (row: Inventory) => onAgent({ ...row, label: row.name, installed: row.available });
+  // An older inventory endpoint can still return a single, complete JSON snapshot.
+  if (response.headers.get('content-type')?.startsWith('application/json')) {
+    const rows: Inventory[] = await response.json();
+    if (!Array.isArray(rows)) throw new Error(failure);
+    rows.forEach(publish);
+    return;
+  }
+  const source = response.body as ReadableStream<Uint8Array> & AsyncIterable<Uint8Array>;
+  let completed = false;
+  for await (const frame of decodeSseStream({ source })) {
+    if (frame.event === 'end') completed = true;
+    if (frame.event === 'error') throw new Error(JSON.parse(frame.data).message || failure);
+    if (frame.event === 'agent') publish(JSON.parse(frame.data));
+  }
+  if (!completed) throw new Error(failure);
+}
+
+type Rows = readonly ExecutionCardAgent[];
+type Scan = { controller: AbortController; firstRows: Promise<Rows> };
+type Snapshot = { scan: Scan } & ({ rows: Rows } | { error: unknown });
+
+export function useLocalAgentInventory(enabled: boolean) {
+  const active = useRef<Scan | null>(null);
+  const [snapshot, setSnapshot] = useState<Snapshot>();
+  useLayoutEffect(() => () => {
+    active.current?.controller.abort();
+    active.current = null;
+  }, [enabled]);
+
+  const start = useCallback((rescan: boolean): Promise<Rows> => {
+    const controller = new AbortController();
+    let resolveFirst!: (rows: Rows) => void;
+    let rejectFirst!: (error: unknown) => void;
+    const firstRows = new Promise<Rows>((resolve, reject) => { resolveFirst = resolve; rejectFirst = reject; });
+    const scan = { controller, firstRows };
+    active.current?.controller.abort();
+    active.current = scan;
+    const rows = new Map<string, ExecutionCardAgent>();
+    const stillCurrent = () => active.current === scan && !controller.signal.aborted;
+    void streamInventory(rescan, controller.signal, row => {
+      if (!stillCurrent()) return;
+      rows.set(row.id, row);
+      const found = [...rows.values()];
+      resolveFirst(found);
+      setSnapshot({ scan, rows: found });
+    }).then(() => resolveFirst([...rows.values()]), error => {
+      rejectFirst(error);
+      if (stillCurrent()) setSnapshot({ scan, error });
+    });
+    return firstRows;
+  }, []);
+
+  // ExecutionTab refreshes its existing Jini cards when the port changes. Hand it the latest
+  // snapshot without launching another probe, polling, or replacing any of its controls.
+  return useMemo((): Pick<ExecutionPort, 'detectLocalAgents' | 'rescanLocalAgents'> => ({
+    detectLocalAgents() {
+      const scan = active.current;
+      if (!scan) return start(false);
+      if (snapshot?.scan !== scan) return scan.firstRows;
+      return 'rows' in snapshot ? Promise.resolve(snapshot.rows) : Promise.reject(snapshot.error);
+    },
+    rescanLocalAgents: () => start(true),
+  }), [snapshot, start]);
+}

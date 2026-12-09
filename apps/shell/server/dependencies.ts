@@ -42,10 +42,20 @@ function ignoreMissing(error: NodeJS.ErrnoException) {
 }
 const readIfPresent = (path: string) => readFile(path, 'utf8').catch(ignoreMissing);
 
-export async function dependencyNames(directory: string) {
+async function installedDependencies(directory: string): Promise<Record<string, unknown>> {
   const content = await readIfPresent(join(directory, 'package.json'));
-  const dependencies = content === undefined ? {} : JSON.parse(content).dependencies ?? {};
-  return new Set(Object.entries(dependencies).filter(([name, version]) => validName(name) && validVersion(version)).map(([name]) => name));
+  return content === undefined ? {} : JSON.parse(content).dependencies ?? {};
+}
+
+export async function dependencyPins(directory: string) {
+  return Object.fromEntries(Object.entries(await installedDependencies(directory)).map(([name, version]) => {
+    const pin = packagePin({ name, version });
+    return [pin.name, pin.version];
+  }));
+}
+
+export async function dependencyNames(directory: string) {
+  return new Set(Object.entries(await installedDependencies(directory)).filter(([name, version]) => validName(name) && validVersion(version)).map(([name]) => name));
 }
 
 function record(value: unknown): value is Record<string, unknown> {

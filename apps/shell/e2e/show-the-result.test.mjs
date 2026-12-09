@@ -1,27 +1,61 @@
 import assert from 'node:assert/strict';
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { readFile, readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { engineToolCatalog } from '../server/project-tools.ts';
-import { checkParity, parity } from '../server/tool-parity.ts';
+import { checkParity, browserParity as parity } from '../server/tool-parity.ts';
 
-const scratchRoot = join(homedir(), '.local/share/jenzi-test-scratch/show-the-result');
+const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT ?? join(homedir(), '.local/share/jenzi-test-scratch/show-the-result');
 const context = { toolId: 'shell.page_context', input: {}, read: true };
 const open = input => ({ toolId: 'apps.open', input });
 const writes = files => ({ toolId: 'workspace.write_files', input: { files } });
 const label = caption => `export default function App() { return <button>${caption}</button>; }`;
 const main = "import React from 'react'; import { createRoot } from 'react-dom/client'; import App from './App'; createRoot(document.getElementById('root')).render(<App />);";
 
-test('scripted agent finishes on its saved result, once and only in the caller', { timeout: 160_000 }, async t => {
+test('a scripted app turn can read the built-app memory recipe', { timeout: 60_000 }, async t => {
+  const { call, turn } = await actionFixture(t, { scratchRoot, sandbox: true });
+  const { id } = await call('apps.create', { name: 'App memory guidance', platform: 'react' });
+  const toolId = 'agent_plugin_how_jenzi_works';
+  const skill = 'how-jenzi-works';
+  const file = 'references/app-memory.json';
+  const steps = [undefined, file, 'references/lobby.json', 'references/app-chat.json']
+    .map(file => ({ toolId, read: true, input: file ? { skill, file } : { skill } }));
+  const { results } = await turn(steps, id, { message: 'Read the guide for showing memory use in the web app we are building.' });
+  const reference = toolOutput(results[1], toolId);
+  assert.equal(reference.note, undefined, `Expected the app memory reference, got guide fallback: ${reference.note}`);
+  const recipe = JSON.parse(reference.guidance);
+  assert.equal(recipe.page, 'app-memory');
+  assert.match(recipe.sampling, /server's own process tree/);
+  assert.match(recipe.sampling, /only processes it owns/);
+  assert.match(recipe.sampling, /never the browser/);
+  assert.match(recipe.approval, /read-only by default/i);
+  assert.match(recipe.approval, /Stop.*owner confirmation/);
+  assert.equal(recipe.ui.package, '@jini-ai/ui/resource-monitor');
+  assert.deepEqual(recipe.ui.exports, ['useResourceReadings', 'ResourceTable', 'createResourceStop']);
+  assert.equal(recipe.ui.tovuPattern, 'apps/desktop/src/renderer/ResourcesPanel.tsx');
+  assert.ok(toolOutput(results[0], toolId).guidance.includes(file), 'The guide must list the memory reference');
+  const [lobby, appChat] = results.slice(2).map(result => JSON.parse(toolOutput(result, toolId).guidance));
+  assert.ok(lobby.appMemory?.includes(file), 'Lobby must point to the built-app memory recipe');
+  assert.equal(appChat.appMemory, lobby.appMemory);
+  assert.ok(lobby.tools['diagnostics.memory.get']);
+  proveTool(t, toolId, 'workspace');
+  assert.equal(appChat.tools['diagnostics.memory.get'], lobby.tools['diagnostics.memory.get']);
+});
+
+test('scripted agent finishes on its saved result, once and only in the caller', { timeout: 200_000 }, async t => {
   const guide = new URL('../server/guides/how-jenzi-works/skills/how-jenzi-works/', import.meta.url);
   const refs = new URL('references/', guide);
   const guideText = (await Promise.all([readFile(new URL('SKILL.md', guide), 'utf8'),
     ...(await readdir(refs)).map(file => readFile(new URL(file, refs), 'utf8'))])).join('\n');
-  const catalog = [false, true].flatMap(scope => engineToolCatalog(scope).map(({ tool }) => tool));
+  const catalog = [
+    ...[false, true].flatMap(scope => engineToolCatalog(scope).map(({ tool }) => tool)),
+    'tool_gaps_list', // Jini's assistant host adds this in lobby chat.
+  ];
   assert.deepEqual(checkParity({ parity, catalog, guideText }), []);
-  const { url, call, page, send, turn } = await actionFixture(t, { scratchRoot });
+  const { url, call, page, send, turn } = await actionFixture(t, { scratchRoot, sandbox: true, previewListeners: true });
   const { id } = await call('apps.create', { name: 'Result fixture', platform: 'react' });
   const workspace = '/workspace?app=' + id;
   const seeded = writes({ 'src/main.jsx': main, 'src/App.tsx': label('Original button') });
@@ -91,19 +125,22 @@ test('scripted agent finishes on its saved result, once and only in the caller',
     assert.equal(caller.url(), here);
   });
 
-  const linked = await call('apps.create', { name: 'Linked Board result', platform: 'linked' });
-  const boardCaller = await page('/workspace?app=' + linked.id);
-  const task = { toolId: 'workspace.board', input: { command: { type: 'add', title: 'Write the handoff' } } };
-  const boardResult = await send(boardCaller, [
-    task, open({ appId: linked.id, tab: 'Board', taskId: '$step0.tasks.0.id' }),
-  ], 'Add Write the handoff to my Board');
-  const saved = toolOutput(boardResult.results[0], task.toolId).tasks.find(item => item.title === 'Write the handoff');
-  const taskRoute = '/board?app=' + linked.id + '&task=' + saved.id;
-  assert.deepEqual(nav(boardResult.events), [{ type: 'navigate', actor: 'agent', route: taskRoute }]);
-  await boardCaller.waitForURL(url + taskRoute);
-  const selected = boardCaller.getByRole('link', { name: 'Write the handoff' });
-  await selected.waitFor();
-  assert.equal(await selected.getAttribute('aria-current'), 'true');
+  await t.test('checks the real linked Expo export', async () => {
+    const linked = await call('apps.create', { name: 'Linked task result', platform: 'linked' });
+    const linkedCaller = await page('/workspace?app=' + linked.id);
+    const task = { toolId: 'workspace.board', input: { command: { type: 'add', title: 'Write the handoff' } } };
+    const linkedResult = await send(linkedCaller, [task, open({ appId: linked.id, tab: 'Preview' })], 'Add Write the handoff to my task list');
+    const saved = toolOutput(linkedResult.results[0], task.toolId).tasks.find(item => item.title === 'Write the handoff');
+    assert.ok(saved);
+    assert.ok((await call('workspace.board', { id: linked.id })).tasks.some(item => item.id === saved.id));
+    const linkedPreview = '/workspace?app=' + linked.id + '&tab=preview';
+    assert.deepEqual(nav(linkedResult.events), [{ type: 'navigate', actor: 'agent', route: linkedPreview }]);
+    await linkedCaller.waitForURL(url + linkedPreview);
+    const build = await call('workspace.preview', { id: linked.id });
+    assert.ok(build.artifact?.webUrl, build.error ?? 'The linked workspace did not build a web Preview');
+    await linkedCaller.getByRole('tabpanel', { name: 'Preview' }).frameLocator('iframe[title="React web preview"]')
+      .getByRole('checkbox', { name: 'Write the handoff', exact: true }).waitFor({ timeout: 10_000 });
+  });
 
   const lobby = await page();
   const reference = { toolId: 'agent_plugin_how_jenzi_works', read: true, input: { file: 'references/design.json' } };

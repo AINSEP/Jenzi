@@ -1,0 +1,513 @@
+import assert from 'node:assert/strict';
+import { promises as dns } from 'node:dns';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { providerTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
+import { META_TOOLS } from '@jini-ai/mcp';
+import { actionFixture, toolOutput } from './action-fixture.mjs';
+
+const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
+const visible = { timeout: 8_000 };
+const name = 'Fixture Sonnet';
+const models = [{ id: 'claude-default-fixture', label: 'Fixture Default' }, { id: 'claude-sonnet-fixture', label: name }];
+const inventory = async tab => tab.route('**/api/tools/call', route =>
+  route.request().postDataJSON()?.tool === 'agent.inventory'
+    ? route.fulfill({ json: [{ id: 'claude', name: 'Claude Code', available: true, authStatus: 'ok', models }] })
+    : route.fallback());
+
+// The published hosted adapter uses a DNS-pinned HTTP client, not global fetch.
+// Keep the real message loop and stop before networking at its own fixture port.
+const anthropicFixtureAdapters = {
+  ...providerTurnAdapters,
+  anthropic: (required, options) => providerTurnAdapters.anthropic(required, {
+    ...options,
+    dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
+    fetchImpl: ({ url, init }) => {
+      assert.equal(new URL(url).origin, 'https://api.anthropic.com');
+      return globalThis.fetch(url, init);
+    },
+  }),
+};
+
+async function settings(tab) {
+  await tab.getByRole('tab', { name: 'AI agent' }).waitFor(visible);
+  await tab.getByRole('button', { name: /rescan/i }).waitFor(visible);
+  return tab;
+}
+
+const screenshot = async (tab, filename) => {
+  if (process.env.JENZI_E2E_SCREENSHOTS) await tab.screenshot({ path: join(process.env.JENZI_E2E_SCREENSHOTS, filename), fullPage: true });
+};
+
+test('BYOK Save key and Disconnect share an action row', { timeout: 90_000 }, async t => {
+  assert.ok(scratchRoot, 'Set JENZI_TEST_SCRATCH_ROOT to an isolated checkout directory');
+  const fixture = await actionFixture(t, { scratchRoot, sandbox: true });
+  const tab = await fixture.page('/settings?tab=agents', { waitUntil: 'commit' });
+  await tab.route('**/api/ai-providers/credential', route => route.fulfill({ json: {
+    data: { isSet: true, masked: '••••7rQx', providerId: 'anthropic', protocol: 'anthropic', baseUrl: 'https://api.anthropic.com' },
+  } }));
+  await tab.route('**/api/ai-providers/models', route => route.fulfill({ json: { ok: true, models: ['fixture-hosted-sonnet'] } }));
+  await tab.reload();
+  await tab.getByRole('tab', { name: /^BYOK/ }).click(visible);
+  const save = tab.getByRole('button', { name: 'Save key', exact: true });
+  const disconnect = tab.getByRole('button', { name: 'Disconnect', exact: true });
+  await save.waitFor(visible);
+  await disconnect.waitFor(visible);
+  if (process.env.JENZI_E2E_SCREENSHOTS) await mkdir(process.env.JENZI_E2E_SCREENSHOTS, { recursive: true });
+  await screenshot(tab, 'settings-connected-provider.png');
+  const [saveBox, disconnectBox] = await Promise.all([save.boundingBox(), disconnect.boundingBox()]);
+  assert.ok(saveBox && disconnectBox, 'Both credential actions must be visible');
+  const gap = Math.abs(saveBox.y - disconnectBox.y);
+  assert.ok(gap <= 2, `BYOK action tops are ${gap.toFixed(2)}px apart (maximum 2px).`);
+});
+
+const firstLiveModel = 'fixture-hosted-first';
+const secondLiveModel = 'fixture-hosted-second';
+
+async function byokDiscovery(t) {
+  assert.ok(scratchRoot);
+  const fixture = await actionFixture(t, { scratchRoot, sandbox: true });
+  const tab = await fixture.page('/settings?tab=agents', { waitUntil: 'commit' });
+  await inventory(tab);
+  const { promise, resolve: releaseModels } = Promise.withResolvers();
+  await tab.route('**/api/ai-providers/models', async route => {
+    await promise;
+    await route.fulfill({ json: { ok: true, models: [firstLiveModel, secondLiveModel] } });
+  });
+  // The direct URL already selects AI agent. Wait for BYOK on a cold mount
+  // instead of gating this flow on the outer tab and the Local CLI Rescan control.
+  await tab.getByRole('tabpanel', { name: 'AI agent', exact: true })
+    .getByRole('tab', { name: /^BYOK/ }).click({ timeout: 30_000 });
+  const discovering = tab.waitForRequest(request => request.url().endsWith('/api/ai-providers/models'), visible);
+  await tab.locator('.jini-byok-card input[autocomplete="new-password"]').fill('sk-ant-fixture-do-not-send-anywhere-7rQx');
+  await tab.getByRole('button', { name: 'Save key', exact: true }).click();
+  await discovering;
+  return { tab, releaseModels, model: tab.getByTestId('jini-byok-model-select') };
+}
+
+test('BYOK starts with the provider’s first model', { timeout: 90_000 }, async t => {
+  const { tab, releaseModels, model } = await byokDiscovery(t);
+  const modelInput = tab.locator('.jini-byok-model-row input');
+  assert.equal(await modelInput.inputValue(), '');
+  const pending = await modelInput.evaluate(input => ({
+    hint: input.closest('.jini-byok-card').textContent.includes('Pick a model'),
+    border: getComputedStyle(input).borderColor,
+    neutralBorder: getComputedStyle(input.closest('.jini-byok-card').querySelector('input[type="number"]')).borderColor,
+  }));
+  await screenshot(tab, `byok-pending-${process.env.JENZI_POLISH_PHASE}.png`);
+  releaseModels();
+  await model.waitFor(visible);
+  await screenshot(tab, `byok-model-${process.env.JENZI_POLISH_PHASE}.png`);
+  assert.equal((await model.textContent()).trim(), firstLiveModel, 'BYOK should select the first discovered model instead of Custom…');
+  assert.ok(pending.hint, 'An empty model should say “Pick a model” while discovery is pending');
+  assert.equal(pending.border, pending.neutralBorder, 'An empty model should not show a red border before submit');
+});
+
+test('BYOK never overwrites an owner-picked model when discovery completes', { timeout: 90_000 }, async t => {
+  const { tab, releaseModels, model } = await byokDiscovery(t);
+  await tab.locator('.jini-byok-model-row input').fill(secondLiveModel);
+  releaseModels();
+  await model.waitFor(visible);
+  assert.equal((await model.textContent()).trim(), secondLiveModel, 'Discovery must preserve the owner-picked model');
+});
+
+test('Settings and dock keep the same Local CLI model after restart', { timeout: 120_000 }, async t => {
+  assert.ok(scratchRoot, 'Set JENZI_TEST_SCRATCH_ROOT to an isolated checkout directory');
+  const fixture = await actionFixture(t, { scratchRoot, sandbox: true });
+  const tab = await fixture.page('/settings?tab=agents');
+  await inventory(tab);
+  await tab.reload();
+  await settings(tab);
+  const model = tab.getByTestId('jini-agent-model-claude');
+  await model.waitFor(visible).catch(error => assert.fail('AI agent Settings has no Local CLI model picker: ' + error.message.split('\n')[0]));
+  await model.getByRole('combobox').click();
+  const saved = tab.waitForResponse(response => response.url().endsWith('/api/ai-providers/settings') &&
+    response.request().method() === 'POST' && response.request().postDataJSON()?.next?.localCli?.modelByAgentId?.claude === 'claude-sonnet-fixture');
+  await tab.getByRole('option', { name, exact: true }).click();
+  await model.getByText(name, { exact: true }).waitFor(visible);
+  const savedResponse = await saved;
+  assert.equal(savedResponse.status(), 200, await savedResponse.text());
+  // Wait for the write, not for a fixed UI debounce duration.
+  await tab.waitForFunction(async () => {
+    const response = await fetch('/api/ai-providers/settings');
+    return response.ok && (await response.json()).localCli.modelByAgentId?.claude === 'claude-sonnet-fixture';
+  }, null, visible);
+  await screenshot(tab, 'settings-local-cli.png');
+  const savedRows = () => {
+    const db = new DatabaseSync(join(fixture.profile, 'execution-settings.sqlite'), { readOnly: true });
+    try {
+      return db.prepare(`SELECT d.setting_id, d.version, d.status, v.value_json, v.def_version,
+        (SELECT json_group_array(after_json) FROM setting_revisions r WHERE r.setting_id = d.setting_id) revisions
+        FROM setting_definitions d LEFT JOIN setting_values_user v ON d.setting_id = v.setting_id
+        WHERE d.namespace = 'core.execution' AND d.key = 'localCli.model' ORDER BY d.version`).all();
+    } finally { db.close(); }
+  };
+  const before = savedRows();
+  await tab.close();
+  await fixture.restartShell();
+  const restored = await fetch(fixture.url + '/api/ai-providers/settings', { headers: { Origin: fixture.url } });
+  assert.equal(restored.status, 200);
+  assert.equal((await restored.json()).localCli.modelByAgentId?.claude, 'claude-sonnet-fixture',
+    `The persisted model did not survive shell restart before a browser mounted. Rows before: ${JSON.stringify(before)}, after: ${JSON.stringify(savedRows())}`);
+  const fresh = await fixture.page('/settings?tab=agents');
+  await inventory(fresh);
+  await fresh.reload();
+  await settings(fresh);
+  const restoredModel = fresh.getByTestId('jini-agent-model-claude');
+  await restoredModel.getByText(name, { exact: true }).waitFor(visible).catch(async error => {
+    const response = await fetch(fixture.url + '/api/ai-providers/settings', { headers: { Origin: fixture.url } });
+    const persisted = (await response.json()).localCli;
+    const displayed = await restoredModel.allTextContents();
+    assert.fail(`After the fresh dock mounted, model display was ${JSON.stringify(displayed)} and persisted selection was ${JSON.stringify(persisted)}. ${error.message.split('\n')[0]}`);
+  });
+  if (!await fresh.getByRole('complementary', { name: 'Assistant' }).isVisible()) {
+    await fresh.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
+  }
+  const dock = fresh.getByRole('complementary', { name: 'Assistant' });
+  await dock.getByRole('button', { name: 'Choose AI runtime' }).and(dock.getByTitle(new RegExp(name))).waitFor(visible);
+  await screenshot(fresh, 'settings-local-cli-dock.png');
+});
+
+test('the dock runtime picker persists both execution modes', { timeout: 90_000 }, async t => {
+  const fixture = await actionFixture(t, { scratchRoot, sandbox: true });
+  const options = { headers: { Origin: fixture.url, 'Content-Type': 'application/json' } };
+  const credential = await fetch(fixture.url + '/api/ai-providers/credential', { ...options, method: 'PUT',
+    body: JSON.stringify({ protocol: 'anthropic', providerId: 'anthropic', baseUrl: 'https://api.anthropic.com', apiKey: 'sk-ant-test-dock-only' }) });
+  assert.equal(credential.status, 200);
+  const tab = await fixture.page('/agent-chat');
+  // Hold discovery at the browser boundary. Changing the runtime should not call a live provider.
+  await tab.route('**/api/ai-providers/models', route => route.fulfill({ json: { ok: true, models: [firstLiveModel] } }));
+  await inventory(tab);
+  await tab.reload();
+  const dock = tab.getByRole('complementary', { name: 'Assistant' });
+  if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
+  const picker = dock.getByRole('button', { name: 'Choose AI runtime' });
+  for (const [label, mode] of [['Use API · BYOK', 'byok'], ['Use Local CLI', 'local-cli']]) {
+    if ((await picker.getAttribute('aria-expanded')) !== 'true') await picker.click(visible);
+    const saved = tab.waitForResponse(response => response.url().endsWith('/api/ai-providers/settings')
+      && response.request().method() === 'POST', visible);
+    void saved.catch(() => {});
+    await tab.getByRole('button', { name: label, exact: true }).click(visible);
+    const response = await saved;
+    assert.equal(response.request().postDataJSON().next.mode, mode, 'Dock sent a runtime picker label instead of a persisted execution mode');
+    assert.equal(response.status(), 200, await response.text());
+    const persisted = await tab.waitForFunction(async expected => {
+      const response = await fetch('/api/ai-providers/settings');
+      return response.ok && (await response.json()).mode === expected;
+    }, mode, visible).then(() => true, () => false);
+    assert.equal(persisted, true, `Dock runtime selection did not persist ${mode}`);
+  }
+});
+
+test('Saved provider discovers models without returning its key', { timeout: 120_000 }, async t => {
+  assert.ok(scratchRoot, 'Set JENZI_TEST_SCRATCH_ROOT to an isolated checkout directory');
+  // The real provider client validates DNS before reaching the mocked fetch.
+  const lookup = dns.lookup.bind(dns);
+  t.mock.method(dns, 'lookup', (host, options) => host === 'api.anthropic.com' || host === 'api.openai.com'
+    ? Promise.resolve([{ address: '93.184.216.34', family: 4 }])
+    : lookup(host, options));
+  const key = 'sk-ant-fixture-do-not-send-anywhere-7rQx';
+  const modelName = 'fixture-hosted-sonnet';
+  const openAiKey = 'sk-fixture-openai-write-only';
+  let openAiConnected = false;
+  const openAiCalls = [];
+  const nativeFetch = globalThis.fetch;
+  const upstream = [];
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+    if (url.origin === 'https://api.anthropic.com') {
+      upstream.push([url.pathname, headers.get('x-api-key')]);
+      if (url.pathname === '/v1/models') return Response.json({ data: [{ id: firstLiveModel }, { id: modelName }] });
+      if (url.pathname === '/v1/messages') return Response.json({ content: [{ type: 'text', text: 'ok' }] });
+      assert.fail('Unexpected fixture provider request: ' + url.pathname);
+    }
+    assert.notEqual(headers.get('x-api-key'), key, 'A non-vendor endpoint received the saved key');
+    if (url.origin === 'https://api.openai.com') {
+      assert.ok(openAiConnected, 'A mismatched provider received a probe');
+      assert.equal(headers.get('authorization'), 'Bearer ' + openAiKey);
+      assert.equal(url.pathname, '/v1/models');
+      openAiCalls.push(url.pathname);
+      return Response.json({ data: [{ id: 'fixture-openai-model' }] });
+    }
+    if (url.hostname === 'unrelated.invalid') assert.fail('An unrelated endpoint received a probe');
+    return nativeFetch(input, init);
+  };
+  t.after(() => { globalThis.fetch = nativeFetch; });
+  const fixture = await actionFixture(t, { scratchRoot, sandbox: true });
+  const tab = await fixture.page('/settings?tab=agents');
+  await settings(tab);
+  const chooseByok = page => page.getByRole('tab', { name: /^BYOK/ }).click(visible);
+  await chooseByok(tab);
+  const save = tab.getByRole('button', { name: 'Save key', exact: true });
+  await save.waitFor(visible).catch(error => assert.fail('Provider settings has no explicit Save key control: ' + error.message.split('\n')[0]));
+  const draft = tab.locator('.jini-byok-card input[autocomplete="new-password"]');
+  const layout = await draft.evaluate(input => {
+    const reveal = input.closest('.jini-secret')?.querySelector('.jini-secret-toggle');
+    const field = input.getBoundingClientRect();
+    const toggle = reveal?.getBoundingClientRect();
+    const save = document.querySelector('.assistant-key-actions .btn-primary');
+    return { inField: toggle && Math.abs((toggle.top + toggle.bottom - field.top - field.bottom) / 2) < 5 && toggle.left > field.left,
+      saveHeight: save?.getBoundingClientRect().height ?? 0 };
+  });
+  assert.equal(layout.inField, true, 'The key-reveal control fell out of the password field.');
+  assert.ok(layout.saveHeight >= 32, 'Save key is an unstyled browser button.');
+  await draft.fill(key);
+  assert.equal(upstream.length, 0, 'An uncommitted draft was sent to the provider');
+  await save.click();
+  await tab.waitForFunction(() => document.querySelector('.jini-byok-card input[autocomplete="new-password"]')?.value === '', null, visible);
+  assert.equal(await save.isDisabled(), true, 'A blank draft could overwrite the key');
+
+  const request = async (name, body) => nativeFetch(fixture.url + '/api/ai-providers/' + name, body ? {
+    method: 'POST', headers: { Origin: fixture.url, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  } : { headers: { Origin: fixture.url } });
+  const probe = { protocol: 'anthropic', providerId: 'anthropic', baseUrl: 'https://api.anthropic.com', useAdminStoredCredential: true };
+  const invalid = await request('models', { ...probe, baseUrl: 'https://unrelated.invalid' });
+  assert.equal(invalid.status, 400);
+  const wrong = await request('models', { ...probe, protocol: 'openai', providerId: 'openai', baseUrl: 'https://api.openai.com/v1' });
+  assert.equal(wrong.ok, false);
+  assert.equal((await request('models', { ...probe, useAdminStoredCredential: false })).ok, false);
+  const model = tab.locator('.jini-byok-card .jini-searchable-select');
+  await model.getByRole('combobox').click(visible);
+  const savedModel = tab.waitForResponse(response => response.url().endsWith('/api/ai-providers/settings') &&
+    response.request().method() === 'POST' && response.request().postDataJSON()?.next?.byok?.model === modelName);
+  await tab.getByRole('option', { name: modelName, exact: true }).click(visible);
+  await tab.getByRole('button', { name: /Test connection/i }).click(visible);
+  await tab.locator('.jini-byok-test-status.is-ok').waitFor(visible);
+  const savedModelResponse = await savedModel;
+  assert.equal(savedModelResponse.status(), 200, await savedModelResponse.text());
+  await tab.waitForFunction(async (id) => {
+    const response = await fetch('/api/ai-providers/settings');
+    return response.ok && (await response.json()).byok.model === id;
+  }, modelName, visible);
+  assert.ok(upstream.some(([path, supplied]) => path === '/v1/models' && supplied === key));
+  assert.ok(upstream.some(([path, supplied]) => path === '/v1/messages' && supplied === key));
+  await screenshot(tab, 'settings-connected-provider.png');
+
+  await tab.close();
+  await fixture.restartShell();
+  const fresh = await fixture.page('/settings?tab=agents');
+  await fresh.getByRole('tab', { name: /^BYOK/, selected: true }).waitFor(visible);
+  const status = await request('credential');
+  assert.equal(status.status, 200);
+  const payload = await status.text();
+  assert.doesNotMatch(payload, new RegExp(key));
+  assert.equal(JSON.parse(payload).data.isSet, true);
+  assert.match(JSON.parse(payload).data.masked, /7rQx$/);
+  assert.equal(await fresh.locator('.jini-byok-card input[autocomplete="new-password"]').inputValue(visible), '');
+  await fresh.locator('.jini-byok-card .jini-searchable-select').getByText(modelName, { exact: true }).waitFor(visible);
+  assert.equal((await request('models', probe)).status, 200, 'The saved credential did not survive restart');
+  await fresh.getByRole('button', { name: 'Disconnect', exact: true }).click(visible);
+  await fresh.waitForFunction(async () => (await (await fetch('/api/ai-providers/credential')).json()).data?.isSet === false, null, visible);
+  const priorProbeCount = upstream.length;
+  assert.equal((await request('models', probe)).ok, false);
+  assert.equal(upstream.length, priorProbeCount);
+  await fresh.getByRole('tab', { name: /^OpenAI/ }).click(visible);
+  await fresh.locator('.jini-byok-card input[autocomplete="new-password"]').fill(openAiKey);
+  openAiConnected = true;
+  await fresh.getByRole('button', { name: 'Save key', exact: true }).click(visible);
+  await fresh.waitForFunction(async () => (await (await fetch('/api/ai-providers/credential')).json()).data?.providerId === 'openai', null, visible);
+  const second = await request('models', { ...probe, protocol: 'openai', providerId: 'openai', baseUrl: 'https://api.openai.com/v1' });
+  assert.equal(second.status, 200);
+  assert.match(await second.text(), /fixture-openai-model/);
+  assert.ok(openAiCalls.length > 0);
+  assert.equal(upstream.length, priorProbeCount);
+});
+
+test('Selected model handles the next Jenzi tool turn', { timeout: 120_000 }, async t => {
+  assert.ok(scratchRoot, 'Set JENZI_TEST_SCRATCH_ROOT to an isolated checkout directory');
+  const nativeFetch = globalThis.fetch;
+  const received = [];
+  let secret;
+  const providerReply = frames => new Response(frames.map(([event, data]) =>
+    'event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n').join(''), {
+    headers: { 'Content-Type': 'text/event-stream' },
+  });
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.origin !== 'https://api.anthropic.com') return nativeFetch(input, init);
+    assert.equal(url.pathname, '/v1/messages');
+    const body = JSON.parse(init.body);
+    received.push(body);
+    if (received.length === 1) {
+      assert.deepEqual(body.tools.map(tool => tool.name).sort(), Object.values(META_TOOLS).sort());
+      return providerReply([
+        ['message_start', { type: 'message_start', message: { id: 'fixture-tool-turn', usage: { input_tokens: 9 } } }],
+        ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'delete_fixture', name: META_TOOLS.execute, input: {} } }],
+        ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify({ toolId: 'secrets.delete', input: { id: secret.id } }) } }],
+        ['content_block_stop', { type: 'content_block_stop', index: 0 }],
+        ['content_block_start', { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'rename_fixture', name: META_TOOLS.execute, input: {} } }],
+        ['content_block_delta', { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: JSON.stringify({ toolId: 'workspace.rename_app', input: { name: 'Updated provider project' } }) } }],
+        ['content_block_stop', { type: 'content_block_stop', index: 1 }],
+        ['message_delta', { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 3 } }],
+        ['message_stop', { type: 'message_stop' }],
+      ]);
+    }
+    assert.match(JSON.stringify(body.messages), /delete_fixture/);
+    return providerReply([
+      ['message_start', { type: 'message_start', message: { id: 'fixture-tool-complete', usage: { input_tokens: 9 } } }],
+      ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }],
+      ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Fixture completion.' } }],
+      ['content_block_stop', { type: 'content_block_stop', index: 0 }],
+      ['message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 3 } }],
+      ['message_stop', { type: 'message_stop' }],
+    ]);
+  };
+  t.after(() => { globalThis.fetch = nativeFetch; });
+  const shellOptions = { providerAdapters: anthropicFixtureAdapters };
+  const fixture = await actionFixture(t, { scratchRoot, sandbox: true, shellOptions });
+  const { call, page, request, url } = fixture;
+  const app = await call('apps.create', { name: 'Provider project', platform: 'react' });
+  secret = await call('secrets.save', { appId: app.id, name: 'FIXTURE_TOKEN', value: 'test-only' });
+  const provider = { protocol: 'anthropic', providerId: 'anthropic', baseUrl: 'https://api.anthropic.com' };
+  const headers = { Origin: url, 'Content-Type': 'application/json' };
+  const saved = await nativeFetch(url + '/api/ai-providers/credential', { method: 'PUT', headers,
+    body: JSON.stringify({ ...provider, apiKey: 'sk-ant-fixture-tool-use' }) });
+  assert.equal(saved.status, 200);
+  const config = await (await nativeFetch(url + '/api/ai-providers/settings', { headers })).json();
+  const model = 'fixture-model-exact';
+  const next = { ...config, mode: 'byok', byok: { ...provider, model, apiKey: '' } };
+  const select = (next, previous) => nativeFetch(url + '/api/ai-providers/settings', { method: 'POST', headers,
+    body: JSON.stringify({ next, previous }) });
+  assert.equal((await select(next, config)).status, 200);
+  const tab = await page('/workspace?app=' + app.id);
+  await inventory(tab);
+  await tab.reload();
+  const dock = tab.getByRole('complementary', { name: 'Provider project' }).or(tab.getByRole('complementary', { name: 'Assistant' }));
+  if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
+  let replyResponse;
+  tab.on('response', response => {
+    const request = response.request();
+    if (request.method() === 'POST' && request.url().endsWith('/api/tools/call') && request.postDataJSON()?.tool === 'agent.reply.follow') replyResponse = response;
+  });
+  // Like actionFixture.send, clone before Jini cancels its reader at the terminal frame.
+  await tab.evaluate(() => {
+    const original = window.fetch;
+    window.__fixtureHostedReply = new Promise((resolve, reject) => {
+      window.fetch = async (...args) => {
+        const response = await original(...args);
+        if (response.headers.get('content-type')?.startsWith('text/event-stream')) {
+          window.fetch = original;
+          response.clone().text().then(resolve, reject);
+        }
+        return response;
+      };
+    });
+  });
+  await dock.getByPlaceholder('Message Jenzi…').fill('Remove the FIXTURE_TOKEN secret after approval and rename this project to Updated provider project.');
+  await dock.getByRole('button', { name: 'Send', exact: true }).click(visible);
+  const frame = tab.frameLocator('iframe[title="Confirm action"]');
+  const allow = frame.getByRole('button', { name: 'Allow once' });
+  await allow.waitFor(visible).catch(async error => {
+    const detail = await Promise.race([replyResponse?.text().catch(() => '') ?? Promise.resolve('No response'),
+      new Promise(resolve => setTimeout(() => resolve('Stream still in progress'), 1000))]);
+    t.diagnostic(String(detail).slice(-2000));
+    assert.fail(received.length ? 'Provider tool turn did not request owner approval: ' + error.message.split('\n')[0]
+      : 'The hosted provider fixture received no request for the next Jenzi turn.');
+  });
+  assert.equal(received[0].model, model);
+  assert.equal((await call('secrets.list', { appId: app.id })).some(row => row.id === secret.id), true);
+  await screenshot(tab, 'hosted-tool-approval.png');
+  await allow.click();
+  await tab.waitForFunction(async id => {
+    const call = async (tool, input) => (await fetch('/api/tools/call', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tool, input }) })).json();
+    const [apps, secrets] = await Promise.all([call('apps.list', {}), call('secrets.list', { appId: id })]);
+    return apps.some(row => row.id === id && row.name === 'Updated provider project') && secrets.length === 0;
+  }, app.id, visible);
+  assert.match(await tab.evaluate(() => window.__fixtureHostedReply), /event: end\b/, 'The provider turn did not finish');
+  assert.ok(received.length >= 2, 'No tool result went back to the hosted model');
+  const previousCalls = received.length;
+  assert.equal((await select(config, next)).status, 200);
+  // Boot with a checkout containing the workspace to exercise the real CLI guard.
+  // In repo-local fixture mode the initial boot uses an empty sibling checkout instead.
+  await tab.close();
+  shellOptions.repoRoot = fixture.scratch;
+  await fixture.restartShell();
+  const native = await request('agent.reply', {
+    id: app.id, selection: { agentId: 'claude', model: 'claude-sonnet-fixture' }, prompt: 'Read this project.',
+  });
+  assert.match((await native.json()).error, /Move Jenzi workspace data outside its repository/);
+  // Run the existing fixture launcher too. Give the restarted fixture its own empty checkout
+  // root so the profile is outside that checkout but still inside the required scratch directory.
+  shellOptions.repoRoot = join(fixture.profile, 'fixture-checkout');
+  await mkdir(shellOptions.repoRoot);
+  await fixture.restartShell();
+  const read = { toolId: 'workspace.read', input: {}, read: true };
+  const { results: [source] } = await fixture.turn([read], app.id);
+  assert.ok(Array.isArray(toolOutput(source, read.toolId).files));
+  assert.equal(received.length, previousCalls, 'Local CLI still called the hosted provider');
+});
+
+test('An agent changes execution settings only after owner approval', { timeout: 120_000 }, async t => {
+  assert.ok(scratchRoot, 'Set JENZI_TEST_SCRATCH_ROOT to an isolated checkout directory');
+  const nativeFetch = globalThis.fetch;
+  const currentModel = 'fixture-current-model';
+  const proposedModel = 'fixture-approved-model';
+  let advertised;
+  let requests = 0;
+  const selectTool = { name: META_TOOLS.execute, args: { toolId: 'settings_set_value',
+    input: { namespace: 'core.execution', key: 'byok.model', scope: 'workspace', value: proposedModel } } };
+  const openTool = { name: META_TOOLS.execute, args: { toolId: 'shell.open_page', input: { page: 'settings', tab: 'agents' } } };
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.origin !== 'https://api.anthropic.com') return nativeFetch(input, init);
+    const body = JSON.parse(init.body);
+    advertised ??= body.tools.map(tool => tool.name);
+    const tool = [selectTool, openTool][requests++];
+    const frames = [
+      { type: 'message_start', message: { id: 'execution-fixture-' + requests, usage: { input_tokens: 9 } } },
+      ...(tool ? [
+        { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'fixture_' + requests, name: tool.name, input: {} } },
+        { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify(tool.args) } },
+        { type: 'content_block_stop', index: 0 },
+      ] : []),
+      { type: 'message_delta', delta: { stop_reason: tool ? 'tool_use' : 'end_turn' }, usage: { output_tokens: 2 } },
+      { type: 'message_stop' },
+    ];
+    return new Response(frames.map(frame => 'event: ' + frame.type + '\ndata: ' + JSON.stringify(frame) + '\n\n').join(''),
+      { headers: { 'Content-Type': 'text/event-stream' } });
+  };
+  t.after(() => { globalThis.fetch = nativeFetch; });
+  const fixture = await actionFixture(t, { scratchRoot, sandbox: true, shellOptions: { providerAdapters: anthropicFixtureAdapters } });
+  const headers = { Origin: fixture.url, 'Content-Type': 'application/json' };
+  const endpoint = fixture.url + '/api/ai-providers/';
+  const provider = { protocol: 'anthropic', providerId: 'anthropic', baseUrl: 'https://api.anthropic.com' };
+  const put = await nativeFetch(endpoint + 'credential', { method: 'PUT', headers,
+    body: JSON.stringify({ ...provider, apiKey: 'sk-ant-fixture-settings-only' }) });
+  assert.equal(put.status, 200);
+  const read = async () => (await nativeFetch(endpoint + 'settings', { headers })).json();
+  const previous = await read();
+  const next = { ...previous, mode: 'byok', byok: { ...provider, model: currentModel, apiKey: '' } };
+  const set = await nativeFetch(endpoint + 'settings', { method: 'POST', headers, body: JSON.stringify({ next, previous }) });
+  assert.equal(set.status, 200);
+  assert.equal((await fixture.request('settings_set_value', selectTool.args.input)).ok, false, 'The protected tool was callable outside an active, authorized turn');
+  const tab = await fixture.page('/agent-chat');
+  const dock = tab.getByRole('complementary', { name: 'Assistant' });
+  await dock.getByPlaceholder('Message Jenzi…').fill('Switch my hosted model and open AI agent Settings.');
+  const start = tab.waitForResponse(response => response.url().endsWith('/api/tools/call')
+    && response.request().method() === 'POST' && response.request().postDataJSON()?.tool === 'agent.reply.start', { timeout: 15_000 });
+  void start.catch(() => {});
+  await dock.getByRole('button', { name: 'Send', exact: true }).click(visible);
+  const started = await start.catch(async error => {
+    t.diagnostic((await dock.innerText()).slice(-1500));
+    throw error;
+  });
+  assert.equal(started.status(), 202, await started.text());
+  const allow = tab.frameLocator('iframe[title="Confirm action"]').getByRole('button', { name: 'Allow once' });
+  await allow.waitFor(visible).catch(error => {
+    assert.ok(advertised, 'The hosted fixture received no request and could not inspect the tool roster.');
+    assert.ok(advertised.includes(selectTool.name), 'The hosted tool roster has no protected execution settings action.');
+    assert.fail('Changing execution settings did not request approval: ' + error.message.split('\n')[0]);
+  });
+  assert.deepEqual(advertised.sort(), Object.values(META_TOOLS).sort());
+  assert.equal((await read()).byok.model, currentModel);
+  await screenshot(tab, 'execution-change-approval.png');
+  await allow.click();
+  await tab.waitForURL('**/settings?tab=agents', visible);
+  assert.equal((await read()).byok.model, proposedModel);
+  assert.equal((await read()).byok.apiKey, '');
+  await tab.getByRole('tab', { name: 'AI agent', selected: true }).waitFor(visible);
+});
