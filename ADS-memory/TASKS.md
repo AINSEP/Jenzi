@@ -590,3 +590,4 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
   - [ ] Default starter design: dark glass with swappable looks (choices built, default never set).
   - [ ] Jini agent-plugin publish: tovu-86 is merging software-engineering-plugin-0.3.0, then publishing; re-pin after.
   - (Obsolete: one-off browser and display actions from 12-08.)
+- [ ] (2026-12-08) Jini 0.7.9 is on npm (createHistoryToolRegistrations; @jini-ai/voice still 0.7.8). AFTER the scrub: a cloud task to bump Jenzi to ^0.7.9 (also fixes the linked starter's 0.7.5 lock vs 0.7.8 manifest), then build the queued items that were waiting on 0.7.9.
