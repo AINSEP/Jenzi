@@ -146,7 +146,7 @@ test('a UI turn can read all six pinned design skills through its in-app tool br
   const envelope = result.structuredContent ?? JSON.parse(result.content[0].text);
   assert.equal(envelope.status, 'completed');
   const payload = envelope.output;
-  assert.equal(payload.pluginVersion, '0.7.1');
+  assert.equal(payload.pluginVersion, '0.7.2');
   assert.equal(payload.skillName, 'interface-design');
   assert.ok(payload.guidance.length > 100);
   assert.deepEqual([payload.skillName, ...payload.availableSkills].sort(), [

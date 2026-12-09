@@ -24,9 +24,9 @@ const jiniPins = [
   { pluginId: 'ai-engineering', version: '0.1.0', digest: '9d25290786b61e6f3e47c8daaf6d4d3462342892e5eba8fc7b86a7a3d16a83a6' },
 ] as const;
 const design = {
-  pluginId: 'ui-ux-design', version: '0.7.1',
+  pluginId: 'ui-ux-design', version: '0.7.2',
   // Canonical digest of the manifest, licenses and Markdown skills, without MCP or host entry points.
-  digest: '65cfc52fe83aba22f5806d8d07a0767e9958fd56da963875f5656e1e0891093f',
+  digest: 'b893c5fcc1a21e039dfcaa00422519e573cae9aa20d2bf637dffc48676544328',
   allowPaths: ['plugin.json', 'skills', 'LICENSE', 'NOTICE'],
 } as const;
 const guide = { pluginId: 'how-jenzi-works', version: '1.4.0' } as const;
