@@ -1,7 +1,8 @@
 import { ToolInputError, type ToolDescriptor, type ToolRegistration } from '@jini-ai/core';
 import { defaultFederationMessages, type McpSessionPort, type RemoteToolDescriptor, type RemoteToolResult } from '@jini-ai/mcp/federation';
 import { connectMcpStdioSession, spawnMcpStdioChannel } from '@jini-ai/mcp/federation/stdio';
-import { buildToolCatalogQuery, createMemoryCatalogStoreFactory, createSearchEnricher } from '@jini-ai/registry/tool-catalog-builder';
+import { createSearchEnricher } from '@jini-ai/core/tool-catalog-memory';
+import { buildToolCatalogQuery, createMemoryCatalogStoreFactory } from '@jini-ai/registry/tool-catalog-builder';
 import { ainsepInstall, discoverAinsep } from './ainsep-discovery.mjs';
 
 type Companion = NonNullable<Awaited<ReturnType<typeof discoverAinsep>>>;

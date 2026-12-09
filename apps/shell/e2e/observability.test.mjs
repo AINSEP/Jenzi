@@ -119,7 +119,7 @@ test('unexpected tool failure is one safe 500', async t => {
   const rows = await incidentRows(dataDir);
   assert.equal(rows.length, 1);
   assert.ok(rows[0].message.includes(body.errorId));
-  assert.equal(rows[0].jiniVersion, '0.7.8');
+  assert.equal(rows[0].jiniVersion, '0.7.11');
 });
 
 test('unexpected engine failure is one safe chat incident', async t => {

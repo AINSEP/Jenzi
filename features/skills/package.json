@@ -36,14 +36,14 @@
     "typescript": "5.9.3"
   },
   "dependencies": {
-    "@jini-ai/admin": "0.7.8",
-    "@jini-ai/agent-plugins": "0.7.8",
-    "@jini-ai/agentic": "0.7.8",
-    "@jini-ai/cms": "0.7.8",
-    "@jini-ai/core": "0.7.8",
-    "@jini-ai/platform": "0.7.8",
-    "@jini-ai/plugins": "0.7.8",
-    "@jini-ai/ui": "0.7.8",
+    "@jini-ai/admin": "0.7.11",
+    "@jini-ai/agent-plugins": "0.7.11",
+    "@jini-ai/agentic": "0.7.11",
+    "@jini-ai/cms": "0.7.11",
+    "@jini-ai/core": "0.7.11",
+    "@jini-ai/platform": "0.7.11",
+    "@jini-ai/plugins": "0.7.11",
+    "@jini-ai/ui": "0.7.11",
     "js-yaml": "5.5.0",
     "yauzl": "3.4.0"
   }
