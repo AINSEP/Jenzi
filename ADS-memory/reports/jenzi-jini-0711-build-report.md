@@ -1,0 +1,13 @@
+# Jenzi · Jini 0.7.11 · Phase A
+- All 135 direct Jini pins and both lock graphs are on 0.7.11. Frozen pnpm install and the linked starter's `npm ci` passed.
+- BYOK now uses one 18-line adapter and four Jini meta tools. Admission, approvals, images, failure evidence and redaction stay scoped. Native launcher, catalog overlay and paging remain in place.
+- Authored examples for 35 first-party commands and five AINSEP commands. Coverage refuses unavailable first-party contracts.
+- Net production source **+111 lines** (200 added, 89 removed, excluding tests, manifests, locks and docs). Native-only deletions were deferred with the transport cut.
+- AINSEP gates red: `[jini:invalid_command_arguments]`, unknown `/id` and `/arguments`. Both gates passed the focused test twice. Full bridge suite passed 5/5 twice after preserving examples through native describe.
+- Other reds: the agent-plugin sample had no command-level example, legacy file maps failed `/files` with `wrong_type`, design guidance was `UNKNOWN_TOOL`, and hosted contract redaction broke JSON at `key`. Coverage, guidance, result-landing and cross-page regressions passed twice after their fixes.
+- Conformance, AI tool coverage, tool parity, AINSEP bridge, browser intent, Skills, Integrations, show-the-result (including real linked Expo export) and cross-page evals passed, one file at a time.
+- Targeted hosted model selection, owner-approved settings and numeric Memory fixtures passed. The settings test passed twice after checking the actual run receipt and plain-input denial.
+- TypeScript and boundaries:ci passed with nine reviewed findings and no allowance changes.
+- Phase B was proof only. The authenticated [probe](proofs/jini-0711-authenticated-paging.md) denied unauthenticated access and listed four tools, but sent 65,536 bytes inline and could not delegate `read_tool_result`. Native paging was verified in coverage and its launcher was not changed.
+- [Tovu-format inbox draft](bug-inbox-drafts.md#jenzi-the-public-authenticated-command-mount-cannot-page-a-delegated-result-2026-12-09) includes the 5 Whys. **Root:** result paging is coupled to the legacy native roster. **Layer:** Jini. Claude will file it.
+- Not run: real-provider chat or a native cutover. Existing cross-page level-four Markdown heading remains a marked TODO.

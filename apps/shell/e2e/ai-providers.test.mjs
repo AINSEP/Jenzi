@@ -483,11 +483,19 @@ test('An agent changes execution settings only after owner approval', { timeout:
   const next = { ...previous, mode: 'byok', byok: { ...provider, model: currentModel, apiKey: '' } };
   const set = await nativeFetch(endpoint + 'settings', { method: 'POST', headers, body: JSON.stringify({ next, previous }) });
   assert.equal(set.status, 200);
-  assert.equal((await fixture.request('settings_set_value', selectTool.args)).ok, false, 'The protected tool was callable outside an active, authorized turn');
+  assert.equal((await fixture.request('settings_set_value', selectTool.args.input)).ok, false, 'The protected tool was callable outside an active, authorized turn');
   const tab = await fixture.page('/agent-chat');
   const dock = tab.getByRole('complementary', { name: 'Assistant' });
   await dock.getByPlaceholder('Message Jenzi…').fill('Switch my hosted model and open AI agent Settings.');
+  const start = tab.waitForResponse(response => response.url().endsWith('/api/tools/call')
+    && response.request().method() === 'POST' && response.request().postDataJSON()?.tool === 'agent.reply.start', { timeout: 15_000 });
+  void start.catch(() => {});
   await dock.getByRole('button', { name: 'Send', exact: true }).click(visible);
+  const started = await start.catch(async error => {
+    t.diagnostic((await dock.innerText()).slice(-1500));
+    throw error;
+  });
+  assert.equal(started.status(), 202, await started.text());
   const allow = tab.frameLocator('iframe[title="Confirm action"]').getByRole('button', { name: 'Allow once' });
   await allow.waitFor(visible).catch(error => {
     assert.ok(advertised, 'The hosted fixture received no request and could not inspect the tool roster.');
