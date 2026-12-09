@@ -189,7 +189,11 @@ export function ainsepRun(initial: ToolDescriptor[], reportRefreshError: (error:
 export function ainsepRegistrations(scopeOf: (input: { runId: string }) =>
   { ainsep?: ReturnType<typeof ainsepRun>; onToolActivity?: () => void } | null, principalId: string): ToolRegistration[] {
   return [true, false].map(readOnly => ({
-    descriptor: { id: readOnly ? browserGate.read : browserGate.action, readOnly },
+    descriptor: { id: readOnly ? browserGate.read : browserGate.action, readOnly,
+      inputSchema: { type: 'object', properties: { id: { type: 'string' }, arguments: { type: 'object' } },
+        required: ['id', 'arguments'], additionalProperties: false },
+      inputExample: readOnly ? { id: 'ainsep.browser_snapshot', arguments: { tabId: 27 } }
+        : { id: 'ainsep.browser_open', arguments: { url: 'https://example.org/' } } },
     policy: { async authorize({ principal, run }) {
       return principal.id === principalId && scopeOf({ runId: run.id })?.ainsep ? 'allow' : 'deny';
     } },
