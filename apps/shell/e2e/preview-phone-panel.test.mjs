@@ -116,6 +116,17 @@ test('Preview uses full-width React and the real phone QR, and the app’s Expo 
   await sidebar.getByRole('link', { name: 'Expo', exact: true }).click();
   await page.waitForURL(shell.url + '/expo?app=' + expo);
   await page.getByRole('heading', { name: 'Expo', exact: true, level: 1 }).waitFor();
+  // Owner 12-10: a beginner can ask what Expo is, and the shared modal answers in plain words.
+  await page.getByRole('button', { name: 'What is Expo?', exact: true }).click();
+  const about = page.getByRole('dialog', { name: 'What is Expo?' });
+  await about.waitFor();
+  for (const line of [
+    'Expo lets you build a real iPhone and Android app with React.',
+    'Expo Go is a free phone app. It opens your app on your phone while you build it.',
+    'An Expo account is optional for Android. You need one for iPhone, and to publish to the App Store or Google Play.',
+  ]) await about.getByText(line, { exact: true }).waitFor();
+  await about.getByRole('button', { name: 'Close', exact: true }).click();
+  await about.waitFor({ state: 'hidden' });
   assert.equal(await page.getByRole('heading', { name: oldTitle, exact: true }).count(), 0);
   await page.getByText('Expo Only', { exact: true }).first().waitFor();
   await page.getByText(/Install Expo Go on your phone/).waitFor();
