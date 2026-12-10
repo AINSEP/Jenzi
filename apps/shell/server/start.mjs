@@ -142,11 +142,33 @@ export async function startShell({
   try { await server.listen(); }
   catch (error) {
     markStartup('vite', 'error');
-    await Promise.allSettled([api.close(), server.close()]);
+    await Promise.allSettled([api.close(), closeVite(server)]);
     if (portInUse(error)) throw new Error(`Jenzi shell port ${shellPort} is in use. Set JENZI_PORT to a free port in the range.`);
     throw error;
   }
   markStartup('vite', 'end');
   return { url, readApp: api.readApp, memoryPreviews: api.memoryPreviews, stopPhonePreview: api.stopPhonePreview,
-    closePreviewWindow: api.closePreviewWindow, close: async () => { await Promise.all([api.close(), server.close()]); } };
+    closePreviewWindow: api.closePreviewWindow, close: async () => { await Promise.all([api.close(), closeVite(server)]); } };
+}
+
+/** Vite 7.2's optimizer close() cancels only the bundle run it can see at that moment. A close
+ * during the first dependency scan lets the scan finish afterwards and bundle into cacheDir (the
+ * profile's .vite), so close() resolved while Vite was still writing there. Close only once the
+ * optimizer is idle: the scan done and every discovered dependency's bundle run settled.
+ * @param {import('vite').ViteDevServer} server */
+async function closeVite(server) {
+  for (const { depsOptimizer: optimizer } of Object.values(server.environments)) {
+    if (!optimizer) continue;
+    /** @type {Promise<void>[]} */
+    let settled = [];
+    const pending = () => Object.values(optimizer.metadata?.discovered ?? {})
+      .flatMap(({ processing }) => processing && !settled.includes(processing) ? [processing] : []);
+    while (optimizer.scanProcessing || pending().length) {
+      await optimizer.scanProcessing;
+      const runs = pending();
+      await Promise.allSettled(runs);
+      settled = settled.concat(runs);
+    }
+  }
+  await server.close();
 }
