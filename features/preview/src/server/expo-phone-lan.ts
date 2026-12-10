@@ -196,7 +196,10 @@ export async function runPhonePreview({ signal, name, sdk, portPlan, listenTcp, 
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    const path = req.url ?? '';
+    // Expo Go drops the exp:// link's trailing slash, so /phone/<secret> and /phone/<secret>?… mean the root.
+    const raw = req.url ?? '';
+    const bare = prefix.slice(0, -1);
+    const path = raw === bare || raw.startsWith(bare + '?') ? prefix + raw.slice(bare.length) : raw;
     if (!ready || lifetime.aborted || !lan.allows(req.socket.remoteAddress) || req.headers.host !== authority || !path.startsWith(prefix)) {
       res.writeHead(404).end();
       return;
