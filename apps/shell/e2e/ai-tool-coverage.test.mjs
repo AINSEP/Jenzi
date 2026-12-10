@@ -266,3 +266,24 @@ test('Hosted tools use the actual provider projection and execute without a nati
   catalog('hosted workspace', hosted, tools.map(row => row.name), [], await f.call('agent_plugins.list', {}));
   t.diagnostic('Hosted IDs without execution: ' + hosted.filter(id => id !== memoryId).join(', '));
 });
+
+test('Hosted results mask PII-like numbers unless the read keeps numeric diagnostics', async () => {
+  const { runHostedTurn } = await import('../../../features/ai-providers/src/turn.ts');
+  const payload = { phone: 5551234567, count: 42 };
+  const seen = [];
+  await runHostedTurn({
+    credential: { protocol: 'anthropic', apiKey: 'sk-ant-fixture-offline', baseUrl: 'https://api.anthropic.com', model, maxTokens: null },
+    messages: [{ role: 'user', content: 'Read both records.' }], system: '', signal: AbortSignal.timeout(5_000), onEvent() {},
+    tools: ['contacts_read', 'diagnostics_read'].map(id => ({ id, description: id, inputSchema: { type: 'object' } })),
+    executeTool: async () => ({ content: JSON.stringify(payload) }),
+    preserveNumericDiagnostic: call => call.name === 'diagnostics_read',
+    adapters: { anthropic: async (required, options) => {
+      for (const { name } of options.tools) {
+        const { content } = await options.executeTool({ id: name, name, input: {} });
+        seen.push(JSON.parse(typeof content === 'string' ? content : content[0].text));
+      }
+      return { stopReason: 'end_turn', toolTurns: 1 };
+    } },
+  });
+  assert.deepEqual(seen, [{ phone: '[REDACTED:phone]', count: 42 }, payload], 'A PII-like number reached the provider');
+});
