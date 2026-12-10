@@ -627,5 +627,6 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
 - [ ] Baseline CI reds plus Ledger as default starter design (helper baseline-reds).
 - [ ] Self-host Inter Tight; fixes the vue offline-preview flake (helper font-selfhost).
 - [ ] Phase B native tool cut, Neon second opinion first (helper phase-b).
-- Waiting: BYOK real-chat check (owner's key), Jini 0.7.13 redactValue fix, affected-only CI recipe. Microphone: owner handles.
+- Waiting: Jini 0.7.13 redactValue fix, affected-only CI recipe (Tovu/Jini trial first). Microphone: owner handles. Real-AI check now runs through the CLI engines (no key; real-chat-expo helper 12-10); the BYOK key path is optional and owner-only.
+- PARKED (12-10, owner unsure what it was): GitHub Pages publish (known-red-pages.md). Revive only if the owner asks.
 - Owner rule 12-10: AI under test = Sonnet 5.5 medium; Codex may run tests, Claude builds fixes.
