@@ -11,3 +11,8 @@ The Jini session triages these. Message it only for a release blocker.
 
 ## Bug root cause: the 5 Whys (owner rule 2026-12-08)
 Before fixing any AI-test failure, repeat or same-class bug, or bug seen in more than one app, ask "why?" from the symptom down to a structural Root + Layer (app/Jini/template), with evidence for each why; "the model erred" is never a root. Record the chain in the shared-lessons inbox **5 Whys** field and put one `Root: …` line in the fix commit; full rule: /Users/la/Programming/Jini/ADS-memory/shared-lessons/ai-app-template.md §12b.
+
+## Second opinions: Gemini 4 Neon (owner 2026-12-10)
+When you want a second opinion, most often on an architecture, refactor, "delete dead code" or disputed root-cause call, ask Gemini 4 Neon from the repo root (plan mode is read-only; `-p` goes last):
+`agy --model "Gemini 4 Neon (High)" --mode plan --print-timeout 600s -p "<evidence and options, not your conclusion>"`
+It's your call when to ask. Note its verdict in the decision doc or commit, and take real disagreements to the owner. More in /Users/la/Programming/Jini/ADS-memory/shared-lessons/README.md.
