@@ -9,10 +9,11 @@ Ports: studio `:5273` · admin `:5373` · server `:5473`.
 
 ## Now (2026-12-10): Web, Mobile or Both apps (branch `jenzi/backlog-1210`)
 Spec: `ADS-memory/specs/web-mobile-both/spec.md`. It is waiting for the owner's OK.
-- [ ] Slice 1: kind label, Preview by kind, remove the Expo row and the Expo web export.
+- [ ] Slice 1: kind label, Preview by kind, Expo row only for phone apps, remove the Expo web export.
 - [ ] Slice 2: core/mobile/web starter, core boundary guards, bundle check before the QR.
 - [ ] Slice 3: "+ Add web face" / "+ Add phone face" (prove it on one small app).
 - [ ] Slice 4: the chat loads all Expo plugin skills (waits on Jini 0.7.13 and the owner's OK to publish).
+- [ ] Slice 5: Expo page with top tabs (Account, Development builds, Test builds, Store release, Updates, Notifications), Android first. Open: build in Expo's cloud or on this Mac.
 - [ ] CI red from today: "closing the shell during the first dependency scan" fails with EACCES on a read-only plugin CHANGELOG.md (the Vite close fix).
 - [ ] Metro came up on 5419, not 5418 as the port plan says.
 - Filed with Jini: the Expo UI skills still say SDK 55 and that a native rebuild is needed (shared-lessons inbox).

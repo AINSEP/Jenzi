@@ -1,4 +1,4 @@
-# Spec: Web, Mobile or Both apps (v0.1, draft, 2026-12-10)
+# Spec: Web, Mobile or Both apps (v0.2, draft, 2026-12-10)
 
 **Status:** waiting for the owner's OK. **Sources:** the owner's decisions of 2026-12-10, the confirmed diagram, and second opinions from Gemini Neon and Codex. All are in `ADS-memory/handoffs/2026-12-10-jenzi-a4-to-next.md`.
 
@@ -13,10 +13,10 @@ There is no web preview of the mobile app, because Expo UI looks wrong on the we
 
 ## What the owner will see
 1. **A kind label** (Web, Mobile or Both) next to the app name in the sidebar.
-2. **No "Expo" sidebar row.** The old `/expo` page redirects to Preview.
+2. **An "Expo" sidebar item, shown only for Mobile and Both apps.** It has tabs across the top: Account | Development builds | Test builds | Store release | Updates | Notifications. It is built in slice 5; until then the current Expo page stays.
 3. **The Preview tab shows the app by kind:**
    - Web shows the web page.
-   - Mobile shows the phone QR code automatically.
+   - Mobile shows the phone QR code automatically. Once the app has a development build, the QR opens that build instead of Expo Go, and Preview says which one it uses.
    - Both shows a Web | Phone switch.
 4. **The phone QR appears only after the bundle check passes.** Jenzi first fetches the real Expo Go bundle for Android and for iOS, and labels the result "bundle checked", not "tested on a device".
 5. **An "+ Add web face" or "+ Add phone face" button** appears only when one face is missing.
@@ -34,16 +34,29 @@ There is no web preview of the mobile app, because Expo UI looks wrong on the we
 - Shared code doesn't mean shared data. If the phone and web faces must show the same data, the app needs a real backend; the LAN Board is only a demo.
 
 ## Build order (each slice is built, checked by Codex, then green in CI)
-1. **Kind and Preview.** Show the kind label. Make Preview work by kind. Remove the Expo row and the hidden Expo web export, along with its tests (they are part of today's CI reds). Existing apps map as react or vue → Web, expo → Mobile, linked → Both.
+1. **Kind and Preview.** Show the kind label. Make Preview work by kind. Hide the Expo row for Web apps. Remove the hidden Expo web export, along with its tests (they are part of today's CI reds). Existing apps map as react or vue → Web, expo → Mobile, linked → Both.
 2. **Starter.** New apps start from the `core/`, `mobile/` and `web/` layout, reused from `examples/linked-task-list`. It drops that example's React Native-only screen, the DOM in its shared tsconfig, and the Metro allowlist that blocks `@expo/ui`. Add the `core/` boundary guards and the bundle check before the QR.
 3. **Add a face.** Show the "+ Add …" button. Prove Web → Add Phone and Mobile → Add Web on one small app. Every `platform === 'react'` check must handle Both.
 4. **Chat knows Expo.** Jenzi's chat loads every Expo plugin skill once Jini 0.7.13 is published (npm publish needs the owner's OK).
+5. **Expo page.** Add the top tabs, Android first (iPhone needs a paid Apple developer account).
+   - Account: connect or sign up, guided in the browser. The person types their own email and password.
+   - Development builds: expo-dev-client. These are needed for push notifications and custom native modules.
+   - Test builds: internal distribution.
+   - Store release: Play Store, then App Store.
+   - Updates: EAS Update.
+   - Notifications: push setup and credentials.
+   Builders also read the expo-dev-client, expo-deployment, eas-update-insights and expo-cicd-workflows skills.
 
 ## Not in this work
-Moving existing apps to the new layout (ask the owner first), development builds, store publishing, and the Expo account sign-up helper (queued with Jini).
+Moving existing apps to the new layout (ask the owner first). The browser-guided Expo sign-up skill itself is Jini's job (queued there); slice 5 uses it.
 
 ## Builders must read (owner, 2026-12-10)
 `Jini/CAPABILITIES.md`; the jini-se-plugin Expo, React and Orc-BASH skills; Jenzi's agent guidance (`apps/shell/server/agent-guidance.ts`); and the Expo SDK 58 docs. Where the plugin's SDK 55 Expo UI notes disagree with the docs, follow the docs.
 
 ## Decided by the Coordinator unless the owner objects
 - **How the kind is stored:** Jenzi works it out from which faces exist, recorded in a versioned workspace manifest, and does not keep a separate field. This was Codex's advice. The label looks the same either way.
+
+## Open: the owner decides before slice 5
+- **Where development and store builds run:**
+  - In Expo's cloud (EAS): needs an Expo account, and the free tier is limited.
+  - On this Mac: free, but may need a large Android download.
