@@ -1,21 +1,13 @@
 import assert from 'node:assert/strict';
 import { randomUUID, createHash } from 'node:crypto';
-import { chmod, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { startShell } from '../server/start.mjs';
 import { openExpoWebExport } from './expo-web-export.fixture.mjs';
-
-// Jini seals plugin-cache directories read-only. Only unseal directories
-// created in this test's isolated profile and never follow links.
-async function unsealScratch(path) {
-  await chmod(path, 0o700);
-  for (const entry of await readdir(path, { withFileTypes: true })) {
-    if (entry.isDirectory()) await unsealScratch(join(path, entry.name));
-  }
-}
+import { unsealDirs } from './sealed-guidance.mjs';
 
 test('signed-in Sonnet changes one shared rule in one linked app', { timeout: 260_000, skip: !process.env.JENZI_SIGNED_IN_E2E }, async (t) => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-linked-agent-'));
@@ -26,7 +18,7 @@ test('signed-in Sonnet changes one shared rule in one linked app', { timeout: 26
   t.after(async () => {
     try { await browser?.close(); await shell?.close(); }
     finally {
-      await unsealScratch(data);
+      await unsealDirs({ root: data });
       await rm(data, { recursive: true, force: true });
       await rm(join(homedir(), '.jenzi-agent-' + profileHash), { recursive: true, force: true });
     }

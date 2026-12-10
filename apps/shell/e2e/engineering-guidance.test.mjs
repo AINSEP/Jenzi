@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -11,19 +11,10 @@ import { needsApproval } from '../src/shared/engine-policy.ts';
 import { engineToolCatalog } from '../server/project-tools.ts';
 import { frontmatterField } from '../server/agent-guidance.ts';
 import { sandboxShell } from './sandbox-shell.mjs';
+import { profileGuidance, unsealDirs } from './sealed-guidance.mjs';
 
 const jiniPluginSource = fileURLToPath(new URL('../../../../jini-se-plugin/packages/agent-plugins/', import.meta.url));
 const defaultPlugins = ['software-engineering', 'react', 'expo-rn', 'database', 'operations', 'ai-engineering'];
-
-async function unlockFixtureDirs(dir) {
-  const entries = await readdir(dir, { withFileTypes: true }).catch(error => {
-    if (error.code === 'ENOENT') return null;
-    throw error;
-  });
-  if (!entries) return;
-  await chmod(dir, 0o700);
-  for (const entry of entries) if (entry.isDirectory()) await unlockFixtureDirs(join(dir, entry.name));
-}
 
 async function startFixture(t, { scripted = false, badPayload } = {}) {
   const scratch = await mkdtemp(join(tmpdir(), 'jenzi-engineering-'));
@@ -39,7 +30,7 @@ async function startFixture(t, { scripted = false, badPayload } = {}) {
     const hash = createHash('sha256').update(profile).digest('hex').slice(0, 24);
     await rm(join(homedir(), `.jenzi-agent-${hash}`), { recursive: true, force: true });
     // Jini deliberately freezes installed plugin trees. Unfreeze only directories in this test's scratch.
-    await unlockFixtureDirs(join(profile, 'agent', 'guidance'));
+    await unsealDirs({ root: profileGuidance({ profile }) });
     try { await rm(scratch, { recursive: true, force: true }); }
     finally { isolated?.restore(); }
   });

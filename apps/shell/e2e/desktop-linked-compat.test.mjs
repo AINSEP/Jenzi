@@ -1,25 +1,17 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
+import { profileGuidance, unsealDirs } from './sealed-guidance.mjs';
 
 const repo = fileURLToPath(new URL('../../..', import.meta.url));
 const timeout = { timeout: 25_000 };
-
-async function unlockDirs(path) {
-  const entries = await readdir(path, { withFileTypes: true }).catch(error => {
-    if (error.code === 'ENOENT') return [];
-    throw error;
-  });
-  await chmod(path, 0o700).catch(error => { if (error.code !== 'ENOENT') throw error; });
-  for (const entry of entries) if (entry.isDirectory()) await unlockDirs(join(path, entry.name));
-}
 
 test('normal desktop New app opens Fieldnotes with pinned guidance and preserves pre-build apps and chats', {
   timeout: 180_000, skip: !process.env.JENZI_DESKTOP_E2E,
@@ -47,7 +39,7 @@ test('normal desktop New app opens Fieldnotes with pinned guidance and preserves
     }
     const hash = createHash('sha256').update(data).digest('hex').slice(0, 24);
     await rm(join(homedir(), `.jenzi-agent-${hash}`), { recursive: true, force: true });
-    await unlockDirs(join(data, 'agent', 'guidance'));
+    await unsealDirs({ root: profileGuidance({ profile: data }) });
     await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
