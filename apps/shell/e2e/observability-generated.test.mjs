@@ -70,7 +70,7 @@ test('new web app recovers in preview and exported entry', { timeout: 120_000 },
   const exportedRecovers = await exportedRecovery.waitFor({ timeout: 6_000 }).then(() => true, () => false);
   assert.deepEqual({ managedRecovers, exportedRecovers },
     { managedRecovers: true, exportedRecovers: true }, 'The new web scaffold threw, but its managed or exported entry does not recover.');
-  assert.equal(JSON.parse(files['package.json']).dependencies['@jini-ai/ui'], '0.7.11');
+  assert.equal(JSON.parse(files['package.json']).dependencies['@jini-ai/ui'], '0.7.12');
   assert.doesNotMatch(await exportedRecovery.innerText(), new RegExp(secret + '|ERR-'));
   await tab.screenshot({ path: join(scratch, 'shots', 'jenzi-exported-web-recovery.png'), fullPage: true });
   await tab.evaluate(() => { globalThis.__obsCrash = false; });

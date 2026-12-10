@@ -131,7 +131,10 @@ test('AINSEP read-only routing follows companion annotations', { timeout: 35_000
   for (const result of authoredExamples) {
     const contract = data(result);
     assert.ok(!result.isError && !contract.unavailableReason && contract.inputExample, JSON.stringify(contract));
+    // Jini 0.7.12 may generate a missing example, so only the authored notes prove ainsep-tools.ts re-attaches them.
+    assert.match(contract.usageNotes ?? '', /current shared tab/, JSON.stringify(contract));
   }
+  assert.deepEqual(data(authoredExamples[0]).inputExample, { url: 'https://example.org/' });
 });
 
 test('AINSEP catalog follows Firefox selections and tool-list notifications', { timeout: 45_000 }, async t => {
@@ -175,4 +178,8 @@ test('AINSEP search finds browser tools with everyday words', { timeout: 35_000 
   const missing = queries.filter((_, i) => !data(results[i]).some(hit =>
     hit.id === 'ainsep.' + (i === 3 ? 'browser_snapshot' : 'browser_open')));
   assert.deepEqual(missing, [], 'Common searches did not find the expected browser tool');
+  // Jini 0.7.12 bounds search previews, so a search must come back inline rather than as a saved-result pointer.
+  const sizes = results.map(result => result.content.reduce((n, block) => n + (block.text?.length ?? 0), 0));
+  t.diagnostic('search_tools sizes: ' + sizes.join(', '));
+  assert.deepEqual(results.map((result, i) => !!result.paged || sizes[i] >= 12_000), queries.map(() => false), 'A search result was paged or reached 12,000 chars');
 });

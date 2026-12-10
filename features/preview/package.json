@@ -13,10 +13,10 @@
     "react-dom": "19.2.4"
   },
   "dependencies": {
-    "@jini-ai/core": "0.7.11",
-    "@jini-ai/platform": "0.7.11",
-    "@jini-ai/ui": "0.7.11",
-    "@jini-ai/ui-kit": "0.7.11",
+    "@jini-ai/core": "0.7.12",
+    "@jini-ai/platform": "0.7.12",
+    "@jini-ai/ui": "0.7.12",
+    "@jini-ai/ui-kit": "0.7.12",
     "esbuild": "0.25.12",
     "qrcode.react": "4.2.0",
     "vite": "7.2.4"
