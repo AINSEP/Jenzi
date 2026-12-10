@@ -6,29 +6,8 @@ import type { PreviewPhoneRunner } from './expo-host.ts';
 
 type LinkedPhone = { files: Files; modules: string; metroConfig: string; board: NonNullable<PhoneBuild['board']> };
 
-/** Emit Metro's own watch-folder URLs instead of host-relative dependency paths. */
-function phoneAssets(prefix: string, roots: string[]) {
-  return `
-const { isAbsolute, relative, sep } = require('node:path');
-const { realpathSync } = require('node:fs');
-const roots = ${JSON.stringify(roots)}.map((root) => realpathSync(root));
-module.exports = (asset) => {
-  const directory = realpathSync(asset.fileSystemLocation);
-  for (let i = 0; i < roots.length; i++) {
-    const path = relative(roots[i], directory).split(sep).join('/');
-    if (isAbsolute(path) || path === '..' || path.startsWith('../')) continue;
-    // Metro prepends projectRoot to the watch folders declared in metro.config.
-    const metroRoot = i === 0 ? '[metro-project]' : '[metro-watchFolders]/' + i;
-    return { ...asset, httpServerLocation: ${JSON.stringify(prefix + 'assets/?unstable_path=./')}
-      + metroRoot + (path && '/' + path) };
-  }
-  throw new Error('Unsupported phone preview asset location.');
-};
-`;
-}
-
-export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone, expoAppFiles, expoVersion }: {
-  dataDir: string; expoModules: string; metroConfig: string; runPhone: PreviewPhoneRunner; expoAppFiles: Files; expoVersion: string;
+export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone, expoAppFiles }: {
+  dataDir: string; expoModules: string; metroConfig: string; runPhone: PreviewPhoneRunner; expoAppFiles: Files;
 }) {
   type Session = { id: string; signal: AbortSignal; controller: AbortController; ready: boolean; done: Promise<void>; metro?: MetroChild };
   let session: Session | undefined;
@@ -50,14 +29,14 @@ export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone
     const active: Session = { id, signal, controller, ready: false, done: Promise.resolve() };
     session = active;
     active.done = prepare(signal).then(({ app, files, linked }) => runPhone({
-      signal, name: app.name, sdk: expoVersion,
+      signal,
       onMetro(child) { active.metro = child; },
       send(url) {
         signal.throwIfAborted();
         active.ready = true;
         send(url);
       },
-      async stage({ prefix, signal }) {
+      async stage({ signal }) {
         await mkdir(dir, { recursive: true });
         root = await realpath(await mkdtemp(join(dir, 'session-')));
         const cwd = linked ? join(root, 'apps/mobile') : root;
@@ -77,10 +56,7 @@ export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone
             + (linked ? '' : "const phoneModules = require('node:fs').realpathSync(resolve(__dirname, 'node_modules'));\n"
               + 'config.watchFolders = [phoneModules]; config.resolver.nodeModulesPaths = [phoneModules];\n')
             // SDK 58's dev transform injects its public env module into imports from app source.
-            + "allowed.add('expo/virtual/env'); allowed.add('react/jsx-dev-runtime');\n"
-            + "config.transformer.assetPlugins = [...(config.transformer.assetPlugins ?? []), require.resolve('./phone-assets.cjs')];\n",
-          [linked ? 'apps/mobile/phone-assets.cjs' : 'phone-assets.cjs']:
-            phoneAssets(prefix, linked ? [cwd, join(root, 'packages'), modules] : [cwd, modules]),
+            + "allowed.add('expo/virtual/env'); allowed.add('react/jsx-dev-runtime');\n",
         };
         await symlink(modules, join(root, 'node_modules'), 'dir');
         await Promise.all(Object.entries(staged).map(async ([path, content]) => {

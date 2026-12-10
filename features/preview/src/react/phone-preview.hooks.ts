@@ -4,9 +4,14 @@ import type { PreviewHost } from './host.ts';
 type PhonePreview = { state: 'idle' | 'starting' } | { state: 'ready'; url: string } | { state: 'stopped' | 'error'; message: string };
 const stopped = 'Phone preview stopped. Open a new QR code to reconnect.';
 
-export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone']) {
+/**
+ * Runs one phone preview stream. With `autoStart`, the preview starts once on its own as soon as it is allowed
+ * (owner 12-10: an Expo app's phone panel shows the QR without a click). After Stop it stays off until asked again.
+ */
+export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'], autoStart = false) {
   const [preview, setPreview] = useState<PhonePreview>({ state: 'idle' });
   const current = useRef<AbortController | null>(null);
+  const autoStarted = useRef(false);
 
   useEffect(() => {
     const disconnect = () => {
@@ -49,6 +54,12 @@ export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'
       controller.abort();
     }
   }
+
+  useEffect(() => {
+    if (!autoStart || autoStarted.current) return;
+    autoStarted.current = true;
+    void open();
+  }, [autoStart]);
 
   function close() {
     current.current?.abort();

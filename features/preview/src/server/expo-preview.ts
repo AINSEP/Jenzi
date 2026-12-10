@@ -41,7 +41,7 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
   const sdk = join(work, 'sdk-' + expoDependencies.expo);
   const cache = createExpoCache(work, isAppId, hostPorts.shellStaticRoot);
   const linked = createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, listeners: linkedPreview, expoVersion: expoDependencies.expo, host: hostPorts });
-  const phone = createPhonePreview({ dataDir, expoModules: join(sdk, 'node_modules'), metroConfig, runPhone, expoAppFiles, expoVersion: expoDependencies.expo });
+  const phone = createPhonePreview({ dataDir, expoModules: join(sdk, 'node_modules'), metroConfig, runPhone, expoAppFiles });
   const shutdown = new AbortController();
   const lifecycle = process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {};
   let listener: ReturnType<typeof listen> | undefined;

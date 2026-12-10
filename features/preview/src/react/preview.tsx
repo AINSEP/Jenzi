@@ -67,7 +67,7 @@ function WorkspacePhonePreview({ input, model }: { input: WorkspacePreviewInput;
   if (!active || (model.poppedOut && !phonePrompted)) return null;
   if (app.platform !== 'expo' && app.platform !== 'linked') return null;
   return <PhonePreview startPhone={host.startPhone} key={app.id} id={app.id} standalone={app.platform === 'expo'}
-    needsExpoSdk={model.preview.needsExpoSdk} prompted={phonePrompted} />;
+    needsExpoSdk={model.preview.needsExpoSdk} prompted={phonePrompted} autoStart={app.platform === 'expo' && !model.preview.updating} />;
 }
 
 function WorkspacePreviewSurface({ input, model }: { input: WorkspacePreviewInput; model: WorkspacePreviewModel }) {
@@ -163,7 +163,8 @@ function LivePreviewWindow({ app, host }: { app: PreviewApp; host: PreviewHost }
     <PreviewError error={closeError || preview.error} />
     {preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id} />}
     {(app.platform === 'expo' || app.platform === 'linked') &&
-      <PhonePreview startPhone={host.startPhone} key={app.id} id={app.id} standalone={app.platform === 'expo'} needsExpoSdk={preview.needsExpoSdk} />}
+      <PhonePreview startPhone={host.startPhone} key={app.id} id={app.id} standalone={app.platform === 'expo'} needsExpoSdk={preview.needsExpoSdk}
+        autoStart={app.platform === 'expo' && !preview.updating} />}
     {app.platform !== 'expo' && <PreviewFrame host={host} {...preview} platform={app.platform} empty="Build an app in Jenzi to see a preview." />}
   </main>;
 }

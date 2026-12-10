@@ -4,10 +4,17 @@ import { QRCodeCanvas } from 'qrcode.react';
 import type { PreviewHost } from './host.ts';
 import { usePhonePreview } from './phone-preview.hooks';
 
-export function PhonePreview({ id, needsExpoSdk, prompted, standalone, showStatus, startPhone }: {
-  id: string; needsExpoSdk?: boolean; prompted?: boolean; standalone?: boolean; showStatus?: boolean; startPhone: PreviewHost['startPhone'];
+const expoGoStores = [
+  { name: 'App Store', href: 'https://apps.apple.com/app/expo-go/id982107779' },
+  { name: 'Google Play', href: 'https://play.google.com/store/apps/details?id=host.exp.exponent' },
+];
+
+/** The phone QR panel. With `autoStart`, it starts the phone preview on its own once the Expo download is approved. */
+export function PhonePreview({ id, needsExpoSdk, prompted, standalone, showStatus, autoStart, startPhone }: {
+  id: string; needsExpoSdk?: boolean; prompted?: boolean; standalone?: boolean; showStatus?: boolean; autoStart?: boolean;
+  startPhone: PreviewHost['startPhone'];
 }) {
-  const { preview, open, close, link } = usePhonePreview(id, startPhone);
+  const { preview, open, close, link } = usePhonePreview(id, startPhone, Boolean(autoStart && !needsExpoSdk));
   const showing = preview.state === 'starting' || preview.state === 'ready';
   const ready = preview.state === 'ready';
   return <section className={`phone-share${standalone ? ' phone-share-main' : ''}`} aria-label="Real phone preview">
@@ -24,10 +31,13 @@ export function PhonePreview({ id, needsExpoSdk, prompted, standalone, showStatu
     {(ready || standalone) && <div className={`phone-share-body${ready ? ' phone-share-with-qr' : ''}`}>
       {ready && <QRCodeCanvas value={preview.url} size={164} marginSize={4} level="M" role="img" aria-label="Phone preview QR code" />}
       <div>
-        <p><strong>{ready ? 'Scan with your phone’s camera' : 'Show the QR code, then scan it with your phone’s camera'}</strong></p>
-        <p>Use the same Wi-Fi. The link helps you install Expo Go and open this app.</p>
-        <p>Android works without an Expo account. Physical iPhones require the same Expo login in the CLI and on the phone.</p>
-        <p>Allow Jenzi or Node if the macOS firewall asks. Closing this panel stops the link.</p>
+        <p><strong>{ready ? 'Scan to open this app in Expo Go' : 'The QR code appears here when Expo is ready'}</strong></p>
+        <p>Install Expo Go first: {expoGoStores.map(({ name, href }, index) => <span key={name}>{index ? ' · ' : ''}
+          <a href={href} target="_blank" rel="noopener noreferrer">{name}</a></span>)}</p>
+        <p>On Android, scan the code from the Expo Go app. On iPhone, use the Camera app.</p>
+        <p>Use the same Wi-Fi as this computer.</p>
+        <p>Android works without an Expo account. An iPhone needs the same Expo account in Expo Go and on this computer.</p>
+        <p>Allow Jenzi or Node if the macOS firewall asks. Closing this panel stops the phone preview.</p>
       </div>
     </div>}
     {(preview.state === 'stopped' || preview.state === 'error') && <p role="alert" className="page-error">{preview.message}</p>}
