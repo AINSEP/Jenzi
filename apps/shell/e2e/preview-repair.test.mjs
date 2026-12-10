@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { useFixturePorts } from './sandbox-shell.mjs';
-import { mkdir, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
 import * as shellCommands from '@jini-ai/platform/shell';
-import { expoDependencies } from '../server/starter.ts';
+import { expoAppFiles, expoDependencies } from '../server/starter.ts';
 import { clickRepair, repairAction as action, scriptReactRepair } from './fixtures/preview-repair.mjs';
 
 const expoPath = 'src/App.tsx';
@@ -308,4 +308,14 @@ test('An Expo app builds with no Expo web export and offers no export repair', t
   await tab.getByRole('region', { name: 'Real phone preview' }).waitFor();
   assert.equal(await action(tab).count(), 0, 'No web-export failure exists to repair');
   assert.deepEqual(expoRuns, [], 'Neither the write, the build nor Preview may run expo export');
+});
+
+test('No Mobile starter or example ships a script that exports the phone app for the web', async () => {
+  const starter = JSON.parse(expoAppFiles['package.json']).scripts ?? {};
+  const linked = JSON.parse(await readFile(new URL('../../../examples/linked-task-list/package.json', import.meta.url), 'utf8')).scripts ?? {};
+  for (const [where, scripts] of [['Mobile starter', starter], ['linked example', linked]]) {
+    for (const [name, command] of Object.entries(scripts)) {
+      assert.doesNotMatch(command, /expo (export|start)[^&|;]*--(platform )?web/, `${where} script ${name} must not build the phone app for the web: ${command}`);
+    }
+  }
 });
