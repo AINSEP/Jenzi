@@ -132,7 +132,8 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
 
   async function startHost(workDir: string) {
     await mkdir(receipts, { recursive: true, mode: 0o700 });
-    const launch = { ...bridge, args: [...bridge.args, receipts] };
+    // The bridge serves no /api/runs routes, so Jini's start_run/get_run/cancel_run would be dead tools.
+    const launch = { ...bridge, args: [...bridge.args, receipts], runManagement: false };
     const fileLock = createFileLockPort({ withFileLock });
     const writer = createAtomicWriterPort({ writeFileAtomicAsync, writeJsonFileAtomicAsync, backupOriginalOnce });
     const browser = await browserPorts.load().catch((error: unknown) => {

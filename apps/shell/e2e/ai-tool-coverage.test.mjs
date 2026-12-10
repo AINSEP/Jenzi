@@ -103,6 +103,10 @@ test('Advertised tool has no scripted execution; listed tool is denied in its in
     const mcp = Object.values(roster).flat().sort();
     catalog(name, ids, mcp, hidden, await f.call('agent_plugins.list', {}));
     for (const tool of ['search_tools', 'describe_tool', 'list_agents']) assert.ok(mcp.includes(tool), tool);
+    // Jini's run helpers POST /api/runs, which the Jenzi bridge never mounts (daemon-http.ts).
+    for (const tool of ['start_run', 'get_run', 'cancel_run']) {
+      assert.ok(!mcp.includes(tool), 'Native roster advertises ' + tool + ', but the bridge serves no /api/runs route');
+    }
     const { results: [agents] } = await f.turn([direct('list_agents', {})], app);
     if (agents.isError) unreachable.push({ scope: name, tool: 'list_agents', result: agents.content });
     else {
