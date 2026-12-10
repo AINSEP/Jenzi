@@ -1,15 +1,24 @@
 import { PhonePreview } from './phone-preview';
 import type { ReactNode } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
+import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button, IconButton, Notice } from '@jini-ai/ui-kit/react';
 import type { PreviewApp, PreviewHost } from './host.ts';
 import type { useLivePreview } from './preview.hooks';
-import { useLivePreviewWindow, usePreviewEntry, usePreviewFrame, useWorkspacePreviewState, type WorkspacePreviewInput } from './hooks.ts';
+import { useLivePreviewWindow, usePreviewEntry, usePreviewFace, usePreviewFrame, useWorkspacePreviewState, type WorkspacePreviewInput } from './hooks.ts';
 import { ExpoDownloadApproval } from './expo-approval';
 
 const popoutLabel = 'Open preview in its own window';
 
 type WorkspacePreviewModel = ReturnType<typeof useWorkspacePreviewState>;
+type PreviewFaceModel = ReturnType<typeof usePreviewFace>;
+const faceTabs = [{ id: 'web', label: 'Web' }, { id: 'phone', label: 'Phone' }];
+
+/** A Both app's Web | Phone switch. Web and Mobile apps have one face, so they show none. */
+function PreviewFaceSwitch({ face }: { face: PreviewFaceModel }) {
+  if (face.kind !== 'both') return null;
+  return <TabBar tabs={faceTabs} activeId={face.face} ariaLabel="Preview face" onChange={id => face.select(id === 'phone' ? 'phone' : 'web')} />;
+}
 
 function PreviewToolbar({ input, model }: { input: WorkspacePreviewInput; model: WorkspacePreviewModel }) {
   const { previewWindow, app, platform } = input;
@@ -65,19 +74,19 @@ function RepairOutcome({ state }: { state: WorkspacePreviewModel['repair']['stat
 function WorkspacePhonePreview({ input, model }: { input: WorkspacePreviewInput; model: WorkspacePreviewModel }) {
   const { app, host, active, phonePrompted } = input;
   if (!active || (model.poppedOut && !phonePrompted)) return null;
-  if (app.platform !== 'expo' && app.platform !== 'linked') return null;
-  return <PhonePreview startPhone={host.startPhone} key={app.id} id={app.id} standalone={app.platform === 'expo'}
-    needsExpoSdk={model.preview.needsExpoSdk} prompted={phonePrompted} autoStart={app.platform === 'expo' && !model.preview.updating} />;
+  if (model.face.face !== 'phone') return null;
+  return <PhonePreview startPhone={host.startPhone} key={app.id} id={app.id} standalone
+    needsExpoSdk={model.preview.needsExpoSdk} prompted={phonePrompted} autoStart={!model.preview.updating} />;
 }
 
 function WorkspacePreviewSurface({ input, model }: { input: WorkspacePreviewInput; model: WorkspacePreviewModel }) {
-  const { app, platform, host, previewWindow } = input;
+  const { platform, host, previewWindow } = input;
   const { poppedOut, preview, reactWorkspace, repair } = model;
   if (poppedOut) return <PaneEmpty icon="external-link-line">
     <p>Preview is open in its own window.</p>
     <Button variant="secondary" onPress={() => void previewWindow.bringBack()}>Bring preview back</Button>
   </PaneEmpty>;
-  if (app.platform === 'expo') return null;
+  if (model.face.face !== 'web') return null;
   return <PreviewFrame host={host} {...preview} platform={platform}
     onReport={reactWorkspace ? repair.refresh : undefined} onLoad={reactWorkspace ? repair.loaded : undefined}
     empty="Build an app to see a preview." />;
@@ -91,6 +100,7 @@ export function useWorkspacePreview(input: WorkspacePreviewInput) {
     <RepairDiagnostic input={input} model={model} />
     <RepairOutcome state={model.repair.state} />
     {active && !model.poppedOut && model.preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id} />}
+    {!model.poppedOut && <PreviewFaceSwitch face={model.face} />}
     <WorkspacePhonePreview input={input} model={model} />
     <WorkspacePreviewSurface input={input} model={model} />
   </div>;
@@ -109,7 +119,7 @@ export function PreviewFrame({ artifact, updating, reportScope, loaded, empty, h
   const { errorFrame, storageFailure, srcDoc } = usePreviewFrame({ artifact, reportScope, host, onReport });
   const storageStatus = artifact && storageFailure === artifact.key
     ? <PreviewError error="Preview couldn’t save app data in this browser profile." /> : null;
-  if (artifact && 'expoUrl' in artifact && artifact.webUrl) return <LinkedPreviewSurface artifact={artifact} webUrl={artifact.webUrl}
+  if (artifact && 'webUrl' in artifact) return <LinkedPreviewSurface artifact={artifact} webUrl={artifact.webUrl}
     errorFrame={errorFrame} storageStatus={storageStatus} />;
   return <div className="preview-render">
     {storageStatus}
@@ -123,7 +133,7 @@ export function PreviewFrame({ artifact, updating, reportScope, loaded, empty, h
 }
 
 function LinkedPreviewSurface({ artifact, webUrl, errorFrame, storageStatus }: {
-  artifact: Extract<NonNullable<Model['artifact']>, { expoUrl: string }>; webUrl: string;
+  artifact: Extract<NonNullable<Model['artifact']>, { webUrl: string }>; webUrl: string;
   errorFrame: { current: HTMLIFrameElement | null }; storageStatus: ReactNode;
 }) {
   return <div className="preview-render linked-preview" data-revision={artifact.revision}>
@@ -151,7 +161,7 @@ export function PreviewError({ error }: { error?: string }) {
 }
 
 function LivePreviewWindow({ app, host }: { app: PreviewApp; host: PreviewHost }) {
-  const { preview, closeError, returnToJenzi } = useLivePreviewWindow({ app, host });
+  const { face, preview, closeError, returnToJenzi } = useLivePreviewWindow({ app, host });
   return <main className="live-preview-window">
     <header className="preview-toolbar">
       <h1>{app.name}</h1>
@@ -162,10 +172,10 @@ function LivePreviewWindow({ app, host }: { app: PreviewApp; host: PreviewHost }
     </header>
     <PreviewError error={closeError || preview.error} />
     {preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id} />}
-    {(app.platform === 'expo' || app.platform === 'linked') &&
-      <PhonePreview startPhone={host.startPhone} key={app.id} id={app.id} standalone={app.platform === 'expo'} needsExpoSdk={preview.needsExpoSdk}
-        autoStart={app.platform === 'expo' && !preview.updating} />}
-    {app.platform !== 'expo' && <PreviewFrame host={host} {...preview} platform={app.platform} empty="Build an app in Jenzi to see a preview." />}
+    <PreviewFaceSwitch face={face} />
+    {face.face === 'phone' && <PhonePreview startPhone={host.startPhone} key={app.id} id={app.id} standalone needsExpoSdk={preview.needsExpoSdk}
+      autoStart={!preview.updating} />}
+    {face.face === 'web' && <PreviewFrame host={host} {...preview} platform={app.platform} empty="Build an app in Jenzi to see a preview." />}
   </main>;
 }
 

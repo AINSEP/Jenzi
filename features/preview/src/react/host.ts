@@ -1,6 +1,8 @@
 import type { PreviewPlatform, PreviewRepairState, PreviewRuntimeReport, PreviewShownResult, PreviewView } from '../contract.ts';
 
 export type PreviewApp = { id: string; name: string; platform: PreviewPlatform };
+/** Web, Mobile or Both. The shell owns the rule (apps contract); Preview only follows it. */
+export type PreviewKind = 'web' | 'mobile' | 'both';
 export type DesktopPreview = {
   open: (appId: string) => Promise<void>;
   close: () => Promise<void>;
@@ -19,6 +21,7 @@ export type PreviewHost = {
   maxErrorLength: number;
   bindStorage: (id: string, frames: () => (HTMLIFrameElement | null)[], onFailure: () => void) => () => void;
   isAppId: (id: string) => boolean;
+  appKind: (app: PreviewApp) => PreviewKind;
   listApps: (signal: AbortSignal) => Promise<PreviewApp[]>;
   workspacePath: (id: string) => string;
   desktop: () => DesktopPreview | undefined;

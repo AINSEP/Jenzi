@@ -20,7 +20,7 @@ export function WhatIsExpo() {
 
 /** The Expo page body for one app: how to open it with Expo Go, then the phone QR panel and its link status. */
 export function ExpoPhonePanel({ app, host }: { app: PreviewApp; host: PreviewHost }) {
-  if (app.platform !== 'expo' && app.platform !== 'linked') {
+  if (host.appKind(app) === 'web') {
     return <p className="expo-page-none">{`${app.name} is a web app, so it has no Expo part to open on a phone.`}</p>;
   }
   return <ExpoPhoneBody app={app} host={host} />;

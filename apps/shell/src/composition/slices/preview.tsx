@@ -1,7 +1,7 @@
 import { ExpoPhonePanel, LivePreviewEntry, WhatIsExpo, usePreviewWindow, type DesktopPreview, type PreviewHost, type PreviewWindowControls } from '@jenzi/preview/react';
 import { invoke, shellWindowId } from '../../shared/api';
 import { PageHeader } from '../../shared/PageHeader';
-import { appIdPattern, phonePreviewOperation, type AppSummary } from '../../shared/contracts';
+import { appIdPattern, appKind, phonePreviewOperation, platformFaces, type AppSummary } from '../../shared/contracts';
 import { livePreviewPath, livePreviewRoute, workspacePath } from '../../shared/paths';
 import { maxPreviewErrorLength, previewRuntimeEvent } from '../../shared/preview-errors.mjs';
 import { bindPreviewStorage } from '../../shared/preview-storage';
@@ -25,6 +25,7 @@ export const previewHost: PreviewHost = {
   repairState: (input, signal) => invoke('workspace.preview_repair_state', { ...input, windowId: shellWindowId() }, signal),
   runtimeEvent: previewRuntimeEvent, maxErrorLength: maxPreviewErrorLength, bindStorage: bindPreviewStorage,
   isAppId: id => appIdPattern.test(id),
+  appKind: app => appKind(platformFaces(app.platform)),
   listApps: signal => invoke('apps.list', {}, signal),
   workspacePath,
   desktop: () => window.jenziPreview,

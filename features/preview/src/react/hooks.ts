@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { buildSrcDoc } from '@jini-ai/ui/renderers';
-import type { PreviewApp, PreviewHost } from './host.ts';
+import type { PreviewApp, PreviewHost, PreviewKind } from './host.ts';
 import { useLivePreview, usePreviewChanges, usePreviewErrors, usePreviewRepair } from './preview.hooks';
 import type { usePreviewWindow } from './preview-window.hooks';
 
@@ -93,11 +93,26 @@ export type WorkspacePreviewInput = {
   onRepair: (viewId: string, offer: string) => Promise<void>;
 };
 
-export function useWorkspacePreviewState({ app, active, platform, showPreview, connection, previewWindow, host, onRepair }: WorkspacePreviewInput) {
+export type PreviewFace = 'web' | 'phone';
+
+/**
+ * Which face Preview shows, by the app's kind: Web shows the page, Mobile the phone QR, and Both
+ * a Web | Phone switch that opens on Web. An agent's "open Phone" landing starts Both on Phone.
+ */
+export function usePreviewFace(app: PreviewApp, host: PreviewHost, prompted = false) {
+  const kind: PreviewKind = host.appKind(app);
+  const [picked, setPicked] = useState<{ id: string; prompted: boolean; face: PreviewFace }>();
+  const chosen = picked?.id === app.id && picked.prompted === prompted ? picked.face : prompted ? 'phone' : 'web';
+  const face: PreviewFace = kind === 'mobile' ? 'phone' : kind === 'web' ? 'web' : chosen;
+  return { kind, face, select: (next: PreviewFace) => setPicked({ id: app.id, prompted, face: next }) };
+}
+
+export function useWorkspacePreviewState({ app, active, platform, phonePrompted, showPreview, connection, previewWindow, host, onRepair }: WorkspacePreviewInput) {
   const poppedOut = previewWindow.appId === app.id;
+  const face = usePreviewFace(app, host, phonePrompted);
   const preview = useLivePreview(app.id, connection, host, active && !poppedOut);
   const reactWorkspace = !poppedOut && platform === 'react';
-  const repair = usePreviewRepair(active && !poppedOut && platform !== 'linked', preview, host);
+  const repair = usePreviewRepair(active && !poppedOut && face.kind === 'web', preview, host);
   const [skipped, setSkipped] = useState<string>();
   const [repairError, setRepairError] = useState<{ offer: string; message: string }>();
   const sending = useRef(false);
@@ -122,7 +137,7 @@ export function useWorkspacePreviewState({ app, active, platform, showPreview, c
     const frame = requestAnimationFrame(() => popoutButton.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, [poppedOut, showPreview]);
-  return { poppedOut, preview, reactWorkspace, repair, offer, skipped, setSkipped, repairError, sendingRepair, submitRepair, popoutButton };
+  return { poppedOut, face, preview, reactWorkspace, repair, offer, skipped, setSkipped, repairError, sendingRepair, submitRepair, popoutButton };
 }
 
 export function usePreviewFrame({ artifact, reportScope, host, onReport }: {
@@ -143,7 +158,8 @@ export function usePreviewFrame({ artifact, reportScope, host, onReport }: {
 }
 
 export function useLivePreviewWindow({ app, host }: { app: PreviewApp; host: PreviewHost }) {
-  const preview = useLivePreview(app.id, usePreviewChanges(app.id, host), host, app.platform !== 'expo');
+  const face = usePreviewFace(app, host);
+  const preview = useLivePreview(app.id, usePreviewChanges(app.id, host), host, face.kind !== 'mobile');
   const [closeError, setCloseError] = useState('');
   useEffect(() => { document.title = `${app.name} — Preview`; }, [app.name]);
 
@@ -153,7 +169,7 @@ export function useLivePreviewWindow({ app, host }: { app: PreviewApp; host: Pre
       if (desktop) await desktop.returnToJenzi();
       else {
         const { viewId, leaseVersion } = preview.reportScope;
-        if (app.platform !== 'expo' && leaseVersion !== undefined) {
+        if (face.kind !== 'mobile' && leaseVersion !== undefined) {
           await host.shown({ id: app.id, viewId, leaseVersion, visible: false });
         }
         if (window.opener) {
@@ -163,7 +179,7 @@ export function useLivePreviewWindow({ app, host }: { app: PreviewApp; host: Pre
       }
     } catch (failure) { setCloseError((failure as Error).message); }
   }
-  return { preview, closeError, returnToJenzi };
+  return { face, preview, closeError, returnToJenzi };
 }
 
 /** The Expo page shows no frame; it renders only to learn whether the Expo download still needs approval. */
