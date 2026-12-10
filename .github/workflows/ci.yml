@@ -43,7 +43,7 @@ jobs:
       - id: bundles
         continue-on-error: true
         uses: actions/checkout@v4
-        with: {repository: AINSEP/Jini, path: jini-se-plugin, ref: 6d91ed0486d2fd42772ae5f8db52610e7a8bb8ae, persist-credentials: false}
+        with: {repository: AINSEP/Jini, path: jini-se-plugin, ref: 2f25bd81137e02c3a5fd4dcb3b1c139bcdaf45ac, persist-credentials: false}
       - run: node development/ci/run-suite.mjs ${{ matrix.shard }} 3
       - if: always() && steps.bundles.outcome == 'failure'
         run: echo 'The reviewed Jini guidance revision is unavailable.' >&2; exit 1

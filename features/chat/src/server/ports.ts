@@ -70,7 +70,8 @@ export interface ChatRuntimePorts<S extends Snapshot, B extends BrowserSession, 
     appEntriesAvailable: (id: string) => Promise<boolean>;
   };
   installedSkills?: {
-    guidancePrompt: () => Promise<string>;
+    /** Guidance navigation for the system prompt; `platform` adds that app platform's structure skills. */
+    guidancePrompt: (platform?: string) => Promise<string>;
     prepare: (input?: Pick<Scope, 'onConfirm'>) => Promise<Pick<PreparedToolView, 'descriptors' | 'executor'> & { admits: (toolId: string) => boolean }>;
   };
   runHostedTurn: (input: {

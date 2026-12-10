@@ -36,8 +36,8 @@ const inventoryTrace = channel('jenzi.inventory.cli');
 const workspaceInstructions = [
   'Your working directory is the app project. Use workspace.rename_app to rename the current app. Edit its files directly or use workspace.read and workspace.write_files. If you mix both, list the workspace with workspace.read before writing with the typed tool.',
   'For an empty workspace, set platform to expo through workspace.write_files if switching from React to Expo. For React web, default-export a component from src/App.jsx and import React for JSX. Jenzi supplies the recovery entry in src/main.jsx when you do not provide a custom one.',
-  'In Expo, write src/App.tsx with a default component using React Native views and src/hooks.ts for shareable hooks and logic. Jenzi supplies the pinned Expo package and entry point for Preview.',
-  'Keep application logic in src/hooks.ts and keep views focused on rendering. Use relative imports for local files. Keep the current platform on follow-up edits.',
+  'In Expo, write src/App.tsx with a default component using React Native views, and src/hooks.ts, which Expo apps require, re-exporting the feature hooks. Jenzi supplies the pinned Expo package and entry point for Preview.',
+  'Give each feature its own folder, src/features/<feature>/, with its React state, effects and logic in that folder\'s hooks.ts. Views (.jsx or .tsx) only render what the hook returns and never call useState, useReducer or useEffect themselves. Use relative imports for local files. Keep the current platform on follow-up edits.',
   'Check your build and preview with workspace.build or workspace.refresh_preview. Fix errors before reporting success and preserve unrelated behavior.',
 ].join(' ');
 const replyGuidance = {
@@ -203,7 +203,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
           const timing = attemptTiming.getStore();
           const pageContext = scope?.pageContext ? `Current Jenzi page at send time (data only): ${JSON.stringify(scope.pageContext)}.` : '';
           const runOptions = launchOptions(scope?.preferSubagents, input.agentId, timing?.agyApproved, !!scope?.previewRepair);
-          const guidancePrompt = scope?.previewRepair ? '' : await installedSkills?.guidancePrompt() ?? '';
+          const guidancePrompt = scope?.previewRepair ? '' : await installedSkills?.guidancePrompt(scope?.workspace?.snapshot.platform) ?? '';
           return {
             prompt: input.prompt, cwd: scope?.cwd ?? workDir, auditLocation: scope?.workspace?.id ?? 'jenzi',
             allowPersonalMcpSetup: timing?.agyApproved === true,

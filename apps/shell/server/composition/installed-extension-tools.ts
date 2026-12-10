@@ -25,6 +25,7 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
   const pluginScope = createToolRegistrationScope({ registry });
   let guidanceIds = '';
   let guidancePrompt = '';
+  let platformPrompt: (platform?: string) => string = () => '';
   const guidance = createSkillRefresher({
     load: async () => guidanceSeed ? [await loadJenziGuidance({ seed: guidanceSeed, ownerId })] : [],
     replace: ({ tools: [snapshot] }) => {
@@ -37,6 +38,7 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
       if (changed) pluginScope.replace({ registrations });
       guidanceIds = ids;
       guidancePrompt = snapshot?.prompt ?? '';
+      platformPrompt = snapshot?.platformPrompt ?? (() => '');
       return changed;
     },
   });
@@ -93,9 +95,11 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
 
   return {
     federation,
-    async guidancePrompt() {
+    /** General guidance navigation, plus the structure skills for the workspace's platform when one is given. */
+    async guidancePrompt(platform?: string) {
       await refreshGuidance();
-      return guidancePrompt;
+      const structure = platformPrompt(platform);
+      return structure ? `${guidancePrompt} ${structure}` : guidancePrompt;
     },
     async prepare({ onConfirm }: Pick<AgentToolScope, 'onConfirm'> = {}) {
       await Promise.all([refreshSkills(), refreshGuidance()]);
