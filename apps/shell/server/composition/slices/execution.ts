@@ -2,12 +2,10 @@ import type { Principal } from '@jini-ai/core';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import type { DaemonRouteHost } from '@jini-ai/daemon/http';
 import { createNodeDispatcher } from '@jini-ai/http-kit/node-bridge';
-import { providerRoutes, providerRoutesPrefix } from '@jenzi/ai-providers/routes';
-import { settingsPath, type ExecutionSettings } from '@jenzi/ai-providers/settings';
+import { providerRoutes, providerRoutesPrefix, settingsPath, type ExecutionSettings } from '@jenzi/ai-providers/server';
 
-export { executionToolCatalog, openExecutionSettings, type ExecutionSettings } from '@jenzi/ai-providers/settings';
-export { endpoint as fixedProviderEndpoint } from '@jenzi/ai-providers/vendor';
-export { resolveTurnCredential } from '@jenzi/ai-providers/turn';
+export { executionToolCatalog, openExecutionSettings, resolveTurnCredential, type ExecutionSettings } from '@jenzi/ai-providers/server';
+export { endpoint as fixedProviderEndpoint } from '@jenzi/ai-providers';
 
 export function providerRequestKind(url: string | undefined) {
   return url === settingsPath ? 'execution' : url?.startsWith(providerRoutesPrefix) ? 'provider' : undefined;

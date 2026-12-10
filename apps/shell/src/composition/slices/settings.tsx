@@ -1,8 +1,7 @@
 import type { ComponentProps } from 'react';
 import { useT } from '@jini-ai/ui';
 import { Notice } from '@jini-ai/ui-kit/react';
-import { useExecutionSettings } from '@jenzi/ai-providers/react';
-import { SettingsExecution } from '@jenzi/ai-providers/react/settings';
+import { SettingsExecution, useExecutionSettings } from '@jenzi/ai-providers/react';
 import { Settings } from '@jenzi/settings/react';
 import { version } from '../../../package.json';
 import { PageHeader } from '../../shared/PageHeader';

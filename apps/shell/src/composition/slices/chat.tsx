@@ -1,8 +1,7 @@
 import { useCallback, type ComponentProps, type ComponentType } from 'react';
 import { bindChatDock, ToolConfirmationCard, type AssistantDockProps, type ChatDockPorts } from '@jenzi/chat/react';
-import { defaultExecution, useExecutionSettings } from '@jenzi/ai-providers/react';
-import { useSettingsCredential } from '@jenzi/ai-providers/react/credential';
-import { presets } from '@jenzi/ai-providers/vendor';
+import { defaultExecution, useExecutionSettings, useSettingsCredential } from '@jenzi/ai-providers/react';
+import { presets } from '@jenzi/ai-providers';
 import { JenziMicButton, useComposerVoiceInput } from '@jenzi/voice-input/react';
 import type { ChatPaneComposerHandle } from '@jini-ai/chat/react';
 import { publishContentRefresh } from '@jini-ai/admin/shell/lib/content-refresh-bus';

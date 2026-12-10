@@ -4,7 +4,7 @@ import { mapToolExecutionResult } from '@jini-ai/daemon/byok-meta-tool-result';
 import { createNodeDispatcher } from '@jini-ai/http-kit/node-bridge';
 import { META_TOOLS } from '@jini-ai/mcp';
 import { createChatAttachments, createAgentRuntime, createChatHistory } from '@jenzi/chat/server';
-import { runHostedTurn } from '@jenzi/ai-providers/turn';
+import { runHostedTurn } from '@jenzi/ai-providers/server';
 import type { ProviderTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { appIdPattern, type WorkspaceSource } from '../../../src/shared/contracts.ts';
 import { launchOptions } from '../../../src/shared/engine-policy.ts';
