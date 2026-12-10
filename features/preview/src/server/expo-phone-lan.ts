@@ -84,20 +84,89 @@ function metroPath(path: string, query: string) {
   return path.startsWith('assets/') && assetPath(path.slice('assets/'.length));
 }
 
-function proxyMetro(req: IncomingMessage, res: ServerResponse, path: string, authority: string, port: number, signal: AbortSignal) {
+/**
+ * Expo CLI keeps only the host and port of EXPO_PACKAGER_PROXY_URL, and with a Forwarded host it writes
+ * URLs relative to the server root. Expo Go then asks for /index.bundle, which the gateway must refuse.
+ * So the gateway owns the manifest URLs: every URL on this origin gets the secret prefix.
+ */
+export function prefixManifestUrls(manifest: unknown, origin: string, prefix: string): unknown {
+  const fix = (value: string) => {
+    if (!URL.canParse(value, origin + prefix)) return value;
+    const url = new URL(value, origin + prefix);
+    if (url.origin !== origin) return value;
+    if (!url.pathname.startsWith(prefix)) url.pathname = prefix + url.pathname.slice(1);
+    return url.href;
+  };
+  const walk = (node: unknown, key: string): unknown => {
+    if (typeof node === 'string') return key === 'url' || key.endsWith('Url') ? fix(node) : node;
+    if (Array.isArray(node)) return node.map((item) => walk(item, ''));
+    if (!node || typeof node !== 'object') return node;
+    return Object.fromEntries(Object.entries(node).map(([name, value]) => [name, walk(value, name)]));
+  };
+  return walk(manifest, '');
+}
+
+/** Rewrites a JSON manifest, or the manifest part of Expo Go's multipart/mixed reply. */
+export function prefixManifestBody(body: string, type: string, origin: string, prefix: string) {
+  const rewrite = (json: string) => JSON.stringify(prefixManifestUrls(JSON.parse(json), origin, prefix));
+  const boundary = /^multipart\/mixed\b.*?;\s*boundary="?([^";]+)"?/i.exec(type)?.[1];
+  if (!boundary) return rewrite(body);
+  const delimiter = '--' + boundary;
+  return body.split(delimiter).map((part, index) => {
+    const head = part.indexOf('\r\n\r\n');
+    const end = part.lastIndexOf('\r\n');
+    if (index === 0 || part.startsWith('--') || head < 0 || end <= head || !/\bname="manifest"/i.test(part.slice(0, head))) return part;
+    const json = rewrite(part.slice(head + 4, end));
+    const headers = part.slice(0, head).replace(/\r\ncontent-length:[^\r\n]*/i, '\r\nContent-Length: ' + Buffer.byteLength(json));
+    return headers + '\r\n\r\n' + json + part.slice(end);
+  }).join(delimiter);
+}
+
+async function readText(stream: IncomingMessage, limit = 4 << 20) {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of stream as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > limit) throw new Error('The Expo manifest is too large.');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+type Rewrite = (body: string, type: string) => string;
+
+function proxyMetro(req: IncomingMessage, res: ServerResponse, path: string, authority: string, port: number, signal: AbortSignal,
+  rewrite?: Rewrite) {
   const headers: Record<string, string | string[]> = { host: authority, forwarded: `host="${authority}";proto=http` };
-  for (const name of ['accept', 'expo-platform', 'expo-protocol-version', 'expo-expect-signature', 'user-agent', 'range']) {
+  // A rewritten manifest cannot keep a signature, so the manifest is never asked to be signed. Jenzi is never signed in anyway.
+  const passOn = rewrite ? ['accept', 'expo-platform', 'expo-protocol-version', 'user-agent']
+    : ['accept', 'expo-platform', 'expo-protocol-version', 'expo-expect-signature', 'user-agent', 'range'];
+  for (const name of passOn) {
     const value = req.headers[name];
     if (value !== undefined) headers[name] = value;
   }
-  const upstream = request({ hostname: loopback, port, path, method: req.method, headers, signal }, (reply) => {
+  const method = rewrite ? 'GET' : req.method;
+  const upstream = request({ hostname: loopback, port, path, method, headers, signal }, (reply) => {
     if (res.destroyed) { reply.destroy(); return; }
-    for (const name of ['content-type', 'content-range', 'expo-protocol-version', 'expo-sfv-version', 'expo-signature']) {
+    const copy = rewrite ? ['content-type', 'expo-protocol-version', 'expo-sfv-version']
+      : ['content-type', 'content-range', 'expo-protocol-version', 'expo-sfv-version', 'expo-signature'];
+    for (const name of copy) {
       const value = reply.headers[name];
       if (value !== undefined) res.setHeader(name, value);
     }
-    res.writeHead(reply.statusCode ?? 502);
-    void pipeline(reply, res).catch(() => res.destroy());
+    if (!rewrite) {
+      res.writeHead(reply.statusCode ?? 502);
+      void pipeline(reply, res).catch(() => res.destroy());
+      return;
+    }
+    void readText(reply).then((body) => {
+      const status = reply.statusCode ?? 502;
+      const out = status === 200 ? rewrite(body, String(reply.headers['content-type'] ?? '')) : body;
+      if (!res.destroyed) res.writeHead(status, { 'Content-Length': Buffer.byteLength(out) }).end(out);
+    }).catch(() => {
+      if (!res.headersSent && !res.destroyed) res.writeHead(502).end('Expo sent a manifest Jenzi could not read.');
+      else res.destroy();
+    });
   });
   res.once('close', () => upstream.destroy());
   upstream.on('error', () => {
@@ -132,7 +201,7 @@ export async function runPhonePreview({ signal, name, sdk, portPlan, listenTcp, 
       res.writeHead(404).end();
       return;
     }
-    // A relative manifest bundle URL resolves under prefix. No shell or dev-tools routes are forwarded.
+    // Manifest URLs are rewritten to carry the prefix. No shell or dev-tools routes are forwarded.
     const split = path.indexOf('?');
     const query = split < 0 ? '' : path.slice(split);
     const encoded = path.slice(prefix.length, split < 0 ? undefined : split);
@@ -146,7 +215,8 @@ export async function runPhonePreview({ signal, name, sdk, portPlan, listenTcp, 
     if (!target) {
       const platform = req.headers['expo-platform'] ?? new URLSearchParams(query).get('platform');
       if (platform === 'ios' || platform === 'android') {
-        proxyMetro(req, res, '/?platform=' + platform, authority, metroPort, lifetime);
+        proxyMetro(req, res, '/?platform=' + platform, authority, metroPort, lifetime,
+          (body, type) => prefixManifestBody(body, type, origin, prefix));
       } else {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy':
           "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" })
