@@ -1,39 +1,23 @@
 import assert from 'node:assert/strict';
 import { useFixturePorts } from './sandbox-shell.mjs';
-import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
-import { setTimeout as delay } from 'node:timers/promises';
 import * as shellCommands from '@jini-ai/platform/shell';
-import { expoAppFiles, expoDependencies } from '../server/starter.ts';
-import { openExpoWebExport } from './expo-web-export.fixture.mjs';
+import { expoDependencies } from '../server/starter.ts';
 import { clickRepair, repairAction as action, scriptReactRepair } from './fixtures/preview-repair.mjs';
 
 const expoPath = 'src/App.tsx';
-const expoBroken = 'Unable to resolve "./fixture-expo-missing" from "src/App.tsx"';
-const expoBad = 'import "./fixture-expo-missing";\nexport default function App() { return null; }\n';
-const expoFixed = 'export default function App() { return null; } // Repaired export\n';
-const expoGood = 'export default function App() { return null; } // Prior export\n';
+const expoGood = 'export default function App() { return null; }\n';
+// Spec web-mobile-both slice 1: Jenzi never exports an Expo app for the web. Any Expo CLI or npm
+// launch from a build is recorded here and fails, so the test sees it.
 const expoRuns = [];
-let expoBootFailure = false;
 mock.module('@jini-ai/platform/shell', { namedExports: { ...shellCommands, async execFileBuffered(command, args, options) {
   if (!args[0]?.endsWith('/expo/bin/cli') && command !== 'npm') {
     return shellCommands.execFileBuffered(command, args, options);
   }
-  assert.equal(command, process.execPath, 'The fixture must never install or run Expo Go');
-  assert.deepEqual(args.slice(1), ['export', '--platform', 'web', '--max-workers', '2']);
-  const source = await readFile(join(options.cwd, expoPath), 'utf8');
-  expoRuns.push(source);
-  if (expoBootFailure) return { ok: false, code: 1, stdout: '',
-    stderr: "Error: Cannot find module '@expo/cli'\nRequire stack:\n- " + args[0] + '\n\nNode.js v26.12.1' };
-  if (source.includes('fixture-expo-missing')) {
-    const detail = source.includes('fixture-expo-missing-other') ? expoBroken.replace('missing"', 'missing-other"') : expoBroken;
-    return { ok: false, code: 1, stdout: '', stderr: detail + ' token=fixture-secret', error: Object.assign(new Error('Expo exited'), { code: 1 }) };
-  }
-  await mkdir(join(options.cwd, 'dist'));
-  await writeFile(join(options.cwd, 'dist/index.html'), '<h1>' + source.split('// ').at(-1).trim() + '</h1>');
-  return { ok: true, stdout: '', stderr: '' };
+  expoRuns.push([command, ...args.slice(1)].join(' '));
+  return { ok: false, code: 1, stdout: '', stderr: 'The fixture never runs Expo or npm.' };
 } } });
 
 const { actionFixture, toolOutput } = await import('./action-fixture.mjs');
@@ -298,286 +282,30 @@ test('Undo of a repair never overwrites the last working build with an invalid d
   assert.equal((await f.launches()).length, 1);
 });
 
-async function setupExpo(t, { installed = true, firstBuild = false } = {}) {
+test('An Expo app builds with no Expo web export and offers no export repair', timeout, async t => {
   const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
   assert.ok(scratchRoot && process.env.JENZI_E2E_REPO_LOCAL === '1');
   useFixturePorts(t, '5750-5759');
-  const fixture = await actionFixture(t, { scratchRoot, previewListeners: true, selectFixtureModel: model });
-  const { id } = await fixture.call('apps.create', { name: 'Expo repair fixture', platform: 'expo' });
-  const sdk = join(fixture.profile, 'expo', 'sdk-' + expoDependencies.expo);
-  const install = async () => {
-    const bin = join(sdk, 'node_modules', 'expo', 'bin');
-    await mkdir(bin, { recursive: true });
-    await writeFile(join(bin, 'cli'), 'throw new Error("Unexpected real Expo invocation");');
-    await writeFile(join(sdk, '.installed'), '');
-  };
-  if (installed) await install();
-  const read = () => fixture.call('workspace.read_source', { id });
-  const save = async content => fixture.call('workspace.save_file', { id, path: expoPath, content, revision: (await read()).revision });
-  const build = () => fixture.request('workspace.build', { id });
-  const preview = () => fixture.call('workspace.preview', { id });
-  const route = '/workspace?app=' + id;
-  const root = join(fixture.profile, id, 'files');
-  const write = async (source = expoGood) => fixture.call('workspace.write_files', {
-    id, revision: (await read()).revision, files: { [expoPath]: source, 'src/hooks.ts': 'export {};\n' },
-  });
-  const seed = async () => {
-    if (!firstBuild && installed) return write();
-    // A first build can encounter existing owner files without any export checkpoint.
-    await mkdir(join(root, 'src'), { recursive: true });
-    for (const [path, source] of Object.entries({ ...expoAppFiles, [expoPath]: expoGood, 'src/hooks.ts': 'export {};\n' })) {
-      await writeFile(join(root, path), source);
-    }
-  };
-  await seed();
-  const cwd = await realpath(root);
-  const launches = async () => (await fixture.log()).filter(row => row.args && row.cwd === cwd);
-  const rows = async () => (await fixture.log()).filter(row => row.toolId);
-  const script = async (content, { retry, waitForFixture } = {}) =>
-    writeFile(join(fixture.scratch, 'repair-steps.json'), JSON.stringify({ cwd, steps: [
-      { toolId: 'workspace.preview_status', input: {}, read: true },
-      { toolId: 'workspace.read', input: { path: expoPath }, read: true },
-      { toolId: 'workspace.write_files', input: { files: { [expoPath]: content } }, waitForFixture },
-      ...(retry ? [{ toolId: 'workspace.write_files', input: { files: { [expoPath]: retry } } }] : []),
-    ] }));
-  const phoneRequests = [];
-  const open = async () => {
-    const tab = await fixture.page();
-    tab.on('request', request => {
-      if (request.method() === 'POST' && request.url().endsWith('/api/tools/call') &&
-          ['workspace.phone_preview', 'workspace.phone_qr', 'workspace.expo_answer'].includes(request.postDataJSON()?.tool)) phoneRequests.push(request.url());
-    });
-    await tab.goto(fixture.url + route);
-    return tab;
-  };
-  return { ...fixture, id, install, read, save, write, build, preview, open, launches, rows, script, phoneRequests };
-}
-
-async function failExpo(f, content = expoBad) {
-  const saved = await f.save(content);
-  assert.equal((await f.read()).files[expoPath], content);
-  const failed = await f.build();
-  assert.equal(failed.ok, false, 'A saved Expo web export must fail before checking for an offer');
-  const { error } = await failed.json();
-  assert.ok(error?.includes(expoBroken), error);
-  assert.ok(expoRuns.includes(content), 'The exporter did not read the saved source');
-  return saved;
-}
-
-async function exportHeading(f, artifact, heading) {
-  const tab = await f.page('/expo-export-test-host', { waitUntil: 'domcontentloaded' });
-  try {
-    const exported = await openExpoWebExport(tab, f.url, artifact?.expoUrl);
-    await exported.getByRole('heading', { name: heading, exact: true }).waitFor();
-  } finally { await tab.context().close(); }
-}
-
-function assertBuildOnly(status) {
-  assert.equal(status.observed, false);
-  assert.equal(status.shownRevision, null);
-  assert.deepEqual(status.runtimeErrors, []);
-}
-
-test('Fix it repairs a saved Expo web export error once', timeout, async t => {
-  for (const firstBuild of [false, true]) await t.test(firstBuild ? 'First export, no frame' : 'With a last-good export', async sub => {
-    const f = await setupExpo(sub, { firstBuild });
-    const failed = await failExpo(f);
-    const preview = await f.preview();
-    if (firstBuild) assert.equal(preview.artifact, null);
-    else await exportHeading(f, preview.artifact, 'Prior export');
-    const tab = await f.open();
-    assert.deepEqual(await f.launches(), []);
-    await requireOffer(tab, 'Saved Expo export rejected the source before any agent launch');
-    assert.equal(await panel(tab).locator('iframe').count(), 0, 'Standalone Expo must not embed its web export');
-    await f.script(expoFixed);
-    const input = await clickRepair(tab);
-    assert.equal(input.id, f.id);
-    assert.ok(input.threadId);
-    assert.equal(input.preferSubagents, false);
-    const [launch] = await f.launches();
-    assert.equal((await f.launches()).length, 1);
-    assert.equal(launch.resume, null);
-    assert.ok(launch.args.includes(model));
-    assert.ok(launch.args.includes('--disallowedTools') && launch.args.includes('Task') && launch.args.includes('Write'));
-    assert.ok(launch.args.includes('--strict-mcp-config') && launch.args.includes('mcp__jini__*'));
-    assert.ok(!launch.prompt.includes(expoBroken));
-    const rows = await f.rows();
-    assert.deepEqual(rows.map(row => row.toolId), ['workspace.preview_status', 'workspace.read', 'workspace.write_files']);
-    const status = toolOutput(rows[0].result, rows[0].toolId);
-    assertBuildOnly(status);
-    assert.equal(status.lastBuild.revision, failed.revision.revisionId);
-    assert.equal(status.repairDiagnostic.phase, 'build');
-    assert.ok(status.repairDiagnostic.message.includes(expoBroken));
-    assert.doesNotMatch(status.repairDiagnostic.message, /fixture-secret|\/build-[^/]+\//);
-    assert.equal(toolOutput(rows[1].result, rows[1].toolId).content, expoBad);
-    assert.equal(toolOutput(rows[2].result, rows[2].toolId).built, true);
-    const repairedSource = await f.read();
-    assert.equal(repairedSource.files[expoPath], expoFixed);
-    const current = (await f.preview()).artifact;
-    assert.equal(current.revision, repairedSource.revision.revisionId);
-    await exportHeading(f, current, 'Repaired export');
-    await panel(tab).getByText(/Unable to resolve|has not been verified|Repair in progress/).waitFor({ state: 'hidden' });
-    await action(tab).waitFor({ state: 'hidden' });
-    assertBuildOnly(toolOutput((await f.turn([{ toolId: 'workspace.preview_status', input: {}, read: true }], f.id)).results[0],
-      'workspace.preview_status'));
-    assert.deepEqual(f.phoneRequests, []);
-    await tab.context().close();
-  });
-});
-
-test('Expo Fix it rejects stale, foreign and spent offers', timeout, async t => {
-  const f = await setupExpo(t);
-  const initial = await failExpo(f);
-  const tab = await f.open();
-  await requireOffer(tab, 'Confirmed saved Expo export error with last-good still present');
-  const routePattern = '**/api/tools/call';
-  const replyRequest = input => f.request('agent.reply', input, 'text/event-stream');
-  async function intercept(check) {
-    const handle = async route => {
-      const body = route.request().postDataJSON();
-      if (body?.tool !== 'agent.reply') return route.fallback();
-      try { await check(body.input); await route.continue(); }
-      catch (error) { await route.abort(); throw error; }
-    };
-    await tab.route(routePattern, handle);
-    try {
-      const [refused] = await Promise.all([responseFor(tab, 'agent.reply'), action(tab).click()]);
-      assert.equal(refused.ok(), false);
-      return refused.request().postDataJSON().input;
-    } finally { await tab.unroute(routePattern, handle); }
-  }
-  const stale = await intercept(async input => {
-    const foreign = await replyRequest({ ...input, windowId: randomUUID() });
-    assert.equal(foreign.ok, false, 'Another window must not spend this view’s offer');
-    const { viewId } = input.previewRepair;
-    const refreshed = await f.call('workspace.preview', { id: f.id, viewId });
-    await f.call('workspace.preview_shown', { id: f.id, viewId, leaseVersion: refreshed.leaseVersion, visible: false });
-    const hidden = await replyRequest(input);
-    assert.equal(hidden.ok, false, 'A hidden pane must not spend its offer');
-    await f.call('workspace.preview_shown', { id: f.id, viewId, leaseVersion: refreshed.leaseVersion, visible: true });
-    await f.save(expoGood);
-    const current = await f.save(expoBad);
-    assert.equal(current.revision.revisionId, initial.revision.revisionId);
-    assert.ok(current.revision.generation > initial.revision.generation);
-  });
-  assert.equal((await replyRequest(stale)).ok, false);
-  assert.deepEqual(await f.launches(), []);
-
-  // Save after admission but before the scripted source tool reaches the existing write gate.
-  await tab.reload();
-  await requireOffer(tab, 'The new generation must get its own offer');
-  await f.script(expoFixed, { waitForFixture: 'allow-expo-write' });
-  await clickRepair(tab, async input => {
-    try {
-      assert.equal((await replyRequest(input)).ok, false, 'Active offer cannot launch again');
-      const deadline = Date.now() + 12_000;
-      while (!(await f.rows()).some(row => row.toolId === 'workspace.read')) {
-        assert.ok(Date.now() < deadline, 'The repair must read source before the owner edit');
-        await delay(25);
-      }
-      await f.save(expoBad + '// Edit after admission\n');
-    } finally { await writeFile(join(f.scratch, 'allow-expo-write'), ''); }
-  });
-  assert.match(JSON.stringify((await f.rows()).at(-1).result), /source changed|project changed/i);
-  assert.equal((await f.read()).files[expoPath], expoBad + '// Edit after admission\n');
-
-  for (const [index, candidate] of [expoBad, expoBad.replace('missing"', 'missing-other"')].entries()) {
-    await failExpo(f, expoBad + '// Independent change ' + index + '\n');
-    await tab.reload();
-    await requireOffer(tab, 'Independent owner edit rearmed Expo repair');
-    await f.script(candidate, { retry: expoFixed });
-    const before = await f.read();
-    const input = await clickRepair(tab);
-    assert.deepEqual(await f.read(), before);
-    const rows = (await f.rows()).slice(-2);
-    assert.equal(rows[0].result.isError, true, 'The failed export must reject the first source batch');
-    assert.equal(expoRuns.at(-1), candidate);
-    assert.match(JSON.stringify(rows[1].result), /one source batch/);
-    assert.equal((await replyRequest(input)).ok, false, 'A spent offer must stay spent');
-    await tab.reload();
-    await panel(tab).getByText('Preview repair stopped').waitFor();
-    await tab.getByRole('tab', { name: 'Code', exact: true }).click();
-    await tab.getByRole('tab', { name: 'Preview', exact: true }).click();
-    await panel(tab).getByText('Preview repair stopped').waitFor();
-    assert.equal(await action(tab).count(), 0);
-    assert.equal((await f.launches()).length, index + 2, 'Reloading or navigating retried the repair');
-  }
-});
-
-test('Expo repair Undo refuses the unbuildable prior draft', timeout, async t => {
-  const f = await setupExpo(t);
-  await failExpo(f);
-  const tab = await f.open();
-  await requireOffer(tab, 'Confirmed unbuildable saved Expo draft before checking its repair checkpoint');
-  await f.script(expoFixed);
-  await clickRepair(tab);
-  const before = await f.read();
-  const artifact = (await f.preview()).artifact;
-  await tab.getByRole('tab', { name: 'Diff', exact: true }).click();
-  const diff = tab.getByRole('tabpanel', { name: 'Diff' });
-  await diff.getByRole('button', { name: 'Undo', exact: true }).waitFor();
-  const builds = expoRuns.length;
-  const refused = responseFor(tab, 'workspace.undo_turn');
-  await undo(tab, { prior: expoBad });
-  const result = await refused;
-  assert.equal(result.ok(), false);
-  assert.ok((await result.json()).error?.includes(expoBroken));
-  assert.deepEqual(expoRuns.slice(builds), [expoBad], 'Undo must re-export the prior bytes before discarding them');
-  assert.deepEqual(await f.read(), before);
-  await exportHeading(f, artifact, 'Repaired export');
-
-  await tab.reload();
-  await tab.getByRole('tab', { name: 'Diff', exact: true }).click();
-  await diff.getByRole('button', { name: 'Undo', exact: true }).waitFor();
-  assert.ok((await diff.locator('pre').allTextContents()).includes(expoBad), 'Reopened Diff must show exact invalid prior bytes');
-  await f.write(expoGood);
-  const owner = await f.read();
-  const ownerArtifact = (await f.preview()).artifact;
-  const buildsBeforeConflict = expoRuns.length;
-  await undo(tab);
-  await tab.getByRole('alert').filter({ hasText: /changed outside that AI turn/ }).waitFor();
-  assert.equal(expoRuns.length, buildsBeforeConflict, 'A source conflict must refuse Undo before exporting');
-  assert.deepEqual(await f.read(), owner);
-  await exportHeading(f, ownerArtifact, 'Prior export');
-});
-
-test('Expo build repair only offers for saved web-export failures', timeout, async t => {
-  const f = await setupExpo(t, { installed: false, firstBuild: true });
-  const tab = await f.open();
-  await tab.getByRole('tab', { name: 'Preview', exact: true }).waitFor();
-  const setup = await f.preview();
-  assert.equal(setup.needsExpoSdk, true);
-  assert.equal(await action(tab).count(), 0);
-  await f.install();
-  await f.write();
-  const before = await f.read();
-  const rejected = await f.turn([{ toolId: 'workspace.write_files', input: { files: { [expoPath]: expoBad } } },
-    { toolId: 'workspace.preview_status', input: {}, read: true }], f.id);
-  assert.equal(rejected.results[0].isError, true, 'Agent candidate must fail its build gate');
-  const status = toolOutput(rejected.results[1], 'workspace.preview_status');
-  assert.equal(status.lastBuild.revision, null);
-  assert.ok(status.lastBuild.error.includes(expoBroken));
-  assertBuildOnly(status);
-  assert.deepEqual(await f.read(), before);
-  assert.equal(await action(tab).count(), 0);
-  await failExpo(f);
-  await requireOffer(tab, 'Positive control is a confirmed, saved web-export failure');
-  expoBootFailure = true;
-  try {
-    const buildAfterBootFailure = async () => {
-      const failure = await f.build();
-      assert.equal(failure.ok, false);
-      assert.match((await failure.json()).error, /Cannot find module '@expo\/cli'/);
-      const state = responseFor(tab, 'workspace.preview_repair_state');
-      await tab.reload();
-      return (await state).json();
-    };
-    const retained = await buildAfterBootFailure();
-    assert.ok(retained.offer && retained.diagnostic.includes(expoBroken),
-      'An Expo launcher failure must not replace the saved source diagnostic');
-    await f.save(expoBad + '// A separate source generation\n');
-    assert.deepEqual(await buildAfterBootFailure(), {}, 'An Expo launcher failure must not create a repair offer');
-  } finally { expoBootFailure = false; }
-  assert.deepEqual(f.phoneRequests, []);
-  assert.equal((await f.launches()).length, 1, 'Only the explicit rejected write probe may launch');
+  const f = await actionFixture(t, { scratchRoot, previewListeners: true, selectFixtureModel: model });
+  const { id } = await f.call('apps.create', { name: 'Expo build fixture', platform: 'expo' });
+  // The phone preview still needs the approved SDK download, so Preview keeps asking for it first.
+  assert.equal((await f.call('workspace.preview', { id })).needsExpoSdk, true);
+  const sdk = join(f.profile, 'expo', 'sdk-' + expoDependencies.expo);
+  await mkdir(join(sdk, 'node_modules', 'expo', 'bin'), { recursive: true });
+  await writeFile(join(sdk, 'node_modules', 'expo', 'bin', 'cli'), 'throw new Error("Unexpected real Expo invocation");');
+  await writeFile(join(sdk, '.installed'), '');
+  const revision = (await f.call('workspace.read_source', { id })).revision;
+  await f.call('workspace.write_files', { id, revision, files: { [expoPath]: expoGood, 'src/hooks.ts': 'export {};\n' } });
+  const built = await f.request('workspace.build', { id });
+  assert.equal(built.ok, true, await built.clone().text());
+  const view = await f.call('workspace.preview', { id });
+  assert.equal(view.artifact, null, 'A Mobile app has no web artifact');
+  assert.equal(view.error, undefined);
+  assert.equal(view.needsExpoSdk, undefined);
+  const tab = await f.page();
+  await tab.goto(f.url + '/workspace?app=' + id);
+  await tab.getByRole('tab', { name: 'Preview', exact: true }).click();
+  await tab.getByRole('region', { name: 'Real phone preview' }).waitFor();
+  assert.equal(await action(tab).count(), 0, 'No web-export failure exists to repair');
+  assert.deepEqual(expoRuns, [], 'Neither the write, the build nor Preview may run expo export');
 });
