@@ -1,6 +1,6 @@
 import { createStoredExecutionCredentialPort } from '@jini-ai/agent-runtime/providers/credentials';
 import { providerTurnAdapters, runProviderToolTurn, type ProviderToolResult, type ProviderToolTurnInput, type ProviderTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
-import { redactSecrets } from '@jini-ai/core';
+import { redactSecrets, redactValue } from '@jini-ai/core';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
 import { workspaceId, type ExecutionCredentials } from './credentials.ts';
 import { endpoint } from './vendor.ts';
@@ -25,24 +25,14 @@ export async function runHostedTurn({ credential, messages, system, tools, execu
     preserveNumericDiagnostic?: (call: Parameters<ProviderToolTurnInput['executeTool']>[0]) => boolean;
   }) {
   const safe = (text: string, redactPii: boolean, publicContract: boolean) => {
-    const redact = (input: string) => redactSecrets({ input }, { redactPii, exactSecrets: [credential.apiKey] });
+    // Public command contracts name ordinary fields `key` or `token`; mask only the provider key there.
+    const options = { redactPii, exactSecrets: [credential.apiKey], ...publicContract && { policy: 'exact-only' as const } };
     const prefix = /^\[jini:[a-z_]+\][^\n]*\n/.exec(text)?.[0] ?? '';
     try {
       // Redact JSON values rather than replacing delimiters in an already serialized result.
-      return prefix + JSON.stringify(JSON.parse(text.slice(prefix.length)), (key, value: unknown) => {
-        if (typeof value === 'string') {
-          const label = `${key}="jenzi-value-probe"`;
-          return !publicContract && key && redact(label) !== label ? '[redacted key]' : redact(value);
-        }
-        if (typeof value === 'number' && redactPii) {
-          const scrubbed = redact(String(value));
-          return scrubbed === String(value) ? value : scrubbed;
-        }
-        return value && typeof value === 'object' && !Array.isArray(value)
-          ? Object.fromEntries(Object.entries(value).map(([name, field]) => [redact(name), field])) : value;
-      });
+      return prefix + JSON.stringify(redactValue({ value: JSON.parse(text.slice(prefix.length)) }, options));
     } catch {
-      return redact(text);
+      return redactSecrets({ input: text }, options);
     }
   };
   let failed = false;
