@@ -1,7 +1,7 @@
 import { FONT_FAMILY, convertToExcalidrawElements, restoreElements } from '@excalidraw/excalidraw';
 import type { CanvasSnapshot } from '@jini-ai/canvas';
 import { excalidrawBoardScene } from '@jini-ai/canvas/adapters/excalidraw';
-import type { BoardSceneController, BoardSceneElement, BoardScenePort, BoardStorePort } from '@jini-ai/canvas/board';
+import { projectBoard, type BoardSceneController, type BoardSceneElement, type BoardScenePort, type BoardStorePort } from '@jini-ai/canvas/board';
 import { createElement, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ToggleEvent } from 'react';
 import { captureScreen, measureScreen } from './capture';
 import type { DesignHost } from './ports';
@@ -313,8 +313,8 @@ function canvasSnapshot(board: DesignBoard, sent: Map<string, Cached>, marks: Ma
   };
 }
 
-/** Wraps the Jini Excalidraw surface so the page's Fit board button can reach the editor. */
-function fitSurface() {
+/** Wraps the Jini Excalidraw surface so the page can fit the board and read the editor's scene. */
+function fitSurface(onScene: (scene: readonly BoardSceneElement[]) => void) {
   const live: { controller: BoardSceneController | null; scene: readonly BoardSceneElement[] } = { controller: null, scene: [] };
   const Base = excalidrawBoardScene.Surface;
   const Surface: BoardScenePort['Surface'] = props => {
@@ -326,10 +326,40 @@ function fitSurface() {
     }, [onConnect]);
     return createElement(Base, { ...props, onConnect: connect, onChange: change => {
       live.scene = change.scene;
+      onScene(change.scene);
       onChange(change);
     } });
   };
-  return { scene: { Surface }, fit: () => live.controller?.fit({ scene: live.scene }) };
+  return { live, scene: { Surface }, fit: () => live.controller?.fit({ scene: live.scene }) };
+}
+
+type Spot = Pick<BoardSceneElement, 'x' | 'y' | 'width'>;
+function cardSpots(scene: readonly BoardSceneElement[]) {
+  return new Map<string, Spot>(scene.flatMap(row => row.kind === 'drawing' ? [] : [[row.id, row]]));
+}
+const samePlace = (left: Spot, right: Spot) => left.x === right.x && left.y === right.y && left.width === right.width;
+/** True when every card in the editor sits where the board has it. */
+function inPlace(scene: readonly BoardSceneElement[], board: CanvasSnapshot) {
+  const spots = cardSpots(projectBoard({ board }));
+  return scene.every(row => row.kind === 'drawing' || (spots.has(row.id) && samePlace(spots.get(row.id)!, row)));
+}
+
+/**
+ * The owner's edit, measured against the board the editor last showed in place. The Jini editor
+ * calls any newer revision a conflict, even one that only measured a screen, so the page saves the
+ * edit itself: cards the owner moved, and the drawing, whose element versions settle each element.
+ */
+function ownerEdit(scene: readonly BoardSceneElement[], shown: CanvasSnapshot, latest: CanvasSnapshot) {
+  const before = cardSpots(projectBoard({ board: shown }));
+  const natural = new Map([...latest.screens, ...latest.items].map(row => [row.id, row.width]));
+  const items = scene.flatMap(row => {
+    const prior = before.get(row.id);
+    const width = natural.get(row.id);
+    if (row.kind === 'drawing' || !prior || !width || samePlace(prior, row)) return [];
+    return [{ id: row.id, x: row.x, y: row.y, ...(row.width === prior.width ? {} : { scale: row.width / width }) }];
+  });
+  const drawing = scene.flatMap(row => row.drawing && !row.drawing.isDeleted ? [row.drawing as DrawingElement] : []);
+  return { items, drawing };
 }
 
 /** Connects one Design board to the Jini board editor: drag, resize, draw, zoom and save. */
@@ -342,12 +372,25 @@ export function useBoardCanvas(board: DesignBoard, canvas: DesignCanvasHost) {
   const latest = useRef(snapshot);
   latest.current = snapshot;
   const listeners = useRef(new Set<(board: CanvasSnapshot) => void>());
-  useEffect(() => {
-    for (const listener of listeners.current) listener(snapshot);
-  }, [snapshot]);
-  const [surface] = useState(fitSurface);
+  // The last board whose cards the editor showed where the board has them. Owner moves count from here.
+  const shown = useRef(snapshot);
+  const [surface] = useState(() => fitSurface(scene => {
+    if (inPlace(scene, latest.current)) shown.current = latest.current;
+  }));
   // The editor keeps its own copy and asks the store for newer revisions. A remount starts it from the latest one.
   const [mounted, remount] = useState(() => ({ epoch: 0, board: snapshot }));
+  const restartAfter = useRef<number | undefined>(undefined);
+  // A conflict save remounts the editor once its revision arrives.
+  useEffect(() => {
+    if (restartAfter.current !== undefined && snapshot.revision > restartAfter.current) {
+      restartAfter.current = undefined;
+      shown.current = snapshot;
+      remount(current => ({ epoch: current.epoch + 1, board: snapshot }));
+      return;
+    }
+    if (inPlace(surface.live.scene, snapshot)) shown.current = snapshot;
+    for (const listener of listeners.current) listener(snapshot);
+  }, [snapshot]);
   const [store] = useState<BoardStorePort>(() => ({
     read: async () => latest.current,
     subscribe: ({ onSnapshot }) => {
@@ -376,10 +419,19 @@ export function useBoardCanvas(board: DesignBoard, canvas: DesignCanvasHost) {
       return;
     }
     failedAt.current = latest.current.revision;
-    host.current.warn('The board changed while you were editing. It has been reloaded; repeat your last change.');
-    remount(current => ({ epoch: current.epoch + 1, board: latest.current }));
-    host.current.reload();
-  }, []);
+    const { items, drawing } = ownerEdit(surface.live.scene, shown.current, latest.current);
+    void host.current.invoke('design.board.layout', { id: host.current.appId, boardId: latest.current.id,
+      expectedRevision: shown.current.revision, items, drawing }).then(() => {
+      // Remount once the saved revision arrives, so the new editor starts from the owner's edit.
+      restartAfter.current = failedAt.current;
+      host.current.reload();
+    }, () => {
+      host.current.warn('Board changes could not be saved. Reload the page and try again.');
+      shown.current = latest.current;
+      remount(current => ({ epoch: current.epoch + 1, board: latest.current }));
+      host.current.reload();
+    });
+  }, [surface]);
   const onSelection = useCallback((ids: readonly string[]) => {
     if (ids.length === 1 && latest.current.screens.some(screen => screen.id === ids[0])) host.current.select(ids[0]);
   }, []);
