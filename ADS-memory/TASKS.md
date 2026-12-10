@@ -1,9 +1,21 @@
 # Jenzi — task list
 
 Working list, kept current by the coordinator session. Committed so it survives
-any session ending. Last updated: 2026-12-04.
+any session ending. Last updated: 2026-12-10.
 
 Ports: studio `:5273` · admin `:5373` · server `:5473`.
+
+---
+
+## Now (2026-12-10): Web, Mobile or Both apps (branch `jenzi/backlog-1210`)
+Spec: `ADS-memory/specs/web-mobile-both/spec.md`. It is waiting for the owner's OK.
+- [ ] Slice 1: kind label, Preview by kind, remove the Expo row and the Expo web export.
+- [ ] Slice 2: core/mobile/web starter, core boundary guards, bundle check before the QR.
+- [ ] Slice 3: "+ Add web face" / "+ Add phone face" (prove it on one small app).
+- [ ] Slice 4: the chat loads all Expo plugin skills (waits on Jini 0.7.13 and the owner's OK to publish).
+- [ ] CI red from today: "closing the shell during the first dependency scan" fails with EACCES on a read-only plugin CHANGELOG.md (the Vite close fix).
+- [ ] Metro came up on 5419, not 5418 as the port plan says.
+- Filed with Jini: the Expo UI skills still say SDK 55 and that a native rebuild is needed (shared-lessons inbox).
 
 ---
 
