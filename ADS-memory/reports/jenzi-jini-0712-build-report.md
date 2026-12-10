@@ -8,3 +8,15 @@
 - **Phase B: YES (proved by code reading; needs CI).** The authenticated `createMcpHttpHandler` four-tool mount pages oversized delegated results through `execute_readonly_delegated_tool → read_tool_result`, but only when the host passes `resultScope`; without it there is no paging. The evidence, the cut and the proof order are in plans/jini-0711-switch.md §6a. No Tovu gap was filed.
 - **CI:** `.github/workflows/ci.yml` now also runs on pushes to `jenzi/**`.
 - **Skipped:** no tests, tsc, dev servers or browsers were run locally (owner rule). The "red if you drop redaction" step was dropped, and the Cloud env setup ignored, as instructed. The native cut itself is not built.
+
+## [Jenzi] Jini `redactValue` leaves PII-like numbers unmasked under `redactPii` (OPEN)
+- **Symptom:** with `redactPii` on, a hosted (BYOK) tool result `{"phone":5551234567}` reaches the provider unmasked. Test `apps/shell/e2e/ai-tool-coverage.test.mjs` › "Hosted results mask PII-like numbers…" (8b93442) fails on purpose until the fix lands.
+- **5 Whys:**
+  1. Why does it reach the provider? `turn.ts` `safe()` passes the parsed JSON to `redactValue`. A probe of 0.7.12 shows `redactValue({phone:5551234567},{redactPii:true})` returns it unchanged, while `redactSecrets('5551234567')` gives `[REDACTED:phone]`.
+  2. Why is it unchanged? `redactJsonValue` returns an unlabeled number as-is: `typeof input === 'number' → labeled ? LABELED_MASK : input`, core `dist/redact.js:88–89`. Only strings are PII-scanned.
+  3. Why did Jenzi lose numeric masking? Commit 086b8a0 replaced Jenzi's walker, which scrubbed numbers under `redactPii` (the reason `preserveNumericDiagnostic` exists), with `redactValue`. It assumed parity without checking numbers.
+  4. Why did no test catch it? The hosted-redaction test covers only a memory diagnostic (numbers preserved) and a public contract example. No test had a numeric PII value with `redactPii` on.
+  5. Why does Jini differ? `redactValue` keeps numbers as diagnostics and has no way to scan them when `redactPii` is on. So `redactPii` is weaker for JSON than for text, without saying so.
+- **Root:** Jini redactValue skips unlabeled numbers even with redactPii; Jenzi swapped its walker without a numeric-PII test. **Layer:** Jini (app test gap).
+- **Proposed Jini fix:** honour `redactPii` for numbers in `redactJsonValue`. When `redactPii` is on, pass `String(input)` through `redactSecrets` and return the masked string if it changed; otherwise keep the number.
+- **Jenzi stopgap (planned, not pushed):** a `JSON.parse` reviver in `turn.ts`. When `redactPii` is on, it turns a number into its string only if `redactSecrets` would change it.
