@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { defaultAdminTheme } from '@jini-ai/ui/theme';
-import { chromium, errors } from 'playwright';
+import { chromium } from 'playwright';
 import { actionFixture, toolOutput, unseal } from './action-fixture.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';
 import { startShell } from '../server/start.mjs';
@@ -18,7 +18,7 @@ const computed = node => node.evaluate(el => {
 const choice = (tab, group, name) => tab.getByRole('radiogroup', { name: group }).getByRole('radio', { name, exact: true });
 const checked = async (tab, group) => tab.getByRole('radiogroup', { name: group }).getByRole('radio', { checked: true }).getAttribute('aria-label');
 
-test('Plain shell finishes loading and Apps works while Glide Google Fonts stalls', { timeout: 65_000 }, async t => {
+test('Plain shell paints Glide in Inter Tight served by Jenzi, never by Google Fonts', { timeout: 65_000 }, async t => {
   assert.ok(scratchRoot, 'Set JENZI_TEST_SCRATCH_ROOT to an isolated test directory');
   await mkdir(scratchRoot, { recursive: true });
   const scratch = await mkdtemp(join(scratchRoot, 'offline-font-'));
@@ -38,35 +38,28 @@ test('Plain shell finishes loading and Apps works while Glide Google Fonts stall
   shell = await startShell({ repoRoot, defaultDataDir: join(scratch, 'profile') });
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
   const tab = await browser.newPage();
-  await tab.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());
-  const intercepted = Promise.withResolvers();
-  const release = Promise.withResolvers();
-  await tab.route('https://fonts.googleapis.com/**', async route => {
-    intercepted.resolve(route.request().url());
-    await release.promise;
-    await route.abort('internetdisconnected');
-  });
-  try {
-    await tab.goto(shell.url, { waitUntil: 'commit' });
-    const url = await Promise.race([intercepted.promise, new Promise(resolve => setTimeout(resolve, 35_000, '').unref())]);
-    assert.match(url, /family=Inter\+Tight:.*family=JetBrains\+Mono:/);
-    try {
-      await tab.waitForLoadState('load', { timeout: 4_000 });
-    } catch (error) {
-      if (!(error instanceof errors.TimeoutError)) throw error;
-      const state = await tab.evaluate(() => document.readyState);
-      assert.fail(`Expected document.readyState to reach complete within 4 seconds while Google Fonts was pending, got ${state}`);
-    }
-    assert.equal(await tab.evaluate(() => document.readyState), 'complete');
-    const font = await tab.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--font-ui'));
-    assert.match(font, /Inter Tight.*system-ui/, 'Glide keeps its fallback stack while the font request is pending');
-    await tab.getByRole('link', { name: 'Apps', exact: true }).click({ timeout: 4_000 });
-    await tab.waitForURL(shell.url + '/apps', { timeout: 4_000 });
-    await tab.getByRole('button', { name: 'New app', exact: true }).click({ timeout: 4_000 });
-    await tab.getByRole('form', { name: 'New app', exact: true }).waitFor({ timeout: 4_000 });
-  } finally {
-    release.resolve();
-  }
+  // Every frame's requests, including ones the runtime defers until after window load.
+  const requests = [];
+  tab.on('request', request => requests.push(request.url()));
+  await tab.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort('internetdisconnected'));
+  await tab.goto(shell.url, { waitUntil: 'load', timeout: 35_000 });
+  await tab.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor({ timeout: 8_000 });
+  await tab.evaluate(() => document.fonts.ready);
+  const font = await tab.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--font-ui'));
+  assert.match(font, /^\s*["']Inter Tight["'], .*system-ui/, 'Glide names Inter Tight first, with its fallback stack');
+  const heading = await tab.getByRole('heading', { name: 'Dashboard', exact: true }).evaluate(el => getComputedStyle(el).fontFamily);
+  assert.match(heading, /^"?Inter Tight"?,/, 'The Dashboard heading is not set in Inter Tight');
+  const loaded = await tab.evaluate(() => [...document.fonts]
+    .filter(face => face.family.replace(/["']/g, '') === 'Inter Tight' && face.status === 'loaded').length);
+  assert.ok(loaded > 0, 'No Inter Tight face finished loading');
+  const served = requests.filter(url => url.startsWith(shell.url + '/') && /\/inter-tight-latin-wght-normal\.woff2$/.test(new URL(url).pathname));
+  assert.ok(served.length > 0, 'Inter Tight did not come from the Jenzi shell: ' + JSON.stringify(requests.filter(url => /\.woff2/.test(url))));
+  await tab.getByRole('link', { name: 'Apps', exact: true }).click({ timeout: 4_000 });
+  await tab.waitForURL(shell.url + '/apps', { timeout: 4_000 });
+  await tab.getByRole('button', { name: 'New app', exact: true }).click({ timeout: 4_000 });
+  await tab.getByRole('form', { name: 'New app', exact: true }).waitFor({ timeout: 4_000 });
+  const google = requests.filter(url => ['fonts.googleapis.com', 'fonts.gstatic.com'].includes(new URL(url).hostname));
+  assert.deepEqual(google, [], 'The shell asked Google Fonts for a font');
 });
 
 test('Appearance switches design system, mode and font on Jini components and shell pages, live and persisted per install', { timeout: 150_000 }, async t => {

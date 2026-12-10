@@ -80,14 +80,15 @@ test('First paint survives a stalled font', timeout, async t => {
   const page = await browser.newPage();
   const font = gate();
   const outside = [];
+  // Glide's Inter Tight is self-hosted. Hold its files to prove first paint never waits for them.
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin === f.url) return route.continue();
-    if (url.hostname === 'fonts.googleapis.com' && route.request().resourceType() === 'stylesheet') {
+    if (url.origin === f.url && url.pathname.endsWith('.woff2')) {
       font.entered.resolve();
       await font.release.promise;
-      return route.fulfill({ contentType: 'text/css', body: '' });
+      return route.continue();
     }
+    if (url.origin === f.url) return route.continue();
     outside.push(url.origin);
     return route.abort();
   });
@@ -95,9 +96,9 @@ test('First paint survives a stalled font', timeout, async t => {
   try {
     await navigation;
     await Promise.race([font.entered.promise, page.waitForEvent('close').then(() => assert.fail('Browser closed before the font request'))]);
-    await t.test('Visible shell and FCP while the stylesheet is still withheld', async () => {
+    await t.test('Visible shell and FCP while the font file is still withheld', async () => {
       await page.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor({ timeout: 7000 }).catch(() =>
-        assert.fail('The held Glide stylesheet prevents the Dashboard from becoming visible'));
+        assert.fail('The held Glide font prevents the Dashboard from becoming visible'));
       const entry = await page.waitForFunction(() => performance.getEntriesByName('first-contentful-paint')[0]?.startTime,
         undefined, { timeout: 7000 });
       timed(t, 'navigation to cold FCP', await entry.jsonValue(), 2500);

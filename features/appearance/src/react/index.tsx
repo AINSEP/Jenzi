@@ -9,9 +9,6 @@ import { modeIcons, useAddDesignSystem, useAppearance, useCarousel, useEffective
 import './appearance.css';
 
 const modeLabels: Record<ColorMode, string> = { light: 'Light', dark: 'Dark', system: 'System' };
-// One request loads every specimen so the font list shows each face in its own type.
-const specimenFonts = 'https://fonts.googleapis.com/css2?' + fonts.filter(font => font.family)
-  .map(font => 'family=' + font.family.replace(/ /g, '+') + ':wght@300;500').join('&') + '&display=swap';
 
 /** A miniature of the shell, half light and half dark, painted from the theme's own colours. */
 function Preview({ colours }: { colours: Colours }) {
@@ -84,7 +81,6 @@ export function Appearance({ Header, port }: { Header: ComponentType<{ title: st
   // webkitdirectory is not in React's input props; set it on the element.
   const folderInput = (input: HTMLInputElement | null) => { if (input) input.webkitdirectory = true; };
   return <section className="jini-page appearance-page">
-    <link rel="stylesheet" href={specimenFonts} precedence="jenzi-font-specimens" />
     <Header title={t('Appearance')} description={t('How Jenzi looks on this computer. Every change applies at once.')} />
     {error && <Notice tone="danger">{error}</Notice>}
 

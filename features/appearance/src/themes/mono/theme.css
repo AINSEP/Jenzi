@@ -1,7 +1,6 @@
 /* Mono — pure black and white, no accent colour.
    Hard ink lines, tight corners and Geist. Edit a value here to change Mono everywhere.
    Only custom properties are allowed in a theme file. */
-@import url('https://fonts.googleapis.com/css2?family=Geist:wght@300..700&family=Geist+Mono:wght@400;500&display=swap');
 
 :root {
   /* Fonts: UI text, large titles, code. */

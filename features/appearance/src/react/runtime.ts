@@ -6,14 +6,15 @@ import {
 } from '../shared/appearance';
 import { composeThemeCss } from '../shared/theme-package';
 import { themePackages } from '../themes';
+import { localFontCss } from '../themes/fonts';
 import { jiniFallbackCss } from '../themes/jini-fallback';
 
 /**
  * Applies the look outside React so it can paint before the first render, on the preview
  * route too. The built-in theme.css and an imported one each get their own <style> at the
- * end of <head> so their tokens win. Google Fonts load after window load, while the tokens
- * paint immediately with their fallback stacks. Font and accent choices are inline on
- * <html>, so they beat any theme.
+ * end of <head> so their tokens win. Every built-in font is self-hosted (themes/fonts.ts), so
+ * nothing here reaches the network. An imported theme's Google Fonts @import loads only after
+ * window load. Font and accent choices are inline on <html>, so they beat any theme.
  */
 const cacheKey = 'jenzi-appearance';
 const legacyModeKey = 'jenzi-shell-color-scheme';
@@ -57,7 +58,7 @@ export function baseTheme(look: AppearanceState): BuiltInThemeId {
 const applyAfterLoad = () => apply(state);
 
 function apply(look: AppearanceState) {
-  // A remote @import (or the owner's font link) can keep startup at `interactive` offline.
+  // An imported theme's remote @import can keep startup at `interactive` offline.
   const loaded = document.readyState === 'complete';
   if (!loaded) window.addEventListener('load', applyAfterLoad, { once: true });
   const startupCss = (css: string) => loaded ? css : splitThemeCss(css).rules;
@@ -66,6 +67,8 @@ function apply(look: AppearanceState) {
   // Jini's default theme sits underneath every theme (themes/jini-fallback.ts), so a missing token falls back to Jini.
   const fallback = sheet('jenzi-theme-jini-default');
   if (fallback.textContent !== jiniFallbackCss) fallback.textContent = jiniFallbackCss;
+  const faces = sheet('jenzi-local-fonts');
+  if (faces.textContent !== localFontCss) faces.textContent = localFontCss;
   const base = sheet('jenzi-theme-base');
   const css = startupCss(themePackages[baseTheme(look)].css);
   if (base.textContent !== css) base.textContent = css;
@@ -76,23 +79,11 @@ function apply(look: AppearanceState) {
   applyFonts(custom?.fonts?.length ? custom.id : '');
 
   const font = fonts.find(item => item.id === look.font && item.family);
-  let link = document.getElementById('jenzi-font') as HTMLLinkElement | null;
   if (font) {
-    if (loaded) {
-      const href = 'https://fonts.googleapis.com/css2?family=' + font.family.replace(/ /g, '+') + ':wght@300;400;500;600;700&display=swap';
-      if (!link) {
-        link = document.createElement('link');
-        link.id = 'jenzi-font';
-        link.rel = 'stylesheet';
-        document.head.append(link);
-      }
-      if (link.href !== href) link.href = href;
-    }
     const family = `'${font.family}', -apple-system, BlinkMacSystemFont, system-ui, sans-serif`;
     root.style.setProperty('--font-ui', family);
     root.style.setProperty('--font-display', family);
   } else {
-    link?.remove();
     root.style.removeProperty('--font-ui');
     root.style.removeProperty('--font-display');
   }

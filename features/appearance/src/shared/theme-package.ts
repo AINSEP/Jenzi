@@ -25,12 +25,8 @@ const familyName = /^[A-Za-z0-9][A-Za-z0-9 _-]{0,59}$/;
 const fontPath = /^fonts\/[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.woff2$/;
 const fontWeight = /^(?:[1-9]\d{0,2}|1000)(?: (?:[1-9]\d{0,2}|1000))?$/;
 
-const lookOptions = {
-  ...themeCssOptions,
-  fontChoices: fonts.map(font => font.family ? { ...font,
-    importUrl: 'https://fonts.googleapis.com/css2?family=' + font.family.replace(/ /g, '+') + ':wght@300;400;500;600;700&display=swap',
-  } : font),
-} satisfies LookOptions;
+// No importUrl: Jenzi serves every picker font itself, so an export never points at Google Fonts.
+const lookOptions = { ...themeCssOptions, fontChoices: fonts } satisfies LookOptions;
 
 // In Jenzi's browser cascade, a scheme selector in any sheet outranks plain :root.
 // Send Jini one sheet with the imports lifted first so it resolves the same cascade.

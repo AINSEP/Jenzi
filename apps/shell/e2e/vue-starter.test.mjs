@@ -22,9 +22,7 @@ test('Vue New App seeds source and renders an interactive Preview offline', { ti
     const request = route.request();
     const target = new URL(request.url());
     if (target.origin === url) return route.continue();
-    // The shell may ask for its own font stylesheet. Serve it locally, never from the network.
-    if (request.resourceType() === 'stylesheet' && target.origin === 'https://fonts.googleapis.com'
-        && !request.frame().parentFrame()) return route.fulfill({ contentType: 'text/css', body: '' });
+    // Fonts included: Jenzi serves its own, so even Google Fonts counts as an external request.
     external.push(target.href);
     return route.abort();
   });

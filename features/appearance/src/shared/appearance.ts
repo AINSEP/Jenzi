@@ -15,7 +15,7 @@ export const builtInThemes = [
 ] as const;
 export type BuiltInThemeId = typeof builtInThemes[number]['id'];
 
-/** `theme` keeps the design system's own font. The others load from Google Fonts like the themes do. */
+/** `theme` keeps the design system's own font. Jenzi serves the others itself (themes/fonts.ts), like the themes' fonts. */
 export const fonts = [
   { id: 'theme', label: 'Theme default', family: '' },
   { id: 'inter-tight', label: 'Inter Tight', family: 'Inter Tight' },

@@ -105,12 +105,6 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
       // The real linked web export and Board API have dedicated loopback listeners.
       if (previewRange && url.protocol === 'http:' && (url.hostname === '127.0.0.1' || url.hostname === '[::1]') &&
         Number(url.port) >= Number(previewRange[1]) && Number(url.port) <= Number(previewRange[2])) return route.fallback();
-      // Resolve the shell's optional stylesheet locally. No font downloads or
-      // console errors from the intentional offline fallback.
-      if (request.resourceType() === 'stylesheet' && url.href ===
-        'https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap') {
-        return route.fulfill({ contentType: 'text/css', body: '' });
-      }
       return route.abort();
     });
     const tab = await context.newPage();
