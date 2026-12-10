@@ -48,8 +48,8 @@ export interface ChatRuntimePorts<S extends Snapshot, B extends BrowserSession, 
   versions: ErrorReporterPorts['versions'];
   invalidInput: (message: string) => Error;
   launchOptions: (preferSubagents: boolean | undefined, agentId: string, agyApproved?: boolean, repair?: boolean) => RuntimeBuildOptions;
-  /** expoLandingInstruction replaces the Preview check for Expo-only apps, whose Preview is the phone QR code. */
-  guidance: { ownerApprovalInstruction: string; resultLandingInstruction: string; expoLandingInstruction: string };
+  /** Prompt lines every turn keeps: owner approval, and the pointer to the host guide that holds landing and Preview rules. */
+  guidance: { ownerApprovalInstruction: string; guideInstruction: string };
   connectors: { bridge: Connector; legacyAgy: Connector };
   bridge: (scopeOf: (input: { runId: string }) => Scope | null | undefined) => AssistantHostRequired<Scope, undefined, ChatMessage>['app'];
   browser: {

@@ -8,7 +8,7 @@ import { runHostedTurn } from '@jenzi/ai-providers/server';
 import type { ProviderTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { appIdPattern, type WorkspaceSource } from '../../../src/shared/contracts.ts';
 import { launchOptions } from '../../../src/shared/engine-policy.ts';
-import { expoLandingInstruction, ownerApprovalInstruction, resultLandingInstruction } from '../../agent-guidance.ts';
+import { guideInstruction, ownerApprovalInstruction } from '../../agent-guidance.ts';
 import { ainsepRegistrations, ainsepRun, browserGate, loadAinsepTools } from '../../ainsep-tools.ts';
 import { bindCommands } from '../../commands.ts';
 import { createAssistantBridge, routeHost } from '../../daemon-http.ts';
@@ -31,7 +31,7 @@ export function bindChat({ dataDir, repoRoot, origin, projects, portPlan, observ
   const history = createChatHistory(dataDir, projects.readApp, { isAppId: value => appIdPattern.test(value), invalidInput, object, string });
   const runtime = createAgentRuntime<WorkspaceSource, ReturnType<typeof ainsepRun>, AgentToolScope>(dataDir, repoRoot, {
     operator, reporter, versions, invalidInput, launchOptions, installedSkills,
-    guidance: { ownerApprovalInstruction, resultLandingInstruction, expoLandingInstruction },
+    guidance: { ownerApprovalInstruction, guideInstruction },
     connectors: { bridge: connector(new URL('../../mcp-observer.mjs', import.meta.url)),
       legacyAgy: connector(new URL('../../ainsep-agy.mjs', import.meta.url)) },
     bridge: scopeOf => createAssistantBridge(portPlan, scopeOf, observability),

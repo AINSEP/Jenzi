@@ -30,12 +30,12 @@ const design = {
   digest: 'b893c5fcc1a21e039dfcaa00422519e573cae9aa20d2bf637dffc48676544328',
   allowPaths: ['plugin.json', 'skills', 'LICENSE', 'NOTICE'],
 } as const;
-const guide = { pluginId: 'how-jenzi-works', version: '1.4.0' } as const;
+const guide = { pluginId: 'how-jenzi-works', version: '1.5.0' } as const;
 export const bundledGuidanceIds = [guide, ...jiniPins, design].map(({ pluginId }) => pluginId);
 const require = createRequire(import.meta.url);
 
 const navigation: Partial<Record<string, string>> = {
-  agent_plugin_how_jenzi_works: 'How Jenzi works. Read the project, preview, revision, and owner-approval guide.',
+  agent_plugin_how_jenzi_works: 'How Jenzi works. Read the guide to Jenzi pages and tools, where to land when you finish, Preview by app kind, revisions and owner approval.',
   agent_plugin_software_engineering: 'Software engineering skills for implementation, architecture, debugging, testing, and review. Omit skill for the router or request a named skill and optional supporting file.',
   agent_plugin_operations: 'Operations skills for deployment, infrastructure, incident response, and observability. Use jini-observability-boundaries for observability error boundaries.',
   agent_plugin_ui_ux_design: 'Read ui-ux-design and the relevant design skills before building or restyling any screen. Use interface-design for app screens and frontend-accessibility to verify the result. Request a named skill and optional supporting file.',
@@ -65,9 +65,8 @@ export function platformGuidancePrompt({ platform, toolIds }: { platform?: strin
 }
 
 export const ownerApprovalInstruction = 'Ask the owner before you download, publish, send, spend, or delete, including with native tools. State the exact action, source or destination, scope, and expected cost if relevant. Wait for explicit approval of those details. If denied, unanswered, or the details change, do not act. Ordinary local edits and builds that do not need downloads may proceed.';
-// Owner 12-06 (97c2c14): an Expo-only app's Preview is the phone QR panel, with no running app to check.
-export const expoLandingInstruction = 'This is an Expo app, so Preview shows only the phone QR code. When you open Preview for it, tell the user to scan the QR code with Expo Go on their phone to try the app. Do not tell them to check the app in Preview.';
-export const resultLandingInstruction = 'When you finish visible work from chat or the dock, make apps.open your last tool call. For Settings, Appearance, Secrets, Trash, Plugins, Agent plugins, Skills or Integrations use shell.open_page. For an explicit history request use shell.back or shell.forward instead. Open the result once, after saving and verifying, with the changed item selected when supported. Use Preview for visual changes or linked sample app tasks, Code with file for code edits, Diff for a successful source undo, Phone for phone controls, or Design with boardId and screenId for a design screen. Skip navigation when the owner asks to stay or the answer is chat-only. Only when apps.open queues the destination, tell the user where they landed, for example “Opened Code on src/App.tsx.” Use shell.page_context for the user’s starting page and typed Jenzi commands for fields. Do not click Jenzi’s UI.';
+// Owner 12-10: one-off landing and Preview rules live in the how-jenzi-works guide; the prompt only points to it.
+export const guideInstruction = 'For Jenzi pages and tools, where to land the owner when you finish visible work, and what Preview shows for Web, Mobile and Both apps, read the Jenzi guide with agent_plugin_how_jenzi_works.';
 
 export function frontmatterField({ markdown, key }: { markdown: string; key: string }) {
   const block = /^---\r?\n([\s\S]*?)\r?\n---/.exec(markdown)?.[1];
