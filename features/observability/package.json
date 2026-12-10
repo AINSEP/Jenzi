@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Tovu-derived local incident storage and Jenzi observability host bindings.",
   "exports": {
+    ".": "./src/index.ts",
     "./react": "./src/react/index.tsx",
     "./server": "./src/server/index.ts"
   },

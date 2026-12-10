@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Private per-app storage and runtime bindings for generated React apps.",
   "exports": {
+    ".": "./src/index.ts",
     "./react": "./src/react/index.tsx",
     "./server": "./src/server/index.ts",
     "./server/tools": "./src/server/tools.ts"

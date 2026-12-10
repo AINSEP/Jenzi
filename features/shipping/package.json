@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    ".": "./src/index.ts",
     "./react": "./src/react/index.tsx",
     "./server": "./src/server/index.ts"
   },
