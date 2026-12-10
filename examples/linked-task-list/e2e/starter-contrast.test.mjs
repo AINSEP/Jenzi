@@ -10,7 +10,7 @@ import { chromium } from '../../../apps/shell/node_modules/playwright/index.mjs'
 import { initialBoard, reduceBoard } from '../packages/core/logic.ts';
 
 const example = fileURLToPath(new URL('../', import.meta.url));
-const builder = fileURLToPath(new URL('../../../apps/shell/server/linked-web-build.mjs', import.meta.url));
+const builder = fileURLToPath(new URL('../../../features/preview/src/server/linked-web-build.mjs', import.meta.url));
 const scratch = process.env.JENZI_TEST_SCRATCH ?? join(homedir(), '.local/share/jenzi-test-scratch/fix-starter-contrast');
 const mime = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
 const minimum = 3;
