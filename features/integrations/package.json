@@ -9,7 +9,7 @@
     "./tools": "./src/tools.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsrs --noEmit"
   },
   "peerDependencies": {
     "react": "19.2.4",

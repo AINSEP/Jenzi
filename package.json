@@ -9,6 +9,9 @@
     "dev": "pnpm desktop",
     "test": "vitest run --passWithNoTests",
     "typecheck": "pnpm -r --if-present run typecheck",
+    "lint:ox": "oxlint -c .oxlintrc.json",
+    "lint": "pnpm lint:ox",
+    "check:quick": "pnpm lint:ox && pnpm typecheck",
     "browser": "pnpm --filter @jenzi/shell browser",
     "jenzi:boundaries": "node development/scripts/boundaries.mjs",
     "jenzi:boundaries:ci": "node development/scripts/boundaries.mjs --check-baseline"
