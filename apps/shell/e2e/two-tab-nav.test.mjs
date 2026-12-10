@@ -142,6 +142,31 @@ test('two-tab sidebar: Jenzi holds the workshop, the app tab holds the selected 
   assert.equal(await selectedTab(tabs), 'Jenzi');
 });
 
+// Spec web-mobile-both slice 1: each app shows its kind beside its name, and only apps with a
+// phone face (Mobile or Both) get the Expo row. Vue used to get it by mistake (platform !== 'react').
+test('two-tab sidebar: the kind label sits beside the app name and the Expo row shows only for Mobile and Both', { timeout: 120_000 }, async t => {
+  const { apps, tab, tabs, panel, switcher, url, call } = await sidebarPage(t, apps => '/workspace?app=' + apps.react.id);
+  const vue = await call('apps.create', { name: 'Recipe Cards', platform: 'vue' });
+  const expo = await call('apps.create', { name: 'Dock Check', platform: 'expo' });
+  const cases = [[apps.react, 'Web', false], [vue, 'Web', false], [expo, 'Mobile', true], [apps.linked, 'Both', true]];
+  for (const [app, kind, expoRow] of cases) {
+    await tab.goto(url + '/workspace?app=' + app.id);
+    await tabs.getByRole('tab', { name: app.name, exact: true, selected: true }).waitFor(visible);
+    const head = panel.locator('.jenzi-app-nav-head');
+    await head.locator('.jenzi-app-nav-name', { hasText: app.name }).waitFor(visible);
+    await head.locator('.jenzi-app-nav-kind').waitFor(visible);
+    assert.equal((await head.locator('.jenzi-app-nav-kind').innerText()).trim(), kind, `${app.name} is labelled ${kind}`);
+    await panel.getByRole('link', { name: 'Build', exact: true }).waitFor(visible);
+    assert.equal(await panel.getByRole('link', { name: 'Expo', exact: true }).count(), Number(expoRow),
+      `${app.name} (${kind}) ${expoRow ? 'shows' : 'hides'} the Expo row`);
+  }
+  // Switching from a Mobile app's Expo page to a Web app lands on Preview, never a missing Expo page.
+  await tab.goto(url + '/expo?app=' + expo.id);
+  await panel.getByRole('link', { name: 'Expo', exact: true }).waitFor(visible);
+  await switcher.selectOption({ label: 'Chore Board' });
+  await tab.waitForURL(target => target.searchParams.get('app') === apps.react.id && target.pathname === '/workspace');
+});
+
 test('two-tab sidebar: the App admin rows retain their section across React and linked apps', { timeout: 120_000 }, async t => {
   const { apps, tab, tabs, panel, switcher, url } = await sidebarPage(t, apps => '/workspace?app=' + apps.react.id);
   await tabs.getByRole('tab', { name: 'Chore Board', exact: true, selected: true }).waitFor(visible);
