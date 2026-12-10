@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { actionFixture } from './action-fixture.mjs';
+
+const phoneWidth = 390;
+
+async function openBoard(t, screens) {
+  const fixture = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT });
+  const { call, page } = fixture;
+  const { id } = await call('apps.create', { name: 'Editable board', platform: 'react' });
+  const { id: boardId } = await call('design.board.create', { id, title: 'Editable board' });
+  const added = [];
+  for (const [title, x, y] of screens) {
+    added.push(await call('design.screen.add', { id, boardId, title, frame: 'phone', x, y, html: '<h1>' + title + '</h1>' }));
+  }
+  const tab = await page('/design?app=' + id + '&board=' + boardId);
+  const errors = [];
+  tab.on('pageerror', error => errors.push(error.message));
+  for (const [title] of screens) {
+    await tab.frameLocator(`iframe[title="${title}"]`).getByRole('heading', { name: title }).waitFor({ timeout: 30_000 });
+  }
+  // Opening measures each screen. Edit once those saves have landed and the page has polled them.
+  let revision = -1;
+  for (let quiet = 0, attempt = 0; quiet < 4 && attempt < 80; attempt++) {
+    const next = (await call('design.board.open', { id, boardId })).revision;
+    quiet = next === revision ? quiet + 1 : 0;
+    revision = next;
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  await tab.waitForTimeout(1_800);
+  return { ...fixture, id, boardId, added, tab, errors };
+}
+
+const card = (tab, title) => tab.locator('.design-canvas .design-screen').filter({ has: tab.locator(`iframe[title="${title}"]`) });
+const box = async locator => {
+  const bounds = await locator.boundingBox();
+  assert.ok(bounds, 'The card is on screen');
+  return bounds;
+};
+
+async function settledBoard(call, id, boardId, done) {
+  let board;
+  for (let attempt = 0; attempt < 60; attempt++) {
+    board = await call('design.board.open', { id, boardId });
+    if (done(board)) return board;
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  return board;
+}
+
+test('the Design board offers drawing tools and zoom controls', { timeout: 120_000 }, async t => {
+  const { tab, call, id, boardId, errors } = await openBoard(t, [['Welcome', 0, 0], ['Sign in', 480, 0]]);
+  const canvas = tab.locator('.design-canvas');
+  for (const tool of ['selection', 'hand', 'rectangle', 'ellipse', 'arrow', 'text', 'freedraw', 'eraser']) {
+    await canvas.getByTestId('toolbar-' + tool).waitFor({ timeout: 10_000 }).catch(() => assert.fail('The ' + tool + ' tool is missing'));
+  }
+  await canvas.getByTestId('button-undo').waitFor();
+  await canvas.getByTestId('button-redo').waitFor();
+  await canvas.getByRole('button', { name: 'Fit board', exact: true }).click();
+
+  const fitted = (await box(card(tab, 'Welcome'))).width;
+  const zoomIn = canvas.getByRole('button', { name: 'Zoom in', exact: true });
+  await zoomIn.click();
+  await zoomIn.click();
+  await tab.waitForTimeout(300);
+  const zoomed = (await box(card(tab, 'Welcome'))).width;
+  assert.ok(zoomed > fitted * 1.1, 'Zoom in makes the screens larger: ' + JSON.stringify({ fitted, zoomed }));
+  await canvas.getByRole('button', { name: 'Zoom out', exact: true }).click();
+  await tab.waitForTimeout(300);
+  assert.ok((await box(card(tab, 'Welcome'))).width < zoomed, 'Zoom out makes them smaller');
+  await canvas.getByRole('button', { name: 'Fit board', exact: true }).click();
+  await tab.waitForTimeout(300);
+  assert.ok(Math.abs((await box(card(tab, 'Welcome'))).width - fitted) < 2, 'Fit board returns to the fitted view');
+
+  // A rectangle drawn beside the screens is saved with the board.
+  const welcome = await box(card(tab, 'Welcome'));
+  await canvas.getByTestId('toolbar-rectangle').click();
+  const at = { x: welcome.x + welcome.width / 2, y: welcome.y + welcome.height + 40 };
+  await tab.mouse.move(at.x, at.y);
+  await tab.mouse.down();
+  await tab.mouse.move(at.x + 120, at.y + 60, { steps: 6 });
+  await tab.mouse.up();
+  const saved = await settledBoard(call, id, boardId, board => board.drawing?.some(element => element.type === 'rectangle'));
+  assert.ok(saved.drawing?.some(element => element.type === 'rectangle'), 'The drawn rectangle is saved with the board');
+  assert.deepEqual(saved.screens.map(({ x, y }) => [x, y]), [[0, 0], [480, 0]], 'Drawing does not move the screens');
+  assert.deepEqual(errors, []);
+});
+
+test('dragging one screen saves only its position, and the move survives reload', { timeout: 150_000 }, async t => {
+  const { tab, call, id, boardId, errors, added: [welcome, signIn] } = await openBoard(t, [['Welcome', 0, 0], ['Sign in', 480, 0]]);
+  await tab.locator('.design-canvas').getByRole('button', { name: 'Fit board', exact: true }).click();
+  await tab.waitForTimeout(300);
+  const before = { welcome: await box(card(tab, 'Welcome')), signIn: await box(card(tab, 'Sign in')) };
+  const zoom = before.welcome.width / phoneWidth;
+  const start = { x: before.welcome.x + before.welcome.width / 2, y: before.welcome.y + before.welcome.height / 2 };
+  const drag = { x: 160, y: 90 };
+  await tab.mouse.move(start.x, start.y);
+  await tab.mouse.down();
+  await tab.mouse.move(start.x + drag.x / 2, start.y + drag.y / 2, { steps: 6 });
+  await tab.mouse.move(start.x + drag.x, start.y + drag.y, { steps: 6 });
+  await tab.mouse.up();
+  const after = { welcome: await box(card(tab, 'Welcome')), signIn: await box(card(tab, 'Sign in')) };
+  assert.ok(Math.abs(after.welcome.x - before.welcome.x - drag.x) < 4 && Math.abs(after.welcome.y - before.welcome.y - drag.y) < 4,
+    'The dragged screen follows the pointer: ' + JSON.stringify({ before: before.welcome, after: after.welcome }));
+  assert.deepEqual(after.signIn, before.signIn, 'The other screen stays where it was');
+
+  const saved = await settledBoard(call, id, boardId, board => board.screens.find(screen => screen.id === welcome.id)?.x !== 0);
+  const moved = saved.screens.find(screen => screen.id === welcome.id);
+  const still = saved.screens.find(screen => screen.id === signIn.id);
+  assert.ok(moved, 'The moved screen keeps its ID');
+  assert.ok(Math.abs(moved.x - drag.x / zoom) < 6 && Math.abs(moved.y - drag.y / zoom) < 6,
+    'The new position is saved: ' + JSON.stringify({ x: moved.x, y: moved.y, expected: { x: drag.x / zoom, y: drag.y / zoom } }));
+  assert.deepEqual({ x: still.x, y: still.y, revision: still.revision }, { x: 480, y: 0, revision: signIn.revision }, 'The other screen is unchanged');
+
+  // The inspector shows the saved position of the dragged screen.
+  const inspector = tab.getByRole('complementary', { name: 'Design controls' });
+  await inspector.getByLabel('Selected screen').selectOption({ label: 'Welcome' });
+  await tab.waitForFunction(x => [...document.querySelectorAll('.design-inspector input[name=x]')].some(input => Number(input.value) === x), moved.x);
+
+  // The board does not keep saving once the move has landed.
+  const settled = (await call('design.board.open', { id, boardId })).revision;
+  await tab.waitForTimeout(2500);
+  assert.equal((await call('design.board.open', { id, boardId })).revision, settled, 'An idle board makes no further saves');
+
+  await tab.reload();
+  await tab.frameLocator('iframe[title="Welcome"]').getByRole('heading', { name: 'Welcome' }).waitFor({ timeout: 30_000 });
+  await tab.waitForTimeout(500);
+  const reloaded = { welcome: await box(card(tab, 'Welcome')), signIn: await box(card(tab, 'Sign in')) };
+  const reloadZoom = reloaded.welcome.width / phoneWidth;
+  assert.ok(Math.abs((reloaded.welcome.x - reloaded.signIn.x) / reloadZoom - (moved.x - still.x)) < 6
+    && Math.abs((reloaded.welcome.y - reloaded.signIn.y) / reloadZoom - (moved.y - still.y)) < 6,
+  'The moved layout survives reload: ' + JSON.stringify(reloaded));
+  assert.deepEqual(errors, []);
+});
