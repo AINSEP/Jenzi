@@ -34,7 +34,7 @@ There is no web preview of the mobile app, because Expo UI looks wrong on the we
 - Shared code doesn't mean shared data. If the phone and web faces must show the same data, the app needs a real backend; the LAN Board is only a demo.
 
 ## Build order (each slice is built, checked by Codex, then green in CI)
-1. **Kind and Preview.** Show the kind label. Make Preview work by kind. Hide the Expo row for Web apps. Remove the hidden Expo web export, along with its tests (they are part of today's CI reds). Existing apps map as react or vue → Web, expo → Mobile, linked → Both.
+1. **Kind and Preview.** Show the kind label. Make Preview work by kind. Hide the Expo row for Web apps. Remove the hidden Expo web export, along with its tests (they are part of today's CI reds). Existing apps map as react or vue → Web, expo → Mobile, linked → Both. Move the chat's Expo-landing and result-landing rules (`expoLandingInstruction`, `resultLandingInstruction` in agent-guidance.ts) out of the prompt into the always-loaded `how-jenzi-works` plugin, and update them for the new Preview and Expo page; the owner-approval rule stays in the prompt.
 2. **Starter.** New apps start from the `core/`, `mobile/` and `web/` layout, reused from `examples/linked-task-list`. It drops that example's React Native-only screen, the DOM in its shared tsconfig, and the Metro allowlist that blocks `@expo/ui`. Add the `core/` boundary guards and the bundle check before the QR.
 3. **Add a face.** Show the "+ Add …" button. Prove Web → Add Phone and Mobile → Add Web on one small app. Every `platform === 'react'` check must handle Both.
 4. **Chat knows Expo.** Jenzi's chat loads every Expo plugin skill once Jini 0.7.13 is published (npm publish needs the owner's OK).
