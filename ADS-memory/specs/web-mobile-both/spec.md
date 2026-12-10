@@ -1,6 +1,6 @@
-# Spec: Web, Mobile or Both apps (v0.2, draft, 2026-12-10)
+# Spec: Web, Mobile or Both apps (v0.2, approved by the owner 2026-12-10)
 
-**Status:** waiting for the owner's OK. **Sources:** the owner's decisions of 2026-12-10, the confirmed diagram, and second opinions from Gemini Neon and Codex. All are in `ADS-memory/handoffs/2026-12-10-jenzi-a4-to-next.md`.
+**Status:** approved by the owner, 2026-12-10. **Sources:** the owner's decisions of 2026-12-10, the confirmed diagram, and second opinions from Gemini Neon and Codex. All are in `ADS-memory/handoffs/2026-12-10-jenzi-a4-to-next.md`.
 
 ## What we're building, and why
 Not every app should be an Expo app. An app is **Web**, **Mobile** or **Both**:

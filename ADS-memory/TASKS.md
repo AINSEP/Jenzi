@@ -8,7 +8,7 @@ Ports: studio `:5273` · admin `:5373` · server `:5473`.
 ---
 
 ## Now (2026-12-10): Web, Mobile or Both apps (branch `jenzi/backlog-1210`)
-Spec: `ADS-memory/specs/web-mobile-both/spec.md`. It is waiting for the owner's OK.
+Spec: `ADS-memory/specs/web-mobile-both/spec.md`. The owner approved it on 2026-12-10. Claude builds each step, and Codex checks it.
 - [ ] Slice 1: kind label, Preview by kind, Expo row only for phone apps, remove the Expo web export.
 - [ ] Slice 2: core/mobile/web starter, core boundary guards, bundle check before the QR.
 - [ ] Slice 3: "+ Add web face" / "+ Add phone face" (prove it on one small app).
