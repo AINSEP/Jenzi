@@ -8,7 +8,7 @@ import { startShell } from '../server/start.mjs';
 import { unseal } from './action-fixture.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';
 
-test('Preview uses full-width React and the real phone QR, and the app’s Expo row opens a page with its QR, with no Expo web box', { timeout: 60_000 }, async (t) => {
+test('Preview by kind: Web shows the page, Mobile the phone QR by itself, Both a Web | Phone switch, with no Expo web export', { timeout: 60_000 }, async (t) => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-phone-panel-'));
   const repoLocal = process.env.JENZI_E2E_REPO_LOCAL === '1';
   const isolated = repoLocal ? await sandboxShell(data) : undefined;
@@ -46,10 +46,10 @@ test('Preview uses full-width React and the real phone QR, and the app’s Expo 
   await page.route('**/api/tools/call', (route) => {
     const { tool, input } = route.request().postDataJSON();
     if (tool !== 'workspace.preview') return route.fallback();
-    return route.fulfill({ json: { artifact: {
-      key: input.id, revision: 'fixture-preview-revision', expoUrl: shell.url + '/fixture-expo.html',
-      ...(input.id === linked ? { webUrl: shell.url + '/fixture-web.html' } : {}),
-    } } });
+    // Spec web-mobile-both slice 1: Jenzi never exports the Expo app for the web. Mobile has no
+    // web artifact at all; Both has only its real web face.
+    return route.fulfill({ json: { artifact: input.id === linked
+      ? { key: input.id, revision: 'fixture-preview-revision', webUrl: shell.url + '/fixture-web.html' } : null } });
   });
   await page.route('**/fixture-*.html', (route) => route.fulfill({
     contentType: 'text/html',
@@ -77,15 +77,25 @@ test('Preview uses full-width React and the real phone QR, and the app’s Expo 
     assert.equal(await page.locator('iframe[src$="/fixture-expo.html"]').count(), 0,
       'Preview must not embed the phone-sized Expo web export');
   }
-  async function assertLinkedPreview(surface) {
+  // Both: a Web | Phone switch. Web shows the web page full width; Phone shows the QR by itself.
+  async function assertBothPreview(surface) {
+    const faces = surface.getByRole('tablist', { name: 'Preview face' });
+    const webTab = faces.getByRole('tab', { name: 'Web', exact: true });
+    const phoneTab = faces.getByRole('tab', { name: 'Phone', exact: true });
     await web.contentFrame().getByRole('heading', { name: 'Web app fixture' }).waitFor();
+    assert.equal(await webTab.getAttribute('aria-selected'), 'true', 'Both opens on its Web face');
+    assert.equal(await phone.count(), 0, 'The Web face shows no phone panel');
     await assertNoPhoneWebBox();
-    await phone.getByRole('button', { name: 'Open on a real phone' }).click();
+    const [surfaceBox, webBox] = await Promise.all([surface.boundingBox(), web.boundingBox()]);
+    assert.ok(webBox.width >= surfaceBox.width - 24, 'The web preview must fill the available width');
+    await phoneTab.click();
     await qr.waitFor();
+    assert.equal(await phone.getByRole('button', { name: 'Open on a real phone' }).count(), 0, 'The Phone face starts the QR by itself');
     await phone.getByText(/Use the same Wi-Fi/).waitFor();
-    const [surfaceBox, webBox, phoneBox] = await Promise.all([surface.boundingBox(), web.boundingBox(), phone.boundingBox()]);
-    assert.ok(webBox.width >= surfaceBox.width - 24, 'React preview must fill the available width');
-    assert.ok(phoneBox.y + phoneBox.height <= webBox.y, 'The phone QR panel belongs above the web app');
+    assert.equal(await web.count(), 0, 'The Phone face hides the web page');
+    await webTab.click();
+    await web.contentFrame().getByRole('heading', { name: 'Web app fixture' }).waitFor();
+    assert.equal(await phone.count(), 0);
   }
   async function openWorkspace(id, title) {
     await go('/workspace?app=' + id);
@@ -94,10 +104,10 @@ test('Preview uses full-width React and the real phone QR, and the app’s Expo 
   }
 
   await openWorkspace(linked, 'Fieldnotes Preview');
-  await assertLinkedPreview(page.getByRole('tabpanel', { name: 'Preview', exact: true }));
+  await assertBothPreview(page.getByRole('tabpanel', { name: 'Preview', exact: true }));
   assert.equal(await page.getByRole('link', { name: oldTitle, exact: true, includeHidden: true }).count(), 0);
   await go('/live-preview?app=' + linked);
-  await assertLinkedPreview(page.getByRole('main'));
+  await assertBothPreview(page.getByRole('main'));
 
   // Owner 12-10: an Expo app's phone panel shows the QR by itself, with no "Show phone preview" click.
   await openWorkspace(expo, 'Expo Only');
@@ -111,6 +121,8 @@ test('Preview uses full-width React and the real phone QR, and the app’s Expo 
   await show.waitFor();
   await qr.waitFor({ state: 'hidden' });
   assert.equal(await page.evaluate(() => window.phoneStarts), 1, 'Stop keeps the phone preview off');
+  assert.equal(await page.getByRole('tablist', { name: 'Preview face' }).count(), 0, 'Mobile has no Web | Phone switch');
+  assert.equal(await web.count(), 0, 'Mobile shows no web page');
 
   // Owner 12-10: the app menu's "Expo" row (once "Expo preview") opens the Expo page for that app.
   const sidebar = page.getByRole('navigation', { name: 'Jenzi navigation' });
@@ -144,5 +156,11 @@ test('Preview uses full-width React and the real phone QR, and the app’s Expo 
   // A web-only app has no Expo part, and the page says so instead of showing a phone panel.
   await go('/expo?app=' + webOnly);
   await page.getByText('Web Only is a web app, so it has no Expo part to open on a phone.').waitFor();
+  assert.equal(await phone.count(), 0);
+
+  // Web: the page only, with no switch and no phone panel.
+  await openWorkspace(webOnly, 'Web Only');
+  await page.getByRole('tabpanel', { name: 'Preview', exact: true }).getByText('Build an app to see a preview.').waitFor();
+  assert.equal(await page.getByRole('tablist', { name: 'Preview face' }).count(), 0);
   assert.equal(await phone.count(), 0);
 });
