@@ -158,14 +158,16 @@ test('a UI turn can read all six pinned design skills through its in-app tool br
   proveTool(t, 'agent_plugin_ui_ux_design', 'workspace');
 });
 
-// Owner goal 12-10: an app-building turn is told to read its platform's structure guidance, and the bridge delivers it.
-test('React web and Expo app turns are briefed to read their structure guidance plus software engineering', async t => {
+// Owner goal 12-10: an app-building turn is told to read its platform's Orc-BASH structure guidance, and the bridge delivers it.
+// Owner 12-06 (97c2c14): Expo Preview is only the phone QR code, so Expo turns send the user to Expo Go, not to Preview.
+test('React web and Expo app turns are briefed to read their Orc-BASH structure guidance plus software engineering', async t => {
   const { call, launchLog } = await startFixture(t, { scripted: true });
+  const orcBash = ['frontend-react-orcbash', 'agent_plugin_software_engineering', 'orc-bash', 'coding-foundations'];
   const expected = {
-    react: { include: ['agent_plugin_react', 'feature-slice-design', 'agent_plugin_software_engineering', 'coding-foundations'], exclude: 'agent_plugin_expo_rn' },
-    expo: { include: ['agent_plugin_expo_rn', 'expo-project-structure', 'agent_plugin_software_engineering', 'coding-foundations'], exclude: undefined },
+    react: { include: ['agent_plugin_react', ...orcBash], exclude: ['agent_plugin_expo_rn', 'feature-slice-design'], qr: false },
+    expo: { include: ['agent_plugin_expo_rn', 'expo-project-structure', ...orcBash], exclude: ['feature-slice-design'], qr: true },
   };
-  for (const [platform, { include, exclude }] of Object.entries(expected)) {
+  for (const [platform, { include, exclude, qr }] of Object.entries(expected)) {
     const { id: appId } = await call('apps.create', { name: `Structure guidance ${platform}`, platform });
     const { id: threadId } = await call('chat.create', { appId });
     const before = (await readFile(launchLog, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).length;
@@ -179,7 +181,9 @@ test('React web and Expo app turns are briefed to read their structure guidance 
     const brief = /read its structure guidance: (.*?)\. Follow it/.exec(JSON.stringify(launch.args) + launch.prompt)?.[1];
     assert.ok(brief, `${platform}: the system prompt names no structure guidance`);
     for (const needle of include) assert.ok(brief.includes(needle), `${platform}: structure guidance omits ${needle}: ${brief}`);
-    if (exclude) assert.ok(!brief.includes(exclude), `${platform}: structure guidance names ${exclude}`);
+    for (const needle of exclude) assert.ok(!brief.includes(needle), `${platform}: structure guidance names ${needle}`);
+    const overlay = JSON.stringify(launch.args) + launch.prompt;
+    assert.equal(/scan the QR code with Expo Go/.test(overlay), qr, `${platform}: Expo Go QR wording ${qr ? 'missing' : 'present'}`);
     for (const [pluginId, version] of [['react', '0.1.0'], ['expo-rn', '0.1.0'], ['software-engineering', '0.4.1']]) {
       const result = rows.find(row => row.pluginId === pluginId)?.skillResult;
       assert.ok(result && !result.isError, `${platform}/${pluginId}: ${JSON.stringify(result)?.slice(0, 550)}`);
