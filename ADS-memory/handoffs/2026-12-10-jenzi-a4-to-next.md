@@ -65,3 +65,11 @@ This is a big job. Write a short spec first and get the owner's OK. Then Claude 
 - CI for ec7446e has not been checked. The gh API was rate-limited at 18:59 UTC.
 - Reds on main that predate this branch: publish_plan, members/data-endpoint, Ledger contrast, design-samples 400s.
 - Idle helpers: design-canvas, font-selfhost, baseline-reds, phase-b, real-chat-expo, app-structure, expo-web-preview, phone-standard-expo.
+
+## Who builds, and what they must read (owner, 2026-12-10)
+- Claude subagents build. Codex checks each slice. Codex Cloud building is only an option if the owner picks it. (The CLI can't see the env "Jenzi", so Cloud jobs go through the web composer; see the jenzi-codex-cloud-env memory.)
+- Every builder brief must say to read these before writing code, and cite the ones used:
+  - Jini/CAPABILITIES.md (reuse Jini before writing)
+  - the jini-se-plugin skills: `AI-Dev-Shop/skills/expo/skills/*` (Expo UI SwiftUI/Compose, building-native-ui, dev-client, deployment), plus the React and Orc-BASH skills
+  - Jenzi's agent plugins and guidance (apps/shell/server/agent-guidance.ts)
+  - the Expo docs for SDK 58 (`@expo/ui`, monorepos). The plugin's Expo UI skills are written for SDK 55; trust the SDK 58 docs where they conflict.
