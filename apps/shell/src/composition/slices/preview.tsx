@@ -1,6 +1,7 @@
-import { LivePreviewEntry, usePreviewWindow, type DesktopPreview, type PreviewHost, type PreviewWindowControls } from '@jenzi/preview/react';
+import { ExpoPhonePanel, LivePreviewEntry, usePreviewWindow, type DesktopPreview, type PreviewHost, type PreviewWindowControls } from '@jenzi/preview/react';
 import { invoke, shellWindowId } from '../../shared/api';
-import { appIdPattern, phonePreviewOperation } from '../../shared/contracts';
+import { PageHeader } from '../../shared/PageHeader';
+import { appIdPattern, phonePreviewOperation, type AppSummary } from '../../shared/contracts';
 import { livePreviewPath, livePreviewRoute, workspacePath } from '../../shared/paths';
 import { maxPreviewErrorLength, previewRuntimeEvent } from '../../shared/preview-errors.mjs';
 import { bindPreviewStorage } from '../../shared/preview-storage';
@@ -38,6 +39,14 @@ export const previewHost: PreviewHost = {
   requestExpoApproval: (id, signal) => invoke('workspace.expo_offer', { id }, signal),
   answerExpoApproval: (id, token, decision, signal) => invoke('workspace.expo_answer', { id, token, decision }, signal),
 };
+
+/** The left-menu Expo page (owner 12-10): the selected app's phone QR, Expo Go steps and link status. */
+export function ExpoPage({ app }: { app: AppSummary }) {
+  return <section className="jini-page expo-page">
+    <PageHeader title="Expo" description={app.name} actions={<a className="text-link" href={workspacePath(app.id)}>Open workspace</a>} />
+    <ExpoPhonePanel app={app} host={previewHost} />
+  </section>;
+}
 
 export const LivePreview = ({ id }: { id: string }) => <LivePreviewEntry id={id} host={previewHost} />;
 export const useShellPreviewWindow = (): PreviewWindowControls => usePreviewWindow(previewHost.desktop(), livePreviewPath);

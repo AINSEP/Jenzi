@@ -6,7 +6,7 @@ import { IconButton } from '@jini-ai/ui-kit/react';
 import { AppRows, AppsPage } from '../composition/slices/apps';
 import { AssistantDock, DockKit } from '../composition/slices/chat';
 import { WorkspaceWithPreview } from '../composition/slices/workspace';
-import { useShellPreviewWindow } from '../composition/slices/preview';
+import { ExpoPage, useShellPreviewWindow } from '../composition/slices/preview';
 import { SettingsPage, useInterfaceSettings } from '../composition/slices/settings';
 import { Secrets } from '../composition/slices/secrets';
 import { Trash } from '../composition/slices/trash';
@@ -154,6 +154,12 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
             {!apps.loading && <a className="text-link" href="/apps">Go to Apps <RemixIcon name="arrow-right-line" size={16} /></a>}
           </div>
         </section> },
+    { id: 'expo', description: 'Open the selected app on your phone with Expo Go', nav: { label: 'Expo', order: 3 },
+      render: () => activeApp ? <ExpoPage key={activeApp.id} app={activeApp} />
+        : <section className="jini-page"><PageHeader title="Expo" />
+            <p role={apps.loading ? 'status' : undefined}>{apps.loading ? t('Loading…') : 'Choose an app to open it on your phone.'}</p>
+            {!apps.loading && <a className="text-link" href="/apps">Go to Apps <RemixIcon name="arrow-right-line" size={16} /></a>}
+          </section> },
     { id: 'design', description: 'Design app screens',
       render: () => unavailable ? <AppUnavailable title="Design" /> : <Suspense fallback={<p role="status">Opening Design…</p>}><Design
         apps={apps.apps} id={activeApp?.id} route={route} boardId={query.get('board') ?? undefined}

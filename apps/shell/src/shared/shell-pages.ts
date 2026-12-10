@@ -9,7 +9,7 @@ export const addonsPaths = { skills: '/addons/skills', integrations: '/addons/in
 export const pagePaths = {
   dashboard: '/', apps: '/apps', 'agent-chat': '/agent-chat', workspace: '/workspace',
   design: '/design', templates: '/templates', settings: '/settings', appearance: '/appearance', secrets: '/secrets', trash: '/trash', 'app-admin': '/app-admin',
-  ship: '/ship', observability: '/observability', plugins: '/plugins', 'agent-plugins': '/agent-plugins', ...addonsPaths,
+  ship: '/ship', expo: '/expo', observability: '/observability', plugins: '/plugins', 'agent-plugins': '/agent-plugins', ...addonsPaths,
 } as const;
 export type PageId = keyof typeof pagePaths;
 export const isAppPage = (page: PageId) => page === 'workspace' || page === 'design';

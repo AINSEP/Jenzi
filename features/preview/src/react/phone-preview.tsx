@@ -4,14 +4,15 @@ import { QRCodeCanvas } from 'qrcode.react';
 import type { PreviewHost } from './host.ts';
 import { usePhonePreview } from './phone-preview.hooks';
 
-export function PhonePreview({ id, needsExpoSdk, prompted, standalone, startPhone }: {
-  id: string; needsExpoSdk?: boolean; prompted?: boolean; standalone?: boolean; startPhone: PreviewHost['startPhone'];
+export function PhonePreview({ id, needsExpoSdk, prompted, standalone, showStatus, startPhone }: {
+  id: string; needsExpoSdk?: boolean; prompted?: boolean; standalone?: boolean; showStatus?: boolean; startPhone: PreviewHost['startPhone'];
 }) {
-  const { preview, open, close } = usePhonePreview(id, startPhone);
+  const { preview, open, close, link } = usePhonePreview(id, startPhone);
   const showing = preview.state === 'starting' || preview.state === 'ready';
   const ready = preview.state === 'ready';
   return <section className={`phone-share${standalone ? ' phone-share-main' : ''}`} aria-label="Real phone preview">
     {standalone && <h2>Preview on your phone</h2>}
+    {showStatus && <p className="phone-share-status" aria-live="polite">{`Phone link: ${link}`}</p>}
     <div className="phone-share-actions">
       <Button variant="secondary" disabled={Boolean(needsExpoSdk && !showing)} onPress={showing ? close : () => void open()}>
         <RemixIcon name={showing ? 'close-line' : 'qr-code-line'} size={16} />

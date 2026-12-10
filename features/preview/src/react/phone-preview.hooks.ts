@@ -55,5 +55,10 @@ export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'
     current.current = null;
     setPreview({ state: 'idle' });
   }
-  return { preview, open, close };
+  return { preview, open, close, link: phoneLink(preview.state) };
+}
+
+/** The phone link status in plain words: only a ready link can be scanned. */
+function phoneLink(state: PhonePreview['state']) {
+  return state === 'ready' ? 'ready to scan' : state === 'starting' ? 'starting' : 'off';
 }

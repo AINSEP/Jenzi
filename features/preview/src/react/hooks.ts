@@ -166,6 +166,12 @@ export function useLivePreviewWindow({ app, host }: { app: PreviewApp; host: Pre
   return { preview, closeError, returnToJenzi };
 }
 
+/** The Expo page shows no frame; it renders only to learn whether the Expo download still needs approval. */
+export function useExpoPhonePage({ app, host }: { app: PreviewApp; host: PreviewHost }) {
+  const preview = useLivePreview(app.id, usePreviewChanges(app.id, host), host, false);
+  return { preview };
+}
+
 export function usePreviewEntry({ id, host }: { id: string; host: PreviewHost }) {
   const [app, setApp] = useState<PreviewApp>();
   const [error, setError] = useState(host.isAppId(id) ? '' : 'Invalid app ID.');
