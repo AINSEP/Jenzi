@@ -620,3 +620,12 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
 - [ ] (2026-12-10) Phase B native cut (plan jini-0711-switch.md §6a): build it with a Claude subagent on a branch in the main checkout, then prove it in branch CI.
 - [ ] (2026-12-10) The vue-starter offline-font flake is now 2 of the last 4 runs. Self-host Inter Tight (owner option), or have the test wait for the deferred font request.
 - [ ] (2026-12-10) Fold in chore/tsrs-oxlint (tovu-d6: tsrs typecheck, Oxlint, check:quick).
+
+## Backlog push (2026-12-10, branch jenzi/backlog-1210, Claude helpers)
+- [x] Folded chore/tsrs-oxlint (f054e1d); Neon second-opinion note in CLAUDE.md (3100a28).
+- [ ] Design canvas: draggable screens, toolbar, zoom; adopt @jini-ai/canvas/board (helper design-canvas).
+- [ ] Baseline CI reds plus Ledger as default starter design (helper baseline-reds).
+- [ ] Self-host Inter Tight; fixes the vue offline-preview flake (helper font-selfhost).
+- [ ] Phase B native tool cut, Neon second opinion first (helper phase-b).
+- Waiting: BYOK real-chat check (owner's key), Jini 0.7.13 redactValue fix, affected-only CI recipe. Microphone: owner handles.
+- Owner rule 12-10: AI under test = Sonnet 5.5 medium; Codex may run tests, Claude builds fixes.
