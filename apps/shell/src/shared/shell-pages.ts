@@ -14,8 +14,10 @@ export const pagePaths = {
 export type PageId = keyof typeof pagePaths;
 export const isAppPage = (page: PageId) => page === 'workspace' || page === 'design';
 /** Pages whose ?app= names the app they show: the app pages plus an app's own Secrets and Admin. */
-export const carriesAppId = (page: PageId) => isAppPage(page) || page === 'secrets' || page === 'app-admin' || page === 'ship';
+export const carriesAppId = (page: PageId) => isAppPage(page) || page === 'secrets' || page === 'app-admin' || page === 'ship' || page === 'expo';
 export const shippingPath = (id: string) => pagePaths.ship + '?app=' + encodeURIComponent(id);
+/** The app's Expo page: its phone QR and how to open it with Expo Go. */
+export const expoPath = (id: string) => pagePaths.expo + '?app=' + encodeURIComponent(id);
 /** The app's own Admin, one page per section. */
 export const appAdminSections = ['people', 'content', 'database', 'settings'] as const;
 export type AppAdminSection = typeof appAdminSections[number];

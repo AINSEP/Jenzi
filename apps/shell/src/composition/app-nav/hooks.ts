@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { AppSummary } from '../../shared/contracts';
 import { designPath } from '../../shared/design';
 import { workspacePath } from '../../shared/paths';
-import { appAdminPath, appAdminSection, carriesAppId, pagePaths, shellPage, shippingPath, workspaceLandingPath, workspacePhonePath, type AppAdminSection } from '../../shared/shell-pages';
+import { appAdminPath, appAdminSection, carriesAppId, expoPath, pagePaths, shellPage, shippingPath, workspaceLandingPath, type AppAdminSection } from '../../shared/shell-pages';
 
 export type SidebarTab = 'jenzi' | 'app';
 /** A sidebar row. `admin` rows belong to the app's own Admin; `soon` ones open a being-built page. */
@@ -17,16 +17,15 @@ export const routeAppId = (pathname: string, query: URLSearchParams) =>
 
 function appSections(app: AppSummary, pathname: string, query: URLSearchParams): AppSection[] {
   const workspace = pathname === pagePaths.workspace;
-  const phone = workspace && query.get('phone') === '1';
-  const preview = workspace && !phone && query.get('tab') === 'preview';
+  const preview = workspace && query.get('tab') === 'preview';
   const sections: AppSection[] = [
-    { id: 'app-build', label: 'Build', href: workspacePath(app.id), icon: 'hammer-line', active: workspace && !preview && !phone },
+    { id: 'app-build', label: 'Build', href: workspacePath(app.id), icon: 'hammer-line', active: workspace && !preview },
     { id: 'app-design', label: 'Design', href: designPath(app.id), icon: 'palette-line', active: pathname === pagePaths.design },
     { id: 'app-preview', label: 'Preview', href: workspaceLandingPath(app.id, 'Preview'), icon: 'eye-line', active: preview },
   ];
-  // Expo preview (the phone QR) exists only for apps that ship an Expo project.
+  // The Expo page (the phone QR) exists only for apps that ship an Expo project.
   if (app.platform !== 'react') {
-    sections.push({ id: 'app-phone', label: 'Expo preview', href: workspacePhonePath(app.id), icon: 'smartphone-line', active: phone });
+    sections.push({ id: 'app-expo', label: 'Expo', href: expoPath(app.id), icon: 'smartphone-line', active: pathname === pagePaths.expo });
   }
   sections.push({ id: 'app-secrets', label: 'Secrets', href: pagePaths.secrets + '?app=' + encodeURIComponent(app.id),
     icon: 'key-2-line', active: pathname === pagePaths.secrets });
@@ -52,7 +51,7 @@ function switchTarget(next: AppSummary, sections: readonly AppSection[]) {
   const current = sections.find(section => section.active)?.id;
   const same = appSections(next, '', new URLSearchParams()).find(section => section.id === current);
   if (same) return same.href;
-  return current === 'app-phone' ? workspaceLandingPath(next.id, 'Preview') : workspacePath(next.id);
+  return current === 'app-expo' ? workspaceLandingPath(next.id, 'Preview') : workspacePath(next.id);
 }
 
 /**

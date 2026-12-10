@@ -154,8 +154,9 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
             {!apps.loading && <a className="text-link" href="/apps">Go to Apps <RemixIcon name="arrow-right-line" size={16} /></a>}
           </div>
         </section> },
-    { id: 'expo', description: 'Open the selected app on your phone with Expo Go', nav: { label: 'Expo', order: 3 },
-      render: () => activeApp ? <ExpoPage key={activeApp.id} app={activeApp} />
+    // Reached from the app tab's "Expo" row, so it has no Jenzi-tab link of its own (owner 12-10).
+    { id: 'expo', description: 'Open the selected app on your phone with Expo Go',
+      render: () => unavailable ? <AppUnavailable title="Expo" /> : activeApp ? <ExpoPage key={activeApp.id} app={activeApp} />
         : <section className="jini-page"><PageHeader title="Expo" />
             <p role={apps.loading ? 'status' : undefined}>{apps.loading ? t('Loading…') : 'Choose an app to open it on your phone.'}</p>
             {!apps.loading && <a className="text-link" href="/apps">Go to Apps <RemixIcon name="arrow-right-line" size={16} /></a>}
