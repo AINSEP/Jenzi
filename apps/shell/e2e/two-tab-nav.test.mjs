@@ -58,7 +58,7 @@ test('two-tab sidebar: Jenzi holds the workshop, the app tab holds the selected 
   await tabs.waitFor(visible);
   assert.deepEqual(await tabs.getByRole('tab').allInnerTexts(), ['Jenzi', 'App'], 'With no app selected the second tab is a generic App tab');
   assert.equal(await selectedTab(tabs), 'Jenzi');
-  assert.deepEqual(await linkNames(panel), ['Dashboard', 'Apps', 'Expo', 'Plugins', 'Agent plugins', 'Skills', 'Integrations', 'Settings', 'Appearance', 'Secrets', 'Observability', 'Trash'],
+  assert.deepEqual(await linkNames(panel), ['Dashboard', 'Apps', 'Plugins', 'Agent plugins', 'Skills', 'Integrations', 'Settings', 'Appearance', 'Secrets', 'Observability', 'Trash'],
     'The Jenzi tab lists only workshop links; Design and Workspace belong to an app');
   await nav.locator('.jini-admin-sidebar-links').waitFor(visible);
 
@@ -110,7 +110,14 @@ test('two-tab sidebar: Jenzi holds the workshop, the app tab holds the selected 
   await main.getByRole('rowheader', { name: 'GARDEN_TOKEN', exact: true }).waitFor(visible);
   await panel.getByRole('link', { name: 'Build', exact: true }).click();
   await tab.waitForURL(url + '/workspace?app=' + apps.linked.id);
-  assert.deepEqual(await linkNames(panel), ['Build', 'Design', 'Preview', 'Expo preview', 'Secrets', 'People', 'Content', 'Database', 'App settings']);
+  assert.deepEqual(await linkNames(panel), ['Build', 'Design', 'Preview', 'Expo', 'Secrets', 'People', 'Content', 'Database', 'App settings']);
+  // Owner 12-10: the app's "Expo" row opens the Expo page for this app, and the app tab stays selected.
+  await panel.getByRole('link', { name: 'Expo', exact: true }).click();
+  await tab.waitForURL(url + '/expo?app=' + apps.linked.id);
+  await tabs.getByRole('tab', { name: 'Garden Log', exact: true, selected: true }).waitFor(visible);
+  assert.equal(await panel.locator('[aria-current="page"]').innerText().then(text => text.trim()), 'Expo');
+  await panel.getByRole('link', { name: 'Build', exact: true }).click();
+  await tab.waitForURL(url + '/workspace?app=' + apps.linked.id);
 
   // The Jenzi tab is one click away, and the app tab keeps the last app while in the workshop.
   await tabs.getByRole('tab', { name: 'Jenzi', exact: true }).click();
@@ -125,7 +132,7 @@ test('two-tab sidebar: Jenzi holds the workshop, the app tab holds the selected 
   await main.getByRole('rowheader', { name: 'JENZI_WIDE_TOKEN', exact: true }).waitFor(visible);
   assert.equal(await main.getByRole('combobox', { name: 'Scope' }).inputValue(), '');
   await tabs.getByRole('tab', { name: 'Garden Log', exact: true }).click();
-  await panel.getByRole('link', { name: 'Expo preview', exact: true }).waitFor(visible);
+  await panel.getByRole('link', { name: 'Expo', exact: true }).waitFor(visible);
   await nav.locator('.jini-admin-sidebar-links').waitFor(visible);
 
   // All apps is the exit to the app cards.

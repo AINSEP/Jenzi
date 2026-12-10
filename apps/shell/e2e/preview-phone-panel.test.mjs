@@ -8,7 +8,7 @@ import { startShell } from '../server/start.mjs';
 import { unseal } from './action-fixture.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';
 
-test('Preview uses full-width React and the real phone QR, and the Expo page shows the selected app’s QR, with no Expo web box', { timeout: 60_000 }, async (t) => {
+test('Preview uses full-width React and the real phone QR, and the app’s Expo row opens a page with its QR, with no Expo web box', { timeout: 60_000 }, async (t) => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-phone-panel-'));
   const repoLocal = process.env.JENZI_E2E_REPO_LOCAL === '1';
   const isolated = repoLocal ? await sandboxShell(data) : undefined;
@@ -110,10 +110,11 @@ test('Preview uses full-width React and the real phone QR, and the Expo page sho
   await show.waitFor();
   await qr.waitFor({ state: 'hidden' });
 
-  // Owner 12-10: a left-menu link named "Expo" opens its own page for the selected app (the last one opened).
-  await go('/');
-  await page.getByRole('link', { name: 'Expo', exact: true }).click();
-  await page.waitForURL(url => new URL(url).pathname === '/expo');
+  // Owner 12-10: the app menu's "Expo" row (once "Expo preview") opens the Expo page for that app.
+  const sidebar = page.getByRole('navigation', { name: 'Jenzi navigation' });
+  assert.equal(await sidebar.getByRole('link', { name: 'Expo preview', exact: true }).count(), 0);
+  await sidebar.getByRole('link', { name: 'Expo', exact: true }).click();
+  await page.waitForURL(shell.url + '/expo?app=' + expo);
   await page.getByRole('heading', { name: 'Expo', exact: true, level: 1 }).waitFor();
   assert.equal(await page.getByRole('heading', { name: oldTitle, exact: true }).count(), 0);
   await page.getByText('Expo Only', { exact: true }).first().waitFor();
