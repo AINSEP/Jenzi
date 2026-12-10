@@ -21,15 +21,15 @@
     "./turn": "./src/turn.ts"
   },
   "dependencies": {
-    "@jini-ai/admin": "0.7.11",
-    "@jini-ai/agent-runtime": "0.7.11",
-    "@jini-ai/cms": "0.7.11",
-    "@jini-ai/core": "0.7.11",
-    "@jini-ai/db": "0.7.11",
-    "@jini-ai/integrations": "0.7.11",
-    "@jini-ai/platform": "0.7.11",
-    "@jini-ai/ui": "0.7.11",
-    "@jini-ai/ui-kit": "0.7.11",
+    "@jini-ai/admin": "0.7.12",
+    "@jini-ai/agent-runtime": "0.7.12",
+    "@jini-ai/cms": "0.7.12",
+    "@jini-ai/core": "0.7.12",
+    "@jini-ai/db": "0.7.12",
+    "@jini-ai/integrations": "0.7.12",
+    "@jini-ai/platform": "0.7.12",
+    "@jini-ai/ui": "0.7.12",
+    "@jini-ai/ui-kit": "0.7.12",
     "react": "19.2.4",
     "react-dom": "19.2.4"
   }
