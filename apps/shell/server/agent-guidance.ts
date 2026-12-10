@@ -44,10 +44,12 @@ const navigation: Partial<Record<string, string>> = {
 const pointer = (pluginId: string, skill: string) =>
   `execute_readonly_delegated_tool(${JSON.stringify({ toolId: `agent_plugin_${pluginId.replaceAll('-', '_')}`, input: { skill } })})`;
 // Structure guidance each app platform must read before it writes code. Only registered tools are named.
+// Owner 12-10: React and Expo apps use Orc-BASH, so feature-slice-design is left out as a competing layout.
+const orcBash = [['react', 'frontend-react-orcbash'], ['software-engineering', 'orc-bash'], ['software-engineering', 'coding-foundations']] as const;
 const platformSkills: Partial<Record<string, readonly (readonly [string, string])[]>> = {
-  react: [['react', 'react'], ['react', 'feature-slice-design'], ['software-engineering', 'coding-foundations']],
-  expo: [['expo-rn', 'expo-rn'], ['expo-rn', 'expo-project-structure'], ['react', 'feature-slice-design'], ['software-engineering', 'coding-foundations']],
-  linked: [['react', 'react'], ['expo-rn', 'expo-rn'], ['react', 'feature-slice-design'], ['software-engineering', 'coding-foundations']],
+  react: [['react', 'react'], ...orcBash],
+  expo: [['expo-rn', 'expo-rn'], ['expo-rn', 'expo-project-structure'], ...orcBash],
+  linked: [['react', 'react'], ['expo-rn', 'expo-rn'], ...orcBash],
   vue: [['software-engineering', 'coding-foundations']],
 };
 
@@ -63,6 +65,8 @@ export function platformGuidancePrompt({ platform, toolIds }: { platform?: strin
 }
 
 export const ownerApprovalInstruction = 'Ask the owner before you download, publish, send, spend, or delete, including with native tools. State the exact action, source or destination, scope, and expected cost if relevant. Wait for explicit approval of those details. If denied, unanswered, or the details change, do not act. Ordinary local edits and builds that do not need downloads may proceed.';
+// Owner 12-06 (97c2c14): an Expo-only app's Preview is the phone QR panel, with no running app to check.
+export const expoLandingInstruction = 'This is an Expo app, so Preview shows only the phone QR code. When you open Preview for it, tell the user to scan the QR code with Expo Go on their phone to try the app. Do not tell them to check the app in Preview.';
 export const resultLandingInstruction = 'When you finish visible work from chat or the dock, make apps.open your last tool call. For Settings, Appearance, Secrets, Trash, Plugins, Agent plugins, Skills or Integrations use shell.open_page. For an explicit history request use shell.back or shell.forward instead. Open the result once, after saving and verifying, with the changed item selected when supported. Use Preview for visual changes or linked sample app tasks, Code with file for code edits, Diff for a successful source undo, Phone for phone controls, or Design with boardId and screenId for a design screen. Skip navigation when the owner asks to stay or the answer is chat-only. Only when apps.open queues the destination, tell the user where they landed, for example “Opened Code on src/App.tsx.” Use shell.page_context for the user’s starting page and typed Jenzi commands for fields. Do not click Jenzi’s UI.';
 
 export function frontmatterField({ markdown, key }: { markdown: string; key: string }) {
