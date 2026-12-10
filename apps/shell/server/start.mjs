@@ -58,7 +58,7 @@ export async function startShell({
     // second optimizer generation with a different React module in this tab.
     // Deep Jini hook paths are listed too: one found late (after the cache was
     // built) is bundled in a new generation with its own React -> black window.
-    optimizeDeps: { include: ['@jenzi/preview > qrcode.react', '@jini-ai/canvas/sketch-editor', '@jini-ai/canvas/adapters/excalidraw', '@excalidraw/excalidraw', '@jini-ai/admin/shell/hooks/use-sidebar-empty-click-toggle.hooks',
+    optimizeDeps: { include: ['@jenzi/preview > qrcode.react', '@jini-ai/canvas/board', '@jini-ai/canvas/adapters/excalidraw', '@excalidraw/excalidraw', '@jini-ai/admin/shell/hooks/use-sidebar-empty-click-toggle.hooks',
       '@jini-ai/admin/react/sidebar-customization', '@jini-ai/agentic/dom', '@jini-ai/ui/sortable', '@jini-ai/ui/sortable/react',
       '@jini-ai/admin/screens/plugins/PluginRow', '@jini-ai/admin/screens/plugins/AgentPluginRow',
       '@jini-ai/admin/screens/plugins/AgentPluginSurfaceFrame', '@jini-ai/admin/screens/plugins/hooks/use-admin-surface-frame.hooks',
