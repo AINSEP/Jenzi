@@ -122,7 +122,7 @@ for (const [name, badPayload] of [
       assert.ok(result && !result.isError, `${id}: ${JSON.stringify(result)?.slice(0, 550)}`);
       const envelope = result.structuredContent ?? JSON.parse(result.content[0].text);
       assert.equal(envelope.status, 'completed', id);
-      assert.equal(envelope.output.pluginVersion, id === 'software-engineering' ? '0.4.0' : '0.1.0', id);
+      assert.equal(envelope.output.pluginVersion, id === 'software-engineering' ? '0.4.1' : '0.1.0', id);
       if (id === 'operations') assert.equal(envelope.output.skillName, 'jini-observability-boundaries');
       assert.equal(installed.get(id)?.enabled, true, id);
       proveTool(t, 'agent_plugin_' + id.replaceAll('-', '_'), 'lobby');
@@ -156,6 +156,39 @@ test('a UI turn can read all six pinned design skills through its in-app tool br
   assert.ok(installed.some(path => path.includes('ui-ux-design') && path.endsWith('/skills/interface-design/SKILL.md')));
   assert.ok(!installed.some(path => path.includes('ui-ux-design') && path.endsWith('/mcp.json')));
   proveTool(t, 'agent_plugin_ui_ux_design', 'workspace');
+});
+
+// Owner goal 12-10: an app-building turn is told to read its platform's structure guidance, and the bridge delivers it.
+test('React web and Expo app turns are briefed to read their structure guidance plus software engineering', async t => {
+  const { call, launchLog } = await startFixture(t, { scripted: true });
+  const expected = {
+    react: { include: ['agent_plugin_react', 'feature-slice-design', 'agent_plugin_software_engineering', 'coding-foundations'], exclude: 'agent_plugin_expo_rn' },
+    expo: { include: ['agent_plugin_expo_rn', 'expo-project-structure', 'agent_plugin_software_engineering', 'coding-foundations'], exclude: undefined },
+  };
+  for (const [platform, { include, exclude }] of Object.entries(expected)) {
+    const { id: appId } = await call('apps.create', { name: `Structure guidance ${platform}`, platform });
+    const { id: threadId } = await call('chat.create', { appId });
+    const before = (await readFile(launchLog, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).length;
+    const reply = await call('agent.reply', { id: appId, threadId, selection: { agentId: 'claude', model: 'claude-sonnet-fixture' },
+      prompt: 'Fixture load structure guidance before you build a task list.', preferSubagents: false });
+    assert.equal(reply.error, undefined, platform);
+    const rows = (await readFile(launchLog, 'utf8')).trim().split('\n').slice(before).map(JSON.parse);
+    const launch = rows.find(row => row.args);
+    assert.ok(launch, `${platform}: no engine launch recorded`);
+    // The overlay travels as a CLI flag or, without one, ahead of the user message.
+    const brief = /read its structure guidance: (.*?)\. Follow it/.exec(JSON.stringify(launch.args) + launch.prompt)?.[1];
+    assert.ok(brief, `${platform}: the system prompt names no structure guidance`);
+    for (const needle of include) assert.ok(brief.includes(needle), `${platform}: structure guidance omits ${needle}: ${brief}`);
+    if (exclude) assert.ok(!brief.includes(exclude), `${platform}: structure guidance names ${exclude}`);
+    for (const [pluginId, version] of [['react', '0.1.0'], ['expo-rn', '0.1.0'], ['software-engineering', '0.4.1']]) {
+      const result = rows.find(row => row.pluginId === pluginId)?.skillResult;
+      assert.ok(result && !result.isError, `${platform}/${pluginId}: ${JSON.stringify(result)?.slice(0, 550)}`);
+      const { status, output } = result.structuredContent ?? JSON.parse(result.content[0].text);
+      assert.equal(status, 'completed', pluginId);
+      assert.equal(output.pluginVersion, version, pluginId);
+      assert.ok(output.guidance.length > 500, `${pluginId}: guidance is empty`);
+    }
+  }
 });
 
 test('an unavailable local guidance cache does not prevent an existing chat from continuing', async t => {

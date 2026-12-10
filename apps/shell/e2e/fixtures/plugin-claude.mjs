@@ -24,6 +24,9 @@ emit({ type: 'system', subtype: 'init', session_id: session });
 const requests = prompt.includes('Fixture load design guidance') ? [['ui-ux-design', 'interface-design']]
   : prompt.includes('Fixture load engineering guidance') ? [['expo-rn', 'expo-router']]
   : prompt.includes('Fixture load operations guidance') ? [['operations', 'jini-observability-boundaries']]
+  : prompt.includes('Fixture load structure guidance') ? [
+    ['react', 'feature-slice-design'], ['expo-rn', 'expo-project-structure'], ['software-engineering', 'coding-foundations'],
+  ]
   : prompt.includes('Fixture load pinned plugin roster') ? [
     ['software-engineering'], ['react'], ['expo-rn'], ['database'], ['operations', 'jini-observability-boundaries'],
     ['ai-engineering'], ['design-taste'],
