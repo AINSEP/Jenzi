@@ -104,6 +104,17 @@ describe('phone gateway manifest', () => {
     expect(manifest.extra.expoClient.hostUri).toBe(new URL(landing).host);
   }, 30_000);
 
+  // Expo Go 58.0.5 on Android drops the trailing slash of the exp:// link and asks for /phone/<secret>.
+  it('serves the manifest when Expo Go asks for the link without its trailing slash', async () => {
+    const landing = await startGateway();
+    const response = await fetch(landing.slice(0, -1), { headers: {
+      'expo-platform': 'android', 'expo-protocol-version': '1', accept: 'multipart/mixed,application/expo+json,application/json' } });
+    expect(response.status).toBe(200);
+    const manifest = manifestFrom(await response.text(), response.headers.get('content-type') ?? '');
+    expect(manifest.launchAsset.url.startsWith(landing + 'index.bundle?platform=android')).toBe(true);
+    expect((await fetch(landing.slice(0, -1) + 'x')).status, 'A longer secret must stay closed').toBe(404);
+  }, 30_000);
+
   it('keeps every path without the secret prefix closed', async () => {
     const landing = await startGateway();
     for (const path of ['/index.bundle?platform=ios', '/assets/assets/icon.png', '/?platform=ios', '/status']) {
