@@ -16,3 +16,6 @@ Before fixing any AI-test failure, repeat or same-class bug, or bug seen in more
 When you want a second opinion, most often on an architecture, refactor, "delete dead code" or disputed root-cause call, ask Gemini 4 Neon from the repo root (plan mode is read-only; `-p` goes last):
 `agy --model "Gemini 4 Neon (High)" --mode plan --print-timeout 600s -p "<evidence and options, not your conclusion>"`
 It's your call when to ask. Note its verdict in the decision doc or commit, and take real disagreements to the owner. More in /Users/la/Programming/Jini/ADS-memory/shared-lessons/README.md.
+
+## Talking to the owner (owner rule 2026-12-10)
+Only tell the owner what needs them: a decision, a blocker, a mistake, or an answer to their question. Absorb routine helper reports silently, and never relay duplicates. When you need something, say it in plain words: what it means for their apps, then one question. No internal jargon such as "merge and publish" or "structure plugins" without saying what it is.
