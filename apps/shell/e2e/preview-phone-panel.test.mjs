@@ -8,7 +8,7 @@ import { startShell } from '../server/start.mjs';
 import { unseal } from './action-fixture.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';
 
-test('Preview uses full-width React and the real phone QR, with no Expo web box or sidebar page', { timeout: 60_000 }, async (t) => {
+test('Preview uses full-width React and the real phone QR, and the Expo page shows the selected app’s QR, with no Expo web box', { timeout: 60_000 }, async (t) => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-phone-panel-'));
   const repoLocal = process.env.JENZI_E2E_REPO_LOCAL === '1';
   const isolated = repoLocal ? await sandboxShell(data) : undefined;
@@ -35,6 +35,7 @@ test('Preview uses full-width React and the real phone QR, with no Expo web box 
   };
   const linked = await createApp('Fieldnotes Preview', 'linked');
   const expo = await createApp('Expo Only', 'expo');
+  const webOnly = await createApp('Web Only', 'react');
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1024 } });
   if (repoLocal) await page.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());
@@ -109,7 +110,28 @@ test('Preview uses full-width React and the real phone QR, with no Expo web box 
   await show.waitFor();
   await qr.waitFor({ state: 'hidden' });
 
-  await go('/expo');
-  await page.getByRole('link', { name: 'Apps', exact: true }).first().waitFor();
+  // Owner 12-10: a left-menu link named "Expo" opens its own page for the selected app (the last one opened).
+  await go('/');
+  await page.getByRole('link', { name: 'Expo', exact: true }).click();
+  await page.waitForURL(url => new URL(url).pathname === '/expo');
+  await page.getByRole('heading', { name: 'Expo', exact: true, level: 1 }).waitFor();
   assert.equal(await page.getByRole('heading', { name: oldTitle, exact: true }).count(), 0);
+  await page.getByText('Expo Only', { exact: true }).first().waitFor();
+  await page.getByText(/Install Expo Go on your phone/).waitFor();
+  const link = phone.getByText(/^Phone link:/);
+  assert.equal(await link.innerText(), 'Phone link: off');
+  assert.equal(await qr.count(), 0, 'LAN sharing must not start until the owner asks');
+  await phone.getByRole('button', { name: 'Show phone preview', exact: true }).click();
+  await qr.waitFor();
+  assert.equal(await link.innerText(), 'Phone link: ready to scan');
+  await assertNoPhoneWebBox();
+  assert.equal(await web.count(), 0, 'The Expo page shows no web preview');
+  await phone.getByRole('button', { name: 'Stop phone preview' }).click();
+  await qr.waitFor({ state: 'hidden' });
+  assert.equal(await link.innerText(), 'Phone link: off');
+
+  // A web-only app has no Expo part, and the page says so instead of showing a phone panel.
+  await go('/expo?app=' + webOnly);
+  await page.getByText('Web Only is a web app, so it has no Expo part to open on a phone.').waitFor();
+  assert.equal(await phone.count(), 0);
 });

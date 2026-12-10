@@ -58,7 +58,7 @@ test('two-tab sidebar: Jenzi holds the workshop, the app tab holds the selected 
   await tabs.waitFor(visible);
   assert.deepEqual(await tabs.getByRole('tab').allInnerTexts(), ['Jenzi', 'App'], 'With no app selected the second tab is a generic App tab');
   assert.equal(await selectedTab(tabs), 'Jenzi');
-  assert.deepEqual(await linkNames(panel), ['Dashboard', 'Apps', 'Plugins', 'Agent plugins', 'Skills', 'Integrations', 'Settings', 'Appearance', 'Secrets', 'Observability', 'Trash'],
+  assert.deepEqual(await linkNames(panel), ['Dashboard', 'Apps', 'Expo', 'Plugins', 'Agent plugins', 'Skills', 'Integrations', 'Settings', 'Appearance', 'Secrets', 'Observability', 'Trash'],
     'The Jenzi tab lists only workshop links; Design and Workspace belong to an app');
   await nav.locator('.jini-admin-sidebar-links').waitFor(visible);
 
