@@ -98,3 +98,17 @@ LEFT SIDEBAR (per app)            WORKSPACE TABS
         web/ (React)    ────┘
 ```
 The separate "Expo" sidebar row goes away. Design screens are tagged Web or Phone.
+
+## UPDATE (owner, 2026-12-10, after the diagram): the Expo page stays, as its own sidebar item
+This replaces "remove the Expo sidebar row" above.
+- **Preview** keeps the phone QR code, so that's where you see the app right now. Once the app has a development build, the QR opens that build instead of Expo Go, and Preview says which one is in use.
+- **Expo** is its own sidebar item, shown only for apps with a phone face (Mobile or Both). It has **tabs across the top**:
+  `Account | Development builds | Test builds | Store release | Updates | Notifications`
+  - Account: connect an Expo account or sign up. Browser-guided; the person types their own email and password.
+  - Development builds: your own copy of Expo Go with the app's native features (expo-dev-client). These are needed for push notifications and custom native modules.
+  - Test builds: installable builds to try or share (internal distribution).
+  - Store release: Play Store and App Store.
+  - Updates: live updates (EAS Update).
+  - Notifications: push setup and credentials.
+- Order: Android first (owner's phone). iPhone needs a paid Apple developer account. Build in Expo's cloud (EAS: needs the account, free tier is limited) or locally on this Mac (Android tools seem present; may need a large download). That choice is still open, so put it in the spec.
+- Add this as **slice 5** of the build plan. Builders read the jini-se-plugin skills expo-dev-client, expo-deployment, eas-update-insights and expo-cicd-workflows first.
