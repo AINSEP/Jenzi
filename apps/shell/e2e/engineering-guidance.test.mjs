@@ -8,6 +8,8 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { startShell } from '../server/start.mjs';
 import { needsApproval } from '../src/shared/engine-policy.ts';
+import { engineToolCatalog } from '../server/project-tools.ts';
+import { frontmatterField } from '../server/agent-guidance.ts';
 import { sandboxShell } from './sandbox-shell.mjs';
 
 const jiniPluginSource = fileURLToPath(new URL('../../../../jini-se-plugin/packages/agent-plugins/', import.meta.url));
@@ -159,15 +161,15 @@ test('a UI turn can read all six pinned design skills through its in-app tool br
 });
 
 // Owner goal 12-10: an app-building turn is told to read its platform's Orc-BASH structure guidance, and the bridge delivers it.
-// Owner 12-06 (97c2c14): Expo Preview is only the phone QR code, so Expo turns send the user to Expo Go, not to Preview.
+// Owner 12-10: one-off landing and tool rules live in the how-jenzi-works guide and tool descriptions, not in the chat prompt.
 test('React web and Expo app turns are briefed to read their Orc-BASH structure guidance plus software engineering', async t => {
   const { call, launchLog } = await startFixture(t, { scripted: true });
   const orcBash = ['frontend-react-orcbash', 'agent_plugin_software_engineering', 'orc-bash', 'coding-foundations'];
   const expected = {
-    react: { include: ['agent_plugin_react', ...orcBash], exclude: ['agent_plugin_expo_rn', 'feature-slice-design'], qr: false },
-    expo: { include: ['agent_plugin_expo_rn', 'expo-project-structure', ...orcBash], exclude: ['feature-slice-design'], qr: true },
+    react: { include: ['agent_plugin_react', ...orcBash], exclude: ['agent_plugin_expo_rn', 'feature-slice-design'] },
+    expo: { include: ['agent_plugin_expo_rn', 'expo-project-structure', ...orcBash], exclude: ['feature-slice-design'] },
   };
-  for (const [platform, { include, exclude, qr }] of Object.entries(expected)) {
+  for (const [platform, { include, exclude }] of Object.entries(expected)) {
     const { id: appId } = await call('apps.create', { name: `Structure guidance ${platform}`, platform });
     const { id: threadId } = await call('chat.create', { appId });
     const before = (await readFile(launchLog, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).length;
@@ -183,7 +185,11 @@ test('React web and Expo app turns are briefed to read their Orc-BASH structure 
     for (const needle of include) assert.ok(brief.includes(needle), `${platform}: structure guidance omits ${needle}: ${brief}`);
     for (const needle of exclude) assert.ok(!brief.includes(needle), `${platform}: structure guidance names ${needle}`);
     const overlay = JSON.stringify(launch.args) + launch.prompt;
-    assert.equal(/scan the QR code with Expo Go/.test(overlay), qr, `${platform}: Expo Go QR wording ${qr ? 'missing' : 'present'}`);
+    assert.match(overlay, /Ask the owner before you download, publish, send, spend, or delete/, `${platform}: the owner-approval rule left the prompt`);
+    assert.match(overlay, /where to land/, `${platform}: the prompt no longer points to the Jenzi guide for landing`);
+    for (const oneOff of [/Expo Go/, /make apps\.open your last tool call/, /If you mix both/, /import React for JSX/, /Use relative imports/]) {
+      assert.doesNotMatch(overlay, oneOff, `${platform}: the one-off rule ${oneOff} is still in the chat prompt`);
+    }
     for (const [pluginId, version] of [['react', '0.1.0'], ['expo-rn', '0.1.0'], ['software-engineering', '0.4.1']]) {
       const result = rows.find(row => row.pluginId === pluginId)?.skillResult;
       assert.ok(result && !result.isError, `${platform}/${pluginId}: ${JSON.stringify(result)?.slice(0, 550)}`);
@@ -192,6 +198,27 @@ test('React web and Expo app turns are briefed to read their Orc-BASH structure 
       assert.equal(output.pluginVersion, version, pluginId);
       assert.ok(output.guidance.length > 500, `${pluginId}: guidance is empty`);
     }
+  }
+});
+
+// Owner 12-10: the rules that left the chat prompt must still reach the agent through the guide and the tools.
+test('the Jenzi guide and tool descriptions carry the landing and tool rules moved out of the prompt', async () => {
+  const guide = new URL('../server/guides/how-jenzi-works/', import.meta.url);
+  assert.equal(JSON.parse(await readFile(new URL('plugin.json', guide), 'utf8')).version, '1.5.0');
+  const skill = await readFile(new URL('skills/how-jenzi-works/SKILL.md', guide), 'utf8');
+  assert.match(frontmatterField({ markdown: skill, key: 'description' }), /where to land/, 'The guide summary must name landing');
+  assert.match(skill, /`apps\.open` call as the last tool step/);
+  assert.match(skill, /`shell\.open_page`/);
+  assert.match(skill, /\*\*Web\*\* \(react or vue\)/);
+  assert.match(skill, /\*\*Mobile\*\* \(expo\)[^\n]*Preview is the phone QR code[^\n]*Expo Go/);
+  assert.match(skill, /no web preview of a Mobile app/);
+  assert.match(skill, /\*\*Both\*\* \(linked\)[^\n]*Web \| Phone/);
+  assert.match(skill, /Expo page[^\n]*only for Mobile and Both/);
+  const catalog = new Map(engineToolCatalog(true).map(({ tool, capability }) => [tool, capability.description]));
+  assert.match(catalog.get('apps.open'), /Mobile[^.]*QR code[^.]*\. [^.]*Expo Go/);
+  const write = catalog.get('workspace.write_files');
+  for (const rule of [/workspace\.read first/, /relative imports/, /import React/, /Keep the app's platform/, /re-export/]) {
+    assert.match(write, rule, `workspace.write_files description lacks ${rule}`);
   }
 });
 
