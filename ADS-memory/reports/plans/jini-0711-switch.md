@@ -114,3 +114,47 @@ Check the provider request and sanitized turn trace for exactly the four Jini me
 2. Follow `nextOffset` to null through `execute_readonly_delegated_tool` and get the exact text back. A second run, or another caller, gets "Saved result is unavailable".
 3. `assertCommandSurface` on the native roster: exactly the four tools, with no `wait_for` or run helpers. Then run `show-the-result.test.mjs` with the exact native roster, `ainsep-bridge-regressions.test.mjs`, `tool-parity.test.mjs` and `browser-intent.test.mjs`. Rerun changed tests green twice.
 4. The owner runs the §5 prompt in one authenticated local Claude session and one Codex session, plus the browser-switch fixture. Only after that, delete `mcp-observer.mjs` and the overlay.
+
+### 6b. Phase B review (2026-12-10): the §6a native cut is blocked on a Jini seam; nothing is deleted yet
+
+**Second opinion: Gemini 4 Neon (High), plan mode, 2026-12-10. It agrees: pick "file the Jini gap, land contract tests only" and treat no §6a deletion as safe now.** Prompt and full answer: the helper scratchpad `neon-phase-b.md` / `neon-phase-b.out` (not kept). The Programmer reached the same verdict independently from the dist code. There is no material disagreement.
+
+**Why §6a cannot be built on the public 0.7.12 API (evidence in `node_modules/.pnpm/@jini-ai+daemon@0.7.12*/…/dist`):**
+- **No credential or tool view for a Jenzi mount.** `prepareHttp` is called with only `{runId}` plus launch flags (`agent-executor/http-mcp.js:71`). The run bearer is minted inside the host for stdio only (`host/index.js:24`, `run-credentials.js`). `createAssistantHost` returns `{daemonUrl, scopeOf, lifecycle, toolIds, capabilities, startTurn, close}`, so `toolViews` stays private (`host/index.js:113–123`). A Jenzi `createMcpHttpHandler` cannot authenticate to the bridge's delegated route (`host/bridge.js:40–57`). It also cannot reach the run's tool view, which carries attempt audit, `prepareRun` release, federated approval, `tool_gaps_list` and read-only attenuation. A parallel Jenzi executor would drop all of those.
+- **Not in the public type.** The host's `mcp.launch` is a `Pick<…>` without `prepareHttp`/`httpPolicy` (`host/ports.d.ts:131`). It works at runtime only through the `...launch` spread.
+- **Antigravity stays on stdio.** Its def has no `mcpHttp` (`agent-runtime/dist/defs/antigravity/index.js:336`). `agy-setup.ts` persists `mcp-observer.mjs` into the user's Gemini MCP config behind an approval hash. So `mcp-observer.mjs`, the overlay and the receipt timing (`JENZI_MCP_RECEIPTS`) stay even after a Claude/Codex cut. `httpPolicy: 'required'` would hard-fail Antigravity.
+- **Option C (stdio `surface.stdioFor`) also fails.** `createCommandSurface` needs a full descriptor list up front, and the bridge serves only search, `:id` and describe-batch (`http/tool-catalog.js:115–119`). Browser descriptors also refresh asynchronously, while live commands are read synchronously (`@jini-ai/mcp dist/server/command-surface-snapshot.js:144`).
+
+**Hidden changes the cut would bring (owner decision when it lands):**
+- Native agents lose `list_agents` (asserted in `ai-tool-coverage.test.mjs`), `wait_for`, `check_messages` and the `jini://site-guide` resource.
+- Paging moves from a top-level `read_tool_result` to `execute_readonly_delegated_tool({"toolId":"read_tool_result",…})`.
+- The gateway result shape changes from `{executionId,status,output}` to a plain `okResult`.
+- Concrete tools are no longer published after describe.
+- Every stdio fixture must be rewritten: `claude.mjs`, `codex.mjs`, `plugin-claude.mjs`, `mcp-tool-roster.mjs` and `ainsep-bridge-client.mjs`.
+
+**Corrections to §6a copy targets:**
+- `agent.ts` already has no native roster wording; BYOK uses `COMMAND_SURFACE_GUIDANCE`.
+- `agent-guidance.ts:69,154` are domain plugin pointers. `COMMAND_SURFACE_GUIDANCE` does not replace them.
+- `ainsep-tools.ts:123` is `createSearchEnricher`; the guidance is at `:135`.
+- §6a missed `apps/shell/server/guides/how-jenzi-works/skills/how-jenzi-works/SKILL.md:31`, which repeats the `read_tool_result` wording at `project-tools.ts:83`.
+- The `ainsep-tools.ts:170–179` re-attach and the `turn.ts` `safe()` numeric-PII reviver both stay.
+
+**What landed instead (tests are written first and run in CI):**
+1. `apps/shell/__tests__/command-surface.test.ts` proves §6a proof steps 1–2 on Jenzi's adapter through the real `createMcpHttpHandler`:
+   - An unknown bearer gets 401.
+   - `tools/list` returns exactly the four meta tools.
+   - An oversized read returns the `read_tool_result` pointer through the read-only gateway.
+   - Following `nextOffset` to null returns the exact text.
+   - Another run gets "Saved result is unavailable". There is one dispatch.
+
+   `bindCommands` now accepts the host's `resultScope`. That is the seam the eventual mount needs.
+2. **A dead-tool fix.** Native runs advertised `start_run`/`get_run`/`cancel_run`, which POST `/api/runs`, but the Jenzi bridge mounts no run routes (`daemon-http.ts`, `host/bridge.js:44–58`). `agent.ts` now passes `runManagement: false`. `ai-tool-coverage.test.mjs` asserts the three are absent. **Root:** the host defaults run management on (`host/index.js:22`), and Jenzi never opted out of routes it does not serve. **Layer:** app.
+
+**Jini gap (filed in the shared-lessons inbox):** `createAssistantHost` needs a host-owned four-tool command-surface mount. It must:
+- serve HTTP for `mcpHttp` CLIs and a matching stdio mode for Antigravity;
+- dispatch through the run's `toolViews`;
+- bind `resultScope` to principal + run;
+- provide a live-descriptor hook for AINSEP browser swaps;
+- carry an explicit decision on `list_agents`/`wait_for`.
+
+Until that ships, §6a stays planned and `mcp-observer.mjs` and the overlay stay.
