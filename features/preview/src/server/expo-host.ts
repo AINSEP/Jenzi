@@ -2,7 +2,7 @@ import type { runPhonePreview } from './expo-phone-lan.ts';
 import type { Server } from 'node:net';
 import type { PreviewOptions, InlineConfig, PreviewServer } from 'vite';
 
-type Role = 'linked web' | 'Board API' | 'Expo preview' | 'phone board' | 'Metro';
+type Role = 'linked web' | 'Board API' | 'phone board' | 'Metro';
 
 export interface PreviewPortPlan {
   allowsExact?(port: number): boolean;

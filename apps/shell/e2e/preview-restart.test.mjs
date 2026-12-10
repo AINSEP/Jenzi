@@ -11,21 +11,16 @@ import { mock, test } from 'node:test';
 import * as shellCommands from '@jini-ai/platform/shell';
 import * as platformFs from '@jini-ai/platform/fs';
 import { chromium } from 'playwright';
-import { openExpoWebExport } from './expo-web-export.fixture.mjs';
+import { openPreviewFrame } from './preview-frame.fixture.mjs';
 import { sandboxShell, useFixturePorts } from './sandbox-shell.mjs';
 import { expoDependencies } from '../server/starter.ts';
 
-// Same narrow exporter seam as trash.test.mjs. Real pins, Board routes, static exports and shell lifecycle.
+// Same narrow web build seam as trash.test.mjs. Real pins, Board routes, static exports and shell lifecycle.
 mock.module('@jini-ai/platform/shell', { namedExports: { ...shellCommands, async execFileBuffered(command, args, options) {
-  let out, surface;
-  if (basename(args[0] ?? '') === 'linked-web-build.mjs') {
-    [out, surface] = [args[2], 'Web'];
-    await mkdir(join(out, 'web-assets'), { recursive: true });
-  } else if (args[0]?.endsWith('/expo/bin/cli') && args[1] === 'export') {
-    [out, surface] = [args[args.indexOf('--output-dir') + 1], 'Expo'];
-    await mkdir(out, { recursive: true });
-  } else return shellCommands.execFileBuffered(command, args, options);
-  await writeFile(join(out, 'index.html'), `<h1>${surface} linked export</h1><meta name="board" content="${options.env.EXPO_PUBLIC_BOARD_API}/board">`);
+  if (basename(args[0] ?? '') !== 'linked-web-build.mjs') return shellCommands.execFileBuffered(command, args, options);
+  const [out, api] = [args[2], args[4]];
+  await mkdir(join(out, 'web-assets'), { recursive: true });
+  await writeFile(join(out, 'index.html'), `<h1>Web linked export</h1><meta name="board" content="${api}/board">`);
   return { ok: true, stdout: '', stderr: '' };
 } } });
 
@@ -107,7 +102,7 @@ async function fixture(t, { scriptedStatus = false, profileParent = scratch, por
     const stream = await boundedFetch(`${url}/api/preview/changes?${query}`, { headers: { origin: url } });
     assert.equal(stream.status, 200);
     const preview = await call('workspace.preview', { id, viewId });
-    if (platform === 'linked') assert.ok(preview.artifact?.webUrl && preview.artifact?.expoUrl, preview.error);
+    if (platform === 'linked') assert.ok(preview.artifact?.webUrl && !('expoUrl' in preview.artifact), preview.error);
     return { ...preview, offer: () => call('workspace.preview', { id, viewId }),
       shown: (visible = true, leaseVersion = preview.leaseVersion) => call('workspace.preview_shown', { id, viewId, leaseVersion, visible }),
       disconnect: () => stream.body.cancel() };
@@ -145,13 +140,11 @@ async function exportHtml(url) {
   return response.text();
 }
 
-async function boardRoute({ webUrl, expoUrl }) {
-  const [web, expo] = await Promise.all([exportHtml(webUrl), exportHtml(expoUrl)]);
+async function boardRoute({ webUrl, nativeCommand }) {
+  const web = await exportHtml(webUrl);
   assert.match(web, /Web linked export/);
-  assert.match(expo, /Expo linked export/);
-  const pattern = /name="board" content="([^"]+)"/;
-  const route = web.match(pattern)?.[1];
-  assert.ok(route && route === expo.match(pattern)?.[1], 'Web and Expo use the same Board route');
+  const route = web.match(/name="board" content="([^"]+)"/)?.[1];
+  assert.ok(route && route === nativeCommand?.match(/EXPO_PUBLIC_BOARD_API=(\S+)/)?.[1] + '/board', 'Web and phone use the same Board route');
   return route;
 }
 
@@ -161,7 +154,7 @@ async function board(url, title) {
   return { status: response.status, body: await response.text() };
 }
 
-const pair = ({ webUrl, expoUrl, revision }) => ({ webUrl, expoUrl, revision });
+const pair = ({ webUrl, nativeCommand, revision }) => ({ webUrl, nativeCommand, revision });
 
 test('Two active linked apps regain the same preview pairs when the isolated shell restarts.', { timeout: 90_000 }, async t => {
   const f = await fixture(t);
@@ -203,8 +196,8 @@ test('Two active linked apps regain the same preview pairs when the isolated she
   try {
     const page = await browser.newPage();
     await page.route('**/*', route => /^http:\/\/127\.0\.0\.1:569\d\//.test(route.request().url()) ? route.fallback() : route.abort());
-    const phone = await openExpoWebExport(page, f.url, b.artifact.expoUrl);
-    await phone.getByRole('heading', { name: 'Expo linked export' }).waitFor({ timeout: 10_000 });
+    const web = await openPreviewFrame(page, f.url, b.artifact.webUrl);
+    await web.getByRole('heading', { name: 'Web linked export' }).waitFor({ timeout: 10_000 });
   } finally { await browser.close(); }
   assert.equal(f.builds.length, before, 'Restore and reconnect must not build');
 });

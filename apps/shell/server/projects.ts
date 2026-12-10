@@ -53,8 +53,6 @@ export type WorkspacePreviewPort = {
   rememberBuildFailure: (id: string, revision: string | null, error: unknown) => void;
   readPreview: (id: string, options?: { force?: boolean; signal?: AbortSignal }) => Promise<PreviewView>;
   lastBuild: (id: string) => PreviewBuildStatus | null;
-  expoExportFailure: (id: string) => { revision: RevisionToken; error: string } | undefined;
-  verifiedExpoExport: (id: string, view: PreviewView) => RevisionToken | undefined;
   pendingBuild: (id: string) => Promise<PreviewView> | undefined;
   pendingBuilds: () => Promise<PreviewView>[];
   invalidate: (id: string) => void;
@@ -354,8 +352,7 @@ export function createProjects({ location, summary, root }: {
           turns.committed(id, previous, source, turnId);
           if (!editorSave) await preview.rememberBuild(id, result.revision, projectPreview);
           else preview.sourceChanged(id);
-          const { preview: html, reservation } = projectPreview;
-          return { ...source, preview: html, expoPreviewUrl: reservation?.url, webPreviewUrl: reservation?.webUrl };
+          return { ...source, preview: projectPreview.preview };
         } catch (error) {
           await projectPreview.reservation?.release();
           throw error;
@@ -452,8 +449,7 @@ export function createProjects({ location, summary, root }: {
         ? path === 'package-lock.json' ? maxLockBytes : maxSourceBytes
         : undefined, previewRepair),
     finishTurn, undoTurn, async listTurns(id: string) { await summary(id); return turns.list(id); },
-    lastBuild: preview.lastBuild, expoExportFailure: preview.expoExportFailure,
-    verifiedExpoExport: preview.verifiedExpoExport, async close() {
+    lastBuild: preview.lastBuild, async close() {
     lifecycle.abort();
     for (const entry of watched.values()) entry.stop();
     watched.clear();

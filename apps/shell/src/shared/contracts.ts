@@ -51,8 +51,6 @@ export const unverifiedUndoDescription = 'These files will go back to how they w
 
 export type WorkspaceSnapshot = WorkspaceSource & {
   preview: string | null;
-  expoPreviewUrl?: string;
-  webPreviewUrl?: string;
 };
 export const phonePreviewOperation = 'workspace.phone_preview';
 export type PhonePreviewStatus = 'pending' | 'ready' | 'stopped' | 'sdk-required';

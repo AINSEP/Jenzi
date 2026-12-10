@@ -32,7 +32,7 @@ import { expoDependencies } from './starter.ts';
 import { bindWorkspaceTerminal } from './composition/slices/terminal.ts';
 import { openExecutionSettings, providerRequestKind, fixedProviderEndpoint, resolveTurnCredential, mountProviderRoutes } from './composition/slices/execution.ts';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
-import { createPreviewRepairs, sameRepairRevision, type PreviewRepairTurn, type RepairDiagnostic } from './preview-repair.ts';
+import { createPreviewRepairs, type PreviewRepairTurn, type RepairDiagnostic } from './preview-repair.ts';
 import { createChatRuns, runReceipt } from './chat-runs.ts';
 import { supportsMultiAgent } from '../src/shared/engine-policy.ts';
 
@@ -117,7 +117,6 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
   const chatIncident = (error: unknown) => incident(error, 'Run engine', 'jenzi.chat',
     'Jenzi could not finish this reply.', 'Try sending your message again.');
   type Offer = { revision?: string; key?: string; reportsErrors: boolean; react?: Extract<PreviewArtifact, { html: string }>;
-    verifiedExpo?: PreviewRepairTurn['revision'];
     linked?: ReturnType<ReturnType<typeof createProjectTools>['linkedMarker']> };
   type Shown = { version: number; visible: boolean; order: number; artifact: Offer };
   type PreviewConnection = {
@@ -222,7 +221,8 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
   }) {
     return renderConfirmationDocument({
       title: summary,
-      description: 'Jenzi needs these packages for Expo web and phone previews. This one-time download does not change your project files.',
+      description: (platform === 'linked' ? 'Jenzi needs these packages to build the web page and run the phone preview.'
+        : 'Jenzi needs these packages for the phone preview.') + ' This one-time download does not change your project files.',
       details: [{ label: 'SDK', value: `Expo SDK ${expoDependencies.expo}` }, { label: 'Source', value: expoRegistry },
         { label: 'Packages', value: platform === 'linked' ? 'Linked Web + Expo starter lockfile' :
           Object.entries(expoDependencies).map(([name, version]) => `${name}@${version}`).join(', ') },
@@ -366,17 +366,16 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     if (tool === 'workspace.preview') {
       const preview = await projects.dispatch('workspace.preview', { id }, signal);
       const artifact: PreviewArtifact | null = preview.artifact;
-      const url = artifact && 'expoUrl' in artifact ? artifact.expoUrl : undefined;
+      const url = artifact && 'webUrl' in artifact ? artifact.webUrl : undefined;
       const leaseVersion = await view.lease.offer(url, signal);
       const react = artifact && 'html' in artifact ? artifact : undefined;
       if (react) {
         if (view.lastReactOffer !== undefined && view.shown?.version !== view.lastReactOffer) view.offers.delete(view.lastReactOffer);
         view.lastReactOffer = leaseVersion;
       }
-      const reportsErrors = Boolean(artifact && ('html' in artifact || artifact.webUrl));
-      view.offers.set(leaseVersion, { revision: reportsErrors ? artifact?.revision : undefined,
-        key: artifact?.key, react, verifiedExpo: projects.verifiedExpoExport(id, preview),
-        linked: artifact ? projects.linkedMarker(artifact) : undefined, reportsErrors });
+      view.offers.set(leaseVersion, { revision: artifact?.revision,
+        key: artifact?.key, react,
+        linked: artifact ? projects.linkedMarker(artifact) : undefined, reportsErrors: Boolean(artifact) });
       return { ...preview, leaseVersion };
     }
     const version = input.leaseVersion;
@@ -418,11 +417,6 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
   }
 
   function repairCandidate(id: string, { platform, revision }: Pick<WorkspaceSource, 'platform' | 'revision'>, view: PreviewConnection) {
-    if (platform === 'expo') {
-      const failure = projects.expoExportFailure(id);
-      return failure && sameRepairRevision(failure.revision, revision)
-        ? { platform, revision, diagnostic: { phase: 'build' as const, kind: 'compile', message: failure.error } } : undefined;
-    }
     if (platform !== 'react') return;
     const shown = view.shown!;
     const build = projects.lastBuild(id);
@@ -440,15 +434,13 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     if (!shownRepairView(viewId, id, windowId)) return {};
     const source = await projects.readSource(id, signal);
     const view = shownRepairView(viewId, id, windowId);
-    if (source.platform === 'linked' || !view || view.shown?.version !== input.leaseVersion) return {};
-    const { platform, revision } = source;
+    if (source.platform !== 'react' || !view || view.shown?.version !== input.leaseVersion) return {};
+    const { revision } = source;
     const shown = view.shown!;
-    if (platform === 'react' && input.observed === true && shown.artifact.key) view.observedKey = shown.artifact.key;
+    if (input.observed === true && shown.artifact.key) view.observedKey = shown.artifact.key;
     const build = projects.lastBuild(id);
-    const verified = platform === 'expo'
-      ? shown.artifact.verifiedExpo && sameRepairRevision(shown.artifact.verifiedExpo, revision)
-      : shown.artifact.key && shown.artifact.key === view.observedKey && shown.artifact.revision === revision.revisionId &&
-        build?.ok && build.revision === revision.revisionId;
+    const verified = shown.artifact.key && shown.artifact.key === view.observedKey && shown.artifact.revision === revision.revisionId &&
+      build?.ok && build.revision === revision.revisionId;
     return repairs.state(id, viewId, windowId, revision, repairCandidate(id, source, view), Boolean(verified));
   }
 

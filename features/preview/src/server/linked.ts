@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileBuffered } from '@jini-ai/platform/shell';
@@ -18,9 +18,11 @@ const loopbackOrigin = (host: Loopback, port: number) => `http://${host === '::1
 const unavailable = 'Linked preview unavailable. Its saved export could not be verified.';
 const conflict = 'Linked preview port conflict. Close the other listener and restart Jenzi.';
 type Restored = { artifact: PreviewArtifact; record: ActiveLinkedExport } | { error: string };
+// A saved export holds only the web face. Rows bound to an older layout no longer verify.
+const layout = 'web-only-v1';
 function linkedBinding({ key, listeners, token, titleLimit }: Omit<ActiveLinkedExport, 'revision'>) {
   const { staticHost, staticPort, apiHost, apiPort } = listeners;
-  return createHash('sha256').update(JSON.stringify([key, staticHost, staticPort, apiHost, apiPort, token, titleLimit])).digest('hex');
+  return createHash('sha256').update(JSON.stringify([layout, key, staticHost, staticPort, apiHost, apiPort, token, titleLimit])).digest('hex');
 }
 const pinned = ['package.json', 'package-lock.json', 'tsconfig.json', 'apps/web/index.html', 'apps/mobile/index.js',
   'apps/mobile/app.json', 'apps/mobile/package.json', 'apps/mobile/metro.config.cjs'] as const;
@@ -56,7 +58,6 @@ const previous = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, name, platform) => {
   const from = context.originModulePath;
   if (source.some((prefix) => from.startsWith(prefix)) && !allowed.has(name)
-    && !/^react-native-web\\/dist\\/exports\\/[A-Za-z][A-Za-z0-9]*$/.test(name)
     && !(/^\\.{1,2}\\//.test(name) && source.some((prefix) => resolve(dirname(from), name).startsWith(prefix)))) {
     throw new Error('Unsupported linked Expo import: ' + name);
   }
@@ -311,8 +312,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
         board.titleLimit = record.titleLimit;
         tokens.set(record.token, board);
         published.add(record.key);
-        outcomes.set(id, { record, artifact: { key: record.key, revision: record.revision,
-          expoUrl: staticOrigin + '/' + record.key + '/index.html', webUrl: staticOrigin + '/' + record.key + '/web.html',
+        outcomes.set(id, { record, artifact: { key: record.key, revision: record.revision, webUrl: staticOrigin + '/' + record.key + '/index.html',
           nativeCommand: 'EXPO_PUBLIC_BOARD_API=' + apiOrigin + '/' + record.token + ' npm run ios' } });
       }
     } catch {
@@ -347,7 +347,6 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     if (Object.entries(files).some(([path, source]) => path.endsWith('.css') && /(?:@import|url\s*\()/i.test(source))) {
       throw new Error('Web build failed: linked stylesheet imports and file URLs are not supported.');
     }
-    const expoBin = join(modules, expoCli);
     const { staticOrigin, apiOrigin, listeners: endpoints } = await (pair ??= listen(restoredEndpoints ?? listeners).catch((error: unknown) => {
       pair = undefined;
       throw restoredEndpoints ? new Error(conflict) : error;
@@ -357,13 +356,13 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     const token = board.token ??= randomUUID();
     tokens.set(token, board);
     const api = apiOrigin + '/' + token;
-    const hash = createHash('sha256').update(JSON.stringify([token, metro, 'preview-storage-v1', Object.entries(files).sort()])).digest('hex').slice(0, 24);
+    const webSources = Object.entries(files).filter(([path]) => !/^apps\/mobile\//.test(path)).sort();
+    const hash = createHash('sha256').update(JSON.stringify([token, layout, 'preview-storage-v1', webSources])).digest('hex').slice(0, 24);
     const key = id + '/' + hash;
     const linked = { key, listeners: endpoints, token, titleLimit };
-    const expoUrl = staticOrigin + '/' + key + '/index.html';
-    const webUrl = staticOrigin + '/' + key + '/web.html';
+    const webUrl = staticOrigin + '/' + key + '/index.html';
     function withBoardRule(reservation: NonNullable<Awaited<ReturnType<Cache['reserve']>>>) {
-      return { ...reservation, url: expoUrl, webUrl, api, linked,
+      return { ...reservation, webUrl, api, linked,
         async activate(revision: Parameters<typeof reservation.activate>[0]) {
         const active = await reservation.activate(revision);
         if (active) {
@@ -377,50 +376,38 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     if (cached) return withBoardRule(cached);
     const dir = join(dataDir, 'linked-builds');
     await mkdir(dir, { recursive: true });
-    // Rollup resolves HTML entry paths through symlinks. Give all builders the same canonical root.
+    // Rollup resolves HTML entry paths through symlinks. Give the builder a canonical root.
     const stage = await realpath(await mkdtemp(join(dir, 'candidate-')));
     try {
-      const config = JSON.parse(files['apps/mobile/app.json']);
-      config.expo.experiments = { baseUrl: '/' + key };
       await symlink(modules, join(stage, 'node_modules'), 'dir');
-      const staged = { ...files, 'apps/mobile/app.json': JSON.stringify(config), 'apps/mobile/metro.config.cjs': metro };
-      await Promise.all(Object.entries(staged).map(async ([path, content]) => {
+      await Promise.all(webSources.map(async ([path, content]) => {
         const dest = join(stage, path);
         await mkdir(dirname(dest), { recursive: true });
         await writeFile(dest, content);
       }));
-      async function compile(target: string, args: string[], cwd: string) {
-        const result = await execFileBuffered(process.execPath, args, { cwd, signal, timeout: 65_000, env: {
-          PATH: process.env.PATH, TMPDIR: stage,
-          ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
-          CI: '1', EXPO_OFFLINE: '1', EXPO_NO_DOTENV: '1', EXPO_NO_TELEMETRY: '1', EXPO_PUBLIC_BOARD_API: api,
-        } });
-        signal.throwIfAborted();
-        if (!result.ok) {
-          const log = result.stderr.replace(/\x1b\[[0-9;]*m/g, '').replaceAll(stage + '/', '');
-          const line = log.split('\n').find((item) => /SyntaxError|Could not resolve|Unsupported|Unable to resolve|TransformError/.test(item));
-          throw new Error(target + ' build failed. ' + (line?.trim() || log.trim().slice(0, 700) || result.error?.message || 'No diagnostic.'));
-        }
-      }
-      const phone = join(stage, 'phone-dist');
       const web = join(stage, 'web-dist');
-      const results = await Promise.allSettled([
-        compile('Web', [webBuilder, stage, web, '/' + key + '/', api, previewErrorScript], stage),
-        compile('Expo', [expoBin, 'export', '--platform', 'web', '--output-dir', phone, '--max-workers', '2'], join(stage, 'apps/mobile')),
-      ]);
-      for (const result of results) if (result.status === 'rejected') throw result.reason;
+      const result = await execFileBuffered(process.execPath, [webBuilder, stage, web, '/' + key + '/', api, previewErrorScript], {
+        cwd: stage, signal, timeout: 65_000, env: {
+          PATH: process.env.PATH, TMPDIR: stage, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
+        } });
+      signal.throwIfAborted();
+      if (!result.ok) {
+        const log = result.stderr.replace(/\x1b\[[0-9;]*m/g, '').replaceAll(stage + '/', '');
+        const line = log.split('\n').find((item) => /SyntaxError|Could not resolve|Unsupported|TransformError/.test(item));
+        throw new Error('Web build failed. ' + (line?.trim() || log.trim().slice(0, 700) || result.error?.message || 'No diagnostic.'));
+      }
+      const page = join(web, 'index.html');
+      if (!await exists(page)) throw new Error('The web build produced no page.');
       await Promise.all([
-        readFile(join(web, 'index.html'), 'utf8').then(html => writeFile(join(phone, 'web.html'), enableStaticPreviewStorage(html))),
-        readFile(join(phone, 'index.html'), 'utf8').then(html => writeFile(join(phone, 'index.html'), enableStaticPreviewStorage(html))),
+        readFile(page, 'utf8').then(html => writeFile(page, enableStaticPreviewStorage(html))),
         // Bind the saved row to the actual export before publishing it. An invalid row must
         // never participate in cross-app endpoint or token checks. No bearer is stored here.
-        writeFile(join(phone, linkedBindingFile), linkedBinding(linked), { mode: 0o600 }),
+        writeFile(join(web, linkedBindingFile), linkedBinding(linked), { mode: 0o600 }),
       ]);
-      await rename(join(web, 'web-assets'), join(phone, 'web-assets'));
-      const bytes = await exportBytes(phone);
-      if (bytes > maxExportCacheBytes || !await exists(join(phone, 'index.html'))) throw new Error('Expo output is missing or exceeds the preview budget.');
-      const reservation = await cache.reserve(key, signal, { path: phone, bytes });
-      if (!reservation) throw new Error('No paired preview was reserved.');
+      const bytes = await exportBytes(web);
+      if (bytes > maxExportCacheBytes) throw new Error('The web build exceeds the preview budget.');
+      const reservation = await cache.reserve(key, signal, { path: web, bytes });
+      if (!reservation) throw new Error('No web preview was reserved.');
       return withBoardRule(reservation);
     } finally { await rm(stage, { recursive: true, force: true }); }
   }

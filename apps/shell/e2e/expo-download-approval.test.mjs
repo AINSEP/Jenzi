@@ -14,16 +14,17 @@ test('cold Expo preview never starts npm until the owner confirms the download c
   const data = join(scratch, 'profile');
   const bin = join(scratch, 'bin');
   const receipt = join(scratch, 'npm-calls');
+  const expoReceipt = join(scratch, 'expo-calls');
   const port = Number(process.env.JENZI_PORT ?? 5417);
   const isolated = await sandboxShell(scratch);
   const isolatedPath = process.env.PATH;
   await mkdir(bin);
-  // No network is possible through the stand-in. Its fake Expo CLI produces only a local fixture.
+  // No network is possible through the stand-in. Its fake Expo CLI only records how it was called.
   await writeFile(join(bin, 'npm'), `#!${process.execPath}\n${[
     "import * as fs from 'node:fs';",
     `fs.appendFileSync(${JSON.stringify(receipt)}, JSON.stringify(process.argv.slice(2)) + '\\n');`,
     "fs.mkdirSync('node_modules/expo/bin', { recursive: true });",
-    `fs.writeFileSync('node_modules/expo/bin/cli', ${JSON.stringify("import * as fs from 'node:fs'; fs.mkdirSync('dist'); fs.writeFileSync('dist/index.html', '<h1>Offline Expo fixture</h1>');")});`,
+    `fs.writeFileSync('node_modules/expo/bin/cli', ${JSON.stringify(`import * as fs from 'node:fs'; fs.appendFileSync(${JSON.stringify(expoReceipt)}, JSON.stringify(process.argv.slice(2)) + '\\n');`)});`,
   ].join('\n')}\n`, { mode: 0o700 });
   process.env.PATH = `${bin}:${isolatedPath}`;
   let shell, browser;
@@ -50,10 +51,11 @@ test('cold Expo preview never starts npm until the owner confirms the download c
   await mkdir(src, { recursive: true });
   await writeFile(join(src, 'App.tsx'), 'export default function App() { return null; }');
   await writeFile(join(src, 'hooks.ts'), 'export const useModel = () => null;');
-  const runs = async () => (await readFile(receipt, 'utf8').catch(error => {
+  const calls = async file => (await readFile(file, 'utf8').catch(error => {
     if (error.code === 'ENOENT') return '';
     throw error;
   })).trim().split('\n').filter(Boolean).map(JSON.parse);
+  const runs = () => calls(receipt);
 
   await call('workspace.build', { id });
   assert.deepEqual(await runs(), [], 'Cold workspace.build started npm before an owner decision');
@@ -82,13 +84,15 @@ test('cold Expo preview never starts npm until the owner confirms the download c
   await show.waitFor({ timeout: 15_000 });
   assert.equal((await runs()).length, 1, 'One approval must run npm exactly once');
   assert.equal((await call('workspace.build', { id })).status, 200);
+  // A Mobile app has only its phone preview: no web artifact, and no Expo web export.
   const { body: warm } = await call('workspace.preview', { id });
-  assert.ok(warm.artifact?.expoUrl, warm.error);
-  assert.match(await (await fetch(warm.artifact.expoUrl)).text(), /Offline Expo fixture/);
+  assert.deepEqual([warm.artifact, warm.error, warm.needsExpoSdk], [null, undefined, undefined]);
   const warmPreview = page.waitForResponse(response => response.url().endsWith('/api/tools/call')
     && response.request().postDataJSON()?.tool === 'workspace.preview');
   await page.reload();
-  assert.ok((await (await warmPreview).json()).artifact?.expoUrl);
+  const reloaded = await (await warmPreview).json();
+  assert.deepEqual([reloaded.artifact, reloaded.needsExpoSdk], [null, undefined]);
   await show.waitFor({ timeout: 15_000 });
   assert.equal((await runs()).length, 1, 'Warm builds must not download or ask again');
+  assert.deepEqual((await calls(expoReceipt)).filter(args => args.includes('export')), [], 'Jenzi must not export the app for the web');
 });

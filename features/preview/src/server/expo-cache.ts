@@ -53,7 +53,7 @@ export function waitForExpoLock<T>({ lockPath, signal, run, timeoutMs }: {
 function keyFromUrl(url: string, isAppId: (value: string) => boolean) {
   const [, id, hash, filename, extra] = new URL(url).pathname.split('/');
   if (!isAppId(id) || !hashPattern.test(hash) || filename !== 'index.html' || extra !== undefined) {
-    throw new Error('Invalid Expo preview URL.');
+    throw new Error('Invalid preview URL.');
   }
   return id + '/' + hash;
 }
@@ -88,8 +88,8 @@ export function createExpoCache(work: string, isAppId: (value: string) => boolea
     const dir = join(directory, key);
     try {
       if (await realpath(dir) !== join(await realpath(directory), key)) return false;
-      const files = await Promise.all(['index.html', 'web.html'].map(file => lstat(join(dir, file))));
-      if (!files.every(info => info.isFile() && info.size > 0)) return false;
+      const page = await lstat(join(dir, 'index.html'));
+      if (!page.isFile() || !page.size) return false;
       const proofPath = join(dir, linkedBindingFile);
       const proof = await lstat(proofPath);
       return proof.isFile() && proof.size === binding.length && await readFile(proofPath, 'utf8') === binding;
@@ -131,7 +131,7 @@ export function createExpoCache(work: string, isAppId: (value: string) => boolea
       if (entry.sameApp) previous--;
     }
     if (total > maxExportCacheBytes) {
-      throw new Error('Expo preview cache is full. Open previews and last-good exports are pinned, leaving no room for this export.');
+      throw new Error('The preview cache is full. Open previews and last-good exports are pinned, leaving no room for this export.');
     }
     return victims;
   }
@@ -158,7 +158,7 @@ export function createExpoCache(work: string, isAppId: (value: string) => boolea
           if (Object.values(pins.lastGood).some((record) => record.key === key)
             || Object.values(pins.activeLinked ?? {}).some(record => record?.key === key)
             || Object.values(pins.leases).some((record) => record.keys.includes(key))) {
-            throw new Error('The pinned Expo export is incomplete. Its files were not replaced.');
+            throw new Error('The pinned preview export is incomplete. Its files were not replaced.');
           }
           const victims = await evictionPlan(pins, key, staged.bytes);
           signal.throwIfAborted();
@@ -193,7 +193,7 @@ export function createExpoCache(work: string, isAppId: (value: string) => boolea
       });
     } finally {
       await Promise.all(moved.map((path) => rm(path, { recursive: true, force: true }).catch((error) => {
-        console.warn('[Jenzi] Could not remove an evicted Expo export.', (error as NodeJS.ErrnoException).code);
+        console.warn('[Jenzi] Could not remove an evicted preview export.', (error as NodeJS.ErrnoException).code);
       })));
     }
   }
@@ -250,7 +250,7 @@ export function createExpoCache(work: string, isAppId: (value: string) => boolea
       offer: (url: string | undefined, signal: AbortSignal) => lock(signal, async () => {
         if (closed) throw new Error('The preview view closed.');
         const key = url && keyFromUrl(url, isAppId);
-        if (key && !await exists(join(directory, key, 'index.html'))) throw new Error('The Expo export changed. Refresh the preview.');
+        if (key && !await exists(join(directory, key, 'index.html'))) throw new Error('The preview export changed. Refresh the preview.');
         if (key) {
           const pins = await read();
           const keys = new Set(pins.leases[slot]?.keys);
@@ -355,10 +355,7 @@ export function createExpoCache(work: string, isAppId: (value: string) => boolea
       if (!await exists(manifest)) return [];
       return lock(cleanupSignal, async () => Object.entries((await read()).activeLinked ?? {}));
     },
-    async lastGood(id: string) {
-    const good = (await read()).lastGood[id];
-    return good && await exists(join(directory, good.key, 'index.html')) ? good : undefined;
-  }, close: () => lock(cleanupSignal, async () => {
+    close: () => lock(cleanupSignal, async () => {
     if (!await exists(manifest)) return;
     const pins = await read();
     const own = Object.entries(pins.leases).filter(([, record]) => record.owner === owner);

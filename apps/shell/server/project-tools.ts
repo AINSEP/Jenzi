@@ -618,12 +618,12 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       if (repair) repair.writtenRevision = output.revision;
       workspace.snapshot = output;
       if (output.changes.length) workspace.updated = output;
-      return { platform: output.platform, files: Object.keys(output.files), built: Boolean(output.preview || output.expoPreviewUrl),
+      return { platform: output.platform, files: Object.keys(output.files), built: true,
         changed: output.changes.map(({ path }) => path) };
     }
     if (tool === 'workspace.build' || tool === 'workspace.refresh_preview') {
-      const view = await dispatch(tool, { id: workspace.id }, signal);
-      return { built: Boolean(view.artifact) };
+      await dispatch(tool, { id: workspace.id }, signal);
+      return { built: true };
     }
     throw new BadRequest('Tool unavailable in this chat.');
   }
@@ -817,6 +817,5 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     installApprovedExpo: (platform: 'expo' | 'linked', signal: AbortSignal) =>
       platform === 'linked' ? expo.linked.installApproved(signal) : expo.installApproved(signal),
     watchSource: projects.watchSource, readApp: apps.summary, lastBuild: projects.lastBuild, root: apps.root, close: projects.close,
-    reconcilePreview: projects.reconcilePreview, linkedMarker: projects.linkedMarker,
-    expoExportFailure: projects.expoExportFailure, verifiedExpoExport: projects.verifiedExpoExport };
+    reconcilePreview: projects.reconcilePreview, linkedMarker: projects.linkedMarker };
 }

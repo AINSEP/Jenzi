@@ -11,7 +11,7 @@ import { bindExpoPhoneRuntime } from '../phone-runtime.ts';
 import { startEmbeddedVite } from '../../embedded-vite.ts';
 import { expoAppFiles, expoDependencies } from '../../starter.ts';
 import { dependencyNames, packageNameForImport } from '../../dependencies.ts';
-import { maxPreviewErrorLength, previewErrorScript, redactPreviewMessage } from '../../../src/shared/preview-errors.mjs';
+import { previewErrorScript } from '../../../src/shared/preview-errors.mjs';
 import { enableStaticPreviewStorage, previewStorageScript } from '../../../src/shared/preview-storage.ts';
 import { appIdPattern } from '../../../src/shared/contracts.ts';
 import { initialBoard, maxTitleLength, reduceBoard } from '../../../../../examples/linked-task-list/packages/core/logic.ts';
@@ -50,18 +50,18 @@ const webRenderHost = {
 
 export function bindWorkspacePreview(location: (id: string) => string, expo: ExpoPreviewRuntime<Board>,
   host: WorkspacePreviewHost): WorkspacePreviewPort {
+  async function assertExpoInstalled() { if (!await expo.installed()) throw new ExpoSetupRequired(); }
   const compiler: Parameters<typeof createPreviewBuildCache>[1] = {
-    lastGoodExpo: expo.lastGood,
     isSetupRequired: (error): error is Error => error instanceof ExpoSetupRequired,
-    redactBuildDiagnostic: message => redactPreviewMessage(message, maxPreviewErrorLength),
-    async assertExpoInstalled() { if (!await expo.installed()) throw new ExpoSetupRequired(); },
+    assertExpoInstalled,
     async build(id, platform, files, signal) {
       if (Object.keys(files).length) previewBuilds.publish({ appId: id, platform });
       if (platform === 'linked') return { preview: null, reservation: await expo.linked.render(id, files, signal) };
       if (platform === 'react') return { preview: await renderReactPreview(webRenderHost, files, join(location(id), 'deps')) };
       if (platform === 'vue') return { preview: await renderVuePreview(webRenderHost, files, vueRuntime) };
-      if (!Object.keys(files).length) return { preview: null };
-      return { preview: null, reservation: await expo.render(id, files, signal) };
+      // A Mobile app has no web face. Its phone preview runs from the approved SDK.
+      if (Object.keys(files).length) await assertExpoInstalled();
+      return { preview: null };
     },
   };
   const cache = createPreviewBuildCache(host, compiler);

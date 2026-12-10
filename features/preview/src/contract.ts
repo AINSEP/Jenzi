@@ -1,5 +1,5 @@
 export type ReactPreviewArtifact = { key: string; revision: string; html: string };
-export type PreviewArtifact = ReactPreviewArtifact | { key: string; revision: string; expoUrl: string; webUrl?: string; nativeCommand?: string };
+export type PreviewArtifact = ReactPreviewArtifact | { key: string; revision: string; webUrl: string; nativeCommand?: string };
 export type PreviewRuntimeReport = { kind: 'error' | 'unhandledrejection' | 'render'; message: string };
 // A rejected build-gated edit never receives a committed revision.
 export type PreviewBuildStatus = { revision: string | null; ok: boolean; error?: string };
@@ -28,7 +28,7 @@ export type PreviewViewLease = {
   close: () => Promise<void>;
 };
 export type BuiltPreview = { preview: string | null; reservation?: {
-  url: string; webUrl?: string; api?: string;
-  linked?: LinkedExportIdentity;
+  webUrl: string; api: string;
+  linked: LinkedExportIdentity;
   activate: (revision: PreviewRevision) => Promise<boolean>; release: () => Promise<void>;
 } };

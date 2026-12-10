@@ -2,7 +2,7 @@ import type { Server } from 'node:net';
 
 const defaultShell = 5410;
 const defaultEnd = 5419;
-type Role = 'linked web' | 'Board API' | 'Expo preview' | 'phone board' | 'Metro' | 'agent bridge' | 'CDP';
+type Role = 'linked web' | 'Board API' | 'phone board' | 'Metro' | 'agent bridge' | 'CDP';
 // Metro is pinned so the phone QR is the same exp://<lan-ip>:5418 each time, as `expo start --lan --port 5418` gives.
 const ownerPorts: Partial<Record<Role, number>> = { 'linked web': 5412, 'Board API': 5414, Metro: 5418 };
 const ownerReserved = new Set(Object.values(ownerPorts));
@@ -55,12 +55,10 @@ export function createPortPlan(shellPort = Number(process.env.JENZI_PORT ?? defa
       if (available(pinned)) yield pinned;
       return;
     }
-    const legacyStart = range === undefined && role === 'Expo preview' ? 5413 : first;
     if (role === 'phone board' || role === 'Metro' || role === 'CDP') {
       for (let port = last; port >= first; port--) if (available(port)) yield port;
     } else {
-      for (let port = legacyStart; port <= last; port++) if (available(port)) yield port;
-      for (let port = first; port < legacyStart; port++) if (available(port)) yield port;
+      for (let port = first; port <= last; port++) if (available(port)) yield port;
     }
   }
 

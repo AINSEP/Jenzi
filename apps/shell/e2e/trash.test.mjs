@@ -12,18 +12,13 @@ import * as shell from '@jini-ai/platform/shell';
 import { expoDependencies } from '../server/starter.ts';
 import { trashRecord } from '@jenzi/trash/server';
 
-// Stub only the exporters and the LAN/Metro runner. The shell still serves real export URLs,
+// Stub only the linked web build and the LAN/Metro runner. The shell still serves real web preview URLs,
 // maintains real pins and Board credentials, and owns staging and cancellation of the phone session.
 mock.module('@jini-ai/platform/shell', { namedExports: { ...shell, async execFileBuffered(command, args, options) {
   if (basename(args[0] ?? '') === 'linked-web-build.mjs') {
     const out = args[2];
     await mkdir(join(out, 'web-assets'), { recursive: true });
     await writeFile(join(out, 'index.html'), '<h1>Stub linked web preview</h1>');
-  } else if (args[0]?.endsWith('/expo/bin/cli') && args[1] === 'export') {
-    const outputArg = args.indexOf('--output-dir');
-    const out = outputArg === -1 ? join(options.cwd, 'dist') : args[outputArg + 1];
-    await mkdir(out, { recursive: true });
-    await writeFile(join(out, 'index.html'), '<h1>Stub Expo export</h1>');
   } else return shell.execFileBuffered(command, args, options);
   return { ok: true, stdout: '', stderr: '' };
 } } });
@@ -205,10 +200,13 @@ test('moving or purging an app revokes its running phone session, exports, pins 
       } });
     }
     const preview = await call('workspace.preview', { id: app.id });
-    assert.ok(preview.artifact?.expoUrl, preview.error);
+    assert.equal(preview.error, undefined);
+    // A Mobile app has only its phone preview. A Both app publishes its web face.
+    if (platform === 'expo') assert.equal(preview.artifact, null);
+    else assert.ok(preview.artifact?.webUrl);
     return { app, artifact: preview.artifact };
   };
-  const { app: sibling, artifact: siblingArtifact } = await publish('Unrelated preview', 'expo');
+  const { app: sibling, artifact: siblingArtifact } = await publish('Unrelated preview', 'linked');
   const pins = async () => JSON.parse(await readFile(join(work, 'pins.json'), 'utf8'));
   const leasesFor = (manifest, id) => Object.values(manifest.leases).flatMap(lease => lease.keys).filter(key => key.startsWith(id + '/'));
   for (const [mode, platform] of [['move', 'expo'], ['move', 'linked'], ['purge', 'expo'], ['purge', 'linked']]) {
@@ -228,16 +226,15 @@ test('moving or purging an app revokes its running phone session, exports, pins 
         assert.equal(phone.status, 200);
         const reader = phone.body.getReader();
         const { url: phoneUrl } = JSON.parse(new TextDecoder().decode((await reader.read()).value));
-        const boardUrl = (artifact.nativeCommand?.match(/EXPO_PUBLIC_BOARD_API=(\S+)/)?.[1] ?? '') + '/board';
+        const boardUrl = (artifact?.nativeCommand?.match(/EXPO_PUBLIC_BOARD_API=(\S+)/)?.[1] ?? '') + '/board';
         assert.equal(await status(phoneUrl), 200);
-        assert.equal(await status(artifact.expoUrl), 200);
+        const before = await pins();
         if (platform === 'linked') {
           assert.equal(await status(artifact.webUrl), 200);
           assert.equal(await status(boardUrl), 200);
+          assert.ok(before.lastGood[id], 'Fixture must have a last-good export pin');
+          assert.ok(leasesFor(before, id).length, 'Fixture must have a live view pin');
         }
-        const before = await pins();
-        assert.ok(before.lastGood[id], 'Fixture must have a last-good export pin');
-        assert.ok(leasesFor(before, id).length, 'Fixture must have a live view pin');
 
         if (mode === 'move') await call('apps.delete', { id });
         else {
@@ -257,7 +254,6 @@ test('moving or purging an app revokes its running phone session, exports, pins 
             if (error.cause?.code === 'ECONNREFUSED') return false;
             throw error;
           }),
-          expoStatus: await status(artifact.expoUrl),
           exportDirExists: await access(join(work, 'exports', id)).then(() => true, error => {
             if (error.code === 'ENOENT') return false;
             throw error;
@@ -267,18 +263,20 @@ test('moving or purging an app revokes its running phone session, exports, pins 
           ...(platform === 'linked' ? { webStatus: await status(artifact.webUrl), boardStatus: await status(boardUrl) } : {}),
         };
         assert.deepEqual(actual, {
-          phoneStillServing: false, expoStatus: 404, exportDirExists: false, lastGoodPinned: false, leaseCount: 0,
+          phoneStillServing: false, exportDirExists: false, lastGoodPinned: false, leaseCount: 0,
           ...(platform === 'linked' ? { webStatus: 404, boardStatus: 404 } : {}),
         }, 'App removal must revoke previously issued previews and release their pins');
         assert.equal((await reader.read()).done, true, 'The shell must finish the phone session stream');
         await call('workspace.preview_shown', { id, viewId, leaseVersion });
         assert.deepEqual(leasesFor(await pins(), id), [], 'A delayed view acknowledgment cannot re-pin a removed export');
         assert.deepEqual((await pins()).lastGood[sibling.id], before.lastGood[sibling.id]);
-        assert.equal(await status(siblingArtifact.expoUrl), 200);
+        assert.equal(await status(siblingArtifact.webUrl), 200);
         if (mode === 'move') {
           assert.equal((await call('trash.restore', { items: [{ entityType: 'App', entityId: id }] })).restored, 1);
-          assert.equal(await status(artifact.expoUrl), 404, 'Restore must not bring back the old export');
-          if (platform === 'linked') assert.equal(await status(boardUrl), 404, 'Restore must not revive the old Board token');
+          if (platform === 'linked') {
+            assert.equal(await status(artifact.webUrl), 404, 'Restore must not bring back the old export');
+            assert.equal(await status(boardUrl), 404, 'Restore must not revive the old Board token');
+          }
         }
       } finally { stop.abort(); }
     });
