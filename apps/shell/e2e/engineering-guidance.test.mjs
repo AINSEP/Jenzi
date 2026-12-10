@@ -195,8 +195,15 @@ test('React web and Expo app turns are briefed to read their Orc-BASH structure 
 // Owner 12-10: the rules that left the chat prompt must still reach the agent through the guide and the tools.
 test('the Jenzi guide and tool descriptions carry the landing and tool rules moved out of the prompt', async () => {
   const guide = new URL('../server/guides/how-jenzi-works/', import.meta.url);
-  assert.equal(JSON.parse(await readFile(new URL('plugin.json', guide), 'utf8')).version, '1.5.0');
+  assert.equal(JSON.parse(await readFile(new URL('plugin.json', guide), 'utf8')).version, '1.6.0');
   const skill = await readFile(new URL('skills/how-jenzi-works/SKILL.md', guide), 'utf8');
+  // Jini 12-10: until the playbook template ships, the guide is the playbook: how Jenzi works, a routing table, then pitfalls with causes.
+  const sections = ['## How Jenzi works', '## Routing table', '## Pitfalls'].map(heading => skill.indexOf(`\n${heading}\n`));
+  assert.ok(sections.every((at, n) => at > 0 && (!n || at > sections[n - 1])), 'The guide needs How Jenzi works, Routing table and Pitfalls sections, in that order');
+  assert.match(skill.slice(sections[1], sections[2]), /\| Request \| Tool or page \|/, 'The routing table maps each request to a tool or page');
+  const pitfalls = skill.slice(sections[2]).split('\n').filter(line => line.startsWith('- '));
+  assert.ok(pitfalls.length >= 4, 'The guide lists its pitfalls');
+  for (const line of pitfalls) assert.match(line, /Why: /, `Pitfall without its cause: ${line}`);
   assert.match(frontmatterField({ markdown: skill, key: 'description' }), /where to land/, 'The guide summary must name landing');
   assert.match(skill, /`apps\.open` call as the last tool step/);
   assert.match(skill, /`shell\.open_page`/);
