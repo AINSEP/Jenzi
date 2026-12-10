@@ -47,6 +47,7 @@ function AppPanel({ nav }: { nav: AppNav }) {
   if (nav.status === 'ready') return <>
     <div className="jenzi-app-nav-head">
       <AppSwitcher nav={nav} header />
+      {nav.kindLabel ? <Badge className="jenzi-app-nav-kind">{t(nav.kindLabel)}</Badge> : null}
       <Badge tone="info" className="jenzi-app-nav-env">{t('Local')}</Badge>
     </div>
     <AppSections nav={nav} />
