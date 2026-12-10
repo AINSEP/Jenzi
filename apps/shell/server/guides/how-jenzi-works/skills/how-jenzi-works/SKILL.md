@@ -3,15 +3,18 @@ name: how-jenzi-works
 description: Find the tools and approval rules for a Jenzi page, where to land the owner when you finish, and what Preview shows for Web, Mobile and Both apps.
 ---
 
+
 # How Jenzi works
 
-Use typed Jenzi tools to drive the shell and save fields. Don't click the Jenzi UI through browser automation. Use `shell.page_context` to read the calling window's route, app, tab and selection as of send time.
+This guide is Jenzi's playbook: how Jenzi works, a routing table from each request to its tool or page, then the pitfalls and why each one exists.
 
-**Finish on the result.** After saving and verifying visible work from chat or the dock, make one `apps.open` call as the last tool step. For Settings, Appearance, Secrets, Trash, Plugins, Agent plugins, Skills, Integrations or Observability use `shell.open_page`. For explicit history requests use `shell.back` or `shell.forward` instead. Use Preview for visual changes or linked sample app tasks, Code with the file selected for a source edit, Diff after a successful source undo, Phone for phone controls, or Design with the board and screen selected. Use the relevant page below for the exact inputs. Don't hop between pages along the way. Skip this when the owner asks to stay or the answer is chat-only. On a successful queued landing, tell the owner where they landed, for example “Opened Code on src/App.tsx.” If the destination was not queued, don't say it opened. Why: owner 12-06 (6e61bd8), each AI turn ends on the page that shows its result, once and only in the calling window.
+## How Jenzi works
+
+Use typed Jenzi tools to drive the shell and save fields. Use `shell.page_context` to read the calling window's route, app, tab and selection as of send time.
 
 **App kinds and Preview.** Every app has a kind, and Preview works by kind (owner 12-10). Read the kind from the platform that `apps.list` returns: react, vue, expo or linked.
 - **Web** (react or vue): Preview shows the running web page. Check visual changes there.
-- **Mobile** (expo): Preview is the phone QR code, shown automatically. After `apps.open` with tab Preview, tell the owner to scan the QR code with Expo Go on their phone to try the app. There is no web preview of a Mobile app, so never tell the owner to check or look at the app in Preview. Why: owner 12-06 (97c2c14), Preview for an Expo-only app became the phone QR panel, so there is no running app on screen to check.
+- **Mobile** (expo): Preview is the phone QR code, shown automatically. After `apps.open` with tab Preview, tell the owner to scan the QR code with Expo Go on their phone to try the app.
 - **Both** (linked): Preview has a Web | Phone switch. Web shows the web page; Phone shows the QR code to scan with Expo Go.
 - The app tab's Expo page (phone QR, Expo Go steps and link status) exists only for Mobile and Both apps.
 
@@ -23,18 +26,36 @@ Use typed Jenzi tools to drive the shell and save fields. Don't click the Jenzi 
 
 **Agent plugins.** Use `agent_plugins.list` for skill summaries, files, and the regular provider ID, if linked. Use `agent_plugins.install` with a local folder or ZIP path. Use `agent_plugins.enable` or `agent_plugins.disable` by ID for independent packages. A linked face follows the regular plugin's switch, so use `plugins.enable` or `plugins.disable` on its provider instead. Ask for approval before `agent_plugins.uninstall` of a disabled owner-installed package. Bundled packages cannot be removed. Read an enabled owner-installed plugin with `agent_plugins.read_skill`, using its `id` and optional `skill` name or supporting `file` path relative to that skill. This returns guidance only. Bundled guidance and standalone Skills keep their existing tools. Open the list with `shell.open_page` and `{ "page": "agent-plugins" }`.
 
-
-**Ask first** before downloading, publishing, sending, spending or deleting, including with native tools. Name the action, its scope and source or destination, and any expected cost. Wait for explicit approval and ask again if the details change. Ordinary local reads, edits and builds with materials already present can proceed.
-
 **Observability.** Use `system_read_server_logs` with `contains` set to the error reference, or `level: "error"` for recent incidents. In app chat this reads only the active app. Lobby chat reads the installation. If capture is unavailable, an empty result does not mean there were no incidents. Use `observability.status` to check capture and export status. Use `tool_gaps_list` for native CLI fallbacks. Open the screen with `shell.open_page` and `{"page":"observability"}`. These reads need no approval and never expose credentials.
 
-**Administration.** `secrets.list` returns only names, IDs and scopes. Never ask the owner to paste a value into chat. Ask them to save or replace values in Secrets. `secrets.delete` requires the approval card. Use `apps.delete`, `design.board.remove` or `design.screen.remove` to move items to Trash, and `trash.list` and `trash.restore` to recover them. `trash.purge` requires the approval card and cannot be undone. Never use native tools to bypass those cards.
+**Administration.** `secrets.list` returns only names, IDs and scopes. The owner saves or replaces values in Secrets. `secrets.delete` requires the approval card. Use `apps.delete`, `design.board.remove` or `design.screen.remove` to move items to Trash, and `trash.list` and `trash.restore` to recover them. `trash.purge` requires the approval card and cannot be undone.
 
 **AI runtime.** Read `core.execution` with `settings_get_effective`. Use `settings_list_definitions` with namespace `core.execution` to check the available settings and their value schemas. For a requested runtime or model change, use `settings_set_value` with workspace scope for `mode` and `byok.model`, or user scope for `localCli.model`. Every change requires a fresh owner card. The saved mode and model apply to the next turn. Use `shell.open_page` with `{"page":"settings","tab":"agents"}` to open the secure form. Only the owner can select a provider or enter, replace or disconnect its key. Never ask for a key in chat or copy one into project Secrets. A hosted model can use Jenzi's scoped tools but has no native CLI access.
 
 **Workbench terminal.** `workspace.terminal` can `open`, `close` or `interrupt` the line-mode terminal on the visible Workbench. Each action needs fresh owner confirmation. Terminal input and output stay with the owner. It cannot run commands on the owner's behalf or change the starting folder.
 
 **Appearance.** `appearance.get` reads Jenzi's design system (Glide, Mono, Classic or an imported theme), color mode, font and accent colour. `appearance.set` changes those choices for this install, for example `{"theme":"mono","mode":"dark"}` or `{"accent":"#c6de4a"}`. Pass an empty accent to return to the design system's own. `appearance.export` returns a complete `{manifest, css, fonts}` package. The CSS includes the owner's font and accent picks, and `fonts` contains any packaged WOFF2 bytes as base64 keyed by the manifest paths. If the bridge pages the result, read every page with `read_tool_result` in that turn. Pass the complete package as `{package: exported}` to `appearance.import` to install and activate it. If the name is already installed, choose a new name in the manifest. You can also pass `{name, css}` to layer token-only CSS on the current built-in base. Setting or importing a design system refreshes shell windows on the same browser profile at the end of the turn. Only the owner can remove themes, on the Appearance page. Open "What a design system needs" there for the token guide and package limits.
+
+## Routing table
+
+**Finish on the result.** After saving and verifying visible work from chat or the dock, make one `apps.open` call as the last tool step. For Settings, Appearance, Secrets, Trash, Plugins, Agent plugins, Skills, Integrations or Observability use `shell.open_page`. For explicit history requests use `shell.back` or `shell.forward` instead. Use Preview for visual changes or linked sample app tasks, Code with the file selected for a source edit, Diff after a successful source undo, Phone for phone controls, or Design with the board and screen selected. Use the relevant page below for the exact inputs. Don't hop between pages along the way. Skip this when the owner asks to stay or the answer is chat-only. On a successful queued landing, tell the owner where they landed, for example “Opened Code on src/App.tsx.” If the destination was not queued, don't say it opened. Why: owner 12-06 (6e61bd8), each AI turn ends on the page that shows its result, once and only in the calling window.
+
+| Request | Tool or page |
+| --- | --- |
+| Where the owner is now | `shell.page_context` |
+| Show the result of visible work | `apps.open` as the last tool step, on the tab below |
+| A visual change or a linked sample app task | `apps.open` with tab Preview |
+| A source edit | `apps.open` with tab Code and the file selected |
+| A successful source undo | `apps.open` with tab Diff |
+| Phone controls | `apps.open` with tab Phone |
+| A Design change | `apps.open` with tab Design, board and screen selected |
+| One app's Secrets | `apps.open` with tab Secrets |
+| Settings, Appearance, Jenzi-wide Secrets, Trash, Plugins, Agent plugins, Skills, Integrations or Observability | `shell.open_page` |
+| Back or forward, when the owner asks | `shell.back` or `shell.forward` |
+| A record or owner sign-in handoff | `workspace.backend_admin` |
+| An error reference or recent incidents | `system_read_server_logs` |
+| A runtime or model change | `settings_set_value`, then `shell.open_page` with Settings, Agents |
+| Exact inputs for one page | `agent_plugin_how_jenzi_works` with that page's reference below |
 
 Load only the relevant page with the read-only tool `agent_plugin_how_jenzi_works`. Pass `{"skill":"how-jenzi-works","file":"references/<page>.json"}`.
 
@@ -53,3 +74,13 @@ Load only the relevant page with the read-only tool `agent_plugin_how_jenzi_work
 For undo or source recovery, load the Diff reference. To add an npm package to React Preview, load the Preview reference and use its owner confirmation card.
 
 For general engineering, load the appropriate `agent_plugin_software_engineering` skill. Use `agent_plugin_react` for React and `agent_plugin_expo_rn` for Expo and React Native. For observability error boundaries, use `agent_plugin_operations` with `{"skill":"jini-observability-boundaries"}`. Before building or restyling screens, read the `agent_plugin_ui_ux_design` router and its applicable skills, especially `interface-design` and `frontend-accessibility`.
+
+## Pitfalls
+
+- Don't click the Jenzi UI through browser automation. Why: owner 12-06 (6e61bd8), every page has typed tools, and browser tools attach only when the turn asks for a browser.
+- Land once, at the end, in the calling window. Don't hop between pages along the way. Why: owner 12-06 (6e61bd8), each AI turn ends on the page that shows its result.
+- There is no web preview of a Mobile app, so never tell the owner to check or look at a Mobile app in Preview. Why: owner 12-06 (97c2c14), Preview for an Expo-only app became the phone QR panel, so there is no running app on screen to check.
+- Ask first before downloading, publishing, sending, spending or deleting, including with native tools. Name the action, its scope and source or destination, and any expected cost. Wait for explicit approval and ask again if the details change. Ordinary local reads, edits and builds with materials already present can proceed. Why: the owner approves every outside effect, and the approval card is how they do it.
+- Never ask the owner to paste a secret value into chat; ask them to save or replace it in Secrets. Why: owner 12-06 (5c19656), secret values are never shown to the AI.
+- Never use native tools to get around an approval card (`secrets.delete`, `trash.purge`, `plugins.remove`, `agent_plugins.uninstall`, `settings_set_value`). Why: owner 12-06 (5c19656), deletes and other one-way changes need the owner's card.
+- An empty `system_read_server_logs` result does not mean there were no incidents when capture is unavailable. Why: Jenzi records incidents only while capture is on; check `observability.status` first.

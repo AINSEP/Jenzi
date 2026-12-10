@@ -30,7 +30,7 @@ const design = {
   digest: 'b893c5fcc1a21e039dfcaa00422519e573cae9aa20d2bf637dffc48676544328',
   allowPaths: ['plugin.json', 'skills', 'LICENSE', 'NOTICE'],
 } as const;
-const guide = { pluginId: 'how-jenzi-works', version: '1.5.0' } as const;
+const guide = { pluginId: 'how-jenzi-works', version: '1.6.0' } as const;
 export const bundledGuidanceIds = [guide, ...jiniPins, design].map(({ pluginId }) => pluginId);
 const require = createRequire(import.meta.url);
 
