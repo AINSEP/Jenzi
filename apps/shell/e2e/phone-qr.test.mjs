@@ -38,29 +38,28 @@ async function readQr(page) {
   return new URL(decoded.data);
 }
 
-async function openManifest(landing, platform) {
-  const result = await landing.request.get(landing.url());
-  assert.equal(result.status(), 200);
-  assert.match(result.headers()['cache-control'], /no-store/);
-  const launchHref = await landing.getByRole('link', { name: 'Open in Expo Go' }).getAttribute('href');
-  const launch = new URL(launchHref);
-  assert.equal(launch.protocol, 'exp:');
-  const manifestUrl = new URL(launch.searchParams.get('__expo_url'));
-  assert.equal(manifestUrl.origin, new URL(landing.url()).origin);
+/** Metro's own http URL at the QR's host and port. Expo Go builds every dev-server URL this way. */
+const metro = (qr, path = '/') => new URL(path, 'http://' + qr.host);
+
+function assertPlainExpoUrl(qr) {
+  assert.equal(qr.protocol, 'exp:');
+  assert.equal(qr.href, 'exp://' + qr.host, 'The QR is the plain exp://<lan-ip>:<port> that `expo start --lan` shows');
+}
+
+async function openManifest(qr, platform) {
+  const manifestUrl = metro(qr);
   const response = await fetch(manifestUrl, { headers: nativeHeaders(platform) });
   assert.equal(response.status, 200, await response.clone().text());
   const manifest = await response.json();
   assert.match(manifest.extra.expoClient.sdkVersion, /^58\./);
   assert.equal(manifest.extra.expoGo.username, undefined, 'No local Expo account is used');
-  // Expo Go fetches launchAsset.url as given. It does not resolve a relative URL under the secret prefix.
   assert.ok(URL.canParse(manifest.launchAsset.url), 'launchAsset.url must be absolute: ' + manifest.launchAsset.url);
   const bundleUrl = new URL(manifest.launchAsset.url);
-  assert.equal(bundleUrl.origin, manifestUrl.origin, 'Expo must advertise a LAN bundle, not loopback');
-  assert.ok(bundleUrl.pathname.startsWith(manifestUrl.pathname), 'Bundle must use the same session token');
+  assert.equal(bundleUrl.origin, manifestUrl.origin, 'Expo must advertise the LAN bundle at the QR host, not loopback');
   return { manifestUrl, bundleUrl };
 }
 
-test('phone QR shares one linked app over LAN and revokes it on close, then opens a standalone Expo app', { timeout: 240_000 }, async (t) => {
+test('phone QR shares one linked app over LAN and stops it on close, then opens a standalone Expo app by itself', { timeout: 240_000 }, async (t) => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-phone-qr-'));
   let shell, browser;
   t.after(async () => {
@@ -94,35 +93,34 @@ test('phone QR shares one linked app over LAN and revokes it on close, then open
   const addresses = Object.values(networkInterfaces()).flat().filter((entry) => !entry.internal && entry.family === 'IPv4');
   assert.ok(addresses.some((entry) => entry.address === qr.hostname), 'QR must use a real local network address');
   assertQrPort(qr);
-  assert.match(qr.pathname, /^\/phone\/[a-f0-9]{32,}\/$/);
+  assertPlainExpoUrl(qr);
+  const panel = page.getByRole('region', { name: 'Real phone preview' });
+  assert.match(await panel.getByRole('link', { name: 'App Store' }).getAttribute('href'), /^https:\/\/apps.apple.com\//);
+  assert.match(await panel.getByRole('link', { name: 'Google Play' }).getAttribute('href'), /^https:\/\/play.google.com\//);
+  await panel.getByText(/iPhone needs the same Expo account/).waitFor();
   await shot(page, 'jenzi-phone-qr-linked.png');
+  // Expo Go's first request after the manifest is its packager status check at the bare host and port.
+  assert.equal(await (await fetch(metro(qr, '/status'))).text(), 'packager-status:running');
 
-  const landing = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, deviceScaleFactor: 1, hasTouch: true });
-  await landing.goto(qr.href);
-  await landing.getByRole('heading', { name: 'Try Fieldnotes on your phone' }).waitFor();
-  assert.match(await landing.getByRole('link', { name: 'App Store' }).getAttribute('href'), /^https:\/\/apps.apple.com\//);
-  assert.match(await landing.getByRole('link', { name: 'Google Play' }).getAttribute('href'), /^https:\/\/play.google.com\//);
-  await landing.getByText(/iPhone.*same Expo account/).waitFor();
-  await shot(landing, 'jenzi-phone-qr-landing.png');
-
-  const { manifestUrl, bundleUrl } = await openManifest(landing, 'android');
+  const { manifestUrl, bundleUrl } = await openManifest(qr, 'android');
   const multipart = await fetch(manifestUrl, { headers: { ...nativeHeaders('android'), accept: 'multipart/mixed' } });
   assert.equal(multipart.status, 200);
   assert.match(multipart.headers.get('content-type'), /^multipart\/mixed;.*boundary=/);
   assert.ok((await multipart.text()).includes('"launchAsset"'), 'Expo Go can negotiate its native manifest format');
   const bundle = await fetch(bundleUrl, { headers: nativeHeaders('android'), signal: AbortSignal.timeout(65_000) });
   assert.equal(bundle.status, 200, (await bundle.clone().text()).slice(0, 1500));
-  const board = new URL('board', qr);
   const source = await bundle.text();
-  assert.ok(source.includes(board.href.slice(0, -'/board'.length)), 'Native bundle must actually use this LAN board');
+  // EXPO_PUBLIC_BOARD_API is inlined into the native bundle: a plain LAN address beside Metro, with no secret path.
+  const boardApi = [...source.matchAll(new RegExp('http://' + qr.hostname.replaceAll('.', '\\.') + ':(\\d+)(?!\\d)', 'g'))]
+    .find(([, port]) => port !== qr.port)?.[0];
+  assert.ok(boardApi, 'Native bundle must actually use a LAN board at the QR host');
+  const board = new URL('/board', boardApi);
   const asset = source.match(/["']?httpServerLocation["']?\s*:\s*"([^"]*unstable_path=[^"]*)"[^}]*?["']?scales["']?\s*:\s*\[\s*(\d+(?:\.\d+)?)[^\]]*\][^}]*?["']?hash["']?\s*:\s*"([^"]+)"[^}]*?["']?name["']?\s*:\s*"([^"]+)"[^}]*?["']?type["']?\s*:\s*"(png)"/);
   assert.ok(asset, 'The native bundle should describe a React Native image asset');
   const [, assetDirectory, scale, hash, name, type] = asset;
-  const image = new URL(assetDirectory + '/' + name + (scale === '1' ? '' : '@' + scale + 'x') + '.' + type + '?platform=android&hash=' + hash, qr);
-  assert.ok(image.pathname.startsWith(qr.pathname), 'Metro assets must use the same token');
+  const image = new URL(assetDirectory + '/' + name + (scale === '1' ? '' : '@' + scale + 'x') + '.' + type + '?platform=android&hash=' + hash, metro(qr));
   const png = await fetch(image);
-  assert.equal(png.status, 200, png.ok ? undefined :
-    'Expo Go could not fetch ' + (image.pathname + image.search).replace(qr.pathname, '<session>/') + ' — ' + (await png.text()).slice(0, 480));
+  assert.equal(png.status, 200, png.ok ? undefined : 'Expo Go could not fetch ' + image.pathname + image.search + ' — ' + (await png.text()).slice(0, 480));
   assert.match(png.headers.get('content-type'), /^image\/png/);
   const endpoint = async (url, command) => {
     const response = await fetch(url, command && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(command) });
@@ -137,20 +135,17 @@ test('phone QR shares one linked app over LAN and revokes it on close, then open
   await endpoint(board, { type: 'toggle', id: task.id });
   await web.getByRole('checkbox', { name: task.title, checked: true }).waitFor();
 
-  for (const path of ['/api/tools/call', '/status', '/package.json', '/phone/' + '0'.repeat(48) + '/board', qr.pathname + 'api/tools/call', qr.pathname + 'package.json']) {
-    assert.equal((await fetch(new URL(path, qr))).status, 404, path);
-  }
+  // The Board route serves only the Board, not Jenzi's own API.
+  for (const path of ['/api/tools/call', '/status', '/package.json']) assert.equal((await fetch(new URL(path, board))).status, 404, path);
   await page.getByRole('button', { name: closeLabel }).click();
-  await expectStopped(qr);
+  await expectStopped(metro(qr, '/status'));
   await expectStopped(manifestUrl);
   await expectStopped(board);
-  // Opening again rotates the token even if the same port is reused.
   await open.click();
   const reopened = await readQr(page);
-  assert.notEqual(reopened.pathname, qr.pathname);
-  await expectStopped(qr);
+  assertPlainExpoUrl(reopened);
   await page.close();
-  await expectStopped(reopened);
+  await expectStopped(metro(reopened, '/status'));
 
   const single = await call('apps.create', { name: 'Standalone', platform: 'expo' });
   // An existing app on a fresh profile can have source but no approved SDK download yet.
@@ -181,19 +176,19 @@ test('phone QR shares one linked app over LAN and revokes it on close, then open
   const warmWorkspace = await browser.newPage({ viewport: { width: 990, height: 970 } });
   await warmWorkspace.goto(shell.url + '/workspace?app=' + single.id);
   await warmWorkspace.getByRole('tab', { name: 'Preview' }).click();
-  await warmWorkspace.getByRole('button', { name: showLabel }).click({ timeout: 60_000 });
+  // Owner 12-10: an Expo app's phone panel shows the QR by itself, with no Show click.
   const solo = await readQr(warmWorkspace);
+  assertPlainExpoUrl(solo);
+  await warmWorkspace.getByRole('button', { name: closeLabel }).waitFor();
   await shot(warmWorkspace, 'jenzi-phone-qr-standalone.png');
-  await landing.goto(solo.href);
-  const ios = await openManifest(landing, 'ios');
+  const ios = await openManifest(solo, 'ios');
   const native = await fetch(ios.bundleUrl, { headers: nativeHeaders('ios'), signal: AbortSignal.timeout(65_000) });
   assert.equal(native.status, 200, (await native.clone().text()).slice(0, 1500));
   assert.match(await native.text(), /Standalone Expo native proof/);
-  assert.equal((await fetch(new URL('board', solo))).status, 404, 'Standalone app cannot access a linked board');
   await shell.close();
   shell = undefined;
   await warmWorkspace.getByText(/Phone preview stopped/).waitFor();
-  await expectStopped(solo);
+  await expectStopped(metro(solo, '/status'));
 });
 
 async function expectStopped(url) {
@@ -239,18 +234,19 @@ test('agent shows the QR panel, LAN starts only after the owner clicks Start, ag
   const qr = await readQr(caller);
   assert.equal(starts, 1);
   assertQrPort(qr);
-  assert.equal((await fetch(qr)).status, 200);
+  assertPlainExpoUrl(qr);
+  assert.equal((await fetch(metro(qr, '/status'))).status, 200);
   assert.deepEqual(toolOutput((await turn([status], id)).results[0], status.toolId), { status: 'ready' });
 
   const unrelated = await call('apps.create', { name: 'Unrelated phone app', platform: 'expo' });
   const unrelatedTurn = await turn([stop, status], unrelated.id);
   assert.deepEqual(toolOutput(unrelatedTurn.results[0], stop.toolId), { status: 'stopped' });
   assert.deepEqual(toolOutput(unrelatedTurn.results[1], status.toolId), { status: 'sdk-required' });
-  assert.equal((await fetch(qr)).status, 200, 'A different app cannot stop this QR lease');
+  assert.equal((await fetch(metro(qr, '/status'))).status, 200, 'A different app cannot stop this QR lease');
 
   const stopped = await send(caller, [stop, status]);
   assert.deepEqual(stopped.results.map(result => toolOutput(result, stop.toolId)), [{ status: 'stopped' }, { status: 'stopped' }]);
-  await expectStopped(qr);
+  await expectStopped(metro(qr, '/status'));
   await caller.getByText(/Phone preview stopped/).waitFor();
   assert.equal(await caller.getByRole('img', { name: 'Phone preview QR code' }).count(), 0);
   const windowless = await turn([show], id);

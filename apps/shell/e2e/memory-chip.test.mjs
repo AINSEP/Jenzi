@@ -259,7 +259,9 @@ async function memoryDesktop(t, { mode = 'approximate', previews = false } = {})
   } });
   const stream = await request('workspace.phone_preview', { id: phone });
   const reader = stream.body.getReader();
-  const { url: gateway } = JSON.parse(new TextDecoder().decode((await reader.read()).value));
+  const { url: qr } = JSON.parse(new TextDecoder().decode((await reader.read()).value));
+  // The QR is Expo's plain exp://<lan-ip>:<port>; Metro answers its status check at that host and port.
+  const gateway = 'http://' + new URL(qr).host + '/status';
   assert.equal((await fetch(gateway)).status, 200);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await settings(page).waitFor(uiTimeout);

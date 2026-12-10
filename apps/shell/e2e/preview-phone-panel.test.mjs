@@ -61,12 +61,13 @@ test('Preview uses full-width React and the real phone QR, and the app’s Expo 
       if (target !== '/api/tools/call' || !options?.body || JSON.parse(options.body).tool !== 'workspace.phone_preview') {
         return fetch(target, options);
       }
+      window.phoneStarts = (window.phoneStarts ?? 0) + 1;
       return Promise.resolve(new Response(new ReadableStream({ start(controller) {
         controller.enqueue(new TextEncoder().encode(JSON.stringify({ url }) + '\n'));
         options.signal.addEventListener('abort', () => controller.close(), { once: true });
       } })));
     };
-  }, shell.url + '/phone/fixture/');
+  }, 'exp://192.0.2.10:5418');
 
   const web = page.locator('iframe[title="React web preview"]');
   const phone = page.getByRole('region', { name: 'Real phone preview' });
@@ -98,17 +99,18 @@ test('Preview uses full-width React and the real phone QR, and the app’s Expo 
   await go('/live-preview?app=' + linked);
   await assertLinkedPreview(page.getByRole('main'));
 
+  // Owner 12-10: an Expo app's phone panel shows the QR by itself, with no "Show phone preview" click.
   await openWorkspace(expo, 'Expo Only');
   const show = phone.getByRole('button', { name: 'Show phone preview', exact: true });
-  await show.waitFor();
-  await phone.getByText(/Use the same Wi-Fi/).waitFor();
-  assert.equal(await qr.count(), 0, 'LAN sharing must not start until the owner asks');
-  await show.click();
   await qr.waitFor();
+  assert.equal(await show.count(), 0, 'The QR starts without a Show click');
+  await phone.getByText(/Use the same Wi-Fi/).waitFor();
+  for (const store of ['App Store', 'Google Play']) await phone.getByRole('link', { name: store, exact: true }).waitFor();
   await assertNoPhoneWebBox();
   await phone.getByRole('button', { name: 'Stop phone preview' }).click();
   await show.waitFor();
   await qr.waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => window.phoneStarts), 1, 'Stop keeps the phone preview off');
 
   // Owner 12-10: the app menu's "Expo" row (once "Expo preview") opens the Expo page for that app.
   const sidebar = page.getByRole('navigation', { name: 'Jenzi navigation' });
@@ -131,11 +133,8 @@ test('Preview uses full-width React and the real phone QR, and the app’s Expo 
   await page.getByText('Expo Only', { exact: true }).first().waitFor();
   await page.getByText(/Install Expo Go on your phone/).waitFor();
   const link = phone.getByText(/^Phone link:/);
-  assert.equal(await link.innerText(), 'Phone link: off');
-  assert.equal(await qr.count(), 0, 'LAN sharing must not start until the owner asks');
-  await phone.getByRole('button', { name: 'Show phone preview', exact: true }).click();
   await qr.waitFor();
-  assert.equal(await link.innerText(), 'Phone link: ready to scan');
+  assert.equal(await link.innerText(), 'Phone link: ready to scan', 'The Expo page starts the phone preview by itself');
   await assertNoPhoneWebBox();
   assert.equal(await web.count(), 0, 'The Expo page shows no web preview');
   await phone.getByRole('button', { name: 'Stop phone preview' }).click();

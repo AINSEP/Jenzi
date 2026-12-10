@@ -77,7 +77,8 @@ test('cold Expo preview never starts npm until the owner confirms the download c
   await approve.click();
   const result = await answered;
   assert.equal(result.status(), 200, await result.text());
-  const show = page.locator('button:enabled').filter({ hasText: 'Show phone preview' });
+  // After approval the phone panel starts by itself (owner 12-10), so its button reads Stop or, if Expo stopped, Show.
+  const show = page.locator('button:enabled').filter({ hasText: /^(?:Show|Stop) phone preview$/ }).first();
   await show.waitFor({ timeout: 15_000 });
   assert.equal((await runs()).length, 1, 'One approval must run npm exactly once');
   assert.equal((await call('workspace.build', { id })).status, 200);

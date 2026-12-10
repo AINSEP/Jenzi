@@ -30,21 +30,19 @@ mock.module('@jini-ai/platform/shell', { namedExports: { ...shell, async execFil
 
 mock.module(new URL('../server/composition/phone-runtime.ts', import.meta.url).href, { namedExports: { bindExpoPhoneRuntime: portPlan => async ({ signal, send, stage }) => {
   const host = '127.0.0.1';
-  const prefix = '/phone/fixture-' + randomUUID() + '/';
-  const server = createServer((req, res) => {
-    res.writeHead(req.url === prefix ? 200 : 404).end('Stub phone preview');
-  });
-  const { port, release } = await portPlan.bind('phone gateway', async port => {
+  // Stands in for Metro: the phone preview is a plain server at the QR's host and port, with no path prefix.
+  const server = createServer((req, res) => res.writeHead(200).end('Stub phone preview'));
+  const { port, release } = await portPlan.bind('Metro', async port => {
     server.listen(port, host);
     await once(server, 'listening');
   });
   const origin = `http://${host}:${port}`;
   try {
-    await stage({ prefix, origin, signal });
+    await stage({ signal });
     await new Promise(resolve => {
       if (signal.aborted) return resolve();
       signal.addEventListener('abort', resolve, { once: true });
-      send(origin + prefix);
+      send(origin + '/status');
     });
   } finally {
     await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });

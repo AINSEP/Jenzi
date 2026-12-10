@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { get } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -43,6 +42,26 @@ async function openFromPanel(page) {
   return new URL(qr.data);
 }
 
+/** Metro's own http URL at the QR's plain exp://<lan-ip>:<port>. */
+const metroUrl = (qr, path = '/') => new URL(path, 'http://' + qr.host);
+
+/** Reads the linked Board address Expo inlined into the native bundle, as Expo Go would load it. */
+async function phoneBundle(qr) {
+  assert.equal(qr.href, 'exp://' + qr.host, 'The QR is a plain exp://<lan-ip>:<port>');
+  const manifest = await fetch(metroUrl(qr), { headers: { 'expo-platform': 'android', accept: 'application/expo+json' } });
+  assert.equal(manifest.status, 200);
+  const launchUrl = (await manifest.json()).launchAsset.url;
+  assert.ok(URL.canParse(launchUrl) && new URL(launchUrl).origin === metroUrl(qr).origin,
+    'Expo Go needs an absolute bundle URL at the QR host: ' + launchUrl);
+  const bundle = await fetch(launchUrl, { signal: AbortSignal.timeout(65_000) });
+  assert.equal(bundle.status, 200, bundle.ok ? undefined : (await bundle.text()).slice(0, 500));
+  const source = await bundle.text();
+  const boardApi = [...source.matchAll(new RegExp('http://' + qr.hostname.replaceAll('.', '\\.') + ':(\\d+)(?!\\d)', 'g'))]
+    .find(([, boardPort]) => boardPort !== qr.port)?.[0];
+  assert.ok(boardApi, 'The native bundle must use a LAN board beside Metro');
+  return { board: new URL('/board', boardApi) };
+}
+
 test('linked phone preview uses its saved task limit before any web preview publishes', { timeout: 90_000 }, async (t) => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-qr-rule-'));
   process.env.JENZI_PORT = port;
@@ -63,7 +82,7 @@ test('linked phone preview uses its saved task limit before any web preview publ
   await page.route('**/api/preview/changes?*', (route) => route.abort());
   await page.goto(`${origin}/live-preview?app=${id}`);
   const qr = await openFromPanel(page);
-  const url = new URL('board', qr);
+  const { board: url } = await phoneBundle(qr);
   async function add(title) {
     return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ type: 'add', title }) });
@@ -109,17 +128,6 @@ async function waitUntil(predicate, message) {
   assert.fail(message);
 }
 
-function rawStatus(url, path) {
-  // Fetch normalizes dot segments before transmission. Send the dummy path as written.
-  return new Promise((resolve, reject) => {
-    const request = get({ hostname: url.hostname, port: url.port, path, signal: AbortSignal.timeout(2_000) }, (response) => {
-      response.resume();
-      resolve(response.statusCode);
-    });
-    request.on('error', reject);
-  });
-}
-
 test('Electron phone preview closes its listeners and Metro process tree on window close and quit', {
   timeout: 150_000, skip: process.platform !== 'darwin',
 }, async (t) => {
@@ -155,59 +163,37 @@ test('Electron phone preview closes its listeners and Metro process tree on wind
   await main.getByRole('button', { name: 'Open preview in its own window' }).click();
   const popup = await opened;
   const qr = await openFromPanel(popup);
-  const withToken = (route) => new URL(route, qr);
-  const noToken = (route) => new URL('/' + route, qr);
-  const badToken = new URL(qr);
-  badToken.pathname = qr.pathname.replace(/[a-f0-9]{48}/, (value) => (value[0] === '0' ? '1' : '0') + value.slice(1));
-  assert.match(qr.pathname, /^\/phone\/[a-f0-9]{48}\/$/);
-  const landing = await fetch(qr);
-  assert.equal(landing.status, 200);
-  assert.equal(landing.headers.get('referrer-policy'), 'no-referrer');
-  for (const url of [badToken, noToken('api/tools/call'), withToken('api/tools/call'), withToken('package.json'),
-    withToken('src/App.tsx'), withToken('status'), withToken('index.map'), withToken(`${otherId}/board`),
-    withToken('assets/?unstable_path=placeholder.txt')]) {
-    assert.equal((await fetch(url)).status, 404, 'Gateway rejected ' + url.pathname.replace(qr.pathname, '<session>/'));
+  const metroPort = Number(qr.port);
+  assert.equal(await (await fetch(metroUrl(qr, '/status'))).text(), 'packager-status:running');
+  const { board } = await phoneBundle(qr);
+  const boardPort = Number(board.port);
+  assert.equal((await fetch(board)).status, 200);
+  assert.equal((await fetch(board, { headers: { Origin: 'https://example.invalid' } })).status, 403);
+  // The Board route is plain and LAN-reachable, but serves only this app's Board, never Jenzi's API.
+  for (const path of ['/api/tools/call', '/status', '/package.json', `/${otherId}/board`, '/board/../api/tools/call']) {
+    assert.equal((await fetch(new URL(path, board))).status, 404, 'Board route rejected ' + path);
   }
-  for (const url of [noToken('api/tools/call'), withToken('api/tools/call')]) {
-    assert.ok([404, 405].includes((await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tool: 'apps.list', input: {} }) })).status), 'The LAN gateway never dispatches an admin POST');
-  }
-  for (const path of ['assets/../dummy.png', 'assets/%2e%2e/dummy.png', 'assets/?unstable_path=../dummy.png']) {
-    assert.equal(await rawStatus(qr, qr.pathname + path), 404, 'Do not serve dot segments in asset paths');
-  }
-  const board = await fetch(withToken('board'));
-  assert.equal(board.status, 200);
-  assert.equal((await fetch(withToken('board'), { headers: { Origin: 'https://example.invalid' } })).status, 403);
-
-  const manifest = await fetch(qr, { headers: { 'expo-platform': 'android', accept: 'application/expo+json' } });
-  assert.equal(manifest.status, 200);
-  const launchUrl = (await manifest.json()).launchAsset.url;
-  assert.ok(URL.canParse(launchUrl) && launchUrl.startsWith(qr.href), 'Expo Go needs an absolute bundle URL under the token: ' + launchUrl);
-  const bundle = await fetch(launchUrl);
-  assert.equal(bundle.status, 200, bundle.ok ? undefined : (await bundle.text()).slice(0, 500));
-  await bundle.arrayBuffer();
-  const phonePort = Number(qr.port);
-  const metroPort = phonePort === 5419 ? 5418 : 5419;
-  assert.equal(listenerPid(phonePort), desktop.pid);
+  assert.equal((await fetch(new URL('/api/tools/call', board), { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tool: 'apps.list', input: {} }) })).status, 404, 'The LAN Board route never dispatches an admin POST');
+  assert.equal(listenerPid(boardPort), desktop.pid);
   const metro = listenerPid(metroPort);
   assert.ok(metro && metro !== desktop.pid && descendants(desktop.pid).includes(metro), 'Metro is a separate desktop child');
   const processes = [metro, ...descendants(metro)];
   await popup.getByRole('button', { name: 'Return to Jenzi' }).click();
-  await waitUntil(() => !listenerPid(phonePort) && !listenerPid(metroPort) && !processes.some(existsPid),
-    'Closing the preview window must remove the gateway, Metro and its workers');
+  await waitUntil(() => !listenerPid(boardPort) && !listenerPid(metroPort) && !processes.some(existsPid),
+    'Closing the preview window must remove the Board route, Metro and its workers');
   assert.deepEqual(await readdir(join(data, 'expo/phone')), []);
 
   await main.getByRole('tab', { name: 'Preview' }).click();
   const second = await openFromPanel(main);
-  assert.notEqual(second.pathname, qr.pathname);
-  assert.equal((await fetch(new URL(qr.pathname, second))).status, 404, 'Revoked token stays rejected on the live gateway');
+  assert.equal(second.href, 'exp://' + second.host);
   const quitting = [desktop.pid, ...descendants(desktop.pid)];
   // SIGTERM enters the same Electron app.quit()/before-quit path as the desktop quit action.
   desktop.kill('SIGTERM');
   const [code, signal] = await exited;
   assert.equal(signal, null);
   assert.ok(code === 0 || code === 128 + 15, `Unexpected quit exit code: ${code}`);
-  await waitUntil(() => ![port, debugPort, second.port, metroPort].some(listenerPid) && !quitting.some(existsPid),
+  await waitUntil(() => ![port, debugPort, second.port, metroPort, boardPort].some(listenerPid) && !quitting.some(existsPid),
     'Quitting Jenzi must remove its listeners and process tree');
   assert.deepEqual(await readdir(join(data, 'expo/phone')), []);
 });

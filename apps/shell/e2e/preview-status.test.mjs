@@ -40,10 +40,9 @@ async function chatStatus(send, tab) {
   return toolOutput((await send(tab, [inspect])).results[0], inspect.toolId);
 }
 
-test('Preview status redacts synthetic Expo Go links and phone bearers', { timeout: 145_000 }, async t => {
+test('Preview status redacts synthetic Expo Go links', { timeout: 145_000 }, async t => {
   const { url, call, page, send } = await actionFixture(t);
-  const bearer = '0123456789abcdef'.repeat(3);
-  const link = `exp://192.0.2.50:5459/phone/${bearer}/manifest`;
+  const link = 'exp://192.0.2.50:5418';
   const useful = 'Fixture Expo launch failed';
   const { route } = await reactPreview(call, `throw new Error(${JSON.stringify(`${useful} (${link})`)});`);
   const tab = await page();
@@ -53,8 +52,7 @@ test('Preview status redacts synthetic Expo Go links and phone bearers', { timeo
   const status = await chatStatus(send, tab);
   const errors = JSON.stringify(status.runtimeErrors);
   assert.ok(errors.includes(useful), 'Keep the useful Expo error text');
-  assert.ok(!errors.includes(link) && !errors.includes(bearer) && !errors.includes('exp://'),
-    'Expo launch link or synthetic phone bearer appeared in the tool result');
+  assert.ok(!errors.includes(link) && !errors.includes('exp://'), 'Expo launch link appeared in the tool result');
 });
 
 test('Preview status in wide-window chat omits the narrow-window error before and after close', { timeout: 145_000 }, async t => {
