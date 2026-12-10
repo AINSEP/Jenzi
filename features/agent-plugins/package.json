@@ -8,7 +8,7 @@
     "./react": { "@jenzi/source": "./src/react/index.tsx", "types": "./src/react/index.tsx", "default": "./src/react/index.tsx" },
     "./testing": { "@jenzi/source": "./src/testing/index.ts", "types": "./src/testing/index.ts", "default": "./src/testing/index.ts" }
   },
-  "scripts": { "typecheck": "tsc --noEmit" },
+  "scripts": { "typecheck": "tsrs --noEmit" },
   "dependencies": {
     "@jini-ai/admin": "0.7.12",
     "@jini-ai/agent-plugins": "0.7.12",

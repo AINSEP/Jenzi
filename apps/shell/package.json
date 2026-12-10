@@ -8,7 +8,7 @@
     "browser": "node server/browser.mjs",
     "desktop": "electron desktop.mjs",
     "e2e": "node --experimental-test-module-mocks --test --test-concurrency=1",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsrs --noEmit"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

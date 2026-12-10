@@ -4,7 +4,8 @@ workspace=${JENZI_CI_WORKSPACE:-$(cd .. && pwd -P)}
 export COREPACK_HOME="${COREPACK_HOME:-$workspace/.ci/corepack}"
 export TMPDIR="$workspace/.ci/tmp"
 mkdir -p "$TMPDIR"
-corepack pnpm -C apps/shell exec tsc --noEmit
+corepack pnpm lint
+corepack pnpm typecheck
 scratch=$(mktemp -d "$TMPDIR/boundaries.XXXXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 base_snapshot="$scratch/allowances.json"
