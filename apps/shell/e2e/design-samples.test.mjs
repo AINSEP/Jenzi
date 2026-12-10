@@ -20,6 +20,13 @@ test('Design adds an editable sample board with twelve rendered mobile screens i
   function watch(page) {
     page.on('pageerror', error => errors.push(error.message));
     page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
+    // A bare "Failed to load resource: 400" does not say which tool refused, so name it and its error.
+    page.on('response', async response => {
+      if (response.status() < 400 || !response.url().endsWith('/api/tools/call')) return;
+      const tool = response.request().postDataJSON()?.tool;
+      const reason = await response.json().then(body => body.error, () => 'unreadable body');
+      errors.push(`${tool} answered ${response.status()}: ${reason}`);
+    });
   }
   watch(tab);
   await tab.setViewportSize({ width: 1840, height: 2180 });
