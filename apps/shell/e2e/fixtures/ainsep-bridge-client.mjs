@@ -44,7 +44,7 @@ export async function exercise(servers, prompt) {
       whole += page.slice(split + 1);
       offset = JSON.parse(page.slice(0, split)).nextOffset;
     } while (offset !== null);
-    return { ...result, content: [{ type: 'text', text: whole }, ...result.content.slice(1)] };
+    return { ...result, paged: true, content: [{ type: 'text', text: whole }, ...result.content.slice(1)] };
   };
   const replies = [];
   try {
