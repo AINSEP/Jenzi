@@ -147,6 +147,7 @@
 .phone-share-status { color: var(--fg-muted); font-size: var(--text-sm); }
 .expo-page-steps { margin: 0 0 var(--space-3); padding-left: var(--space-5); max-width: 650px; color: var(--fg); }
 .expo-page-steps li + li { margin-top: var(--space-1); }
+.expo-page .jini-page-actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
 .phone-share-body strong { color: var(--fg); }
 
 [data-jenzi-wrap-tabs="false"] .workbench .jini-ui-tab-bar { flex-wrap: nowrap; overflow-x: auto; }

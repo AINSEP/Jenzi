@@ -167,6 +167,12 @@ export function useLivePreviewWindow({ app, host }: { app: PreviewApp; host: Pre
 }
 
 /** The Expo page shows no frame; it renders only to learn whether the Expo download still needs approval. */
+/** Whether the Expo page's "What is Expo?" modal is open. */
+export function useWhatIsExpo() {
+  const [open, setOpen] = useState(false);
+  return { open, show: () => setOpen(true), close: () => setOpen(false) };
+}
+
 export function useExpoPhonePage({ app, host }: { app: PreviewApp; host: PreviewHost }) {
   const preview = useLivePreview(app.id, usePreviewChanges(app.id, host), host, false);
   return { preview };

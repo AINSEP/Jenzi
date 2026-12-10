@@ -1,4 +1,4 @@
-import { ExpoPhonePanel, LivePreviewEntry, usePreviewWindow, type DesktopPreview, type PreviewHost, type PreviewWindowControls } from '@jenzi/preview/react';
+import { ExpoPhonePanel, LivePreviewEntry, WhatIsExpo, usePreviewWindow, type DesktopPreview, type PreviewHost, type PreviewWindowControls } from '@jenzi/preview/react';
 import { invoke, shellWindowId } from '../../shared/api';
 import { PageHeader } from '../../shared/PageHeader';
 import { appIdPattern, phonePreviewOperation, type AppSummary } from '../../shared/contracts';
@@ -43,7 +43,10 @@ export const previewHost: PreviewHost = {
 /** The left-menu Expo page (owner 12-10): the selected app's phone QR, Expo Go steps and link status. */
 export function ExpoPage({ app }: { app: AppSummary }) {
   return <section className="jini-page expo-page">
-    <PageHeader title="Expo" description={app.name} actions={<a className="text-link" href={workspacePath(app.id)}>Open workspace</a>} />
+    <PageHeader title="Expo" description={app.name} actions={<div className="jini-page-actions">
+      <WhatIsExpo />
+      <a className="text-link" href={workspacePath(app.id)}>Open workspace</a>
+    </div>} />
     <ExpoPhonePanel app={app} host={previewHost} />
   </section>;
 }
