@@ -132,3 +132,32 @@ test('dragging one screen saves only its position, and the move survives reload'
   'The moved layout survives reload: ' + JSON.stringify(reloaded));
   assert.deepEqual(errors, []);
 });
+
+test('opening a board while its screens are measured does not report a conflict', { timeout: 120_000 }, async t => {
+  // A first open saves the notes as drawing while each tall screen's measured height lands.
+  // Those measurements are not the owner's edits, so no "board changed" notice may appear.
+  const { call, page } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT });
+  const { id } = await call('apps.create', { name: 'Measured board', platform: 'react' });
+  const { id: boardId } = await call('design.board.create', { id, title: 'Measured board' });
+  const titles = ['Feed', 'Profile', 'Search', 'Inbox', 'Settings', 'Detail'];
+  for (const [index, title] of titles.entries()) {
+    await call('design.screen.add', { id, boardId, title, frame: 'phone', x: index * 480, y: 120,
+      html: '<h1>' + title + '</h1>' + '<p>Row</p>'.repeat(60 + index * 10) });
+  }
+  await call('design.sketch.add', { id, boardId, kind: 'note', text: 'Main flow', x: 0, y: 0 });
+  const tab = await page('/design?app=' + id + '&board=' + boardId);
+  const notices = [];
+  await tab.exposeFunction('reportNotice', text => notices.push(text));
+  await tab.evaluate(() => {
+    const seen = () => document.querySelectorAll('[role="status"]').forEach(node => window.reportNotice(node.textContent));
+    new MutationObserver(seen).observe(document.body, { subtree: true, childList: true, characterData: true });
+    seen();
+  });
+  const board = await settledBoard(call, id, boardId, row => row.screens.every(screen => screen.contentHeight > 844) &&
+    (row.drawing ?? []).some(element => element.type === 'text'));
+  assert.ok(board.screens.every(screen => screen.contentHeight > 844), 'Every tall screen was measured');
+  assert.ok((board.drawing ?? []).some(element => element.type === 'text'), 'The note was saved as drawing');
+  await tab.waitForTimeout(2_000);
+  assert.deepEqual(notices.filter(text => /changed while you were editing|could not be saved/.test(text)), []);
+  assert.equal(await tab.getByText(/changed while you were editing|could not be saved/).count(), 0);
+});
