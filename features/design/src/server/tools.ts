@@ -33,7 +33,7 @@ export const designCapabilities = {
   'design.sketch.add': { description: 'Add a note, arrow or box to a Design board.', risk: 'write', properties: { ...board, ...position, kind: { type: 'string', enum: ['note', 'arrow', 'box'] }, text: { type: 'string' } }, required: ['boardId', 'kind', 'x', 'y'], inputExample: { boardId: 'board-example', kind: 'note', x: 0, y: 0 } },
   'design.board.arrange': { description: 'Move or resize screens, reference images and sketch marks on a Design board, the same as the owner dragging them. x and y are canvas pixels for the top-left corner. scale resizes a screen or image on the board only (1 is natural size, 0.2 to 4); leave it out to keep the size.', risk: 'write',
     properties: { ...board, items: { type: 'array', maxItems: 100, items: { type: 'object', properties: { id: { type: 'string' }, ...position, scale: { type: 'number' } }, required: ['id', 'x', 'y'] } } },
-    required: ['boardId', 'items'], inputExample: { boardId: 'board-example', items: [{ id: 'screen-example', x: 480, y: 0 }] } },
+    required: ['boardId', 'items'], inputExample: { boardId: 'board-example', items: [{ id: 'screen-example', x: 480, y: 0 }] as { id: string; x: number; y: number }[] } },
 } as const;
 
 function text(value: unknown, max: number, field: string) {
