@@ -73,3 +73,28 @@ This is a big job. Write a short spec first and get the owner's OK. Then Claude 
   - the jini-se-plugin skills: `AI-Dev-Shop/skills/expo/skills/*` (Expo UI SwiftUI/Compose, building-native-ui, dev-client, deployment), plus the React and Orc-BASH skills
   - Jenzi's agent plugins and guidance (apps/shell/server/agent-guidance.ts)
   - the Expo docs for SDK 58 (`@expo/ui`, monorepos). The plugin's Expo UI skills are written for SDK 55; trust the SDK 58 docs where they conflict.
+
+## Diagram the owner confirmed (2026-12-10, "Yeah, it matches")
+```
+LEFT SIDEBAR (per app)            WORKSPACE TABS
+┌───────────────────────┐         ┌────────────────────────────────┐
+│ [Jenzi] [Dock Check]  │         │ Code │ Diff │ Preview          │
+│ Dock Check ▾  Mobile  │ ← kind  └────────────────────────────────┘
+│                       │           Preview shows, by kind:
+│  Build                │           • Web    → the web page
+│  Design               │           • Mobile → phone QR (auto)
+│  Preview              │           • Both   → [ Web | Phone ] switch
+│  Secrets              │
+│ APP ADMIN             │         CODE TAB file tree
+│  People · Content     │         ┌────────────────────────────────┐
+│  Database · Settings  │         │ core/    ← shared brain        │
+│                       │         │   logic, API, state, hooks     │
+│  + Add web face       │ ← only  │ mobile/  ← Expo UI screens     │
+│    (or + Add phone)   │  if one │ web/     ← React screens       │
+└───────────────────────┘  missing└────────────────────────────────┘
+
+        mobile/ (Expo UI) ──┐
+                            ├──► core/ (hooks → logic → API/state)
+        web/ (React)    ────┘
+```
+The separate "Expo" sidebar row goes away. Design screens are tagged Web or Phone.
