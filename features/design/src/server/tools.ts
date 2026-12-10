@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { frames, referenceSize, type Frame, type Screen, type SketchMark } from '../contract.ts';
+import { frames, maxDrawingChars, maxDrawingElements, maxItemScale, minItemScale, referenceSize,
+  type BoardPlacementInput, type DesignBoard, type DrawingElement, type Frame, type Screen, type SketchMark } from '../contract.ts';
 import { designAssets } from './assets.ts';
 import { createCaptures } from './captures.ts';
 import { createBoardStore, invalid, publicBoard, type DesignStorePorts, type ScreenChange } from './store.ts';
@@ -30,6 +31,9 @@ export const designCapabilities = {
   'design.screen.capture': { description: 'Capture a screen’s current revision as PNG tiles while its Design board is open. It returns the size and revision.', risk: 'read', properties: target, required: ['screenId'], inputExample: { screenId: 'screen-example' } },
   'design.undo_turn': { description: 'Undo one recent AI turn on a Design board. Edits from outside that turn on any affected screen report conflicts without changing anything.', risk: 'write', properties: { ...board, turnId: { type: 'string' } }, required: ['boardId', 'turnId'], inputExample: { boardId: 'board-example', turnId: 'turn-example' } },
   'design.sketch.add': { description: 'Add a note, arrow or box to a Design board.', risk: 'write', properties: { ...board, ...position, kind: { type: 'string', enum: ['note', 'arrow', 'box'] }, text: { type: 'string' } }, required: ['boardId', 'kind', 'x', 'y'], inputExample: { boardId: 'board-example', kind: 'note', x: 0, y: 0 } },
+  'design.board.arrange': { description: 'Move or resize screens, reference images and sketch marks on a Design board, the same as the owner dragging them. x and y are canvas pixels for the top-left corner. scale resizes a screen or image on the board only (1 is natural size, 0.2 to 4); leave it out to keep the size.', risk: 'write',
+    properties: { ...board, items: { type: 'array', maxItems: 100, items: { type: 'object', properties: { id: { type: 'string' }, ...position, scale: { type: 'number' } }, required: ['id', 'x', 'y'] } } },
+    required: ['boardId', 'items'], inputExample: { boardId: 'board-example', items: [{ id: 'screen-example', x: 480, y: 0 }] } },
 } as const;
 
 function text(value: unknown, max: number, field: string) {
@@ -44,6 +48,110 @@ function name(value: unknown) {
 function coordinate(value: unknown) {
   if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 100_000) invalid('Invalid canvas position.');
   return value;
+}
+function placements(value: unknown, allowEmpty: boolean): BoardPlacementInput[] {
+  if (!Array.isArray(value) || (!allowEmpty && !value.length) || value.length > 100) invalid('Send from 1 to 100 items to arrange.');
+  return value.map(item => {
+    if (!item || typeof item !== 'object') invalid('Invalid board item.');
+    const { id, x, y, scale, width, height } = item as Record<string, unknown>;
+    if (typeof id !== 'string' || !id || id.length > 100) invalid('Invalid board item.');
+    const size = (value: unknown) => {
+      if (value === undefined) return undefined;
+      if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) invalid('Invalid board item size.');
+      return value;
+    };
+    return { id, x: coordinate(x), y: coordinate(y), scale: size(scale), width: size(width), height: size(height) };
+  });
+}
+type BoardLayout = Pick<DesignBoard, 'screens' | 'assets' | 'sketch' | 'drawing'>;
+// The board editor owns this JSON. Validate its shape and size; leave the drawing details to the editor.
+const drawingTypes = new Set(['rectangle', 'diamond', 'ellipse', 'arrow', 'line', 'freedraw', 'text', 'frame']);
+function drawingElements(value: unknown): DrawingElement[] {
+  if (!Array.isArray(value) || value.length > maxDrawingElements) invalid('The drawing has too many elements.');
+  if (JSON.stringify(value).length > maxDrawingChars) invalid('The drawing is too large to save.');
+  const ids = new Set<string>();
+  // Pictures need files the board does not store. Reference images come in through upload and drop instead.
+  return value.filter(element => drawingTypes.has((element as DrawingElement | null)?.type as string)).map(element => {
+    const row = element as DrawingElement;
+    if (typeof row.id !== 'string' || !row.id || row.id.length > 100 || ids.has(row.id)) invalid('Invalid drawing element.');
+    if (!Number.isSafeInteger(row.version) || (row.isDeleted !== undefined && typeof row.isDeleted !== 'boolean')) invalid('Invalid drawing element.');
+    coordinate(row.x);
+    coordinate(row.y);
+    ids.add(row.id);
+    return row;
+  });
+}
+// Screens keep their frame width, so only a proportional resize (scale) changes a card's size.
+// A one-axis stretch from the editor snaps back to the card's proportions.
+function nextScale(item: BoardPlacementInput, previous: number | undefined) {
+  if (item.scale === undefined) return previous;
+  const scale = Math.min(maxItemScale, Math.max(minItemScale, item.scale));
+  return scale === 1 ? undefined : scale;
+}
+function withScale<T extends { scale?: number }>(row: T, scale: number | undefined): T {
+  const { scale: _previous, ...rest } = row;
+  return (scale === undefined ? rest : { ...rest, scale }) as T;
+}
+/** Applies moves and resizes in place. Returns the IDs that changed. */
+function arrange(board: BoardLayout, items: BoardPlacementInput[], { strict }: { strict: boolean }) {
+  const moved: string[] = [];
+  for (const item of items) {
+    const screenIndex = board.screens.findIndex(row => row.id === item.id);
+    const assetIndex = board.assets.findIndex(row => row.id === item.id);
+    const mark = board.sketch.find(row => row.id === item.id);
+    if (screenIndex >= 0) {
+      const screen = board.screens[screenIndex];
+      const scale = nextScale(item, screen.scale);
+      if (screen.x === item.x && screen.y === item.y && scale === screen.scale) continue;
+      board.screens[screenIndex] = withScale({ ...screen, x: item.x, y: item.y, revision: screen.revision + 1 }, scale);
+    } else if (assetIndex >= 0) {
+      const asset = board.assets[assetIndex];
+      const scale = nextScale(item, asset.scale);
+      if (asset.x === item.x && asset.y === item.y && scale === asset.scale) continue;
+      board.assets[assetIndex] = withScale({ ...asset, x: item.x, y: item.y }, scale);
+    } else if (mark) {
+      if (mark.x === item.x && mark.y === item.y) continue;
+      const dx = item.x - mark.x;
+      const dy = item.y - mark.y;
+      Object.assign(mark, { x: item.x, y: item.y });
+      // Keep the owner's edited copy in step. The higher version wins over the open editor's copy.
+      const element = board.drawing?.find(row => row.id === item.id);
+      if (element) Object.assign(element, { x: element.x + dx, y: element.y + dy, version: element.version + 1,
+        versionNonce: Math.floor(Math.random() * 2 ** 31), updated: Date.now() });
+    } else if (strict) invalid('Design board item not found: ' + item.id);
+    else continue;
+    moved.push(item.id);
+  }
+  return moved;
+}
+/** Saves the editor's drawing. Sketch marks follow their drawn copy and go when it is erased. */
+function saveDrawing(board: BoardLayout, incoming: DrawingElement[], { current }: { current: boolean }) {
+  const cards = new Set([...board.screens, ...board.assets].map(row => row.id));
+  const stored = new Map((board.drawing ?? []).map(row => [row.id, row]));
+  const kept: DrawingElement[] = [];
+  for (const next of incoming) {
+    if (cards.has(next.id)) continue;
+    const previous = stored.get(next.id);
+    const element = previous && previous.version > next.version ? previous : next;
+    if (!element.isDeleted) kept.push(element);
+  }
+  const drawn = new Map(kept.map(row => [row.id, row]));
+  board.sketch = board.sketch.filter(mark => {
+    const element = drawn.get(mark.id);
+    // An editor that read an older revision has not seen marks added since. Keep those.
+    if (!element) return !current && !stored.has(mark.id);
+    mark.x = element.x;
+    mark.y = element.y;
+    const text = typeof element.originalText === 'string' ? element.originalText : element.text;
+    if (mark.kind === 'note' && typeof text === 'string') mark.text = text.slice(0, 240);
+    return true;
+  });
+  board.drawing = kept;
+}
+function drawingSummary(drawing: DrawingElement[]) {
+  const text = drawing.filter(row => typeof row.text === 'string' && row.text.trim()).slice(0, 50)
+    .map(row => ({ id: row.id, x: Math.round(row.x), y: Math.round(row.y), text: String(row.text).slice(0, 240) }));
+  return { elements: drawing.length, text };
 }
 function frame(value: unknown): Frame {
   if (typeof value !== 'string' || !Object.hasOwn(frames, value)) invalid('Choose phone, tablet or desktop.');
@@ -193,9 +301,11 @@ export function createDesignTools(dataDir: string, ports: DesignPorts) {
         return { id: boardId, title, revision, route: designPath(id, boardId) };
       }
       case 'design.board.open': {
-        const board = publicBoard(await store.read(id, boardId));
+        const { drawing, ...board } = publicBoard(await store.read(id, boardId));
         const route = designPath(id, board.id);
-        return { ...board, route };
+        if (!turn) return { ...board, ...(drawing ? { drawing } : {}), route };
+        // Agents get the owner's free drawing as a short summary, not raw stroke data.
+        return { ...board, route, ...(drawing?.length ? { drawingSummary: drawingSummary(drawing) } : {}) };
       }
       case 'design.capture.poll': return captures.poll(id, designId(boardId, 'board'), designId(input.viewId, 'view'), input.busy === true);
       case 'design.screen.measure': {
@@ -223,8 +333,8 @@ export function createDesignTools(dataDir: string, ports: DesignPorts) {
       case 'design.screen.add': return changeScreens(id, boardId, signal, turn, (board) => {
         if (board.screens.length >= 50) invalid('A board can hold up to 50 screens.');
         const previous: Screen = { id: randomUUID(), title: 'Untitled screen', frame: 'phone',
-          x: Math.max(0, ...board.screens.map(screen => screen.x + frames[screen.frame].width + 48),
-            ...(board.assets ?? []).map(asset => asset.x + referenceSize(asset).width + 48)),
+          x: Math.max(0, ...board.screens.map(screen => screen.x + frames[screen.frame].width * (screen.scale ?? 1) + 48),
+            ...(board.assets ?? []).map(asset => asset.x + referenceSize(asset).width * (asset.scale ?? 1) + 48)),
           y: 0, html: '<h1>Untitled screen</h1>', contentHeight: frames.phone.height, revision: 0 };
         const screen = patch(input, previous);
         board.screens.push(screen);
@@ -245,7 +355,7 @@ export function createDesignTools(dataDir: string, ports: DesignPorts) {
         if (tool === 'design.screen.duplicate') {
           if (board.screens.length >= 50) invalid('A board can hold up to 50 screens.');
           const copy = { ...screen, id: randomUUID(), title: screen.title.slice(0, 93) + ' (copy)',
-            x: screen.x + frames[screen.frame].width + 48, revision: 1 };
+            x: screen.x + frames[screen.frame].width * (screen.scale ?? 1) + 48, revision: 1 };
           board.screens.push(copy);
           return copy;
         }
@@ -304,6 +414,34 @@ export function createDesignTools(dataDir: string, ports: DesignPorts) {
         board.sketch.push(mark);
         return mark;
       });
+      case 'design.board.arrange': {
+        const items = placements(input.items, false);
+        let revision = 0;
+        const moved = await changeScreens(id, boardId, signal, turn, (board) => {
+          board.assets ??= [];
+          const result = arrange(board, items, { strict: true });
+          revision = board.revision + 1;
+          return result;
+        });
+        return { revision, moved };
+      }
+      case 'design.board.layout': {
+        // The owner's board editor saves moves and drawing together, one revision per save.
+        if (turn) invalid('Agents move board items with design.board.arrange and add marks with design.sketch.add.');
+        const items = placements(input.items, true);
+        const drawing = drawingElements(input.drawing);
+        if (!Number.isSafeInteger(input.expectedRevision)) invalid('Invalid board revision.');
+        let revision = 0;
+        // A measurement can land between the editor's read and its save. Layout still applies;
+        // drawing versions decide which copy of each element wins.
+        await changeScreens(id, boardId, signal, undefined, (board) => {
+          board.assets ??= [];
+          arrange(board, items, { strict: false });
+          saveDrawing(board, drawing, { current: board.revision === input.expectedRevision });
+          revision = board.revision + 1;
+        });
+        return { revision };
+      }
       default: return invalid('Unknown Design action.');
     }
   }

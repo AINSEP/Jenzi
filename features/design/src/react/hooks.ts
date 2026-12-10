@@ -1,9 +1,12 @@
-import { CaptureUpdateAction, FONT_FAMILY, convertToExcalidrawElements, type Excalidraw } from '@excalidraw/excalidraw';
-import type { ExcalidrawImperativeAPI } from '@jini-ai/canvas/sketch-editor';
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type FormEvent, type MouseEvent, type ToggleEvent } from 'react';
+import { FONT_FAMILY, convertToExcalidrawElements, restoreElements } from '@excalidraw/excalidraw';
+import type { CanvasSnapshot } from '@jini-ai/canvas';
+import { excalidrawBoardScene } from '@jini-ai/canvas/adapters/excalidraw';
+import type { BoardSceneController, BoardSceneElement, BoardScenePort, BoardStorePort } from '@jini-ai/canvas/board';
+import { createElement, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ToggleEvent } from 'react';
 import { captureScreen, measureScreen } from './capture';
 import type { DesignHost } from './ports';
-import { frames, maxReferenceBytes, referenceSize, type BoardSummary, type DesignBoard, type Frame, type Screen } from '../contract';
+import { frames, maxReferenceBytes, referenceSize, type BoardSummary, type DesignBoard, type DrawingElement, type Frame, type Screen,
+  type SketchMark } from '../contract';
 
 const message = (error: unknown) => error instanceof Error ? error.message : 'The Design action failed.';
 
@@ -193,8 +196,14 @@ export function useDesign({ id, route, boardId, screenId, navigate, replaceRoute
       x: Number(fields.get('x')), y: Number(fields.get('y')) }));
   }
 
+  const reload = useCallback(() => {
+    const signal = activePoll.current;
+    if (signal) void refresh(signal).catch(() => {});
+  }, [refresh]);
+  const canvas: DesignCanvasHost | undefined = id ? { appId: id, invoke, reload, select: setSelection, upload, warn: setNotice } : undefined;
+
   return { board, list, empty, missingBoard, opening, error, notice, busy, screen, setSelection, createBoard, chooseBoard, focusBoardName,
-    addSampleBoard, removeBoard, saveScreen, editScreen, addMark, upload, undoTurn, buildInApp };
+    addSampleBoard, removeBoard, saveScreen, editScreen, addMark, upload, undoTurn, buildInApp, canvas };
 }
 
 function useBoardRenderer(id: string | undefined, boardId: string | undefined, screens: Screen[] | undefined, { tools: invoke, transport }: DesignHost) {
@@ -251,56 +260,161 @@ function useBoardRenderer(id: string | undefined, boardId: string | undefined, s
 }
 
 export const boardHeaderHeight = 32;
-export type BoardEngineProps = ComponentProps<typeof Excalidraw>;
-type ElementInput = NonNullable<Parameters<typeof convertToExcalidrawElements>[0]>[number];
 
-export function useBoardEngine({ board, props }: { board: DesignBoard | undefined; props: BoardEngineProps }) {
-  const [api, setApi] = useState<ExcalidrawImperativeAPI>();
-  const [initialFit, setInitialFit] = useState(false);
-  const cardLayer = useRef<HTMLDivElement>(null);
-  const cards = useMemo(() => [
-    ...(board?.screens ?? []).map(screen => ({
-      screen, id: screen.id, x: screen.x, y: screen.y,
-      width: frames[screen.frame].width, height: screen.contentHeight,
-    })),
-    ...(board?.assets ?? []).map(asset => ({ asset, id: asset.id, x: asset.x, y: asset.y, ...referenceSize(asset) })),
-  ], [board]);
-  const elements = useMemo(() => {
-    // Linkless bounds keep fit and scrolling aware of cards drawn in the DOM layer.
-    const source: ElementInput[] = cards.map(({ id, x, y, width, height }) => ({
-      type: 'rectangle', id, x, y, width, height: height + boardHeaderHeight, strokeColor: 'transparent',
-    }));
-    for (const { id, kind, text, x, y, appearance } of board?.sketch ?? []) {
-      if (kind === 'note') source.push({ type: 'text', id, x, y, text: text || 'Note',
-        ...(appearance === 'section-heading' ? { fontFamily: FONT_FAMILY.Helvetica, fontSize: 34 } : { fontSize: 26 }) });
-      if (kind === 'arrow') source.push({ type: 'arrow', id, x, y, points: [[0, 0], [140, 60]], endArrowhead: 'arrow' });
-      if (kind === 'box') source.push({ type: 'rectangle', id, x, y, width: 160, height: 100 });
-    }
-    return convertToExcalidrawElements(source, { regenerateIds: false });
-  }, [board, cards]);
-  const handleApi = useCallback((value: ExcalidrawImperativeAPI) => {
-    setApi(value);
-    props.excalidrawAPI?.(value);
-  }, [props.excalidrawAPI]);
-  const positionCards = useCallback<NonNullable<BoardEngineProps['onScrollChange']>>((scrollX, scrollY, zoom) => {
-    // Match the scene-to-viewport transform without rerendering the previews on pan or zoom.
-    if (cardLayer.current) {
-      const scale = zoom.value;
-      cardLayer.current.style.transform = `translate(${scrollX * scale}px, ${scrollY * scale}px) scale(${scale})`;
-    }
-    props.onScrollChange?.(scrollX, scrollY, zoom);
-  }, [props.onScrollChange]);
+/** What the board editor needs from the Design page. */
+export type DesignCanvasHost = {
+  appId: string; invoke: DesignHost['tools']; reload: () => void; select: (screenId: string) => void;
+  upload: (file: File | undefined) => void; warn: (text: string) => void;
+};
+
+type MarkInput = NonNullable<Parameters<typeof convertToExcalidrawElements>[0]>[number];
+function markElement(mark: SketchMark): DrawingElement {
+  const { id, kind, text, x, y, appearance } = mark;
+  const source: MarkInput = kind === 'note'
+    ? { type: 'text', id, x, y, text: text || 'Note', ...(appearance === 'section-heading' ? { fontFamily: FONT_FAMILY.Helvetica, fontSize: 34 } : { fontSize: 26 }) }
+    : kind === 'arrow' ? { type: 'arrow', id, x, y, points: [[0, 0], [140, 60]], endArrowhead: 'arrow' }
+      : { type: 'rectangle', id, x, y, width: 160, height: 100 };
+  // Restore once here so the editor's own restore on load does not count as an owner edit.
+  return restoreElements(convertToExcalidrawElements([source], { regenerateIds: false }), null)[0] as unknown as DrawingElement;
+}
+
+type Cached = { json: string; element: DrawingElement };
+/**
+ * Jenzi board to Jini canvas snapshot. Screens and reference images are cards; sketch marks and the
+ * owner's drawing are Excalidraw elements. Elements the editor just saved keep their object identity,
+ * because the editor treats a new object as a remote change and saves it again.
+ */
+function canvasSnapshot(board: DesignBoard, sent: Map<string, Cached>, marks: Map<string, Cached>): CanvasSnapshot {
+  const stored = board.drawing ?? [];
+  const drawn = new Set(stored.map(row => row.id));
+  const drawing = stored.map(row => {
+    const hit = sent.get(row.id);
+    return hit && hit.json === JSON.stringify(row) ? hit.element : row;
+  });
+  for (const mark of board.sketch) {
+    if (drawn.has(mark.id)) continue;
+    const json = JSON.stringify(mark);
+    let hit = marks.get(mark.id);
+    if (hit?.json !== json) marks.set(mark.id, hit = { json, element: markElement(mark) });
+    drawing.push(hit.element);
+  }
+  const scale = (value: number | undefined) => value === undefined || value === 1 ? {} : { scale: value };
+  return {
+    id: board.id, revision: board.revision, hotspots: [], components: [], instances: [], tokens: [],
+    screens: board.screens.map(screen => ({ id: screen.id, title: screen.title, html: screen.html,
+      viewportWidth: frames[screen.frame].width, width: frames[screen.frame].width, height: screen.contentHeight + boardHeaderHeight,
+      x: screen.x, y: screen.y, ...scale(screen.scale) })),
+    items: board.assets.map(asset => {
+      const size = referenceSize(asset);
+      return { id: asset.id, kind: 'image' as const, assetRef: asset.id, width: size.width, height: size.height + boardHeaderHeight,
+        x: asset.x, y: asset.y, ...scale(asset.scale) };
+    }),
+    drawing,
+  };
+}
+
+/** Wraps the Jini Excalidraw surface so the page's Fit board button can reach the editor. */
+function fitSurface() {
+  const live: { controller: BoardSceneController | null; scene: readonly BoardSceneElement[] } = { controller: null, scene: [] };
+  const Base = excalidrawBoardScene.Surface;
+  const Surface: BoardScenePort['Surface'] = props => {
+    const { onConnect, onChange } = props;
+    if (!live.scene.length) live.scene = props.initialScene;
+    const connect = useCallback((controller: BoardSceneController | null) => {
+      live.controller = controller;
+      onConnect(controller);
+    }, [onConnect]);
+    return createElement(Base, { ...props, onConnect: connect, onChange: change => {
+      live.scene = change.scene;
+      onChange(change);
+    } });
+  };
+  return { scene: { Surface }, fit: () => live.controller?.fit({ scene: live.scene }) };
+}
+
+/** Connects one Design board to the Jini board editor: drag, resize, draw, zoom and save. */
+export function useBoardCanvas(board: DesignBoard, canvas: DesignCanvasHost) {
+  const host = useRef(canvas);
+  host.current = canvas;
+  const sent = useRef(new Map<string, Cached>());
+  const marks = useRef(new Map<string, Cached>());
+  const snapshot = useMemo(() => canvasSnapshot(board, sent.current, marks.current), [board]);
+  const latest = useRef(snapshot);
+  latest.current = snapshot;
+  const listeners = useRef(new Set<(board: CanvasSnapshot) => void>());
   useEffect(() => {
-    if (!api) return;
-    api.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER });
-    if (!initialFit && elements.length) {
-      const frame = requestAnimationFrame(() => {
-        api.scrollToContent(elements, { fitToContent: true });
-        setInitialFit(true);
-      });
-      return () => cancelAnimationFrame(frame);
+    for (const listener of listeners.current) listener(snapshot);
+  }, [snapshot]);
+  const [surface] = useState(fitSurface);
+  // The editor keeps its own copy and asks the store for newer revisions. A remount starts it from the latest one.
+  const [mounted, remount] = useState(() => ({ epoch: 0, board: snapshot }));
+  const [store] = useState<BoardStorePort>(() => ({
+    read: async () => latest.current,
+    subscribe: ({ onSnapshot }) => {
+      listeners.current.add(onSnapshot);
+      return () => { listeners.current.delete(onSnapshot); };
+    },
+    saveLayout: async ({ boardId, expectedRevision, items, drawing }) => {
+      sent.current = new Map(drawing.map(element => [element.id, { json: JSON.stringify(element), element: element as DrawingElement }]));
+      try {
+        await host.current.invoke('design.board.layout', { id: host.current.appId, boardId, expectedRevision,
+          items: items.map(({ id, x, y, scale }) => ({ id, x, y, ...(scale === undefined ? {} : { scale }) })),
+          drawing: drawing as DrawingElement[] });
+      } catch {
+        return false;
+      }
+      host.current.reload();
+      return true;
+    },
+  }));
+  // One remount per board revision: a save the server keeps refusing must not remount in a loop.
+  const failedAt = useRef<number | undefined>(undefined);
+  const onSaveFailure = useCallback((failure: 'layout' | 'thumbnail' | 'read') => {
+    if (failure !== 'layout') return;
+    if (failedAt.current === latest.current.revision) {
+      host.current.warn('Board changes could not be saved. Reload the page and try again.');
+      return;
     }
-  }, [api, elements, initialFit]);
-  const fit = () => api?.scrollToContent(elements, { fitToContent: true });
-  return { cards, cardLayer, handleApi, positionCards, fit };
+    failedAt.current = latest.current.revision;
+    host.current.warn('The board changed while you were editing. It has been reloaded; repeat your last change.');
+    remount(current => ({ epoch: current.epoch + 1, board: latest.current }));
+    host.current.reload();
+  }, []);
+  const onSelection = useCallback((ids: readonly string[]) => {
+    if (ids.length === 1 && latest.current.screens.some(screen => screen.id === ids[0])) host.current.select(ids[0]);
+  }, []);
+  const placeImage = useCallback(({ file }: { file: File }) => host.current.upload(file), []);
+  // Excalidraw hides its zoom buttons on narrow editors, and the Jini controller has no zoom.
+  // Its own zoom shortcut (Cmd or Ctrl with + or -) zooms around the middle of the view.
+  const frame = useRef<HTMLDivElement>(null);
+  const zoom = useCallback((direction: 'in' | 'out') => {
+    const [key, code] = direction === 'in' ? ['=', 'Equal'] : ['-', 'Minus'];
+    frame.current?.querySelector('.excalidraw')?.dispatchEvent(new KeyboardEvent('keydown',
+      { key, code, ctrlKey: true, metaKey: true, bubbles: true, cancelable: true }));
+  }, []);
+  // Excalidraw maps the pointer with the editor's page offset, read again only when the scroll
+  // container it chose at mount scrolls. The page can become scrollable later, and notices above the
+  // board move it. Re-send the scroll so a click lands on the screen under the pointer.
+  useEffect(() => {
+    const remeasure = (targets: EventTarget[]) => targets.forEach(target => target.dispatchEvent(new Event('scroll')));
+    const onScroll = (event: Event) => {
+      if (event.target instanceof Node && event.target !== document && frame.current && event.target.contains(frame.current)) remeasure([document]);
+    };
+    const onEnter = () => {
+      const ancestors: EventTarget[] = [document];
+      for (let node = frame.current?.parentElement; node; node = node.parentElement) {
+        if (/auto|scroll|overlay/.test(getComputedStyle(node).overflowY)) ancestors.push(node);
+      }
+      remeasure(ancestors);
+    };
+    const element = frame.current;
+    document.addEventListener('scroll', onScroll, true);
+    element?.addEventListener('pointerenter', onEnter);
+    return () => {
+      document.removeEventListener('scroll', onScroll, true);
+      element?.removeEventListener('pointerenter', onEnter);
+    };
+  }, []);
+  return { key: mounted.epoch, initial: mounted.board, store, scene: surface.scene, fit: surface.fit, frame, zoom,
+    onSaveFailure, onSelection, placeImage };
 }

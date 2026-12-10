@@ -167,6 +167,8 @@ export const parity = {
   'design.screen.remove': { tool: 'design.screen.remove' },
   'design.screen.read': { tool: 'design.screen.read' },
   'design.sketch.add': { tool: 'design.sketch.add' },
+  'design.board.arrange': { tool: 'design.board.arrange' },
+  'design.board.layout': { exempt: 'owner-input', reason: 'Saves what the owner drags and draws on the board editor. Agents move items with design.board.arrange and add marks with design.sketch.add.' },
   'design.capture.poll': transport,
   'design.screen.measure': transport,
   'design.image.upload': { exempt: 'owner-input', reason: 'The owner drops or picks a local PNG or JPEG.' },

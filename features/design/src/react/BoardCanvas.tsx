@@ -1,47 +1,48 @@
-import { createContext, useContext } from 'react';
-import { Excalidraw } from '@excalidraw/excalidraw';
+import type { ReactNode } from 'react';
 import '@excalidraw/excalidraw/index.css';
-import { SketchEditor, type SketchEditorDependencies } from '@jini-ai/canvas/sketch-editor';
-import { realSketchEditorEngine } from '@jini-ai/canvas/adapters/excalidraw';
-import type { DesignBoard, Screen } from '../contract';
-import { boardHeaderHeight, useBoardEngine, type BoardEngineProps } from './hooks';
-import { ScreenFrame } from './ScreenFrame';
+import { BoardCanvas as JiniBoardCanvas, type BoardDocumentPort, type BoardSceneElement } from '@jini-ai/canvas/board';
+import { frames, referenceSize, type DesignBoard } from '../contract';
+import { useBoardCanvas, type DesignCanvasHost } from './hooks';
+import { ScreenFrame, screenDocument } from './ScreenFrame';
 import type { DesignTransport } from './ports';
 
-type DesignSceneValue = { referenceImageUrl: DesignTransport['referenceImageUrl']; appId: string; board: DesignBoard; onBuild: (screen: Screen) => void; busy: boolean };
-const DesignScene = createContext<DesignSceneValue | null>(null);
-
-function BoardEngine(props: BoardEngineProps) {
-  const scene = useContext(DesignScene);
-  const board = scene?.board;
-  const { cards, cardLayer, handleApi, positionCards, fit } = useBoardEngine({ board, props });
-  return <>
-    <Excalidraw {...props} autoFocus={false} viewModeEnabled excalidrawAPI={handleApi}
-      renderTopRightUI={() => null} onScrollChange={positionCards}>{null}</Excalidraw>
-    <div className="design-cards">
-      <div className="design-card-layer" ref={cardLayer}>
-        {scene && cards.map(card => <div className="design-card-position" key={card.id}
-          style={{ left: card.x, top: card.y, width: card.width, height: card.height + boardHeaderHeight }}>
-          {'screen' in card
-            ? <ScreenFrame screen={card.screen} onBuild={scene.onBuild} busy={scene.busy} />
-            : <article className="design-screen design-image">
-              <header><strong>{card.asset.name}</strong><span>Reference</span></header>
-              <img alt={card.asset.name} width={card.width} height={card.height}
-                src={scene.referenceImageUrl(scene.appId, scene.board.id, card.asset.id)} draggable={false} />
-            </article>}
-        </div>)}
-      </div>
-    </div>
-    <button className="jini-btn jini-btn-secondary design-fit" type="button" onClick={fit}>Fit board</button>
-  </>;
+// The editor sizes each card to its board size. Cards render at natural size and scale to fit.
+function Card({ element, width, children }: { element: BoardSceneElement; width: number; children: ReactNode }) {
+  const scale = element.width / width;
+  return <div className="design-card" style={{ width, height: element.height / scale, transform: `scale(${scale})` }}>{children}</div>;
 }
 
-const dependencies: SketchEditorDependencies = { engine: { ...realSketchEditorEngine, Excalidraw: BoardEngine } };
-const emptyScene = { elements: [], appState: {}, files: {} };
-export function BoardCanvas({ appId, board, onBuild, busy, referenceImageUrl }: DesignSceneValue) {
-  return <div className="dash-panel design-canvas">
-    <DesignScene.Provider value={{ appId, board, onBuild, busy, referenceImageUrl }}>
-      <SketchEditor scene={emptyScene} fileName={board.id} onSceneChange={() => {}} onSave={() => {}} dependencies={dependencies} />
-    </DesignScene.Provider>
+export function BoardCanvas({ board, canvas, referenceImageUrl }: {
+  board: DesignBoard; canvas: DesignCanvasHost; referenceImageUrl: DesignTransport['referenceImageUrl'];
+}) {
+  const view = useBoardCanvas(board, canvas);
+  const documents: BoardDocumentPort = {
+    resolveDocument: ({ screen }) => screenDocument(screen.html),
+    renderScreen: ({ screen, element }) => {
+      const row = board.screens.find(item => item.id === screen.id);
+      return row ? <Card element={element} width={frames[row.frame].width}><ScreenFrame screen={row} /></Card> : null;
+    },
+    renderImage: ({ element }) => {
+      const asset = board.assets.find(item => item.id === element.id);
+      if (!asset) return null;
+      const size = referenceSize(asset);
+      return <Card element={element} width={size.width}>
+        <article className="design-screen design-image">
+          <header><strong>{asset.name}</strong><span>Reference</span></header>
+          <img alt={asset.name} width={size.width} height={size.height} draggable={false}
+            src={referenceImageUrl(canvas.appId, board.id, asset.id)} />
+        </article>
+      </Card>;
+    },
+  };
+  return <div className="dash-panel design-canvas" ref={view.frame}>
+    <JiniBoardCanvas key={view.key} className="design-board" board={view.initial} mode="editable" store={view.store} scene={view.scene}
+      documents={documents} onSelection={view.onSelection} onSaveFailure={view.onSaveFailure} placeImage={view.placeImage} />
+    <div className="design-zoom" role="group" aria-label="Board zoom">
+      <button className="jini-btn jini-btn-secondary" type="button" aria-label="Zoom out" title="Zoom out" onClick={() => view.zoom('out')}>−</button>
+      <button className="jini-btn jini-btn-secondary" type="button" aria-label="Zoom in" title="Zoom in" onClick={() => view.zoom('in')}>+</button>
+      <button className="jini-btn jini-btn-secondary design-fit" type="button" onClick={view.fit}>Fit board</button>
+    </div>
   </div>;
 }
+

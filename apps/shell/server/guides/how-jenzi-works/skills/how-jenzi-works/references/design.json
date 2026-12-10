@@ -1,6 +1,7 @@
 {
   "page": "design",
   "shows": "The app's Design boards, editable HTML screens and inspector, sketches, reference images, and recent AI-turn history.",
+  "board": "The board is an editable sketch canvas. The owner drags and resizes screens and reference images, and draws shapes, arrows and text around them. design.board.open returns each screen's and image's x, y and scale, and a drawingSummary of the owner's drawing with its text.",
   "tools": {
     "design.board.list": "Find board IDs. Use the current page context when the owner already has a board open.",
     "design.board.create": "Save a named board.",
@@ -12,6 +13,7 @@
     "design.screen.duplicate": "Copy a screen using its current revision.",
     "design.screen.remove": "Remove a screen from the board without deleting its stored data.",
     "design.sketch.add": "Add a note, arrow or box using canvas pixels.",
+    "design.board.arrange": "Move or resize screens, reference images and sketch marks by ID, as the owner does by dragging. scale 1 is natural size. Read positions with design.board.open first.",
     "design.image.read": "Read a PNG or JPEG already supplied by the owner. Recreate it as editable HTML beside the reference.",
     "design.screen.capture": "Capture the current screen as PNG tiles with the board already open. Compare a recreated screen against its reference.",
     "design.undo_turn": "Restore one turn's screen edits together. On a later owner edit, report the conflict without changing anything.",

@@ -53,11 +53,10 @@ function localCss(css: string) {
     .replace(/\b(?:url|(?:-webkit-)?image-set)\s*\([^)]*\)/gi, 'none');
 }
 
-export function ScreenFrame({ screen, onBuild, busy }: { screen: Screen; onBuild: (screen: Screen) => void; busy: boolean }) {
+/** A screen card on the board. Build in app lives in the inspector: the board editor owns pointer input on cards. */
+export function ScreenFrame({ screen }: { screen: Screen }) {
   return <article className="design-screen">
-    <header><strong>{screen.title}</strong><span>{screen.frame} · {frames[screen.frame].width} px</span>
-      <button className="jini-btn jini-btn-secondary design-build" type="button" disabled={busy} onPointerDown={event => event.stopPropagation()}
-        onClick={() => onBuild(screen)}>Build in app</button></header>
+    <header><strong>{screen.title}</strong><span>{screen.frame} · {frames[screen.frame].width} px</span></header>
     <iframe title={screen.title} sandbox="" srcDoc={screenDocument(screen.html)}
       width={frames[screen.frame].width} height={screen.contentHeight} tabIndex={-1} />
   </article>;

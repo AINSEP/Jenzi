@@ -31,7 +31,7 @@ export default function Design({ apps, id, route, boardId, screenId, navigate, r
       <Field label="Frame"><select className="jini-input" name="frame" defaultValue={previous?.frame ?? 'phone'}>
         {Object.keys(frames).map(frame => <option key={frame}>{frame}</option>)}
       </select></Field>
-      <Field label="X"><input className="jini-input" name="x" type="number" step="any" defaultValue={previous?.x ?? Math.max(0, ...(board?.screens ?? []).map(item => item.x + frames[item.frame].width + 48), ...(board?.assets ?? []).map(asset => asset.x + referenceSize(asset).width + 48))} /></Field>
+      <Field label="X"><input className="jini-input" name="x" type="number" step="any" defaultValue={previous?.x ?? Math.max(0, ...(board?.screens ?? []).map(item => item.x + frames[item.frame].width * (item.scale ?? 1) + 48), ...(board?.assets ?? []).map(asset => asset.x + referenceSize(asset).width * (asset.scale ?? 1) + 48))} /></Field>
       <Field label="Y"><input className="jini-input" name="y" type="number" step="any" defaultValue={previous?.y ?? 0} /></Field>
     </div>
     <Field label="HTML"><textarea className="jini-input" name="html" rows={5} maxLength={100_000} defaultValue={previous?.html ?? '<h1>Untitled screen</h1>'} /></Field>
@@ -87,7 +87,7 @@ export default function Design({ apps, id, route, boardId, screenId, navigate, r
       <p>Start a new board, or explore twelve editable mobile screens in three black-and-white styles.</p>
     </div>}
     {board && <div className="design-workbench">
-      <BoardCanvas key={board.id} appId={app!.id} board={board} onBuild={design.buildInApp} busy={busy} referenceImageUrl={transport.referenceImageUrl} />
+      {design.canvas && <BoardCanvas key={board.id} board={board} canvas={design.canvas} referenceImageUrl={transport.referenceImageUrl} />}
       <aside className="dash-panel design-inspector" aria-label="Design controls">
         <header className="dash-panel-head"><h2 className="dash-panel-title">{board.title}</h2>
           <button type="button" className={secondary} disabled={busy} onClick={design.removeBoard}>Move board to Trash</button>

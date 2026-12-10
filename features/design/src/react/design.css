@@ -65,15 +65,21 @@
 .design-canvas, .design-canvas .sketch-editor, .design-canvas .sketch-canvas-wrap {
   height: 100%; position: relative; min-width: 0; min-height: 0;
 }
-.design-canvas .design-fit {
-  position: absolute; z-index: 4; inset-block-start: var(--space-3); inset-inline-end: var(--space-3);
+/* Bottom middle is free in both Excalidraw layouts: tools sit on top, menu and undo at the bottom corners. */
+.design-canvas .design-zoom {
+  position: absolute; z-index: 5; inset-block-end: var(--space-3); inset-inline-start: 50%; transform: translateX(-50%);
+  display: flex; gap: var(--space-1);
 }
-.design-cards {
-  position: absolute; inset: 0; z-index: 2; overflow: clip; pointer-events: none;
-}
-.design-card-layer { position: absolute; inset: 0; transform-origin: top left; }
-.design-card-position { position: absolute; }
-.design-canvas .excalidraw-link { display: none; }
+.design-canvas .design-zoom .jini-btn { min-width: 36px; }
+.design-canvas { overflow: clip; }
+.design-card { transform-origin: 0 0; }
+/* Reference images come in through the inspector, drop or paste, where Jenzi stores them. The editor's
+   own picture and web-embed tools would keep files the board cannot save. Cards are not links. The board's
+   own zoom buttons replace the editor's, which only show on wide editors. */
+.design-canvas .ToolIcon:has([data-testid="toolbar-image"]), .design-canvas [data-testid="toolbar-embeddable"],
+.design-canvas .zoom-actions,
+.design-canvas .default-sidebar-trigger, .design-canvas .excalidraw__embeddable-hint,
+.design-canvas .excalidraw-hyperlinkContainer, .design-canvas .excalidraw-link { display: none; }
 
 .design-inspector { overflow: auto; min-width: 0; }
 .design-inspector .dash-panel-title { overflow-wrap: anywhere; }
