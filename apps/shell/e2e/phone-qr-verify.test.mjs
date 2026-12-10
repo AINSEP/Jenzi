@@ -181,7 +181,9 @@ test('Electron phone preview closes its listeners and Metro process tree on wind
 
   const manifest = await fetch(qr, { headers: { 'expo-platform': 'android', accept: 'application/expo+json' } });
   assert.equal(manifest.status, 200);
-  const bundle = await fetch(new URL((await manifest.json()).launchAsset.url, qr));
+  const launchUrl = (await manifest.json()).launchAsset.url;
+  assert.ok(URL.canParse(launchUrl) && launchUrl.startsWith(qr.href), 'Expo Go needs an absolute bundle URL under the token: ' + launchUrl);
+  const bundle = await fetch(launchUrl);
   assert.equal(bundle.status, 200, bundle.ok ? undefined : (await bundle.text()).slice(0, 500));
   await bundle.arrayBuffer();
   const phonePort = Number(qr.port);

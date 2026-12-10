@@ -52,7 +52,9 @@ async function openManifest(landing, platform) {
   const manifest = await response.json();
   assert.match(manifest.extra.expoClient.sdkVersion, /^58\./);
   assert.equal(manifest.extra.expoGo.username, undefined, 'No local Expo account is used');
-  const bundleUrl = new URL(manifest.launchAsset.url, manifestUrl);
+  // Expo Go fetches launchAsset.url as given. It does not resolve a relative URL under the secret prefix.
+  assert.ok(URL.canParse(manifest.launchAsset.url), 'launchAsset.url must be absolute: ' + manifest.launchAsset.url);
+  const bundleUrl = new URL(manifest.launchAsset.url);
   assert.equal(bundleUrl.origin, manifestUrl.origin, 'Expo must advertise a LAN bundle, not loopback');
   assert.ok(bundleUrl.pathname.startsWith(manifestUrl.pathname), 'Bundle must use the same session token');
   return { manifestUrl, bundleUrl };
