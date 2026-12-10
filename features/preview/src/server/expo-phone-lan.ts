@@ -200,10 +200,16 @@ export async function runPhonePreview({ signal, name, sdk, portPlan, listenTcp, 
     const raw = req.url ?? '';
     const bare = prefix.slice(0, -1);
     const path = raw === bare || raw.startsWith(bare + '?') ? prefix + raw.slice(bare.length) : raw;
-    if (!ready || lifetime.aborted || !lan.allows(req.socket.remoteAddress) || req.headers.host !== authority || !path.startsWith(prefix)) {
+    if (!ready || lifetime.aborted || !lan.allows(req.socket.remoteAddress) || req.headers.host !== authority) {
       res.writeHead(404).end();
       return;
     }
+    // Expo Go checks http://<host:port>/status before loading. Answer it here; Metro is not reached.
+    if (path === '/status' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'text/plain' }).end('packager-status:running');
+      return;
+    }
+    if (!path.startsWith(prefix)) { res.writeHead(404).end(); return; }
     // Manifest URLs are rewritten to carry the prefix. No shell or dev-tools routes are forwarded.
     const split = path.indexOf('?');
     const query = split < 0 ? '' : path.slice(split);
