@@ -4,7 +4,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build:phone": "cd apps/mobile && expo export --platform web --max-workers 2 --output-dir ../../dist-phone",
     "build:web": "vite build apps/web --outDir ../../dist-web",
     "ios": "cd apps/mobile && expo run:ios --port 5413",
     "typecheck": "tsc --noEmit"

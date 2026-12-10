@@ -54,7 +54,7 @@ export const expoDependencies = {
 
 export const expoAppFiles: Files = {
   'package.json': JSON.stringify({ name: 'jenzi-expo-app', private: true, main: 'index.js',
-    scripts: { web: 'expo start --web', build: 'expo export --platform web' }, dependencies: expoDependencies }, null, 2) + '\n',
+    scripts: { start: 'expo start' }, dependencies: expoDependencies }, null, 2) + '\n',
   'app.json': JSON.stringify({ expo: { name: 'Jenzi Expo app', slug: 'jenzi-expo-app', web: { bundler: 'metro', output: 'single' } } }, null, 2) + '\n',
   'index.js': "import { registerRootComponent } from 'expo';\nimport App from './src/App';\n\nregisterRootComponent(App);\n",
 };
