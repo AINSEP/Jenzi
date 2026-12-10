@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "exports": {
+    ".": "./src/index.ts",
     "./contract": "./src/shared/index.ts",
     "./react": "./src/react/index.tsx",
     "./server": "./src/server/appearance.ts"
