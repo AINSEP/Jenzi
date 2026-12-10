@@ -117,8 +117,17 @@ describe('phone gateway manifest', () => {
 
   it('keeps every path without the secret prefix closed', async () => {
     const landing = await startGateway();
-    for (const path of ['/index.bundle?platform=ios', '/assets/assets/icon.png', '/?platform=ios', '/status']) {
+    for (const path of ['/index.bundle?platform=ios', '/assets/assets/icon.png', '/?platform=ios', '/status?x', '/symbolicate']) {
       expect((await fetch(new URL(path, landing), { headers: { 'expo-platform': 'ios' } })).status, path).toBe(404);
     }
+  }, 30_000);
+
+  // Expo Go on Android asks http://<host:port>/status before it loads the bundle, and shows
+  // "Packager is not running" when that fails. The gateway answers it itself; Metro is not reached.
+  it('answers the packager status check that Expo Go sends without the prefix', async () => {
+    const landing = await startGateway();
+    const response = await fetch(new URL('/status', landing));
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('packager-status:running');
   }, 30_000);
 });
