@@ -30,7 +30,10 @@ export async function runHostedTurn({ credential, messages, system, tools, execu
     const prefix = /^\[jini:[a-z_]+\][^\n]*\n/.exec(text)?.[0] ?? '';
     try {
       // Redact JSON values rather than replacing delimiters in an already serialized result.
-      return prefix + JSON.stringify(redactValue({ value: JSON.parse(text.slice(prefix.length)) }, options));
+      // redactValue keeps unlabeled numbers, so a PII-like number becomes a string it will mask.
+      const value = JSON.parse(text.slice(prefix.length), (_key, item: unknown) => redactPii && typeof item === 'number'
+        && redactSecrets({ input: String(item) }, options) !== String(item) ? String(item) : item);
+      return prefix + JSON.stringify(redactValue({ value }, options));
     } catch {
       return redactSecrets({ input: text }, options);
     }

@@ -268,7 +268,7 @@ test('Hosted tools use the actual provider projection and execute without a nati
 });
 
 test('Hosted results mask PII-like numbers unless the read keeps numeric diagnostics', async () => {
-  const { runHostedTurn } = await import('../../../features/ai-providers/src/turn.ts');
+  const { runHostedTurn } = await import('@jenzi/ai-providers/turn');
   const payload = { phone: 5551234567, count: 42 };
   const seen = [];
   await runHostedTurn({
