@@ -45,6 +45,19 @@ Branch `jenzi/backlog-1210`, pushed to ec7446e. Dev shell runs at http://127.0.0
   - Biggest risks: weak model knowledge of Expo UI (needs a cheat sheet and starter); UI drift in Both apps.
   - Already in TASKS.md "From the AI Dev Shop handover": the shared-core Orc-BASH skill, not started.
 
+- Codex second opinion (2026-12-10, read-only) also agrees with option A. It adds:
+  - Work out Web/Mobile/Both from which faces exist (a versioned workspace manifest), rather than storing a separate kind field.
+  - Inside core, split pure logic from the React hooks. Use narrow injected interfaces, not `typeof fetch`.
+  - Pin compatible versions, with one React per face; hoist only if the runner needs it. Keep Expo packages out of web-only installs.
+  - Expo UI comes first, but plain React Native is allowed for layout, navigation and gaps.
+  - Each face gets its own build status and last-good version, so one broken face doesn't blank the other.
+  - Before showing the QR, fetch the real Expo Go bundle for each OS. Call that "bundle checked", not "device verified".
+  - Shared code isn't shared data. If phone and web should show the same data, the app needs a real shared backend; the LAN Board is only a demo.
+  - Expo Go is the preview tier. Custom native modules and remote push notifications need a "development build", so that should be an explicit outcome.
+  - Reuse the linked starter's layout (`examples/linked-task-list`), but drop its RN-only mobile screen, the DOM in its shared tsconfig, and its Metro allowlist that blocks `@expo/ui`. Remove the hidden Expo web export that linked preview still builds and caches.
+  - `projects.ts` rejects platform changes once files exist. Check every `platform === 'react'` check for the Both case.
+  - Prove Web → Add Phone and Mobile → Add Web on one small app before migrating old apps.
+
 ## Proposed way to build it
 This is a big job. Write a short spec first and get the owner's OK. Then Claude subagents build in slices: (1) app kind + Preview by kind + remove the Expo row; (2) the starter scaffold core/mobile/web + boundary guards; (3) the Add-face action; (4) the plugin upgrade, once Jini 0.7.13 lands. Codex verifies each slice; tests run in CI only.
 
