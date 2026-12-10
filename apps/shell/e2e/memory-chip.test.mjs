@@ -168,15 +168,9 @@ async function memoryDesktop(t, { mode = 'approximate', previews = false } = {})
     await mkdir(cliDir, { recursive: true });
     await writeFile(join(sdk, '.installed'), '');
     await writeFile(join(cliDir, 'cli'), `
-      if (process.argv[2] === 'export') {
-        const fs = require('node:fs');
-        fs.mkdirSync('dist');
-        fs.writeFileSync('dist/index.html', '<!doctype html><title>Phone preview fixture</title>');
-      } else {
-        const { createServer } = require('node:http');
-        const port = Number(process.argv[process.argv.indexOf('--port') + 1]);
-        createServer((_req, res) => res.end('packager-status:running')).listen(port, '127.0.0.1', () => console.log('Waiting on http'));
-      }
+      const { createServer } = require('node:http');
+      const port = Number(process.argv[process.argv.indexOf('--port') + 1]);
+      createServer((_req, res) => res.end('packager-status:running')).listen(port, '127.0.0.1', () => console.log('Waiting on http'));
     `);
   }
   const bootstrap = join(scratch, 'desktop-fixture.mjs');

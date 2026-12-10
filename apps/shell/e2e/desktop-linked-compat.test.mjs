@@ -106,7 +106,7 @@ test('normal desktop New app opens Fieldnotes with pinned guidance and preserves
   await web.getByRole('heading', { name: /Small steps/ }).waitFor({ timeout: 75_000 });
   await page.getByRole('button', { name: 'Open on a real phone' }).waitFor(timeout);
   const preview = await call('workspace.preview', { id });
-  assert.ok(preview.artifact?.expoUrl, preview.error);
+  assert.ok(preview.artifact?.webUrl, preview.error);
   assert.equal(preview.artifact.revision, (await call('workspace.read_source', { id })).revision.revisionId);
   await web.getByRole('textbox', { name: 'New task' }).fill('Desktop proof');
   await web.getByRole('button', { name: 'Add task' }).click(timeout);

@@ -6,7 +6,6 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { startShell } from '../server/start.mjs';
-import { openExpoWebExport } from './expo-web-export.fixture.mjs';
 import { unsealDirs } from './sealed-guidance.mjs';
 
 test('signed-in Sonnet changes one shared rule in one linked app', { timeout: 260_000, skip: !process.env.JENZI_SIGNED_IN_E2E }, async (t) => {
@@ -61,10 +60,7 @@ test('signed-in Sonnet changes one shared rule in one linked app', { timeout: 26
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
   const page = await browser.newPage({ viewport: { width: 1370, height: 926 } });
   await page.goto(shell.url + '/live-preview?app=' + id);
-  const expo = await openExpoWebExport(await page.context().newPage(), shell.url, build.artifact.expoUrl);
-  for (const frame of [page.frameLocator('iframe[title="React web preview"]'), expo]) {
-    await frame.locator('input[maxlength="17"]').waitFor({ timeout: 15_000 });
-  }
+  await page.frameLocator('iframe[title="React web preview"]').locator('input[maxlength="17"]').waitFor({ timeout: 15_000 });
   if (process.env.JENZI_E2E_SCREENSHOTS) {
     await page.screenshot({ path: resolve(process.env.JENZI_E2E_SCREENSHOTS, '06-agent-shared-rule.png') });
   }

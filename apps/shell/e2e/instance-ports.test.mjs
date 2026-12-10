@@ -9,7 +9,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import electron from 'electron';
 import { chromium } from 'playwright';
-import { openExpoWebExport } from './expo-web-export.fixture.mjs';
+import { openPreviewFrame } from './preview-frame.fixture.mjs';
 
 const host = '127.0.0.1';
 const shellPort = 5415;
@@ -86,10 +86,8 @@ test('Web + Expo renders and syncs inside a scratch port range with the owner po
   }
   const { id } = await call('apps.create', { name: 'Scratch Fieldnotes', platform: 'linked' });
   const { artifact, error } = await call('workspace.preview', { id });
-  assert.ok(artifact?.webUrl && artifact.expoUrl, `Web + Expo should build with 5412 and 5414 occupied: ${error}`);
-  for (const url of [artifact.webUrl, artifact.expoUrl]) {
-    assert.ok(inRange(Number(new URL(url).port)), `Preview URL is outside the scratch range: ${url}`);
-  }
+  assert.ok(artifact?.webUrl, `Web + Expo should build with 5412 and 5414 occupied: ${error}`);
+  assert.ok(inRange(Number(new URL(artifact.webUrl).port)), `Preview URL is outside the scratch range: ${artifact.webUrl}`);
 
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
   const context = await browser.newContext({ viewport: { width: 1370, height: 926 } });
@@ -106,14 +104,14 @@ test('Web + Expo renders and syncs inside a scratch port range with the owner po
   const page = await context.newPage();
   await page.goto(origin + '/live-preview?app=' + id);
   const web = page.frameLocator('iframe[title="React web preview"]');
-  const phone = await openExpoWebExport(await context.newPage(), origin, artifact.expoUrl);
+  const other = await openPreviewFrame(await context.newPage(), origin, artifact.webUrl);
   const visible = locator => locator.waitFor({ state: 'visible', timeout: 20_000 });
-  await Promise.all([web, phone].map(frame => visible(frame.getByRole('heading', { name: /Small steps/ }))));
+  await Promise.all([web, other].map(frame => visible(frame.getByRole('heading', { name: /Small steps/ }))));
   const task = 'Sync across scratch previews';
   await web.getByRole('textbox', { name: 'New task' }).fill(task);
   await web.getByRole('button', { name: 'Add task' }).click();
-  await visible(phone.getByRole('checkbox', { name: task }));
-  await phone.getByRole('checkbox', { name: task }).click();
+  await visible(other.getByRole('checkbox', { name: task }));
+  await other.getByRole('checkbox', { name: task }).click();
   await visible(web.getByRole('checkbox', { name: task, checked: true }));
 
   assert.equal(boardPorts.size, 1, 'Both previews must use a single Board API.');

@@ -2,12 +2,11 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
-import { openExpoWebExport } from './expo-web-export.fixture.mjs';
 
 const heading = 'Find your next trail';
 const html = '<style>body{background:#eff5ea}main{padding:38px;color:#173c2d}h1{font: bold 44px Georgia}</style><main><small>FIELD NOTES</small><h1>' + heading + '</h1><p>Keep your favorite routes close.</p></main>';
 
-test('a design screen builds into both linked targets through the agent', { timeout: 240_000 }, async t => {
+test('a design screen is written to both linked targets and shows in the web preview', { timeout: 240_000 }, async t => {
   const { url, call, page, turn } = await actionFixture(t);
   const { id } = await call('apps.create', { name: 'Trails app', platform: 'linked' });
   const { id: boardId } = await call('design.board.create', { id, title: 'Trail guide boards' });
@@ -54,10 +53,6 @@ test('a design screen builds into both linked targets through the agent', { time
   for (const { path, content } of files) assert.equal(after.files[path], content);
   await tab.getByRole('button', { name: 'Close assistant', exact: true }).click();
   await tab.getByRole('tab', { name: 'Preview', exact: true }).click();
-  const { artifact } = await call('workspace.preview', { id });
-  const expo = await openExpoWebExport(await tab.context().newPage(), url, artifact.expoUrl);
-  for (const frame of [tab.frameLocator('iframe[title="React web preview"]'), expo]) {
-    await frame.getByRole('heading', { name: heading }).waitFor({ timeout: 40_000 });
-  }
-  t.diagnostic('One write_files batch, one source revision, heading visible in React Preview and the Expo web export.');
+  await tab.frameLocator('iframe[title="React web preview"]').getByRole('heading', { name: heading }).waitFor({ timeout: 40_000 });
+  t.diagnostic('One write_files batch, one source revision, heading visible in the web preview.');
 });

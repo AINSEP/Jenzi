@@ -7,7 +7,7 @@ const excluded = new Set([
   // Signed-in real provider.
   'linked-agent',
   // Real Expo SDK/linked export or a demo, not fixture software.
-  'design-export', 'expo-phone', 'linked-board-actions', 'linked-board-fields', 'linked-board-rule',
+  'design-export', 'linked-board-actions', 'linked-board-fields', 'linked-board-rule',
   'linked-demo', 'linked-preview-browser', 'phone-qr', 'phone-qr-verify',
 ]);
 const tracked = () => execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0');
