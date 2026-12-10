@@ -24,7 +24,7 @@ function luminance(color) {
   }, 0);
 }
 
-test('starter contrast meets 3:1 for Pinboard Bold progress and Original inputs', { timeout: 30_000 }, async (t) => {
+test('starter opens on Ledger and contrast meets 3:1 for Ledger, Pinboard Bold progress and Original inputs', { timeout: 60_000 }, async (t) => {
   const port = Number(process.env.JENZI_PORT ?? 5451);
   assert.ok(Number.isInteger(port) && port >= 5451 && port <= 5459, 'Use only ports 5451–5459 for this check');
   const origin = `http://127.0.0.1:${port}`;
@@ -66,17 +66,29 @@ test('starter contrast meets 3:1 for Pinboard Bold progress and Original inputs'
     await page.goto(origin);
     await page.getByRole('checkbox', { name: 'Write the launch brief' }).waitFor();
     const picker = page.getByLabel('Web design');
+    // Ledger is the default starter design (owner choice, 2026-12-10); the other three stay switchable.
+    await page.locator('main[data-design="ledger"]').waitFor();
+    assert.equal(await picker.inputValue(), 'ledger', 'A fresh web preview opens on the Ledger design');
+    assert.deepEqual(await picker.locator('option').evaluateAll(options => options.map(option => option.value)),
+      ['ledger', 'console', 'pinboard', 'original']);
     const failures = [];
-    for (const [design, look, button, label] of [
-      ['pinboard', 'bold', 'Neo-brutalist', 'Pinboard Bold progress fill vs track'],
-      ['original', 'glass', 'Dark glass', 'Original Dark input border vs surround'],
-      ['original', 'light', 'Clean light', 'Original Light input border vs surround'],
-      ['original', 'pastel', 'Soft pastel', 'Original Pastel input border vs surround'],
+    // The default Board look shows as "Design palette (web)" in every design except Original.
+    const ledgerRows = [['glass', 'Design palette (web)', 'Dark (design palette)'], ['light', 'Clean light', 'Light'], ['bold', 'Neo-brutalist', 'Bold'], ['pastel', 'Soft pastel', 'Pastel']]
+      .flatMap(([look, button, name]) => [
+        ['ledger', look, button, 'progress', `Ledger ${name} progress fill vs track`],
+        ['ledger', look, button, 'input', `Ledger ${name} input border vs surround`],
+      ]);
+    for (const [design, look, button, part, label] of [
+      ...ledgerRows,
+      ['pinboard', 'bold', 'Neo-brutalist', 'progress', 'Pinboard Bold progress fill vs track'],
+      ['original', 'glass', 'Dark glass', 'input', 'Original Dark input border vs surround'],
+      ['original', 'light', 'Clean light', 'input', 'Original Light input border vs surround'],
+      ['original', 'pastel', 'Soft pastel', 'input', 'Original Pastel input border vs surround'],
     ]) {
       await picker.selectOption(design);
       await page.getByRole('button', { name: button, exact: true }).click();
       await page.locator(`main[data-design="${design}"][data-look="${look}"]`).waitFor();
-      const [foreground, background] = design === 'pinboard'
+      const [foreground, background] = part === 'progress'
         ? await page.getByRole('progressbar', { name: 'Board progress' }).evaluate(track => {
           const fill = track.firstElementChild;
           if (fill.offsetWidth <= 0 || fill.offsetWidth >= track.clientWidth) throw new Error('Expected a partially filled progress bar');
@@ -87,7 +99,7 @@ test('starter contrast meets 3:1 for Pinboard Bold progress and Original inputs'
           while (getComputedStyle(surround).backgroundColor === 'rgba(0, 0, 0, 0)') surround = surround.parentElement;
           return [getComputedStyle(input).borderTopColor, getComputedStyle(surround).backgroundColor];
         });
-      await page.screenshot({ path: join(scratchRun, `${design}-${look}.png`), fullPage: true });
+      await page.screenshot({ path: join(scratchRun, `${design}-${look}-${part}.png`), fullPage: true });
       const [dark, light] = [luminance(foreground), luminance(background)].sort((a, b) => a - b);
       const ratio = (light + 0.05) / (dark + 0.05);
       const result = `${label}: ${ratio.toFixed(2)}:1 (${foreground} vs ${background})`;

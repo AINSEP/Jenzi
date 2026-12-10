@@ -107,7 +107,8 @@ test('one linked revision syncs tasks and looks, shares a rule, and retains the 
     await shot('03-theme-' + key + '.png');
   }
   await phone.getByRole('button', { name: 'Dark glass', exact: true }).click();
-  await visible(web.getByRole('button', { name: 'Dark glass', pressed: true }));
+  // The web preview opens on the Ledger design, where the default look is labeled as that design's palette.
+  await visible(web.getByRole('button', { name: 'Design palette (web)', pressed: true }));
   await web.getByRole('button', { name: 'Add task' }).click();
   await visible(web.getByRole('alert').filter({ hasText: 'Enter a task title' }));
   const field = web.getByRole('textbox', { name: 'New task' });
