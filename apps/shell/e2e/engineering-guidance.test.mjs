@@ -195,7 +195,7 @@ test('React web and Expo app turns are briefed to read their Orc-BASH structure 
 // Owner 12-10: the rules that left the chat prompt must still reach the agent through the guide and the tools.
 test('the Jenzi guide and tool descriptions carry the landing and tool rules moved out of the prompt', async () => {
   const guide = new URL('../server/guides/how-jenzi-works/', import.meta.url);
-  assert.equal(JSON.parse(await readFile(new URL('plugin.json', guide), 'utf8')).version, '1.6.0');
+  assert.equal(JSON.parse(await readFile(new URL('plugin.json', guide), 'utf8')).version, '1.7.0');
   const skill = await readFile(new URL('skills/how-jenzi-works/SKILL.md', guide), 'utf8');
   // Jini 12-10: until the playbook template ships, the guide is the playbook: how Jenzi works, a routing table, then pitfalls with causes.
   const sections = ['## How Jenzi works', '## Routing table', '## Pitfalls'].map(heading => skill.indexOf(`\n${heading}\n`));
@@ -212,6 +212,9 @@ test('the Jenzi guide and tool descriptions carry the landing and tool rules mov
   assert.match(skill, /no web preview of a Mobile app/);
   assert.match(skill, /\*\*Both\*\* \(linked\)[^\n]*Web \| Phone/);
   assert.match(skill, /Expo page[^\n]*only for Mobile and Both/);
+  // Spec web-mobile-both, slice 2: a Both app is core/ plus web/ and mobile/ faces, and the QR waits for both phone bundles.
+  assert.match(skill, /`core\/`[^\n]*`web\/src`[^\n]*`mobile\/src`[^\n]*never imports react-dom, react-native or expo[^\n]*`core\/ports\.ts`/);
+  assert.match(skill, /QR[^\n]*after the Android and iPhone bundles compile/);
   const catalog = new Map(engineToolCatalog(true).map(({ tool, capability }) => [tool, capability.description]));
   assert.match(catalog.get('apps.open'), /Mobile[^.]*QR code[^.]*\. [^.]*Expo Go/);
   const write = catalog.get('workspace.write_files');
