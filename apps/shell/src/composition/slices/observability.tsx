@@ -6,7 +6,12 @@ const loadObservability = () => import('@jenzi/observability/react');
 const ObservabilityPage = lazy(async () => ({ default: (await loadObservability()).bindObservability({
   async request<T>({ path }: { path: string }, options?: { init?: RequestInit }) {
     const response = await fetch('/api/admin/v1' + path, options?.init);
-    if (!response.ok) throw new ApiError('Jenzi could not read local observability. Try refreshing.', response.status);
+    if (!response.ok) {
+      const refusal = await response.json().catch(() => null);
+      throw new ApiError(typeof refusal?.error === 'string' ? refusal.error : 'Jenzi could not read local observability. Try refreshing.',
+        response.status, typeof refusal?.code === 'string' ? refusal.code : undefined,
+        typeof refusal?.errorId === 'string' ? refusal.errorId : undefined);
+    }
     return await response.json() as T;
   },
   describeError: ({ e, fallback }) => e instanceof ApiError ? e.message : fallback,
