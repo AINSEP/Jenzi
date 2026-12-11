@@ -62,8 +62,6 @@ test('Preview by kind: Web shows the page, Mobile the phone QR by itself, Both a
         return fetch(target, options);
       }
       window.phoneStarts = (window.phoneStarts ?? 0) + 1;
-      window.phoneDiag = [...(window.phoneDiag ?? []), 'call aborted=' + options.signal.aborted]; // DIAG
-      options.signal.addEventListener('abort', () => { window.phoneDiag.push('abort ' + new Error().stack); }, { once: true }); // DIAG
       return Promise.resolve(new Response(new ReadableStream({ start(controller) {
         controller.enqueue(new TextEncoder().encode(JSON.stringify({ url }) + '\n'));
         options.signal.addEventListener('abort', () => controller.close(), { once: true });
@@ -71,8 +69,6 @@ test('Preview by kind: Web shows the page, Mobile the phone QR by itself, Both a
     };
   }, 'exp://192.0.2.10:5418');
 
-  const phoneLogs = []; // DIAG
-  page.on('console', message => { if (message.text().startsWith('[phone-diag]')) phoneLogs.push(message.text()); }); // DIAG
   const web = page.locator('iframe[title="React web preview"]');
   const phone = page.getByRole('region', { name: 'Real phone preview' });
   const qr = phone.getByRole('img', { name: 'Phone preview QR code' });
@@ -95,8 +91,7 @@ test('Preview by kind: Web shows the page, Mobile the phone QR by itself, Both a
     await phoneTab.click();
     await qr.waitFor().catch(async error => {
       const seen = { phoneTab: await phoneTab.getAttribute('aria-selected'), regions: await phone.count(),
-        text: await phone.first().innerText().catch(() => ''), starts: await page.evaluate(() => window.phoneStarts ?? 0),
-        diag: await page.evaluate(() => window.phoneDiag ?? []), logs: phoneLogs }; // DIAG
+        text: await phone.first().innerText().catch(() => ''), starts: await page.evaluate(() => window.phoneStarts ?? 0) };
       throw new Error(`The Phone face showed no QR: ${JSON.stringify(seen)}`, { cause: error });
     });
     assert.equal(await phone.getByRole('button', { name: 'Open on a real phone' }).count(), 0, 'The Phone face starts the QR by itself');

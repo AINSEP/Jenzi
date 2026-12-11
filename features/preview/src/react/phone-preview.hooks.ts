@@ -12,10 +12,6 @@ export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'
   const [preview, setPreview] = useState<PhonePreview>({ state: 'idle' });
   const current = useRef<AbortController | null>(null);
   const autoStarted = useRef(false);
-  const diagPrev = useRef<unknown[]>([]); // DIAG
-  const diagNow = [id, startPhone, autoStart]; // DIAG
-  if (diagNow.some((value, index) => value !== diagPrev.current[index])) console.debug('[phone-diag] changed', ['id', 'startPhone', 'autoStart'].filter((_, index) => diagNow[index] !== diagPrev.current[index]).join(','), String(autoStart)); // DIAG
-  diagPrev.current = diagNow; // DIAG
 
   useEffect(() => {
     const disconnect = () => {
@@ -24,8 +20,12 @@ export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'
     };
     const pageHide = () => { disconnect(); setPreview({ state: 'idle' }); };
     window.addEventListener('pagehide', pageHide);
-    console.debug('[phone-diag] id effect', id); // DIAG
-    return () => { console.debug('[phone-diag] id cleanup', id, new Error().stack); window.removeEventListener('pagehide', pageHide); disconnect(); }; // DIAG
+    return () => {
+      window.removeEventListener('pagehide', pageHide);
+      // A start cut off by an unmount (or React's dev double-run of effects) was not the owner's Stop: let it auto-start again.
+      if (current.current) { autoStarted.current = false; setPreview({ state: 'idle' }); }
+      disconnect();
+    };
   }, [id]);
 
   async function open() {
@@ -61,7 +61,6 @@ export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'
   }
 
   useEffect(() => {
-    console.debug('[phone-diag] autoStart effect', String(autoStart), String(autoStarted.current)); // DIAG
     if (!autoStart || autoStarted.current) return;
     autoStarted.current = true;
     void open();
