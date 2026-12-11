@@ -184,7 +184,7 @@ test("agent reads the running Preview's runtime error without rebuilding", { tim
 
   const linked = await call('apps.create', { name: 'Linked Preview observation', platform: 'linked' });
   const linkedSource = await call('workspace.read_source', { id: linked.id });
-  const entry = 'apps/web/src/main.tsx';
+  const entry = 'web/src/main.tsx';
   const linkedBuild = await call('workspace.write_files', { id: linked.id, revision: linkedSource.revision,
     files: { [entry]: linkedSource.files[entry] + '\nPromise.reject(new Error("Fixture linked web rejection"));\n' } });
   const paired = await page('/live-preview?app=' + linked.id);

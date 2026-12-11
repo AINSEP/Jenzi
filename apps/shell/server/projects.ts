@@ -60,7 +60,8 @@ export type WorkspacePreviewPort = {
   removeApp: (id: string, permanent: boolean) => Promise<void>;
   close: () => Promise<void>;
   isLinkedScaffold: (path: string) => boolean;
-  isLinkedSourcePath: (path: string) => boolean;
+  /** Without the app's files, a path in either Both layout counts. */
+  isLinkedSourcePath: (path: string, appFiles?: Files) => boolean;
 };
 const sourceDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
@@ -312,7 +313,7 @@ export function createProjects({ location, summary, root }: {
           throw new ToolInputError({ message: `This project already targets ${current.platform}. Omit platform or keep its current value.` });
         }
         const platform = requestedPlatform ?? current.platform;
-        const editable = (path: string) => isSourcePath(path) && (platform === 'linked' ? isLinkedSourcePath(path) : path.startsWith('src/'));
+        const editable = (path: string) => isSourcePath(path) && (platform === 'linked' ? isLinkedSourcePath(path, previous) : path.startsWith('src/'));
         if (Object.keys(patch).some(path => restoring ? !sourcePolicy({ relativePath: path, platform }) : !editable(path))
           || deletePaths.some(path => !editable(path))) {
           throw new ToolInputError({ message: 'The file is outside the editable source paths for this project.' });

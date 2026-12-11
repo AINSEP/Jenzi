@@ -62,9 +62,10 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
   const [buildError, setBuildError] = useState<{ message: string; revisionId: string }>();
   const readOnce = useRef(false);
   const pickedTab = useRef(Boolean(landingTab));
-  const preferredPath = snapshot?.platform === 'linked' ? 'packages/core/logic.ts'
-    : snapshot?.platform === 'expo' ? 'src/App.tsx' : snapshot?.platform === 'vue' ? 'src/main.js' : 'src/App.jsx';
   const files = snapshot?.files ?? {};
+  // Both apps made before slice 2 keep their core in packages/core.
+  const preferredPath = snapshot?.platform === 'linked' ? (Object.hasOwn(files, 'packages/core/logic.ts') ? 'packages/core/logic.ts' : 'core/logic.ts')
+    : snapshot?.platform === 'expo' ? 'src/App.tsx' : snapshot?.platform === 'vue' ? 'src/main.js' : 'src/App.jsx';
   const path = selectedPath ?? (Object.hasOwn(files, preferredPath) ? preferredPath
     : Object.keys(files).find(isEditableSourcePath) ?? preferredPath);
   const draft = drafts.get(path);

@@ -7,22 +7,11 @@ import { createPhonePreview } from './expo-phone.ts';
 import { createLinkedPreview, type LinkedPreviewListeners } from './linked.ts';
 type Files = Record<string, string>;
 
+// Expo's own Metro defaults. Expo Go resolves whatever the installed SDK provides, @expo/ui included.
 const metroConfig = [
   "const { getDefaultConfig } = require('expo/metro-config');",
-  "const { dirname, resolve, sep } = require('node:path');",
+  "const { resolve } = require('node:path');",
   'const config = getDefaultConfig(__dirname);',
-  "config.watchFolders = [resolve(__dirname, '..', 'node_modules')];",
-  "const src = resolve(__dirname, 'src') + sep;",
-  "const allowed = new Set(['react', 'react/jsx-runtime', 'react-native', 'expo']);",
-  'const upstream = config.resolver.resolveRequest;',
-  'config.resolver.resolveRequest = (context, name, platform) => {',
-  '  if (context.originModulePath.startsWith(src) && !allowed.has(name)) {',
-  "    if (!/^\\.{1,2}\\//.test(name) || !resolve(dirname(context.originModulePath), name).startsWith(src)) {",
-  "      throw new Error('Unsupported Expo import: ' + name);",
-  '    }',
-  '  }',
-  '  return (upstream ?? context.resolveRequest)(context, name, platform);',
-  '};',
   'module.exports = config;',
 ].join('\n');
 

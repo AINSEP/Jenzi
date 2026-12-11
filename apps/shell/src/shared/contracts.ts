@@ -13,14 +13,14 @@ import type { AdminTrashPageDto, AdminTrashPurgeReportDto, AdminTrashRestoreRepo
 import type { ReversibleChange } from './reverse-changes.ts';
 import type { DesignOperations } from './design.ts';
 import type { RevisionToken } from '@jini-ai/vibecoding/core';
-import type { Board } from '../../../../examples/linked-task-list/packages/core/types.ts';
+import type { Board } from '../../../../examples/linked-task-list/core/types.ts';
 import type { PageContext } from './shell-pages.ts';
 import type { AppearanceSettings, AppearanceState, PackageManifest, ThemePackageUpload } from '../../server/composition/slices/appearance.ts';
 import type { SecretMetadata } from '../../server/composition/slices/secrets.ts';
 
 export type Files = Record<string, string>;
 export type FileWrite = { path: string; content: string };
-const sourcePath = /^(?:src\/|apps\/(?:web|mobile)\/src\/|packages\/core\/)(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:jsx?|tsx?|css|json)$/;
+const sourcePath = /^(?:src\/|(?:apps\/)?(?:web|mobile)\/src\/|(?:packages\/)?core\/)(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:jsx?|tsx?|css|json)$/;
 export function isEditableSourcePath(path: string) {
   return path.length <= 150 && sourcePath.test(path)
     && !path.split('/').some((segment) => /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(segment));

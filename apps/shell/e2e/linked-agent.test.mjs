@@ -34,10 +34,10 @@ test('signed-in Sonnet changes one shared rule in one linked app', { timeout: 26
   };
   const { id } = await call('apps.create', { name: 'Fieldnotes agent proof', platform: 'linked' });
   const before = await call('workspace.read_source', { id });
-  const path = 'packages/core/logic.ts';
+  const path = 'core/logic.ts';
   const turn = await call('agent.reply', {
     id, threadId: randomUUID(), selection: { agentId: 'claude', model: 'sonnet' }, preferSubagents: false,
-    prompt: 'In this linked task project, change maxTitleLength from 100 to 17 in packages/core/logic.ts. Change only that expression, so both clients get the same rule. Use the Jenzi workspace.read and workspace.write_files tools if available, or one native file edit if necessary. Do not download anything or use subagents.',
+    prompt: 'In this linked task project, change maxTitleLength from 100 to 17 in core/logic.ts. Change only that expression, so both clients get the same rule. Use the Jenzi workspace.read and workspace.write_files tools if available, or one native file edit if necessary. Do not download anything or use subagents.',
   }, true);
   const events = turn.split('\n\n').flatMap((part) => {
     const kind = /^event: (.+)$/m.exec(part)?.[1];

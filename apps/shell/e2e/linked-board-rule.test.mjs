@@ -24,7 +24,7 @@ test('the shared title rule is enforced at the board API for the active preview 
   }
   const { id } = await call('apps.create', { name: 'Linked board authority', platform: 'linked' });
   const source = await call('workspace.read_source', { id });
-  const path = 'packages/core/logic.ts';
+  const path = 'core/logic.ts';
   const saved = await call('workspace.write_files', {
     id, revision: source.revision, files: { [path]: source.files[path].replace('maxTitleLength = 100', 'maxTitleLength = 17') },
   });

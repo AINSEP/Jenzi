@@ -7,7 +7,7 @@ import { extname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '../../../apps/shell/node_modules/playwright/index.mjs';
-import { initialBoard, reduceBoard } from '../packages/core/logic.ts';
+import { initialBoard, reduceBoard } from '../core/logic.ts';
 
 const example = fileURLToPath(new URL('../', import.meta.url));
 const builder = fileURLToPath(new URL('../../../features/preview/src/server/linked-web-build.mjs', import.meta.url));

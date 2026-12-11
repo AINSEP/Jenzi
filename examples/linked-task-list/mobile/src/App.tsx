@@ -1,13 +1,14 @@
 import { useMemo } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { createDependencies } from '../../../packages/core/app/dependencies.ts';
-import { ErrorBoundary } from '../../../packages/core/app/ErrorBoundary.tsx';
-import { filters, maxTitleLength, useTaskList, type Dependencies } from '../../../packages/core/orchestrator.ts';
-import { defaultTheme, themeChoices, themes, type Theme } from '../../../packages/core/theme/tokens.ts';
+import { createDependencies } from '../../core/app/dependencies.ts';
+import { http } from './adapters.ts';
+import { ErrorBoundary } from '../../core/app/ErrorBoundary.tsx';
+import { filters, maxTitleLength, useTaskList, type Dependencies } from '../../core/orchestrator.ts';
+import { defaultTheme, themeChoices, themes, type Theme } from '../../core/theme/tokens.ts';
 
 const origin = process.env.EXPO_PUBLIC_BOARD_API ?? (Platform.OS === 'android' ? 'http://10.0.2.2:5414' : 'http://127.0.0.1:5414');
-const dependencies = createDependencies({ origin, fetcher: globalThis.fetch.bind(globalThis) });
+const dependencies = createDependencies({ origin, http });
 
 function nativeStyles(theme: Theme) {
   const c = theme.colors;

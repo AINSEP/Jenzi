@@ -113,7 +113,7 @@ async function fixture(t, { scriptedStatus = false, profileParent = scratch, por
     return id;
   }
   async function edit(id, limit) {
-    const path = 'packages/core/logic.ts';
+    const path = 'core/logic.ts';
     const { revision, files } = await call('workspace.read_source', { id });
     return call('workspace.write_files', { id, revision, files: {
       [path]: files[path].replace(/maxTitleLength = \d+/, 'maxTitleLength = ' + limit),

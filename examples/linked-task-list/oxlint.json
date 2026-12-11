@@ -1,0 +1,15 @@
+{
+  "overrides": [
+    {
+      "files": ["core/**"],
+      "rules": {
+        "no-restricted-imports": ["error", {
+          "patterns": [{
+            "group": ["react-dom", "react-dom/*", "react-native", "react-native/*", "react-native-*", "expo", "expo/*", "expo-*", "@expo/*", "@react-native/*"],
+            "message": "core/ is shared by the web and phone faces. Put platform code in web/ or mobile/ and pass it to core through a port (core/ports.ts)."
+          }]
+        }]
+      }
+    }
+  ]
+}

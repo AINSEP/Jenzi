@@ -91,7 +91,7 @@ test('one linked revision syncs tasks and looks through the Board, shares a rule
   await visible(web.getByText('No tasks here yet'));
   await shot('07-shared-empty-state.png');
   await web.getByRole('button', { name: 'All tasks' }).click();
-  const path = 'packages/core/logic.ts';
+  const path = 'core/logic.ts';
   const logic = source.files[path].replace('maxTitleLength = 100', 'maxTitleLength = 17');
   const edited = await call('workspace.write_files', { id, revision: source.revision, files: { [path]: logic } });
   assert.notEqual(edited.revision.revisionId, source.revision.revisionId);
@@ -111,7 +111,7 @@ test('one linked revision syncs tasks and looks through the Board, shares a rule
   if (screenshots) await workspace.screenshot({ path: join(screenshots, '05-linked-in-workspace.png') });
 
   await call('workspace.save_file', {
-    id, revision: edited.revision, path: 'apps/web/src/App.tsx', content: 'export default function Broken( {',
+    id, revision: edited.revision, path: 'web/src/App.tsx', content: 'export default function Broken( {',
   });
   await visible(page.getByRole('alert').filter({ hasText: /Web build failed/ }), 90_000);
   assert.equal(await revision.getAttribute('data-revision'), current);

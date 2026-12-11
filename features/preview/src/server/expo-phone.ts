@@ -4,7 +4,7 @@ type Files = Record<string, string>;
 import type { MetroChild, PhoneBuild } from './expo-phone-lan.ts';
 import type { PreviewPhoneRunner } from './expo-host.ts';
 
-type LinkedPhone = { files: Files; modules: string; metroConfig: string; board: NonNullable<PhoneBuild['board']> };
+type LinkedPhone = { files: Files; modules: string; metroConfig: string; mobile: string; board: NonNullable<PhoneBuild['board']> };
 
 export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone, expoAppFiles }: {
   dataDir: string; expoModules: string; metroConfig: string; runPhone: PreviewPhoneRunner; expoAppFiles: Files;
@@ -45,24 +45,23 @@ export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone
       async stage({ signal }) {
         await mkdir(dir, { recursive: true });
         root = await realpath(await mkdtemp(join(dir, 'session-')));
-        const cwd = linked ? join(root, 'apps/mobile') : root;
-        const appPath = linked ? 'apps/mobile/app.json' : 'app.json';
-        const configPath = linked ? 'apps/mobile/metro.config.cjs' : 'metro.config.cjs';
+        const face = linked ? linked.mobile + '/' : '';
+        const cwd = join(root, face);
+        const appPath = face + 'app.json';
+        const configPath = face + 'metro.config.cjs';
         const modules = linked?.modules ?? expoModules;
         const config = JSON.parse((linked?.files ?? expoAppFiles)[appPath]);
         config.expo.name = app.name;
         const projectFiles = linked ? linked.files : {
           ...Object.fromEntries(Object.entries(files).filter(([path]) => path.startsWith('src/'))), ...expoAppFiles,
         };
-        if (!(linked ? projectFiles['apps/mobile/src/App.tsx'] : projectFiles['src/App.tsx'])) {
+        if (!projectFiles[face + 'src/App.tsx']) {
           throw new Error('Build an Expo app in this workspace before opening the phone preview.');
         }
         const staged = { ...projectFiles, [appPath]: JSON.stringify(config),
           [configPath]: (linked?.metroConfig ?? metroConfig) + '\n'
             + (linked ? '' : "const phoneModules = require('node:fs').realpathSync(resolve(__dirname, 'node_modules'));\n"
-              + 'config.watchFolders = [phoneModules]; config.resolver.nodeModulesPaths = [phoneModules];\n')
-            // SDK 58's dev transform injects its public env module into imports from app source.
-            + "allowed.add('expo/virtual/env'); allowed.add('react/jsx-dev-runtime');\n",
+              + 'config.watchFolders = [phoneModules]; config.resolver.nodeModulesPaths = [phoneModules];\n'),
         };
         await symlink(modules, join(root, 'node_modules'), 'dir');
         await Promise.all(Object.entries(staged).map(async ([path, content]) => {

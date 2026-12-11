@@ -8,6 +8,7 @@ import { transform } from 'esbuild';
 import { parseAst } from 'vite';
 import type { ActiveLinkedExport, LinkedPreviewListeners, PreviewArtifact } from '../contract.ts';
 import type { ExpoHost, PreviewPortPlan } from './expo-host.ts';
+import { coreImportError, corePlatformImport } from './core-boundary.ts';
 import { exists, expoRegistry, ExpoSetupRequired, exportBytes, linkedBindingFile, maxExportCacheBytes, waitForExpoLock, type createExpoCache } from './expo-cache.ts';
 type Files = Record<string, string>;
 
@@ -19,17 +20,51 @@ const unavailable = 'Linked preview unavailable. Its saved export could not be v
 const conflict = 'Linked preview port conflict. Close the other listener and restart Jenzi.';
 type Restored = { artifact: PreviewArtifact; record: ActiveLinkedExport } | { error: string };
 // A saved export holds only the web face. Rows bound to an older layout no longer verify.
-const layout = 'web-only-v1';
+const exportLayout = 'web-only-v1';
 function linkedBinding({ key, listeners, token, titleLimit }: Omit<ActiveLinkedExport, 'revision'>) {
   const { staticHost, staticPort, apiHost, apiPort } = listeners;
-  return createHash('sha256').update(JSON.stringify([layout, key, staticHost, staticPort, apiHost, apiPort, token, titleLimit])).digest('hex');
+  return createHash('sha256').update(JSON.stringify([exportLayout, key, staticHost, staticPort, apiHost, apiPort, token, titleLimit])).digest('hex');
 }
-const pinned = ['package.json', 'package-lock.json', 'tsconfig.json', 'apps/web/index.html', 'apps/mobile/index.js',
-  'apps/mobile/app.json', 'apps/mobile/package.json', 'apps/mobile/metro.config.cjs'] as const;
-const relativeSource = /^(?:apps\/(?:web|mobile)\/src\/|packages\/core\/)(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:jsx?|tsx?|css|json)$/;
+const sourceFile = String.raw`(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:jsx?|tsx?|css|json)$`;
+export type LinkedLayout = {
+  name: 'faces' | 'legacy'; core: string; web: string; mobile: string; pinned: readonly string[]; source: RegExp;
+  /** Pinned files that no longer exist in the template are checked by digest. */
+  pinnedDigests?: Readonly<Record<string, string>>;
+};
+// Spec web-mobile-both, slice 2: a new Both app is one shared core/ plus a web/ and a mobile/ face.
+const faces: LinkedLayout = {
+  name: 'faces', core: 'core', web: 'web', mobile: 'mobile',
+  pinned: ['package.json', 'package-lock.json', 'tsconfig.json', 'oxlint.json', 'web/index.html', 'web/tsconfig.json',
+    'mobile/index.js', 'mobile/app.json', 'mobile/package.json', 'mobile/metro.config.cjs', 'mobile/tsconfig.json'],
+  source: new RegExp(String.raw`^(?:(?:web|mobile)\/src\/|core\/)` + sourceFile),
+};
+// Both apps made before slice 2 keep the packages/core layout. Moving them needs the owner's OK (spec, "Not in this work").
+const legacyDigests = {
+  'package.json': '934b9f17d6819ce10fb86ccee355efb972a0db1889ad78cbf20954b4d98e1436',
+  'package-lock.json': '89a4ed5a8b1a494122e629a726c9ef56c2a0b8b702aa7629ce92d3ad7e92bd73',
+  'tsconfig.json': 'a3f63594e0d26e0dfe5694c8591348c6b1155eae8dd210518d8a431154d78ba8',
+  'apps/web/index.html': 'd2ffd81d5a2f04d26f5e4afdf6f56fb1e88cdc7be441502a1ba24c6492c2353d',
+  'apps/mobile/index.js': 'd93097ac7890ef596c5cb3971a3c531874a53eb8ab90288765b9032430ce941f',
+  'apps/mobile/app.json': '43b61a0853fa2a9a8eec642893f7487da322769ea1e1dcf36c78fe2c6a2c54f9',
+  'apps/mobile/package.json': 'b402880c79e5fc0e238723d6a8ae6fdb146dcc5df4a19f436363616db10a283f',
+  'apps/mobile/metro.config.cjs': 'd9fae1a56a3d8e2a7ebf9b45f6ac660d1821b681efc24819d4417c7485b91c55',
+} as const;
+const legacy: LinkedLayout = {
+  name: 'legacy', core: 'packages/core', web: 'apps/web', mobile: 'apps/mobile',
+  pinned: Object.keys(legacyDigests), pinnedDigests: legacyDigests,
+  source: new RegExp(String.raw`^(?:apps\/(?:web|mobile)\/src\/|packages\/core\/)` + sourceFile),
+};
+export const linkedLayouts = { faces, legacy } as const;
 
-export function isLinkedSourcePath(path: string) { return relativeSource.test(path); }
-export function isLinkedScaffold(path: string) { return pinned.some((entry) => entry === path); }
+/** The layout an app's files use. Only apps made before slice 2 have packages/core or apps/. */
+export function linkedLayout(files: Files): LinkedLayout {
+  return Object.keys(files).some((path) => path.startsWith('packages/core/') || path.startsWith('apps/')) ? legacy : faces;
+}
+/** An editable source path, in the given layout or in either one. */
+export function isLinkedSourcePath(path: string, layout?: LinkedLayout) {
+  return (layout ? [layout] : [faces, legacy]).some(({ source }) => source.test(path));
+}
+export function isLinkedScaffold(path: string) { return faces.pinned.includes(path) || legacy.pinned.includes(path); }
 
 export async function linkedStarterFiles(template: string): Promise<Files> {
   async function walk(dir: string): Promise<string[]> {
@@ -37,34 +72,37 @@ export async function linkedStarterFiles(template: string): Promise<Files> {
     return (await Promise.all(entries.map((entry) => {
       const path = join(dir, entry.name);
       return entry.isDirectory() ? walk(path) : [relative(template, path)];
-    }))).flat().filter(isLinkedSourcePath);
+    }))).flat().filter((path) => isLinkedSourcePath(path, faces));
   }
-  const sources = (await Promise.all(['apps/web/src', 'apps/mobile/src', 'packages/core'].map((part) => walk(join(template, part))))).flat();
-  return Object.fromEntries(await Promise.all([...pinned, ...sources].map(async (path) => [path, await readFile(join(template, path), 'utf8')])));
+  const sources = (await Promise.all([faces.web + '/src', faces.mobile + '/src', faces.core].map((part) => walk(join(template, part))))).flat();
+  return Object.fromEntries(await Promise.all([...faces.pinned, ...sources].map(async (path) => [path, await readFile(join(template, path), 'utf8')])));
 }
 
-const metro = `
-const { getDefaultConfig } = require('expo/metro-config');
-const { dirname, resolve, sep } = require('node:path');
+/** The phone face's Metro config: Expo's defaults plus the core/ platform import ban. The starter ships it as mobile/metro.config.cjs. */
+export function linkedMetroConfig({ core, mobile }: Pick<LinkedLayout, 'core' | 'mobile'>) {
+  const [before, after] = coreImportError('\0').split('\0');
+  return `const { getDefaultConfig } = require('expo/metro-config');
+const { resolve, sep } = require('node:path');
 const { realpathSync } = require('node:fs');
-const root = resolve(__dirname, '../..');
+
+const root = resolve(__dirname, '${mobile.split('/').map(() => '..').join('/')}');
+const core = resolve(root, '${core}');
 const modules = realpathSync(resolve(root, 'node_modules'));
-const source = [resolve(__dirname, 'src') + sep, resolve(root, 'packages/core') + sep];
+// The shared core is also built for the web, so it may not import react-dom, React Native or Expo.
+const platformImport = ${corePlatformImport};
 const config = getDefaultConfig(__dirname);
-config.watchFolders = [resolve(root, 'packages'), modules];
+config.watchFolders = [core, modules];
 config.resolver.nodeModulesPaths = [modules];
-const allowed = new Set(['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-native', 'react-native-safe-area-context']);
-const previous = config.resolver.resolveRequest;
+const upstream = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, name, platform) => {
-  const from = context.originModulePath;
-  if (source.some((prefix) => from.startsWith(prefix)) && !allowed.has(name)
-    && !(/^\\.{1,2}\\//.test(name) && source.some((prefix) => resolve(dirname(from), name).startsWith(prefix)))) {
-    throw new Error('Unsupported linked Expo import: ' + name);
+  if (context.originModulePath.startsWith(core + sep) && platformImport.test(name)) {
+    throw new Error(${JSON.stringify(before)} + name + ${JSON.stringify(after)});
   }
-  return (previous ?? context.resolveRequest)(context, name, platform);
+  return (upstream ?? context.resolveRequest)(context, name, platform);
 };
 module.exports = config;
 `;
+}
 
 type Cache = ReturnType<typeof createExpoCache>;
 export class InvalidBoardCommand extends Error {
@@ -76,8 +114,9 @@ type BoardRecord<Board> = { token?: string; board: Board; titleLimit: number };
 
 /** Read the starter's declared rule as data, without evaluating agent-editable source in Jenzi. */
 async function previewTitleLimit(files: Files): Promise<number> {
-  const fail = () => new Error('The linked board needs maxTitleLength exported as an integer literal from 1 to 1000 in packages/core/logic.ts.');
-  const source = files['packages/core/logic.ts'];
+  const logic = linkedLayout(files).core + '/logic.ts';
+  const fail = () => new Error(`The linked board needs maxTitleLength exported as an integer literal from 1 to 1000 in ${logic}.`);
+  const source = files[logic];
   if (!source) throw fail();
   const { code } = await transform(source, { loader: 'ts', format: 'esm' });
   const { body } = parseAst(code);
@@ -323,7 +362,13 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
   }
 
   async function pinnedFiles(files: Files) {
-    const required = await Promise.all(pinned.map(async (path) => files[path] === await readFile(join(template, path), 'utf8')));
+    const { pinned, pinnedDigests } = linkedLayout(files);
+    const required = await Promise.all(pinned.map(async (path) => {
+      const file = files[path];
+      if (file === undefined) return false;
+      const expected = pinnedDigests?.[path];
+      return expected ? createHash('sha256').update(file).digest('hex') === expected : file === await readFile(join(template, path), 'utf8');
+    }));
     if (required.includes(false)) throw new Error('This linked preview uses the pinned starter manifest, lockfile and entry points. Restore those files before building.');
     const modules = await installedModules();
     if (!modules) throw new ExpoSetupRequired();
@@ -335,9 +380,10 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     // The QR serves a source snapshot, even if the desktop has not published that revision.
     const titleLimit = await previewTitleLimit(files);
     const record = boardFor(id);
-    return { modules, metroConfig: metro,
+    const layout = linkedLayout(files);
+    return { modules, metroConfig: linkedMetroConfig(layout), mobile: layout.mobile,
       files: Object.fromEntries(Object.entries(files).filter(([path]) =>
-        isLinkedScaffold(path) || /^apps\/mobile\/src\/|^packages\/core\//.test(path))),
+        layout.pinned.includes(path) || isLinkedSourcePath(path, layout) && !path.startsWith(layout.web + '/'))),
       board: (req: IncomingMessage, res: ServerResponse, origin: string) => handleBoard(record, req, res, origin, { titleLimit }),
     };
   }
@@ -356,8 +402,9 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     const token = board.token ??= randomUUID();
     tokens.set(token, board);
     const api = apiOrigin + '/' + token;
-    const webSources = Object.entries(files).filter(([path]) => !/^apps\/mobile\//.test(path)).sort();
-    const hash = createHash('sha256').update(JSON.stringify([token, layout, 'preview-storage-v1', webSources])).digest('hex').slice(0, 24);
+    const layout = linkedLayout(files);
+    const webSources = Object.entries(files).filter(([path]) => !path.startsWith(layout.mobile + '/')).sort();
+    const hash = createHash('sha256').update(JSON.stringify([token, exportLayout, 'preview-storage-v1', webSources])).digest('hex').slice(0, 24);
     const key = id + '/' + hash;
     const linked = { key, listeners: endpoints, token, titleLimit };
     const webUrl = staticOrigin + '/' + key + '/index.html';
@@ -386,14 +433,15 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
         await writeFile(dest, content);
       }));
       const web = join(stage, 'web-dist');
-      const result = await execFileBuffered(process.execPath, [webBuilder, stage, web, '/' + key + '/', api, previewErrorScript], {
+      const result = await execFileBuffered(process.execPath, [webBuilder, stage, web, '/' + key + '/', api, previewErrorScript,
+        layout.web, layout.core, corePlatformImport.source, coreImportError('\0')], {
         cwd: stage, signal, timeout: 65_000, env: {
           PATH: process.env.PATH, TMPDIR: stage, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
         } });
       signal.throwIfAborted();
       if (!result.ok) {
         const log = result.stderr.replace(/\x1b\[[0-9;]*m/g, '').replaceAll(stage + '/', '');
-        const line = log.split('\n').find((item) => /SyntaxError|Could not resolve|Unsupported|TransformError/.test(item));
+        const line = log.split('\n').find((item) => /SyntaxError|Could not resolve|Unsupported|TransformError|cannot import/.test(item));
         throw new Error('Web build failed. ' + (line?.trim() || log.trim().slice(0, 700) || result.error?.message || 'No diagnostic.'));
       }
       const page = join(web, 'index.html');

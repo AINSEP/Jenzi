@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { preview as serveStatic } from 'vite';
 import {
-  createExpoPreview, createPreviewBuildCache, ExpoSetupRequired, isLinkedScaffold, isLinkedSourcePath, linkedStarterFiles,
+  createExpoPreview, createPreviewBuildCache, ExpoSetupRequired, isLinkedScaffold, isLinkedSourcePath, linkedLayout, linkedStarterFiles,
   renderReactPreview, renderVuePreview, type ExpoPreviewRuntime, type LinkedPreviewListeners,
 } from '@jenzi/preview/server';
 import { listenTcp, type PortPlan } from '../../port-plan.ts';
@@ -14,8 +14,8 @@ import { dependencyNames, packageNameForImport } from '../../dependencies.ts';
 import { previewErrorScript } from '../../../src/shared/preview-errors.mjs';
 import { enableStaticPreviewStorage, previewStorageScript } from '../../../src/shared/preview-storage.ts';
 import { appIdPattern } from '../../../src/shared/contracts.ts';
-import { initialBoard, maxTitleLength, reduceBoard } from '../../../../../examples/linked-task-list/packages/core/logic.ts';
-import type { Board, Command } from '../../../../../examples/linked-task-list/packages/core/types.ts';
+import { initialBoard, maxTitleLength, reduceBoard } from '../../../../../examples/linked-task-list/core/logic.ts';
+import type { Board, Command } from '../../../../../examples/linked-task-list/core/types.ts';
 import type { WorkspacePreviewHost, WorkspacePreviewPort } from '../../projects.ts';
 
 export { buildCheck, ExpoSetupRequired, expoRegistry, InvalidBoardCommand, observePreview, type LinkedPreviewListeners } from '@jenzi/preview/server';
@@ -70,6 +70,8 @@ export function bindWorkspacePreview(location: (id: string) => string, expo: Exp
       for (const [id, seed] of await expo.linked.reconcile(isLinkedApp)) cache.seedLinked(id, seed);
       for (const [id, seed] of await expo.restoreReact(isLiveReact).catch(() => [])) cache.seedReact(id, seed);
     }, close: expo.close, removeApp: expo.removeApp,
-    isLinkedScaffold, isLinkedSourcePath,
+    isLinkedScaffold,
+    // Each Both app is checked against its own layout: core/ for new apps, packages/core for ones made before slice 2.
+    isLinkedSourcePath: (path: string, appFiles?: Record<string, string>) => isLinkedSourcePath(path, appFiles && linkedLayout(appFiles)),
   };
 }

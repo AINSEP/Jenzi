@@ -97,7 +97,7 @@ test('linked web crash reaches the AI log and stale or foreign frame does not', 
     level: 'error', source: 'server', message: '[incident] Foreign scope sentinel', errorId: foreignId,
     appId: other.id, revision: otherRevision }) + '\n', { mode: 0o600 });
   const initial = await call('workspace.read_source', { id });
-  const path = 'apps/web/src/App.tsx';
+  const path = 'web/src/App.tsx';
   const crash = initial.files[path].replace(/function Board\(([^\n]+)\) \{/,
     '$&\n  if (Reflect.get(globalThis, "__obsCrash")) throw new Error("token=' + secret + '");');
   assert.notEqual(initial.files[path], crash, 'The fixture must modify the render beneath the linked boundary.');

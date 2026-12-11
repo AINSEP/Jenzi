@@ -72,7 +72,7 @@ test('linked phone preview uses its saved task limit before any web preview publ
   });
   shell = await startShell({ defaultDataDir: data });
   const { id } = await createLinked('Short titles');
-  const source = join(data, id, 'files/packages/core/logic.ts');
+  const source = join(data, id, 'files/core/logic.ts');
   const original = await readFile(source, 'utf8');
   assert.match(original, /maxTitleLength = 100;/);
   await writeFile(source, original.replace('maxTitleLength = 100;', 'maxTitleLength = 12;'));

@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { applyAdminTheme } from '@jini-ai/ui/theme';
 import { Check, ClipboardList, NotebookPen, Plus } from 'lucide-react';
-import { ErrorBoundary } from '../../../packages/core/app/ErrorBoundary.tsx';
-import { filters, maxTitleLength, useTaskList, type Dependencies } from '../../../packages/core/orchestrator.ts';
-import { defaultTheme, themeChoices, themes, type Theme } from '../../../packages/core/theme/tokens.ts';
+import { ErrorBoundary } from '../../core/app/ErrorBoundary.tsx';
+import { filters, maxTitleLength, useTaskList, type Dependencies } from '../../core/orchestrator.ts';
+import { defaultTheme, themeChoices, themes, type Theme } from '../../core/theme/tokens.ts';
 import { Button, Card, Input } from './ui/shadcn.tsx';
 import { designFrom, designs } from './designs/designs.ts';
 

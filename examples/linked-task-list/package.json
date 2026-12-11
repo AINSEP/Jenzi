@@ -4,9 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build:web": "vite build apps/web --outDir ../../dist-web",
-    "ios": "cd apps/mobile && expo run:ios --port 5413",
-    "typecheck": "tsc --noEmit"
+    "build:web": "vite build web --outDir ../dist-web",
+    "ios": "cd mobile && expo run:ios --port 5413",
+    "lint": "oxlint -c oxlint.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p web && tsc --noEmit -p mobile"
   },
   "dependencies": {
     "expo": "58.1.1",

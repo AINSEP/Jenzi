@@ -15,11 +15,11 @@ Start Jenzi from the repository root with `pnpm browser`. Open Apps → New app 
 
 There is one Jenzi app ID, chat scope and Jini file-tree history for both views. **Preview** has a **Web | Phone** switch: **Web** shows the React app at full width, and **Phone** shows the QR code for the Expo app. Scan it from the same Wi-Fi network. When the agent opens the Phone panel for you, nothing is shared until you click **Start phone preview**. The linked build publishes the web page from one snapshot after Vite finishes successfully. Jenzi does not export the Expo app for the web. An editor save with a build error keeps the last successful preview visible while that shell session is running.
 
-- `apps/web` is Vite/React with adapted shadcn New York primitives, Jini's theme CSS adapter, and Lucide icons.
-- `apps/mobile` is Expo/React Native and runs on the phone in Expo Go or in a native simulator.
-- `packages/core` holds the domain rules, typed task port, fetch and state adapters, hooks, orchestrator, error boundary, and one palette file. Each entry point makes its own store and injects a shared task transport. Telemetry starts as no-ops. The demo API is loopback-only and its seeded in-memory board resets when Jenzi restarts.
+- `web/` is Vite/React with adapted shadcn New York primitives, Jini's theme CSS adapter, and Lucide icons.
+- `mobile/` is Expo/React Native and runs on the phone in Expo Go or in a native simulator.
+- `core/` holds the domain rules, typed task port, state, hooks, orchestrator, error boundary, and one palette file. It never imports react-dom, React Native or Expo: `tsconfig.json` has no DOM, `oxlint.json` bans those imports, and both bundlers refuse them. Platform services reach core through the ports in `core/ports.ts`. Each face makes its own store and injects its own fetch-like client from `src/adapters.ts`. Telemetry starts as no-ops. The demo API is loopback-only and its seeded in-memory board resets when Jenzi restarts.
 
-Add a task on the web and complete it on the phone. The other surface updates on the next poll. The **Appearance** choices still use a shared Board setting. To verify a single source change affects both, edit `maxTitleLength` in `packages/core/logic.ts` and check the two input limits after the next build.
+Add a task on the web and complete it on the phone. The other surface updates on the next poll. The **Appearance** choices still use a shared Board setting. To verify a single source change affects both, edit `maxTitleLength` in `core/logic.ts` and check the two input limits after the next build.
 
 In the web preview, use **Web design** to compare **Ledger**, **Console**, **Pinboard** and **Original**. Switching does not reset the selected filter or a draft and does not change the Expo preview. Ledger opens by default. For a direct web preview URL, add `?design=console`, `?design=pinboard` or `?design=original` to open that design. Each candidate uses its own palette for the default Board appearance, labeled **Design palette** in that layout. Choosing **Light**, **Bold** or **Pastel** still applies the shared colors to both previews.
 

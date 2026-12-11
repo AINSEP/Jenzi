@@ -30,10 +30,10 @@ test('a design screen is written to both linked targets and shows in the web pre
 
   // The owner asks to mount in this fixture. A regular Design draft leaves mounting optional.
   const files = [
-    { path: 'apps/web/src/design/TrailFinder.tsx', content: 'export function TrailFinder(){return <main><h1>' + heading + '</h1><p>Keep your favorite routes close.</p></main>}' },
-    { path: 'apps/mobile/src/design/TrailFinder.tsx', content: 'import {View, Text} from "react-native"; export function TrailFinder(){return <View><Text accessibilityRole="header">' + heading + '</Text><Text>Keep your favorite routes close.</Text></View>}' },
-    { path: 'apps/web/src/App.tsx', content: 'import {TrailFinder} from "./design/TrailFinder"; export function App(){return <TrailFinder/>}' },
-    { path: 'apps/mobile/src/App.tsx', content: 'import {TrailFinder} from "./design/TrailFinder"; export default function App(){return <TrailFinder/>}' },
+    { path: 'web/src/design/TrailFinder.tsx', content: 'export function TrailFinder(){return <main><h1>' + heading + '</h1><p>Keep your favorite routes close.</p></main>}' },
+    { path: 'mobile/src/design/TrailFinder.tsx', content: 'import {View, Text} from "react-native"; export function TrailFinder(){return <View><Text accessibilityRole="header">' + heading + '</Text><Text>Keep your favorite routes close.</Text></View>}' },
+    { path: 'web/src/App.tsx', content: 'import {TrailFinder} from "./design/TrailFinder"; export function App(){return <TrailFinder/>}' },
+    { path: 'mobile/src/App.tsx', content: 'import {TrailFinder} from "./design/TrailFinder"; export default function App(){return <TrailFinder/>}' },
   ];
   const steps = [
     { toolId: 'design.screen.read', input: { boardId, screenId: screen.id }, read: true },
