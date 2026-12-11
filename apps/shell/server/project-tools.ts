@@ -98,6 +98,8 @@ const capabilities = {
     properties: { items: trashTargets }, required: ['items'] },
   'trash.purge': { description: 'Ask the owner to approve permanently deleting items from Trash. Pass the Trash row IDs from trash.list.', risk: 'write',
     properties: { ids: trashIds }, required: ['ids'], inputExample: { ids: ['trash-example'] } },
+  'apps.add_face': { description: 'Add the missing web or mobile face to this app in one revision. Keeps core/ and the existing face. Use only for a saved React or Expo app with the faces layout.',
+    risk: 'write', properties: { id: { type: 'string' }, face: { type: 'string', enum: ['web', 'mobile'] } }, required: ['face'] },
   'apps.create': { description: 'Create a Jenzi project. Use react or vue for browser, expo for mobile, or linked for the paired Web + Expo task template.', risk: 'write', properties: { name: { type: 'string' }, platform: platformInput }, required: ['name'] },
   'workspace.rename_app': { description: 'Rename the current Jenzi app. This updates its displayed name without moving or rebuilding the project.', risk: 'write', properties: { name: { type: 'string' } }, required: ['name'] },
   'workspace.read': { description: 'List the current project files. Pass a path to read that file.', risk: 'read', properties: { path: { type: 'string' } } },
@@ -139,13 +141,13 @@ const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffect[]> =
   'appearance.get': ['read'], 'appearance.set': ['write'], 'appearance.export': ['read'], 'appearance.import': ['write'],
   'secrets.list': ['read'], 'secrets.delete': ['delete'], 'trash.list': ['read'], 'trash.restore': ['write'], 'trash.purge': ['delete'],
   'workspace.terminal': ['write'], 'workspace.add_package': ['download'], 'workspace.turns': ['read'], 'workspace.undo_turn': ['write'], 'workspace.delete_files': ['delete'],
-  'observability.status': ['read'], 'apps.list': ['read'], 'apps.open': ['write'], 'shell.page_context': ['read'], 'apps.create': ['write'], 'workspace.apply_starter': ['write'], 'workspace.rename_app': ['write'], 'workspace.read': ['read'], 'workspace.write_files': ['write'],
+  'observability.status': ['read'], 'apps.list': ['read'], 'apps.open': ['write'], 'shell.page_context': ['read'], 'apps.create': ['write'], 'apps.add_face': ['write'], 'workspace.apply_starter': ['write'], 'workspace.rename_app': ['write'], 'workspace.read': ['read'], 'workspace.write_files': ['write'],
   'workspace.board': ['write'], 'workspace.phone_qr': ['write'], 'workspace.preview_status': ['read'], 'workspace.build': ['write'], 'workspace.refresh_preview': ['write'],
   'workspace.backend_status': ['read'], 'workspace.backend_enable': ['write'], 'workspace.backend_stop': ['write'], 'workspace.backend_admin': ['write'],
 };
 
 const isDesignTool = (tool: string): tool is DesignTool => Object.hasOwn(designCapabilities, tool);
-const workspaceTool = (tool: string) => tool.startsWith('workspace.') || isShippingTool(tool) || isDesignTool(tool);
+const workspaceTool = (tool: string) => tool === 'apps.add_face' || tool.startsWith('workspace.') || isShippingTool(tool) || isDesignTool(tool);
 const availableIn = (tool: string, workspace: boolean) => tool === 'apps.open' || tool === 'observability.status' || tool.startsWith('shell.') || tool.startsWith('appearance.') || tool.startsWith('secrets.') || tool.startsWith('trash.') || isPluginsTool(tool) || isAgentPluginTool(tool) || isSkillsTool(tool) || workspace === workspaceTool(tool);
 const toolIds = Object.keys(capabilities) as ProjectTool[];
 
@@ -404,6 +406,15 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       case 'trash.list': return trash.list(input.cursor, signal);
       case 'trash.restore': return trash.restore(input.items, signal);
       case 'trash.purge': return trash.purge(input.ids, signal);
+      case 'apps.add_face': {
+        const app = await apps.find(input.id);
+        if (input.face !== 'mobile' && input.face !== 'web') throw new BadRequest('Choose web or mobile.');
+        return projects.changeFace(app.id, input.face, signal);
+      }
+      case 'apps.remove_added_face': {
+        const app = await apps.find(input.id);
+        return projects.changeFace(app.id, 'undo', signal, revision(input.revision));
+      }
       case 'apps.create': {
         const name = string(input.name, 80).trim();
         if (!name) throw new BadRequest('Enter an app name.');
@@ -603,6 +614,13 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       return { ...output, revision: restored?.revision };
     }
     if (tool === 'workspace.add_package') return projects.addPackage(workspace.id, packagePin(args), packageRegistry(registry), signal);
+    if (tool === 'apps.add_face') {
+      if (args.id !== undefined && args.id !== workspace.id) throw new BadRequest('Open this app before adding a face.');
+      if (args.face !== 'mobile' && args.face !== 'web') throw new BadRequest('Choose web or mobile.');
+      const output = await projects.changeFace(workspace.id, args.face, signal, workspace.snapshot.revision, workspace.turnId);
+      workspace.snapshot = workspace.updated = output;
+      return { platform: output.platform, faces: appFaces(output.platform, output.files), changed: output.changes.map(change => change.path) };
+    }
     if (tool === 'workspace.delete_files') {
       const output = await projects.update({ id: workspace.id, expectedRevision: workspace.snapshot.revision,
         deletePaths: deletionPaths(args.paths), signal, turnId: workspace.turnId });

@@ -9,6 +9,7 @@ import { openFileTreeProject, ProjectError, type FileChange, type FileTreeProjec
 import { appFaces, facesManifestPath, summaryFaces, inSourceRoots, isEditableSourcePath, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { dependencyPins, installPackage, type packagePin } from './dependencies.ts';
+import { facesScaffold, planFaceAddition } from './add-face.ts';
 import { createTurnChanges } from './turn-changes.ts';
 import { appFacesFiles, appFiles, expoAppFiles, expoFacesFiles, vueAppFiles } from './starter.ts';
 
@@ -81,6 +82,12 @@ export function createProjects({ location, summary, root, setPlatform }: {
   setPlatform: (id: string, platform: AppPlatform, signal: AbortSignal) => Promise<AppSummary>;
   location: (id: string) => string; summary: (id: string) => Promise<AppSummary>; root: (id: string) => Promise<string>;
 }, bindPreview: (host: WorkspacePreviewHost) => WorkspacePreviewPort, onChanged: (id: string) => void, reporter: ErrorReporter) {
+  // Only an unchanged addition can be removed. Clients never supply a patch or a scaffold deletion list.
+  const additions = new Map<string, { revision: RevisionToken; rollback: ReturnType<typeof planFaceAddition>['rollback'] }>();
+  function additionAt(id: string, revision: RevisionToken) {
+    const saved = additions.get(id);
+    return saved && saved.revision.generation === revision.generation && saved.revision.revisionId === revision.revisionId ? saved : undefined;
+  }
   const writes = new Map<string, Promise<unknown>>();
   const committing = new Map<string, Pick<WorkspaceSource, 'files' | 'platform'>>();
   const watched = new Map<string, { users: number; stop: () => void }>();
@@ -197,7 +204,7 @@ export function createProjects({ location, summary, root, setPlatform }: {
           const source = await readWorkspace(id, signal, true);
           const after = await project.capture();
           if (after.generation === revision.generation && after.revisionId === revision.revisionId) {
-            return { ...source, revision, changes: [] };
+            return { ...source, revision, changes: [], ...(additionAt(id, revision) && { canRemoveAddedFace: true }) };
           }
         });
         if (snapshot) return snapshot;
@@ -299,7 +306,15 @@ export function createProjects({ location, summary, root, setPlatform }: {
     };
   }
 
-  async function update({ id, expectedRevision, patch = {}, deletePaths = [], requestedPlatform, signal, editorSave, turnId, restoring }: {
+  async function changeFace(id: string, face: 'web' | 'mobile' | 'undo', signal: AbortSignal, revision?: RevisionToken, turnId?: string) {
+    const expectedRevision = revision ?? (await readSource(id, signal)).revision;
+    const output = await update({ id, expectedRevision, face, signal, turnId });
+    onChanged(id);
+    return output;
+  }
+
+  async function update({ id, expectedRevision, patch = {}, deletePaths = [], requestedPlatform, signal, editorSave, turnId, restoring, face }: {
+    face?: 'web' | 'mobile' | 'undo';
     id: string; expectedRevision: RevisionToken; patch?: Files; deletePaths?: string[]; requestedPlatform?: AppPlatform;
     signal: AbortSignal; editorSave?: boolean; turnId?: string; restoring?: boolean;
   }): Promise<WorkspaceSnapshot> {
@@ -325,29 +340,39 @@ export function createProjects({ location, summary, root, setPlatform }: {
         }
         const platform = requestedPlatform ?? current.platform;
         const layout = sourceLayout(Object.keys(previous));
+        const present = appFaces(platform, previous);
+        const addition = face && face !== 'undo' ? planFaceAddition(platform, previous, face) : undefined;
+        if (face === 'undo') {
+          const saved = additionAt(id, currentRevision);
+          if (!saved) throw new ToolInputError({ message: 'The added face has changed and cannot be removed safely.' });
+          ({ patch, deletePaths } = saved.rollback);
+        } else if (addition) patch = addition.patch;
         const editable = (path: string) => isSourcePath(path) && (platform === 'linked' ? isLinkedSourcePath(path, previous)
-          : platform === 'vue' ? path.startsWith('src/') : inSourceRoots(platform, layout, path));
-        if (Object.hasOwn(patch, facesManifestPath) || deletePaths.includes(facesManifestPath)) {
+          : platform === 'vue' ? path.startsWith('src/')
+            : present.web && inSourceRoots('react', layout, path) || present.mobile && inSourceRoots('expo', layout, path));
+        if (!face && (Object.hasOwn(patch, facesManifestPath) || deletePaths.includes(facesManifestPath))) {
           throw new ToolInputError({ message: 'Jenzi manages jenzi.json. Change faces in Preview.' });
         }
-        if (Object.keys(patch).some(path => restoring ? !sourcePolicy({ relativePath: path, platform }) : !editable(path))
-          || deletePaths.some(path => !editable(path))) {
+        if (Object.keys(patch).some(path => face || restoring ? !sourcePolicy({ relativePath: path, platform }) : !editable(path))
+          || deletePaths.some(path => face ? !sourcePolicy({ relativePath: path, platform }) : !editable(path))) {
           throw new ToolInputError({ message: 'The file is outside the editable source paths for this project.' });
         }
         if (deletePaths.some(path => !Object.hasOwn(previous, path))) {
           throw new ToolInputError({ message: 'A file to delete is no longer in the project.' });
         }
-        const faces = platform !== 'vue' && platform !== 'linked' && layout === 'faces';
-        const scaffold = platform === 'vue' ? vueAppFiles : platform === 'expo' ? faces ? expoFacesFiles : expoAppFiles
-          : faces ? appFacesFiles : appFiles;
-        // A faces app also gets scaffold files that a native first edit skipped.
-        const missing = faces ? Object.fromEntries(Object.entries(scaffold).filter(([path]) => !Object.hasOwn(previous, path))) : scaffold;
-        const updates = restoring || hasFiles && !faces ? patch : { ...missing, ...patch };
+        // Native editors can skip scaffold files. Only fill gaps during ordinary saves.
+        const scaffold = face || restoring || platform === 'linked' ? {}
+          : platform === 'vue' ? vueAppFiles : layout === 'faces' ? facesScaffold(platform, previous)
+            : hasFiles ? {} : platform === 'expo' ? expoAppFiles : appFiles;
+        const missing = Object.fromEntries(Object.entries(scaffold).filter(([path]) => !Object.hasOwn(previous, path)));
+        const updates: Files = { ...missing, ...patch };
         const files = { ...previous, ...updates };
         for (const path of deletePaths) delete files[path];
         if (Object.keys(files).length > maxProjectFiles) throw new ToolInputError({ message: `A project can contain up to ${maxProjectFiles} files.` });
         const mobile = sourceLayouts[layout].expo;
-        if (platform === 'expo' && (!Object.hasOwn(files, mobile.app) || !Object.hasOwn(files, mobile.hooks))) {
+        const next = appFaces(platform, files);
+        if (platform !== 'linked' && next.mobile && (!Object.hasOwn(files, mobile.app) ||
+          (platform === 'expo' || Object.hasOwn(previous, mobile.hooks)) && !Object.hasOwn(files, mobile.hooks))) {
           throw new ToolInputError({ message: `An Expo app needs ${mobile.app} and ${mobile.hooks}.` });
         }
         const changes = Object.entries(updates).filter(([path, after]) => previous[path] !== after)
@@ -378,7 +403,9 @@ export function createProjects({ location, summary, root, setPlatform }: {
           if (result.status === 'rejected') throw new Error(result.diagnostics.map(({ message }) => message).join('\n'));
           // An empty React workspace can explicitly choose Expo on first save. Its manifest disables legacy detection.
           if (platform !== current.platform) await setPlatform(id, platform, lifecycle.signal);
-          const source = { files, platform, changes: [...changes, ...removals], revision: result.revision };
+          if (addition) additions.set(id, { revision: result.revision, rollback: addition.rollback });
+          else additions.delete(id);
+          const source = { files, platform, ...(addition && { canRemoveAddedFace: true }), changes: [...changes, ...removals], revision: result.revision };
           turns.committed(id, previous, source, turnId);
           if (!editorSave && !awaitingSetup) await preview.rememberBuild(id, result.revision, projectPreview);
           else preview.sourceChanged(id);
@@ -442,6 +469,7 @@ export function createProjects({ location, summary, root, setPlatform }: {
       // A purged item is already inactive. Keep its Trash record if preview cleanup fails.
       if (permanent) await preview.removeApp(id, true);
       const result = await action();
+      additions.delete(id);
       preview.evict(id);
       try {
         // After the move, no new phone session can prepare source for this project.
@@ -467,7 +495,7 @@ export function createProjects({ location, summary, root, setPlatform }: {
     } catch { return false; }
   }
 
-  return { withAppRemoval, readWorkspace, readSource, readShippingSource, readPreview: preview.readPreview, update, addPackage,
+  return { withAppRemoval, changeFace, readWorkspace, readSource, readShippingSource, readPreview: preview.readPreview, update, addPackage,
     reconcilePreview: () => preview.reconcile(async id => {
       const app = await summary(id).catch(() => undefined);
       return app?.id === id && app.platform === 'linked';
