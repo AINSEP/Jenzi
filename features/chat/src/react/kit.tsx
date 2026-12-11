@@ -7,13 +7,18 @@ import { Button, Dialog, IconButton, useConfirmController } from '@jini-ai/ui-ki
 import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
 import type { ReactNode } from 'react';
 
+function hasListHooks(hooks: KitConversationListProps['hooks']): hooks is typeof defaultConversationListHooks {
+  return !!hooks && 'useT' in hooks && typeof hooks.useT === 'function'
+    && 'useConversationListView' in hooks && typeof hooks.useConversationListView === 'function';
+}
+
 const dockKit = {
   components: { Button, Dialog, Icon, IconButton, InfoTip, RemixIcon },
   hooks: { useInfoTip, useConfirmController, useNativeDialog, useFocusTrap, useSerialWrites, useSettlementGeneration },
   chat: {
     ChatSettingsSegmented, useFabPosition, useT,
-    ConversationList: ({ hooks: _hooks, ...props }: KitConversationListProps) =>
-      <ConversationList {...props} hooks={defaultConversationListHooks} />,
+    ConversationList: ({ hooks, ...props }: KitConversationListProps) =>
+      <ConversationList {...props} hooks={hasListHooks(hooks) ? hooks : defaultConversationListHooks} />,
   },
   values: { infoTipBubbleStyle },
 } satisfies { [Key in keyof AdminKit]?: Partial<AdminKit[Key]> };
