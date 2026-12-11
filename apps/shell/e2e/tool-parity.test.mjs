@@ -63,16 +63,19 @@ test('the rendered Start phone control has an owner-only parity exemption', { ti
   const invoked = new Promise(resolve => { receive = resolve; });
   await tab.route('**/api/tools/call', async route => {
     const operation = route.request().postDataJSON()?.tool;
+    if (operation === 'workspace.preview') {
+      // The sandbox has no Expo SDK, so the real reply asks for the download approval and keeps the
+      // Phone face idle. This test checks which operation the control calls, so drop that gate.
+      const response = await route.fetch();
+      const { needsExpoSdk, ...view } = await response.json();
+      return route.fulfill({ response, json: view });
+    }
     if (!operation?.startsWith('workspace.phone')) return route.continue();
     receive(operation);
     await route.abort(); // Capture the actual control operation without starting a LAN share.
   });
-  const phoneLogs = []; // DIAG
-  tab.on('console', message => { if (message.text().startsWith('[phone-diag]')) phoneLogs.push(message.text().slice(0, 400)); }); // DIAG
   await start.click();
-  const operation = await Promise.race([invoked, new Promise(resolve => setTimeout(resolve, 40_000))]); // DIAG
-  if (!operation) throw new Error('No phone call: ' + JSON.stringify({ // DIAG
-    text: await tab.getByRole('region', { name: 'Real phone preview' }).first().innerText().catch(() => ''), logs: phoneLogs.slice(-20) })); // DIAG
+  const operation = await invoked;
   assert.deepEqual(parity['workspace.phone_panel'], { tool: 'workspace.phone_qr' });
   assert.ok(![...engineToolCatalog(false), ...engineToolCatalog(true)].some(({ tool }) => tool === operation),
     `${operation} must not be a delegated tool`);
