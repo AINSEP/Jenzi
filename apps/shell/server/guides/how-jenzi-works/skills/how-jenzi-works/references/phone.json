@@ -1,7 +1,7 @@
 {
   "page": "workspace",
   "tab": "preview",
-  "shows": "Phone controls for Expo and linked apps, within Preview. The owner starts a real-device LAN development session.",
+  "shows": "Phone controls for Expo and linked apps, within Preview. The owner starts a real-device LAN development session. The QR appears only after the Android and iPhone bundles compile; a compile error is shown instead of a QR.",
   "tools": {
     "workspace.phone_qr": "Use show to get the Phone panel's route and status without moving the window, status to check the session without exposing its URL or token, and stop to stop sharing.",
     "apps.open": "Use appId and tab Phone to land on the Expo or linked project's Preview. This does not start sharing."
