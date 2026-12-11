@@ -937,6 +937,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     const signal = AbortSignal.any([controller.signal, shutdown.signal]);
     const task = (async () => {
       let failedApp: string | undefined;
+      let lastGoodPhone: string | undefined;
       try {
         const { tool, input: value } = object(await readJson(request));
         const input = object(value);
@@ -973,10 +974,11 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
             await projects.openPhonePreview(id, signal, (url) => {
               response.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
               response.write(JSON.stringify({ url }) + '\n');
-            });
+            }, input.lastGood === undefined ? undefined : string(input.lastGood, 100));
             if (!response.destroyed) response.end();
           } catch (error) {
             if (error instanceof ExpoSetupRequired) throw new BadRequest(error.message);
+            if (input.lastGood === undefined && !refusal(error)) lastGoodPhone = projects.lastGoodPhone(id);
             throw error;
           }
           return;
@@ -1067,7 +1069,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
           revision: snapshot.revision.revisionId } : undefined, () => incident(error, 'Execute action', 'jenzi.tools',
           'Jenzi could not finish this action.', 'Try the action again.'));
         if (response.headersSent) { response.destroy(); return; }
-        json(response, refused?.status ?? 500, body);
+        json(response, refused?.status ?? 500, lastGoodPhone ? { ...body, lastGoodPhone } : body);
       }
     })();
     pending.add(task);

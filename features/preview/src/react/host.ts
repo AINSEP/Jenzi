@@ -25,7 +25,7 @@ export type PreviewHost = {
   listApps: (signal: AbortSignal) => Promise<PreviewApp[]>;
   workspacePath: (id: string) => string;
   desktop: () => DesktopPreview | undefined;
-  startPhone: (id: string, signal: AbortSignal) => Promise<NonNullable<Response['body']>>;
+  startPhone: (id: string, signal: AbortSignal, lastGood?: string) => Promise<NonNullable<Response['body']>>;
   requestExpoApproval: (id: string, signal: AbortSignal) => Promise<{ html?: string }>;
   answerExpoApproval: (id: string, token: string, decision: 'download' | 'cancel', signal: AbortSignal) => Promise<unknown>;
 };

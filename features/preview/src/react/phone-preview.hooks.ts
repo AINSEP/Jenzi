@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PreviewHost } from './host.ts';
 
-type PhonePreview = { state: 'idle' | 'starting' } | { state: 'ready'; url: string } | { state: 'stopped' | 'error'; message: string };
+type PhonePreview = { state: 'idle' | 'starting' } | { state: 'ready'; url: string; previous?: string } | { state: 'stopped' | 'error'; message: string; lastGood?: string };
 const stopped = 'Phone preview stopped. Open a new QR code to reconnect.';
 /**
  * Apps whose phone preview the owner stopped, per surface, for the life of the page. The panel remounts when the
@@ -35,7 +35,7 @@ export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'
     };
   }, [id]);
 
-  async function open() {
+  async function open(lastGood?: string) {
     if (current.current) return;
     ownerStopped.delete(stopKey);
     const controller = new AbortController();
@@ -44,7 +44,7 @@ export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'
     setPreview({ state: 'starting' });
     let started = false;
     try {
-      const body = await startPhone(id, signal);
+      const body = await startPhone(id, signal, lastGood);
       const reader = body.pipeThrough(new TextDecoderStream()).getReader();
       try {
         let pending = '';
@@ -55,13 +55,15 @@ export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'
           if (newline < 0) continue;
           const { url } = JSON.parse(pending.slice(0, newline)) as { url: string };
           started = true;
-          if (!signal.aborted) setPreview({ state: 'ready', url });
+          if (!signal.aborted) setPreview({ state: 'ready', url, previous: lastGood });
         }
       } finally { reader.releaseLock(); }
       if (!signal.aborted) setPreview({ state: 'stopped', message: stopped });
     } catch (error) {
       if (!signal.aborted) setPreview(started ? { state: 'stopped', message: stopped }
-        : { state: 'error', message: (error as Error).message || 'Could not start the phone preview.' });
+        : { state: 'error', message: (error as Error).message || 'Could not start the phone preview.',
+          lastGood: error instanceof Error && 'lastGoodPhone' in error && typeof error.lastGoodPhone === 'string'
+            ? error.lastGoodPhone : undefined });
     } finally {
       if (current.current === controller) current.current = null;
       controller.abort();

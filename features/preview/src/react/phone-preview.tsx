@@ -28,6 +28,8 @@ export function PhonePreview({ id, needsExpoSdk, prompted, showStatus, autoStart
         <RemixIcon name={showing ? 'close-line' : 'qr-code-line'} size={16} />
         {showing ? 'Stop phone preview' : prompted ? 'Start phone preview' : 'Show phone preview'}
       </Button>
+      {preview.state === 'error' && preview.lastGood && !needsExpoSdk &&
+        <Button variant="secondary" onPress={() => void open(preview.lastGood)}>Open last checked version</Button>}
       {needsExpoSdk && !showing && <span>Approve the Expo download first.</span>}
     </div>
     {preview.state === 'starting' && <p role="status">Starting Expo on your local network and checking the phone bundle…</p>}
@@ -35,6 +37,7 @@ export function PhonePreview({ id, needsExpoSdk, prompted, showStatus, autoStart
       {ready && <QRCodeCanvas value={preview.url} size={164} marginSize={4} level="M" role="img" aria-label="Phone preview QR code" />}
       <div>
         <p><strong>{ready ? 'Scan to open this app in Expo Go' : 'The QR code appears here when the phone bundle compiles'}</strong></p>
+        {ready && preview.previous && <p role="status">Showing the last checked phone version ({preview.previous.slice(0, 10)}). Your latest edits are still saved.</p>}
         {ready && <p>Bundle checked: the Android and iPhone bundles compiled.</p>}
         <p>Install Expo Go first: {expoGoStores.map(({ name, href }, index) => <span key={name}>{index ? ' · ' : ''}
           <a href={href} target="_blank" rel="noopener noreferrer">{name}</a></span>)}</p>

@@ -822,28 +822,35 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     })];
   }
 
-  async function openPhonePreview(id: string, signal: AbortSignal, send: (url: string) => void) {
+  async function openPhonePreview(id: string, signal: AbortSignal, send: (url: string) => void, lastGood?: string) {
     let source: WorkspaceSource | undefined;
     await expo.phone.open({ id, signal, send(url) {
       // Metro publishes only after both native bundles have compiled.
-      if (source) projects.rememberPhone(id, source.revision.revisionId, source.files);
+      if (source && !lastGood) projects.rememberPhone(id, source.revision.revisionId, source.files);
       send(url);
     }, async prepare(signal) {
       const app = await apps.summary(id);
       if (!summaryFaces(app).mobile) throw new BadRequest('This app does not use Expo.');
       source = await projects.readSource(id, signal);
-      const { files } = source;
+      const previous = lastGood && projects.lastPhone(id);
+      if (lastGood && (!previous || lastGood !== previous.revision)) throw new BadRequest('That checked phone version is no longer available.');
+      const files = previous ? previous.files : source.files;
       if (app.platform !== 'linked' && !await expo.installed()) throw new ExpoSetupRequired();
       const linked = app.platform === 'linked' ? await expo.linked.phone(id, files) : undefined;
       return { app, files, linked, layout: sourceLayout(Object.keys(files)) };
     } }).catch(error => {
-      if (source && !signal.aborted) projects.rememberBuildFailure(id, source.revision.revisionId, error, 'mobile');
+      if (source && !lastGood && !signal.aborted) projects.rememberBuildFailure(id, source.revision.revisionId, error, 'mobile');
       throw error;
     });
   }
 
   return { dispatch, shipping, design, registrations, confirmation, beginTurn: projects.beginTurn, finishTurn: projects.finishTurn, openPreviewView,
     clearReactRestore: projects.clearReactRestore, readSource: projects.readSource, openPhonePreview,
+    lastGoodPhone(id: string) {
+      const failed = projects.lastBuild(id, 'mobile');
+      const previous = projects.lastPhone(id);
+      return failed && !failed.ok && previous && previous.revision !== failed.revision ? previous.revision : undefined;
+    },
     liveMetro: expo.phone.liveMetro,
     stopPhonePreview: (id: string) => stopLivePhonePreview(expo.phone, id),
     engineToolCatalog: (workspace: boolean, appEntries?: boolean, repair?: boolean) =>

@@ -29,12 +29,15 @@ export const previewHost: PreviewHost = {
   listApps: signal => invoke('apps.list', {}, signal),
   workspacePath,
   desktop: () => window.jenziPreview,
-  async startPhone(id, signal) {
+  async startPhone(id, signal, lastGood) {
     const reply = await fetch('/api/tools/call', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tool: phonePreviewOperation, input: { id } }), signal,
+      body: JSON.stringify({ tool: phonePreviewOperation, input: { id, lastGood } }), signal,
     });
-    if (!reply.ok) throw new Error((await reply.json()).error);
+    if (!reply.ok) {
+      const body = await reply.json();
+      throw Object.assign(new Error(body.error), { lastGoodPhone: body.lastGoodPhone });
+    }
     return reply.body!;
   },
   requestExpoApproval: (id, signal) => invoke('workspace.expo_offer', { id }, signal),
