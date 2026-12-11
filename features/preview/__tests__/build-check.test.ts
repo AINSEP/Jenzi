@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildCheck } from '../src/server/build-check.ts';
+import { buildCheck } from '../src/build-check.ts';
 
 // Codex verify (slice 1): the agent was told "built" for a Mobile app nothing compiled, and for an empty Web app.
 // The reply says what was actually checked.

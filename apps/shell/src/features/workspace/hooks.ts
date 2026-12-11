@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { usePageDetails } from '../../app/page-context';
-import { changedFiles, isEditableSourcePath, type AgentReply, type AppSummary, type Invoke, type WorkspaceSource, type WorkspaceTurn } from '../../shared/contracts';
+import { appKind, buildCheck, changedFiles, isEditableSourcePath, platformFaces, type AgentReply, type AppSummary, type Invoke, type WorkspaceSource, type WorkspaceTurn } from '../../shared/contracts';
 import { workspaceLandingPath, workbenchTab, workbenchTabId, workbenchTabs } from '../../shared/shell-pages';
 
 export { workbenchTabs as tabs };
@@ -225,7 +225,10 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
     setBuildError(undefined);
     try {
       const { artifact } = await invoke(tool, { id });
-      setBuildStatus(artifact ? (tool === 'workspace.build' ? 'Build complete.' : 'Preview refreshed.') : 'No files to preview yet.');
+      // Tell the owner what the agent is told: Mobile code is not compiled here, and Both compiles only its web part.
+      const kind = appKind(platformFaces(snapshot.platform));
+      setBuildStatus(artifact && kind === 'web' ? (tool === 'workspace.build' ? 'Build complete.' : 'Preview refreshed.')
+        : buildCheck(kind, Object.keys(snapshot.files).length).checked);
     } catch (failure) {
       setBuildStatus('');
       setBuildError({ message: (failure as Error).message, revisionId });
