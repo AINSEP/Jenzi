@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,13 +8,10 @@ import { chromium } from 'playwright';
 import { decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
 import { startShell } from '../server/start.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';
+import { unsealDirs } from './sealed-guidance.mjs';
 
-export async function unseal(path) {
-  await chmod(path, 0o700);
-  for (const entry of await readdir(path, { withFileTypes: true })) {
-    if (entry.isDirectory()) await unseal(join(path, entry.name));
-  }
-}
+/** Makes a test's own scratch tree deletable again: the one shared unseal step (sealed-guidance.mjs). */
+export const unseal = path => unsealDirs({ root: path });
 
 export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = false, sandbox = false, shellOptions, outsideRepoAgent = false, outsideRepoWorkspace = false, selectFixtureModel = false, executionReadyTimeoutMs = 25_000, previewListeners = false } = {}) {
   const repoLocal = process.env.JENZI_E2E_REPO_LOCAL === '1';
