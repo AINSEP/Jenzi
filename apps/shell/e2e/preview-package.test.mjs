@@ -97,7 +97,7 @@ test('approved exact package renders in React Preview', { timeout: 200_000 }, as
   const read = () => call('workspace.read_source', { id });
   const deps = join(profile, id, 'deps');
   await call('workspace.write_files', { id, revision: (await read()).revision,
-    files: { 'src/main.jsx': "import {createRoot} from 'react-dom/client'; createRoot(document.getElementById('root')).render(<h1>Before package</h1>);" } });
+    files: { 'web/src/main.jsx': "import {createRoot} from 'react-dom/client'; createRoot(document.getElementById('root')).render(<h1>Before package</h1>);" } });
   const before = await read();
   const tab = await page('/workspace?app=' + id + '&tab=preview');
   const preview = tab.frameLocator('iframe[title="React app preview"]');
@@ -126,7 +126,7 @@ test('approved exact package renders in React Preview', { timeout: 200_000 }, as
   await assert.rejects(stat(join(deps, 'node_modules', name, 'ignored-script-ran')), { code: 'ENOENT' });
   assert.deepEqual(await read(), before, 'Installation must not rewrite app source');
 
-  const edit = path => ({ toolId: 'workspace.write_files', input: { files: { 'src/main.jsx': main(path) } } });
+  const edit = path => ({ toolId: 'workspace.write_files', input: { files: { 'web/src/main.jsx': main(path) } } });
   toolOutput((await turn([edit(name)], id)).results[0], 'workspace.write_files');
   await preview.getByRole('heading', { name: 'Rendered from the local npm fixture' }).waitFor();
   const built = await read();

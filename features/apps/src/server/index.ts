@@ -17,10 +17,12 @@ export function createAppDirectory(dataDir: string, { starters, invalid }: {
   async function summary(id: string): Promise<AppSummary> {
     const app = JSON.parse(await readFile(join(location(id), 'app.json'), 'utf8')) as AppSummary;
     if (app.platform === 'linked' || app.platform === 'vue') return app;
-    const expoManifest = await lstat(join(location(id), 'files', 'app.json')).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== 'ENOENT') throw error;
-    });
-    return { ...app, platform: expoManifest?.isFile() ? 'expo' : app.platform ?? 'react' };
+    // A Mobile app made since slice 2b keeps its manifest in mobile/ (spec web-mobile-both).
+    const manifests = await Promise.all([['app.json'], ['mobile', 'app.json']].map(path =>
+      lstat(join(location(id), 'files', ...path)).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+      })));
+    return { ...app, platform: manifests.some(stat => stat?.isFile()) ? 'expo' : app.platform ?? 'react' };
   }
 
   async function list(): Promise<AppSummary[]> {

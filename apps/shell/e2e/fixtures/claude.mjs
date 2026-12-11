@@ -70,20 +70,20 @@ if (job === 'active') {
       content: [{ type: 'tool_use', id: randomUUID(), name: body ? 'Write' : 'Read', input: { file_path: file } }],
     } });
   };
-  mkdirSync('src', { recursive: true });
-  checkpoint('first', 'src/main.jsx', "import {createRoot} from 'react-dom/client'; createRoot(document.getElementById('root')).render(<p>First checkpoint</p>);");
+  mkdirSync('web/src', { recursive: true });
+  checkpoint('first', 'web/src/main.jsx', "import {createRoot} from 'react-dom/client'; createRoot(document.getElementById('root')).render(<p>First checkpoint</p>);");
   for (let step = 0; step < 4; step++) {
     await wait(42_000);
-    checkpoint('working', 'src/main.jsx');
+    checkpoint('working', 'web/src/main.jsx');
   }
   await wait(15_000);
-  checkpoint('second', 'src/checkpoint.js', "export const saved = 'second checkpoint';");
+  checkpoint('second', 'web/src/checkpoint.js', "export const saved = 'second checkpoint';");
   await wait(95_000);
-  checkpoint('too-late', 'src/too-late.js', 'export {};');
+  checkpoint('too-late', 'web/src/too-late.js', 'export {};');
 }
 if (job === 'continue') {
-  record({ watchdog: 'continued', hasBoth: readFileSync('src/main.jsx', 'utf8').includes('First checkpoint')
-    && readFileSync('src/checkpoint.js', 'utf8').includes('second checkpoint') });
+  record({ watchdog: 'continued', hasBoth: readFileSync('web/src/main.jsx', 'utf8').includes('First checkpoint')
+    && readFileSync('web/src/checkpoint.js', 'utf8').includes('second checkpoint') });
 }
 // A real button sends the host's prompt, not fixture commands. Supply the script out of band.
 let repairSteps;

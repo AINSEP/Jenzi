@@ -61,6 +61,24 @@ export const expoAppFiles: Files = {
   'index.js': "import { registerRootComponent } from 'expo';\nimport App from './src/App';\n\nregisterRootComponent(App);\n",
 };
 
+// Spec web-mobile-both, slice 2b: a new Web or Mobile app has Both's layout, so its shared code is already in core/.
+// Apps made before that keep appFiles or expoAppFiles. Vue apps stay on src/.
+export const appFacesFiles: Files = {
+  'package.json': JSON.stringify({ ...JSON.parse(appFiles['package.json']!),
+    scripts: { dev: 'vite web', build: 'vite build web' } }, null, 2) + '\n',
+  'web/index.html': appFiles['index.html']!,
+  'web/src/main.jsx': reactEntry,
+};
+
+// The phone face runs from mobile/, like a Both app's. The root package.json holds the dependencies.
+export const expoFacesFiles: Files = {
+  'package.json': JSON.stringify({ name: 'jenzi-expo-app', private: true,
+    scripts: { start: 'cd mobile && expo start' }, dependencies: expoDependencies }, null, 2) + '\n',
+  'mobile/package.json': JSON.stringify({ name: 'jenzi-expo-app-mobile', private: true, main: 'index.js' }, null, 2) + '\n',
+  'mobile/app.json': expoAppFiles['app.json']!,
+  'mobile/index.js': expoAppFiles['index.js']!,
+};
+
 const todoHooks = `import { useState } from 'react';
 
 type Task = { id: number; title: string; done: boolean };
@@ -89,7 +107,7 @@ export function useTodo() {
 `;
 
 const todoApp = `import React from 'react';
-import { useTodo } from './hooks';
+import { useTodo } from '../../core/hooks';
 import './styles.css';
 
 export default function App() {
@@ -112,10 +130,10 @@ export default function App() {
 
 export function offlineTodoFiles(): Files {
   return {
-    'src/main.jsx': reactEntry,
-    'src/App.jsx': todoApp,
-    'src/hooks.ts': todoHooks,
-    'src/styles.css': `* { box-sizing: border-box; }
+    'web/src/main.jsx': reactEntry,
+    'web/src/App.jsx': todoApp,
+    'core/hooks.ts': todoHooks,
+    'web/src/styles.css': `* { box-sizing: border-box; }
 body { margin: 0; min-height: 100vh; padding: clamp(1rem, 6vw, 4rem) 1rem; background: #eef3f8; color: #182838; font: 16px/1.55 system-ui, sans-serif; }
 main { max-width: 34rem; margin: 0 auto; padding: clamp(1.25rem, 5vw, 2.25rem); border: 1px solid #d4dfe9; border-radius: 18px; background: white; box-shadow: 0 12px 35px #273a4d15; }
 h1 { margin: 0 0 .25rem; line-height: 1.15; letter-spacing: -.035em; }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { usePageDetails } from '../../app/page-context';
-import { appKind, buildCheck, changedFiles, isEditableSourcePath, platformFaces, type AgentReply, type AppSummary, type Invoke, type WorkspaceSource, type WorkspaceTurn } from '../../shared/contracts';
+import { appKind, buildCheck, changedFiles, isEditableSourcePath, platformFaces, sourceLayout, sourceLayouts, type AgentReply, type AppSummary, type Invoke, type WorkspaceSource, type WorkspaceTurn } from '../../shared/contracts';
 import { workspaceLandingPath, workbenchTab, workbenchTabId, workbenchTabs } from '../../shared/shell-pages';
 
 export { workbenchTabs as tabs };
@@ -65,7 +65,8 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
   const files = snapshot?.files ?? {};
   // Both apps made before slice 2 keep their core in packages/core.
   const preferredPath = snapshot?.platform === 'linked' ? (Object.hasOwn(files, 'packages/core/logic.ts') ? 'packages/core/logic.ts' : 'core/logic.ts')
-    : snapshot?.platform === 'expo' ? 'src/App.tsx' : snapshot?.platform === 'vue' ? 'src/main.js' : 'src/App.jsx';
+    : snapshot?.platform === 'vue' ? 'src/main.js'
+      : sourceLayouts[sourceLayout(Object.keys(files))][snapshot?.platform === 'expo' ? 'expo' : 'react'].app;
   const path = selectedPath ?? (Object.hasOwn(files, preferredPath) ? preferredPath
     : Object.keys(files).find(isEditableSourcePath) ?? preferredPath);
   const draft = drafts.get(path);

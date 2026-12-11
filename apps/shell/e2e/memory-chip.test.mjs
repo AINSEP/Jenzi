@@ -249,8 +249,8 @@ async function memoryDesktop(t, { mode = 'approximate', previews = false } = {})
   const { id: phone } = await call('apps.create', { name: phoneTitle, platform: 'expo' });
   const { revision } = await call('workspace.read_source', { id: phone });
   await call('workspace.write_files', { id: phone, revision, files: {
-    'src/App.tsx': 'export default function App() { return null; }',
-    'src/hooks.ts': 'export const useModel = () => null;',
+    'mobile/src/App.tsx': 'export default function App() { return null; }',
+    'core/hooks.ts': 'export const useModel = () => null;',
   } });
   const stream = await request('workspace.phone_preview', { id: phone });
   const reader = stream.body.getReader();

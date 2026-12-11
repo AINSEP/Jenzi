@@ -3,18 +3,24 @@ import { dirname, join } from 'node:path';
 type Files = Record<string, string>;
 import type { MetroChild, PhoneBuild } from './expo-phone-lan.ts';
 import type { PreviewPhoneRunner } from './expo-host.ts';
+import { linkedMetroConfig } from './linked.ts';
 
 type LinkedPhone = { files: Files; modules: string; metroConfig: string; mobile: string; board: NonNullable<PhoneBuild['board']> };
 
-export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone, expoAppFiles }: {
+/** A Mobile app on Both's layout (spec web-mobile-both, slice 2b): the phone face in mobile/, shared code in core/. */
+const faces = { core: 'core', mobile: 'mobile', source: /^(?:mobile\/src|core)\// };
+
+export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone, expoAppFiles, expoFacesFiles = {} }: {
   dataDir: string; expoModules: string; metroConfig: string; runPhone: PreviewPhoneRunner; expoAppFiles: Files;
+  /** The faces layout's pinned package.json, mobile/package.json, mobile/app.json and mobile/index.js. */
+  expoFacesFiles?: Files;
 }) {
   type Session = { id: string; signal: AbortSignal; controller: AbortController; ready: boolean; done: Promise<void>; metro?: MetroChild };
   let session: Session | undefined;
 
   async function open({ id, signal: requestSignal, send, prepare }: {
     id: string; signal: AbortSignal; send: (url: string) => void;
-    prepare: (signal: AbortSignal) => Promise<{ app: { name: string }; files: Files; linked?: LinkedPhone }>;
+    prepare: (signal: AbortSignal) => Promise<{ app: { name: string }; files: Files; linked?: LinkedPhone; layout?: 'src' | 'faces' }>;
   }) {
     // The same app asking again (a reload, or the page re-running its effects) replaces its own earlier start,
     // even when that start's cancel hasn't reached the server yet. Overlapping requests take turns: each one
@@ -34,7 +40,7 @@ export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone
     const signal = AbortSignal.any([requestSignal, controller.signal]);
     const active: Session = { id, signal, controller, ready: false, done: Promise.resolve() };
     session = active;
-    active.done = prepare(signal).then(({ app, files, linked }) => runPhone({
+    active.done = prepare(signal).then(({ app, files, linked, layout }) => runPhone({
       signal,
       onMetro(child) { active.metro = child; },
       send(url) {
@@ -45,24 +51,27 @@ export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone
       async stage({ signal }) {
         await mkdir(dir, { recursive: true });
         root = await realpath(await mkdtemp(join(dir, 'session-')));
-        const face = linked ? linked.mobile + '/' : '';
+        const onFaces = !linked && layout === 'faces';
+        const face = linked ? linked.mobile + '/' : onFaces ? faces.mobile + '/' : '';
         const cwd = join(root, face);
         const appPath = face + 'app.json';
         const configPath = face + 'metro.config.cjs';
         const modules = linked?.modules ?? expoModules;
-        const config = JSON.parse((linked?.files ?? expoAppFiles)[appPath]);
+        const scaffold = onFaces ? expoFacesFiles : expoAppFiles;
+        const config = JSON.parse((linked?.files ?? scaffold)[appPath]);
         config.expo.name = app.name;
+        const sourcePath = onFaces ? (path: string) => faces.source.test(path) : (path: string) => path.startsWith('src/');
         const projectFiles = linked ? linked.files : {
-          ...Object.fromEntries(Object.entries(files).filter(([path]) => path.startsWith('src/'))), ...expoAppFiles,
+          ...Object.fromEntries(Object.entries(files).filter(([path]) => sourcePath(path))), ...scaffold,
         };
         if (!projectFiles[face + 'src/App.tsx']) {
           throw new Error('Build an Expo app in this workspace before opening the phone preview.');
         }
-        const staged = { ...projectFiles, [appPath]: JSON.stringify(config),
-          [configPath]: (linked?.metroConfig ?? metroConfig) + '\n'
-            + (linked ? '' : "const phoneModules = require('node:fs').realpathSync(resolve(__dirname, 'node_modules'));\n"
-              + 'config.watchFolders = [phoneModules]; config.resolver.nodeModulesPaths = [phoneModules];\n'),
-        };
+        // A faces app gets a Both app's Metro config: it watches core/ and keeps core/ off platform imports.
+        const metro = linked ? linked.metroConfig + '\n' : onFaces ? linkedMetroConfig(faces) : metroConfig + '\n'
+          + "const phoneModules = require('node:fs').realpathSync(resolve(__dirname, 'node_modules'));\n"
+          + 'config.watchFolders = [phoneModules]; config.resolver.nodeModulesPaths = [phoneModules];\n';
+        const staged = { ...projectFiles, [appPath]: JSON.stringify(config), [configPath]: metro };
         await symlink(modules, join(root, 'node_modules'), 'dir');
         await Promise.all(Object.entries(staged).map(async ([path, content]) => {
           const dest = join(root!, path);

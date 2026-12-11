@@ -18,7 +18,7 @@ async function lane(t) {
     const read = () => call('workspace.read_source', { id });
     const history = () => call('workspace.turns', { id });
     await call('workspace.write_files', { id, revision: (await read()).revision, files: {
-      'src/main.jsx': 'export {};', [file]: initial, ...(scenario === 'shell-overlap' ? { 'src/owner.js': initial } : {}),
+      'web/src/main.jsx': 'export {};', [file]: initial, ...(scenario === 'shell-overlap' ? { 'web/src/owner.js': initial } : {}),
     } });
     const raw = (tool, input, accept = 'application/json') => fetch(url + '/api/tools/call', {
       method: 'POST', headers: { origin: url, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin', accept },
@@ -231,7 +231,7 @@ test('native Bash source changes stay in Recent AI turns as unverified', { timeo
       }
       const read = await create(engine, 'shell-read', 'Bash');
       assert.deepEqual(await read.history(), []);
-      const ownerPath = 'src/owner.js';
+      const ownerPath = 'web/src/owner.js';
       const overlap = await create(engine, 'shell-overlap', 'Bash', async ({ id, read, saved }) => {
         for (const until = Date.now() + 5_000;;) {
           try { await stat(saved); }

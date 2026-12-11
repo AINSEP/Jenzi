@@ -39,7 +39,7 @@ const timeout = { timeout: 120_000 };
 const noProvider = () => assert.fail('The tool audit must not call a real provider');
 const model = 'claude-sonnet-fixture';
 const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
-const sampleFile = 'src/main.jsx';
+const sampleFile = 'web/src/main.jsx';
 const query = text => direct('search_tools', { query: text });
 const snapshot = { status: 'unavailable', reason: 'Synthetic sampler result' };
 

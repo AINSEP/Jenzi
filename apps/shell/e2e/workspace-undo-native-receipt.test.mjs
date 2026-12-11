@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
-const file = 'src/native.js';
+const file = 'web/src/native.js';
 const initial = 'export default "before";\n';
 const patched = 'export default "native patch";\n';
 const parse = raw => raw.split('\n\n').flatMap(block => {
@@ -114,7 +114,7 @@ test('native edit receipts drive Undo without taking ownership of later saves', 
       const { id } = await call('apps.create', {name: engine + ' native Undo', platform:'react'});
       const read = () => call('workspace.read_source',{id});
       const history = () => call('workspace.turns',{id});
-      await call('workspace.write_files',{id, revision:(await read()).revision, files:{'src/main.jsx':'export {};',[file]:initial}});
+      await call('workspace.write_files',{id, revision:(await read()).revision, files:{'web/src/main.jsx':'export {};',[file]:initial}});
       const before = await read();
       assert.deepEqual(await history(), []);
       if (engine === 'antigravity') {
@@ -159,7 +159,7 @@ test('native edit receipts drive Undo without taking ownership of later saves', 
   async function createApp(name) {
     const { id } = await call('apps.create', { name, platform: 'react' });
     const read = () => call('workspace.read_source', { id });
-    await call('workspace.write_files', { id, revision: (await read()).revision, files: { 'src/main.jsx': 'export {};', [file]: initial } });
+    await call('workspace.write_files', { id, revision: (await read()).revision, files: { 'web/src/main.jsx': 'export {};', [file]: initial } });
     return { id, read, history: () => call('workspace.turns', { id }) };
   }
   await t.test('a save after the receipt stays foreign', async () => {

@@ -48,7 +48,7 @@ async function fixture(t, { browserReadyTimeoutMs } = {}) {
   return { fx, id, github, request, available, page };
 }
 
-const entry = label => ({ 'src/main.jsx': `import {createRoot} from 'react-dom/client'; createRoot(document.getElementById('root')).render(<h1>${label}</h1>);` });
+const entry = label => ({ 'web/src/main.jsx': `import {createRoot} from 'react-dom/client'; createRoot(document.getElementById('root')).render(<h1>${label}</h1>);` });
 const repo = 'octo/backups';
 
 test('downloads the selected app revision', { timeout: 120_000 }, async t => {
@@ -88,9 +88,9 @@ test('downloads the selected app revision', { timeout: 120_000 }, async t => {
   };
   try {
     const files = extract('-Z1').trim().split('\n').sort();
-    assert.deepEqual(files, ['index.html', 'package.json', 'src/main.jsx']);
-    assert.match(extract('-p', 'src/main.jsx'), /Selected app marker/);
-    assert.match(extract('-p', 'index.html'), /src\/main\.jsx/);
+    assert.deepEqual(files, ['package.json', 'web/index.html', 'web/src/main.jsx']);
+    assert.match(extract('-p', 'web/src/main.jsx'), /Selected app marker/);
+    assert.match(extract('-p', 'web/index.html'), /src\/main\.jsx/);
     assert.match(JSON.parse(extract('-p', 'package.json')).dependencies.react, /^\d+\.\d+\.\d+$/);
   } finally {
     await rm(path, { force: true });
@@ -312,7 +312,7 @@ test('push requires its own approval and pins the source and tip', { timeout: 36
   async function setSource(label) {
     const { revision } = await fx.call('workspace.read_source', { id });
     await fx.call('workspace.write_files', { id, revision, files: entry(label) });
-    return entry(label)['src/main.jsx'];
+    return entry(label)['web/src/main.jsx'];
   }
   await setSource('Source at plan time');
   async function waitForPushForm(tab) {
@@ -471,14 +471,14 @@ test('push requires its own approval and pins the source and tip', { timeout: 36
   assert.equal(refUpdate.force ?? false, false, 'GitHub defaults an omitted force flag to false');
   assert.equal(github.state.tip, github.commitSha);
   const prefix = github.folder + '/';
-  assert.equal(github.files.get(prefix + 'src/main.jsx').toString(), approvedBytes);
+  assert.equal(github.files.get(prefix + 'web/src/main.jsx').toString(), approvedBytes);
   assert.equal(github.files.get('README.md').toString(), 'Outside the backup folder');
   const { files, digest, revision, appId } = JSON.parse(github.files.get(prefix + 'jenzi-source.json'));
   assert.equal(appId, id);
   assert.equal(digest, fresh.digest);
   assert.equal(revision, fresh.revision);
   assert.match(JSON.parse(github.files.get(prefix + 'package.json')).dependencies.react, /^\d+\.\d+\.\d+$/);
-  assert.deepEqual(files.map(({ path }) => path), ['index.html', 'package.json', 'src/main.jsx']);
+  assert.deepEqual(files.map(({ path }) => path), ['package.json', 'web/index.html', 'web/src/main.jsx']);
   assert.deepEqual([...github.files.keys()], ['README.md', ...files.map(({ path }) => prefix + path), prefix + 'jenzi-source.json']);
   for (const { path, bytes, sha256 } of files) {
     const actual = github.files.get(prefix + path);

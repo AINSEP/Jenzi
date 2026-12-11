@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-export const file = 'src/native.js';
+export const file = 'web/src/native.js';
 export const initial = 'export default "before";\n';
 export const agent = 'export default "agent";\n';
 export const owner = 'export default "owner";\n';

@@ -6,11 +6,11 @@ import { dirname, join, sep } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
 import { createGuardedFileReader, createNodeGuardedReaderFilesystem, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { openFileTreeProject, ProjectError, type FileChange, type FileTreeProject, type ProjectFilesystemPort, type RevisionToken } from '@jini-ai/vibecoding/node';
-import { isEditableSourcePath, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { inSourceRoots, isEditableSourcePath, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { dependencyPins, installPackage, type packagePin } from './dependencies.ts';
 import { createTurnChanges } from './turn-changes.ts';
-import { appFiles, expoAppFiles, vueAppFiles } from './starter.ts';
+import { appFacesFiles, appFiles, expoAppFiles, expoFacesFiles, vueAppFiles } from './starter.ts';
 
 export const maxSourceBytes = 64_000;
 export const maxProjectFiles = 48;
@@ -96,8 +96,9 @@ export function createProjects({ location, summary, root }: {
     const linked = isLinkedScaffold(relativePath) || (editable && isLinkedSourcePath(relativePath));
     const src = editable && relativePath.startsWith('src/');
     const vue = Object.hasOwn(vueAppFiles, relativePath) || src;
-    const single = Object.hasOwn(appFiles, relativePath) || Object.hasOwn(expoAppFiles, relativePath)
-      || src;
+    // Web and Mobile apps list both layouts. Saves check the one the app's files use (sourceLayout).
+    const single = [appFiles, expoAppFiles, appFacesFiles, expoFacesFiles].some(scaffold => Object.hasOwn(scaffold, relativePath))
+      || src || editable && (inSourceRoots('react', 'faces', relativePath) || inSourceRoots('expo', 'faces', relativePath));
     return platform === undefined ? linked || single || vue : platform === 'linked' ? linked : platform === 'vue' ? vue : single;
   };
 
@@ -158,7 +159,8 @@ export function createProjects({ location, summary, root }: {
       try { files[relativePath] = sourceDecoder.decode(bytes); }
       catch { throw new Error('Workspace source is not valid UTF-8: ' + relativePath); }
     }
-    return { files, platform: platform === 'linked' ? platform : Object.hasOwn(files, 'app.json') ? 'expo' as const : platform };
+    const expoManifest = Object.hasOwn(files, 'app.json') || Object.hasOwn(files, 'mobile/app.json');
+    return { files, platform: platform === 'linked' ? platform : expoManifest ? 'expo' as const : platform };
   }
 
   /** Read source without creating a journal. Once it exists, use Jini's revision lock. */
@@ -203,12 +205,14 @@ export function createProjects({ location, summary, root }: {
     const deps = join(location(id), 'deps');
     return withFileLock({ lockPath: deps + '.lock', run: async () => {
       const { files, platform, revision } = await readSource(id, signal);
-      if (platform !== 'react' || !files['src/main.jsx']) throw new ToolInputError({ message: 'Save a React web app before shipping.' });
-      const manifest = JSON.parse(appFiles['package.json']!);
+      const layout = sourceLayout(Object.keys(files));
+      if (platform !== 'react' || !files[sourceLayouts[layout].react.entry]) throw new ToolInputError({ message: 'Save a React web app before shipping.' });
+      const scaffold = layout === 'faces' ? appFacesFiles : appFiles;
+      const manifest = JSON.parse(scaffold['package.json']!);
       const pins = await dependencyPins(deps);
       // Built-ins resolve from the shell first in Preview. Export those same exact versions.
       manifest.dependencies = { ...pins, ...manifest.dependencies };
-      return { files: { ...appFiles, ...Object.fromEntries(Object.entries(files).filter(([name]) => name.startsWith('src/'))),
+      return { files: { ...scaffold, ...Object.fromEntries(Object.entries(files).filter(([name]) => inSourceRoots('react', layout, name))),
         'package.json': JSON.stringify(manifest, null, 2) + '\n' }, revision: revision.revisionId };
     } }, { sleep: ({ durationMs }) => setTimeout(durationMs, undefined, { signal }) });
   }
@@ -268,7 +272,7 @@ export function createProjects({ location, summary, root }: {
           watcher = watch(path, { recursive: true, persistent: false, signal }, (event, name) => {
             const relativePath = name?.split(sep).join('/');
             if (relativePath && !sourcePolicy({ relativePath }) && !(event === 'rename' &&
-              /^(?:src|apps|packages)(?:\/[\w-]+)*$/.test(relativePath))) return;
+              /^(?:src|web|mobile|core|apps|packages)(?:\/[\w-]+)*$/.test(relativePath))) return;
             dirty = true;
             schedule();
           });
@@ -313,7 +317,9 @@ export function createProjects({ location, summary, root }: {
           throw new ToolInputError({ message: `This project already targets ${current.platform}. Omit platform or keep its current value.` });
         }
         const platform = requestedPlatform ?? current.platform;
-        const editable = (path: string) => isSourcePath(path) && (platform === 'linked' ? isLinkedSourcePath(path, previous) : path.startsWith('src/'));
+        const layout = sourceLayout(Object.keys(previous));
+        const editable = (path: string) => isSourcePath(path) && (platform === 'linked' ? isLinkedSourcePath(path, previous)
+          : platform === 'vue' ? path.startsWith('src/') : inSourceRoots(platform, layout, path));
         if (Object.keys(patch).some(path => restoring ? !sourcePolicy({ relativePath: path, platform }) : !editable(path))
           || deletePaths.some(path => !editable(path))) {
           throw new ToolInputError({ message: 'The file is outside the editable source paths for this project.' });
@@ -321,13 +327,18 @@ export function createProjects({ location, summary, root }: {
         if (deletePaths.some(path => !Object.hasOwn(previous, path))) {
           throw new ToolInputError({ message: 'A file to delete is no longer in the project.' });
         }
-        const scaffold = platform === 'vue' ? vueAppFiles : platform === 'expo' ? expoAppFiles : appFiles;
-        const updates = hasFiles || restoring ? patch : { ...scaffold, ...patch };
+        const faces = platform !== 'vue' && layout === 'faces';
+        const scaffold = platform === 'vue' ? vueAppFiles : platform === 'expo' ? faces ? expoFacesFiles : expoAppFiles
+          : faces ? appFacesFiles : appFiles;
+        // A faces app also gets scaffold files that a native first edit skipped.
+        const missing = faces ? Object.fromEntries(Object.entries(scaffold).filter(([path]) => !Object.hasOwn(previous, path))) : scaffold;
+        const updates = restoring || hasFiles && !faces ? patch : { ...missing, ...patch };
         const files = { ...previous, ...updates };
         for (const path of deletePaths) delete files[path];
         if (Object.keys(files).length > maxProjectFiles) throw new ToolInputError({ message: `A project can contain up to ${maxProjectFiles} files.` });
-        if (platform === 'expo' && (!Object.hasOwn(files, 'src/App.tsx') || !Object.hasOwn(files, 'src/hooks.ts'))) {
-          throw new ToolInputError({ message: 'An Expo app needs src/App.tsx and src/hooks.ts.' });
+        const mobile = sourceLayouts[layout].expo;
+        if (platform === 'expo' && (!Object.hasOwn(files, mobile.app) || !Object.hasOwn(files, mobile.hooks))) {
+          throw new ToolInputError({ message: `An Expo app needs ${mobile.app} and ${mobile.hooks}.` });
         }
         const changes = Object.entries(updates).filter(([path, after]) => previous[path] !== after)
           .map(([path, after]) => ({ path, before: previous[path] ?? null, after }));

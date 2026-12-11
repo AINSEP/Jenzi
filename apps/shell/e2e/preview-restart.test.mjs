@@ -332,7 +332,7 @@ async function reactApp(f, name) {
 
 async function reactEdit(f, id, heading) {
   const { revision } = await f.call('workspace.read_source', { id });
-  await f.call('workspace.write_files', { id, revision, files: { 'src/main.jsx':
+  await f.call('workspace.write_files', { id, revision, files: { 'web/src/main.jsx':
     `import { createRoot } from 'react-dom/client'; createRoot(document.getElementById('root')).render(<h1>{${JSON.stringify(heading)}}</h1>);` } });
 }
 
@@ -425,7 +425,7 @@ test('React reopens the last shown frame after a newer unseen edit', { timeout: 
   const deps = join(f.data, id, 'deps');
   await mkdir(deps, { recursive: true });
   await writeFile(join(deps, 'package.json'), '{"dependencies":{}}');
-  const paths = [join(f.data, id, 'files', 'src', 'main.jsx'), join(deps, 'package.json')];
+  const paths = [join(f.data, id, 'files', 'web', 'src', 'main.jsx'), join(deps, 'package.json')];
   const readInputs = () => Promise.all(paths.map(path => readFile(path, 'utf8')));
   const inputs = await readInputs();
   const before = [...f.builds];

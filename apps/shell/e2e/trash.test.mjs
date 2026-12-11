@@ -114,7 +114,7 @@ test('Trash detaches the React preview already running in another window', { tim
   const { call, page } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
   const { id, name } = await call('apps.create', { name: 'Live React removal fixture', platform: 'react' });
   const { revision } = await call('workspace.read_source', { id });
-  await call('workspace.write_files', { id, revision, files: { 'src/main.jsx': `import {createRoot} from 'react-dom/client';
+  await call('workspace.write_files', { id, revision, files: { 'web/src/main.jsx': `import {createRoot} from 'react-dom/client';
     createRoot(document.getElementById('root')).render(<h1>Running React fixture</h1>);` } });
   const preview = await page('/live-preview?app=' + id);
   const frame = preview.locator('iframe[title="React app preview"]');
@@ -193,8 +193,8 @@ test('moving or purging an app revokes its running phone session, exports, pins 
     if (platform === 'expo') {
       const { revision } = await call('workspace.read_source', { id: app.id });
       await call('workspace.write_files', { id: app.id, revision, files: {
-        'src/App.tsx': 'export default function App() { return null; }',
-        'src/hooks.ts': 'export const useModel = () => null;',
+        'mobile/src/App.tsx': 'export default function App() { return null; }',
+        'core/hooks.ts': 'export const useModel = () => null;',
       } });
     }
     const preview = await call('workspace.preview', { id: app.id });

@@ -58,7 +58,7 @@ test('scripted agent finishes on its saved result, once and only in the caller',
   const { url, call, page, send, turn } = await actionFixture(t, { scratchRoot, sandbox: true, previewListeners: true });
   const { id } = await call('apps.create', { name: 'Result fixture', platform: 'react' });
   const workspace = '/workspace?app=' + id;
-  const seeded = writes({ 'src/main.jsx': main, 'src/App.tsx': label('Original button') });
+  const seeded = writes({ 'web/src/main.jsx': main, 'web/src/App.tsx': label('Original button') });
   toolOutput((await turn([seeded], id)).results[0], seeded.toolId);
   const caller = await page(workspace);
   const other = await page(workspace);
@@ -80,21 +80,21 @@ test('scripted agent finishes on its saved result, once and only in the caller',
   await caller.getByRole('tab', { name: 'Code' }).click();
   await caller.getByRole('button', { name: 'App.tsx' }).click();
   const before = await endsOn('Change the button text', [
-    context, writes({ 'src/App.tsx': label('Updated button') }), open({ appId: id, tab: 'Preview' }),
+    context, writes({ 'web/src/App.tsx': label('Updated button') }), open({ appId: id, tab: 'Preview' }),
   ], workspace + '&tab=preview');
   assert.equal(before[0].appId, id);
   assert.equal(before[0].route, workspace);
   assert.equal(before[0].tab, 'code');
-  assert.equal(before[0].file, 'src/App.tsx');
+  assert.equal(before[0].file, 'web/src/App.tsx');
   await preview.frameLocator('iframe').getByRole('button', { name: 'Updated button' }).waitFor({ timeout: 15_000 });
 
   await endsOn('Edit App.tsx', [
-    writes({ 'src/App.tsx': label('Edited in Code') }), open({ appId: id, tab: 'Code', file: 'src/App.tsx' }),
-  ], workspace + '&tab=code&file=src%2FApp.tsx');
+    writes({ 'web/src/App.tsx': label('Edited in Code') }), open({ appId: id, tab: 'Code', file: 'web/src/App.tsx' }),
+  ], workspace + '&tab=code&file=web%2Fsrc%2FApp.tsx');
   const code = caller.getByRole('tabpanel', { name: 'Code' });
   await code.getByRole('button', { name: 'App.tsx' }).waitFor();
   assert.equal(await code.getByRole('button', { name: 'App.tsx' }).getAttribute('aria-current'), 'true');
-  assert.equal(await code.getByRole('textbox', { name: 'Editor for src/App.tsx' }).inputValue(), label('Edited in Code'));
+  assert.equal(await code.getByRole('textbox', { name: 'Editor for web/src/App.tsx' }).inputValue(), label('Edited in Code'));
 
   const board = await call('design.board.create', { id, title: 'Result design board' });
   await call('design.screen.add', { id, boardId: board.id, title: 'First screen', frame: 'phone', x: 0, y: 0, html: '<h1>First</h1>' });
@@ -166,16 +166,16 @@ test('scripted agent finishes on its saved result, once and only in the caller',
 test('Diff result opened from Design contains the saved turn’s changes', { timeout: 120_000 }, async t => {
   const { url, call, page, send, turn } = await actionFixture(t, { scratchRoot });
   const { id } = await call('apps.create', { name: 'Diff fixture', platform: 'react' });
-  const seeded = writes({ 'src/main.jsx': main, 'src/App.tsx': label('Original button') });
+  const seeded = writes({ 'web/src/main.jsx': main, 'web/src/App.tsx': label('Original button') });
   toolOutput((await turn([seeded], id)).results[0], seeded.toolId);
   const board = await call('design.board.create', { id, title: 'Diff board' });
   const caller = await page('/design?app=' + id + '&board=' + board.id);
   await caller.getByRole('heading', { name: 'Diff board' }).waitFor();
-  const change = writes({ 'src/App.tsx': label('Edited from Design') });
+  const change = writes({ 'web/src/App.tsx': label('Edited from Design') });
   const { results, events } = await send(caller, [change, open({ appId: id, tab: 'Diff' })], 'Edit the button and open the Diff');
   toolOutput(results[0], change.toolId);
   toolOutput(results[1], 'apps.open');
-  assert.equal((await call('workspace.read_source', { id })).files['src/App.tsx'], label('Edited from Design'));
+  assert.equal((await call('workspace.read_source', { id })).files['web/src/App.tsx'], label('Edited from Design'));
   const route = '/workspace?app=' + id + '&tab=diff';
   assert.deepEqual(events.filter(({ kind, data }) => kind === 'window' && data.type === 'navigate').map(({ data }) => data),
     [{ type: 'navigate', route, actor: 'agent' }]);

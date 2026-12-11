@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
-const a = 'src/a.js', b = 'src/b.js', d = 'src/d.js';
+const a = 'web/src/a.js', b = 'web/src/b.js', d = 'web/src/d.js';
 const source = text => 'export default ' + JSON.stringify(text) + ';';
 const write = (path, value) => ({ toolId: 'workspace.write_files', input: { files: { [path]: source(value) } } });
 
@@ -18,7 +18,7 @@ test('Undo preserves native owner edits even while an AI turn is running', { tim
   const undo = turnId => call('workspace.undo_turn', { id, turnId });
   const nativeSave = (path, value) => writeFile(join(profile, id, 'files', path), source(value));
   await call('workspace.write_files', { id, revision: (await read()).revision,
-    files: { 'src/main.jsx': 'export {};', [a]: source('initial A'), [b]: source('initial B'), [d]: source('initial D') } });
+    files: { 'web/src/main.jsx': 'export {};', [a]: source('initial A'), [b]: source('initial B'), [d]: source('initial D') } });
 
   const finished = write(a, 'finished AI edit');
   toolOutput((await turn([finished], id)).results[0], finished.toolId);

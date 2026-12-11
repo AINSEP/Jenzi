@@ -4,7 +4,7 @@
   "shows": "Project files and the source editor with the current app name.",
   "tools": {
     "workspace.read": "List project-relative paths or pass path to read one file. Reread before a typed write after native edits.",
-    "workspace.write_files": "Write complete files at the current revision. Build-gated edits are saved together. Keep the app's platform. In a new React app, default-export src/App.jsx to use the supplied src/main.jsx recovery entry. Keep existing custom entries intact. For Expo use src/App.tsx with a default component and share logic in src/hooks.ts.",
+    "workspace.write_files": "Write complete files at the current revision. Build-gated edits are saved together. Keep the app's platform. In a new React app, default-export web/src/App.jsx to use the supplied web/src/main.jsx recovery entry. Keep existing custom entries intact. For a new Expo app use mobile/src/App.tsx with a default component and share logic in core/hooks.ts. Shared code in core/ never imports react-dom, react-native or expo. Apps made before this layout keep src/: keep the paths they have.",
     "workspace.apply_starter": "Use starter offline-todo only in an empty React app.",
     "workspace.rename_app": "Save the app name using its typed command.",
     "apps.open": "Use appId, tab Code, and file set to the exact project-relative path."

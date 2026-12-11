@@ -4,11 +4,11 @@ import { readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
 import * as shellCommands from '@jini-ai/platform/shell';
-import { expoAppFiles, expoDependencies } from '../server/starter.ts';
+import { expoAppFiles, expoDependencies, expoFacesFiles } from '../server/starter.ts';
 import { fakeExpoInstall } from './fake-expo-install.mjs';
 import { clickRepair, repairAction as action, scriptReactRepair } from './fixtures/preview-repair.mjs';
 
-const expoPath = 'src/App.tsx';
+const expoPath = 'mobile/src/App.tsx';
 const expoGood = 'export default function App() { return null; }\n';
 // Spec web-mobile-both slice 1: Jenzi never exports an Expo app for the web. Any Expo CLI or npm
 // launch from a build is recorded here and fails, so the test sees it.
@@ -23,7 +23,7 @@ mock.module('@jini-ai/platform/shell', { namedExports: { ...shellCommands, async
 
 const { actionFixture, toolOutput } = await import('./action-fixture.mjs');
 
-const path = 'src/main.jsx';
+const path = 'web/src/main.jsx';
 // The locked Jini launch validates a concrete model ID. The executable is still entirely scripted.
 const model = 'claude-sonnet-4-5';
 const brokenImport = /Unsupported import: \.\/missing-for-recovery/;
@@ -294,7 +294,7 @@ test('An Expo app builds with no Expo web export and offers no export repair', t
   const sdk = join(f.profile, 'expo', 'sdk-' + expoDependencies.expo);
   await fakeExpoInstall(sdk, { cli: 'throw new Error("Unexpected real Expo invocation");' });
   const revision = (await f.call('workspace.read_source', { id })).revision;
-  await f.call('workspace.write_files', { id, revision, files: { [expoPath]: expoGood, 'src/hooks.ts': 'export {};\n' } });
+  await f.call('workspace.write_files', { id, revision, files: { [expoPath]: expoGood, 'core/hooks.ts': 'export {};\n' } });
   const built = await f.request('workspace.build', { id });
   assert.equal(built.ok, true, await built.clone().text());
   const view = await f.call('workspace.preview', { id });
@@ -310,9 +310,10 @@ test('An Expo app builds with no Expo web export and offers no export repair', t
 });
 
 test('No Mobile starter or example ships a script that exports the phone app for the web', async () => {
-  const starter = JSON.parse(expoAppFiles['package.json']).scripts ?? {};
+  const starter = JSON.parse(expoFacesFiles['package.json']).scripts ?? {};
+  const before = JSON.parse(expoAppFiles['package.json']).scripts ?? {};
   const linked = JSON.parse(await readFile(new URL('../../../examples/linked-task-list/package.json', import.meta.url), 'utf8')).scripts ?? {};
-  for (const [where, scripts] of [['Mobile starter', starter], ['linked example', linked]]) {
+  for (const [where, scripts] of [['Mobile starter', starter], ['pre-2b Mobile starter', before], ['linked example', linked]]) {
     for (const [name, command] of Object.entries(scripts)) {
       assert.doesNotMatch(command, /expo (export|start)[^&|;]*--(platform )?web/, `${where} script ${name} must not build the phone app for the web: ${command}`);
     }
@@ -323,9 +324,9 @@ test('No Mobile starter or example ships a script that exports the phone app for
 test('The Mobile starter installs no web packages and has no Expo web config', () => {
   for (const name of ['react-dom', 'react-native-web']) {
     assert.equal(Object.hasOwn(expoDependencies, name), false, `The Mobile SDK must not install ${name}`);
-    assert.equal(Object.hasOwn(JSON.parse(expoAppFiles['package.json']).dependencies, name), false, `The Mobile starter must not list ${name}`);
+    assert.equal(Object.hasOwn(JSON.parse(expoFacesFiles['package.json']).dependencies, name), false, `The Mobile starter must not list ${name}`);
   }
-  assert.equal(JSON.parse(expoAppFiles['app.json']).expo.web, undefined, 'The Mobile starter app.json must have no web block');
+  assert.equal(JSON.parse(expoFacesFiles['mobile/app.json']).expo.web, undefined, 'The Mobile starter app.json must have no web block');
   // One React, pinned to Expo's.
   assert.equal(expoDependencies.react, '19.3.0');
   // Phone screens use the universal @expo/ui import first, at the version Expo SDK 58 bundles.

@@ -66,7 +66,7 @@ test('new Web and Mobile apps start on web/, mobile/ and core/, and a src/ app s
     ['core/greeting.ts', 'package.json', 'web/index.html', 'web/src/App.jsx', 'web/src/main.jsx']);
   assert.match(source.files['web/index.html'], /src="\/src\/main\.jsx"/);
   await preview(web, 'Hello from core');
-  // core/ is shared with a phone face, so it may not import a browser or phone runtime.
+  // core/ is shared with a phone face, so it may not import a browser or phone runtime (agent saves are build-gated).
   await refused('workspace.write_files', { id: web, revision: source.revision, files: {
     'core/greeting.ts': "import 'react-dom/client';\nexport const greeting = 'Nope';\n",
   } }, /core\/ cannot import react-dom\/client/);

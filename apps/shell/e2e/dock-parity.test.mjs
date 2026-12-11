@@ -161,7 +161,7 @@ test('the dock keeps tool-only builds active past three minutes, but ends idle, 
   await send(disconnected.page, 'Fixture watchdog disconnect');
   await completed(disconnected.page, 'failed');
 
-  const progress = dock(active.page).locator('.jini-chat-pane').getByText(/Write|src\/main\.jsx/).first();
+  const progress = dock(active.page).locator('.jini-chat-pane').getByText(/Write|web\/src\/main\.jsx/).first();
   await progress.waitFor({ state: 'visible', timeout: 12_000 });
   const ended = Promise.race(['failed', 'succeeded', 'canceled'].map(status => completed(active.page, status)
     .then(() => ({ body: status }), error => ({ body: String(error) }))));
@@ -185,7 +185,7 @@ test('the dock keeps tool-only builds active past three minutes, but ends idle, 
   await completed(idle.page, 'failed');
   assert.equal((await logRows()).some(row => row.watchdog === 'too-late'), false);
   const saved = await (await call('workspace.read_source', { id: active.id })).json();
-  assert.ok(saved.files['src/main.jsx'] && saved.files['src/checkpoint.js'], 'Both checkpoints should be saved in the workspace');
+  assert.ok(saved.files['web/src/main.jsx'] && saved.files['web/src/checkpoint.js'], 'Both checkpoints should be saved in the workspace');
   // Reopen the saved workspace after Stop settles and its final native edits are captured.
   await active.page.reload();
   await visible(active.page.getByRole('heading', { name: 'Active checkpoints', level: 1 }));
@@ -221,7 +221,7 @@ test('a form built on a blank React workspace submits by click and Enter in the 
   `;
   const steps = [
     { toolId: 'workspace.read', input: {}, read: true, target: 'form-read' },
-    { toolId: 'workspace.write_files', input: { files: { 'src/main.jsx': source } }, target: 'form-write' },
+    { toolId: 'workspace.write_files', input: { files: { 'web/src/main.jsx': source } }, target: 'form-write' },
   ];
   await send(page, 'Build a signup form with normal React submission and native email validation. Fixture tool calls '
     + Buffer.from(JSON.stringify(steps)).toString('base64url'));

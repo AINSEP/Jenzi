@@ -4,7 +4,7 @@ import type { PreviewView, PreviewRuntimeReport, PreviewShownResult } from '../.
 export { buildCheck } from '../../composition/preview-contract.ts';
 export type { ActiveLinkedExport, BuiltPreview, PreviewView, PreviewArtifact, PreviewBuildStatus, PreviewObservation, PreviewRuntimeReport, PreviewStatus, PreviewRepairState } from '../../composition/preview-contract.ts';
 import type { AppPlatform, AppSummary } from '../../composition/app-catalog.ts';
-export { appIdPattern, appKind, appKindLabels, appPlatforms, platformFaces, type AppFaces, type AppKind, type AppPlatform, type AppSummary } from '../../composition/app-catalog.ts';
+export { appIdPattern, appKind, appKindLabels, appPlatforms, inSourceRoots, platformFaces, sourceLayout, sourceLayouts, type AppFaces, type AppKind, type AppPlatform, type AppSummary, type SourceLayout } from '../../composition/app-catalog.ts';
 import type { ShippingBackupPort, ShippingConnectionsPort as ShippingPort } from '../composition/slices/shipping';
 import type { AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginToolRow, PluginSummary } from '../composition/add-ons';
 import type { AppBackendStatus } from '../../server/composition/slices/app-backend.ts';

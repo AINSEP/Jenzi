@@ -2,6 +2,7 @@ import { build, type BuildFailure } from 'esbuild';
 import { ToolInputError } from '@jini-ai/core';
 import { readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, join, posix, relative, sep } from 'node:path';
+import { coreImportError, isCorePlatformImport } from './core-boundary.ts';
 type WebRenderHost = {
   root: string;
   resolveRuntime: (specifier: string) => string;
@@ -10,7 +11,10 @@ type WebRenderHost = {
   errorScript: string;
   storageScript: string;
 };
-type WebEntry = { platform: 'react'; deps?: string } | { platform: 'vue'; runtimeAsset: URL };
+/** Where a web app's code lives: src/, or (spec web-mobile-both, slice 2b) Both's web/src plus a shared core/. */
+export type WebLayout = 'src' | 'faces';
+type WebEntry = { platform: 'react'; deps?: string; layout: WebLayout } | { platform: 'vue'; runtimeAsset: URL };
+const webRoots: Record<WebLayout, readonly string[]> = { src: ['src/'], faces: ['web/src/', 'core/'] };
 
 const bundledImports = new Set(['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom/client', '@jini-ai/ui']);
 
@@ -22,8 +26,8 @@ function inside(directory: string, path: string) {
 }
 const unsupported = (path: string) => ({ errors: [{ text: `Unsupported import: ${path}` }] });
 
-export function renderReactPreview(host: WebRenderHost, files: Record<string, string>, deps?: string) {
-  return renderWebPreview(host, files, { platform: 'react', deps });
+export function renderReactPreview(host: WebRenderHost, files: Record<string, string>, deps?: string, layout: WebLayout = 'src') {
+  return renderWebPreview(host, files, { platform: 'react', deps, layout });
 }
 
 export function renderVuePreview(host: WebRenderHost, files: Record<string, string>, runtimeAsset: URL) {
@@ -41,7 +45,7 @@ async function renderWebPreview({ root, resolveRuntime, dependencyNames, package
   }) : undefined;
   const bundle = await build({
     absWorkingDir: root,
-    entryPoints: [entry.platform === 'vue' ? 'src/main.js' : 'src/main.jsx'],
+    entryPoints: [entry.platform === 'vue' ? 'src/main.js' : entry.layout === 'faces' ? 'web/src/main.jsx' : 'src/main.jsx'],
     outdir: 'preview',
     bundle: true,
     jsx: entry.platform === 'react' ? 'automatic' : undefined,
@@ -59,6 +63,10 @@ async function renderWebPreview({ root, resolveRuntime, dependencyNames, package
       }
       builder.onResolve({ filter: /.*/ }, async ({ path, importer, namespace, kind, resolveDir, pluginData }) => {
         if (pluginData === resolvingDependency) return;
+        // core/ is shared with a phone face, so it never imports a browser or phone runtime, as in a Both app.
+        if (namespace === 'workspace' && importer.startsWith('core/') && isCorePlatformImport(path)) {
+          return { errors: [{ text: coreImportError(path) }] };
+        }
         const fromDisk = namespace === 'file' && Boolean(importer);
         const fromPackage = fromDisk && modules && inside(modules, importer);
         // Pinned shell packages use ordinary resolution. App-installed packages may
@@ -78,7 +86,7 @@ async function renderWebPreview({ root, resolveRuntime, dependencyNames, package
           return { path: target, namespace: 'file', sideEffects: resolved.sideEffects, suffix: resolved.suffix, warnings: resolved.warnings };
         }
         const resolved = path.startsWith('.') ? posix.join(posix.dirname(importer), path) : importer ? '' : path;
-        if (resolved.startsWith('src/')) {
+        if ((entry.platform === 'react' ? webRoots[entry.layout] : webRoots.src).some((root) => resolved.startsWith(root))) {
           const candidates = [resolved, ...extensions.map((ext) => resolved + ext),
             ...extensions.map((ext) => `${resolved}/index${ext}`)];
           const match = candidates.find((candidate) => Object.hasOwn(files, candidate));

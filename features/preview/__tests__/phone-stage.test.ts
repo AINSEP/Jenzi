@@ -10,6 +10,12 @@ const expoAppFiles = {
   'app.json': JSON.stringify({ expo: { name: 'Jenzi Expo app', slug: 'jenzi-expo-app' } }),
   'index.js': "import { registerRootComponent } from 'expo';\nimport App from './src/App';\n\nregisterRootComponent(App);\n",
 };
+const expoFacesFiles = {
+  'package.json': JSON.stringify({ name: 'jenzi-expo-app', private: true, dependencies: { expo: '58.1.1' } }),
+  'mobile/package.json': JSON.stringify({ name: 'jenzi-expo-app-mobile', private: true, main: 'index.js' }),
+  'mobile/app.json': expoAppFiles['app.json'],
+  'mobile/index.js': expoAppFiles['index.js'],
+};
 const dirs: string[] = [];
 afterEach(async () => { await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))); });
 
@@ -21,7 +27,7 @@ async function listFiles(root: string, dir = root): Promise<string[]> {
 }
 
 /** Start a phone preview for these files and report what Metro would have been given. */
-async function stage(files: Record<string, string>) {
+async function stage(files: Record<string, string>, layout: 'src' | 'faces') {
   const dataDir = await mkdtemp(join(tmpdir(), 'jenzi-phone-stage-'));
   dirs.push(dataDir);
   let seen: { cwd: string; root: string; files: string[]; appJson: unknown; metro: string } | undefined;
@@ -33,9 +39,9 @@ async function stage(files: Record<string, string>) {
       metro: await readFile(join(cwd, 'metro.config.cjs'), 'utf8') };
     send('exp://192.0.2.10:8081');
   };
-  const phone = createPhonePreview({ dataDir, expoModules: join(dataDir, 'sdk'), metroConfig: '// metro', runPhone, expoAppFiles });
+  const phone = createPhonePreview({ dataDir, expoModules: join(dataDir, 'sdk'), metroConfig: '// metro', runPhone, expoAppFiles, expoFacesFiles });
   await phone.open({ id: 'app-1', signal: new AbortController().signal, send: () => {},
-    prepare: async () => ({ app: { name: 'Pocket Steps' }, files }) });
+    prepare: async () => ({ app: { name: 'Pocket Steps' }, files, layout }) });
   return seen!;
 }
 
@@ -46,17 +52,18 @@ describe('a Mobile app on the phone', () => {
       'mobile/src/App.tsx': "import { useSteps } from '../../core/hooks.ts';\nexport default function App() { return null; }\n",
       'core/hooks.ts': 'export function useSteps() { return 3; }\n',
       'README.md': 'not source',
-    });
+    }, 'faces');
     expect(seen.cwd).toBe('mobile');
     expect(seen.files).toEqual(['core/hooks.ts', 'mobile/app.json', 'mobile/index.js', 'mobile/metro.config.cjs',
-      'mobile/package.json', 'mobile/src/App.tsx']);
+      'mobile/package.json', 'mobile/src/App.tsx', 'package.json']);
     expect(seen.appJson).toMatchObject({ expo: { name: 'Pocket Steps' } });
-    // Metro must watch the whole staged app, or it cannot resolve ../../core imports.
-    expect(seen.metro).toContain('config.watchFolders = [phoneModules, resolve(__dirname, \'..\')]');
+    // Metro must watch core/, or it cannot resolve ../../core imports, and core/ keeps Both's platform import ban.
+    expect(seen.metro).toContain('config.watchFolders = [core, modules];');
+    expect(seen.metro).toContain('core/ cannot import');
   });
 
   it('still runs an app made before slice 2b from its src/ folder', async () => {
-    const seen = await stage({ 'src/App.tsx': 'export default function App() { return null; }\n', 'src/hooks.ts': 'export {};\n' });
+    const seen = await stage({ 'src/App.tsx': 'export default function App() { return null; }\n', 'src/hooks.ts': 'export {};\n' }, 'src');
     expect(seen.cwd).toBe('');
     expect(seen.files).toEqual(['app.json', 'index.js', 'metro.config.cjs', 'package.json', 'src/App.tsx', 'src/hooks.ts']);
     expect(seen.metro).toContain('config.watchFolders = [phoneModules];');

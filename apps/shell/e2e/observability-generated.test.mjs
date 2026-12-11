@@ -25,10 +25,10 @@ test('new web app recovers in preview and exported entry', { timeout: 120_000 },
   const { id } = await call('apps.create', { name: 'Web recovery fixture', platform: 'react' });
   await call('workspace.offline_todo', { id });
   const initial = await call('workspace.read_source', { id });
-  const broken = initial.files['src/App.jsx'].replace('export default function App() {',
+  const broken = initial.files['web/src/App.jsx'].replace('export default function App() {',
     'export default function App() { if (globalThis.__obsCrash) { globalThis.__obsReached = true; throw new Error("token=' + secret + '"); }');
-  assert.notEqual(initial.files['src/App.jsx'], broken);
-  await call('workspace.write_files', { id, revision: initial.revision, files: { 'src/App.jsx': broken } });
+  assert.notEqual(initial.files['web/src/App.jsx'], broken);
+  await call('workspace.write_files', { id, revision: initial.revision, files: { 'web/src/App.jsx': broken } });
 
   const tab = await page('/__obs_fixture__.txt');
   await tab.setViewportSize(width);
@@ -55,9 +55,9 @@ test('new web app recovers in preview and exported entry', { timeout: 120_000 },
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, contents);
   }
-  // Use the installed pins for this exported-entry check, with no install scripts or network.
+  // Serve web/ as the exported package.json's `vite web` does. Use the installed pins, with no install scripts or network.
   const resolve = Object.fromEntries(['react', 'react-dom/client', 'react/jsx-runtime', '@jini-ai/ui'].map(id => [id, fileURLToPath(import.meta.resolve(id))]));
-  const server = await createServer({ root: exported, configFile: false, cacheDir: join(exported, '.vite'),
+  const server = await createServer({ root: join(exported, 'web'), configFile: false, cacheDir: join(exported, '.vite'),
     resolve: { alias: Object.entries(resolve).map(([find, replacement]) => ({ find: new RegExp('^' + find + '$'), replacement })) },
     server: { host: '127.0.0.1', port: 5477, strictPort: true, hmr: false, fs: { allow: [exported, ...Object.values(resolve).map(dirname),
       fileURLToPath(new URL('../../../node_modules', import.meta.url))] } },
@@ -81,8 +81,8 @@ test('new web app recovers in preview and exported entry', { timeout: 120_000 },
   const app = await call('apps.create', { name: 'Default web entry fixture', platform: 'react' });
   const blank = await call('workspace.read_source', { id: app.id });
   const created = await call('workspace.write_files', { id: app.id, revision: blank.revision,
-    files: { 'src/App.jsx': 'export default function App() { return null; }' } });
-  assert.equal(created.files['src/main.jsx'], files['src/main.jsx']);
+    files: { 'web/src/App.jsx': 'export default function App() { return null; }' } });
+  assert.equal(created.files['web/src/main.jsx'], files['web/src/main.jsx']);
 });
 
 test('linked web crash reaches the AI log and stale or foreign frame does not', { timeout: 180_000 }, async t => {

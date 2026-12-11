@@ -17,14 +17,14 @@ const metroConfig = [
 
 /** Install the approved Expo SDK once and serve phone previews from it. Jenzi never exports Expo apps for the web. */
 export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(dataDir: string, shellOrigin: string, portPlan: PreviewPortPlan,
-  { expoAppFiles, expoDependencies }: { expoAppFiles: Files; expoDependencies: Record<string, string> & { expo: string } },
+  { expoAppFiles, expoFacesFiles, expoDependencies }: { expoAppFiles: Files; expoFacesFiles: Files; expoDependencies: Record<string, string> & { expo: string } },
   hostPorts: ExpoHost<Board>, linkedPreview?: LinkedPreviewListeners) {
   const { runPhone, isAppId } = hostPorts;
   const work = join(dataDir, 'expo');
   const sdk = join(work, 'sdk-' + expoDependencies.expo);
   const cache = createExpoCache(work, isAppId, hostPorts.shellStaticRoot);
   const linked = createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, listeners: linkedPreview, expoVersion: expoDependencies.expo, host: hostPorts });
-  const phone = createPhonePreview({ dataDir, expoModules: join(sdk, 'node_modules'), metroConfig, runPhone, expoAppFiles });
+  const phone = createPhonePreview({ dataDir, expoModules: join(sdk, 'node_modules'), metroConfig, runPhone, expoAppFiles, expoFacesFiles });
   const shutdown = new AbortController();
 
   const marker = join(sdk, '.installed');

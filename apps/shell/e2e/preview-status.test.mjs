@@ -24,7 +24,7 @@ test('Workspace mounts Code and the composed Preview tab', { timeout: 60_000 }, 
 async function reactPreview(call, source) {
   const { id } = await call('apps.create', { name: 'Preview status regression', platform: 'react' });
   const { revision } = await call('workspace.read_source', { id });
-  const committed = await call('workspace.write_files', { id, revision, files: { 'src/main.jsx': source } });
+  const committed = await call('workspace.write_files', { id, revision, files: { 'web/src/main.jsx': source } });
   return { id, committed, route: '/workspace?app=' + id };
 }
 
@@ -104,7 +104,7 @@ test('Preview status records a rejected agent write without replacing the good r
   assert.deepEqual(baseline.lastBuild, { revision: committed.revision.revisionId, ok: true });
 
   const rejected = { toolId: 'workspace.write_files', input: { files: {
-    'src/main.jsx': 'import "./fixture-missing-agent-write";\n',
+    'web/src/main.jsx': 'import "./fixture-missing-agent-write";\n',
   } } };
   const { results: [write, readback] } = await send(tab, [rejected, inspect]);
   const diagnostic = /Unsupported import: \.\/fixture-missing-agent-write/;
@@ -125,7 +125,7 @@ test("agent reads the running Preview's runtime error without rebuilding", { tim
   const count = (build) => { if (build.appId === id) buildCount++; };
   builds.subscribe(count);
   t.after(() => builds.unsubscribe(count));
-  const path = 'src/main.jsx';
+  const path = 'web/src/main.jsx';
   const source = [
     'document.getElementById("root").textContent = "Last good frame";',
     'Promise.reject(new Error("Fixture async rejection"));',

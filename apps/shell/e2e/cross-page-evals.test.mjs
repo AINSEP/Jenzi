@@ -18,7 +18,7 @@ const tools = (toolId, input = {}, read = false) => ({ toolId, input, read });
 const context = tools('shell.page_context', {}, true);
 const open = input => tools('apps.open', input);
 const designRoute = (app, board, screen) => '/design?' + new URLSearchParams({ app, ...(board && { board }), ...(screen && { screen }) });
-const sourcePath = 'src/main.jsx';
+const sourcePath = 'web/src/main.jsx';
 const source = label => "import {createRoot} from 'react-dom/client'; createRoot(document.getElementById('root')).render(<h1>" + label + '</h1>);';
 const confirmation = events => events.filter(({ kind, data }) => kind === 'window' && data.type === 'confirmation' && data.html);
 const cardDialog = page => page.getByRole('dialog', { name: 'Confirm action' });
@@ -263,7 +263,7 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   assert.deepEqual(original, { platform: 'react', files: Object.keys(initial.files) });
   const output = toolOutput(edit.results[2], 'workspace.write_files');
   assert.equal(output.built, true);
-  assert.deepEqual([...output.changed].sort(), ['index.html', 'package.json', sourcePath]);
+  assert.deepEqual([...output.changed].sort(), ['package.json', 'web/index.html', sourcePath]);
   const failed = await call('workspace.read_source', { id });
   assert.notEqual(failed.revision.revisionId, initial.revision.revisionId, 'Edited Preview refreshes in place');
   assert.equal(failed.files[sourcePath], broken);
@@ -399,7 +399,7 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   const marker = JSON.parse(github.files.get(github.folder + '/jenzi-source.json'));
   assert.deepEqual([marker.appId, marker.revision, marker.digest], [id, saved.revision.revisionId, plan.digest]);
   assert.equal(github.files.get(github.folder + '/' + sourcePath).toString(), bytes);
-  assert.deepEqual(marker.files.map(file => file.path), ['index.html', 'package.json', sourcePath]);
+  assert.deepEqual(marker.files.map(file => file.path), ['package.json', 'web/index.html', sourcePath]);
   for (const file of marker.files) {
     const blob = github.files.get(github.folder + '/' + file.path);
     assert.equal(blob.length, file.bytes);
@@ -452,7 +452,7 @@ test('Design → Workspace → app Secrets denies then approves deletion in the 
   const board = await call('design.board.create', { id, title: 'Selected Design Board' });
   const screen = await call('design.screen.add', { id, boardId: board.id, title: 'Selected Design Screen', frame: 'phone', html: '<h1>Selected screen</h1>' });
   const selection = designRoute(id, board.id, screen.id);
-  const workspace = '/workspace?app=' + id + '&tab=code&file=src%2Fmain.jsx';
+  const workspace = '/workspace?app=' + id + '&tab=code&file=web%2Fsrc%2Fmain.jsx';
   const secrets = '/secrets?app=' + id;
   const { caller, turn } = await windows(selection, '/secrets?app=' + sibling.id);
   await selectedDesign(caller, id, board, screen);

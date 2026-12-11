@@ -95,7 +95,7 @@ async function fixture(t) {
 
 test('React Preview keeps an item and setting on reload and reopen, isolated from a second project', { timeout: 120_000 }, async t => {
   const f = await fixture(t);
-  const files = { 'src/main.jsx': react };
+  const files = { 'web/src/main.jsx': react };
   const id = await f.create('First notes', 'react', files);
   const preview = page => page.frameLocator('iframe[title="React app preview"]');
   const url = app => f.url + '/live-preview?app=' + app;

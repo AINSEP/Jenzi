@@ -33,7 +33,7 @@ test('lobby lists, opens the right app and applies the named starter', { timeout
   const applied = await turn([apply], react.id);
   assert.equal(toolOutput(applied.results[0], apply.toolId).built, true);
   const filled = await call('workspace.read_source', { id: react.id });
-  assert.ok(filled.files['src/main.jsx']);
+  assert.ok(filled.files['web/src/main.jsx']);
   assert.notDeepEqual(filled.revision, empty.revision);
   const refused = await turn([apply], react.id);
   assert.equal(refused.results[0].isError, true);

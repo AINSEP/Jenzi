@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
 const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT ?? join(homedir(), '.local/share/jenzi-test-scratch/job2');
-const a = 'src/a.js', b = 'src/b.js', c = 'src/c.js';
+const a = 'web/src/a.js', b = 'web/src/b.js', c = 'web/src/c.js';
 const source = text => 'export default ' + JSON.stringify(text) + ';';
 const write = files => ({ toolId: 'workspace.write_files', input: { files } });
 const undo = turnId => ({ toolId: 'workspace.undo_turn', input: { turnId } });
@@ -19,7 +19,7 @@ test("undo reverses only the AI turn and keeps the owner's edit", { timeout: 200
   const read = () => call('workspace.read_source', { id });
   const list = () => call('workspace.turns', { id });
   const save = async (path, content) => call('workspace.save_file', { id, path, content, revision: (await read()).revision });
-  await call('workspace.write_files', { id, revision: (await read()).revision, files: { 'src/main.jsx': 'export {};', [a]: source('A'), [b]: source('B') } });
+  await call('workspace.write_files', { id, revision: (await read()).revision, files: { 'web/src/main.jsx': 'export {};', [a]: source('A'), [b]: source('B') } });
 
   // Exercise a real native write and pause the fixture between two typed writes
   // so the owner save is deterministic. Only this scratch engine is patched.

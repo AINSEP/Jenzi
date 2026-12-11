@@ -63,14 +63,14 @@ test('enable isolates two app stores', { timeout: 120_000 }, async t => {
   assert.deepEqual(await call('workspace.backend_status', { id: plain }), { id: plain, state: 'disabled' });
   await assert.rejects(stat(store(plain)), { code: 'ENOENT' });
   assert.deepEqual(await call('workspace.read_source', { id: a }), before, 'Provisioning changed the app source or source snapshot');
-  const main = label => ({ 'src/main.jsx': `import {createRoot} from 'react-dom/client'; createRoot(document.getElementById('root')).render(<h1>${label}</h1>);` });
+  const main = label => ({ 'web/src/main.jsx': `import {createRoot} from 'react-dom/client'; createRoot(document.getElementById('root')).render(<h1>${label}</h1>);` });
   await call('workspace.write_files', { id: a, revision: before.revision, files: main('React A') });
   const view = await call('workspace.preview', { id: a });
   assert.ok(view.artifact?.html.includes('React A'));
   assert.doesNotMatch(view.artifact.html, /SQLite format 3|app\.sqlite|private\/app-backend/);
   const exported = await mkdtemp(join(scratchRoot, 'source-export-'));
   const { files } = await call('workspace.read_source', { id: a });
-  assert.deepEqual(Object.keys(files).sort(), ['index.html', 'package.json', 'src/main.jsx']);
+  assert.deepEqual(Object.keys(files).sort(), ['package.json', 'web/index.html', 'web/src/main.jsx']);
   for (const [path, content] of Object.entries(files)) {
     const target = join(exported, path);
     await mkdir(dirname(target), { recursive: true });
