@@ -36,7 +36,8 @@ export function createPortPlan(shellPort = Number(process.env.JENZI_PORT ?? defa
   if (!Number.isInteger(shellPort) || shellPort < first || shellPort > last) {
     throw new Error(`JENZI_PORT must be between ${first} and ${last}.`);
   }
-  const ownerDefaults = range === undefined && shellPort === defaultShell;
+  // The owner's plan is the default shell port and range, whether the range is left out or named (5410-5419).
+  const ownerDefaults = first === defaultShell && last === defaultEnd && shellPort === defaultShell;
   const claims = new Map<symbol, number>();
 
   function claim(port: number) {
