@@ -15,6 +15,7 @@ Spec: `ADS-memory/specs/web-mobile-both/spec.md`. The owner approved it on 2026-
   - From the slice 1 Codex check (fix 4): Both's Web face still waits for the Expo SDK download (features/preview/src/server/linked.ts:328,346). Where the web packages come from has to keep one React pinned to Expo's. Options: Jenzi ships them (needs lucide-react, and React would split 19.2.4/19.3.0 unless pinned) or a small web-only download with its own approval card.
 - [ ] Slice 2b: move NEW Web and Mobile apps off `src/` onto the core/ mobile/ web/ layout (render.ts, expo-phone.ts, projects.ts path policy, tool descriptions, ~26 e2e tests that write src/App.jsx). Split from slice 2 on 2026-12-10, where slice 2 does the Both starter plus guards.
 - [ ] Slice 3: "+ Add web face" / "+ Add phone face" (prove it on one small app).
+  - Carried from slice 2: there is no faces manifest yet (kind still comes from platform). Add it here, because Add-face needs it. Watch out: it changes npm workspaces and the lockfile. Old Both apps keep packages/core, checked by digest.
 - [ ] Slice 4: the chat loads all Expo plugin skills (waits on Jini 0.7.13 and the owner's OK to publish).
 - [ ] Slice 5: Expo page with top tabs (Account, Development builds, Test builds, Store release, Updates, Notifications), Android first. Open: build in Expo's cloud or on this Mac.
 - [x] CI red from today: "closing the shell during the first dependency scan" (EACCES on the read-only guidance plugins). The test was wrong, not the shell; fixed in 73e297b, green in CI.
