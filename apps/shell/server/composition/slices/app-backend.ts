@@ -1,6 +1,6 @@
 import { backup, DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
+import { formatIncidentCopy, NOOP_OPERATION_TRACKER, type ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { ToolInputError } from '@jini-ai/core';
 import { jsonResponse } from '@jini-ai/core/contracts/server';
 import type { SqliteOpener } from '@jini-ai/core/contracts/storage';
@@ -105,9 +105,14 @@ export function bindAppBackend(dataDir: string, origin: string, reporter: ErrorR
         });
         if (!result) await answer(409, 'Start this app’s local data before opening Admin.');
       } catch (error) {
-        reporter.record({ error, step: 'Handle private app Admin', operation: 'jenzi.app-backend' });
+        const message = 'App Admin could not finish the request.';
+        const failed = reporter.describe({ error, step: 'Handle private app Admin', scope: 'shell',
+          operation: 'jenzi.app-backend', tracker: NOOP_OPERATION_TRACKER,
+          fallback: { message, action: 'Try the request again.' } }, { audience: 'signed-in' });
+        const errorId = failed.receipt?.errorId;
         if (out.headersSent) out.destroy();
-        else await answer(500, 'App Admin could not finish the request.');
+        else await sendWebResponse({ res: out, response: jsonResponse({ status: 500,
+          body: { error: formatIncidentCopy({ message, reference: errorId }), errorId } }) });
       }
     },
     async close() {
