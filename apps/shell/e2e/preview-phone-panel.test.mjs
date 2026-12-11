@@ -94,7 +94,7 @@ test('Preview by kind: Web shows the page, Mobile the phone QR by itself, Both a
         text: await phone.first().innerText().catch(() => ''), starts: await page.evaluate(() => window.phoneStarts ?? 0) };
       throw new Error(`The Phone face showed no QR: ${JSON.stringify(seen)}`, { cause: error });
     });
-    assert.equal(await phone.getByRole('button', { name: 'Open on a real phone' }).count(), 0, 'The Phone face starts the QR by itself');
+    assert.equal(await phone.getByRole('button', { name: 'Show phone preview' }).count(), 0, 'The Phone face starts the QR by itself');
     await phone.getByText(/Use the same Wi-Fi/).waitFor();
     assert.equal(await web.count(), 0, 'The Phone face hides the web page');
     await webTab.click();

@@ -67,7 +67,7 @@ test('Vue New App seeds source and renders an interactive Preview offline', { ti
   await iframe.getByRole('button', { name: 'Edited count: 0', exact: true }).waitFor();
   assert.equal(new URL(tab.url()).searchParams.get('app'), id);
   assert.equal(await tab.getByRole('region', { name: 'Real phone preview' }).count(), 0);
-  assert.equal(await tab.getByRole('button', { name: 'Open on a real phone' }).count(), 0);
+  assert.equal(await tab.getByRole('button', { name: 'Show phone preview' }).count(), 0);
   assert.equal(await readFile(installerLog, 'utf8'), '', 'Create or Preview invoked a package command');
   assert.deepEqual(external, [], 'Create or Preview attempted an external browser request');
 });

@@ -11,7 +11,6 @@ import { chromium } from 'playwright';
 import electron from 'electron';
 import { startShell } from '../server/start.mjs';
 
-const openLabel = 'Open on a real phone';
 const port = '5411';
 const origin = `http://127.0.0.1:${port}`;
 
@@ -29,7 +28,8 @@ async function openFromPanel(page) {
     const req = reply.request();
     return req.method() === 'POST' && req.postDataJSON()?.tool === 'workspace.phone_preview';
   }, { timeout: 65_000 });
-  await page.getByRole('button', { name: openLabel }).click();
+  // The owner opening a Both app's Phone face starts the QR by itself.
+  await page.getByRole('tablist', { name: 'Preview face' }).getByRole('tab', { name: 'Phone', exact: true }).click();
   const reply = await response;
   assert.equal(reply.status(), 200, reply.ok() ? undefined : await reply.text());
   const canvas = page.getByRole('img', { name: 'Phone preview QR code' });

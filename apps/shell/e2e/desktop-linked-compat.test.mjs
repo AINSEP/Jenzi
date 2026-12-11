@@ -104,7 +104,8 @@ test('normal desktop New app opens Fieldnotes with pinned guidance and preserves
   const id = new URL(page.url()).searchParams.get('app');
   const web = page.frameLocator('iframe[title="React web preview"]');
   await web.getByRole('heading', { name: /Small steps/ }).waitFor({ timeout: 75_000 });
-  await page.getByRole('button', { name: 'Open on a real phone' }).waitFor(timeout);
+  // A Both app's Preview opens on its Web face; the phone QR is behind the Phone face.
+  await page.getByRole('tablist', { name: 'Preview face' }).getByRole('tab', { name: 'Web', exact: true, selected: true }).waitFor(timeout);
   const preview = await call('workspace.preview', { id });
   assert.ok(preview.artifact?.webUrl, preview.error);
   assert.equal(preview.artifact.revision, (await call('workspace.read_source', { id })).revision.revisionId);
@@ -124,7 +125,7 @@ test('normal desktop New app opens Fieldnotes with pinned guidance and preserves
   await page.getByRole('button', { name: 'Open preview in its own window' }).click(timeout);
   const popup = await separate;
   await popup.frameLocator('iframe[title="React web preview"]').getByRole('checkbox', { name: 'Desktop proof', checked: true }).waitFor(timeout);
-  await popup.getByRole('button', { name: 'Open on a real phone' }).waitFor(timeout);
+  await popup.getByRole('tablist', { name: 'Preview face' }).getByRole('tab', { name: 'Web', exact: true, selected: true }).waitFor(timeout);
   await popup.getByRole('button', { name: 'Return to Jenzi' }).click(timeout);
   await page.frameLocator('iframe[title="React web preview"]').getByRole('checkbox', { name: 'Desktop proof', checked: true }).waitFor(timeout);
   if (process.env.JENZI_E2E_SCREENSHOTS) {

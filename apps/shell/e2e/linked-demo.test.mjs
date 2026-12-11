@@ -106,7 +106,7 @@ test('one linked revision syncs tasks and looks through the Board, shares a rule
   await visible(workspace.getByRole('heading', { name: 'Fieldnotes', level: 1 }));
   await workspace.getByRole('tab', { name: 'Preview' }).click();
   await visible(workspace.frameLocator('iframe[title="React web preview"]').getByRole('heading', { name: /Small steps/ }));
-  await visible(workspace.getByRole('button', { name: 'Open on a real phone' }));
+  await visible(workspace.getByRole('tablist', { name: 'Preview face' }).getByRole('tab', { name: 'Web', exact: true, selected: true }));
   assert.equal(await workspace.locator('.linked-preview').getAttribute('data-revision'), current);
   if (screenshots) await workspace.screenshot({ path: join(screenshots, '05-linked-in-workspace.png') });
 
@@ -151,12 +151,11 @@ test('the web preview stays readable when the assistant narrows a desktop worksp
   await visible(dock);
   await page.getByRole('tab', { name: 'Preview' }).click();
   const web = page.locator('iframe[title="React web preview"]');
-  const phone = page.getByRole('region', { name: 'Real phone preview' });
   await visible(web, 60_000);
-  await visible(phone, 60_000);
-  const [webBox, phoneBox, previewBox] = await Promise.all([web.boundingBox(), phone.boundingBox(),
-    page.getByRole('tabpanel', { name: 'Preview' }).boundingBox()]);
+  // Both opens on its Web face, so the phone controls are behind the Phone face, not above the web app.
+  await visible(page.getByRole('tablist', { name: 'Preview face' }).getByRole('tab', { name: 'Web', exact: true, selected: true }));
+  assert.equal(await page.getByRole('region', { name: 'Real phone preview' }).count(), 0);
+  const [webBox, previewBox] = await Promise.all([web.boundingBox(), page.getByRole('tabpanel', { name: 'Preview' }).boundingBox()]);
   assert.ok(webBox.width >= 300, `The assistant squeezed the React preview to ${Math.round(webBox.width)}px`);
   assert.ok(webBox.width >= previewBox.width - 24, 'React takes the available workbench width');
-  assert.ok(webBox.y >= phoneBox.y + phoneBox.height, 'The phone controls stay above the web app');
 });

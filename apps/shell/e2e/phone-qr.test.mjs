@@ -8,7 +8,6 @@ import { expoDependencies } from '../server/starter.ts';
 import { startShell } from '../server/start.mjs';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
-const openLabel = 'Open on a real phone';
 const showLabel = 'Show phone preview';
 const closeLabel = 'Stop phone preview';
 const nativeHeaders = (platform) => ({
@@ -84,11 +83,15 @@ test('phone QR shares one linked app over LAN and stops it on close, then opens 
   const { id } = await call('apps.create', { name: 'Fieldnotes', platform: 'linked' });
   await page.goto(shell.url + '/live-preview?app=' + id);
   await page.getByRole('heading', { name: 'Fieldnotes', exact: true }).waitFor();
-  const open = page.getByRole('button', { name: openLabel });
-  await open.waitFor({ timeout: 5000 }).catch(() => assert.fail('Linked Expo preview is missing the Open on a real phone control'));
+  // Both opens on its Web face. Only one face shows at a time, so the web task is added first, then the
+  // owner opens the Phone face, which starts the QR by itself.
+  const faces = page.getByRole('tablist', { name: 'Preview face' });
   const web = page.frameLocator('iframe[title="React web preview"]');
   await web.getByRole('heading', { name: /Small steps/ }).waitFor({ timeout: 70_000 });
-  await open.click();
+  await web.getByRole('textbox', { name: 'New task' }).fill('Added from the web');
+  await web.getByRole('button', { name: 'Add task' }).click();
+  await web.getByRole('checkbox', { name: 'Added from the web' }).waitFor();
+  await faces.getByRole('tab', { name: 'Phone', exact: true }).click();
   const qr = await readQr(page);
   const addresses = Object.values(networkInterfaces()).flat().filter((entry) => !entry.internal && entry.family === 'IPv4');
   assert.ok(addresses.some((entry) => entry.address === qr.hostname), 'QR must use a real local network address');
@@ -127,13 +130,9 @@ test('phone QR shares one linked app over LAN and stops it on close, then opens 
     assert.equal(response.status, 200);
     return response.json();
   };
-  await web.getByRole('textbox', { name: 'New task' }).fill('Added from the web');
-  await web.getByRole('button', { name: 'Add task' }).click();
-  await web.getByRole('checkbox', { name: 'Added from the web' }).waitFor();
   const task = (await endpoint(board)).tasks.find((row) => row.title === 'Added from the web');
   assert.ok(task, 'Phone sees the web task');
   await endpoint(board, { type: 'toggle', id: task.id });
-  await web.getByRole('checkbox', { name: task.title, checked: true }).waitFor();
 
   // The Board route serves only the Board, not Jenzi's own API.
   for (const path of ['/api/tools/call', '/status', '/package.json']) assert.equal((await fetch(new URL(path, board))).status, 404, path);
@@ -141,11 +140,14 @@ test('phone QR shares one linked app over LAN and stops it on close, then opens 
   await expectStopped(metro(qr, '/status'));
   await expectStopped(manifestUrl);
   await expectStopped(board);
-  await open.click();
+  await page.getByRole('button', { name: showLabel }).click();
   const reopened = await readQr(page);
   assertPlainExpoUrl(reopened);
-  await page.close();
+  // Back on the Web face, the phone's toggle shows on the web page, and leaving the Phone face stops sharing.
+  await faces.getByRole('tab', { name: 'Web', exact: true }).click();
+  await web.getByRole('checkbox', { name: task.title, checked: true }).waitFor();
   await expectStopped(metro(reopened, '/status'));
+  await page.close();
 
   const single = await call('apps.create', { name: 'Standalone', platform: 'expo' });
   // An existing app on a fresh profile can have source but no approved SDK download yet.
@@ -208,9 +210,11 @@ test('agent shows the QR panel, LAN starts only after the owner clicks Start, ag
   const caller = await page(route);
   const other = await caller.context().newPage();
   await other.goto(url + route);
-  await caller.getByRole('button', { name: openLabel }).waitFor({ timeout: 45_000 });
+  // Both opens Preview on its Web face, with no phone panel until someone picks Phone.
+  const webFace = tab => tab.getByRole('tablist', { name: 'Preview face' }).getByRole('tab', { name: 'Web', exact: true, selected: true });
+  await webFace(caller).waitFor({ timeout: 45_000 });
   await caller.getByRole('tab', { name: 'Code' }).click();
-  await other.getByRole('button', { name: openLabel }).waitFor({ timeout: 45_000 });
+  await webFace(other).waitFor({ timeout: 45_000 });
   let starts = 0;
   caller.on('request', request => {
     if (request.url().endsWith('/api/tools/call') && request.postDataJSON()?.tool === 'workspace.phone_preview') starts++;
