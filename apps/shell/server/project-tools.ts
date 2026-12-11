@@ -12,7 +12,7 @@ import { appEntryRegistrations, appEntryToolCatalog, type bindAppBackend } from 
 import { integrationToolCatalog, type bindIntegrations } from './composition/slices/integrations.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
-import { bindExpoPreview, bindWorkspacePreview, ExpoSetupRequired, InvalidBoardCommand, stopLivePhonePreview, type LinkedPreviewListeners } from './composition/slices/preview.ts';
+import { bindExpoPreview, bindWorkspacePreview, buildCheck, ExpoSetupRequired, InvalidBoardCommand, stopLivePhonePreview, type LinkedPreviewListeners } from './composition/slices/preview.ts';
 import { bindAppDirectory } from './composition/slices/apps.ts';
 import { bindSecrets } from './composition/slices/secrets.ts';
 import { createAppearance } from './composition/slices/appearance.ts';
@@ -620,12 +620,14 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       if (repair) repair.writtenRevision = output.revision;
       workspace.snapshot = output;
       if (output.changes.length) workspace.updated = output;
-      return { platform: output.platform, files: Object.keys(output.files), built: true,
+      return { platform: output.platform, files: Object.keys(output.files),
+        ...buildCheck(appKind(platformFaces(output.platform)), Object.keys(output.files).length),
         changed: output.changes.map(({ path }) => path) };
     }
     if (tool === 'workspace.build' || tool === 'workspace.refresh_preview') {
       await dispatch(tool, { id: workspace.id }, signal);
-      return { built: true };
+      const source = await projects.readSource(workspace.id, signal);
+      return buildCheck(appKind(platformFaces(source.platform)), Object.keys(source.files).length);
     }
     throw new BadRequest('Tool unavailable in this chat.');
   }

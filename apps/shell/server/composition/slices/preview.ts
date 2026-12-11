@@ -18,7 +18,7 @@ import { initialBoard, maxTitleLength, reduceBoard } from '../../../../../exampl
 import type { Board, Command } from '../../../../../examples/linked-task-list/packages/core/types.ts';
 import type { WorkspacePreviewHost, WorkspacePreviewPort } from '../../projects.ts';
 
-export { ExpoSetupRequired, expoRegistry, InvalidBoardCommand, observePreview, type LinkedPreviewListeners } from '@jenzi/preview/server';
+export { buildCheck, ExpoSetupRequired, expoRegistry, InvalidBoardCommand, observePreview, type LinkedPreviewListeners } from '@jenzi/preview/server';
 
 const linkedTemplate = fileURLToPath(new URL('../../../../../examples/linked-task-list/', import.meta.url));
 const shellRoot = fileURLToPath(new URL('../../../', import.meta.url));
