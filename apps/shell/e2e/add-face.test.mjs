@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { actionFixture } from './action-fixture.mjs';
+import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 
 test('Greeting grows in either direction, keeping its original face and shared code', { timeout: 90_000 }, async t => {
@@ -43,7 +43,6 @@ test('Greeting grows in either direction, keeping its original face and shared c
     assert.deepEqual((await f.call('workspace.read_source', { id })).files, before.files);
     await page.close();
   }
-  proveTool(t, 'apps.add_face', 'workspace');
 });
 
 test('legacy src apps need owner approval and invalid manifests return 400', async t => {
@@ -57,4 +56,26 @@ test('legacy src apps need owner approval and invalid manifests return 400', asy
   assert.match(await response.text(), /older src/);
   await writeFile(join(root, 'jenzi.json'), '{');
   assert.equal((await f.request('workspace.read_source', { id })).status, 400);
+});
+
+test('workspace chat adds a face, sees the SDK gate and edits both roots on the next save', { timeout: 90_000 }, async t => {
+  const f = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+  const { id } = await f.call('apps.create', { name: 'Greeting', platform: 'react' });
+  const { revision } = await f.call('workspace.read_source', { id });
+  await f.call('workspace.write_files', { id, revision, files: { 'web/src/main.jsx': "document.title = 'Greeting';" } });
+  const { results } = await f.turn([
+    { toolId: 'apps.add_face', input: { id, face: 'mobile' } },
+    { toolId: 'workspace.phone_qr', input: { action: 'status' } },
+    { toolId: 'apps.open', input: { appId: id, tab: 'Phone' } },
+  ], id);
+  assert.deepEqual(toolOutput(results[0], 'apps.add_face').faces, { web: true, mobile: true });
+  assert.equal(toolOutput(results[1], 'workspace.phone_qr').status, 'sdk-required');
+  assert.match(toolOutput(results[2], 'apps.open').route, /phone=1/);
+  const grown = await f.call('workspace.read_source', { id });
+  assert.equal((await f.request('workspace.write_files', { id, revision: grown.revision, files: { 'jenzi.json': '{}' } })).status, 400);
+  const files = { 'mobile/src/App.tsx': 'export default function App() { return null; }', 'web/src/main.jsx': "document.title = 'Both';" };
+  const saved = await f.call('workspace.write_files', { id, revision: grown.revision, files });
+  for (const [path, text] of Object.entries(files)) assert.equal(saved.files[path], text);
+  assert.equal((await f.request('apps.remove_added_face', { id, revision: grown.revision })).status, 400);
+  proveTool(t, 'apps.add_face', 'workspace');
 });

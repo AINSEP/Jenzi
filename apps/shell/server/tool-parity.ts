@@ -100,6 +100,8 @@ export const parity = {
   'workspace.select_tab': { tool: 'apps.open' },
   'workspace.select_file': { tool: 'apps.open' },
   'design.screen.select': { tool: 'apps.open' },
+  'apps.add_face': { tool: 'apps.add_face' },
+  'apps.remove_added_face': { exempt: 'owner-input', reason: 'Only the owner can remove the unchanged added face in Preview.' },
   'apps.create': { tool: 'apps.create' },
   'apps.rename': { tool: 'workspace.rename_app' },
   'chat.list': chat,
