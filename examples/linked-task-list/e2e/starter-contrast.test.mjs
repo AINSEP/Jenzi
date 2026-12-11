@@ -39,7 +39,8 @@ test('starter opens on Ledger and contrast meets 3:1 for Ledger, Pinboard Bold p
   const env = { ...process.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp };
   // Like managed Preview: copy the faces into a canonical stage (Rollup resolves HTML entries through symlinks).
   const stage = await realpath(await mkdtemp(join(scratchRun, 'stage-')));
-  for (const folder of ['web', 'core']) await cp(join(example, folder), join(stage, folder), { recursive: true });
+  // Everything the web face reads, as managed Preview stages it: web/tsconfig.json extends the root tsconfig.json.
+  for (const part of ['web', 'core', 'tsconfig.json', 'package.json']) await cp(join(example, part), join(stage, part), { recursive: true });
   await symlink(shellModules, join(stage, 'node_modules'), 'dir');
   execFileSync(process.execPath, [builder, stage, dist, './', origin, '', 'web', 'core'], { env, stdio: 'inherit' });
 
