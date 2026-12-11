@@ -12,6 +12,7 @@ Spec: `ADS-memory/specs/web-mobile-both/spec.md`. The owner approved it on 2026-
 - [ ] Slice 1: kind label, Preview by kind, Expo row only for phone apps, remove the Expo web export.
   - Built 2026-12-10 (last commit 4d802cc). Waiting on: CI run 48686147434 and the Codex check (codex-jobs/jenzi-verify-slice1.md). Slice 2 should drop react-native-web, react-dom and the app.json web block from the Mobile starter if Codex agrees they are dead weight.
 - [ ] Slice 2: core/mobile/web starter, core boundary guards, bundle check before the QR.
+  - From the slice 1 Codex check (fix 4): Both's Web face still waits for the Expo SDK download (features/preview/src/server/linked.ts:328,346). Where the web packages come from has to keep one React pinned to Expo's. Options: Jenzi ships them (needs lucide-react, and React would split 19.2.4/19.3.0 unless pinned) or a small web-only download with its own approval card.
 - [ ] Slice 3: "+ Add web face" / "+ Add phone face" (prove it on one small app).
 - [ ] Slice 4: the chat loads all Expo plugin skills (waits on Jini 0.7.13 and the owner's OK to publish).
 - [ ] Slice 5: Expo page with top tabs (Account, Development builds, Test builds, Store release, Updates, Notifications), Android first. Open: build in Expo's cloud or on this Mac.
