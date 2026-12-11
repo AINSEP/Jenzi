@@ -22,7 +22,7 @@ import { ToolInputError, ToolInputNormalizationError, type AgentToolDefinition, 
 import { sanitizeCustomModel } from '@jini-ai/agent-runtime';
 import { findCapabilityInputError, type CapabilityDef, type CapabilityInputSchema } from '@jini-ai/core/contracts/capabilities';
 import { DEFAULT_CONFIRMATION_TTL_MS, type ConfirmationSurfaceSpec } from '@jini-ai/ui/mcp-ui/surfaces';
-import { appPlatforms, unverifiedUndoTitle, unverifiedUndoDescription, type AppPlatform, type AppSummary, type Files, type Operations, type PhonePreviewStatus, type PreviewObservation, type PreviewStatus, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { appKind, appPlatforms, platformFaces, unverifiedUndoTitle, unverifiedUndoDescription, type AppPlatform, type AppSummary, type Files, type Operations, type PhonePreviewStatus, type PreviewObservation, type PreviewStatus, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { designPath, type OpenBoard } from '../src/shared/design.ts';
 import { appAdminPath, appAdminSection, appAdminSections, pagePaths, workbenchTab, workbenchTabId, workspaceLandingPath, workspacePhonePath, type PageContext } from '../src/shared/shell-pages.ts';
 import { needsApproval, type ToolEffect } from '../src/shared/engine-policy.ts';
@@ -327,13 +327,15 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     return { destination, item: screen?.title ?? board?.title ?? name };
   }
 
-  async function workspaceDestination({ id, args, name, nav, signal }: {
-    id: string; args: Record<string, unknown>; name: string; nav: ReturnType<typeof appOpenTab>; signal: AbortSignal;
+  async function workspaceDestination({ id, args, name, platform, nav, signal }: {
+    id: string; args: Record<string, unknown>; name: string; platform: AppPlatform; nav: ReturnType<typeof appOpenTab>; signal: AbortSignal;
   }) {
     const file = args.file === undefined ? undefined : string(args.file, 150);
     if (file !== undefined && !Object.hasOwn((await projects.readSource(id, signal)).files, file)) throw new BadRequest('File not found in this project.');
     const landingTab = nav.tab ?? (file ? 'Code' : undefined);
-    const destination: PageContext = { page: 'workspace', route: nav.tabName === 'phone' ? workspacePhonePath(id) : workspaceLandingPath(id, landingTab, file),
+    // A Mobile app's Preview is its phone panel. Agent landings use the phone route, where the owner clicks Start.
+    const phone = nav.tabName === 'phone' || landingTab === 'Preview' && appKind(platformFaces(platform)) === 'mobile';
+    const destination: PageContext = { page: 'workspace', route: phone ? workspacePhonePath(id) : workspaceLandingPath(id, landingTab, file),
       appId: id, tab: landingTab && workbenchTabId(landingTab), file, selection: file ? { type: 'file', id: file } : undefined };
     return { destination, item: file ?? name };
   }
@@ -343,7 +345,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     const nav = appOpenTab({ args, platform });
     const page = appOpenPage({ args, nav });
     if (page === 'design') return designDestination({ id, args, name, signal });
-    if (page === 'workspace') return workspaceDestination({ id, args, name, nav, signal });
+    if (page === 'workspace') return workspaceDestination({ id, args, name, platform, nav, signal });
     const destination: PageContext = { page, route: `${pagePaths.secrets}?app=${encodeURIComponent(id)}`, appId: id };
     return { destination, item: name };
   }

@@ -9,7 +9,10 @@ const expoGoStores = [
   { name: 'Google Play', href: 'https://play.google.com/store/apps/details?id=host.exp.exponent' },
 ];
 
-/** The phone QR panel. With `autoStart`, it starts the phone preview on its own once the Expo download is approved. */
+/**
+ * The phone QR panel. With `autoStart`, it starts the phone preview on its own once the Expo download is approved.
+ * `prompted` marks an agent landing: the panel offers Start and the owner decides whether to share on the network.
+ */
 export function PhonePreview({ id, needsExpoSdk, prompted, standalone, showStatus, autoStart, startPhone }: {
   id: string; needsExpoSdk?: boolean; prompted?: boolean; standalone?: boolean; showStatus?: boolean; autoStart?: boolean;
   startPhone: PreviewHost['startPhone'];
@@ -23,7 +26,7 @@ export function PhonePreview({ id, needsExpoSdk, prompted, standalone, showStatu
     <div className="phone-share-actions">
       <Button variant="secondary" disabled={Boolean(needsExpoSdk && !showing)} onPress={showing ? close : () => void open()}>
         <RemixIcon name={showing ? 'close-line' : 'qr-code-line'} size={16} />
-        {showing ? 'Stop phone preview' : standalone ? 'Show phone preview' : prompted ? 'Start phone preview' : 'Open on a real phone'}
+        {showing ? 'Stop phone preview' : prompted ? 'Start phone preview' : standalone ? 'Show phone preview' : 'Open on a real phone'}
       </Button>
       {needsExpoSdk && !showing && <span>Approve the Expo download first.</span>}
     </div>

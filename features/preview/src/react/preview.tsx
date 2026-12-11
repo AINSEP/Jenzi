@@ -76,7 +76,7 @@ function WorkspacePhonePreview({ input, model }: { input: WorkspacePreviewInput;
   if (!active || (model.poppedOut && !phonePrompted)) return null;
   if (model.face.face !== 'phone') return null;
   return <PhonePreview startPhone={host.startPhone} key={app.id} id={app.id} standalone
-    needsExpoSdk={model.preview.needsExpoSdk} prompted={phonePrompted} autoStart={!model.preview.updating} />;
+    needsExpoSdk={model.preview.needsExpoSdk} prompted={phonePrompted} autoStart={!model.preview.updating && !phonePrompted} />;
 }
 
 function WorkspacePreviewSurface({ input, model }: { input: WorkspacePreviewInput; model: WorkspacePreviewModel }) {
