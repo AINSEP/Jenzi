@@ -9,6 +9,9 @@
     "dev": "pnpm desktop",
     "test": "vitest run --passWithNoTests",
     "typecheck": "pnpm -r --if-present run typecheck",
+    "lint:ox": "oxlint -c .oxlintrc.json",
+    "lint": "pnpm lint:ox",
+    "check:quick": "pnpm lint:ox && pnpm typecheck",
     "browser": "pnpm --filter @jenzi/shell browser",
     "jenzi:boundaries": "node development/scripts/boundaries.mjs",
     "jenzi:boundaries:ci": "node development/scripts/boundaries.mjs --check-baseline"
@@ -44,6 +47,8 @@
   },
   "devDependencies": {
     "@jini-ai/agent-plugins": "0.7.12",
+    "oxlint": "1.95.0",
+    "tsrs": "7.1.0-rc.2",
     "typescript": "^5.6.0",
     "vitest": "^2.1.0"
   }
