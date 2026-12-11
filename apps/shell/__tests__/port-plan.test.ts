@@ -22,3 +22,11 @@ test('the owner’s default plan pins Metro to 5418 and keeps the phone Board of
   expect(board[0]).toBe(5419);
   expect(board).not.toContain(5418);
 });
+
+// TASKS 12-10: the owner's shell starts with `JENZI_PORT=5410 JENZI_PORT_RANGE=5410-5419`, and Metro came up on 5419.
+// Naming the default range is still the owner's plan; only a different range or shell port is a scratch plan.
+test('the owner’s plan pins Metro to 5418 when the default range is named explicitly', () => {
+  expect([...createPortPlan(5410, '5410-5419').candidates('Metro')]).toEqual([5418]);
+  expect([...createPortPlan(5460, '5460-5469').candidates('Metro')][0]).toBe(5469);
+  expect(createPortPlan(5411, '5410-5419').ownerDefaults).toBe(false);
+});
