@@ -1,7 +1,9 @@
 import { resolve, sep } from 'node:path';
 import { build } from 'vite';
 
-const [stage, outDir, base, api, previewErrorScript, webDir = 'apps/web', coreDir = 'packages/core', coreBan, coreBanMessage] = process.argv.slice(2);
+const [stage, outDir, base, api, previewErrorScript, webDir, coreDir, coreBan, coreBanMessage] = process.argv.slice(2);
+// No default layout: Both apps exist as web/ + core/ and the older apps/web + packages/core, so every caller names its own.
+if (!webDir || !coreDir) throw new Error('linked-web-build needs the app\'s web and core folders.');
 const root = resolve(stage, webDir);
 const core = resolve(stage, coreDir) + sep;
 const sources = [resolve(root, 'src') + sep, core];

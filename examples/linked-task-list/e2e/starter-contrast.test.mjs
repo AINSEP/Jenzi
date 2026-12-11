@@ -34,7 +34,7 @@ test('starter opens on Ledger and contrast meets 3:1 for Ledger, Pinboard Bold p
   const tmp = join(scratchRun, 'browser-tmp');
   await mkdir(tmp);
   const env = { ...process.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp };
-  execFileSync(process.execPath, [builder, example, dist, './', origin], { env, stdio: 'inherit' });
+  execFileSync(process.execPath, [builder, example, dist, './', origin, '', 'web', 'core'], { env, stdio: 'inherit' });
 
   let board = initialBoard;
   const server = createServer(async (req, res) => {
