@@ -1,8 +1,8 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import type { ExpoHost, PreviewPortPlan } from './expo-host.ts';
-import { createExpoCache, exists, expoRegistry, waitForExpoLock } from './expo-cache.ts';
+import { createExpoCache, dependenciesInstalled, exists, expoRegistry, waitForExpoLock } from './expo-cache.ts';
 import { createPhonePreview } from './expo-phone.ts';
 import { createLinkedPreview, type LinkedPreviewListeners } from './linked.ts';
 type Files = Record<string, string>;
@@ -28,12 +28,15 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
   const shutdown = new AbortController();
 
   const marker = join(sdk, '.installed');
-  const installed = async () => await exists(marker) && await exists(join(sdk, 'node_modules', 'expo', 'bin', 'cli'));
+  const installed = async () => await exists(marker) && await exists(join(sdk, 'node_modules', 'expo', 'bin', 'cli'))
+    && dependenciesInstalled(join(sdk, 'node_modules'), Object.keys(expoDependencies));
 
   async function install(signal: AbortSignal) {
     if (await installed()) return;
     signal.throwIfAborted();
     await mkdir(sdk, { recursive: true });
+    // An older SDK (before @expo/ui) stays unusable until this install finishes.
+    await rm(marker, { force: true });
     await writeFile(join(sdk, 'package.json'), JSON.stringify({ name: 'jenzi-expo-preview', private: true, dependencies: expoDependencies }));
     const result = await execFileBuffered('npm', ['install', '--registry', expoRegistry, '--ignore-scripts', '--no-audit', '--no-fund', '--cache', join(work, 'npm-cache')], {
       cwd: sdk, signal, timeout: 90_000,

@@ -31,6 +31,11 @@ export async function exists(path: string) {
   catch (error) { missing(error as NodeJS.ErrnoException); return false; }
 }
 
+/** Every named package is in this node_modules. A dependency added later (such as @expo/ui) makes an older install incomplete. */
+export async function dependenciesInstalled(nodeModules: string, names: readonly string[]) {
+  return (await Promise.all(names.map((name) => exists(join(nodeModules, name, 'package.json'))))).every(Boolean);
+}
+
 /** Count logical export bytes without following links. */
 export async function exportBytes(root: string): Promise<number> {
   let bytes = 0;

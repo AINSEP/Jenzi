@@ -9,7 +9,7 @@ import { parseAst } from 'vite';
 import type { ActiveLinkedExport, LinkedPreviewListeners, PreviewArtifact } from '../contract.ts';
 import type { ExpoHost, PreviewPortPlan } from './expo-host.ts';
 import { coreImportError, corePlatformImport } from './core-boundary.ts';
-import { exists, expoRegistry, ExpoSetupRequired, exportBytes, linkedBindingFile, maxExportCacheBytes, waitForExpoLock, type createExpoCache } from './expo-cache.ts';
+import { dependenciesInstalled, exists, expoRegistry, ExpoSetupRequired, exportBytes, linkedBindingFile, maxExportCacheBytes, waitForExpoLock, type createExpoCache } from './expo-cache.ts';
 type Files = Record<string, string>;
 
 const webBuilder = fileURLToPath(new URL('./linked-web-build.mjs', import.meta.url));
@@ -65,6 +65,16 @@ export function isLinkedSourcePath(path: string, layout?: LinkedLayout) {
   return (layout ? [layout] : [faces, legacy]).some(({ source }) => source.test(path));
 }
 export function isLinkedScaffold(path: string) { return faces.pinned.includes(path) || legacy.pinned.includes(path); }
+
+/** The starter's runtime dependencies, from its package.json. */
+async function starterDependencies(dir: string) {
+  return Object.keys(JSON.parse(await readFile(join(dir, 'package.json'), 'utf8')).dependencies ?? {});
+}
+/** A template checkout serves previews only when every starter dependency is installed in it. */
+export async function templateModulesReady(template: string) {
+  const modules = join(template, 'node_modules');
+  return await exists(join(modules, 'expo/bin/cli')) && dependenciesInstalled(modules, await starterDependencies(template));
+}
 
 export async function linkedStarterFiles(template: string): Promise<Files> {
   async function walk(dir: string): Promise<string[]> {
@@ -152,10 +162,10 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
   const expoCli = 'expo/bin/cli';
 
   async function installedModules() {
-    if (await exists(join(templateModules, expoCli))) return templateModules;
-    if (await exists(join(batch, '.installed')) && await exists(join(batch, 'node_modules', expoCli))) {
-      return join(batch, 'node_modules');
-    }
+    if (await templateModulesReady(template)) return templateModules;
+    const modules = join(batch, 'node_modules');
+    if (await exists(join(batch, '.installed')) && await exists(join(modules, expoCli))
+      && await dependenciesInstalled(modules, await starterDependencies(template))) return modules;
   }
 
   function installApproved(requestSignal: AbortSignal) {
@@ -164,6 +174,8 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
       if (await installedModules()) return;
       signal.throwIfAborted();
       await mkdir(batch, { recursive: true });
+      // An older batch (before @expo/ui) stays unusable until this install finishes.
+      await rm(join(batch, '.installed'), { force: true });
       await Promise.all(['package.json', 'package-lock.json'].map(async (path) =>
         writeFile(join(batch, path), await readFile(join(template, path)))));
       const result = await execFileBuffered('npm', ['ci', '--registry', expoRegistry, '--ignore-scripts', '--no-audit', '--no-fund',

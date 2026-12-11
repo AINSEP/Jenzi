@@ -50,6 +50,8 @@ createApp({
 // A Mobile app runs only in Expo Go, so it installs no web runtime (react-dom, react-native-web).
 export const expoDependencies = {
   expo: '58.1.1', '@expo/metro-runtime': '58.0.18', react: '19.3.0', 'react-native': '0.88.1',
+  // Universal Expo UI, at the version Expo SDK 58's bundledNativeModules names. Expo Go ships its native side.
+  '@expo/ui': '~58.1.0',
 };
 
 export const expoAppFiles: Files = {
