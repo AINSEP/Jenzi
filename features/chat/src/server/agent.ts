@@ -451,7 +451,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       signal.throwIfAborted();
       const selection = await launchSelection(turn.selection);
       signal.throwIfAborted();
-      scope.appEntries = scope.workspace?.snapshot.platform === 'react' && await workspace.appEntriesAvailable(scope.workspace.id);
+      scope.appEntries = !!scope.workspace && await workspace.appEntriesAvailable(scope.workspace.id);
       const tools = toolPorts.catalogForScope(Boolean(scope.workspace), scope.appEntries, !!scope.previewRepair);
       const toolScope = createHash('sha256').update(JSON.stringify([scope.cwd, scope.workspace?.snapshot.platform, tools, launchOptions(scope.preferSubagents, selection.agentId, agyApproved, !!scope.previewRepair), ...(scope.folders?.length ? [scope.folders] : [])])).digest('hex');
       const session = conversationId ? sessions.begin({ conversationId, key: sessionKey(selection, toolScope),
@@ -495,7 +495,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   async function bindHostedTools({ runId, scope, signal }: { runId: string; scope: Scope; signal: AbortSignal }) {
     const scopeOf = ({ runId: id }: { runId: string }) => id === runId && !signal.aborted ? scope : null;
     const registry = createToolRegistry({});
-    scope.appEntries = scope.workspace?.snapshot.platform === 'react' && await workspace.appEntriesAvailable(scope.workspace.id);
+    scope.appEntries = !!scope.workspace && await workspace.appEntriesAvailable(scope.workspace.id);
     const allowed = new Set(toolPorts.catalogForScope(Boolean(scope.workspace), scope.appEntries, !!scope.previewRepair).map(({ tool }) => tool));
     // Same scoped registrations and policy as the CLI bridge. No native CLI or browser capabilities.
     for (const registration of toolPorts.registrations(scopeOf, operator.id)) {

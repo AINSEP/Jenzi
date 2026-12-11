@@ -21,6 +21,7 @@ import { AppUnavailable, routeAppId, useAppNav } from '../composition/app-nav';
 import { ShellSidebar, assistantIcon, navIcons } from '../composition/sidebar';
 import { panelNavigation, stepPageHistory, useHistoryNav } from './history.hooks';
 import { PageHeader } from '../shared/PageHeader';
+import { hasReactWeb } from '../shared/contracts';
 import { appAdminSection } from '../shared/shell-pages';
 import { navigation, themeEnvironment, useLocalSession, useShell, useShellDock, useShellTheme, useSkipLinkFocus, useTranslatedNav, subscribePluginRefresh } from './hooks';
 
@@ -174,7 +175,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
       render: () => unavailable ? <AppUnavailable title="Secrets" />
         : <Secrets appId={appNav.status === 'ready' ? routeAppId(pathname, query) : undefined} /> },
     { id: 'ship', description: 'Ship the saved React app',
-      render: () => appNav.app?.platform === 'react' ? <ShippingPage id={appNav.app.id} appName={appNav.app.name} />
+      render: () => appNav.app && hasReactWeb(appNav.app) ? <ShippingPage id={appNav.app.id} appName={appNav.app.name} />
         : appNav.status === 'loading' ? <p role="status">{t('Loading…')}</p> : <AppUnavailable title="Ship" /> },
     { id: 'app-admin', description: 'The app’s own local Admin',
       render: () => appNav.app ? <AppAdminPage app={appNav.app} section={appAdminSection(query.get('section'))}

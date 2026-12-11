@@ -6,7 +6,7 @@ import { dirname, join, sep } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
 import { createGuardedFileReader, createNodeGuardedReaderFilesystem, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { openFileTreeProject, ProjectError, type FileChange, type FileTreeProject, type ProjectFilesystemPort, type RevisionToken } from '@jini-ai/vibecoding/node';
-import { appFaces, facesManifestPath, summaryFaces, inSourceRoots, isEditableSourcePath, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { appFaces, facesManifestPath, hasReactWeb, summaryFaces, inSourceRoots, isEditableSourcePath, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { dependencyPins, installPackage, type packagePin } from './dependencies.ts';
 import { facesScaffold, planFaceAddition } from './add-face.ts';
@@ -220,8 +220,9 @@ export function createProjects({ location, summary, root, setPlatform }: {
     return withFileLock({ lockPath: deps + '.lock', run: async () => {
       const { files, platform, revision } = await readSource(id, signal);
       const layout = sourceLayout(Object.keys(files));
-      if (platform !== 'react' || !files[sourceLayouts[layout].react.entry]) throw new ToolInputError({ message: 'Save a React web app before shipping.' });
-      const scaffold = layout === 'faces' ? appFacesFiles : appFiles;
+      if (!hasReactWeb({ platform, faces: appFaces(platform, files) }) || !files[sourceLayouts[layout].react.entry]) throw new ToolInputError({ message: 'Save a React web app before shipping.' });
+      const scaffold = { ...layout === 'faces' ? appFacesFiles : appFiles };
+      delete scaffold[facesManifestPath];
       const manifest = JSON.parse(scaffold['package.json']!);
       const pins = await dependencyPins(deps);
       // Built-ins resolve from the shell first in Preview. Export those same exact versions.
@@ -426,7 +427,7 @@ export function createProjects({ location, summary, root, setPlatform }: {
     const building = preview.pendingBuild(id);
     const writing = Promise.resolve().then(async () => {
       if (building) await waitForWork(building.catch(() => {}), signal);
-      if ((await summary(id)).platform !== 'react') {
+      if (!hasReactWeb(await summary(id))) {
         throw new ToolInputError({ message: 'Preview packages are only supported for React web apps.' });
       }
       await installPackage(location(id), pin, registry, signal);
@@ -491,7 +492,7 @@ export function createProjects({ location, summary, root, setPlatform }: {
       ]);
       if (!directory.isDirectory() || canonicalDir !== join(profile, id) || !metadata.isFile()) return false;
       const app = await summary(id);
-      return app.id === id && app.platform === 'react' && !removing.has(id);
+      return app.id === id && hasReactWeb(app) && !removing.has(id);
     } catch { return false; }
   }
 

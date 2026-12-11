@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { appKind, appKindLabels, platformFaces, type AppSummary } from '../../shared/contracts';
+import { appKind, appKindLabels, hasReactWeb, platformFaces, type AppSummary } from '../../shared/contracts';
 import { designPath } from '../../shared/design';
 import { workspacePath } from '../../shared/paths';
 import { appAdminPath, appAdminSection, carriesAppId, expoPath, pagePaths, shellPage, shippingPath, workspaceLandingPath, type AppAdminSection } from '../../shared/shell-pages';
@@ -29,13 +29,13 @@ function appSections(app: AppSummary, pathname: string, query: URLSearchParams):
   }
   sections.push({ id: 'app-secrets', label: 'Secrets', href: pagePaths.secrets + '?app=' + encodeURIComponent(app.id),
     icon: 'key-2-line', active: pathname === pagePaths.secrets });
-  if (app.platform === 'react') sections.push({ id: 'app-ship', label: 'Ship', href: shippingPath(app.id),
+  if (hasReactWeb(app)) sections.push({ id: 'app-ship', label: 'Ship', href: shippingPath(app.id),
     icon: 'rocket-line', active: pathname === pagePaths.ship });
   const adminSection = pathname === pagePaths['app-admin'] ? appAdminSection(query.get('section')) : undefined;
   const localAdmin = pathname === pagePaths['app-admin'] && query.get('local') === '1';
   for (const [section, label, icon] of adminRows) {
     sections.push({ id: 'app-admin-' + section, label, href: appAdminPath(app.id, section, localAdmin), icon,
-      active: adminSection === section, admin: true, soon: app.platform !== 'react' || section === 'settings' });
+      active: adminSection === section, admin: true, soon: !hasReactWeb(app) || section === 'settings' });
   }
   return sections;
 }

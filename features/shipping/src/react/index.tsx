@@ -38,7 +38,7 @@ export function SourceDownload({ download }: { download: () => Promise<{ url: st
   const state = useSourceDownload(download);
   return <section className="site-transfer" aria-labelledby="ship-source">
     <h2 className="site-transfer-subtitle" id="ship-source">Source ZIP</h2>
-    <p className="site-transfer-lead">Download the saved React source and exact dependency pins as a runnable Vite project.</p>
+    <p className="site-transfer-lead">Ship exports only the web face and its shared code. Download the saved React source and exact dependency pins as a runnable Vite project.</p>
     <div className="site-export-actions">
       <Button variant="primary" disabled={state.busy} aria-busy={state.busy} onPress={() => void state.start()}>
         {state.busy ? 'Preparing ZIP…' : 'Download ZIP'}

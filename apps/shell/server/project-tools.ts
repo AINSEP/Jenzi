@@ -22,7 +22,7 @@ import { ToolInputError, ToolInputNormalizationError, type AgentToolDefinition, 
 import { sanitizeCustomModel } from '@jini-ai/agent-runtime';
 import { findCapabilityInputError, type CapabilityDef, type CapabilityInputSchema } from '@jini-ai/core/contracts/capabilities';
 import { DEFAULT_CONFIRMATION_TTL_MS, type ConfirmationSurfaceSpec } from '@jini-ai/ui/mcp-ui/surfaces';
-import { appFaces, appKind, appPlatforms, summaryFaces, FacesManifestError, type AppFaces, sourceLayout, unverifiedUndoTitle, unverifiedUndoDescription, type AppPlatform, type AppSummary, type Files, type Operations, type PhonePreviewStatus, type PreviewObservation, type PreviewStatus, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { appFaces, appKind, appPlatforms, hasReactWeb, summaryFaces, FacesManifestError, type AppFaces, sourceLayout, unverifiedUndoTitle, unverifiedUndoDescription, type AppPlatform, type AppSummary, type Files, type Operations, type PhonePreviewStatus, type PreviewObservation, type PreviewStatus, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { designPath, type OpenBoard } from '../src/shared/design.ts';
 import { appAdminPath, appAdminSection, appAdminSections, pagePaths, workbenchTab, workbenchTabId, workspaceLandingPath, workspacePhonePath, type PageContext } from '../src/shared/shell-pages.ts';
 import { needsApproval, type ToolEffect } from '../src/shared/engine-policy.ts';
@@ -448,7 +448,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       case 'workspace.backend_admin': {
         const app = await apps.find(input.id);
         const section = input.section === undefined ? 'people' : appAdminSection(input.section);
-        if (!section || app.platform !== 'react') throw new BadRequest('Choose a React app Admin section.');
+        if (!section || !hasReactWeb(app)) throw new BadRequest('Choose a React app Admin section.');
         const entry = input.entry === undefined ? undefined : string(input.entry, 200);
         if (entry !== undefined && (section !== 'content' || !/^[\w-]*$/.test(entry))) throw new BadRequest('Choose a record slug in Content.');
         const status = await appBackend.status(app.id);
@@ -463,7 +463,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         signal.throwIfAborted();
         if (tool === 'workspace.backend_stop') return appBackend.stop(app.id);
         if (tool === 'workspace.backend_status') return appBackend.status(app.id);
-        if (app.platform !== 'react') throw new BadRequest('Local app data is available only for React web apps.');
+        if (!hasReactWeb(app)) throw new BadRequest('Local app data is available only for React web apps.');
         return appBackend.enable(app.id);
       }
       case 'workspace.board': {
@@ -794,8 +794,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
           if (tool === 'workspace.add_package') {
             packagePin(object(input));
             packageRegistry(registry);
-            if (!scope.workspace || (await apps.summary(scope.workspace.id)).platform !== 'react') {
-              throw new ToolInputNormalizationError({ message: 'Preview packages are not yet supported for Expo or linked apps.' });
+            if (!scope.workspace || !hasReactWeb(await apps.summary(scope.workspace.id))) {
+              throw new ToolInputNormalizationError({ message: 'Preview packages require a React web face.' });
             }
           }
           return 'allow';
@@ -835,7 +835,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     stopPhonePreview: (id: string) => stopLivePhonePreview(expo.phone, id),
     engineToolCatalog: (workspace: boolean, appEntries?: boolean, repair?: boolean) =>
       engineToolCatalog(workspace, appEntries, !!readMemorySnapshot).filter(({ tool }) => !repair || repairTools.has(tool)),
-    appEntriesAvailable: appBackend.available,
+    appEntriesAvailable: async (id: string) => hasReactWeb(await apps.summary(id)) && await appBackend.available(id),
     expoInstalled: (platform: 'expo' | 'linked') => platform === 'linked' ? expo.linked.installed() : expo.installed(),
     installApprovedExpo: (platform: 'expo' | 'linked', signal: AbortSignal) =>
       platform === 'linked' ? expo.linked.installApproved(signal) : expo.installApproved(signal),

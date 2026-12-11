@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { ToolInputError } from '@jini-ai/core';
 import { createShippingOperations, shippingCapabilities, ShippingInputError, type BackupPushResult, type ShippingTransport, type SourcePushReceipt } from '@jenzi/shipping/server';
 import type { bindSecrets } from './secrets.ts';
-import { appIdPattern, type AppSummary, type Operations } from '../../../src/shared/contracts.ts';
+import { hasReactWeb, appIdPattern, type AppSummary, type Operations } from '../../../src/shared/contracts.ts';
 import { shippingPath } from '../../../src/shared/shell-pages.ts';
 import type { createProjects } from '../../projects.ts';
 import type { bindAppBackend } from './app-backend.ts';
@@ -32,7 +32,7 @@ export function bindShipping({ projects, appBackend, origin, ownerId, secrets, t
   async function app(value: unknown) {
     if (typeof value !== 'string' || !appIdPattern.test(value)) throw new ToolInputError({ message: 'Choose a React web app to ship.' });
     const found = await projects.summary(value).catch(error => { if (error?.code !== 'ENOENT') throw error; });
-    if (!found || found.platform !== 'react' || (await appBackend.status(value)).state !== 'disabled') {
+    if (!found || !hasReactWeb(found) || (await appBackend.status(value)).state !== 'disabled') {
       throw new ToolInputError({ message: 'Shipping is available only for React web apps without a local backend.' });
     }
     return found;

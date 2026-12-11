@@ -17,7 +17,7 @@ import { createSseStream } from '@jini-ai/core/contracts/server';
 import { createInactivityWatchdog } from '@jini-ai/daemon';
 import { sendWebResponse } from '@jini-ai/http-kit/node-bridge';
 import { createConfirmationStore, renderConfirmationDocument } from '@jini-ai/ui/mcp-ui/surfaces';
-import { FacesManifestError, summaryFaces, appIdPattern, engineNames, phonePreviewOperation, type AgentReply, type EngineId, type EngineSelection, type PreviewArtifact, type PreviewRuntimeReport, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { appFaces, hasReactWeb, FacesManifestError, summaryFaces, appIdPattern, engineNames, phonePreviewOperation, type AgentReply, type EngineId, type EngineSelection, type PreviewArtifact, type PreviewRuntimeReport, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { maxPreviewErrorLength, previewRenderFailureMessage, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { bindChat, operator } from './composition/slices/chat.ts';
 import { attachedFolders, bindFolders, FolderPickerBusy } from './composition/slices/chat-folders.ts';
@@ -417,8 +417,8 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     return view?.notify && !view.deliberatelyClosed && view.id === id && view.windowId === windowId && view.shown?.visible ? view : undefined;
   }
 
-  function repairCandidate(id: string, { platform, revision }: Pick<WorkspaceSource, 'platform' | 'revision'>, view: PreviewConnection) {
-    if (platform !== 'react') return;
+  function repairCandidate(id: string, { platform, files, revision }: WorkspaceSource, view: PreviewConnection) {
+    if (!hasReactWeb({ platform, faces: appFaces(platform, files) })) return;
     const shown = view.shown!;
     const build = projects.lastBuild(id);
     const error = shown.artifact.revision === revision.revisionId && view.errors.find(row =>
@@ -426,7 +426,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     const diagnostic: RepairDiagnostic | undefined = build?.revision === revision.revisionId && !build.ok && build.error
       ? { phase: 'build', kind: 'compile', message: redactPreviewMessage(build.error, maxPreviewErrorLength) }
       : error ? { phase: 'runtime', kind: error.kind, message: error.message } : undefined;
-    return diagnostic?.message ? { platform, diagnostic, revision,
+    return diagnostic?.message ? { platform: 'react' as const, diagnostic, revision,
       frameKey: diagnostic.phase === 'runtime' ? shown.artifact.key : undefined } : undefined;
   }
 
@@ -435,7 +435,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     if (!shownRepairView(viewId, id, windowId)) return {};
     const source = await projects.readSource(id, signal);
     const view = shownRepairView(viewId, id, windowId);
-    if (source.platform !== 'react' || !view || view.shown?.version !== input.leaseVersion) return {};
+    if (!hasReactWeb({ platform: source.platform, faces: appFaces(source.platform, source.files) }) || !view || view.shown?.version !== input.leaseVersion) return {};
     const { revision } = source;
     const shown = view.shown!;
     if (input.observed === true && shown.artifact.key) view.observedKey = shown.artifact.key;

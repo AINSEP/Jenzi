@@ -7,7 +7,7 @@ import type { SqliteOpener } from '@jini-ai/core/contracts/storage';
 import { createNodeDispatcher, sendWebResponse } from '@jini-ai/http-kit/node-bridge';
 import { createMemoryCounterStore, createRateLimiter } from '@jini-ai/http-kit/rate-limit';
 import { createConfirmationStore } from '@jini-ai/ui/mcp-ui/surfaces';
-import { appIdPattern, type AppSummary } from '../../../src/shared/contracts.ts';
+import { hasReactWeb, appIdPattern, type AppSummary } from '../../../src/shared/contracts.ts';
 import { routeHost } from '../../daemon-http.ts';
 import type { AppBackendStatus } from '@jenzi/app-backend/server';
 import type { OwnerEntriesAccess } from '@jenzi/app-backend/server/tools';
@@ -89,7 +89,7 @@ export function bindAppBackend(dataDir: string, origin: string, reporter: ErrorR
       if (!id || !appIdPattern.test(id)) return answer(404, 'App Admin not found.');
       try {
         const app = await readApp(id).catch(error => { if (error?.code === 'ENOENT') return undefined; throw error; });
-        if (app?.id !== id || app.platform !== 'react') return answer(404, 'App Admin not found.');
+        if (app?.id !== id || !hasReactWeb(app)) return answer(404, 'App Admin not found.');
         const result = await (await service()).use(id, async ({ kernel, outbox }) => {
           const { ownerRoutes, entryRoutes } = await import('@jenzi/app-backend/server');
           const dispatcher = createNodeDispatcher({}, { reporter });
