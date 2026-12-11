@@ -124,10 +124,19 @@ test('Preview by kind: Web shows the page, Mobile the phone QR by itself, Both a
   assert.doesNotMatch(await phone.innerText(), /tested on a (?:device|phone)/i);
   for (const store of ['App Store', 'Google Play']) await phone.getByRole('link', { name: store, exact: true }).waitFor();
   await assertNoPhoneWebBox();
+  const startsBeforeStop = await page.evaluate(() => window.phoneStarts);
   await phone.getByRole('button', { name: 'Stop phone preview' }).click();
   await show.waitFor();
   await qr.waitFor({ state: 'hidden' });
-  assert.equal(await page.evaluate(() => window.phoneStarts), 1, 'Stop keeps the phone preview off');
+  // CI 48702327239: an explicit Stop was undone by the auto-start. Leaving the Preview tab and coming back
+  // remounts the panel; Stop must still hold until the owner clicks Show.
+  const workbench = page.getByRole('tablist', { name: 'Workbench views' });
+  await workbench.getByRole('tab', { name: 'Code', exact: true }).click();
+  await workbench.getByRole('tab', { name: 'Preview', exact: true }).click();
+  await show.waitFor();
+  await page.waitForTimeout(1500); // the auto-start would have fired by now
+  assert.equal(await page.evaluate(() => window.phoneStarts), startsBeforeStop, 'Stop keeps the phone preview off');
+  assert.equal(await qr.count(), 0, 'Stop keeps the QR hidden after the panel comes back');
   assert.equal(await page.getByRole('tablist', { name: 'Preview face' }).count(), 0, 'Mobile has no Web | Phone switch');
   assert.equal(await web.count(), 0, 'Mobile shows no web page');
 
