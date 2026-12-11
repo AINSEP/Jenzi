@@ -29,6 +29,29 @@ describe('one phone preview at a time', () => {
     expect(phone.status('app-1')).toBe('stopped');
   });
 
+  // Codex verify (slice 1, round 2): with app-1 already sharing, two restarts of app-1 arrived together.
+  // Both waited for the old session, then the slower one found the faster one's new session and failed.
+  it('two restarts of a sharing app at once end with the later one sharing and neither failing', async () => {
+    const phone = phonePreview();
+    const sent: string[] = [];
+    const owner = new AbortController();
+    const sharing = phone.open({ id: 'app-1', signal: owner.signal, send: url => sent.push('sharing ' + url), prepare });
+    await vi.waitFor(() => expect(phone.status('app-1')).toBe('ready'));
+    const earlier = new AbortController();
+    const later = new AbortController();
+    const restarts = [
+      phone.open({ id: 'app-1', signal: earlier.signal, send: url => sent.push('earlier ' + url), prepare }),
+      phone.open({ id: 'app-1', signal: later.signal, send: url => sent.push('later ' + url), prepare }),
+    ];
+    await expect(sharing).resolves.toBeUndefined();
+    await expect(restarts[0]).resolves.toBeUndefined();
+    await vi.waitFor(() => expect(sent).toContain('later exp://192.0.2.10:8081'));
+    expect(phone.status('app-1')).toBe('ready');
+    later.abort();
+    await expect(restarts[1]).resolves.toBeUndefined();
+    expect(phone.status('app-1')).toBe('stopped');
+  });
+
   it('a different app still waits for the owner to close the running phone preview', async () => {
     const phone = phonePreview();
     const owner = new AbortController();
