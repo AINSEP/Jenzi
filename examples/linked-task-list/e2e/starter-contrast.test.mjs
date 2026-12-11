@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, realpath, symlink } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { extname, join } from 'node:path';
@@ -11,6 +11,9 @@ import { initialBoard, reduceBoard } from '../core/logic.ts';
 
 const example = fileURLToPath(new URL('../', import.meta.url));
 const builder = fileURLToPath(new URL('../../../features/preview/src/server/linked-web-build.mjs', import.meta.url));
+// The Both web face builds from Jenzi's own packages, as managed Preview does. The example's own node_modules exists
+// only where someone ran npm ci in it, which the CI test shards don't.
+const shellModules = fileURLToPath(new URL('../../../apps/shell/node_modules', import.meta.url));
 const scratch = process.env.JENZI_TEST_SCRATCH ?? join(homedir(), '.local/share/jenzi-test-scratch/fix-starter-contrast');
 const mime = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
 const minimum = 3;
@@ -34,7 +37,11 @@ test('starter opens on Ledger and contrast meets 3:1 for Ledger, Pinboard Bold p
   const tmp = join(scratchRun, 'browser-tmp');
   await mkdir(tmp);
   const env = { ...process.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp };
-  execFileSync(process.execPath, [builder, example, dist, './', origin, '', 'web', 'core'], { env, stdio: 'inherit' });
+  // Like managed Preview: copy the faces into a canonical stage (Rollup resolves HTML entries through symlinks).
+  const stage = await realpath(await mkdtemp(join(scratchRun, 'stage-')));
+  for (const folder of ['web', 'core']) await cp(join(example, folder), join(stage, folder), { recursive: true });
+  await symlink(shellModules, join(stage, 'node_modules'), 'dir');
+  execFileSync(process.execPath, [builder, stage, dist, './', origin, '', 'web', 'core'], { env, stdio: 'inherit' });
 
   let board = initialBoard;
   const server = createServer(async (req, res) => {
