@@ -52,6 +52,35 @@ jobs:
         with:
           name: fixture-tools-${{ matrix.shard }}
           path: .ci/fixture-tools-${{ matrix.shard }}/*.json
+  # The Both starter, compiled for real: its own lockfile, a type check of each face, the core/ import
+  # lint, and the phone face bundled for Android and iPhone (never web). The fixture suite cannot do this.
+  linked-starter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      EXPO_NO_TELEMETRY: '1'
+    defaults:
+      run:
+        shell: bash
+        working-directory: examples/linked-task-list
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+          cache: npm
+          cache-dependency-path: examples/linked-task-list/package-lock.json
+      # Same flags Jenzi uses when it installs the starter's packages for a preview.
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Type-check core, web and mobile (tsrs)
+        run: |
+          for project in . web mobile; do npx --yes --package=tsrs@7.1.0-rc.2 tsrs --noEmit -p "$project"; done
+      - name: Lint with the starter's oxlint.json
+        run: npx --yes oxlint@1.95.0 -c oxlint.json core web/src mobile/src
+      - name: Bundle the phone face for Android and iPhone
+        working-directory: examples/linked-task-list/mobile
+        run: npx expo export --platform android --platform ios --output-dir "$RUNNER_TEMP/phone-export"
   tool-coverage:
     needs: test
     runs-on: ubuntu-latest
