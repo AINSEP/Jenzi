@@ -67,8 +67,12 @@ test('the rendered Start phone control has an owner-only parity exemption', { ti
     receive(operation);
     await route.abort(); // Capture the actual control operation without starting a LAN share.
   });
+  const phoneLogs = []; // DIAG
+  tab.on('console', message => { if (message.text().startsWith('[phone-diag]')) phoneLogs.push(message.text().slice(0, 400)); }); // DIAG
   await start.click();
-  const operation = await invoked;
+  const operation = await Promise.race([invoked, new Promise(resolve => setTimeout(resolve, 40_000))]); // DIAG
+  if (!operation) throw new Error('No phone call: ' + JSON.stringify({ // DIAG
+    text: await tab.getByRole('region', { name: 'Real phone preview' }).first().innerText().catch(() => ''), logs: phoneLogs.slice(-20) })); // DIAG
   assert.deepEqual(parity['workspace.phone_panel'], { tool: 'workspace.phone_qr' });
   assert.ok(![...engineToolCatalog(false), ...engineToolCatalog(true)].some(({ tool }) => tool === operation),
     `${operation} must not be a delegated tool`);

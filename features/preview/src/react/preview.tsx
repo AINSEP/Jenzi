@@ -74,6 +74,7 @@ function RepairOutcome({ state }: { state: WorkspacePreviewModel['repair']['stat
 function WorkspacePhonePreview({ input, model }: { input: WorkspacePreviewInput; model: WorkspacePreviewModel }) {
   const { app, host, active, phonePrompted } = input;
   if (!active || (model.poppedOut && !phonePrompted)) return null;
+  console.debug('[phone-diag] workspace phone', JSON.stringify({ face: model.face.face, updating: model.preview.updating, needsExpoSdk: model.preview.needsExpoSdk, active, poppedOut: model.poppedOut })); // DIAG
   if (model.face.face !== 'phone') return null;
   return <PhonePreview startPhone={host.startPhone} key={app.id} id={app.id} standalone
     needsExpoSdk={model.preview.needsExpoSdk} prompted={phonePrompted} autoStart={!model.preview.updating} />;
