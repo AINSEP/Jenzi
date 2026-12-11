@@ -3,7 +3,7 @@ import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { readFile, readdir } from 'node:fs/promises';
 import { test } from 'node:test';
 import { engineToolCatalog } from '../server/project-tools.ts';
-import { workspacePhonePath } from '../src/shared/shell-pages.ts';
+import { workspaceLandingPath } from '../src/shared/shell-pages.ts';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
 test('the parity audit checks only the tool roster supplied by its caller', async () => {
@@ -55,8 +55,10 @@ test('the rendered Start phone control has an owner-only parity exemption', { ti
   const { parity } = await import('../server/tool-parity.ts');
   const { call, page } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
   const { id } = await call('apps.create', { name: 'Start control parity', platform: 'linked' });
-  const tab = await page(workspacePhonePath(id));
-  const start = tab.getByRole('button', { name: 'Start phone preview', exact: true });
+  // Spec web-mobile-both: a Both app's Phone face starts the phone preview by itself, so open
+  // Preview on its Web face, then pick Phone once the call is captured.
+  const tab = await page(workspaceLandingPath(id, 'Preview'));
+  const start = tab.getByRole('tablist', { name: 'Preview face' }).getByRole('tab', { name: 'Phone', exact: true });
   let receive;
   const invoked = new Promise(resolve => { receive = resolve; });
   await tab.route('**/api/tools/call', async route => {
