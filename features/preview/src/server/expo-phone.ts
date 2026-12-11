@@ -17,7 +17,10 @@ export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone
     prepare: (signal: AbortSignal) => Promise<{ app: { name: string }; files: Files; linked?: LinkedPhone }>;
   }) {
     if (session) {
-      if (!session.signal.aborted) throw new Error('Close the other phone preview in Jenzi before opening a new one.');
+      // The same app asking again (a reload, or the page re-running its effects) replaces its own earlier start,
+      // even when that start's cancel hasn't reached the server yet. Another app still waits for the owner.
+      if (session.id === id) session.controller.abort();
+      else if (!session.signal.aborted) throw new Error('Close the other phone preview in Jenzi before opening a new one.');
       await session.done.catch(() => {});
     }
     requestSignal.throwIfAborted();
