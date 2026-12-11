@@ -156,6 +156,17 @@ test('two-tab sidebar: the kind label sits beside the app name and the Expo row 
     await head.locator('.jenzi-app-nav-name', { hasText: app.name }).waitFor(visible);
     await head.locator('.jenzi-app-nav-kind').waitFor(visible);
     assert.equal((await head.locator('.jenzi-app-nav-kind').innerText()).trim(), kind, `${app.name} is labelled ${kind}`);
+    // Codex verify (slice 1): at the default sidebar width the badges squeezed "Dock Check" and "Garden Log"
+    // into an ellipsis. A short name must show whole; the badges move instead.
+    await tab.evaluate(() => document.fonts.ready);
+    const fit = await head.locator('.jenzi-app-nav-name').evaluate(select => {
+      const style = getComputedStyle(select);
+      const ctx = document.createElement('canvas').getContext('2d');
+      ctx.font = style.font;
+      const room = select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      return { text: ctx.measureText(select.selectedOptions[0].text).width, room };
+    });
+    assert.ok(fit.text <= fit.room, `${app.name} is cut off beside its badges (${Math.ceil(fit.text)}px text, ${Math.floor(fit.room)}px room)`);
     await panel.getByRole('link', { name: 'Build', exact: true }).waitFor(visible);
     assert.equal(await panel.getByRole('link', { name: 'Expo', exact: true }).count(), Number(expoRow),
       `${app.name} (${kind}) ${expoRow ? 'shows' : 'hides'} the Expo row`);
