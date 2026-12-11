@@ -8,7 +8,7 @@ import { runPhonePreview } from '../src/server/expo-phone-lan.ts';
 // A stand-in for `expo start --lan`: Metro on every interface, answering any path and logging what it got.
 // The phone preview must start it the normal Expo way and put nothing in front of it.
 const fakeExpoCli = String.raw`
-import { appendFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 const port = Number(process.argv[process.argv.indexOf('--port') + 1]);
 writeFileSync('started.json', JSON.stringify({ argv: process.argv.slice(2), env: {
@@ -16,10 +16,23 @@ writeFileSync('started.json', JSON.stringify({ argv: process.argv.slice(2), env:
   EXPO_PACKAGER_PROXY_URL: process.env.EXPO_PACKAGER_PROXY_URL,
   EXPO_PUBLIC_BOARD_API: process.env.EXPO_PUBLIC_BOARD_API,
 } }));
+// Like Metro: the manifest at / names the platform's bundle, and a bundle that fails to compile answers 500.
+const failing = existsSync('bundle-fails.txt') ? readFileSync('bundle-fails.txt', 'utf8').trim() : '';
 createServer((req, res) => {
   appendFileSync('requests.log', req.url + '\n');
   if (req.url === '/status') return res.end('packager-status:running');
-  res.end('metro');
+  const platform = req.headers['expo-platform'];
+  if (req.url === '/' && platform) {
+    res.setHeader('Content-Type', 'application/json');
+    return res.end(JSON.stringify({ launchAsset: { url: 'http://' + process.env.REACT_NATIVE_PACKAGER_HOSTNAME + ':' + port
+      + '/index.bundle?platform=' + platform + '&dev=true&hot=false&lazy=true&transform.engine=hermes' } }));
+  }
+  const bundle = /^\/index\.bundle\?platform=(\w+)&/.exec(req.url ?? '')?.[1];
+  if (bundle && bundle === failing) {
+    res.writeHead(500, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ type: 'UnableToResolveError', message: 'Unable to resolve module ./Missing from src/App.tsx' }));
+  }
+  res.end(bundle ? '__d(function bundle(){});' : 'metro');
 }).listen(port, '0.0.0.0', () => console.log('Waiting on http://localhost:' + port));
 `;
 
@@ -40,10 +53,12 @@ const listenTcp = (server: Server, port: number, host: string) => new Promise<vo
 
 type Board = (req: IncomingMessage, res: ServerResponse, origin: string) => Promise<void>;
 
-async function startPhone(board?: Board) {
+/** Starts the phone preview against the fake Expo CLI, without waiting for its QR. */
+async function launchPhone(board?: Board, { failingBundle }: { failingBundle?: 'android' | 'ios' } = {}) {
   const cwd = await mkdtemp(join(process.env.JENZI_TEST_TMP ?? tmpdir(), 'jenzi-phone-lan-'));
   const cli = join(cwd, 'fake-expo-cli.mjs');
   await writeFile(cli, fakeExpoCli);
+  if (failingBundle) await writeFile(join(cwd, 'bundle-fails.txt'), failingBundle);
   const controller = new AbortController();
   const roles: string[] = [];
   let sent!: (url: string) => void;
@@ -59,6 +74,11 @@ async function startPhone(board?: Board) {
   });
   const stop = async () => { controller.abort(); await run.catch(() => undefined); };
   cleanups.push(async () => { await stop(); await rm(cwd, { recursive: true, force: true }); });
+  return { cwd, roles, run, qr, stop };
+}
+
+async function startPhone(board?: Board) {
+  const { cwd, roles, run, qr, stop } = await launchPhone(board);
   const url = await Promise.race([qr, run.then(() => { throw new Error('The phone preview stopped before it was ready'); })]);
   const started = JSON.parse(await readFile(join(cwd, 'started.json'), 'utf8')) as { argv: string[]; env: Record<string, string | undefined> };
   const requests = async () => (await readFile(join(cwd, 'requests.log'), 'utf8')).split('\n').filter(Boolean);
@@ -89,6 +109,24 @@ describe('phone preview on the LAN', () => {
     const before = (await requests()).length;
     for (const path of paths) expect((await fetch(origin + path)).status, path).toBe(200);
     expect((await requests()).slice(before)).toEqual(paths);
+  }, 30_000);
+
+  // Spec (web-mobile-both): the QR appears only after the real Expo Go bundle compiles for Android and for iOS.
+  it('fetches the Android and iOS bundles named by Expo Go manifests before it sends the QR', async () => {
+    const { requests } = await startPhone();
+    const seen = await requests();
+    for (const platform of ['android', 'ios']) {
+      expect(seen.some((path) => path.startsWith('/index.bundle?platform=' + platform + '&')), platform).toBe(true);
+    }
+    expect(seen.filter((path) => path === '/').length, 'One Expo Go manifest per platform').toBe(2);
+  }, 30_000);
+
+  it('shows no QR and names the platform when a bundle does not compile', async () => {
+    let sent = false;
+    const phone = await launchPhone(undefined, { failingBundle: 'ios' });
+    void phone.qr.then(() => { sent = true; });
+    await expect(phone.run).rejects.toThrow(/iPhone bundle did not compile.*Unable to resolve module \.\/Missing/);
+    expect(sent).toBe(false);
   }, 30_000);
 
   it('serves a linked app’s Board at a plain /board route on the LAN, and stops it with Metro', async () => {

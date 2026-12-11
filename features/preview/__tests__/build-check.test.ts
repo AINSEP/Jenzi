@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildCheck } from '../src/server/build-check.ts';
 
 // Codex verify (slice 1): the agent was told "built" for a Mobile app nothing compiled, and for an empty Web app.
-// Until the native bundle check lands, the reply says what was actually checked.
+// The reply says what was actually checked.
 describe('buildCheck', () => {
   it('does not call an empty app built', () => {
     for (const kind of ['web', 'mobile', 'both'] as const) {
@@ -17,6 +17,17 @@ describe('buildCheck', () => {
     expect(check.built).toBe(false);
     expect(check.checked).toMatch(/not compiled/i);
     expect(check.checked).toMatch(/phone preview/i);
+  });
+
+  // Slice 2: the phone preview checks the Android and iPhone bundles before its QR appears. Say so, and never claim a device run.
+  it('tells the agent the phone preview checks the bundles before the QR', () => {
+    for (const kind of ['mobile', 'both'] as const) {
+      const { checked } = buildCheck(kind, 2);
+      expect(checked).toMatch(/bundle/i);
+      expect(checked).toMatch(/Android/);
+      expect(checked).toMatch(/iPhone/);
+      expect(checked).not.toMatch(/tested on a (?:device|phone)/i);
+    }
   });
 
   it('calls Web built, and says a Both app\'s phone part is not compiled yet', () => {

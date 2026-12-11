@@ -119,6 +119,9 @@ test('Preview by kind: Web shows the page, Mobile the phone QR by itself, Both a
   await qr.waitFor();
   assert.equal(await show.count(), 0, 'The QR starts without a Show click');
   await phone.getByText(/Use the same Wi-Fi/).waitFor();
+  // Spec: the QR appears only after the bundle check, and Jenzi says "bundle checked", never "tested on a device".
+  await phone.getByText(/Bundle checked/).waitFor();
+  assert.doesNotMatch(await phone.innerText(), /tested on a (?:device|phone)/i);
   for (const store of ['App Store', 'Google Play']) await phone.getByRole('link', { name: store, exact: true }).waitFor();
   await assertNoPhoneWebBox();
   await phone.getByRole('button', { name: 'Stop phone preview' }).click();
