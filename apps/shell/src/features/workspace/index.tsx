@@ -9,6 +9,7 @@ type Model = ReturnType<typeof useWorkspace>;
 type View = typeof tabs[number];
 type EmptyPane = ComponentType<{ icon: string; children: ReactNode }>;
 type UsePreview = (input: {
+  faceControls: Model['faceControls'];
   active: boolean; phonePrompted: boolean; platform: AppSummary['platform']; showPreview: () => void;
 }) => { pane: ReactNode; updating: boolean };
 
@@ -137,7 +138,7 @@ export function Workspace({ app, agentUpdate, renameApp, useWorkspaceHook, usePr
   const model = useWorkspaceHook();
   const { onReply, setTab, phonePrompted } = model;
   const showPreview = useCallback(() => setTab('Preview'), [setTab]);
-  const preview = usePreview({ active: model.tab === 'Preview', phonePrompted,
+  const preview = usePreview({ faceControls: model.faceControls, active: model.tab === 'Preview', phonePrompted,
     platform: model.snapshot?.platform ?? app.platform, showPreview });
   useAgentWorkspaceUpdate({ agentUpdate, onReply });
   return (

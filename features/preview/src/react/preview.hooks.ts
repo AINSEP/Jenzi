@@ -3,6 +3,32 @@ import { useDebouncedHtmlPreview } from '@jini-ai/ui/admin-widgets';
 import type { PreviewRepairState, PreviewView } from '../contract.ts';
 import type { PreviewHost } from './host.ts';
 
+type FaceAction = 'web' | 'mobile' | 'undo';
+export type FaceControls = {
+  missingFace?: 'web' | 'mobile'; canUndo: boolean; disabled: boolean;
+  changeFace: (action: FaceAction) => Promise<void>;
+};
+
+export function useAddFace(controls: FaceControls, refreshApps: () => void, select: (face: 'web' | 'phone') => void) {
+  const [adding, setAdding] = useState(false);
+  const [error, setError] = useState('');
+  const action = controls.canUndo ? 'undo' : controls.missingFace;
+  async function add() {
+    if (!action || adding || controls.disabled) return;
+    setAdding(true);
+    setError('');
+    try {
+      await controls.changeFace(action);
+      refreshApps();
+      if (action !== 'undo') select(action === 'mobile' ? 'phone' : 'web');
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not change the app faces.');
+    } finally { setAdding(false); }
+  }
+  const label = action === 'undo' ? 'Remove the added face' : action === 'web' ? '+ Add web face' : '+ Add phone face';
+  return { available: !!action, label, add, adding, disabled: adding || controls.disabled, error };
+}
+
 /** Reconcile on publication, saves and reconnects. The connection owns the view's export pins. */
 export function usePreviewChanges(id: string, host: PreviewHost) {
   const [viewId] = useState(() => crypto.randomUUID());

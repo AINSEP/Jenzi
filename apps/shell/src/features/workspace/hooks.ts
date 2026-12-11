@@ -240,7 +240,21 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
   }
 
   const currentBuildError = buildError?.revisionId === snapshot?.revision.revisionId ? buildError?.message : undefined;
-  return { snapshot, tab, setTab, path, select, draft: draft?.content ?? null, setDraft, saving, save, error: error || currentBuildError || '',
+  const faces = snapshot && appFaces(snapshot.platform, files);
+  const canGrow = snapshot && (snapshot.platform === 'react' || snapshot.platform === 'expo')
+    && sourceLayout(Object.keys(files)) === 'faces' && Object.hasOwn(files, faces?.web ? 'web/index.html' : 'mobile/index.js');
+  const missingFace = canGrow && faces && faces.web !== faces.mobile ? (faces.web ? 'mobile' as const : 'web' as const) : undefined;
+  async function changeFace(face: 'web' | 'mobile' | 'undo') {
+    if (!snapshot) return;
+    const updated = face === 'undo'
+      ? await invoke('apps.remove_added_face', { id, revision: snapshot.revision })
+      : await invoke('apps.add_face', { id, face });
+    applySnapshot(updated);
+    if (selectedPath && !Object.hasOwn(updated.files, selectedPath)) setPath(undefined);
+  }
+  const faceControls = { faces: faces ?? undefined, missingFace, changeFace, canUndo: !!snapshot?.canRemoveAddedFace,
+    disabled: saving || busy || undoing || drafts.size > 0 };
+  return { snapshot, faceControls, tab, setTab, path, select, draft: draft?.content ?? null, setDraft, saving, save, error: error || currentBuildError || '',
     buildStatus, runPreviewAction, loadStarter, busy, phonePrompted, onReply, turns, undoTurn, undoing, turnStatus,
     undoOffer, cancelUndo };
 }

@@ -142,7 +142,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
     { id: 'apps', description: 'List apps', nav: { label: 'Apps', order: 2 },
       render: () => <AppsPage useAppsHook={() => apps} /> },
     { id: 'workspace', description: 'Build apps', render: () => unavailable ? <AppUnavailable title="Workspace" /> : activeApp
-      ? <WorkspaceWithPreview key={activeApp.id} app={activeApp} previewWindow={previewWindow} renameApp={apps.rename}
+      ? <WorkspaceWithPreview key={activeApp.id} app={activeApp} refreshApps={apps.refresh} previewWindow={previewWindow} renameApp={apps.rename}
           onRepair={repairPreview}
           terminal={<WorkspaceTerminal appId={activeApp.id} />}
           route={route} replaceRoute={replaceRoute}

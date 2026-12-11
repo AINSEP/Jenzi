@@ -22,9 +22,11 @@ function PreviewFaceSwitch({ face }: { face: PreviewFaceModel }) {
 
 function PreviewToolbar({ input, model }: { input: WorkspacePreviewInput; model: WorkspacePreviewModel }) {
   const { previewWindow, app, platform } = input;
-  const { preview, poppedOut, popoutButton } = model;
+  const { preview, poppedOut, popoutButton, addFace } = model;
   return <header className="preview-toolbar">
     <PreviewStatus updating={preview.updating} />
+    {!poppedOut && addFace.available && <Button variant="secondary" disabled={addFace.disabled}
+      onPress={() => void addFace.add()}>{addFace.label}</Button>}
     {!poppedOut && <IconButton ref={popoutButton} label={popoutLabel} variant="ghost"
       className="jini-tooltip" attrs={{ 'data-tooltip': popoutLabel, 'data-tooltip-placement': 'left' }}
       onPress={() => void previewWindow.open({ ...app, platform })}>
@@ -97,9 +99,10 @@ export function useWorkspacePreview(input: WorkspacePreviewInput) {
   const model = useWorkspacePreviewState(input);
   const pane = <div className="workbench-body preview-pane" role="tabpanel" aria-label="Preview" hidden={!active}>
     <PreviewToolbar input={input} model={model} />
-    <RepairDiagnostic input={input} model={model} />
-    <RepairOutcome state={model.repair.state} />
-    {active && !model.poppedOut && model.preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id} />}
+    {model.addFace.error && <p role="alert" className="page-error">{model.addFace.error}</p>}
+    {model.face.face === 'web' && <RepairDiagnostic input={input} model={model} />}
+    {model.face.face === 'web' && <RepairOutcome state={model.repair.state} />}
+    {active && !model.poppedOut && (model.face.face === 'phone' || app.platform === 'linked') && model.preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id} />}
     {!model.poppedOut && <PreviewFaceSwitch face={model.face} />}
     <WorkspacePhonePreview input={input} model={model} />
     <WorkspacePreviewSurface input={input} model={model} />
@@ -171,7 +174,7 @@ function LivePreviewWindow({ app, host }: { app: PreviewApp; host: PreviewHost }
       </Button>
     </header>
     <PreviewError error={closeError || preview.error} />
-    {preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id} />}
+    {(face.face === 'phone' || app.platform === 'linked') && preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id} />}
     <PreviewFaceSwitch face={face} />
     {face.face === 'phone' && <PhonePreview startPhone={host.startPhone} key={app.id} id={app.id} needsExpoSdk={preview.needsExpoSdk}
       autoStart={!preview.updating} />}

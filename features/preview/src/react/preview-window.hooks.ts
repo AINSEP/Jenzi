@@ -50,7 +50,7 @@ export function usePreviewWindow(desktop: DesktopPreview | undefined, livePrevie
           child.current = null;
           setAppId(undefined);
         }
-        const size = app.platform === 'expo' ? 'width=420,height=780' : 'width=1100,height=780';
+        const size = app.platform === 'expo' && !app.faces?.web ? 'width=420,height=780' : 'width=1100,height=780';
         const popup = window.open(livePreviewPath(app.id), 'jenzi-live-preview', `popup,${size}`);
         if (!popup) throw new Error('Allow pop-ups for Jenzi to open the preview.');
         child.current = popup;

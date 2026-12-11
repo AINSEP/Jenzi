@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { buildSrcDoc } from '@jini-ai/ui/renderers';
 import type { PreviewApp, PreviewHost, PreviewKind } from './host.ts';
-import { useLivePreview, usePreviewChanges, usePreviewErrors, usePreviewRepair } from './preview.hooks';
+import { type FaceControls, useAddFace, useLivePreview, usePreviewChanges, usePreviewErrors, usePreviewRepair } from './preview.hooks';
 import type { usePreviewWindow } from './preview-window.hooks';
 
 type CardMessage = {
@@ -88,6 +88,7 @@ export function useExpoDownloadApproval({ id, host }: { id: string; host: Previe
 }
 
 export type WorkspacePreviewInput = {
+  faceControls: FaceControls; refreshApps: () => void;
   app: PreviewApp; active: boolean; platform: PreviewApp['platform']; phonePrompted: boolean; showPreview: () => void;
   host: PreviewHost; connection: ReturnType<typeof usePreviewChanges>; previewWindow: ReturnType<typeof usePreviewWindow>;
   onRepair: (viewId: string, offer: string) => Promise<void>;
@@ -107,12 +108,13 @@ export function usePreviewFace(app: PreviewApp, host: PreviewHost, prompted = fa
   return { kind, face, select: (next: PreviewFace) => setPicked({ id: app.id, prompted, face: next }) };
 }
 
-export function useWorkspacePreviewState({ app, active, platform, phonePrompted, showPreview, connection, previewWindow, host, onRepair }: WorkspacePreviewInput) {
+export function useWorkspacePreviewState({ app, active, platform, faceControls, refreshApps, phonePrompted, showPreview, connection, previewWindow, host, onRepair }: WorkspacePreviewInput) {
   const poppedOut = previewWindow.appId === app.id;
   const face = usePreviewFace(app, host, phonePrompted);
-  const preview = useLivePreview(app.id, connection, host, active && !poppedOut);
-  const reactWorkspace = !poppedOut && platform === 'react';
-  const repair = usePreviewRepair(active && !poppedOut && face.kind === 'web', preview, host);
+  const addFace = useAddFace(faceControls, refreshApps, face.select);
+  const preview = useLivePreview(app.id, connection, host, active && !poppedOut && face.face === 'web');
+  const reactWorkspace = !poppedOut && (platform === 'react' || platform === 'expo') && face.face === 'web';
+  const repair = usePreviewRepair(active && reactWorkspace, preview, host);
   const [skipped, setSkipped] = useState<string>();
   const [repairError, setRepairError] = useState<{ offer: string; message: string }>();
   const sending = useRef(false);
@@ -137,7 +139,7 @@ export function useWorkspacePreviewState({ app, active, platform, phonePrompted,
     const frame = requestAnimationFrame(() => popoutButton.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, [poppedOut, showPreview]);
-  return { poppedOut, face, preview, reactWorkspace, repair, offer, skipped, setSkipped, repairError, sendingRepair, submitRepair, popoutButton };
+  return { poppedOut, face, addFace, preview, reactWorkspace, repair, offer, skipped, setSkipped, repairError, sendingRepair, submitRepair, popoutButton };
 }
 
 export function usePreviewFrame({ artifact, reportScope, host, onReport }: {
@@ -202,7 +204,8 @@ export function usePreviewEntry({ id, host }: { id: string; host: PreviewHost })
     const controller = new AbortController();
     void host.listApps(controller.signal).then((apps) => {
       const match = apps.find((app) => app.id === id);
-      if (match) setApp(match);
+      if (match?.facesError) setError(match.facesError);
+      else if (match) setApp(match);
       else setError('App not found.');
     }).catch((failure: Error) => { if (!controller.signal.aborted) setError(failure.message); });
     return () => controller.abort();
