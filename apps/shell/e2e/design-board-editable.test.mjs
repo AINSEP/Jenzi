@@ -74,7 +74,10 @@ test('the Design board offers drawing tools and zoom controls', { timeout: 120_0
 
   // A rectangle drawn beside the screens is saved with the board.
   const welcome = await box(card(tab, 'Welcome'));
-  await canvas.getByTestId('toolbar-rectangle').click();
+  // The toolbar paints the icon over the radio. The label owns the visible click target.
+  const rectangle = canvas.getByTestId('toolbar-rectangle');
+  await canvas.locator('label').filter({ has: tab.getByTestId('toolbar-rectangle') }).click();
+  assert.equal(await rectangle.isChecked(), true, 'The rectangle tool is selected');
   const at = { x: welcome.x + welcome.width / 2, y: welcome.y + welcome.height + 40 };
   await tab.mouse.move(at.x, at.y);
   await tab.mouse.down();
