@@ -16,15 +16,18 @@ export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone
     id: string; signal: AbortSignal; send: (url: string) => void;
     prepare: (signal: AbortSignal) => Promise<{ app: { name: string }; files: Files; linked?: LinkedPhone }>;
   }) {
-    if (session) {
-      // The same app asking again (a reload, or the page re-running its effects) replaces its own earlier start,
-      // even when that start's cancel hasn't reached the server yet. Another app still waits for the owner.
-      if (session.id === id) session.controller.abort();
-      else if (!session.signal.aborted) throw new Error('Close the other phone preview in Jenzi before opening a new one.');
-      await session.done.catch(() => {});
+    // The same app asking again (a reload, or the page re-running its effects) replaces its own earlier start,
+    // even when that start's cancel hasn't reached the server yet. Overlapping requests take turns: each one
+    // replaces whichever same-app session holds the slot when it wakes, so the latest request ends up sharing.
+    // Another app still waits for the owner.
+    while (session) {
+      const current = session;
+      if (current.id === id) current.controller.abort();
+      else if (!current.signal.aborted) throw new Error('Close the other phone preview in Jenzi before opening a new one.');
+      await current.done.catch(() => {});
+      requestSignal.throwIfAborted();
     }
     requestSignal.throwIfAborted();
-    if (session) throw new Error('Another phone preview is starting. Try again.');
     const dir = join(dataDir, 'expo', 'phone');
     let root: string | undefined;
     const controller = new AbortController();
@@ -75,7 +78,7 @@ export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone
       if (!controller.signal.aborted) throw error;
     }).finally(async () => {
       try { if (root) await rm(root, { recursive: true, force: true }); }
-      finally { session = undefined; }
+      finally { if (session === active) session = undefined; }
     });
     return active.done;
   }
