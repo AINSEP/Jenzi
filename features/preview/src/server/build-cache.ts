@@ -145,7 +145,7 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
   }
 
   return {
-    build, readPreview, rememberBuild, rememberBuildFailure,
+    build, readPreview, rememberBuild, rememberBuildFailure, isSetupRequired: preview.isSetupRequired,
     seedLinked(id: string, seed: { error: string } | { artifact: PreviewArtifact; record: ActiveLinkedExport }) {
       seedRestored(id, 'linked', seed);
       if ('record' in seed) linkedExports.set(seed.artifact, seed.record);

@@ -51,6 +51,8 @@ export type WorkspacePreviewPort = {
   build: (id: string, platform: AppPlatform, files: Files, signal: AbortSignal) => Promise<BuiltPreview>;
   rememberBuild: (id: string, revision: RevisionToken, output: BuiltPreview) => Promise<PreviewView>;
   rememberBuildFailure: (id: string, revision: string | null, error: unknown) => void;
+  /** The build is waiting for the owner to approve the Expo download, not broken. */
+  isSetupRequired: (error: unknown) => error is Error;
   readPreview: (id: string, options?: { force?: boolean; signal?: AbortSignal }) => Promise<PreviewView>;
   lastBuild: (id: string) => PreviewBuildStatus | null;
   pendingBuild: (id: string) => Promise<PreviewView> | undefined;
@@ -350,8 +352,14 @@ export function createProjects({ location, summary, root }: {
           ...deletePaths.map((path): FileChange => ({ op: 'delete', id: path })),
         ];
         // Agent batches remain build-gated. The editor saves first so a broken draft remains editable.
+        // A build that waits for the Expo download is not broken: save, and Preview shows the approval card until then.
+        let awaitingSetup = false;
         const projectPreview: BuiltPreview = editorSave ? { preview: null } : await preview.build(id, platform, files, signal).catch(error => {
           signal.throwIfAborted();
+          if (preview.isSetupRequired(error)) {
+            awaitingSetup = true;
+            return { preview: null };
+          }
           preview.rememberBuildFailure(id, null, error);
           if (restoring) throw new ToolInputError({ message: error instanceof Error ? error.message : 'The Undo build failed.' });
           throw error;
@@ -362,7 +370,7 @@ export function createProjects({ location, summary, root }: {
           if (result.status === 'rejected') throw new Error(result.diagnostics.map(({ message }) => message).join('\n'));
           const source = { files, platform, changes: [...changes, ...removals], revision: result.revision };
           turns.committed(id, previous, source, turnId);
-          if (!editorSave) await preview.rememberBuild(id, result.revision, projectPreview);
+          if (!editorSave && !awaitingSetup) await preview.rememberBuild(id, result.revision, projectPreview);
           else preview.sourceChanged(id);
           return { ...source, preview: projectPreview.preview };
         } catch (error) {
