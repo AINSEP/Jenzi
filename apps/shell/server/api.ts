@@ -418,7 +418,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
   }
 
   function repairCandidate(id: string, { platform, files, revision }: WorkspaceSource, view: PreviewConnection) {
-    if (!hasReactWeb({ platform, faces: appFaces(platform, files) })) return;
+    if ((platform !== 'react' && platform !== 'expo') || !appFaces(platform, files).web) return;
     const shown = view.shown!;
     const build = projects.lastBuild(id);
     const error = shown.artifact.revision === revision.revisionId && view.errors.find(row =>
@@ -426,7 +426,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     const diagnostic: RepairDiagnostic | undefined = build?.revision === revision.revisionId && !build.ok && build.error
       ? { phase: 'build', kind: 'compile', message: redactPreviewMessage(build.error, maxPreviewErrorLength) }
       : error ? { phase: 'runtime', kind: error.kind, message: error.message } : undefined;
-    return diagnostic?.message ? { platform: 'react' as const, diagnostic, revision,
+    return diagnostic?.message ? { platform, diagnostic, revision,
       frameKey: diagnostic.phase === 'runtime' ? shown.artifact.key : undefined } : undefined;
   }
 
