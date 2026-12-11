@@ -16,9 +16,15 @@ async function send<T>(request: AdminRequest, part: string, body?: object, signa
   if (response.status === 401) throw new OwnerSignInRequired();
   if (!response.ok) {
     const refusal = await response.json().catch(() => null);
-    throw new Error(response.status === 400 && typeof refusal?.error === 'string' ? refusal.error : 'App Admin could not finish the request.');
+    throw new AdminRequestError(typeof refusal?.error === 'string' ? refusal.error : 'App Admin could not finish the request.',
+      response.status, typeof refusal?.code === 'string' ? refusal.code : undefined,
+      typeof refusal?.errorId === 'string' ? refusal.errorId : undefined);
   }
   return response.json() as Promise<T>;
+}
+
+class AdminRequestError extends Error {
+  constructor(message: string, readonly status: number, readonly code?: string, readonly errorId?: string) { super(message); }
 }
 
 class OwnerSignInRequired extends Error {
