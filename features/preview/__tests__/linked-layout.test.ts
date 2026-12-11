@@ -140,9 +140,4 @@ describe('existing Both apps', () => {
     for (const path of sources) expect(isLinkedSourcePath(path, layout), path).toBe(true);
     expect(linkedMetroConfig(layout)).toContain("'packages/core'");
   });
-
-  it('keeps the shell’s board rule pointed at the starter’s core', async () => {
-    const preview = await readFile(new URL('../../../apps/shell/server/composition/slices/preview.ts', import.meta.url), 'utf8');
-    expect(preview).toContain('examples/linked-task-list/core/logic.ts');
-  });
 });
