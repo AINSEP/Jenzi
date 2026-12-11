@@ -3,12 +3,19 @@ import type { PreviewHost } from './host.ts';
 
 type PhonePreview = { state: 'idle' | 'starting' } | { state: 'ready'; url: string } | { state: 'stopped' | 'error'; message: string };
 const stopped = 'Phone preview stopped. Open a new QR code to reconnect.';
+/**
+ * Apps whose phone preview the owner stopped, per surface, for the life of the page. The panel remounts when the
+ * owner leaves Preview and comes back (or a parent re-renders it), so Stop cannot live in the panel's own state.
+ */
+const ownerStopped = new Set<string>();
 
 /**
  * Runs one phone preview stream. With `autoStart`, the preview starts once on its own as soon as it is allowed
- * (owner 12-10: an Expo app's phone panel shows the QR without a click). After Stop it stays off until asked again.
+ * (owner 12-10: an Expo app's phone panel shows the QR without a click). After Stop it stays off until asked again,
+ * even when the panel remounts. `surface` scopes that Stop: the Expo page is its own, deliberate request.
  */
-export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'], autoStart = false) {
+export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'], autoStart = false, surface = 'preview') {
+  const stopKey = surface + ':' + id;
   const [preview, setPreview] = useState<PhonePreview>({ state: 'idle' });
   const current = useRef<AbortController | null>(null);
   const autoStarted = useRef(false);
@@ -30,6 +37,7 @@ export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'
 
   async function open() {
     if (current.current) return;
+    ownerStopped.delete(stopKey);
     const controller = new AbortController();
     current.current = controller;
     const { signal } = controller;
@@ -61,12 +69,13 @@ export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'
   }
 
   useEffect(() => {
-    if (!autoStart || autoStarted.current) return;
+    if (!autoStart || autoStarted.current || ownerStopped.has(stopKey)) return;
     autoStarted.current = true;
     void open();
-  }, [autoStart]);
+  }, [autoStart, stopKey]);
 
   function close() {
+    ownerStopped.add(stopKey);
     current.current?.abort();
     current.current = null;
     setPreview({ state: 'idle' });
