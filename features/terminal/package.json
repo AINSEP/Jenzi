@@ -10,7 +10,7 @@
   },
   "peerDependencies": {
     "react": "^19.0.0",
-    "react-dom": "19.2.4"
+    "react-dom": "19.3.0"
   },
   "dependencies": {
     "@jini-ai/core": "0.7.12",

@@ -21,8 +21,8 @@
     "argon2": "0.44.0",
     "cookie": "0.7.2",
     "kysely": "0.29.9",
-    "react": "19.2.4",
-    "react-dom": "19.2.4"
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
   },
   "devDependencies": {
     "@types/cookie": "0.6.0",

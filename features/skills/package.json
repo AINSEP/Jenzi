@@ -24,15 +24,15 @@
     "typecheck": "tsrs --noEmit"
   },
   "peerDependencies": {
-    "react": "19.2.4",
-    "react-dom": "19.2.4"
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
   },
   "devDependencies": {
     "@types/js-yaml": "4.0.9",
     "@types/node": "22.20.1",
     "@types/react": "19.2.2",
     "@types/yauzl": "3.4.0",
-    "react": "19.2.4",
+    "react": "19.3.0",
     "typescript": "5.9.3"
   },
   "dependencies": {
