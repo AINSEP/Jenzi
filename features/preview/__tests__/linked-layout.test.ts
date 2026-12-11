@@ -16,6 +16,8 @@ const starter = () => linkedStarterFiles(template);
 describe('the Both starter layout', () => {
   it('starts new Both apps from core/, web/ and mobile/', async () => {
     const files = await starter();
+    expect(JSON.parse(files['jenzi.json']!)).toEqual({ version: 1, faces: ['web', 'mobile'] });
+    expect(isLinkedScaffold('jenzi.json')).toBe(false);
     for (const path of ['core/logic.ts', 'core/ports.ts', 'web/index.html', 'web/src/App.tsx', 'mobile/index.js', 'mobile/src/App.tsx']) {
       expect(Object.keys(files), path).toContain(path);
     }

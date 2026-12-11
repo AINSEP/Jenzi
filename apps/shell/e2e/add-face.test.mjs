@@ -28,6 +28,8 @@ test('Greeting grows in either direction, keeping its original face and shared c
     await page.getByRole('link', { name: 'Ship', exact: true }).first().waitFor();
     const after = await f.call('workspace.read_source', { id });
     assert.equal(after.platform, platform);
+    assert.equal((await f.call('shipping.download', { id })).revision, after.revision.revisionId);
+    assert.deepEqual(await f.call('workspace.backend_status', { id }), { id, state: 'disabled' });
     for (const [path, body] of Object.entries(before.files)) {
       if (!['package.json', 'jenzi.json'].includes(path)) assert.equal(after.files[path], body, path);
     }
@@ -55,7 +57,11 @@ test('legacy src apps need owner approval and invalid manifests return 400', asy
   assert.equal(response.status, 400);
   assert.match(await response.text(), /older src/);
   await writeFile(join(root, 'jenzi.json'), '{');
-  assert.equal((await f.request('workspace.read_source', { id })).status, 400);
+  for (const tool of ['workspace.read_source', 'workspace.preview', 'workspace.phone_preview', 'workspace.expo_offer']) {
+    const refused = await f.request(tool, { id });
+    assert.equal(refused.status, 400, tool);
+    assert.match((await refused.json()).error, /jenzi\.json/);
+  }
 });
 
 test('workspace chat adds a face, sees the SDK gate and edits both roots on the next save', { timeout: 90_000 }, async t => {

@@ -58,6 +58,8 @@ test('downloads the selected app revision', { timeout: 120_000 }, async t => {
     const { revision } = await fx.call('workspace.read_source', { id: app });
     await fx.call('workspace.write_files', { id: app, revision, files: entry(label) });
   }
+  // Growing an app must keep the ZIP web-only, including the dependency list.
+  await fx.call('apps.add_face', { id, face: 'mobile' });
   const appFiles = join(fx.profile, id, 'files');
   await mkdir(join(appFiles, '.git'), { recursive: true });
   await writeFile(join(appFiles, '.git', 'config'), 'excluded git state');
@@ -91,7 +93,10 @@ test('downloads the selected app revision', { timeout: 120_000 }, async t => {
     assert.deepEqual(files, ['package.json', 'web/index.html', 'web/src/main.jsx']);
     assert.match(extract('-p', 'web/src/main.jsx'), /Selected app marker/);
     assert.match(extract('-p', 'web/index.html'), /src\/main\.jsx/);
-    assert.match(JSON.parse(extract('-p', 'package.json')).dependencies.react, /^\d+\.\d+\.\d+$/);
+    const pkg = JSON.parse(extract('-p', 'package.json'));
+    assert.equal(pkg.dependencies.expo, undefined);
+    assert.equal(pkg.scripts.start, undefined);
+    assert.match(pkg.dependencies.react, /^\d+\.\d+\.\d+$/);
   } finally {
     await rm(path, { force: true });
   }
