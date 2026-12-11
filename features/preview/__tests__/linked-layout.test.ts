@@ -1,9 +1,12 @@
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { corePlatformImport } from '../src/server/core-boundary.ts';
-import { isLinkedScaffold, isLinkedSourcePath, linkedLayout, linkedLayouts, linkedMetroConfig, linkedStarterFiles } from '../src/server/linked.ts';
+import { dependenciesInstalled } from '../src/server/expo-cache.ts';
+import { isLinkedScaffold, isLinkedSourcePath, linkedLayout, linkedLayouts, linkedMetroConfig, linkedStarterFiles, templateModulesReady } from '../src/server/linked.ts';
 
 const template = fileURLToPath(new URL('../../../examples/linked-task-list/', import.meta.url));
 const starter = () => linkedStarterFiles(template);
@@ -68,6 +71,45 @@ describe('the Both starter layout', () => {
     expect(isLinkedSourcePath('core/logic.ts', linkedLayouts.legacy)).toBe(false);
     expect(isLinkedScaffold('oxlint.json')).toBe(true);
     expect(isLinkedScaffold('apps/mobile/metro.config.cjs')).toBe(true);
+  });
+});
+
+// Spec web-mobile-both: phone screens use the universal @expo/ui import first. Expo Go has it since SDK 56.
+describe('Expo UI on the phone face', () => {
+  it('pins @expo/ui to the version Expo SDK 58 bundles and locks it', async () => {
+    const files = await starter();
+    const manifest = JSON.parse(files['package.json']!);
+    expect(manifest.dependencies.expo).toBe('58.1.1');
+    expect(manifest.dependencies['@expo/ui']).toBe('~58.1.0');
+    const lock = JSON.parse(files['package-lock.json']!);
+    expect(lock.packages[''].dependencies['@expo/ui']).toBe('~58.1.0');
+    expect(lock.packages['node_modules/@expo/ui'].version).toMatch(/^58\.1\.\d+$/);
+  });
+
+  it('builds the starter phone screen from the universal @expo/ui components', async () => {
+    const files = await starter();
+    const app = files['mobile/src/App.tsx']!;
+    expect(app).toMatch(/from '@expo\/ui'/);
+    expect(app).not.toMatch(/@expo\/ui\/(?:swift-ui|jetpack-compose)/);
+    expect(app).not.toMatch(/\b(?:TextInput|Pressable|ScrollView|StyleSheet)\b[^\n]*from 'react-native'/);
+    expect(files['mobile/src/hooks.ts']).toMatch(/useNativeState/);
+  });
+
+  it('serves the phone from the template\'s own packages only when every starter dependency is installed', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'jenzi-template-'));
+    try {
+      await writeFile(join(dir, 'package.json'), JSON.stringify({ dependencies: { expo: '58.1.1', '@expo/ui': '~58.1.0' }, devDependencies: { vite: '7.2.4' } }));
+      await mkdir(join(dir, 'node_modules/expo/bin'), { recursive: true });
+      await writeFile(join(dir, 'node_modules/expo/bin/cli'), '');
+      await writeFile(join(dir, 'node_modules/expo/package.json'), '{}');
+      expect(await templateModulesReady(dir)).toBe(false);
+      await mkdir(join(dir, 'node_modules/@expo/ui'), { recursive: true });
+      await writeFile(join(dir, 'node_modules/@expo/ui/package.json'), '{}');
+      expect(await templateModulesReady(dir)).toBe(true);
+      // The Mobile SDK uses the same check, so an SDK installed before @expo/ui asks to install again.
+      expect(await dependenciesInstalled(join(dir, 'node_modules'), ['expo', '@expo/ui'])).toBe(true);
+      expect(await dependenciesInstalled(join(dir, 'node_modules'), ['expo', 'react-native'])).toBe(false);
+    } finally { await rm(dir, { recursive: true, force: true }); }
   });
 });
 

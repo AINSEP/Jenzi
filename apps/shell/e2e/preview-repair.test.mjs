@@ -329,4 +329,6 @@ test('The Mobile starter installs no web packages and has no Expo web config', (
   assert.equal(JSON.parse(expoAppFiles['app.json']).expo.web, undefined, 'The Mobile starter app.json must have no web block');
   // One React, pinned to Expo's.
   assert.equal(expoDependencies.react, '19.3.0');
+  // Phone screens use the universal @expo/ui import first, at the version Expo SDK 58 bundles.
+  assert.equal(expoDependencies['@expo/ui'], '~58.1.0');
 });
