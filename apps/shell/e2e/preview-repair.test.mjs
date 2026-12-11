@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { useFixturePorts } from './sandbox-shell.mjs';
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
 import * as shellCommands from '@jini-ai/platform/shell';
 import { expoAppFiles, expoDependencies } from '../server/starter.ts';
+import { fakeExpoInstall } from './fake-expo-install.mjs';
 import { clickRepair, repairAction as action, scriptReactRepair } from './fixtures/preview-repair.mjs';
 
 const expoPath = 'src/App.tsx';
@@ -291,9 +292,7 @@ test('An Expo app builds with no Expo web export and offers no export repair', t
   // The phone preview still needs the approved SDK download, so Preview keeps asking for it first.
   assert.equal((await f.call('workspace.preview', { id })).needsExpoSdk, true);
   const sdk = join(f.profile, 'expo', 'sdk-' + expoDependencies.expo);
-  await mkdir(join(sdk, 'node_modules', 'expo', 'bin'), { recursive: true });
-  await writeFile(join(sdk, 'node_modules', 'expo', 'bin', 'cli'), 'throw new Error("Unexpected real Expo invocation");');
-  await writeFile(join(sdk, '.installed'), '');
+  await fakeExpoInstall(sdk, { cli: 'throw new Error("Unexpected real Expo invocation");' });
   const revision = (await f.call('workspace.read_source', { id })).revision;
   await f.call('workspace.write_files', { id, revision, files: { [expoPath]: expoGood, 'src/hooks.ts': 'export {};\n' } });
   const built = await f.request('workspace.build', { id });

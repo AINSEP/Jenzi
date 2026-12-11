@@ -10,6 +10,7 @@ import { providerTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn
 import { META_TOOLS } from '@jini-ai/mcp';
 import { chromium } from 'playwright';
 import { expoDependencies } from '../server/starter.ts';
+import { fakeExpoInstall } from './fake-expo-install.mjs';
 import { actionFixture, toolOutput, unseal } from './action-fixture.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';
 
@@ -164,17 +165,14 @@ async function memoryDesktop(t, { mode = 'approximate', previews = false } = {})
     // Install nothing. A local fixture CLI acts as Metro's HTTP child. The real phone runner
     // stages and spawns it, verifies readiness, and owns its listener and teardown.
     const sdk = join(workspace, 'expo', 'sdk-' + expoDependencies.expo);
-    const cliDir = join(sdk, 'node_modules', 'expo', 'bin');
-    await mkdir(cliDir, { recursive: true });
-    await writeFile(join(sdk, '.installed'), '');
-    await writeFile(join(cliDir, 'cli'), `
+    await fakeExpoInstall(sdk, { cli: `
       const { createServer } = require('node:http');
       const port = Number(process.argv[process.argv.indexOf('--port') + 1]);
       // The phone runner fetches each OS's Expo Go manifest and the bundle it names before it sends the QR.
       createServer((req, res) => res.end(req.url === '/' && req.headers['expo-platform']
         ? JSON.stringify({ launchAsset: { url: 'http://127.0.0.1:' + port + '/index.bundle?platform=' + req.headers['expo-platform'] + '&dev=true' } })
         : 'packager-status:running')).listen(port, '127.0.0.1', () => console.log('Waiting on http'));
-    `);
+    ` });
   }
   const bootstrap = join(scratch, 'desktop-fixture.mjs');
   const sampler = new URL('../composition/desktop/memory-sampler.ts', import.meta.url).href;

@@ -14,6 +14,7 @@ import { chromium } from 'playwright';
 import { openPreviewFrame } from './preview-frame.fixture.mjs';
 import { sandboxShell, useFixturePorts } from './sandbox-shell.mjs';
 import { expoDependencies } from '../server/starter.ts';
+import { fakeExpoInstall } from './fake-expo-install.mjs';
 
 // Same narrow web build seam as trash.test.mjs. Real pins, Board routes, static exports and shell lifecycle.
 mock.module('@jini-ai/platform/shell', { namedExports: { ...shellCommands, async execFileBuffered(command, args, options) {
@@ -68,10 +69,7 @@ async function fixture(t, { scriptedStatus = false, profileParent = scratch, por
     await mkdir(fixtureRepo);
   }
   const sdk = join(data, 'expo', 'linked-sdk-' + expoDependencies.expo);
-  const bin = join(sdk, 'node_modules', 'expo', 'bin');
-  await mkdir(bin, { recursive: true });
-  await writeFile(join(bin, 'cli'), 'throw new Error("Unexpected real Expo invocation");');
-  await writeFile(join(sdk, '.installed'), '');
+  await fakeExpoInstall(sdk, { linked: true, cli: 'throw new Error("Unexpected real Expo invocation");' });
   const builds = [];
   const capture = event => builds.push(event.appId);
   buildChannel.subscribe(capture);

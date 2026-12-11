@@ -10,6 +10,7 @@ import { basename, join } from 'node:path';
 import { mock, test } from 'node:test';
 import * as shell from '@jini-ai/platform/shell';
 import { expoDependencies } from '../server/starter.ts';
+import { fakeExpoInstall } from './fake-expo-install.mjs';
 import { trashRecord } from '@jenzi/trash/server';
 
 // Stub only the linked web build and the LAN/Metro runner. The shell still serves real web preview URLs,
@@ -180,10 +181,7 @@ test('moving or purging an app revokes its running phone session, exports, pins 
   const work = join(profile, 'expo');
   for (const sdk of ['sdk-', 'linked-sdk-']) {
     const dir = join(work, sdk + expoDependencies.expo);
-    const bin = join(dir, 'node_modules', 'expo', 'bin');
-    await mkdir(bin, { recursive: true });
-    await writeFile(join(bin, 'cli'), 'throw new Error("Unexpected real Expo invocation in Trash fixture");');
-    await writeFile(join(dir, '.installed'), '');
+    await fakeExpoInstall(dir, { linked: sdk === 'linked-sdk-', cli: 'throw new Error("Unexpected real Expo invocation in Trash fixture");' });
   }
   const status = async target => {
     const response = await fetch(target, { signal: AbortSignal.timeout(5000) });
