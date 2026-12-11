@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { corePlatformImport } from '../src/server/core-boundary.ts';
 import { dependenciesInstalled } from '../src/server/expo-cache.ts';
@@ -122,6 +123,20 @@ describe('existing Both apps', () => {
     const index = "import { registerRootComponent } from 'expo';\nimport App from './src/App';\nregisterRootComponent(App);\n";
     expect(pinnedDigests['apps/mobile/index.js']).toBe(createHash('sha256').update(index).digest('hex'));
     expect(linkedLayout({ 'packages/core/logic.ts': '', 'apps/web/src/App.tsx': '' })).toBe(linkedLayouts.legacy);
+  });
+
+  it('accepts a real app from the previous starter: legacy layout, every pinned file by digest, every source editable', async () => {
+    // Shared with the real-SDK e2e apps/shell/e2e/linked-legacy-layout.test.mjs: the starter at commit 70284bd.
+    const fixture = new URL('../../../apps/shell/e2e/fixtures/linked-legacy-layout.json.gz', import.meta.url);
+    const files: Record<string, string> = JSON.parse(gunzipSync(await readFile(fixture)).toString('utf8'));
+    const layout = linkedLayout(files);
+    expect(layout).toBe(linkedLayouts.legacy);
+    for (const path of layout.pinned) expect(createHash('sha256').update(files[path]!).digest('hex'), path).toBe(layout.pinnedDigests![path]);
+    const sources = Object.keys(files).filter((path) => !layout.pinned.includes(path));
+    expect(sources).toContain('packages/core/logic.ts');
+    expect(sources).toContain('apps/mobile/src/App.tsx');
+    for (const path of sources) expect(isLinkedSourcePath(path, layout), path).toBe(true);
+    expect(linkedMetroConfig(layout)).toContain("'packages/core'");
   });
 
   it('keeps the shell’s board rule pointed at the starter’s core', async () => {
