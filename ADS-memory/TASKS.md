@@ -20,8 +20,8 @@ Spec: `ADS-memory/specs/web-mobile-both/spec.md`. The owner approved it on 2026-
 - [ ] Slice 4: the chat loads all Expo plugin skills (waits on Jini 0.7.13 and the owner's OK to publish).
 - [ ] Slice 5: Expo page with top tabs (Account, Development builds, Test builds, Store release, Updates, Notifications), Android first. Open: build in Expo's cloud or on this Mac.
 - [x] CI red from today: "closing the shell during the first dependency scan" (EACCES on the read-only guidance plugins). The test was wrong, not the shell; fixed in 73e297b, green in CI.
-- [ ] Four e2e tests each copy the "make agent/guidance writable before deleting the profile" step. Make it one shared e2e helper.
-- [ ] Metro came up on 5419, not 5418 as the port plan says.
+- [x] Four e2e tests each copy the "make agent/guidance writable before deleting the profile" step. Make it one shared e2e helper. (4d7ee95; action-fixture's own copy folded in 9606ff0)
+- [x] Metro came up on 5419, not 5418 as the port plan says. (e28c280: naming the default range 5410-5419 dropped the owner pins)
 - Filed with Jini: the Expo UI skills still say SDK 55 and that a native rebuild is needed (shared-lessons inbox).
 
 ---
