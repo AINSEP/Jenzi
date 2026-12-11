@@ -39,9 +39,41 @@ function boardServer(board: NonNullable<PhoneBuild['board']>, origin: () => stri
 
 export type MetroChild = Pick<ChildProcess, 'pid' | 'exitCode' | 'signalCode'>;
 
+const bundlePlatforms = [{ platform: 'android', label: 'Android' }, { platform: 'ios', label: 'iPhone' }] as const;
+
+/** Metro's error body is JSON with a message, or plain text. Keep one readable line of it. */
+function metroError(body: string) {
+  let message = body;
+  try { message = (JSON.parse(body) as { message?: unknown }).message as string ?? body; } catch { /* Plain text. */ }
+  return String(message).replace(/\x1b\[[0-9;]*m/g, '').trim().split('\n')[0].slice(0, 300) || 'No diagnostic.';
+}
+
+/**
+ * The bundle check before the QR: asks Metro for the Expo Go manifest of each OS, as Expo Go does, and fetches
+ * the bundle it names. Both must compile. This proves the code bundles, not that it runs on a device.
+ * @complexity Two manifest and two bundle requests, run one OS after the other so Metro shares its transform cache.
+ */
+export async function checkPhoneBundles({ metroOrigin, signal }: { metroOrigin: string; signal: AbortSignal }) {
+  for (const { platform, label } of bundlePlatforms) {
+    const headers = { 'expo-platform': platform, 'expo-protocol-version': '0', accept: 'application/expo+json, application/json' };
+    const manifest = await fetch(metroOrigin + '/', { headers, signal });
+    const body = await manifest.text();
+    if (!manifest.ok) throw new Error(`The ${label} bundle did not compile: ${metroError(body)}`);
+    let launch: string;
+    try { launch = (JSON.parse(body) as { launchAsset: { url: string } }).launchAsset.url; }
+    catch { throw new Error(`Expo did not describe the ${label} bundle, so Jenzi could not check it.`); }
+    // Expo advertises the LAN host for the phone. Jenzi fetches the same path from Metro on this computer.
+    const { pathname, search } = new URL(launch);
+    const bundle = await fetch(metroOrigin + pathname + search, { headers, signal });
+    const source = await bundle.text();
+    if (!bundle.ok) throw new Error(`The ${label} bundle did not compile: ${metroError(source)}`);
+  }
+}
+
 /**
  * Runs Metro the normal Expo way, as `expo start --lan` does, and sends the exp://<lan-ip>:<port> URL that
  * Expo Go opens. Expo Go builds its other dev-server URLs from that bare host and port, so nothing sits in front of Metro.
+ * The URL is sent only after the Android and iPhone bundles compile (see checkPhoneBundles).
  * Aborting the signal stops Metro and the linked Board route.
  */
 export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage, onMetro }: {
@@ -108,6 +140,15 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
       throw new Error('Expo could not start the phone preview.' + (detail ? ' ' + detail.trim().slice(0, 240) : ' Close it and try again.'));
     }
     starting.throwIfAborted();
+    // A first native bundle can take a minute or more on a cold Metro cache.
+    await checkPhoneBundles({ metroOrigin: `http://${loopback}:${metroPort}`, signal: AbortSignal.any([lifetime, AbortSignal.timeout(180_000)]) })
+      .catch((error: unknown) => {
+        signal.throwIfAborted();
+        if (lifetime.aborted) throw new Error('Expo stopped while Jenzi was checking the phone bundle.');
+        if (error instanceof DOMException && error.name === 'TimeoutError') throw new Error('The phone bundle took too long to compile. Try again.');
+        throw error;
+      });
+    lifetime.throwIfAborted();
     send('exp://' + lan + ':' + metroPort);
     await new Promise<void>((resolve) => {
       if (lifetime.aborted) resolve();

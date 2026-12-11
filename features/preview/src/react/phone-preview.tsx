@@ -30,11 +30,12 @@ export function PhonePreview({ id, needsExpoSdk, prompted, showStatus, autoStart
       </Button>
       {needsExpoSdk && !showing && <span>Approve the Expo download first.</span>}
     </div>
-    {preview.state === 'starting' && <p role="status">Starting Expo on your local network…</p>}
+    {preview.state === 'starting' && <p role="status">Starting Expo on your local network and checking the phone bundle…</p>}
     <div className={`phone-share-body${ready ? ' phone-share-with-qr' : ''}`}>
       {ready && <QRCodeCanvas value={preview.url} size={164} marginSize={4} level="M" role="img" aria-label="Phone preview QR code" />}
       <div>
-        <p><strong>{ready ? 'Scan to open this app in Expo Go' : 'The QR code appears here when Expo is ready'}</strong></p>
+        <p><strong>{ready ? 'Scan to open this app in Expo Go' : 'The QR code appears here when the phone bundle compiles'}</strong></p>
+        {ready && <p>Bundle checked: the Android and iPhone bundles compiled.</p>}
         <p>Install Expo Go first: {expoGoStores.map(({ name, href }, index) => <span key={name}>{index ? ' · ' : ''}
           <a href={href} target="_blank" rel="noopener noreferrer">{name}</a></span>)}</p>
         <p>On Android, scan the code from the Expo Go app. On iPhone, use the Camera app.</p>

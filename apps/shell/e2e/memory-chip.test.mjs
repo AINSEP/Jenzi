@@ -170,7 +170,10 @@ async function memoryDesktop(t, { mode = 'approximate', previews = false } = {})
     await writeFile(join(cliDir, 'cli'), `
       const { createServer } = require('node:http');
       const port = Number(process.argv[process.argv.indexOf('--port') + 1]);
-      createServer((_req, res) => res.end('packager-status:running')).listen(port, '127.0.0.1', () => console.log('Waiting on http'));
+      // The phone runner fetches each OS's Expo Go manifest and the bundle it names before it sends the QR.
+      createServer((req, res) => res.end(req.url === '/' && req.headers['expo-platform']
+        ? JSON.stringify({ launchAsset: { url: 'http://127.0.0.1:' + port + '/index.bundle?platform=' + req.headers['expo-platform'] + '&dev=true' } })
+        : 'packager-status:running')).listen(port, '127.0.0.1', () => console.log('Waiting on http'));
     `);
   }
   const bootstrap = join(scratch, 'desktop-fixture.mjs');
