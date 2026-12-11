@@ -78,8 +78,11 @@ test('linked phone preview uses its saved task limit before any web preview publ
   await writeFile(source, original.replace('maxTitleLength = 100;', 'maxTitleLength = 12;'));
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
   const page = await browser.newPage();
-  // Do not let the desktop web build initialize the board rule before the phone starts.
-  await page.route('**/api/preview/changes?*', (route) => route.abort());
+  // Do not let the desktop web build initialize the board rule before the phone starts. Stub only the web render:
+  // the change stream still arrives, so the preview stops "Updating…" and the Phone face starts the QR.
+  await page.route('**/api/tools/call', (route) => route.request().postDataJSON()?.tool === 'workspace.preview'
+    ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ artifact: null }) })
+    : route.fallback());
   await page.goto(`${origin}/live-preview?app=${id}`);
   const qr = await openFromPanel(page);
   const { board: url } = await phoneBundle(qr);
