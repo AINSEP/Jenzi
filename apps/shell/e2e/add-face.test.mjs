@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { actionFixture } from './action-fixture.mjs';
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
+
+test('Greeting grows in either direction, keeping its original face and shared code', { timeout: 90_000 }, async t => {
+  const f = await actionFixture(t, { sandbox: true });
+  for (const platform of ['react', 'expo']) {
+    const web = platform === 'react';
+    const face = web ? 'mobile' : 'web';
+    const { id } = await f.call('apps.create', { name: 'Greeting', platform });
+    const { revision } = await f.call('workspace.read_source', { id });
+    const files = { 'core/greeting.ts': "export const greeting = 'Hello from core';",
+      ...web ? { 'web/src/App.jsx': "import React from 'react'; import { greeting } from '../../core/greeting'; export default function App() { return <h1>{greeting}</h1>; }" }
+        : { 'mobile/src/App.tsx': 'export default function App() { return null; }', 'core/hooks.ts': 'export {};' } };
+    const before = await f.call('workspace.write_files', { id, files, revision });
+    const page = await f.page('/workspace?app=' + id + '&tab=preview');
+    page.setDefaultTimeout(15_000);
+    const add = page.getByRole('button', { name: web ? '+ Add phone face' : '+ Add web face', exact: true });
+    const heading = page.frameLocator('iframe[title="React app preview"]').getByRole('heading');
+    if (web) await heading.filter({ hasText: 'Hello from core' }).waitFor();
+    await add.click();
+    const tabs = page.getByRole('tablist', { name: 'Preview face' });
+    await tabs.getByRole('tab', { name: web ? 'Phone' : 'Web', selected: true }).waitFor();
+    await page.locator('.jenzi-app-nav-kind').filter({ hasText: 'Both' }).waitFor();
+    await page.getByRole('link', { name: 'Ship', exact: true }).first().waitFor();
+    const after = await f.call('workspace.read_source', { id });
+    assert.equal(after.platform, platform);
+    for (const [path, body] of Object.entries(before.files)) {
+      if (!['package.json', 'jenzi.json'].includes(path)) assert.equal(after.files[path], body, path);
+    }
+    assert.ok(JSON.parse(after.files['package.json']).dependencies.expo);
+    assert.equal((await f.request('apps.add_face', { id, face })).status, 400);
+    if (!web) await heading.filter({ hasText: /web face/i }).waitFor();
+    await tabs.getByRole('tab', { name: 'Phone' }).click();
+    await page.frameLocator('iframe[title="Expo download approval"]').getByRole('button', { name: 'Download once' }).waitFor();
+    await tabs.getByRole('tab', { name: 'Web' }).click();
+    await heading.filter({ hasText: web ? 'Hello from core' : /web face/i }).waitFor();
+    await page.getByRole('button', { name: 'Remove the added face' }).click();
+    await add.waitFor();
+    assert.deepEqual((await f.call('workspace.read_source', { id })).files, before.files);
+    await page.close();
+  }
+  proveTool(t, 'apps.add_face', 'workspace');
+});
+
+test('legacy src apps need owner approval and invalid manifests return 400', async t => {
+  const f = await actionFixture(t, { sandbox: true });
+  const { id } = await f.call('apps.create', { name: 'Older', platform: 'react' });
+  const root = join(f.profile, id, 'files');
+  await mkdir(join(root, 'src'), { recursive: true });
+  await writeFile(join(root, 'src/main.jsx'), '// legacy');
+  const response = await f.request('apps.add_face', { id, face: 'mobile' });
+  assert.equal(response.status, 400);
+  assert.match(await response.text(), /older src/);
+  await writeFile(join(root, 'jenzi.json'), '{');
+  assert.equal((await f.request('workspace.read_source', { id })).status, 400);
+});

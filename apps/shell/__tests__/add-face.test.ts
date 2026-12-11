@@ -1,0 +1,34 @@
+import { expect, it } from 'vitest';
+import { planFaceAddition } from '../server/add-face.ts';
+import { appFacesFiles, appFiles, expoDependencies, expoFacesFiles } from '../server/starter.ts';
+
+it('pins one React in both starters', () => {
+  for (const starter of [appFacesFiles, expoFacesFiles]) {
+    expect(JSON.parse(starter['package.json']!).dependencies.react).toBe('19.3.0');
+  }
+});
+
+it.each(['mobile', 'web'] as const)('merges %s without replacing source and rolls back exactly', face => {
+  const platform = face === 'mobile' ? 'react' : 'expo';
+  const starter = face === 'mobile' ? appFacesFiles : expoFacesFiles;
+  const pkg = JSON.parse(starter['package.json']!);
+  pkg.dependencies.extra = '1.0.0';
+  const previous = { ...starter, 'package.json': JSON.stringify(pkg), 'core/greeting.ts': "export const greeting = 'Hello';" };
+  const { patch, rollback } = planFaceAddition(platform, previous, face);
+  expect(Object.keys(patch).every(path => ['package.json', 'jenzi.json'].includes(path) || path.startsWith(face + '/'))).toBe(true);
+  const merged = JSON.parse(patch['package.json']!);
+  const web = JSON.parse(appFacesFiles['package.json']!);
+  expect(merged.dependencies).toEqual({ ...web.dependencies, ...expoDependencies, extra: '1.0.0' });
+  expect(merged.scripts).toEqual({ ...web.scripts, start: 'cd mobile && expo start' });
+  expect(merged.devDependencies).toEqual(web.devDependencies);
+  if (face === 'mobile') expect(patch['mobile/src/App.tsx']).toContain('../../core/greeting');
+  const restored: Record<string, string> = { ...previous, ...patch, ...rollback.patch };
+  for (const path of rollback.deletePaths) delete restored[path];
+  expect(restored).toEqual(previous);
+});
+
+it('refuses migration, duplicate faces, and clobbering a native file', () => {
+  expect(() => planFaceAddition('react', appFiles, 'mobile')).toThrow(/older src/);
+  expect(() => planFaceAddition('expo', expoFacesFiles, 'mobile')).toThrow(/already/);
+  expect(() => planFaceAddition('react', { ...appFacesFiles, 'mobile/src/App.tsx': 'mine' }, 'mobile')).toThrow(/already/);
+});
