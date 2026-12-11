@@ -6,6 +6,9 @@ import { appFiles, expoDependencies } from '../server/starter.ts';
 import { useFixturePorts } from './sandbox-shell.mjs';
 
 const { actionFixture } = await import('./action-fixture.mjs');
+// No Expo SDK is needed for the Web face, so this runs in the normal CI shards. A repo-local run keeps its scratch
+// under the repo, the way actionFixture requires.
+const fixtureOptions = { previewListeners: true, ...process.env.JENZI_TEST_SCRATCH_ROOT && { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT } };
 const json = async path => JSON.parse(await readFile(new URL(path, import.meta.url), 'utf8'));
 
 // Owner 12-10 (option b): one React for Jenzi, its React apps and the phone, pinned to Expo's.
@@ -32,10 +35,8 @@ test('The Both web face imports nothing Jenzi does not ship', async () => {
 });
 
 test('A Both app builds its Web face with no Expo download, and only the phone asks for one', { timeout: 120_000 }, async t => {
-  const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
-  assert.ok(scratchRoot && process.env.JENZI_E2E_REPO_LOCAL === '1');
   useFixturePorts(t, '5760-5769');
-  const f = await actionFixture(t, { scratchRoot, previewListeners: true });
+  const f = await actionFixture(t, fixtureOptions);
   const { id } = await f.call('apps.create', { name: 'Both web face without the SDK', platform: 'linked' });
   const built = await f.request('workspace.build', { id });
   assert.equal(built.ok, true, await built.clone().text());
@@ -81,10 +82,8 @@ async function earlierPins() {
 
 // Owner 12-10: Both apps made today in the core/ web/ mobile/ layout keep building after the starter's pins move on.
 test('A Both app made with earlier pinned starter files still builds its Web face', { timeout: 180_000 }, async t => {
-  const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
-  assert.ok(scratchRoot && process.env.JENZI_E2E_REPO_LOCAL === '1');
   useFixturePorts(t, '5760-5769');
-  const f = await actionFixture(t, { scratchRoot, previewListeners: true });
+  const f = await actionFixture(t, fixtureOptions);
   for (const [commit, pins] of Object.entries(await earlierPins())) {
     const { id } = await f.call('apps.create', { name: 'Both from ' + commit, platform: 'linked' });
     for (const [path, content] of Object.entries(pins)) await writeFile(join(f.profile, id, 'files', path), content);
@@ -101,10 +100,8 @@ test('A Both app made with earlier pinned starter files still builds its Web fac
 // lucide-react comes only with the phone download, so a web face that imports it (every Both app made before
 // c4cc14e does) builds from that download and waits for its approval card instead of failing.
 test('A Both web face that imports lucide-react waits for the Expo download', { timeout: 180_000 }, async t => {
-  const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
-  assert.ok(scratchRoot && process.env.JENZI_E2E_REPO_LOCAL === '1');
   useFixturePorts(t, '5760-5769');
-  const f = await actionFixture(t, { scratchRoot, previewListeners: true });
+  const f = await actionFixture(t, fixtureOptions);
   const { id } = await f.call('apps.create', { name: 'Both with lucide icons', platform: 'linked' });
   const source = await f.call('workspace.read_source', { id });
   const app = source.files['web/src/App.tsx'].replace(/^import \{ Check, ClipboardList, NotebookPen, Plus \} from '\.\/ui\/icons\.tsx';$/m,
