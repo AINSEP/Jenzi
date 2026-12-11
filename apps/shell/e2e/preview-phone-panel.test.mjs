@@ -157,6 +157,26 @@ test('Preview by kind: Web shows the page, Mobile the phone QR by itself, Both a
   await qr.waitFor({ state: 'hidden' });
   assert.equal(await link.innerText(), 'Phone link: off');
 
+  // Codex verify (slice 1): an agent landing (Preview with phone=1) opens the Phone face but never starts
+  // sharing on the Wi-Fi network. The owner clicks Start.
+  for (const [id, title] of [[linked, 'Fieldnotes Preview'], [expo, 'Expo Only']]) {
+    await go(`/workspace?app=${id}&tab=preview&phone=1`);
+    await page.getByRole('heading', { name: title, exact: true }).waitFor();
+    const start = phone.getByRole('button', { name: 'Start phone preview', exact: true });
+    await start.waitFor();
+    if (id === linked) {
+      const phoneFace = page.getByRole('tablist', { name: 'Preview face' }).getByRole('tab', { name: 'Phone', exact: true });
+      assert.equal(await phoneFace.getAttribute('aria-selected'), 'true', 'An agent landing opens Both on its Phone face');
+    }
+    await page.waitForTimeout(1500); // the auto-start would have fired by now
+    assert.equal(await page.evaluate(() => window.phoneStarts ?? 0), 0, `${title}: an agent landing must not start the phone preview`);
+    assert.equal(await qr.count(), 0);
+    await start.click();
+    await qr.waitFor();
+    await phone.getByRole('button', { name: 'Stop phone preview' }).click();
+    await qr.waitFor({ state: 'hidden' });
+  }
+
   // A web-only app has no Expo part, and the page says so instead of showing a phone panel.
   await go('/expo?app=' + webOnly);
   await page.getByText('Web Only is a web app, so it has no Expo part to open on a phone.').waitFor();

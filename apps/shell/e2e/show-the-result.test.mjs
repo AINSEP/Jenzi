@@ -142,6 +142,15 @@ test('scripted agent finishes on its saved result, once and only in the caller',
       .getByRole('checkbox', { name: 'Write the handoff', exact: true }).waitFor({ timeout: 10_000 });
   });
 
+  // Codex verify (slice 1): a Mobile app's Preview is its phone panel, so an agent landing there uses the
+  // phone route, where the owner clicks Start instead of the QR starting by itself.
+  await t.test('an agent landing on a Mobile app’s Preview opens the phone panel without starting it', async () => {
+    const mobile = await call('apps.create', { name: 'Mobile landing', platform: 'expo' });
+    const mobileCaller = await page('/workspace?app=' + mobile.id);
+    const result = await send(mobileCaller, [open({ appId: mobile.id, tab: 'Preview' })], 'Show me the phone preview');
+    assert.deepEqual(nav(result.events), [{ type: 'navigate', actor: 'agent', route: '/workspace?app=' + mobile.id + '&tab=preview&phone=1' }]);
+  });
+
   const lobby = await page();
   const reference = { toolId: 'agent_plugin_how_jenzi_works', read: true, input: { file: 'references/design.json' } };
   const lobbyResult = await send(lobby, [

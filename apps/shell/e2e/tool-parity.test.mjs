@@ -3,7 +3,7 @@ import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { readFile, readdir } from 'node:fs/promises';
 import { test } from 'node:test';
 import { engineToolCatalog } from '../server/project-tools.ts';
-import { workspaceLandingPath } from '../src/shared/shell-pages.ts';
+import { workspacePhonePath } from '../src/shared/shell-pages.ts';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
 test('the parity audit checks only the tool roster supplied by its caller', async () => {
@@ -55,17 +55,15 @@ test('the rendered Start phone control has an owner-only parity exemption', { ti
   const { parity } = await import('../server/tool-parity.ts');
   const { call, page } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
   const { id } = await call('apps.create', { name: 'Start control parity', platform: 'linked' });
-  // Spec web-mobile-both: a Both app's Phone face starts the phone preview by itself, so open
-  // Preview on its Web face, then pick Phone once the call is captured.
-  const tab = await page(workspaceLandingPath(id, 'Preview'));
-  const start = tab.getByRole('tablist', { name: 'Preview face' }).getByRole('tab', { name: 'Phone', exact: true });
+  // The owner's Start button on the agent's phone landing. The sandbox has no Expo SDK, so the real
+  // preview reply would keep Start disabled; this check pretends the SDK is installed. The cold approval
+  // path has its own test. The stub is in place before the page loads, so no real reply can beat it.
+  const tab = await page();
   let receive;
   const invoked = new Promise(resolve => { receive = resolve; });
   await tab.route('**/api/tools/call', async route => {
     const operation = route.request().postDataJSON()?.tool;
     if (operation === 'workspace.preview') {
-      // The sandbox has no Expo SDK, so the real reply asks for the download approval and keeps the
-      // Phone face idle. This test checks which operation the control calls, so drop that gate.
       const response = await route.fetch();
       const { needsExpoSdk, ...view } = await response.json();
       return route.fulfill({ response, json: view });
@@ -74,8 +72,11 @@ test('the rendered Start phone control has an owner-only parity exemption', { ti
     receive(operation);
     await route.abort(); // Capture the actual control operation without starting a LAN share.
   });
+  await tab.goto(new URL(workspacePhonePath(id), tab.url()).href);
+  const start = tab.getByRole('button', { name: 'Start phone preview', exact: true });
   await start.click();
   const operation = await invoked;
+  assert.equal(operation, 'workspace.phone_preview');
   assert.deepEqual(parity['workspace.phone_panel'], { tool: 'workspace.phone_qr' });
   assert.ok(![...engineToolCatalog(false), ...engineToolCatalog(true)].some(({ tool }) => tool === operation),
     `${operation} must not be a delegated tool`);
