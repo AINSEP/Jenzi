@@ -319,3 +319,14 @@ test('No Mobile starter or example ships a script that exports the phone app for
     }
   }
 });
+
+// Spec web-mobile-both: a Mobile app runs only in Expo Go, so its starter carries no web runtime or web config.
+test('The Mobile starter installs no web packages and has no Expo web config', () => {
+  for (const name of ['react-dom', 'react-native-web']) {
+    assert.equal(Object.hasOwn(expoDependencies, name), false, `The Mobile SDK must not install ${name}`);
+    assert.equal(Object.hasOwn(JSON.parse(expoAppFiles['package.json']).dependencies, name), false, `The Mobile starter must not list ${name}`);
+  }
+  assert.equal(JSON.parse(expoAppFiles['app.json']).expo.web, undefined, 'The Mobile starter app.json must have no web block');
+  // One React, pinned to Expo's.
+  assert.equal(expoDependencies.react, '19.3.0');
+});
