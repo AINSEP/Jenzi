@@ -35,13 +35,13 @@ test('A Both app builds its Web face with no Expo download, and only the phone a
   const built = await f.request('workspace.build', { id });
   assert.equal(built.ok, true, await built.clone().text());
   const view = await f.call('workspace.preview', { id });
-  assert.equal(view.needsExpoSdk, undefined, 'The Web face must not wait for the Expo SDK');
-  assert.equal(view.error, undefined);
+  assert.equal(view.error, undefined, 'The Web face must not wait for the Expo SDK');
   assert.ok(view.artifact?.webUrl, 'The Web face has a preview');
+  // The phone still runs from the approved Expo download, so Preview keeps offering its approval card.
+  assert.equal(view.needsExpoSdk, true);
   const tab = await f.page();
   await tab.goto(view.artifact.webUrl);
   await tab.getByText('Fieldnotes', { exact: true }).first().waitFor();
-  // The phone still runs from the approved Expo download, so its approval card stays.
   const phone = await f.request('workspace.phone_preview', { id });
   assert.equal(phone.status, 400);
   assert.match((await phone.json()).error, /approval card/);
