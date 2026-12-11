@@ -63,7 +63,7 @@ test('new Web and Mobile apps start on web/, mobile/ and core/, and a src/ app s
     'web/src/App.jsx': "import { greeting } from '../../core/greeting.ts';\nexport default function App() { return <h1>{greeting}</h1>; }\n",
   } });
   assert.deepEqual(Object.keys(source.files).sort(),
-    ['core/greeting.ts', 'package.json', 'web/index.html', 'web/src/App.jsx', 'web/src/main.jsx']);
+    ['core/greeting.ts', 'jenzi.json', 'package.json', 'web/index.html', 'web/src/App.jsx', 'web/src/main.jsx']);
   assert.match(source.files['web/index.html'], /src="\/src\/main\.jsx"/);
   await preview(web, 'Hello from core');
   // core/ is shared with a phone face, so it may not import a browser or phone runtime (agent saves are build-gated).

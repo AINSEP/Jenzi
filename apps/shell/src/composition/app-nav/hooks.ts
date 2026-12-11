@@ -24,7 +24,7 @@ function appSections(app: AppSummary, pathname: string, query: URLSearchParams):
     { id: 'app-preview', label: 'Preview', href: workspaceLandingPath(app.id, 'Preview'), icon: 'eye-line', active: preview },
   ];
   // The Expo page (the phone QR) exists only for apps with a mobile face: Mobile and Both.
-  if (platformFaces(app.platform).mobile) {
+  if (!app.facesError && (app.faces ?? platformFaces(app.platform)).mobile) {
     sections.push({ id: 'app-expo', label: 'Expo', href: expoPath(app.id), icon: 'smartphone-line', active: pathname === pagePaths.expo });
   }
   sections.push({ id: 'app-secrets', label: 'Secrets', href: pagePaths.secrets + '?app=' + encodeURIComponent(app.id),
@@ -89,7 +89,8 @@ export function useAppNav({ apps, loading, activeApp, pathname, route, navigate 
     selectTab: (tab: SidebarTab) => setPicked({ route, tab }),
     app, status, sections, options, switcherValue: app?.id ?? '', switchApp,
     appLabel: app?.name ?? (status === 'unavailable' ? 'Unavailable app' : 'App'),
-    kindLabel: app ? appKindLabels[appKind(platformFaces(app.platform))] : undefined,
+    facesError: app?.facesError,
+    kindLabel: app && !app.facesError ? appKindLabels[appKind(app.faces ?? platformFaces(app.platform))] : undefined,
   };
 }
 export type AppNav = ReturnType<typeof useAppNav>;

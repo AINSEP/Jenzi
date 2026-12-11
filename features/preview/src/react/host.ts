@@ -1,6 +1,6 @@
 import type { PreviewPlatform, PreviewRepairState, PreviewRuntimeReport, PreviewShownResult, PreviewView } from '../contract.ts';
 
-export type PreviewApp = { id: string; name: string; platform: PreviewPlatform };
+export type PreviewApp = { id: string; name: string; platform: PreviewPlatform; faces?: { web: boolean; mobile: boolean }; facesError?: string };
 /** Web, Mobile or Both. The shell owns the rule (apps contract); Preview only follows it. */
 export type PreviewKind = 'web' | 'mobile' | 'both';
 export type DesktopPreview = {

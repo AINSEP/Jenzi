@@ -50,6 +50,7 @@ function AppPanel({ nav }: { nav: AppNav }) {
       {nav.kindLabel ? <Badge className="jenzi-app-nav-kind">{t(nav.kindLabel)}</Badge> : null}
       <Badge tone="info" className="jenzi-app-nav-env">{t('Local')}</Badge>
     </div>
+    {nav.facesError && <p className="page-error" role="alert">{nav.facesError}</p>}
     <AppSections nav={nav} />
   </>;
   return <div className="jenzi-app-nav-empty">

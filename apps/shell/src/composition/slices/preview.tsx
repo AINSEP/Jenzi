@@ -25,7 +25,7 @@ export const previewHost: PreviewHost = {
   repairState: (input, signal) => invoke('workspace.preview_repair_state', { ...input, windowId: shellWindowId() }, signal),
   runtimeEvent: previewRuntimeEvent, maxErrorLength: maxPreviewErrorLength, bindStorage: bindPreviewStorage,
   isAppId: id => appIdPattern.test(id),
-  appKind: app => appKind(platformFaces(app.platform)),
+  appKind: app => appKind(app.faces ?? platformFaces(app.platform)),
   listApps: signal => invoke('apps.list', {}, signal),
   workspacePath,
   desktop: () => window.jenziPreview,

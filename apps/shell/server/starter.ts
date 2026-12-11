@@ -66,6 +66,7 @@ export const expoAppFiles: Files = {
 export const appFacesFiles: Files = {
   'package.json': JSON.stringify({ ...JSON.parse(appFiles['package.json']!),
     scripts: { dev: 'vite web', build: 'vite build web' } }, null, 2) + '\n',
+  'jenzi.json': '{"version":1,"faces":["web"]}\n',
   'web/index.html': appFiles['index.html']!,
   'web/src/main.jsx': reactEntry,
 };
@@ -74,6 +75,7 @@ export const appFacesFiles: Files = {
 export const expoFacesFiles: Files = {
   'package.json': JSON.stringify({ name: 'jenzi-expo-app', private: true,
     scripts: { start: 'cd mobile && expo start' }, dependencies: expoDependencies }, null, 2) + '\n',
+  'jenzi.json': '{"version":1,"faces":["mobile"]}\n',
   'mobile/package.json': JSON.stringify({ name: 'jenzi-expo-app-mobile', private: true, main: 'index.js' }, null, 2) + '\n',
   'mobile/app.json': expoAppFiles['app.json']!,
   'mobile/index.js': expoAppFiles['index.js']!,

@@ -6,7 +6,7 @@ import { dirname, join, sep } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
 import { createGuardedFileReader, createNodeGuardedReaderFilesystem, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { openFileTreeProject, ProjectError, type FileChange, type FileTreeProject, type ProjectFilesystemPort, type RevisionToken } from '@jini-ai/vibecoding/node';
-import { inSourceRoots, isEditableSourcePath, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { appFaces, facesManifestPath, summaryFaces, inSourceRoots, isEditableSourcePath, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { dependencyPins, installPackage, type packagePin } from './dependencies.ts';
 import { createTurnChanges } from './turn-changes.ts';
@@ -77,7 +77,8 @@ async function waitForWork<T>(work: Promise<T>, signal: AbortSignal): Promise<T>
 }
 
 /** Compose Jini's project API with the host-bound app directory and preview compilers. */
-export function createProjects({ location, summary, root }: {
+export function createProjects({ location, summary, root, setPlatform }: {
+  setPlatform: (id: string, platform: AppPlatform, signal: AbortSignal) => Promise<AppSummary>;
   location: (id: string) => string; summary: (id: string) => Promise<AppSummary>; root: (id: string) => Promise<string>;
 }, bindPreview: (host: WorkspacePreviewHost) => WorkspacePreviewPort, onChanged: (id: string) => void, reporter: ErrorReporter) {
   const writes = new Map<string, Promise<unknown>>();
@@ -94,6 +95,7 @@ export function createProjects({ location, summary, root }: {
   const { isLinkedScaffold, isLinkedSourcePath } = preview;
 
   const sourcePolicy = ({ relativePath, platform }: { relativePath: string; platform?: AppPlatform }) => {
+    if (relativePath === facesManifestPath) return true;
     const editable = isSourcePath(relativePath);
     const linked = isLinkedScaffold(relativePath) || (editable && isLinkedSourcePath(relativePath));
     const src = editable && relativePath.startsWith('src/');
@@ -137,7 +139,9 @@ export function createProjects({ location, summary, root }: {
 
   async function scanSource(id: string, signal: AbortSignal) {
     const filesDir = join(location(id), 'files');
-    const { platform } = await summary(id);
+    const app = await summary(id);
+    summaryFaces(app);
+    const { platform } = app;
     const directory = await lstat(filesDir).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
     });
@@ -161,8 +165,9 @@ export function createProjects({ location, summary, root }: {
       try { files[relativePath] = sourceDecoder.decode(bytes); }
       catch { throw new Error('Workspace source is not valid UTF-8: ' + relativePath); }
     }
-    const expoManifest = Object.hasOwn(files, 'app.json') || Object.hasOwn(files, 'mobile/app.json');
-    return { files, platform: platform === 'linked' ? platform : expoManifest ? 'expo' as const : platform };
+    // summary owns legacy Expo detection. A mobile scaffold never changes a manifest app's platform.
+    appFaces(platform, files);
+    return { files, platform };
   }
 
   /** Read source without creating a journal. Once it exists, use Jini's revision lock. */
@@ -322,6 +327,9 @@ export function createProjects({ location, summary, root }: {
         const layout = sourceLayout(Object.keys(previous));
         const editable = (path: string) => isSourcePath(path) && (platform === 'linked' ? isLinkedSourcePath(path, previous)
           : platform === 'vue' ? path.startsWith('src/') : inSourceRoots(platform, layout, path));
+        if (Object.hasOwn(patch, facesManifestPath) || deletePaths.includes(facesManifestPath)) {
+          throw new ToolInputError({ message: 'Jenzi manages jenzi.json. Change faces in Preview.' });
+        }
         if (Object.keys(patch).some(path => restoring ? !sourcePolicy({ relativePath: path, platform }) : !editable(path))
           || deletePaths.some(path => !editable(path))) {
           throw new ToolInputError({ message: 'The file is outside the editable source paths for this project.' });
@@ -329,7 +337,7 @@ export function createProjects({ location, summary, root }: {
         if (deletePaths.some(path => !Object.hasOwn(previous, path))) {
           throw new ToolInputError({ message: 'A file to delete is no longer in the project.' });
         }
-        const faces = platform !== 'vue' && layout === 'faces';
+        const faces = platform !== 'vue' && platform !== 'linked' && layout === 'faces';
         const scaffold = platform === 'vue' ? vueAppFiles : platform === 'expo' ? faces ? expoFacesFiles : expoAppFiles
           : faces ? appFacesFiles : appFiles;
         // A faces app also gets scaffold files that a native first edit skipped.
@@ -368,6 +376,8 @@ export function createProjects({ location, summary, root }: {
           committing.set(id, { files: previous, platform: current.platform });
           const result = await project.applyTurn({ expectedRevision, changes: operations }, { signal }).finally(() => committing.delete(id));
           if (result.status === 'rejected') throw new Error(result.diagnostics.map(({ message }) => message).join('\n'));
+          // An empty React workspace can explicitly choose Expo on first save. Its manifest disables legacy detection.
+          if (platform !== current.platform) await setPlatform(id, platform, lifecycle.signal);
           const source = { files, platform, changes: [...changes, ...removals], revision: result.revision };
           turns.committed(id, previous, source, turnId);
           if (!editorSave && !awaitingSetup) await preview.rememberBuild(id, result.revision, projectPreview);

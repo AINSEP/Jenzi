@@ -17,7 +17,7 @@ import { createSseStream } from '@jini-ai/core/contracts/server';
 import { createInactivityWatchdog } from '@jini-ai/daemon';
 import { sendWebResponse } from '@jini-ai/http-kit/node-bridge';
 import { createConfirmationStore, renderConfirmationDocument } from '@jini-ai/ui/mcp-ui/surfaces';
-import { appIdPattern, engineNames, phonePreviewOperation, type AgentReply, type EngineId, type EngineSelection, type PreviewArtifact, type PreviewRuntimeReport, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { FacesManifestError, summaryFaces, appIdPattern, engineNames, phonePreviewOperation, type AgentReply, type EngineId, type EngineSelection, type PreviewArtifact, type PreviewRuntimeReport, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { maxPreviewErrorLength, previewRenderFailureMessage, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { bindChat, operator } from './composition/slices/chat.ts';
 import { attachedFolders, bindFolders, FolderPickerBusy } from './composition/slices/chat-folders.ts';
@@ -102,6 +102,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
   const observability = createObservability(dataDir);
   const { reporter, ingress } = observability;
   function refusal(error: unknown): { status: number; body: { error: string; code?: string } } | undefined {
+    if (error instanceof FacesManifestError) return { status: 400, body: { error: error.message, code: error.code } };
     const pluginRefusal = describePluginRefusal(error);
     if (pluginRefusal) return { status: 422, body: pluginRefusal };
     if (error instanceof FolderPickerBusy || error instanceof BadRequest || error instanceof ToolInputError || error instanceof ExpoSetupRequired) {
@@ -211,9 +212,9 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
   async function expoApprovalTarget(rawId: unknown) {
     const id = string(rawId, 36);
     if (!appIdPattern.test(id)) throw new BadRequest('Invalid app ID.');
-    const { platform } = await projects.readApp(id);
-    if (platform !== 'expo' && platform !== 'linked') throw new BadRequest('This is not an Expo workspace.');
-    return { id, platform };
+    const app = await projects.readApp(id);
+    if (!summaryFaces(app).mobile) throw new BadRequest('This is not an Expo workspace.');
+    return { id, platform: app.platform === 'linked' ? 'linked' as const : 'expo' as const };
   }
 
   function expoApprovalDocument({ id, platform, summary, token }: {

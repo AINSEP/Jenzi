@@ -22,7 +22,7 @@ import { ToolInputError, ToolInputNormalizationError, type AgentToolDefinition, 
 import { sanitizeCustomModel } from '@jini-ai/agent-runtime';
 import { findCapabilityInputError, type CapabilityDef, type CapabilityInputSchema } from '@jini-ai/core/contracts/capabilities';
 import { DEFAULT_CONFIRMATION_TTL_MS, type ConfirmationSurfaceSpec } from '@jini-ai/ui/mcp-ui/surfaces';
-import { appKind, appPlatforms, platformFaces, sourceLayout, unverifiedUndoTitle, unverifiedUndoDescription, type AppPlatform, type AppSummary, type Files, type Operations, type PhonePreviewStatus, type PreviewObservation, type PreviewStatus, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { appFaces, appKind, appPlatforms, summaryFaces, FacesManifestError, type AppFaces, sourceLayout, unverifiedUndoTitle, unverifiedUndoDescription, type AppPlatform, type AppSummary, type Files, type Operations, type PhonePreviewStatus, type PreviewObservation, type PreviewStatus, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { designPath, type OpenBoard } from '../src/shared/design.ts';
 import { appAdminPath, appAdminSection, appAdminSections, pagePaths, workbenchTab, workbenchTabId, workspaceLandingPath, workspacePhonePath, type PageContext } from '../src/shared/shell-pages.ts';
 import { needsApproval, type ToolEffect } from '../src/shared/engine-policy.ts';
@@ -279,12 +279,12 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     return tabName === 'design' ? 'design' : tabName === 'secrets' ? 'secrets' : tab ? 'workspace' : undefined;
   }
 
-  function appOpenTab({ args, platform }: { args: Record<string, unknown>; platform: AppPlatform }) {
+  function appOpenTab({ args, faces }: { args: Record<string, unknown>; faces: AppFaces }) {
     const tabName = typeof args.tab === 'string' ? args.tab.toLowerCase() : undefined;
     const tab = tabName === 'phone' ? 'Preview' : workbenchTab(tabName);
     const namedPage = pageForTab({ tabName, tab });
     if (tabName !== undefined && !namedPage) throw new BadRequest('Choose Code, Diff, Preview, Design, Phone, or Secrets.');
-    if (tabName === 'phone' && platform !== 'expo' && platform !== 'linked') throw new BadRequest('This app does not use Expo.');
+    if (tabName === 'phone' && !faces.mobile) throw new BadRequest('This app does not use Expo.');
     return { tabName, tab, namedPage };
   }
 
@@ -327,25 +327,26 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     return { destination, item: screen?.title ?? board?.title ?? name };
   }
 
-  async function workspaceDestination({ id, args, name, platform, nav, signal }: {
-    id: string; args: Record<string, unknown>; name: string; platform: AppPlatform; nav: ReturnType<typeof appOpenTab>; signal: AbortSignal;
+  async function workspaceDestination({ id, args, name, faces, nav, signal }: {
+    id: string; args: Record<string, unknown>; name: string; faces: AppFaces; nav: ReturnType<typeof appOpenTab>; signal: AbortSignal;
   }) {
     const file = args.file === undefined ? undefined : string(args.file, 150);
     if (file !== undefined && !Object.hasOwn((await projects.readSource(id, signal)).files, file)) throw new BadRequest('File not found in this project.');
     const landingTab = nav.tab ?? (file ? 'Code' : undefined);
     // A Mobile app's Preview is its phone panel. Agent landings use the phone route, where the owner clicks Start.
-    const phone = nav.tabName === 'phone' || landingTab === 'Preview' && appKind(platformFaces(platform)) === 'mobile';
+    const phone = nav.tabName === 'phone' || landingTab === 'Preview' && appKind(faces) === 'mobile';
     const destination: PageContext = { page: 'workspace', route: phone ? workspacePhonePath(id) : workspaceLandingPath(id, landingTab, file),
       appId: id, tab: landingTab && workbenchTabId(landingTab), file, selection: file ? { type: 'file', id: file } : undefined };
     return { destination, item: file ?? name };
   }
 
   async function selectAppDestination({ app, args, signal }: { app: AppSummary; args: Record<string, unknown>; signal: AbortSignal }) {
-    const { id, name, platform } = app;
-    const nav = appOpenTab({ args, platform });
+    const { id, name } = app;
+    const faces = summaryFaces(app);
+    const nav = appOpenTab({ args, faces });
     const page = appOpenPage({ args, nav });
     if (page === 'design') return designDestination({ id, args, name, signal });
-    if (page === 'workspace') return workspaceDestination({ id, args, name, platform, nav, signal });
+    if (page === 'workspace') return workspaceDestination({ id, args, name, faces, nav, signal });
     const destination: PageContext = { page, route: `${pagePaths.secrets}?app=${encodeURIComponent(id)}`, appId: id };
     return { destination, item: name };
   }
@@ -540,7 +541,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }
     if (tool === 'workspace.phone_qr') {
       const { id, snapshot: { platform } } = workspace;
-      if (platform !== 'expo' && platform !== 'linked') throw new BadRequest('This app does not use Expo.');
+      if (!appFaces(platform, workspace.snapshot.files).mobile) throw new BadRequest('This app does not use Expo.');
       if (args.action === 'stop') {
         await expo.phone.stop(id);
         return { status: 'stopped' };
@@ -621,13 +622,13 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       workspace.snapshot = output;
       if (output.changes.length) workspace.updated = output;
       return { platform: output.platform, files: Object.keys(output.files),
-        ...buildCheck(appKind(platformFaces(output.platform)), Object.keys(output.files).length),
+        ...buildCheck(appKind(appFaces(output.platform, output.files)), Object.keys(output.files).length),
         changed: output.changes.map(({ path }) => path) };
     }
     if (tool === 'workspace.build' || tool === 'workspace.refresh_preview') {
       await dispatch(tool, { id: workspace.id }, signal);
       const source = await projects.readSource(workspace.id, signal);
-      return buildCheck(appKind(platformFaces(source.platform)), Object.keys(source.files).length);
+      return buildCheck(appKind(appFaces(source.platform, source.files)), Object.keys(source.files).length);
     }
     throw new BadRequest('Tool unavailable in this chat.');
   }
@@ -791,7 +792,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
             return await observability.withApp(app && { appId: app.id, revision: app.snapshot.revision.revisionId },
               () => isSkillsTool(tool) ? skillsTools.execute(tool, context) : callFromAgent(tool, object(input), scope, signal));
           } catch (error) {
-            if (error instanceof BadRequest) throw new ToolInputError({ message: error.message });
+            if (error instanceof BadRequest || error instanceof FacesManifestError) throw new ToolInputError({ message: error.message });
             throw error;
           }
         },
@@ -802,9 +803,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   function openPhonePreview(id: string, signal: AbortSignal, send: (url: string) => void) {
     return expo.phone.open({ id, signal, send, async prepare(signal) {
       const app = await apps.summary(id);
-      if (app.platform !== 'expo' && app.platform !== 'linked') throw new BadRequest('This app does not use Expo.');
+      if (!summaryFaces(app).mobile) throw new BadRequest('This app does not use Expo.');
       const { files } = await projects.readSource(id, signal);
-      if (app.platform === 'expo' && !await expo.installed()) throw new ExpoSetupRequired();
+      if (app.platform !== 'linked' && !await expo.installed()) throw new ExpoSetupRequired();
       const linked = app.platform === 'linked' ? await expo.linked.phone(id, files) : undefined;
       return { app, files, linked, layout: sourceLayout(Object.keys(files)) };
     } });

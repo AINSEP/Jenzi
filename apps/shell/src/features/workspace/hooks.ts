@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { usePageDetails } from '../../app/page-context';
-import { appKind, buildCheck, changedFiles, isEditableSourcePath, platformFaces, sourceLayout, sourceLayouts, type AgentReply, type AppSummary, type Invoke, type WorkspaceSource, type WorkspaceTurn } from '../../shared/contracts';
+import { appKind, buildCheck, changedFiles, isEditableSourcePath, appFaces, sourceLayout, sourceLayouts, type AgentReply, type AppSummary, type Invoke, type WorkspaceSource, type WorkspaceTurn } from '../../shared/contracts';
 import { workspaceLandingPath, workbenchTab, workbenchTabId, workbenchTabs } from '../../shared/shell-pages';
 
 export { workbenchTabs as tabs };
@@ -228,7 +228,7 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
     try {
       const { artifact } = await invoke(tool, { id });
       // Tell the owner what the agent is told: Mobile code is not compiled here, and Both compiles only its web part.
-      const kind = appKind(platformFaces(snapshot.platform));
+      const kind = appKind(appFaces(snapshot.platform, snapshot.files));
       setBuildStatus(artifact && kind === 'web' ? (tool === 'workspace.build' ? 'Build complete.' : 'Preview refreshed.')
         : buildCheck(kind, Object.keys(snapshot.files).length).checked);
     } catch (failure) {

@@ -1,15 +1,85 @@
 export const appPlatforms = { react: 'React', vue: 'Vue', expo: 'React Native (Expo)', linked: 'Web + Expo' } as const;
 export type AppPlatform = keyof typeof appPlatforms;
-export type AppSummary = { id: string; name: string; createdAt: string; platform: AppPlatform };
+export type AppSummary = { id: string; name: string; createdAt: string; platform: AppPlatform; faces?: AppFaces; facesError?: string };
 export const appIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
-/** Which faces an app has. Slice 2's faces manifest will supply this; today the platform implies it. */
+/** Which faces the manifest or legacy platform supplies. */
 export type AppFaces = { web: boolean; mobile: boolean };
 export type AppKind = 'web' | 'mobile' | 'both';
 export const appKindLabels: Record<AppKind, string> = { web: 'Web', mobile: 'Mobile', both: 'Both' };
 
 export function platformFaces(platform: AppPlatform): AppFaces {
   return { web: platform !== 'expo', mobile: platform === 'expo' || platform === 'linked' };
+}
+
+export const facesManifestPath = 'jenzi.json';
+export const facesManifestVersion = 1;
+export const faceEntryFiles = { web: 'web/index.html', mobile: 'mobile/index.js' } as const satisfies Record<keyof AppFaces, string>;
+export type FacesManifest = { version: typeof facesManifestVersion; faces: AppFaces };
+export type FacesManifestErrorCode =
+  | 'invalid-json' | 'invalid-manifest' | 'unknown-version' | 'empty-faces' | 'missing-face-entry';
+
+/** A jenzi.json that Jenzi cannot use. It never falls back to the platform quietly. */
+export class FacesManifestError extends Error {
+  readonly code: FacesManifestErrorCode;
+  readonly path: string | undefined;
+  constructor(code: FacesManifestErrorCode, message: string, options: { path?: string } = {}) {
+    super(message);
+    this.name = 'FacesManifestError';
+    this.code = code;
+    this.path = options.path;
+  }
+}
+
+/** Parse jenzi.json and check that every listed face has its entry file. */
+export function parseFacesManifest({ text, entryExists }: {
+  text: string; entryExists: (path: string) => boolean;
+}): FacesManifest {
+  let value: unknown;
+  try { value = JSON.parse(text); }
+  catch { throw new FacesManifestError('invalid-json', 'jenzi.json is not valid JSON.'); }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new FacesManifestError('invalid-manifest', 'jenzi.json must be a JSON object with a version and faces.');
+  }
+  const { version, faces } = value as Record<string, unknown>;
+  if (version !== facesManifestVersion) {
+    throw new FacesManifestError('unknown-version', `jenzi.json version ${JSON.stringify(version)} is not supported.`);
+  }
+  if (!Array.isArray(faces) || !faces.length) {
+    throw new FacesManifestError('empty-faces', 'jenzi.json must list at least one face: web or mobile.');
+  }
+  const listed = new Set<'web' | 'mobile'>();
+  for (const face of faces) {
+    if (face !== 'web' && face !== 'mobile') {
+      throw new FacesManifestError('invalid-manifest', 'jenzi.json faces must be web or mobile.');
+    }
+    if (listed.has(face)) throw new FacesManifestError('invalid-manifest', `jenzi.json lists the ${face} face twice.`);
+    listed.add(face);
+  }
+  for (const face of listed) {
+    const path = faceEntryFiles[face];
+    if (!entryExists(path)) {
+      throw new FacesManifestError('missing-face-entry', `jenzi.json lists the ${face} face, but ${path} is missing.`, { path });
+    }
+  }
+  return { version: facesManifestVersion, faces: { web: listed.has('web'), mobile: listed.has('mobile') } };
+}
+
+/** The manifest decides when it exists. Otherwise the platform decides exactly as before. */
+export function appFaces(platform: AppPlatform, files: Readonly<Record<string, string>>): AppFaces {
+  const text = files[facesManifestPath];
+  return text === undefined ? platformFaces(platform)
+    : parseFacesManifest({ text, entryExists: path => Object.hasOwn(files, path) }).faces;
+}
+
+export function summaryFaces(app: Pick<AppSummary, 'platform' | 'faces' | 'facesError'>): AppFaces {
+  if (app.facesError) throw new FacesManifestError('invalid-manifest', app.facesError);
+  return app.faces ?? platformFaces(app.platform);
+}
+
+/** Only the standard React pipeline supports Ship, Admin, packages and preview repair. */
+export function hasReactWeb(app: Pick<AppSummary, 'platform' | 'faces' | 'facesError'>) {
+  return !app.facesError && (app.platform === 'react' || app.platform === 'expo') && summaryFaces(app).web;
 }
 
 /** Web, Mobile or Both, read only from the faces that exist. An app with neither is broken, not Web. */

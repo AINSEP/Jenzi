@@ -263,7 +263,7 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   assert.deepEqual(original, { platform: 'react', files: Object.keys(initial.files) });
   const output = toolOutput(edit.results[2], 'workspace.write_files');
   assert.equal(output.built, true);
-  assert.deepEqual([...output.changed].sort(), ['package.json', 'web/index.html', sourcePath]);
+  assert.deepEqual([...output.changed].sort(), ['jenzi.json', 'package.json', 'web/index.html', sourcePath]);
   const failed = await call('workspace.read_source', { id });
   assert.notEqual(failed.revision.revisionId, initial.revision.revisionId, 'Edited Preview refreshes in place');
   assert.equal(failed.files[sourcePath], broken);

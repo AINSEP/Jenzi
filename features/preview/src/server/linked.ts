@@ -94,7 +94,7 @@ export async function linkedStarterFiles(template: string): Promise<Files> {
     }))).flat().filter((path) => isLinkedSourcePath(path, faces));
   }
   const sources = (await Promise.all([faces.web + '/src', faces.mobile + '/src', faces.core].map((part) => walk(join(template, part))))).flat();
-  return Object.fromEntries(await Promise.all([...faces.pinned, ...sources].map(async (path) => [path, await readFile(join(template, path), 'utf8')])));
+  return Object.fromEntries(await Promise.all([...faces.pinned, 'jenzi.json', ...sources].map(async (path) => [path, await readFile(join(template, path), 'utf8')])));
 }
 
 /**
