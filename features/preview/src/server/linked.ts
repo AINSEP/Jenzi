@@ -373,7 +373,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     return outcomes;
   }
 
-  async function pinnedFiles(files: Files) {
+  async function assertPinned(files: Files) {
     const { pinned, pinnedDigests } = linkedLayout(files);
     const required = await Promise.all(pinned.map(async (path) => {
       const file = files[path];
@@ -382,13 +382,29 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
       return expected ? createHash('sha256').update(file).digest('hex') === expected : file === await readFile(join(template, path), 'utf8');
     }));
     if (required.includes(false)) throw new Error('This linked preview uses the pinned starter manifest, lockfile and entry points. Restore those files before building.');
+  }
+
+  /** The phone face runs from the approved Expo download. */
+  async function sdkModules() {
     const modules = await installedModules();
     if (!modules) throw new ExpoSetupRequired();
     return modules;
   }
 
+  /**
+   * The Web face builds from Jenzi's own React, react-dom and @jini-ai/ui (one React, Expo's), so it never waits
+   * for the phone's download. An app from the old packages/core layout imports lucide-react, which only the
+   * download carries, so it keeps building from there.
+   */
+  async function webModules(files: Files, layout: LinkedLayout) {
+    await assertPinned(files);
+    return layout.name === 'faces' ? { modules: host.linkedWebModules, extraImports: '' }
+      : { modules: await sdkModules(), extraImports: 'lucide-react' };
+  }
+
   async function phone(id: string, files: Files) {
-    const modules = await pinnedFiles(files);
+    await assertPinned(files);
+    const modules = await sdkModules();
     // The QR serves a source snapshot, even if the desktop has not published that revision.
     const titleLimit = await previewTitleLimit(files);
     const record = boardFor(id);
@@ -401,7 +417,8 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
   }
 
   async function render(id: string, files: Files, signal: AbortSignal) {
-    const modules = await pinnedFiles(files);
+    const layout = linkedLayout(files);
+    const { modules, extraImports } = await webModules(files, layout);
     if (Object.entries(files).some(([path, source]) => path.endsWith('.css') && /(?:@import|url\s*\()/i.test(source))) {
       throw new Error('Web build failed: linked stylesheet imports and file URLs are not supported.');
     }
@@ -414,7 +431,6 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     const token = board.token ??= randomUUID();
     tokens.set(token, board);
     const api = apiOrigin + '/' + token;
-    const layout = linkedLayout(files);
     const webSources = Object.entries(files).filter(([path]) => !path.startsWith(layout.mobile + '/')).sort();
     const hash = createHash('sha256').update(JSON.stringify([token, exportLayout, 'preview-storage-v1', webSources])).digest('hex').slice(0, 24);
     const key = id + '/' + hash;
@@ -446,7 +462,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
       }));
       const web = join(stage, 'web-dist');
       const result = await execFileBuffered(process.execPath, [webBuilder, stage, web, '/' + key + '/', api, previewErrorScript,
-        layout.web, layout.core, corePlatformImport.source, coreImportError('\0')], {
+        layout.web, layout.core, corePlatformImport.source, coreImportError('\0'), extraImports], {
         cwd: stage, signal, timeout: 65_000, env: {
           PATH: process.env.PATH, TMPDIR: stage, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
         } });

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { applyAdminTheme } from '@jini-ai/ui/theme';
-import { Check, ClipboardList, NotebookPen, Plus } from 'lucide-react';
+import { Check, ClipboardList, NotebookPen, Plus } from './ui/icons.tsx';
 import { ErrorBoundary } from '../../core/app/ErrorBoundary.tsx';
 import { filters, maxTitleLength, useTaskList, type Dependencies } from '../../core/orchestrator.ts';
 import { defaultTheme, themeChoices, themes, type Theme } from '../../core/theme/tokens.ts';

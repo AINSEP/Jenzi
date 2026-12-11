@@ -32,7 +32,7 @@ test('one linked revision syncs tasks and looks through the Board, shares a rule
   assert.ok(ready.artifact?.webUrl && !('expoUrl' in ready.artifact), ready.error);
   const source = await call('workspace.read_source', { id });
   assert.equal(ready.artifact.revision, source.revision.revisionId);
-  assert.ok(source.files['package-lock.json'].includes('"lucide-react"'));
+  assert.ok(source.files['package-lock.json'].includes('"@jini-ai/ui"'));
   assert.ok(source.files['package-lock.json'].includes('"react-native-safe-area-context"'));
   const page = await browser.newPage({ viewport: { width: 1370, height: 926 }, reducedMotion: 'reduce' });
   const browserMessages = [];

@@ -19,6 +19,8 @@ export type LinkedBoardPort<Board extends { tasks: readonly unknown[] }> = {
 };
 export type ExpoHost<Board extends { tasks: readonly unknown[] }> = {
   linkedTemplate: string;
+  /** Jenzi's own node_modules with react, react-dom and @jini-ai/ui at Expo's React: a Both app's Web face builds from it. */
+  linkedWebModules: string;
   shellStaticRoot?: string;
   linkedBoard: LinkedBoardPort<Board>;
   listenTcp: ListenTcp;

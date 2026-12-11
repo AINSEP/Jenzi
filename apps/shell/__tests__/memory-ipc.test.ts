@@ -64,7 +64,7 @@ test('stop delegates the live app ID and rejects a stale target', async () => {
   const noIo = () => assert.fail('The phone owner fixture must not start a listener');
   const { phone } = createExpoPreview('unused', 'http://127.0.0.1:5660', { bind: noIo },
     { expoAppFiles: {}, expoDependencies: { expo: 'fixture' } }, {
-    linkedTemplate: 'unused', listenTcp: noIo, serveStatic: noIo,
+    linkedTemplate: 'unused', linkedWebModules: 'unused', listenTcp: noIo, serveStatic: noIo,
     enableStaticPreviewStorage: html => html, previewErrorScript: '', isAppId: id => appIdPattern.test(id),
     linkedBoard: { initialBoard: { tasks: [] }, maxTitleLength: 50, reduceBoard: noIo },
     async runPhone({ signal, onMetro, send }) {

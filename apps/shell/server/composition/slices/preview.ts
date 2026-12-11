@@ -27,7 +27,7 @@ export const provisionLinkedStarter = () => linkedStarterFiles(linkedTemplate);
 
 export function bindExpoPreview(dataDir: string, origin: string, portPlan: PortPlan, linkedPreview?: LinkedPreviewListeners): ExpoPreviewRuntime<Board> {
   return createExpoPreview(dataDir, origin, portPlan, { expoAppFiles, expoDependencies }, {
-    linkedTemplate, shellStaticRoot: shellRoot, listenTcp, runPhone: bindExpoPhoneRuntime(portPlan), enableStaticPreviewStorage, previewErrorScript,
+    linkedTemplate, linkedWebModules: join(shellRoot, 'node_modules'), shellStaticRoot: shellRoot, listenTcp, runPhone: bindExpoPhoneRuntime(portPlan), enableStaticPreviewStorage, previewErrorScript,
     serveStatic: config => startEmbeddedVite(() => serveStatic(config)),
     isAppId: id => appIdPattern.test(id),
     linkedBoard: { initialBoard, maxTitleLength, reduceBoard: ({ command, ...input }) => reduceBoard({ ...input, command: command as Command }) },
@@ -54,6 +54,7 @@ export function bindWorkspacePreview(location: (id: string) => string, expo: Exp
   const compiler: Parameters<typeof createPreviewBuildCache>[1] = {
     isSetupRequired: (error): error is Error => error instanceof ExpoSetupRequired,
     assertExpoInstalled,
+    linkedPhoneInstalled: () => expo.linked.installed(),
     async build(id, platform, files, signal) {
       if (Object.keys(files).length) previewBuilds.publish({ appId: id, platform });
       if (platform === 'linked') return { preview: null, reservation: await expo.linked.render(id, files, signal) };

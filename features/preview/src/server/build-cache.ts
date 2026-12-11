@@ -19,6 +19,8 @@ type PreviewBuildHost = {
 type PreviewCompiler = {
   build: (id: string, platform: PreviewPlatform, files: Files, signal: AbortSignal) => Promise<BuiltPreview>;
   assertExpoInstalled: () => Promise<void>;
+  /** Whether a Both app's phone face has its approved Expo download. Its Web face builds without it. */
+  linkedPhoneInstalled: () => Promise<boolean>;
   isSetupRequired: (error: unknown) => error is Error;
 };
 
@@ -78,17 +80,26 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
     lastBuilds.set(id, { revision, ok: false, error: redactSecrets({ input: message }).slice(0, 2000) });
   }
 
+  /** A Both app's Web face can be ready while its phone face still needs the Expo download: keep offering the card. */
+  async function withPhoneSetup(platform: PreviewPlatform | undefined, view: PreviewView): Promise<PreviewView> {
+    if (platform !== 'linked' || view.needsExpoSdk || await preview.linkedPhoneInstalled()) return view;
+    return { ...view, needsExpoSdk: true };
+  }
+
   async function generatePreview(id: string, entry: BuildEntry, force: boolean, signal: AbortSignal): Promise<PreviewView> {
     let output: BuiltPreview | undefined;
+    let platform: PreviewPlatform | undefined;
     try {
-      const { files, platform, revision } = await host.readSource(id, signal);
+      const source = await host.readSource(id, signal);
+      const { files, revision } = source;
+      platform = source.platform;
       // A Mobile app has no web artifact, but its phone preview still needs the approved SDK.
       if (platform === 'expo') await preview.assertExpoInstalled();
-      if (!force && entry.revisionId === revision.revisionId && entry.result) return entry.result;
+      if (!force && entry.revisionId === revision.revisionId && entry.result) return await withPhoneSetup(platform, entry.result);
       try {
         output = await build(id, platform, files, signal);
         signal.throwIfAborted();
-        return await rememberBuild(id, revision, output);
+        return await withPhoneSetup(platform, await rememberBuild(id, revision, output));
       } catch (error) {
         signal.throwIfAborted();
         entry.revisionId = revision.revisionId;
@@ -99,7 +110,7 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
       await output?.reservation?.release();
       signal.throwIfAborted();
       if (preview.isSetupRequired(error)) return { artifact: entry.lastGood, error: error.message, needsExpoSdk: true };
-      return (entry.result = { artifact: entry.lastGood, error: (error as Error).message });
+      return await withPhoneSetup(platform, entry.result = { artifact: entry.lastGood, error: (error as Error).message });
     }
   }
 
@@ -118,7 +129,9 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
       await host.waitForWork(writing.catch(() => {}), signal);
       return readPreview(id, { force, signal });
     }
-    if (!active && entry.restored && entry.result && (!force || entry.restored === 'linked' && entry.result.error)) return entry.result;
+    if (!active && entry.restored && entry.result && (!force || entry.restored === 'linked' && entry.result.error)) {
+      return await withPhoneSetup(entry.restored === 'linked' ? 'linked' : undefined, entry.result);
+    }
     if (force) entry.restored = undefined;
     const pending = active ?? (() => {
       const abort = new AbortController();
