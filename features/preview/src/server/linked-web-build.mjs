@@ -9,7 +9,7 @@ const core = resolve(stage, coreDir) + sep;
 const sources = [resolve(root, 'src') + sep, core];
 // The shared core is also bundled for the phone, so it may not import react-dom, React Native or Expo.
 const platformImport = coreBan ? new RegExp(coreBan) : undefined;
-// Jenzi's own packages. An old-layout app also gets lucide-react from the Expo download (extraImports).
+// Jenzi's own packages. A web face that imports lucide-react builds from the Expo download, which carries it (extraImports).
 const allowed = new Set(['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom/client', '@jini-ai/ui/theme', ...extraImports.split(',').filter(Boolean)]);
 await build({
   configFile: false, root, base, envDir: false, publicDir: false, esbuild: { jsx: 'automatic' },
@@ -25,7 +25,7 @@ await build({
       if (platformImport && importer.startsWith(core) && platformImport.test(name)) throw new Error(coreBanMessage.replace('\0', name));
       if (allowed.has(name)) return;
       if (/^\.{1,2}\//.test(name) && sources.some((src) => resolve(importer, '..', name).startsWith(src))) return;
-      throw new Error('Unsupported linked web import: ' + name + '. The web face can import ' + [...allowed].join(', ') + ' and its own files; draw icons inline.');
+      throw new Error('Unsupported linked web import: ' + name + '. The web face can import ' + [...allowed].join(', ') + ' and its own files.');
     },
   }],
 });

@@ -30,6 +30,8 @@ export type LinkedLayout = {
   name: 'faces' | 'legacy'; core: string; web: string; mobile: string; pinned: readonly string[]; source: RegExp;
   /** Pinned files that no longer exist in the template are checked by digest. */
   pinnedDigests?: Readonly<Record<string, string>>;
+  /** Earlier versions of the template's pinned files, still accepted by digest so apps made with them keep building. */
+  earlierDigests?: Readonly<Record<string, readonly string[]>>;
 };
 // Spec web-mobile-both, slice 2: a new Both app is one shared core/ plus a web/ and a mobile/ face.
 const faces: LinkedLayout = {
@@ -37,6 +39,12 @@ const faces: LinkedLayout = {
   pinned: ['package.json', 'package-lock.json', 'tsconfig.json', 'oxlint.json', 'web/index.html', 'web/tsconfig.json',
     'mobile/index.js', 'mobile/app.json', 'mobile/package.json', 'mobile/metro.config.cjs', 'mobile/tsconfig.json'],
   source: new RegExp(String.raw`^(?:(?:web|mobile)\/src\/|core\/)` + sourceFile),
+  // Owner 12-10: 7fc3d8f (before @expo/ui and expo/types) and c4cc14e (without lucide-react).
+  earlierDigests: {
+    'package.json': ['d571a8d6c6f37650617c9838687b4f4b2705191e2bd72bd005d9b8cb2de9a055', 'ad3149b6799265941bd1703f24570e3c7a12c67f901a8332f2392b9cb58adcf2'],
+    'package-lock.json': ['89a4ed5a8b1a494122e629a726c9ef56c2a0b8b702aa7629ce92d3ad7e92bd73', '8552dcd86e76d37fcc7f6f9bfac5f76940198f5d010f016c1d0c84d9a867beae'],
+    'mobile/tsconfig.json': ['ebb8bb87d59e749d6d48a41715332d93d85ac35fefd9554f8d051a8bd23b9d90'],
+  },
 };
 // Both apps made before slice 2 keep the packages/core layout. Moving them needs the owner's OK (spec, "Not in this work").
 const legacyDigests = {
@@ -55,6 +63,7 @@ const legacy: LinkedLayout = {
   source: new RegExp(String.raw`^(?:apps\/(?:web|mobile)\/src\/|packages\/core\/)` + sourceFile),
 };
 export const linkedLayouts = { faces, legacy } as const;
+const lucideImport = /['"]lucide-react['"]/;
 
 /** The layout an app's files use. Only apps made before slice 2 have packages/core or apps/. */
 export function linkedLayout(files: Files): LinkedLayout {
@@ -374,12 +383,14 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
   }
 
   async function assertPinned(files: Files) {
-    const { pinned, pinnedDigests } = linkedLayout(files);
+    const { pinned, pinnedDigests, earlierDigests } = linkedLayout(files);
     const required = await Promise.all(pinned.map(async (path) => {
       const file = files[path];
       if (file === undefined) return false;
+      const digest = () => createHash('sha256').update(file).digest('hex');
       const expected = pinnedDigests?.[path];
-      return expected ? createHash('sha256').update(file).digest('hex') === expected : file === await readFile(join(template, path), 'utf8');
+      if (expected) return digest() === expected;
+      return file === await readFile(join(template, path), 'utf8') || Boolean(earlierDigests?.[path]?.includes(digest()));
     }));
     if (required.includes(false)) throw new Error('This linked preview uses the pinned starter manifest, lockfile and entry points. Restore those files before building.');
   }
@@ -393,13 +404,14 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
 
   /**
    * The Web face builds from Jenzi's own React, react-dom and @jini-ai/ui (one React, Expo's), so it never waits
-   * for the phone's download. An app from the old packages/core layout imports lucide-react, which only the
-   * download carries, so it keeps building from there.
+   * for the phone's download. lucide-react comes only with the download (Both apps made before c4cc14e import it),
+   * so a web face that imports it builds from there.
    */
   async function webModules(files: Files, layout: LinkedLayout) {
     await assertPinned(files);
-    return layout.name === 'faces' ? { modules: host.linkedWebModules, extraImports: '' }
-      : { modules: await sdkModules(), extraImports: 'lucide-react' };
+    const usesLucide = Object.entries(files).some(([path, source]) =>
+      (path.startsWith(layout.web + '/src/') || path.startsWith(layout.core + '/')) && lucideImport.test(source));
+    return usesLucide ? { modules: await sdkModules(), extraImports: 'lucide-react' } : { modules: host.linkedWebModules, extraImports: '' };
   }
 
   async function phone(id: string, files: Files) {
