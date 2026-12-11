@@ -31,10 +31,10 @@
 .jenzi-app-nav-panel { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
 .jenzi-app-nav[data-app-tab] .jini-sortable { display: none; }
 
-/* The app tab opens on the app's name, which is also its switcher, its kind and where it runs.
-   When the name and badges don't fit on one line, the badges wrap below it instead of cutting the name. */
+/* The app tab opens on the app's name, which is also its switcher, with its kind and where it runs on
+   the line below. The name has the full width to itself, so a short name never ends in an ellipsis. */
 .jenzi-app-nav-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; padding: 2px 0 var(--space-2); }
-.jenzi-app-nav-head .jini-field { flex: 0 1 auto; min-width: 0; padding: 0; }
+.jenzi-app-nav-head .jini-field { flex: 1 1 100%; min-width: 0; padding: 0; }
 .jenzi-app-nav-head .jenzi-app-nav-env { margin-inline-start: auto; }
 .jenzi-app-nav-env {
   display: inline-flex; align-items: center; gap: 5px; flex: none; padding: 1px 8px 1px 7px;
