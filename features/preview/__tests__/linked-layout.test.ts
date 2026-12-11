@@ -31,6 +31,8 @@ describe('the Both starter layout', () => {
     expect(shared.compilerOptions.types).toEqual([]);
     expect(JSON.parse(files['web/tsconfig.json']!).compilerOptions.lib).toContain('DOM');
     expect(JSON.parse(files['mobile/tsconfig.json']!).include).toContain('../core');
+    // The root has `types: []` to keep core DOM-free; the phone face adds Expo's globals (process.env.EXPO_PUBLIC_*, fetch, timers).
+    expect(JSON.parse(files['mobile/tsconfig.json']!).compilerOptions?.types).toEqual(['expo/types']);
     for (const [path, source] of Object.entries(files)) {
       if (path.startsWith('core/')) expect(source, path).not.toMatch(/globalThis|window\.|document\.|localStorage|setTimeout\(|new AbortController|typeof fetch/);
     }
