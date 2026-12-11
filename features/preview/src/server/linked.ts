@@ -97,6 +97,17 @@ export async function linkedStarterFiles(template: string): Promise<Files> {
   return Object.fromEntries(await Promise.all([...faces.pinned, ...sources].map(async (path) => [path, await readFile(join(template, path), 'utf8')])));
 }
 
+/**
+ * The web builder's command line. The core/ ban goes as JSON: its message holds a NUL placeholder for the import
+ * name, and Node refuses NUL bytes in child-process arguments (CI run 48711689644).
+ */
+export function linkedWebBuildArgs({ stage, outDir, base, api, previewErrorScript, web, core, extraImports }: {
+  stage: string; outDir: string; base: string; api: string; previewErrorScript: string; web: string; core: string; extraImports: string;
+}) {
+  const coreBan = JSON.stringify({ pattern: corePlatformImport.source, message: coreImportError('\0') });
+  return [webBuilder, stage, outDir, base, api, previewErrorScript, web, core, coreBan, extraImports];
+}
+
 /** The phone face's Metro config: Expo's defaults plus the core/ platform import ban. The starter ships it as mobile/metro.config.cjs. */
 export function linkedMetroConfig({ core, mobile }: Pick<LinkedLayout, 'core' | 'mobile'>) {
   const [before, after] = coreImportError('\0').split('\0');
@@ -473,8 +484,8 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
         await writeFile(dest, content);
       }));
       const web = join(stage, 'web-dist');
-      const result = await execFileBuffered(process.execPath, [webBuilder, stage, web, '/' + key + '/', api, previewErrorScript,
-        layout.web, layout.core, corePlatformImport.source, coreImportError('\0'), extraImports], {
+      const result = await execFileBuffered(process.execPath, linkedWebBuildArgs({ stage, outDir: web, base: '/' + key + '/', api,
+        previewErrorScript, web: layout.web, core: layout.core, extraImports }), {
         cwd: stage, signal, timeout: 65_000, env: {
           PATH: process.env.PATH, TMPDIR: stage, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
         } });
