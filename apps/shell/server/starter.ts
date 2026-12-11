@@ -47,15 +47,15 @@ createApp({
 `,
 };
 
+// A Mobile app runs only in Expo Go, so it installs no web runtime (react-dom, react-native-web).
 export const expoDependencies = {
-  expo: '58.1.1', '@expo/metro-runtime': '58.0.18', react: '19.3.0', 'react-dom': '19.3.0',
-  'react-native': '0.88.1', 'react-native-web': '0.21.4',
+  expo: '58.1.1', '@expo/metro-runtime': '58.0.18', react: '19.3.0', 'react-native': '0.88.1',
 };
 
 export const expoAppFiles: Files = {
   'package.json': JSON.stringify({ name: 'jenzi-expo-app', private: true, main: 'index.js',
     scripts: { start: 'expo start' }, dependencies: expoDependencies }, null, 2) + '\n',
-  'app.json': JSON.stringify({ expo: { name: 'Jenzi Expo app', slug: 'jenzi-expo-app', web: { bundler: 'metro', output: 'single' } } }, null, 2) + '\n',
+  'app.json': JSON.stringify({ expo: { name: 'Jenzi Expo app', slug: 'jenzi-expo-app' } }, null, 2) + '\n',
   'index.js': "import { registerRootComponent } from 'expo';\nimport App from './src/App';\n\nregisterRootComponent(App);\n",
 };
 
