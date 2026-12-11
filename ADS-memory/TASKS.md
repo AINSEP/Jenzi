@@ -21,6 +21,16 @@ Spec: `ADS-memory/specs/web-mobile-both/spec.md`. The owner approved it on 2026-
 - [ ] Slice 4: the chat loads all Expo plugin skills (waits on Jini 0.7.13 and the owner's OK to publish).
   - 2026-12-11 (Jini steward): redactValue shipped in 0.7.12; Jini is now at 0.7.15, published (core, protocol, agent-runtime, daemon, chat, agentic, agent-plugins, desktop-host, provider-plugins, plugin-catalog; the rest stay 0.7.12). No new publish needed. Still waiting on Jini: the Expo skills updated past SDK 55, the software-engineering-plugin 0.3.0 merge, and the Expo onboarding skill. Jenzi side: bump to 0.7.15 (a download, so ask the owner).
 - [ ] Slice 5: Expo page with top tabs (Account, Development builds, Test builds, Store release, Updates, Notifications), Android first. Open: build in Expo's cloud or on this Mac.
+- 2026-12-11 handoff (Coordinator PID 54194 -> new Jenzi session). Files: ADS-memory/.local-artifacts/handoff-1211/ (Savant q1/q2 and answers).
+  - [ ] Owner 12-11: finish the Expo restructure (step 3 onward) with Subquadratic Savant writing the changes; owner leans to Codex applying them in ONE batch (needs owner OK: ChatGPT allowance 48%, under the 50% floor). Step 3 parts build on each other: paste each earlier Savant diff into the next question.
+  - [ ] Savant request 1, real fixes to apply: observability.tsx:9 (keep server error/code/id), app-backend hooks.ts:19 (keep non-400 messages), server app-backend.ts:108 (500 with incident id, no double record), chat kit.tsx:15 (pass hooks prop). Finding 2.2 (app switcher) is false. ~30 inline-hook style items optional, after step 3.
+  - [x] Savant request 2: the 4 open Jenzi bugs in Jini bugs.md (lines 30, 70, 486, 502) are already fixed in code. Mark them in bugs.md with file:lines.
+  - [ ] Jini owner requests (bugs.md lines 11, 16: held-back work + Savant audit): add Jenzi to their Applied lines with SHAs.
+  - [ ] Codex Cloud verify of steps 1/2/2b NOT sent (allowance floor); brief codex-jobs/cloud-verify-web-mobile-both.md is pushed.
+  - [ ] Owner decisions open: Codex spend under the floor; phone builds in Expo's cloud or on the Mac (step 5); default starter look.
+  - [ ] Warn the owner: the first phone preview re-downloads the phone tools (now include Expo UI).
+  - [ ] Restart the 5410 dev server once the old peer session (PID 1239) has ended. Never touch 5410-5419/9420 otherwise.
+  - [ ] Adopt from Jini when jini-release-queue.md lists them published: typed error text with ids, tool-catalog cache, trace parentTrace, @jini-ai/ui browser tracing, plugin-skill alwaysLoaded; and the replayed agent plugins 0.3.0 (steward sends the npm version; then drop the ignored-errors.md:40 pin).
 - [x] CI red from today: "closing the shell during the first dependency scan" (EACCES on the read-only guidance plugins). The test was wrong, not the shell; fixed in 73e297b, green in CI.
 - [x] Four e2e tests each copy the "make agent/guidance writable before deleting the profile" step. Make it one shared e2e helper. (4d7ee95; action-fixture's own copy folded in 9606ff0)
 - [x] Metro came up on 5419, not 5418 as the port plan says. (e28c280: naming the default range 5410-5419 dropped the owner pins)
