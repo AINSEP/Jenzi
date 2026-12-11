@@ -10,6 +10,7 @@ Ports: studio `:5273` · admin `:5373` · server `:5473`.
 ## Now (2026-12-10): Web, Mobile or Both apps (branch `jenzi/backlog-1210`)
 Spec: `ADS-memory/specs/web-mobile-both/spec.md`. The owner approved it on 2026-12-10. Claude builds each step, and Codex checks it.
 - [ ] Slice 1: kind label, Preview by kind, Expo row only for phone apps, remove the Expo web export.
+  - Built 2026-12-10 (last commit 4d802cc). Waiting on: CI run 48686147434 and the Codex check (codex-jobs/jenzi-verify-slice1.md). Slice 2 should drop react-native-web, react-dom and the app.json web block from the Mobile starter if Codex agrees they are dead weight.
 - [ ] Slice 2: core/mobile/web starter, core boundary guards, bundle check before the QR.
 - [ ] Slice 3: "+ Add web face" / "+ Add phone face" (prove it on one small app).
 - [ ] Slice 4: the chat loads all Expo plugin skills (waits on Jini 0.7.13 and the owner's OK to publish).
