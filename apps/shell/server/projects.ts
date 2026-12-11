@@ -39,6 +39,7 @@ async function readFiles(project: FileTreeProject): Promise<Files> {
 export type WorkspacePreviewHost = {
   signal: AbortSignal;
   validateApp: (id: string) => void;
+  hasMobile: (id: string) => Promise<boolean>;
   pendingWrite: (id: string) => Promise<unknown> | undefined;
   readSource: (id: string, signal: AbortSignal) => Promise<WorkspaceSource>;
   onChanged: (id: string) => void;
@@ -51,11 +52,14 @@ export type WorkspacePreviewPort = {
   sourceChanged: (id: string) => void;
   build: (id: string, platform: AppPlatform, files: Files, signal: AbortSignal) => Promise<BuiltPreview>;
   rememberBuild: (id: string, revision: RevisionToken, output: BuiltPreview) => Promise<PreviewView>;
-  rememberBuildFailure: (id: string, revision: string | null, error: unknown) => void;
+  rememberBuildFailure: (id: string, revision: string | null, error: unknown, face?: 'web' | 'mobile') => void;
+  rememberPhone: (id: string, revision: string, files: Files) => void;
+  lastPhone: (id: string) => { revision: string; files: Files } | undefined;
+  forgetPhone: (id: string) => void;
   /** The build is waiting for the owner to approve the Expo download, not broken. */
   isSetupRequired: (error: unknown) => error is Error;
   readPreview: (id: string, options?: { force?: boolean; signal?: AbortSignal }) => Promise<PreviewView>;
-  lastBuild: (id: string) => PreviewBuildStatus | null;
+  lastBuild: (id: string, face?: 'web' | 'mobile') => PreviewBuildStatus | null;
   pendingBuild: (id: string) => Promise<PreviewView> | undefined;
   pendingBuilds: () => Promise<PreviewView>[];
   invalidate: (id: string) => void;
@@ -97,6 +101,7 @@ export function createProjects({ location, summary, root, setPlatform }: {
 
   const turns = createTurnChanges(location);
   const preview = bindPreview({
+    hasMobile: async id => summaryFaces(await summary(id)).mobile,
     signal: lifecycle.signal, validateApp: location, pendingWrite: id => writes.get(id), readSource, onChanged, waitForWork,
   });
   const { isLinkedScaffold, isLinkedSourcePath } = preview;
@@ -408,7 +413,9 @@ export function createProjects({ location, summary, root, setPlatform }: {
           else additions.delete(id);
           const source = { files, platform, ...(addition && { canRemoveAddedFace: true }), changes: [...changes, ...removals], revision: result.revision };
           turns.committed(id, previous, source, turnId);
-          if (!editorSave && !awaitingSetup) await preview.rememberBuild(id, result.revision, projectPreview);
+          if (!next.mobile) preview.forgetPhone(id);
+          if (!next.web && present.web) preview.evict(id);
+          else if (next.web && !editorSave && !awaitingSetup) await preview.rememberBuild(id, result.revision, projectPreview);
           else preview.sourceChanged(id);
           return { ...source, preview: projectPreview.preview };
         } catch (error) {
@@ -508,6 +515,7 @@ export function createProjects({ location, summary, root, setPlatform }: {
         ? path === 'package-lock.json' ? maxLockBytes : maxSourceBytes
         : undefined, previewRepair),
     finishTurn, undoTurn, async listTurns(id: string) { await summary(id); return turns.list(id); },
+    rememberPhone: preview.rememberPhone, lastPhone: preview.lastPhone, rememberBuildFailure: preview.rememberBuildFailure,
     lastBuild: preview.lastBuild, async close() {
     lifecycle.abort();
     for (const entry of watched.values()) entry.stop();

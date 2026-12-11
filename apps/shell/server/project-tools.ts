@@ -547,7 +547,11 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const id = workspace.id;
       let lastBuild = projects.lastBuild(id);
       if (scope.previewRepair && lastBuild?.error) lastBuild = { ...lastBuild, error: redactPreviewMessage(lastBuild.error, maxPreviewErrorLength) };
-      const status: PreviewStatus = { lastBuild, ...previewObservation(id, scope.windowId) };
+      const faces = appFaces(workspace.snapshot.platform, workspace.snapshot.files);
+      const phone = faces.mobile && !scope.previewRepair
+        ? { lastBuild: projects.lastBuild(id, 'mobile'), lastGood: projects.lastPhone(id)?.revision } : undefined;
+      const status: PreviewStatus = { lastBuild: faces.web ? lastBuild : phone?.lastBuild ?? null,
+        ...(phone && { phone }), ...previewObservation(id, scope.windowId) };
       return scope.previewRepair ? { ...status, repairDiagnostic: scope.previewRepair.diagnostic } : status;
     }
     if (tool === 'workspace.phone_qr') {
@@ -818,15 +822,24 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     })];
   }
 
-  function openPhonePreview(id: string, signal: AbortSignal, send: (url: string) => void) {
-    return expo.phone.open({ id, signal, send, async prepare(signal) {
+  async function openPhonePreview(id: string, signal: AbortSignal, send: (url: string) => void) {
+    let source: WorkspaceSource | undefined;
+    await expo.phone.open({ id, signal, send(url) {
+      // Metro publishes only after both native bundles have compiled.
+      if (source) projects.rememberPhone(id, source.revision.revisionId, source.files);
+      send(url);
+    }, async prepare(signal) {
       const app = await apps.summary(id);
       if (!summaryFaces(app).mobile) throw new BadRequest('This app does not use Expo.');
-      const { files } = await projects.readSource(id, signal);
+      source = await projects.readSource(id, signal);
+      const { files } = source;
       if (app.platform !== 'linked' && !await expo.installed()) throw new ExpoSetupRequired();
       const linked = app.platform === 'linked' ? await expo.linked.phone(id, files) : undefined;
       return { app, files, linked, layout: sourceLayout(Object.keys(files)) };
-    } });
+    } }).catch(error => {
+      if (source && !signal.aborted) projects.rememberBuildFailure(id, source.revision.revisionId, error, 'mobile');
+      throw error;
+    });
   }
 
   return { dispatch, shipping, design, registrations, confirmation, beginTurn: projects.beginTurn, finishTurn: projects.finishTurn, openPreviewView,

@@ -4,7 +4,9 @@ export type PreviewRuntimeReport = { kind: 'error' | 'unhandledrejection' | 'ren
 // A rejected build-gated edit never receives a committed revision.
 export type PreviewBuildStatus = { revision: string | null; ok: boolean; error?: string };
 export type PreviewObservation = { shownRevision: string | null; runtimeErrors: PreviewRuntimeReport[]; observed: boolean };
-export type PreviewStatus = PreviewObservation & { lastBuild: PreviewBuildStatus | null };
+export type PreviewStatus = PreviewObservation & {
+  phone?: { lastBuild: PreviewBuildStatus | null; lastGood?: string };
+  lastBuild: PreviewBuildStatus | null };
 export type PreviewView = { artifact: PreviewArtifact | null; error?: string; needsExpoSdk?: true; leaseVersion?: number };
 export type PreviewRepairState = {
   offer?: string;

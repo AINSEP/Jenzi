@@ -13,7 +13,7 @@ import { expoAppFiles, expoDependencies, expoFacesFiles } from '../../starter.ts
 import { dependencyNames, packageNameForImport } from '../../dependencies.ts';
 import { previewErrorScript } from '../../../src/shared/preview-errors.mjs';
 import { enableStaticPreviewStorage, previewStorageScript } from '../../../src/shared/preview-storage.ts';
-import { appIdPattern, sourceLayout } from '../../../src/shared/contracts.ts';
+import { appFaces, FacesManifestError, appIdPattern, sourceLayout } from '../../../src/shared/contracts.ts';
 import { initialBoard, maxTitleLength, reduceBoard } from '../../../../../examples/linked-task-list/core/logic.ts';
 import type { Board, Command } from '../../../../../examples/linked-task-list/core/types.ts';
 import type { WorkspacePreviewHost, WorkspacePreviewPort } from '../../projects.ts';
@@ -52,16 +52,17 @@ export function bindWorkspacePreview(location: (id: string) => string, expo: Exp
   host: WorkspacePreviewHost): WorkspacePreviewPort {
   async function assertExpoInstalled() { if (!await expo.installed()) throw new ExpoSetupRequired(); }
   const compiler: Parameters<typeof createPreviewBuildCache>[1] = {
+    faces: appFaces, invalidSource: error => error instanceof FacesManifestError, restoredMobile: host.hasMobile,
     isSetupRequired: (error): error is Error => error instanceof ExpoSetupRequired,
     assertExpoInstalled,
     linkedPhoneInstalled: () => expo.linked.installed(),
     async build(id, platform, files, signal) {
       if (Object.keys(files).length) previewBuilds.publish({ appId: id, platform });
       if (platform === 'linked') return { preview: null, reservation: await expo.linked.render(id, files, signal) };
-      if (platform === 'react') {
+      if (platform === 'vue') return { preview: await renderVuePreview(webRenderHost, files, vueRuntime) };
+      if (appFaces(platform, files).web) {
         return { preview: await renderReactPreview(webRenderHost, files, join(location(id), 'deps'), sourceLayout(Object.keys(files))) };
       }
-      if (platform === 'vue') return { preview: await renderVuePreview(webRenderHost, files, vueRuntime) };
       // A Mobile app has no web face. Its phone preview runs from the approved SDK.
       if (Object.keys(files).length) await assertExpoInstalled();
       return { preview: null };
