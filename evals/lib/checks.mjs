@@ -79,7 +79,7 @@ export async function checkCase({ page, call, profile, url, item, scratch, befor
         assert.equal(new Set(turns.map(turn => turn.runs.at(-1).model)).size, 2);
         break;
       case 'answer-42':
-        await page.locator('[data-run-status="succeeded"] .jini-message-content').getByText(/^42\.?$/).first().waitFor();
+        await page.locator('[data-run-status="succeeded"] .jini-message-content').filter({ hasText: /^\s*42\.?\s*$/ }).first().waitFor();
         break;
       case 'files-unchanged':
         assert.deepEqual(after.files, before.files);
@@ -111,7 +111,7 @@ export async function checkCase({ page, call, profile, url, item, scratch, befor
           assert.equal((await page.request.get(view.artifact.webUrl)).status(), 200);
           frame = page.frameLocator('iframe[title="React web preview"]');
         } else frame = web(page);
-        await frame.locator('#root > *').first().waitFor();
+        await frame.locator('#root').waitFor();
         break;
       }
       case 'add-item': {

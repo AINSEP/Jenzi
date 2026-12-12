@@ -25,7 +25,7 @@ export function openTrace(path, scenario) {
     }),
     since({ run, error }) {
       if (!existsSync(path)) return { runs: [], errors: [] };
-      const runs = rows(`SELECT trace_id, run_id, agent_id, model, outcome FROM runs
+      const runs = rows(`SELECT trace_id, run_id, agent_id, model, outcome, error_message FROM runs
         WHERE ${where} AND rowid > ? AND agent_id IS NOT NULL ORDER BY rowid`, run);
       for (const row of runs) {
         row.turns = rows(`SELECT model FROM turns WHERE ${where} AND trace_id = ? ORDER BY turn_index`, row.trace_id);

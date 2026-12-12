@@ -39,10 +39,14 @@ test('the second picker choice reaches the scripted CLI and its own SQLite trace
       ? route.fulfill({ json: [{ id: 'codex', name: 'Codex', available: true, authStatus: 'ok', reasoningOptions: [{ id: 'low', label: 'Low' }], models }] })
       : route.fallback());
     await page.goto(fixture.url + '/agent-chat');
+    const first = { ...selection, model: models[0].id };
+    await pick(page, first);
+    const initial = await sendTurn({ page, turn: { say: 'Fixture first model' }, selection: first, seconds: 40, trace });
     await pick(page, selection);
     const turn = { say: 'Fixture tool roster selftest' };
     const { runs } = await sendTurn({ page, turn, selection, seconds: 40, trace });
-    await page.getByText('Fixture engine replied.', { exact: true }).first().waitFor();
+    assert.notEqual(runs[0].model, initial.runs[0].model);
+    await page.getByText('Fixture engine replied.', { exact: true }).last().waitFor();
     assert.ok((await fixture.log()).some(row => row.rosterTarget === 'selftest' && row.roster));
     assert.throws(() => verifyTrace(runs, { ...selection, model: models[0].id }), /Trace model/);
     assert.throws(() => verifyTrace(trace.since(trace.mark()).runs, selection), /No AI run/);

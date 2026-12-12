@@ -53,11 +53,13 @@ export function watchApprovals(page, approvals, { allowDownloads = false } = {})
     seen.add(frame);
     const title = await (await frame.frameElement()).getAttribute('title');
     if (!['Confirm action', 'Expo download approval'].includes(title)) return;
+    // Both also displays an optional SDK offer when only its web face is under test.
+    if (title === 'Expo download approval' && !allowDownloads) return;
     if (!allowDownloads) throw new Error(`Unexpected approval: ${title}`);
     const button = frame.getByRole('button', { name: /^(Allow once|Download once|Approve|Confirm)$/ });
     const label = await button.innerText({ timeout: 10_000 });
     // The only consequential action the app-building cases need is a package download.
-    if (title === 'Confirm action' && !/download|install packages/i.test(await frame.locator('body').innerText())) {
+    if (title === 'Confirm action' && !await frame.getByText('Download this React Preview package?', { exact: true }).isVisible()) {
       throw new Error('Unexpected non-download action');
     }
     await button.click({ timeout: 10_000 });

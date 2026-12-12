@@ -14,6 +14,7 @@ import { failureStatus, report } from './report.mjs';
 import { openTrace } from './trace.mjs';
 
 const shellRequire = createRequire(new URL('../../apps/shell/package.json', import.meta.url));
+const { execFileBuffered } = shellRequire('@jini-ai/platform/shell');
 const { concreteModelOptions } = shellRequire('@jini-ai/agent-runtime/model-selection');
 
 async function waitForCapacity() {
@@ -61,12 +62,15 @@ async function runCase(dir, run, item, { headless, seconds, engine }) {
   run.cases.push(result);
   function finish(error) {
     result.ms = Date.now() - started;
-    const { runs, errors } = trace.since({ run: 0, error: 0 });
+    let runs = [], errors = [];
+    try { ({ runs, errors } = trace.since({ run: 0, error: 0 })); }
+    catch (readError) { error ??= readError; }
     result.runs = runs;
-    result.incidents = errors.map(row => row.error_id);
+    result.incidents = [...new Set([...errors.map(row => row.error_id),
+      ...String(error?.message).matchAll(/ERR-[A-F0-9]{4}(?:-[A-F0-9]{4}){3}/g).map(match => match[0])])];
     if (error) {
       result.error = error.message.slice(0, 1800);
-      result.status = failureStatus(item, engine, [error.message, ...errors.map(e => e.message)].join('\n'));
+      result.status = failureStatus(item, engine, [error.message, ...errors.map(e => e.message), ...runs.map(r => r.error_message)].join('\n'));
     } else result.status = 'pass';
     report(dir, run, result);
     trace.close();
@@ -107,6 +111,11 @@ async function runCase(dir, run, item, { headless, seconds, engine }) {
 }
 
 export async function run(options) {
+  assert.ok(options.engine === 'codex' && process.platform === 'darwin' && !process.env.CI && !process.env.GITHUB_ACTIONS,
+    'Only the owner’s Mac can run Codex evals');
+  const status = await execFileBuffered(process.env.CODEX_BIN || 'codex', ['login', 'status'], { timeout: 10_000 });
+  assert.ok(status.ok && /logged in using ChatGPT/i.test(status.stdout + status.stderr),
+    'Sign in to the Codex CLI with ChatGPT on the owner’s Mac. API key logins are unsupported.');
   const root = resolve(import.meta.dirname, '../../ADS-memory/.local-artifacts/evals');
   await mkdir(root, { recursive: true });
   const dir = await mkdtemp(join(root, new Date().toISOString().replaceAll(':', '-') + '-'));
