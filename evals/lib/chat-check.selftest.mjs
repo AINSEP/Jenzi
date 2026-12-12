@@ -247,3 +247,24 @@ test('scripted Codex creates, actually lands, then edits the same app with two r
   await exercise({ ...fixture, page, item, trace, models, engine: 'codex', seconds: 45, result });
   assert.deepEqual(result.checked, item.checks);
 });
+
+for (const [seed, path] of [['broken-react-runtime', 'web/src/main.jsx'], ['broken-linked-web', 'web/src/App.tsx']]) {
+  test('saved repair seeds recover through the real action · ' + seed, { timeout: 95000 }, async t => {
+    const { scriptReactRepair, repairAction } = await import('../../apps/shell/e2e/fixtures/preview-repair.mjs');
+    const { checkCase } = await import('./checks.mjs');
+    useFixturePorts(t, '5810-5819');
+    const fixture = await actionFixture(t, { sandbox: true, previewListeners: true, selectFixtureModel: 'claude-sonnet-4-5' });
+    const page = await fixture.page();
+    const context = { ...fixture, page, result: { evidence: [], checked: [] } };
+    const before = await prepare(context, seed);
+    await repairAction(page).waitFor({ timeout: 5000 });
+    const content = before.files[path].replace(/throw new Error.*|}\s*$/g, '');
+    await scriptReactRepair(fixture, before.id, path, content);
+    const input = await clickRepair(page);
+    const runs = [{ tools: [{ name: 'workspace.write_files', is_error: 0 }] }];
+    const checks = ['repair-once', 'files-changed', 'preview', ...(seed === 'broken-react-runtime'
+      ? ['runtime-recovered'] : ['repaired-heading', 'other-face-preserved'])];
+    await checkCase({ ...context, item: { turns: [{ repair: true }], checks }, before, turns: [{ input, runs }] });
+    assert.deepEqual(context.result.checked, checks);
+  });
+}

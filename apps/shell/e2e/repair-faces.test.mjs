@@ -25,6 +25,11 @@ test('linked Web Fix it recovers the shown saved revision and preserves Mobile',
   await frame.getByRole('heading', { name: /Small steps/ }).waitFor();
   await f.save(path, 'export function App(){ return <h1>After repair</h1>; }}');
   await repairAction(tab).waitFor({ timeout: 10000 });
+  await tab.getByRole('tab', { name: 'Phone', exact: true }).click();
+  await tab.getByRole('region', { name: 'Real phone preview' }).waitFor();
+  await repairAction(tab).waitFor({ state: 'hidden', timeout: 3500 });
+  await tab.getByRole('tab', { name: 'Web', exact: true }).click();
+  await repairAction(tab).waitFor({ timeout: 5000 });
   const source = 'export function App(){ return <h1>After repair</h1>; }';
   await scriptReactRepair(f, f.id, path, source);
   const input = await clickRepair(tab);
@@ -80,4 +85,11 @@ test('Phone marks stale QR, checks both bundles, repairs the saved failure once 
   await qr.waitFor();
   assert.equal(await panel.getAttribute('data-checked-revision'), after.revision.revisionId);
   assert.equal((await f.call('workspace.turns', { id })).filter(row => row.previewRepair).length, 1);
+});
+
+test('a cold phone SDK cannot hide a failed linked Web build', { timeout: 75000 }, async t => {
+  const f = await fixture(t, 'linked');
+  await f.save('web/src/App.tsx', 'export function App(){return <h1>Unbalanced</h1>; }}');
+  const attempted = await f.turn([{ toolId: 'workspace.build', input: {} }], f.id);
+  assert.ok(attempted.results[0].isError, 'The compile error should reach the agent');
 });
