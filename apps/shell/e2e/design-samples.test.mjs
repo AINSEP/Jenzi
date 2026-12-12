@@ -50,8 +50,10 @@ test('Design adds an editable sample board with twelve rendered mobile screens i
   assert.equal(board.screens.length, 12);
   assert.deepEqual(board.sketch.map(mark => [mark.kind, mark.text]), directions.map(([label]) => ['note', label]));
   assert.equal(new Set(board.screens.map(screen => screen.id)).size, 12);
-  await tab.waitForFunction(labels => labels.every(label => window.sampleCanvasText.has(label)), directions.map(([label]) => label));
+  // The third row starts below the initial canvas viewport. Fit the mounted editor before checking every label.
+  await tab.locator('.design-canvas').getByTestId('toolbar-selection').waitFor();
   await tab.getByRole('button', { name: 'Fit board' }).click();
+  await tab.waitForFunction(labels => labels.every(label => window.sampleCanvasText.has(label)), directions.map(([label]) => label));
 
   const evidence = join(scratchRoot, 'evidence');
   await mkdir(evidence, { recursive: true });
