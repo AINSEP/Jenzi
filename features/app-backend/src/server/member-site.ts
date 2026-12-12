@@ -63,7 +63,7 @@ export async function serveMembers(host: MemberHost, workspaceId: string, store:
       const session = await auth.signIn(form.get('email') ?? '', form.get('password') ?? '');
       if (!session) return res.writeHead(401, { 'Content-Type': 'text/plain' }).end('Invalid email or password.');
       return res.writeHead(303, { Location: '/', 'Set-Cookie': serialize(cookie, session.token,
-        { path: '/', httpOnly: true, sameSite: 'strict', secure: true, expires: session.expires }) }).end();
+        { path: '/', httpOnly: true, sameSite: 'strict', secure: appUrl.startsWith('https:'), expires: session.expires }) }).end();
     }
     if (method !== 'GET' || (url !== '/' && url !== '/api/records')) return res.writeHead(404).end();
     if (!await auth.current(parse(headers.cookie ?? '')[cookie])) {
