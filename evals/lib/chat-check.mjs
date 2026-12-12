@@ -69,7 +69,7 @@ export function watchApprovals(page, approvals, { allowDownloads = false } = {})
   return failure.promise;
 }
 
-export async function pick(page, { engine, model, models }) {
+export async function pick(page, { engine, model, models, reasoning }) {
   const assistant = dock(page);
   await page.getByRole('button', { name: 'Toggle assistant', exact: true }).or(assistant).first().waitFor();
   if (!await assistant.isVisible()) await page.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
@@ -84,6 +84,11 @@ export async function pick(page, { engine, model, models }) {
   assert.ok(index >= 0, `Model unavailable: ${model}`);
   assert.equal(await options.count(), models.length, 'Picker differs from the concrete CLI inventory');
   await options.nth(index).click();
+  if (reasoning) {
+    await assistant.getByRole('button', { name: /^Reasoning:/ }).click();
+    await page.getByRole('menu', { name: 'Reasoning' }).getByRole('menuitemradio',
+      { name: new RegExp('^' + reasoning + '$', 'i') }).click();
+  }
 }
 
 async function chat(page, say) {
@@ -107,7 +112,7 @@ export async function sendTurn({ page, turn, selection, seconds, trace }) {
     const { tool, input } = route.request().postDataJSON() ?? {};
     if (['agent.reply.start', 'agent.reply'].includes(tool) &&
         (input.requestedMode !== 'local-cli' || input.selection?.agentId !== selection.engine ||
-          input.selection.model !== selection.model)) {
+          input.selection.model !== selection.model || (selection.reasoning && input.selection.reasoning !== selection.reasoning))) {
       return route.fulfill({ status: 409, json: { error: 'Picker did not send the selected CLI and model' } });
     }
     return route.fallback();

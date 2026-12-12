@@ -36,7 +36,7 @@ test('the second picker choice reaches the scripted CLI and its own SQLite trace
     const selection = { engine: 'codex', model: models[1].id, models };
     // Only the menu inventory is fixed. Replies must go through the shell and the sandbox CLI.
     await page.route('**/api/tools/call', route => route.request().postDataJSON()?.tool === 'agent.inventory'
-      ? route.fulfill({ json: [{ id: 'codex', name: 'Codex', available: true, authStatus: 'ok', models }] })
+      ? route.fulfill({ json: [{ id: 'codex', name: 'Codex', available: true, authStatus: 'ok', reasoningOptions: [{ id: 'low', label: 'Low' }], models }] })
       : route.fallback());
     await page.goto(fixture.url + '/agent-chat');
     await pick(page, selection);
@@ -50,7 +50,7 @@ test('the second picker choice reaches the scripted CLI and its own SQLite trace
 
     if (process.env.JENZI_AGENT_PLUGINS_DIR) {
       const scripted = steps => ({ say: 'Fixture tool calls ' + Buffer.from(JSON.stringify(steps)).toString('base64url') });
-      const item = { seed: 'react', turns: [
+      const item = { seed: 'react', reasoning: 'low', turns: [
         scripted([{ toolId: 'agent_plugin_expo_rn', read: true, input: { skill: 'expo-router' } }]),
         scripted([
           { toolId: 'agent_plugin_how_jenzi_works', read: true, input: {} },

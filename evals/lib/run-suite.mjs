@@ -45,7 +45,7 @@ export async function exercise(context) {
     const preferred = models.find(option => option.id === 'gpt-6.2-sol') ?? models[0];
     const option = turn.model === 'second' ? models[1] : turn.model === 'first' ? models[0] : preferred;
     assert.ok(option, 'The picker did not offer a second concrete model');
-    const selection = { engine, model: option.id, models };
+    const selection = { engine, model: option.id, models, reasoning: item.reasoning };
     if (!turns.length || turn.model) await pick(page, selection);
     const send = () => sendTurn({ page, turn, selection, seconds, trace });
     turns.push(guidance ? await observeGuidance(send) : await send());
