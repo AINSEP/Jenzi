@@ -295,3 +295,20 @@ test('phone repair seed keeps the checked snapshot, repairs once and restarts fr
   await checkCase({ ...context, item: { turns: [{ repair: true }], checks }, before, turns: [{ input, runs }] });
   assert.deepEqual(context.result.checked, checks);
 });
+
+test('history verification leaves a cold SDK download and first phone session uninterrupted', async () => {
+  const { verifyHistory } = await import('./journey.mjs');
+  let reloads = 0;
+  const page = { reload: async () => { reloads++; }, getByRole: () => ({ waitFor: async () => {} }) };
+  for (const platform of ['expo', 'linked']) {
+    const snapshots = [{ id: 'app', platform, turnId: 'creation' }];
+    const call = async () => snapshots.toReversed();
+    await verifyHistory({ page, call }, snapshots);
+    assert.equal(reloads, 0);
+    snapshots.push({ id: 'app', platform, turnId: 'edit' });
+    await verifyHistory({ page, call }, snapshots);
+    assert.equal(reloads, 1);
+    await assert.rejects(verifyHistory({ page, call: async () => snapshots.slice(1) }, snapshots), /history/i);
+    reloads = 0;
+  }
+});

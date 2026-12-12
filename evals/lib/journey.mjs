@@ -115,3 +115,15 @@ export async function checkpoint({ call, page, result }, turn, previous) {
   result.evidence.push('Saved turn ' + edit.turnId + ' · ' + source.revision.revisionId);
   return { id, ...source, turnId: edit.turnId };
 }
+
+// Reload React between turns. On phone-capable apps wait until both QR
+// checks are complete so reload cannot abort an SDK download or Metro lease.
+export async function verifyHistory({ page, call }, snapshots) {
+  const [{ id, platform }] = snapshots;
+  if (snapshots.length !== (platform === 'react' ? 1 : 2)) return;
+  await page.reload();
+  await page.getByRole('tabpanel', { name: 'Preview' }).waitFor();
+  const history = await call('workspace.turns', { id });
+  assert.deepEqual(history.map(row => row.turnId), snapshots.toReversed().map(row => row.turnId),
+    'Saved edit history changed on reload');
+}

@@ -10,7 +10,7 @@ import { shellTools } from '../../apps/shell/e2e/shell-tools.mjs';
 import { profileGuidance, unsealDirs } from '../../apps/shell/e2e/sealed-guidance.mjs';
 import { bounded, pendingPickerRepair, pick, sendTurn, startCheck, watchApprovals } from './chat-check.mjs';
 import { guidanceTurns, observeGuidance } from './guidance.mjs';
-import { checkpoint } from './journey.mjs';
+import { checkpoint, verifyHistory } from './journey.mjs';
 import { checkCase, phoneCheckpoint, prepare } from './checks.mjs';
 import { failureStatus, report } from './report.mjs';
 import { openTrace } from './trace.mjs';
@@ -58,19 +58,11 @@ export async function exercise(context) {
     if (item.checks.includes('created-filled-landed')) {
       const current = await checkpoint(context, turns.at(-1), snapshots.at(-1));
       snapshots.push(current);
-      if (snapshots.length === 1) {
-        if (current.platform === 'expo') {
-          await page.getByRole('button', { name: 'Start phone preview', exact: true }).waitFor();
-        }
-        await page.reload();
-        await page.getByRole('tabpanel', { name: 'Preview' }).waitFor();
-        const history = await context.call('workspace.turns', { id: current.id });
-        assert.equal(history[0]?.turnId, current.turnId);
-      }
       // Keep the first checked session alive across the app-chat edit.
       if (item.checks.includes('phone-start-and-revision')) {
         current.checkedPhone = await phoneCheckpoint(context, current, snapshots.length === 1);
       }
+      await verifyHistory(context, snapshots);
     }
   }
   await checkCase({ ...context, before, turns, snapshots });
