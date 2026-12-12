@@ -99,7 +99,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
   linkedPreview?: LinkedPreviewListeners; agyConfigHome?: string; pluginSurfaceHandlers?: PluginSurfaceHandlers; skillFetch?: typeof fetch;
   providerAdapters?: import('@jini-ai/agent-runtime/providers/tool-turn').ProviderTurnAdapters; externalMcpTestOrigin?: string; shippingTransport?: ShippingTransport; readMemorySnapshot?: ReadMemorySnapshot;
 }) {
-  const observability = createObservability(dataDir);
+  const observability = await createObservability(dataDir);
   const { reporter, ingress } = observability;
   function refusal(error: unknown): { status: number; body: { error: string; code?: string } } | undefined {
     if (error instanceof FacesManifestError) return { status: 400, body: { error: error.message, code: error.code } };
@@ -1089,6 +1089,9 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     for (const view of previewViews.values()) clearTimeout(view.expiry);
     await Promise.allSettled([terminals.close(), agents.dispose(), ...pending]);
     try { await Promise.all([projects.close(), appBackend.close(), installedSkills.federation.close()]); }
-    finally { closeIntegrationsStore(); previewViews.clear(); plugins.close(); history.close(); execution.close(); await attachments.close(); }
+    finally {
+      try { closeIntegrationsStore(); previewViews.clear(); plugins.close(); history.close(); execution.close(); await attachments.close(); }
+      finally { await observability.sqlite?.dispose(); }
+    }
   } };
 }

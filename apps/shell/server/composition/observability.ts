@@ -24,14 +24,14 @@ export const versions = {
 type AppIncidentScope = { appId: string; revision?: string };
 
 /** One incident sink per private shell profile. Nothing is exported or captured from stdout. */
-export function createObservability(dataDir: string) {
+export async function createObservability(dataDir: string) {
   const filePath = join(dataDir, 'observability', 'incidents.jsonl');
   const buffer = createLogBuffer({ redact: ({ text }) => redactSecretShapes({ text, policy: {} }).text }, {
     metadata: () => ({ release: 'jenzi@' + versions.app, environment: process.versions.electron ? 'desktop' : 'local' }),
   });
   const file = createRotatingLogFileSink({ filePath });
   buffer.subscribe({ listener: entry => file.write({ entry }) });
-  const occurrences = new AsyncLocalStorage<ErrorReportScope>();
+  const occurrences = new AsyncLocalStorage<ErrorReportScope & { tracker?: OperationTracker }>();
   const activeTrace = new AsyncLocalStorage<TraceIds>();
   const activeApp = new AsyncLocalStorage<AppIncidentScope>();
   const log = (level: 'warn' | 'error'): Logger['error'] => ({ message }, { meta } = {}) => {
@@ -44,15 +44,27 @@ export function createObservability(dataDir: string) {
       errorId: meta.errorId, appVersion: versions.app, jiniVersion: versions.jini, ...activeTrace.getStore(), ...activeApp.getStore(),
     } });
   };
-  const outbound = combineObservabilityPorts({ ports: [] });
-  const coreReporter = createErrorReporter({
+  const reporting = {
     ids: { newId: () => mintToolErrorId({ randomHex: ({ bytes }) => randomBytes(bytes).toString('hex') }) },
     clock: { nowMs: Date.now },
     logger: { warn: log('warn'), error: log('error') },
-    observability: outbound,
     catalog: createErrorCatalog({ sentences: [], scopes: [] }),
     versions,
-  });
+  };
+  async function enableTrace(file: string) {
+    // Keep provider failures out of the failing provider, even during startup and teardown.
+    const local = createErrorReporter({ ...reporting, observability: combineObservabilityPorts({ ports: [] }) });
+    const onFailure = (error: unknown) => {
+      local.record({ error, operation: 'jenzi.trace', step: 'Write SQLite trace' }, { tracker: 'skip' });
+    };
+    try {
+      const { startSqliteTrace } = await import('./sqlite-trace.ts');
+      return await startSqliteTrace(file, dataDir, onFailure);
+    } catch (error) { onFailure(error); }
+  }
+  const sqlite = process.env.JENZI_TRACE_SQLITE ? await enableTrace(process.env.JENZI_TRACE_SQLITE) : undefined;
+  const outbound = combineObservabilityPorts({ ports: sqlite ? [sqlite.port] : [] });
+  const coreReporter = createErrorReporter({ ...reporting, observability: outbound });
   function trace<T>(tracker: OperationTracker | undefined, work: () => T): T {
     let ids: TraceIds | undefined;
     try { ids = tracker?.traceIds?.(); } catch { /* A tracker cannot break reporting. */ }
@@ -61,15 +73,17 @@ export function createObservability(dataDir: string) {
   }
   const reporter: ErrorReporter = {
     ...coreReporter,
-    record: (input, options) => trace(input.tracker, () => coreReporter.record(input, {
-      occurrence: occurrences.getStore(), ...options,
-    })),
+    record(input, options) {
+      const occurrence = occurrences.getStore();
+      const tracker = input.tracker ?? occurrence?.tracker;
+      return trace(tracker, () => coreReporter.record({ ...input, tracker }, { occurrence, ...options }));
+    },
     describe: (input, options) => trace(input.tracker, () => coreReporter.describe(input, {
       occurrence: occurrences.getStore(), ...options,
     })),
   };
-  function ingress<T>(work: () => T): T {
-    const scope: ErrorReportScope = { reported: false };
+  function ingress<T>(work: () => T, tracker?: OperationTracker): T {
+    const scope = { reported: false, tracker };
     return occurrences.run(scope, () => runWithErrorReportScope({ scope, work }));
   }
   function read(): readonly IncidentLogEntry[] | null {
@@ -95,9 +109,9 @@ export function createObservability(dataDir: string) {
   }
   const status = () => ({ enabled: false, serviceName: null, canSendTestError: false,
     exportEnabled: false, capturing: source(activeApp.getStore()?.appId).read().capturing });
-  return { reporter, outbound, ingress, source, status,
+  return { reporter, outbound, ingress, source, status, sqlite,
     withApp: <T>(app: AppIncidentScope | undefined, work: () => T) => app ? activeApp.run(app, work) : work(),
   };
 }
 
-export type ShellObservability = ReturnType<typeof createObservability>;
+export type ShellObservability = Awaited<ReturnType<typeof createObservability>>;
