@@ -42,7 +42,11 @@ const faces: LinkedLayout = {
   // Owner 12-10: 7fc3d8f (before @expo/ui and expo/types) and c4cc14e (without lucide-react).
   earlierDigests: {
     'package.json': ['d571a8d6c6f37650617c9838687b4f4b2705191e2bd72bd005d9b8cb2de9a055', 'ad3149b6799265941bd1703f24570e3c7a12c67f901a8332f2392b9cb58adcf2'],
-    'package-lock.json': ['89a4ed5a8b1a494122e629a726c9ef56c2a0b8b702aa7629ce92d3ad7e92bd73', '8552dcd86e76d37fcc7f6f9bfac5f76940198f5d010f016c1d0c84d9a867beae'],
+    'package-lock.json': [
+      '89a4ed5a8b1a494122e629a726c9ef56c2a0b8b702aa7629ce92d3ad7e92bd73',
+      '8552dcd86e76d37fcc7f6f9bfac5f76940198f5d010f016c1d0c84d9a867beae',
+      '1e2918c3ed9ed42e1f98885436ea81acf3cecd383ebbfab7e304711c8eec0bde', // 1bf12ba, before Jini 0.7.16
+    ],
     'mobile/tsconfig.json': ['ebb8bb87d59e749d6d48a41715332d93d85ac35fefd9554f8d051a8bd23b9d90'],
   },
 };
