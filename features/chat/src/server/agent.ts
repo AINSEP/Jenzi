@@ -470,7 +470,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         const execute = () => attempt({ turn: { ...turn, selection }, daemon, timing, resumeSessionId: resume }, { observeNativeTool });
         if (!tracing) return execute();
         scope.trace = createTurnTrace(tracing, signal, selection.model, conversationId);
-        return scope.trace.run(execute);
+        return scope.trace.run(execute, result => !result.retry);
       };
       let result = await runAttempt(session?.resumeSessionId ?? null);
       if (result.retry && !scope.previewRepair) result = await runAttempt(null);

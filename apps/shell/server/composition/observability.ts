@@ -84,7 +84,9 @@ export async function createObservability(dataDir: string) {
   };
   function ingress<T>(work: () => T, tracker?: OperationTracker): T {
     const scope = { reported: false, tracker };
-    return occurrences.run(scope, () => runWithErrorReportScope({ scope, work }));
+    // MCP crosses a loopback HTTP boundary. Restore the authenticated run for nested spans.
+    const enter = () => occurrences.run(scope, () => runWithErrorReportScope({ scope, work }));
+    return tracker ? tracker.run(enter) : enter();
   }
   function read(): readonly IncidentLogEntry[] | null {
     const memory = buffer.entries();
