@@ -133,6 +133,10 @@ test('Advertised tool has no scripted execution; listed tool is denied in its in
     }
     for (const [index, id] of have.entries()) {
       const result = results[describe.length + index];
+      if (!app && id.startsWith('workspace.')) {
+        assert.ok(result.isError || JSON.stringify(result).includes('denied'), 'Unbound lobby executed ' + id);
+        continue;
+      }
       assert.ok(!result.isError, 'Listed tool is denied in its intended scope: ' + name + '/' + id + ' ' + JSON.stringify(result));
       samples[id][1](id === 'tool_gaps_list' ? data(result) : toolOutput(result, id));
       sampled.add(id);

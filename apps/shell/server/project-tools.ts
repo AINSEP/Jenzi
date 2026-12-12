@@ -100,7 +100,7 @@ const capabilities = {
     properties: { ids: trashIds }, required: ['ids'], inputExample: { ids: ['trash-example'] } },
   'apps.add_face': { description: 'Add the missing web or mobile face to this app in one revision. Keeps core/ and the existing face. Use only for a saved React or Expo app with the faces layout.',
     risk: 'write', properties: { id: { type: 'string' }, face: { type: 'string', enum: ['web', 'mobile'] } }, required: ['face'] },
-  'apps.create': { description: 'Create a Jenzi project. Use react or vue for browser, expo for mobile, or linked for the paired Web + Expo task template.', risk: 'write', properties: { name: { type: 'string' }, platform: platformInput }, required: ['name'] },
+  'apps.create': { description: 'Create a Jenzi project and bind workspace tools to it for the rest of this turn. Use react or vue for browser, expo for mobile, or linked for the paired Web + Expo task template.', risk: 'write', properties: { name: { type: 'string' }, platform: platformInput }, required: ['name'] },
   'workspace.rename_app': { description: 'Rename the current Jenzi app. This updates its displayed name without moving or rebuilding the project.', risk: 'write', properties: { name: { type: 'string' } }, required: ['name'] },
   'workspace.read': { description: 'List the current project files. Pass a path to read that file.', risk: 'read', properties: { path: { type: 'string' } } },
   'workspace.write_files': { description: 'Save full source files as one revision. For a Both app, use core/ for shared rules, web/src for the web face and mobile/src for the phone face; core/ never imports react-dom, react-native or expo, so pass platform services in through core/ports.ts. A Both app made before that layout keeps packages/core, apps/web/src and apps/mobile/src. Send files as an array of {path, content}. Existing callers may also send a path-to-content object. This replaces whole files, so if you also edited files natively this turn, list them with workspace.read first (owner 12-04: native edits and typed writes share one revision). Keep the app\'s platform on follow-up edits. Only in an empty workspace does platform select react or expo, for example expo to switch a new app from React to Expo. A new React (Web) app uses Both\'s layout: default-export a component from web/src/App.jsx and import React for JSX; Jenzi supplies web/index.html and the recovery entry web/src/main.jsx unless you provide your own. A new Expo (Mobile) app needs a default component in mobile/src/App.tsx using React Native views, and core/hooks.ts re-exporting the feature hooks; Jenzi supplies the pinned Expo package, mobile/app.json and mobile/index.js. Put shared logic in core/, which never imports react-dom, react-native or expo. A Web or Mobile app made before this layout keeps src/ (src/App.jsx with src/main.jsx, or src/App.tsx with src/hooks.ts): keep the paths it has. Vue apps use src/main.js with the bundled vue import. Use relative imports for local files. The build must pass before saving.', risk: 'write', properties: { files: filesInput, platform: platformInput }, required: ['files'] },
@@ -167,7 +167,9 @@ function domainCatalogEntry({ name, description, inputSchema, inputExample, usag
   } satisfies Omit<CapabilityDef, 'inputSchema'> & Pick<AgentToolDefinition, 'inputSchema'> };
 }
 export const engineToolCatalog = (workspace: boolean, appEntries = false, desktopMemory = false) => [
-  ...toolIds.filter(tool => availableIn(tool, workspace)).map(catalogEntry),
+  // Jini snapshots descriptors once. Lobby runs must be able to discover tools
+  // they can unlock by creating an app. Policy and dispatch still check live scope.
+  ...toolIds.filter(tool => !workspace || availableIn(tool, workspace)).map(catalogEntry),
   ...executionToolCatalog.map(domainCatalogEntry),
   ...integrationToolCatalog.map(domainCatalogEntry),
   ...(workspace && appEntries ? appEntryToolCatalog.map(domainCatalogEntry) : []),
@@ -381,6 +383,12 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     return save({ id, revision: current.revision, files: offlineTodoFiles() }, signal, false, turnId);
   }
 
+  function createApp(input: Record<string, unknown>) {
+    const name = string(input.name, 80).trim();
+    if (!name) throw new BadRequest('Enter an app name.');
+    return apps.create(name, platform(input.platform) ?? 'react');
+  }
+
   function dispatch<K extends keyof Operations>(tool: K, input: Operations[K]['input'], signal: AbortSignal): Promise<Operations[K]['output']>;
   function dispatch(tool: unknown, input: Record<string, unknown>, signal: AbortSignal): Promise<unknown>;
   async function dispatch(tool: unknown, input: Record<string, unknown>, signal: AbortSignal) {
@@ -415,11 +423,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         const app = await apps.find(input.id);
         return projects.changeFace(app.id, 'undo', signal, revision(input.revision));
       }
-      case 'apps.create': {
-        const name = string(input.name, 80).trim();
-        if (!name) throw new BadRequest('Enter an app name.');
-        return apps.create(name, platform(input.platform) ?? 'react');
-      }
+      case 'apps.create': return createApp(input);
       case 'apps.rename': {
         const name = string(input.name, 80).trim();
         if (!name) throw new BadRequest('Enter an app name.');
@@ -490,6 +494,23 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }
   }
 
+  const creating = new WeakSet<AgentToolScope>();
+  async function createForTurn(input: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal) {
+    if (creating.has(scope)) throw new BadRequest('This turn is already creating an app.');
+    creating.add(scope);
+    try {
+      const app = await createApp(input);
+      // The already-running CLI stays in the lobby directory. Only typed tools
+      // target this app. The runtime finalizes the journal in its turn cleanup.
+      const snapshot = await projects.readSource(app.id, signal);
+      const root = await apps.root(app.id);
+      signal.throwIfAborted();
+      const { turnId } = projects.beginTurn(app.id, snapshot, root);
+      scope.workspace = { id: app.id, snapshot, turnId };
+      return app;
+    } finally { creating.delete(scope); }
+  }
+
   async function callFromAgent(tool: ProjectTool, args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal) {
     signal.throwIfAborted();
     const workspace = scope.workspace;
@@ -500,6 +521,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (error) throw new BadRequest(error);
     if (isPluginsTool(tool) || isAgentPluginTool(tool)) return dispatch(tool, input, signal);
     if (tool === 'observability.status') return observability.status();
+    if (tool === 'apps.create') return createForTurn(input, scope, signal);
     if (tool === 'apps.open') return openApp({ args, scope, signal });
     if (tool === 'shell.page_context') return scope.pageContext ?? null;
     if (tool === 'shell.open_page' || tool === 'shell.back' || tool === 'shell.forward') return runShellNavigation({ tool, args, scope });
