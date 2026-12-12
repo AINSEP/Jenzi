@@ -1,3 +1,4 @@
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -18,6 +19,11 @@ async function fixture(t, { browserReadyTimeoutMs } = {}) {
   const github = new FakeGitHub();
   const http = { send: async ({ request }) => {
     const url = new URL(request.url);
+    if (url.href === 'https://octo.github.io/site/') {
+      assert.equal(request.method, 'GET');
+      assert.ok(!Object.keys(request.headers ?? {}).some(key => key.toLowerCase() === 'authorization'));
+      return { status: 200, headers: { 'content-type': 'text/html' }, bodyText: github.site.html };
+    }
     assert.equal(url.hostname, 'api.github.com', 'Fake GitHub received an unexpected transport host');
     const body = request.method === 'GET' && (url.pathname === '/user' ? { login: 'octo' }
       : url.pathname === '/repos/octo/site' ? { visibility: 'public', permissions: { push: true } } : undefined);
@@ -498,8 +504,62 @@ test('push requires its own approval and pins the source and tip', { timeout: 36
 });
 
 test('publishes the approved static revision and reports only verified live', { timeout: 120_000 }, async t => {
-  const { github, available } = await fixture(t);
+  const { github, available, request, fx, id, page } = await fixture(t);
   const response = await available('shipping.publish_plan');
   assert.equal(response.status, 400, 'Pages planning without a verified Pages slot must fail closed');
   assert.equal(github.writes().length, 0);
+  const token = 'github_pat_' + randomBytes(28).toString('hex');
+  assert.equal((await request('shipping.credential_save', { providerId: 'github-pages', repository: 'octo/site', token })).status, 200);
+  async function save(label) {
+    const { revision } = await fx.call('workspace.read_source', { id });
+    return fx.call('workspace.write_files', { id, revision, files: entry(label) });
+  }
+  await save('Pages first');
+  const tab = await page();
+  const planTool = 'shipping.publish_plan';
+  const publish = 'shipping.publish';
+  const action = async (toolId, input = {}) => (await fx.send(tab, [{ toolId, input, read: toolId !== publish }], 'Check this Pages deployment.')).results[0];
+  const plan = async () => toolOutput(await action(planTool), planTool);
+  assert.ok((await action(planTool)).isError, 'A missing gh-pages branch must not be created');
+  github.site.tip = 'a'.repeat(40);
+  const decide = async ({ planId }, name) => {
+    const turn = action(publish, { planId });
+    const card = tab.frameLocator('iframe[title="Confirm action"]');
+    await Promise.race([card.getByRole('button', { name, exact: true }).waitFor(), turn.then(() => assert.fail('Published without approval'))]);
+    assert.match(await card.locator('body').innerText(), /octo\/site/);
+    await card.getByRole('button', { name, exact: true }).click();
+    return turn;
+  };
+  const first = await plan();
+  assert.equal(first.tip, github.site.tip);
+  assert.equal(toolOutput(await decide(first, 'Deny'), publish).published, false);
+  assert.ok((await action(publish, { planId: first.planId })).isError);
+  const stale = await plan();
+  await save('Approved Pages app');
+  assert.ok((await decide(stale, 'Allow once')).isError);
+  const moved = await plan();
+  github.site.tip = 'b'.repeat(40);
+  assert.ok((await decide(moved, 'Allow once')).isError);
+  assert.equal(github.writes().length, 0, 'Refusal, replay, stale revision or moved tip wrote to GitHub');
+  const fresh = await plan();
+  const result = toolOutput(await decide(fresh, 'Allow once'), publish);
+  assert.equal(result.live, false, 'An earlier build is still live');
+  assert.deepEqual(github.writeRoutes().filter(route => route.includes('/git/refs')), ['PATCH /repos/octo/site/git/refs/heads/gh-pages']);
+  assert.ok((await action(publish, { planId: fresh.planId })).isError);
+  const status = async () => toolOutput(await action('shipping.publish_status'), 'shipping.publish_status');
+  github.site.built = github.site.tip;
+  assert.equal((await status()).live, false, 'A matching commit with an old page is not live');
+  github.site.html = github.site.upload;
+  assert.ok(!github.site.html.includes(token));
+  assert.doesNotMatch(github.site.html, /application\/x-jenzi-preview|data-jenzi-entry|__jenziPreviewRenderFault|app\.sqlite/);
+  const verified = await status();
+  assert.equal(verified.live, true);
+  assert.equal(verified.revision, fresh.revision);
+  assert.equal(verified.url, 'https://octo.github.io/site/');
+  const visitor = await fx.page();
+  await visitor.route('https://octo.github.io/site/', route => route.fulfill({ contentType: 'text/html', body: github.site.html }));
+  await visitor.goto(verified.url);
+  await visitor.getByRole('heading', { name: 'Approved Pages app' }).waitFor();
+  assert.deepEqual(github.unexpected, []);
+  for (const tool of [planTool, publish, 'shipping.publish_status']) proveTool(t, tool, 'workspace');
 });
