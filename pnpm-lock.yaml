@@ -160,6 +160,9 @@ importers:
       '@jini-ai/platform':
         specifier: 0.7.12
         version: 0.7.12(kysely@0.29.9)
+      '@jini-ai/plugins':
+        specifier: 0.7.12
+        version: 0.7.12(kysely@0.29.9)(react@19.3.0)
       '@jini-ai/registry':
         specifier: 0.7.12
         version: 0.7.12

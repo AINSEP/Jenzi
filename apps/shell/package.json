@@ -50,6 +50,7 @@
     "@jini-ai/mcp": "0.7.12",
     "@jini-ai/node-adapters": "0.7.12",
     "@jini-ai/platform": "0.7.12",
+    "@jini-ai/plugins": "0.7.12",
     "@jini-ai/registry": "0.7.12",
     "@jini-ai/server": "0.7.12",
     "@jini-ai/sidecar": "0.7.12",
