@@ -1,8 +1,6 @@
-import { randomUUID } from 'node:crypto';
 import { createAiTraceRecorder, type AiTraceRecorder, type AiTraceSink } from '@jini-ai/core/contracts/ai-trace';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { endOnce, startOperation } from '@jini-ai/core/errors/reporter';
-import type { HostToolAttemptAudit } from '@jini-ai/daemon/host';
 
 export type ChatTracing = {
   sink: AiTraceSink;
@@ -51,19 +49,3 @@ export function createTurnTrace(tracing: ChatTracing, signal: AbortSignal, model
 }
 
 export type TurnTrace = ReturnType<typeof createTurnTrace>;
-
-// CLI streams may show only the MCP envelope. Record the actual delegated tools and discovery
-// calls from the authenticated daemon's run-scoped audit, including refusals before execution.
-export function traceToolAttempts(find: (runId: string) => TurnTrace | undefined, onSinkError: ChatTracing['onFailure']): HostToolAttemptAudit {
-  return {
-    newAttemptId: randomUUID, now: () => new Date().toISOString(), onSinkError,
-    readErrorId: ({ result }) => result.errorId,
-    sink: {
-      async append({ runId, attemptId, phase, toolId }) {
-        const trace = find(runId);
-        if (phase === 'requested') trace?.observe({ type: 'tool_use', id: attemptId, name: toolId });
-        else trace?.observe({ type: 'tool_result', toolUseId: attemptId, content: phase, isError: phase !== 'completed' });
-      },
-    },
-  };
-}

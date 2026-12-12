@@ -56,7 +56,8 @@ test('a scripted tool failure can be replayed by its returned incident ID', { ti
     const timeline = JSON.parse(execFileSync(process.execPath, [reader, path, '--incident', incident, '--json'],
       { encoding: 'utf8', env: { ...process.env, NODE_NO_WARNINGS: '1' } }));
     assert.ok(timeline.run.length);
-    assert.ok(timeline.events.some(event => event.kind === 'tool_call' && event.name === toolId));
+    const callsInTrace = timeline.events.filter(event => event.kind === 'tool_call' && event.name === toolId);
+    assert.deepEqual(callsInTrace.map(event => event.is_error), [1]);
     assert.ok(timeline.events.some(event => event.kind === 'error' && event.error_id === incident));
     t.diagnostic(JSON.stringify(timeline.events.map(({ kind, name, error_id }) => ({ kind, name, error_id }))));
   } finally {

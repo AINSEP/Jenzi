@@ -55,7 +55,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: traces-${{ matrix.shard }}
-          path: .ci/trace-${{ matrix.shard }}.sqlite*
+          path: .ci/trace-${{ matrix.shard }}.sqlite
+          include-hidden-files: true
+          if-no-files-found: error
           retention-days: 3
       - if: always() && steps.bundles.outcome == 'failure'
         run: echo 'The reviewed Jini guidance revision is unavailable.' >&2; exit 1

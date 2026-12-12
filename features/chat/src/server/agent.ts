@@ -24,7 +24,7 @@ import { backupOriginalOnce, withFileLock, writeFileAtomicAsync, writeJsonFileAt
 import { createDurableJsonFile, createNodeDurableJsonPorts } from '@jini-ai/platform/fs/durable-json';
 import { listProcessSnapshots, stopProcesses, waitForProcessExit } from '@jini-ai/platform/process';
 import { buildToolCatalogQuery, createMemoryCatalogStoreFactory } from '@jini-ai/registry/tool-catalog-builder';
-import { createTurnTrace, traceToolAttempts } from './turn-trace.ts';
+import { createTurnTrace } from './turn-trace.ts';
 import { createAgentSessions, sessionKey } from './agent-sessions.ts';
 import { agyBridgeServer, createAgySetup } from './agy-setup.ts';
 import { bindCodexSessionStore } from './codex-session-store.ts';
@@ -187,7 +187,6 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
             ...(extensionApprovalsByRun.get(runId)?.keys() ?? []), ...(scope?.previewRepair ? [] : browserPorts.gateIds), ...(!scope?.workspace ? ['tool_gaps_list'] : [])]);
           return toolCatalog({ list: () => registry.list({}).filter(({ id }) => allowed.has(id)) });
         },
-        attemptAudit: tracing && traceToolAttempts(runId => runScope?.({ runId })?.trace, tracing.onFailure),
         executorOptions: { failureReporting: tracing && { reporter }, delegate: { onConfirm: async ({ run, tool, input }) => {
           const scope = runScope?.({ runId: run.id });
           const card = scope?.onConfirm && await toolPorts.confirmation(tool.id, input, AbortSignal.timeout(10_000));
@@ -346,6 +345,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     function record(event: NativeRunEvent) {
       const { kind, payload } = event;
       if (kind === 'agent') {
+        // The daemon already emits the delegated bridge’s tool_use and tool_result here.
         scope.trace?.observe(payload);
         recordAgent(event);
       }
