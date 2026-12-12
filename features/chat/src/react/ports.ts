@@ -20,7 +20,7 @@ export interface ChatDockPorts extends ConfirmationTransport {
   completeWindowTurn: (appId: string | undefined, landing: Landing | undefined) => void;
   execution: {
     defaultConfig: ExecutionConfig;
-    useSettings: () => { value?: ExecutionConfig | null; onChange: (next: ExecutionConfig) => void };
+    useSettings: () => { value?: ExecutionConfig | null; onChange: (next: ExecutionConfig) => void; waitForSave: () => Promise<void> };
     useCredentialConnected: (config: ExecutionConfig, change: ChangeExecution) => boolean;
     providerLabel: (id: string | null) => string | undefined;
     nativeLaunchOptions: LaunchPolicy;

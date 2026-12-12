@@ -32,15 +32,39 @@ function nonSecret(config: ExecutionConfig) {
 }
 
 export function useExecutionSettings() {
-  return useSettingsSlice({
+  // Jini coalesces edits for 600ms before its saveState changes to "saving".
+  // Track the actual value passed to that queue, including the debounce interval.
+  const pending = useRef<{ value: ExecutionConfig; saved: Promise<boolean>; finish: (ok: boolean) => void } | null>(null);
+  const settings = useSettingsSlice({
     defaultValue: defaultExecution,
     load: () => request<ExecutionConfig>(settingsPath),
     async save({ next, previous }) {
-      return request<string[]>(settingsPath, { next: nonSecret(next), previous: nonSecret(previous) });
+      const edit = pending.current;
+      let saved = false;
+      try {
+        const written = await request<string[]>(settingsPath, { next: nonSecret(next), previous: nonSecret(previous) });
+        saved = true;
+        return written;
+      } finally {
+        if (edit?.value === next) edit.finish(saved);
+      }
     },
     namespaces: [EXECUTION_NAMESPACE], refreshPort,
     reconcileRefresh: reconcileExecutionConfigRefresh,
   });
+  const onChange = useCallback((value: ExecutionConfig) => {
+    pending.current?.finish(false);
+    let finish!: (ok: boolean) => void;
+    const saved = new Promise<boolean>(resolve => { finish = resolve; });
+    pending.current = { value, saved, finish };
+    settings.onChange(value);
+  }, [settings.onChange]);
+  const waitForSave = useCallback(async () => {
+    const edit = pending.current;
+    if (edit && !await edit.saved) throw new Error('The AI selection changed or could not be saved. Check the picker and try again.');
+  }, []);
+  useLayoutEffect(() => () => pending.current?.finish(false), []);
+  return { ...settings, onChange, waitForSave };
 }
 
 type ListModels = NonNullable<ExecutionPort['listModels']>;

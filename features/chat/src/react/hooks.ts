@@ -43,7 +43,7 @@ const pauseReply = () => new Promise<void>(resolve => setTimeout(resolve, 300));
 /** Jini already caches saved conversations. Keep drafts that don't have a conversation ID yet
  * in this window, where they can survive the shell replacing the dock on a scope change. */
 export function useScopedChatPane(appId: string | undefined, options: UseChatPaneOptions,
-  repairSender?: { current: SendPreviewRepair | null }, opening?: string) {
+  waitForSave: () => Promise<void>, repairSender?: { current: SendPreviewRepair | null }, opening?: string) {
   const scope = appId ?? 'agent';
   const startedWithoutId = useRef(options.conversationId == null);
   const { selection: requested, agents, onSelectionChange } = options;
@@ -74,6 +74,10 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
   useLayoutEffect(() => {
     if (!appId || !repairSender) return;
     const sendRepair: SendPreviewRepair = async (viewId, offer) => {
+      // Admission compares the requested engine with committed settings. Wait for
+      // this dock's picker write before capturing the pane and sending its model.
+      await waitForSave();
+      if (repairSender.current !== sendRepair) throw new Error('Open the current app chat before repairing Preview.');
       const current = latest.current;
       if (opening || repair.current || current.conversation.isStreaming || current.sendBlocker || current.queuedMessages.length) {
         throw new Error('Wait for the current chat activity to finish before repairing Preview.');
@@ -93,7 +97,7 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
     };
     repairSender.current = sendRepair;
     return () => { if (repairSender.current === sendRepair) repairSender.current = null; };
-  }, [appId, opening, repairSender]);
+  }, [appId, opening, repairSender, waitForSave]);
   const { draft } = pane.composer;
   useLayoutEffect(() => {
     if (options.conversationId != null) {
@@ -185,7 +189,7 @@ export function useEngineSelection({ useSettings, defaultConfig }: ChatDockPorts
     const next = typeof change === 'function' ? change(settings.value) : change;
     if (next !== settings.value) settings.onChange(next);
   }
-  return { localCliSelection: selection, handleLocalCliSelectionChange: onSelectionChange,
+  return { waitForSave: settings.waitForSave, localCliSelection: selection, handleLocalCliSelectionChange: onSelectionChange,
     executionConfig: config, setExecutionConfig, configLoaded: !!settings.value };
 }
 

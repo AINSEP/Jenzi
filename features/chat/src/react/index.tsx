@@ -64,8 +64,8 @@ function useDockHost() {
 }
 
 function useDockChatPane(options: UseChatPaneOptions) {
-  const { appId, repairSender, chats } = useDockHost();
-  return useScopedChatPane(appId, options, repairSender, chats.opening);
+  const { appId, repairSender, chats, engine } = useDockHost();
+  return useScopedChatPane(appId, options, engine.waitForSave, repairSender, chats.opening);
 }
 
 function ScopedChatPane(props: ChatPaneProps) {
