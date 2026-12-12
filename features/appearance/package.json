@@ -22,7 +22,7 @@
     "@fontsource-variable/manrope": "5.3.2",
     "@fontsource-variable/space-grotesk": "5.3.1",
     "@jini-ai/admin": "0.7.12",
-    "@jini-ai/core": "0.7.12",
+    "@jini-ai/core": "0.7.16",
     "@jini-ai/platform": "0.7.12",
     "@jini-ai/theming": "0.7.12",
     "@jini-ai/ui": "0.7.12",

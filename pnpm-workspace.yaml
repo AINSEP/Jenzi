@@ -7,3 +7,8 @@ packages:
   - "apps/*"
   - "packages/*"
   - features/*
+
+# Only the platform packages may resolve sooner than fourteen days after publication.
+minimumReleaseAge: 20160
+minimumReleaseAgeExclude:
+  - '@jini-ai/*'
