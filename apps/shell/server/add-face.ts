@@ -1,7 +1,7 @@
 import { ToolInputError } from '@jini-ai/core';
-import { appFaces, facesManifestPath, sourceLayout, type AppPlatform, type Files } from '../src/shared/contracts.ts';
 import { appFacesFiles, expoFacesFiles } from './starter.ts';
 
+type Files = typeof appFacesFiles;
 type Face = 'web' | 'mobile';
 const webScreen = `import React from 'react';
 
@@ -31,39 +31,46 @@ function mergePackages(base: string, addition: string) {
   return JSON.stringify(current, null, 2) + '\n';
 }
 
-export function facesScaffold(platform: 'react' | 'expo', files: Files) {
-  const faces = appFaces(platform, files);
-  if (!faces.web || !faces.mobile) return faces.mobile ? expoFacesFiles : appFacesFiles;
-  return { ...appFacesFiles, ...expoFacesFiles,
-    'package.json': mergePackages(appFacesFiles['package.json']!, expoFacesFiles['package.json']!),
-    [facesManifestPath]: '{"version":1,"faces":["web","mobile"]}\n' };
-}
+export function createFacePlanner<Platform extends string>({ appFaces, facesManifestPath, sourceLayout }: {
+  appFaces: (platform: Platform, files: Files) => Record<Face, boolean>;
+  facesManifestPath: string;
+  sourceLayout: (paths: string[]) => string;
+}) {
+  function facesScaffold(platform: Platform, files: Files) {
+    const faces = appFaces(platform, files);
+    if (!faces.web || !faces.mobile) return faces.mobile ? expoFacesFiles : appFacesFiles;
+    return { ...appFacesFiles, ...expoFacesFiles,
+      'package.json': mergePackages(appFacesFiles['package.json']!, expoFacesFiles['package.json']!),
+      [facesManifestPath]: '{"version":1,"faces":["web","mobile"]}\n' };
+  }
 
-/** Compute the inverse from the actual bytes before the write, including absent pre-manifest files. */
-export function planFaceAddition(platform: AppPlatform, previous: Files, face: Face) {
-  if (platform === 'linked' || platform === 'vue') throw new ToolInputError({ message: 'This app cannot add another face.' });
-  if (sourceLayout(Object.keys(previous)) === 'src') {
-    throw new ToolInputError({ message: "This app uses the older src/ layout. Moving it needs the owner's OK." });
+  /** Compute the inverse from the actual bytes before the write, including absent pre-manifest files. */
+  function planFaceAddition(platform: Platform, previous: Files, face: Face) {
+    if (platform === 'linked' || platform === 'vue') throw new ToolInputError({ message: 'This app cannot add another face.' });
+    if (sourceLayout(Object.keys(previous)) === 'src') {
+      throw new ToolInputError({ message: "This app uses the older src/ layout. Moving it needs the owner's OK." });
+    }
+    const faces = appFaces(platform, previous);
+    if (faces[face]) throw new ToolInputError({ message: 'This app already has that face.' });
+    const base = faces.web ? appFacesFiles : expoFacesFiles;
+    if (!Object.hasOwn(previous, faces.web ? 'web/index.html' : 'mobile/index.js')) {
+      throw new ToolInputError({ message: 'Save the first face before adding another.' });
+    }
+    const starter = face === 'mobile' ? expoFacesFiles : appFacesFiles;
+    const patch: Files = Object.fromEntries(Object.entries(starter).filter(([path]) => path.startsWith(face + '/')));
+    if (face === 'mobile') patch['mobile/src/App.tsx'] = phoneScreen(previous);
+    else patch['web/src/App.jsx'] = webScreen;
+    for (const path of Object.keys(patch)) {
+      if (Object.hasOwn(previous, path)) throw new ToolInputError({ message: path + ' already exists. Keep it safe before adding this face.' });
+    }
+    patch['package.json'] = mergePackages(previous['package.json'] ?? base['package.json']!, starter['package.json']!);
+    patch[facesManifestPath] = '{"version":1,"faces":["web","mobile"]}\n';
+    const rollback = { patch: {} as Files, deletePaths: [] as string[] };
+    for (const path of Object.keys(patch)) {
+      if (Object.hasOwn(previous, path)) rollback.patch[path] = previous[path]!;
+      else rollback.deletePaths.push(path);
+    }
+    return { patch, rollback };
   }
-  const faces = appFaces(platform, previous);
-  if (faces[face]) throw new ToolInputError({ message: 'This app already has that face.' });
-  const base = faces.web ? appFacesFiles : expoFacesFiles;
-  if (!Object.hasOwn(previous, faces.web ? 'web/index.html' : 'mobile/index.js')) {
-    throw new ToolInputError({ message: 'Save the first face before adding another.' });
-  }
-  const starter = face === 'mobile' ? expoFacesFiles : appFacesFiles;
-  const patch: Files = Object.fromEntries(Object.entries(starter).filter(([path]) => path.startsWith(face + '/')));
-  if (face === 'mobile') patch['mobile/src/App.tsx'] = phoneScreen(previous);
-  else patch['web/src/App.jsx'] = webScreen;
-  for (const path of Object.keys(patch)) {
-    if (Object.hasOwn(previous, path)) throw new ToolInputError({ message: path + ' already exists. Keep it safe before adding this face.' });
-  }
-  patch['package.json'] = mergePackages(previous['package.json'] ?? base['package.json']!, starter['package.json']!);
-  patch[facesManifestPath] = '{"version":1,"faces":["web","mobile"]}\n';
-  const rollback = { patch: {} as Files, deletePaths: [] as string[] };
-  for (const path of Object.keys(patch)) {
-    if (Object.hasOwn(previous, path)) rollback.patch[path] = previous[path]!;
-    else rollback.deletePaths.push(path);
-  }
-  return { patch, rollback };
+  return { facesScaffold, planFaceAddition };
 }

@@ -1,6 +1,9 @@
 import { expect, it } from 'vitest';
-import { planFaceAddition } from '../server/add-face.ts';
+import { appFaces, facesManifestPath, sourceLayout } from '../composition/app-catalog.ts';
+import { createFacePlanner } from '../server/add-face.ts';
 import { appFacesFiles, appFiles, expoDependencies, expoFacesFiles } from '../server/starter.ts';
+
+const { planFaceAddition } = createFacePlanner({ appFaces, facesManifestPath, sourceLayout });
 
 it('pins one React in both starters', () => {
   for (const starter of [appFacesFiles, expoFacesFiles]) {
