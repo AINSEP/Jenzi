@@ -45,6 +45,15 @@ jobs:
         uses: actions/checkout@v4
         with: {repository: AINSEP/Jini, path: jini-se-plugin, ref: 2f25bd81137e02c3a5fd4dcb3b1c139bcdaf45ac, persist-credentials: false}
       - run: node development/ci/run-suite.mjs ${{ matrix.shard }} 3
+        env:
+          JENZI_TRACE_SQLITE: ${{ github.workspace }}/.ci/trace-${{ matrix.shard }}.sqlite
+          JENZI_TRACE_SCENARIO: ci-shard-${{ matrix.shard }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: traces-${{ matrix.shard }}
+          path: .ci/trace-${{ matrix.shard }}.sqlite*
+          retention-days: 3
       - if: always() && steps.bundles.outcome == 'failure'
         run: echo 'The reviewed Jini guidance revision is unavailable.' >&2; exit 1
       - if: always()
