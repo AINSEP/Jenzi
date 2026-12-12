@@ -26,6 +26,13 @@ Tests, failing first:
 
 The setting has to be drivable by the agent. Add a settings tool the AI can read and change. Switching from locked to open loosens protection, so it must go through the existing approval card (core gated-mutations); otherwise locked mode could be undone by the very agent it guards against. Switching from open to locked needs no card. Explain both modes and the trade-off in how-jenzi-works.
 
+**Final spec for bug 0 (Jini steward after Gemini review; shared rule `/Users/la/Programming/Jini/ADS-memory/shared-lessons/ai-app-template.md` §7, "Local access: open by default, the user can lock it"). This adds to the above:**
+- In both modes, also reject a `Sec-Fetch-Site` that is present but isn't `same-origin` or `none`. Require `application/json` on state-changing JSON routes. Send no permissive CORS or Private Network Access headers. Apply the same check to WebSocket upgrades.
+- Switching to locked sets the httpOnly SameSite=Strict shell cookie in that response and shows the MCP token, so the user can't lock themselves out.
+- `settings.local_access.set`: the AI may lock immediately. Unlocking goes through the approval card. An unlock written to disk without confirmation is ignored.
+- Add a "Local access" section to how-jenzi-works.
+- fafff1c and 1f4166c already made the per-launch capability always required. Rework them so open is the default and the capability is required only in locked mode.
+
 Implement this behind your own small port (for example `localAccessPolicy`), so it can be swapped later for the shared helper Jini will ship in `@jini-ai/http-kit`. Reply with the commit SHA.
 
 ## Bug 1: a lobby chat can create an app but can't fill it (web-react, phone-expo, both case 1)
