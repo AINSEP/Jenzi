@@ -2,6 +2,7 @@
   "page": "workspace",
   "tab": "code",
   "shows": "Project files and the source editor with the current app name.",
+  "creation": "After apps.create, follow the returned platform guidance. Use workspace.read, workspace.write_files and workspace.build in that turn, then apps.open on Preview. Opening an existing app requires a new app chat to edit it.",
   "tools": {
     "workspace.read": "List project-relative paths or pass path to read one file. Reread before a typed write after native edits.",
     "workspace.write_files": "Write complete files at the current revision. Build-gated edits are saved together. Keep the app's platform. In a new React app, default-export web/src/App.jsx to use the supplied web/src/main.jsx recovery entry. Keep existing custom entries intact. For a new Expo app use mobile/src/App.tsx with a default component and share logic in core/hooks.ts. Shared code in core/ never imports react-dom, react-native or expo. Apps made before this layout keep src/: keep the paths they have.",

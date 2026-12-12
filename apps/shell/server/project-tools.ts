@@ -71,7 +71,7 @@ const capabilities = {
     properties: { mode: { type: 'string', enum: ['open', 'locked'] } }, required: ['mode'] },
   'observability.status': { description: 'Read local incident capture and export status without reading any credentials.', risk: 'read', properties: {} },
   'apps.list': { description: 'List existing Jenzi apps with their IDs, names, platforms and declared faces.', risk: 'read', properties: {}, required: [], additionalProperties: false },
-  'apps.open': { description: 'Finish by opening the result in the calling Jenzi window. Use appId and tab (Code, Diff, Preview, Design, Phone, or Secrets). Secrets opens the app tab’s Secrets page, scoped to that app. Use file with Code or boardId and screenId with Design. Returns the validated route and selection and queues one landing for the end of the turn. Without a caller window it only returns the destination. On a Mobile (Expo) app, Preview is only the phone QR code. Tell the owner to scan it with Expo Go, and never to check the app in Preview (owner 12-06, 97c2c14). On a Both app, Preview has a Web | Phone switch.',
+  'apps.open': { description: 'Finish by opening the result in the calling Jenzi window. Use appId and tab (Code, Diff, Preview, Design, Phone, or Secrets). Secrets opens the app tab’s Secrets page, scoped to that app. Use file with Code or boardId and screenId with Design. Returns the validated route and selection and queues one landing for the end of the turn. Without a caller window it only returns the destination. On a Mobile (Expo) app, Preview is only the phone QR code. Tell the owner to press Start phone preview, then scan it with Expo Go, and never to check the app in Preview (owner 12-06, 97c2c14). On a Both app, Preview has a Web | Phone switch.',
     risk: 'write', properties: {
       appId: { type: 'string' }, id: { type: 'string', description: 'Legacy alias for appId.' },
       page: { type: 'string', enum: ['workspace', 'design', 'secrets'] },
@@ -252,7 +252,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   linkedPreview: LinkedPreviewListeners | undefined, previewObservation: (id: string, windowId?: string) => PreviewObservation,
   plugins: Awaited<ReturnType<typeof bindPlugins>>, agentPlugins: Awaited<ReturnType<typeof bindAgentPlugins>>, observability: ShellObservability,
   execution: ExecutionSettings, skillsTools: SkillsManagementTools, appBackend: ReturnType<typeof bindAppBackend>,
-  integrations: ReturnType<typeof bindIntegrations> | undefined, ownerId: string, access: LocalAccessPolicy, shippingTransport?: ShippingTransport, readMemorySnapshot?: ReadMemorySnapshot) {
+  integrations: ReturnType<typeof bindIntegrations> | undefined, ownerId: string, access: LocalAccessPolicy, structureFor: (platform: string) => string, shippingTransport?: ShippingTransport, readMemorySnapshot?: ReadMemorySnapshot) {
   const expo = bindExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview);
   const apps = bindAppDirectory(dataDir, message => { throw new BadRequest(message); });
   const projects = createProjects(apps, host => bindWorkspacePreview(apps.location, expo, host), onChanged, observability.reporter);
@@ -501,19 +501,40 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
 
   const creating = new WeakSet<AgentToolScope>();
   async function createForTurn(input: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal) {
-    if (creating.has(scope)) throw new BadRequest('This turn is already creating an app.');
+    if (creating.has(scope)) throw new BadRequest('This turn already started creating an app. Check the app list before retrying.');
     creating.add(scope);
+    const app = await createApp(input).catch(error => { creating.delete(scope); throw error; });
+    // Keep the latch once saved, even if binding fails. Never retry the creation.
     try {
-      const app = await createApp(input);
-      // The already-running CLI stays in the lobby directory. Only typed tools
-      // target this app. The runtime finalizes the journal in its turn cleanup.
       const snapshot = await projects.readSource(app.id, signal);
       const root = await apps.root(app.id);
       signal.throwIfAborted();
       const { turnId } = projects.beginTurn(app.id, snapshot, root);
       scope.workspace = { id: app.id, snapshot, turnId };
-      return app;
-    } finally { creating.delete(scope); }
+    } catch {
+      throw new ToolInputError({ message: 'App saved (' + app.id + '). Use apps.open and continue in its app chat. Do not create it again.' });
+    }
+    const starter = {
+      react: 'Empty React app. Write web/src/App.jsx or web/src/main.jsx and put shared logic in core/.',
+      expo: 'Empty Expo app. Write mobile/src/App.tsx and core/hooks.ts together.',
+      linked: 'Both starts with a task list. Read and replace the sample views in web/src/App.tsx and mobile/src/App.tsx and their shared rules in core/. Preserve pinned manifests and entry points.',
+      vue: 'Use the existing Vue layout under src/.',
+    };
+    return { ...app, guidance: ['Use workspace.read now.', starter[app.platform], structureFor(app.platform),
+      'Use workspace.write_files and workspace.build in this turn. Finish with apps.open on Preview.',
+      app.platform === 'expo' || app.platform === 'linked' ? 'The owner starts Phone preview to check both bundles before scanning the QR.' : '',
+    ].filter(Boolean).join(' ') };
+  }
+
+  function checked(id: string, source: WorkspaceSource) {
+    const revision = source.revision.revisionId;
+    const kind = appKind(appFaces(source.platform, source.files));
+    const build = projects.lastBuild(id);
+    const files = Object.keys(source.files).length;
+    if (files && kind !== 'mobile' && (!build?.ok || build.revision !== revision)) {
+      return { revision, built: false, checked: 'Saved. Web compilation is pending. Check Preview for required setup or build errors.' };
+    }
+    return { revision, ...buildCheck(kind, files) };
   }
 
   async function callFromAgent(tool: ProjectTool, args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal) {
@@ -680,13 +701,18 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       workspace.snapshot = output;
       if (output.changes.length) workspace.updated = output;
       return { platform: output.platform, files: Object.keys(output.files),
-        ...buildCheck(appKind(appFaces(output.platform, output.files)), Object.keys(output.files).length),
+        ...checked(workspace.id, output),
         changed: output.changes.map(({ path }) => path) };
     }
     if (tool === 'workspace.build' || tool === 'workspace.refresh_preview') {
-      await dispatch(tool, { id: workspace.id }, signal);
+      const view = await projects.readPreview(workspace.id, { force: true, signal });
+      if (view.error && !view.needsExpoSdk) {
+        onChanged(workspace.id);
+        throw new ToolInputError({ message: view.error });
+      }
       const source = await projects.readSource(workspace.id, signal);
-      return buildCheck(appKind(appFaces(source.platform, source.files)), Object.keys(source.files).length);
+      const status = checked(workspace.id, source);
+      return view.needsExpoSdk ? { ...status, needsExpoSdk: true } : status;
     }
     throw new BadRequest('Tool unavailable in this chat.');
   }

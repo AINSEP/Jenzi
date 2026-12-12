@@ -11,10 +11,13 @@ export const supportsMultiAgent = (agentId: string | null | undefined) => agentI
 export function launchOptions(preferSubagents: boolean | undefined, agentId: string | null | undefined, agyApproved = false, repair = false) {
   // 0.7.8 requires the MCP switch on for admission. With native tools locked, both
   // package adapters stage only the app bridge and do not inherit personal MCP.
-  if (repair) return { ...nativeLaunchOptions, cliParity: false, nativeToolAccess: false,
+  // Ordinary Codex turns use the read-only sandbox and Jenzi bridge. Keep
+  // the normal settings policy there until Jini removes its obsolete skills
+  // override. Repairs retain their existing stricter, isolated settings.
+  if (repair || agentId === 'codex') return { ...nativeLaunchOptions, cliParity: false, nativeToolAccess: false,
     ...(agentId === 'claude' ? { allowedTools: ['mcp__jini__*'] } : {}),
     nativeCapabilities: { ...nativeLaunchOptions.nativeCapabilities, shell: false, fileWrite: false,
-      userMcp: true, userSettings: false, subagents: false, web: false, workflows: false } };
+      userMcp: true, userSettings: !repair, subagents: false, web: false, workflows: false } };
   const userMcp = agentId === 'antigravity' ? agyApproved : supportsMultiAgent(agentId);
   const subagents = !(preferSubagents === false && supportsMultiAgent(agentId));
   return { ...nativeLaunchOptions, nativeCapabilities: { ...nativeLaunchOptions.nativeCapabilities, userMcp, subagents } };

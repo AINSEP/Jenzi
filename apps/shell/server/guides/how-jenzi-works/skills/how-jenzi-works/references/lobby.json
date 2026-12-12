@@ -2,6 +2,7 @@
   "page": "apps",
   "shows": "The user's local app list and the unscoped assistant. React and Expo projects start empty. Linked projects start with a paired Web + Expo task app.",
   "appMemory": "For memory UI in a web app you build, load references/app-memory.json. The desktop diagnostics tool is not the app's sampler.",
+  "creation": "After apps.create, follow the returned platform guidance. Use workspace.read, workspace.write_files and workspace.build in that turn, then apps.open on Preview. Opening an existing app requires a new app chat to edit it.",
   "tools": {
     "diagnostics.memory.get": "When offered by the desktop shell, read memory and CPU for Jenzi and owned preview processes. Null is unavailable, not zero. Do not present shared-process previews as separately measured.",
     "shell.page_context": "Read where this window was at send time. Lobby or chat may have no current app.",

@@ -41,8 +41,8 @@ const lobbyInstructions = [
   'Your working directory stays in the lobby. Use only the Jenzi tools for app operations. If they are unavailable, stop and report the error.',
 ].join(' ');
 const workspaceInstructions = [
-  'Your working directory is the app project. Edit its files directly or use workspace.read and workspace.write_files.',
-  'Structure each feature with Orc-BASH in its own folder, src/features/<feature>/: api for transport, logic for pure rules, state for stored feature state, hooks.ts for the feature\'s React state, effects and async work, an orchestrator that wires them, and views. Views (.jsx or .tsx) only render what the orchestrator or hook returns and never call useState, useReducer or useEffect themselves.',
+  'Your working directory is the app project. Use workspace.read and workspace.write_files for source edits.',
+  'Structure each feature with Orc-BASH in its own folder, under web/src/features/ or mobile/src/features/ for new apps, with platform-neutral rules in core/. Preserve the existing roots for older projects: api for transport, logic for pure rules, state for stored feature state, hooks.ts for the feature\'s React state, effects and async work, an orchestrator that wires them, and views. Views (.jsx or .tsx) only render what the orchestrator or hook returns and never call useState, useReducer or useEffect themselves.',
   'Check your build and preview with workspace.build or workspace.refresh_preview. Fix errors before reporting success and preserve unrelated behavior.',
 ].join(' ');
 const replyGuidance = {
@@ -313,7 +313,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     const runPrompt = selectRunHistoryPrompt({ prompt: turn.message ?? turn.prompt, coldStartContext: turn.prompt,
       resumeSessionId: resumeSessionId ?? undefined, carriesOwnMemory: true });
     const currentScope = scope.workspace
-      ? `Current Jenzi scope: ${scope.workspace.snapshot.platform} workspace ${scope.workspace.id}. You have full native access in its project folder. Its Jini workspace tools are also available.`
+      ? `Current Jenzi scope: ${scope.workspace.snapshot.platform} workspace ${scope.workspace.id}. Use its scoped Jini workspace tools.`
       : 'Current Jenzi scope: app lobby. ' + lobbyInstructions;
     return resumeSessionId
       ? `${currentScope} ${scope.replyLength ? replyGuidance[scope.replyLength] : ''}\n\n${runPrompt}` : runPrompt;
@@ -409,7 +409,9 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     const ainsep = scope.previewRepair ? undefined : browserPorts.openRun(initialBrowserTools, error =>
       reporter.record({ error, step: 'Refresh AINSEP tool catalog', operation: 'jenzi.chat' }));
     const { runId } = await attemptTiming.run(timing, () => daemon.startTurn({ agentId, prompt },
-      { scope: { ...scope, ainsep, resumeSessionId, onToolActivity },
+      // The bridge can attach the first workspace after apps.create. The
+      // reply and finally block must own that same journal, including on failure.
+      { scope: Object.assign(scope, { ainsep, resumeSessionId, onToolActivity }),
         model, reasoning, conversationId, attachments }));
     timing.runId = runId;
     let cancellation: Promise<unknown> | undefined;
@@ -480,7 +482,9 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       let result = await runAttempt(session?.resumeSessionId ?? null);
       if (result.retry && !scope.previewRepair) result = await runAttempt(null);
       if (!result.text) throw new Error('The engine did not return a reply.');
-      completedSessionId = result.sessionRef;
+      // A lobby session that acquired a workspace must not carry that authority
+      // or the new app context into the next unscoped request.
+      if (workspaceId || !scope.workspace) completedSessionId = result.sessionRef;
       return result.text;
     } finally {
       const active = scope.workspace;

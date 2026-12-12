@@ -150,7 +150,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
   const { integrations, installedSkills, closeIntegrationsStore } = bindLocalIntegrations({ dataDir, origin,
     ownerId: operator.id, observability, skills: skills.service, guidance: guidanceSeed, testOrigin: externalMcpTestOrigin });
   const projects = createProjectTools(dataDir, origin, notifyWorkspace, portPlan, linkedPreview, previewObservation, plugins, agentPlugins, observability, execution,
-    skills.bindManagementTools(), appBackend, integrations, operator.id, access, shippingTransport, readMemorySnapshot);
+    skills.bindManagementTools(), appBackend, integrations, operator.id, access, installedSkills.structureFor, shippingTransport, readMemorySnapshot);
   await projects.reconcilePreview();
   const { designId } = projects.design;
   const { agents, history, attachments } = bindChat({ dataDir, repoRoot, origin, projects, portPlan, observability,

@@ -95,6 +95,7 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
 
   return {
     federation,
+    structureFor: (platform: string) => platformPrompt(platform),
     /** General guidance navigation, plus the structure skills for the workspace's platform when one is given. */
     async guidancePrompt(platform?: string) {
       await refreshGuidance();

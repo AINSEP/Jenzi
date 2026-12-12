@@ -1,7 +1,8 @@
 {
   "page": "agent-chat",
-  "shows": "The dock conversation. Inside an app, source tools and the native CLI working directory are scoped to that app. Lobby chat has no source project.",
+  "shows": "The dock conversation. Inside an app, source tools and the native CLI working directory are scoped to that app. Lobby chat gains a source project after apps.create.",
   "appMemory": "For memory UI in a web app you build, load references/app-memory.json. The desktop diagnostics tool is not the app's sampler.",
+  "creation": "After apps.create, follow the returned platform guidance. Use workspace.read, workspace.write_files and workspace.build in that turn, then apps.open on Preview. Opening an existing app requires a new app chat to edit it.",
   "tools": {
     "diagnostics.memory.get": "When offered by the desktop shell, read memory and CPU for Jenzi and owned preview processes. Null is unavailable, not zero. Do not present shared-process previews as separately measured.",
     "shell.page_context": "Read the underlying page, app, tab, and selection. This is a snapshot of the calling window, not a new navigation.",

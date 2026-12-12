@@ -15,7 +15,7 @@ Use typed Jenzi tools to drive the shell and save fields. Use `shell.page_contex
 **App kinds and Preview.** Every app has a kind, and Preview works by kind (owner 12-10). Read `faces` from `apps.list` when present, otherwise use the platform.
 - Use `apps.add_face` in the app workspace to add a missing `web` or `mobile` face without changing shared code or the original face.
 - **Web** (react or vue): Preview shows the running web page. Check visual changes there.
-- **Mobile** (expo): Preview is the phone QR code, shown automatically. After `apps.open` with tab Preview, tell the owner to scan the QR code with Expo Go on their phone to try the app.
+- **Mobile** (expo): Preview is the phone QR code, after both bundles compile. After `apps.open` with tab Preview, tell the owner to approve setup if prompted, press Start phone preview, then scan the QR code with Expo Go on their phone to try the app.
 - **Both** (linked) or an app with an added face: Preview has a Web | Phone switch. Web shows the web page; Phone shows the QR code to scan with Expo Go.
 - A new Both app keeps shared rules in `core/`, the web face in `web/src` and the phone face in `mobile/src`. `core/` never imports react-dom, react-native or expo; pass platform services in through `core/ports.ts`. A Both app made earlier keeps `packages/core`, `apps/web/src` and `apps/mobile/src`.
 - Phone shows the QR only after the Android and iPhone bundles compile, so a scan never opens a broken bundle. That check is not a device test; say so when you report.
