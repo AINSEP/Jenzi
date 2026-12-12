@@ -1,7 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { createDependencies } from '../../core/app/dependencies.ts';
 import type { Telemetry } from '../../core/orchestrator.ts';
-import { http } from './adapters.ts';
+import { http, createRequestKey, createWebNavigator, createWebStorage } from './adapters.ts';
 import { App } from './App.tsx';
 import './styles.css';
 import './designs/base.css';
@@ -18,5 +18,8 @@ const telemetry: Telemetry = {
   } },
   observability: { record: () => {} },
 };
-const dependencies = createDependencies({ origin: import.meta.env.VITE_BOARD_API ?? 'http://127.0.0.1:5414', http, telemetry });
+const dependencies = createDependencies({
+  origin: import.meta.env.VITE_BOARD_API ?? 'http://127.0.0.1:5414', http, telemetry,
+  navigator: createWebNavigator({ window }), storage: createWebStorage({ window }), requestKey: createRequestKey(),
+});
 createRoot(document.getElementById('root')!).render(<App dependencies={dependencies} />);

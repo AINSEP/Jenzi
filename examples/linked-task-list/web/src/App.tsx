@@ -1,8 +1,10 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { applyAdminTheme } from '@jini-ai/ui/theme';
 import { Check, ClipboardList, NotebookPen, Plus } from './ui/icons.tsx';
 import { ErrorBoundary } from '../../core/app/ErrorBoundary.tsx';
-import { filters, maxTitleLength, useTaskList, type Dependencies } from '../../core/orchestrator.ts';
+import { initialBoardForm, reduceBoardForm, type BoardFormEffect, type BoardFormEvent } from '../../core/board-form.ts';
+import type { AppDependencies } from '../../core/app/dependencies.ts';
+import { filters, maxTitleLength, useTaskList } from '../../core/orchestrator.ts';
 import { defaultTheme, themeChoices, themes, type Theme } from '../../core/theme/tokens.ts';
 import { Button, Card, Input } from './ui/shadcn.tsx';
 import { designFrom, designs } from './designs/designs.ts';
@@ -19,7 +21,57 @@ function useTheme(theme: Theme) {
   return ref;
 }
 
-function Board({ dependencies }: { dependencies: Dependencies }) {
+function BoardItemForm({ dependencies }: { dependencies: AppDependencies }) {
+  const [form, setForm] = useState(initialBoardForm);
+  const [intent, setIntent] = useState(() => dependencies.navigator.current());
+  useEffect(() => dependencies.navigator.subscribe(setIntent), [dependencies.navigator]);
+  const titleRef = useRef<HTMLInputElement>(null);
+  const errorId = 'board-item-title-error';
+  const summaryId = 'board-item-summary';
+  const busy = form.status === 'submitting' || form.status === 'retrying';
+
+  async function send(effect: BoardFormEffect) {
+    try {
+      const result = await dependencies.host.submit({ key: effect.key, title: effect.title });
+      setForm(current => reduceBoardForm({ state: current, event: { type: 'result', result } }).state);
+    } catch {
+      setForm(current => reduceBoardForm({ state: current, event: { type: 'transient' } }).state);
+    }
+  }
+
+  function apply(event: BoardFormEvent) {
+    const next = reduceBoardForm({ state: form, event });
+    setForm(next.state);
+    if (next.effect) void send(next.effect);
+    return next;
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const next = apply({ type: 'submit', key: dependencies.requestKey() });
+    if (next.state.errors.title) titleRef.current?.focus();
+  }
+
+  const describedBy = [form.errors.title ? errorId : null, form.summary ? summaryId : null].filter(Boolean).join(' ') || undefined;
+  return <form className="board-item" onSubmit={submit} noValidate>
+    <label htmlFor="board-item-title">Board item</label>
+    <Input id="board-item-title" ref={titleRef} name="title" autoComplete="off" placeholder="Name the item to track" value={form.values.title}
+      maxLength={maxTitleLength} aria-invalid={Boolean(form.errors.title)} aria-describedby={describedBy} aria-busy={busy}
+      onChange={(event) => apply({ type: 'change', title: event.target.value })}/>
+    {form.errors.title && <p id={errorId} role="alert">{form.errors.title}</p>}
+    {form.summary && <Card id={summaryId} className="feedback" role="status" tabIndex={-1}>{form.summary}
+      {form.status === 'retrying' && <Button className="chip" onClick={() => apply({ type: 'retry' })}>Retry same request</Button>}
+      {form.status === 'committed' && form.itemId
+        && <Button className="chip" onClick={() => dependencies.navigator.navigate({ screen: 'boardItem', itemId: form.itemId! })}>Open item</Button>}
+    </Card>}
+    {intent?.screen === 'boardItem' && <Card className="feedback" role="status">Board item {intent.itemId}
+      <Button className="chip" onClick={() => dependencies.navigator.back()}>Back to board</Button>
+    </Card>}
+    <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Add Board item'}</Button>
+  </form>;
+}
+
+function Board({ dependencies }: { dependencies: AppDependencies }) {
   const model = useTaskList(dependencies);
   const [design, setDesign] = useState(() => designFrom(new URLSearchParams(window.location.search).get('design')));
   const themeId = model.board?.theme ?? defaultTheme;
@@ -68,6 +120,7 @@ function Board({ dependencies }: { dependencies: Dependencies }) {
           <Input id="new-task" name="task" autoComplete="off" placeholder="What needs doing?" value={model.draft} onChange={(event) => model.setDraft(event.target.value)} maxLength={maxTitleLength}/>
           <Button type="submit" disabled={!model.board || model.pending}><Plus size={17} aria-hidden="true"/> Add task</Button>
         </form>
+        <BoardItemForm dependencies={dependencies}/>
         {model.feedback && <Card className="feedback" role="alert">{model.feedback.message}<Button className="chip" onClick={() => void model.retry()}>Retry</Button></Card>}
         {!model.board && !model.feedback && <Card className="empty" role="status"><span className="spinner"/> Loading the board…</Card>}
         {model.board && (model.visible.length
@@ -95,7 +148,7 @@ function Board({ dependencies }: { dependencies: Dependencies }) {
   </main>;
 }
 
-export function App({ dependencies }: { dependencies: Dependencies }) {
+export function App({ dependencies }: { dependencies: AppDependencies }) {
   return <ErrorBoundary errors={dependencies.telemetry.errors} fallback={(reset) => <main className="crash"><h1>This board couldn’t open.</h1><Button onClick={reset}>Try again</Button></main>}>
     <Board dependencies={dependencies}/>
   </ErrorBoundary>;

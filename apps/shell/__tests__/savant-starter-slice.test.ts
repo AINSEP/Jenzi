@@ -1,0 +1,272 @@
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { bindAppDirectory } from '../server/composition/slices/apps.ts';
+import { appFacesFiles } from '../server/starter.ts';
+import { initialBoardForm, reduceBoardForm, validateBoardTitle, type BoardFormEvent } from '../../../examples/linked-task-list/core/board-form.ts';
+import type { BoardSubmitResult } from '../../../examples/linked-task-list/core/ports.ts';
+import { formatBoardRoute, parseBoardRoute, type RouteConfig } from '../../../examples/linked-task-list/core/routes.ts';
+import { findForbiddenCoreImports } from '../test-support/savant-fixture/boundary.ts';
+import { createFixtureClient } from '../test-support/savant-fixture/client.ts';
+import { createFixtureHost } from '../test-support/savant-fixture/host.ts';
+import { createIdentityRegistry, scopeKey, type FixturePrincipal } from '../test-support/savant-fixture/identity.ts';
+import { createMemoryBoardRepository, createSqliteBoardRepository, type BoardRepository } from '../test-support/savant-fixture/repository.ts';
+
+async function readTree(root: string): Promise<Record<string, string>> {
+  const entries = await readdir(root, { withFileTypes: true });
+  const nested = await Promise.all(entries.map(async entry => {
+    const path = join(root, entry.name);
+    if (entry.isDirectory()) {
+      const children = await readTree(path);
+      return Object.entries(children).map(([name, content]) => [entry.name + '/' + name, content] as const);
+    }
+    return [[entry.name, await readFile(path, 'utf8')] as const];
+  }));
+  return Object.fromEntries(nested.flat());
+}
+
+describe('the ordinary Linked starter generation', () => {
+  it('creates the Both app through apps.create with the shared slice and no host adapters', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'savant-linked-'));
+    try {
+      const apps = bindAppDirectory(dir, message => { throw new Error(message); });
+      const app = await apps.create('Slice', 'linked');
+      expect(app.platform).toBe('linked');
+      const files = await readTree(await apps.root(app.id));
+      for (const path of ['core/ports.ts', 'core/routes.ts', 'core/board-form.ts', 'core/app/dependencies.ts',
+        'web/src/adapters.ts', 'web/src/App.tsx', 'mobile/src/adapters.ts', 'mobile/src/App.tsx']) {
+        expect(Object.hasOwn(files, path), path).toBe(true);
+      }
+      // Test-only host composition and repositories stay outside the generated app.
+      expect(Object.keys(files).filter(path => /(?:fixture|host|test-support)/.test(path))).toEqual([]);
+      expect(Object.keys(files).filter(path => /^(?:apps|packages)\//.test(path))).toEqual([]);
+      expect(findForbiddenCoreImports(files)).toEqual([]);
+      // Both linked faces keep the ordinary Board add action and share the new form.
+      for (const face of ['web/src/App.tsx', 'mobile/src/App.tsx']) {
+        expect(files[face], face).toContain('model.add');
+        expect(files[face], face).toContain('reduceBoardForm');
+      }
+      // The web-only dependency graph installs no Expo package.
+      const web = JSON.parse(appFacesFiles['package.json']!);
+      expect(Object.keys(web.dependencies).filter(name => /^(?:expo|@expo\/|react-native)/.test(name))).toEqual([]);
+    } finally { await rm(dir, { recursive: true, force: true }); }
+  });
+});
+
+const mobile: RouteConfig = { scheme: 'jenzi', authority: 'fieldnotes', basePath: '/' };
+const web: RouteConfig = { scheme: 'https', authority: 'preview.example', basePath: '/app/index.html' };
+
+describe('the pure Board route parser', () => {
+  it('accepts the Board and Board item intents, including a same-document web hash', () => {
+    expect(parseBoardRoute({ href: 'jenzi://fieldnotes/board', config: mobile }))
+      .toEqual({ ok: true, route: { screen: 'board' }, returnTo: null });
+    expect(parseBoardRoute({ href: 'jenzi://fieldnotes/board/item/item-1', config: mobile }))
+      .toEqual({ ok: true, route: { screen: 'boardItem', itemId: 'item-1' }, returnTo: null });
+    expect(parseBoardRoute({ href: 'https://preview.example/app/index.html#/board/item/abc?returnTo=%2Fboard', config: web }))
+      .toEqual({ ok: true, route: { screen: 'boardItem', itemId: 'abc' }, returnTo: { screen: 'board' } });
+    expect(parseBoardRoute({ href: '#' + formatBoardRoute({ screen: 'boardItem', itemId: 'abc' }), config: mobile }).ok).toBe(true);
+  });
+
+  it('normalizes Expo Go only for the explicitly bound development origin', () => {
+    const expoGo = { ...mobile, expoGoOrigin: 'exp://127.0.0.1:8081' };
+    expect(parseBoardRoute({ href: 'exp://127.0.0.1:8081/--/board/item/abc', config: expoGo }))
+      .toEqual({ ok: true, route: { screen: 'boardItem', itemId: 'abc' }, returnTo: null });
+    expect(parseBoardRoute({ href: 'exp://127.0.0.1:8081/--/board/item/abc', config: mobile }))
+      .toEqual({ ok: false, error: 'bad-scheme' });
+    expect(parseBoardRoute({ href: 'exp://192.168.1.9:8081/--/board/item/abc', config: expoGo }))
+      .toEqual({ ok: false, error: 'bad-scheme' });
+  });
+
+  const rejected: readonly { href: string; config: RouteConfig; error: string }[] = [
+    { href: 'jenzi://fieldnotes/board/item/' + 'a'.repeat(2100), config: mobile, error: 'too-long' },
+    { href: 'jenzi://fieldnotes/board?returnTo=/board&returnTo=/board', config: mobile, error: 'duplicate-parameter' },
+    { href: 'jenzi://fieldnotes/board?returnTo=/board&%72eturnTo=/board', config: mobile, error: 'duplicate-parameter' },
+    { href: 'jenzi://fieldnotes/board?x=1', config: mobile, error: 'unknown-parameter' },
+    { href: 'jenzi://fieldnotes/board?returnTo=https%3A%2F%2Fevil.example%2F', config: mobile, error: 'out-of-scope' },
+    { href: '//evil.example/board', config: mobile, error: 'protocol-relative' },
+    { href: 'jenzi://fieldnotes/board\\item', config: mobile, error: 'backslash' },
+    { href: 'jenzi://fieldnotes/board\u0000item', config: mobile, error: 'control-character' },
+    { href: 'jenzi://fieldnotes/board/../secret', config: mobile, error: 'traversal' },
+    { href: 'jenzi://fieldnotes/board//item', config: mobile, error: 'empty-segment' },
+    { href: 'jenzi://fieldnotes/board/item/a%2Fb', config: mobile, error: 'encoded-separator' },
+    { href: 'jenzi://fieldnotes/board/item/%ZZ', config: mobile, error: 'bad-encoding' },
+    { href: 'https://user@preview.example/app/index.html#/board', config: web, error: 'credentials' },
+    { href: 'other://fieldnotes/board', config: mobile, error: 'bad-scheme' },
+    { href: 'https://preview.example/elsewhere/page.html#/board', config: web, error: 'out-of-scope' },
+    { href: 'jenzi://fieldnotes/nope', config: mobile, error: 'unknown-route' },
+  ];
+  it.each(rejected)('rejects $href as $error', ({ href, config, error }) => {
+    expect(parseBoardRoute({ href, config })).toEqual({ ok: false, error });
+  });
+
+  it('never throws on malformed references', () => {
+    for (const href of ['', '%', '#', '?', 'jenzi://', '://x', 'https://preview.example/app/index.html#', '\u0000', '#%2']) {
+      expect(() => parseBoardRoute({ href, config: mobile })).not.toThrow();
+    }
+  });
+});
+
+describe('the shared Board form machine', () => {
+  it('uses one title rule for the form and the host', () => {
+    expect(validateBoardTitle({ title: '  ' })).toEqual({ ok: false, errors: { title: expect.stringContaining('1–100') } });
+    expect(validateBoardTitle({ title: ' Task ' })).toEqual({ ok: true, title: 'Task' });
+    expect(validateBoardTitle({ title: 'x'.repeat(101) }).ok).toBe(false);
+  });
+
+  it('sends one request on a double submit, retries only a transient failure with the same key, and keeps input', () => {
+    let state = initialBoardForm;
+    function step(event: BoardFormEvent) {
+      const next = reduceBoardForm({ state, event });
+      state = next.state;
+      return next.effect;
+    }
+    expect(step({ type: 'change', title: 'New item' })).toBeNull();
+    expect(step({ type: 'submit', key: 'key-1' })).toEqual({ type: 'send', key: 'key-1', title: 'New item' });
+    expect(step({ type: 'submit', key: 'key-2' })).toBeNull();
+    expect(step({ type: 'transient' })).toBeNull();
+    expect(state.values.title).toBe('New item');
+    expect(step({ type: 'retry' })).toEqual({ type: 'retry', key: 'key-1', title: 'New item' });
+    expect(step({ type: 'result', result: { status: 'committed', itemId: 'item-1', revision: 1 } })).toBeNull();
+    expect(state.status).toBe('committed');
+  });
+
+  it('never retries a validation error or a conflict', () => {
+    const invalid = reduceBoardForm({ state: initialBoardForm, event: { type: 'submit', key: 'key-1' } });
+    expect(invalid.effect).toBeNull();
+    expect(invalid.state.errors.title).toBeDefined();
+    const sent = reduceBoardForm({ state: { ...initialBoardForm, values: { title: 'ok' } }, event: { type: 'submit', key: 'key-2' } }).state;
+    const conflict = reduceBoardForm({ state: sent, event: { type: 'result', result: { status: 'conflict', message: 'same key' } } });
+    expect(conflict.effect).toBeNull();
+    expect(conflict.state.key).toBeNull();
+    expect(reduceBoardForm({ state: conflict.state, event: { type: 'retry' } }).effect).toBeNull();
+  });
+});
+
+const principals: FixturePrincipal[] = [
+  { token: 'writer-token', id: 'member-a', app: 'fieldnotes', environment: 'preview', capabilities: ['board:read', 'board:write'] },
+  { token: 'reader-token', id: 'member-b', app: 'fieldnotes', environment: 'preview', capabilities: ['board:read'] },
+  { token: 'foreign-token', id: 'member-c', app: 'other-app', environment: 'preview', capabilities: ['board:read', 'board:write'] },
+];
+const writerScope = scopeKey({ app: 'fieldnotes', environment: 'preview', principal: 'member-a' });
+
+function committedId(result: BoardSubmitResult): string {
+  if (result.status !== 'committed') throw new Error('Expected a committed result, received ' + result.status);
+  return result.itemId;
+}
+
+type OpenedRepository = { repository: BoardRepository; close(): Promise<void> };
+const adapters: { name: string; open(): Promise<OpenedRepository> }[] = [
+  { name: 'memory', async open() {
+    const repository = createMemoryBoardRepository();
+    return { repository, close: () => repository.close() };
+  } },
+  { name: 'SQLite', async open() {
+    const dir = await mkdtemp(join(tmpdir(), 'savant-sqlite-'));
+    const repository = createSqliteBoardRepository({ path: join(dir, 'board.sqlite') });
+    return { repository, async close() { await repository.close(); await rm(dir, { recursive: true, force: true }); } };
+  } },
+];
+
+describe.each(adapters)('the scoped Board host over $name', ({ open }) => {
+  it('admits allowed writes, revalidates, denies, hides foreign scope, and keeps one receipt per key', async () => {
+    const { repository, close } = await open();
+    try {
+      let loseNextResponse = false;
+      const host = createFixtureHost({
+        identities: createIdentityRegistry(principals), repository,
+        afterCommit: () => { if (loseNextResponse) { loseNextResponse = false; throw new Error('response lost'); } },
+      });
+
+      const first = committedId(await host.submit({ token: 'writer-token', key: 'key-1', title: ' First item ' }));
+      expect(await host.read({ token: 'writer-token' })).toEqual({
+        status: 'ok', board: { scope: writerScope, revision: 1, items: [{ id: first, title: 'First item' }] },
+      });
+
+      // Bypassing the form does not bypass the title rule.
+      expect(await host.submit({ token: 'writer-token', key: 'key-bad', title: 'x'.repeat(101) }))
+        .toEqual({ status: 'invalid', fields: { title: expect.stringContaining('1–100') } });
+      // A known scope without the write grant is a typed refusal.
+      expect(await host.submit({ token: 'reader-token', key: 'key-denied', title: 'Denied' }))
+        .toEqual({ status: 'denied', reason: 'forbidden' });
+      // A foreign scope is opaque, and a scope in the body is never consulted.
+      const foreign = { app: 'other-app', environment: 'preview', principal: 'member-c' };
+      expect(await host.read({ token: 'writer-token', target: foreign })).toEqual({ status: 'denied', reason: 'not-found' });
+      expect(await host.submit({ token: 'writer-token', key: 'key-foreign', title: 'Foreign', target: foreign }))
+        .toEqual({ status: 'denied', reason: 'not-found' });
+      expect(await host.submit({ token: 'writer-token', key: 'key-body', title: 'Body scope', body: foreign }).status).toBe('committed');
+      // The same request key in another scope is a separate submission, not a replay.
+      expect(await host.submit({ token: 'foreign-token', key: 'key-1', title: 'Other item' }))
+        .toMatchObject({ status: 'committed', revision: 1 });
+      // The request key is bounded before it reaches the deduplication key.
+      expect(await host.submit({ token: 'writer-token', key: 'k'.repeat(129), title: 'Too long key' }))
+        .toEqual({ status: 'invalid', fields: {}, formError: expect.stringContaining('128') });
+
+      // A lost response replays the same key: one item, the original result.
+      loseNextResponse = true;
+      await expect(host.submit({ token: 'writer-token', key: 'key-replay', title: 'Replay' })).rejects.toThrow('response lost');
+      const replay = committedId(await host.submit({ token: 'writer-token', key: 'key-replay', title: 'Replay' }));
+      const board = await host.read({ token: 'writer-token' });
+      expect(board.status === 'ok' ? board.board?.items.filter(item => item.title === 'Replay') ?? [] : []).toHaveLength(1);
+
+      // The same key with a different valid payload conflicts.
+      expect(await host.submit({ token: 'writer-token', key: 'key-replay', title: 'Changed' }))
+        .toEqual({ status: 'conflict', message: expect.stringContaining('different payload') });
+
+      // Clearing one fixture scope removes the board and its receipts.
+      await host.clear({ token: 'writer-token' });
+      expect(await host.read({ token: 'writer-token' })).toEqual({ status: 'ok', board: null });
+      const afterClear = await host.submit({ token: 'writer-token', key: 'key-replay', title: 'Replay' });
+      expect(afterClear).toMatchObject({ status: 'committed', revision: 1 });
+      expect(committedId(afterClear)).not.toBe(replay);
+    } finally { await close(); }
+  });
+});
+
+describe('the fixture client', () => {
+  it('replays the same key when the response is lost', async () => {
+    let lose = true;
+    const repository = createMemoryBoardRepository();
+    const host = createFixtureHost({
+      identities: createIdentityRegistry(principals), repository,
+      afterCommit: () => { if (lose) { lose = false; throw new Error('response lost'); } },
+    });
+    const client = createFixtureClient({ host });
+    client.switchAccount('writer-token');
+    expect((await client.submit({ key: 'key-lost', title: 'Replayed' })).status).toBe('committed');
+    const read = await host.read({ token: 'writer-token' });
+    expect(read.status === 'ok' ? read.board?.items ?? [] : []).toHaveLength(1);
+  });
+
+  it('discards a late response after an account switch', async () => {
+    const host = createFixtureHost({ identities: createIdentityRegistry(principals), repository: createMemoryBoardRepository() });
+    const client = createFixtureClient({ host });
+    client.switchAccount('writer-token');
+    let release = () => {};
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const late = client.submit({ key: 'key-late', title: 'Late item', gate });
+    client.switchAccount('reader-token');
+    release();
+    expect(await late).toEqual({ status: 'discarded' });
+  });
+});
+
+describe('the SQLite fixture adapter', () => {
+  it('keeps records and receipts readable across the additive v1 to v2 migration', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'savant-migration-'));
+    try {
+      const path = join(dir, 'board.sqlite');
+      const v1 = createSqliteBoardRepository({ path, version: 1 });
+      const result = { status: 'committed', itemId: 'item-1', revision: 4 } as const;
+      expect(await v1.commit({
+        scope: 'scope', board: { scope: 'scope', revision: 4, items: [{ id: 'item-1', title: 'Kept' }] },
+        key: 'receipt-key', fingerprint: 'fingerprint', result,
+      })).toMatchObject({ applied: true });
+      await v1.close();
+      const v2 = createSqliteBoardRepository({ path });
+      expect(await v2.read('scope')).toEqual({ scope: 'scope', revision: 4, items: [{ id: 'item-1', title: 'Kept' }] });
+      expect(await v2.receipt('scope', 'receipt-key')).toEqual({ fingerprint: 'fingerprint', result });
+      await v2.close();
+    } finally { await rm(dir, { recursive: true, force: true }); }
+  });
+});
