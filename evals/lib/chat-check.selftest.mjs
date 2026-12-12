@@ -36,7 +36,11 @@ test('the second picker choice reaches the scripted CLI and its own SQLite trace
     const selection = { engine: 'codex', model: models[1].id, models };
     // Only the menu inventory is fixed. Replies must go through the shell and the sandbox CLI.
     await page.route('**/api/tools/call', route => route.request().postDataJSON()?.tool === 'agent.inventory'
-      ? route.fulfill({ json: [{ id: 'codex', name: 'Codex', available: true, authStatus: 'ok', reasoningOptions: [{ id: 'low', label: 'Low' }], models }] })
+      ? route.fulfill({ json: [
+        // Jenzi starts on this row. Require an actual runtime change before the first model pick.
+        { id: 'claude', name: 'Claude Code', available: true, authStatus: 'ok', models: [] },
+        { id: 'codex', name: 'Codex', available: true, authStatus: 'ok', reasoningOptions: [{ id: 'low', label: 'Low' }], models },
+      ] })
       : route.fallback());
     await page.goto(fixture.url + '/agent-chat');
     const first = { ...selection, model: models[0].id };

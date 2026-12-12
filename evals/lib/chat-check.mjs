@@ -115,7 +115,7 @@ export async function sendTurn({ page, turn, selection, seconds, trace }) {
     if (['agent.reply.start', 'agent.reply'].includes(tool) &&
         (input.requestedMode !== 'local-cli' || input.selection?.agentId !== selection.engine ||
           input.selection.model !== selection.model || (selection.reasoning && input.selection.reasoning !== selection.reasoning))) {
-      return route.fulfill({ status: 409, json: { error: 'Picker did not send the selected CLI and model' } });
+      return route.fulfill({ status: 409, json: { error: `Picker expected ${selection.engine}/${selection.model} but sent ${input.requestedMode} ${JSON.stringify(input.selection)}` } });
     }
     return route.fallback();
   };
