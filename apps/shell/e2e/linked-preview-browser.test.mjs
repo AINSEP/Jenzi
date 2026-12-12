@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { profileGuidance, unsealDirs } from './sealed-guidance.mjs';
 import { startShell } from '../server/start.mjs';
 import { testBrowser } from './browser.mjs';
 
@@ -16,22 +17,28 @@ test('the selected browser creates a Web + Expo app and renders Preview', { time
   let shell;
   t.after(async () => {
     try { await shell?.close(); }
-    finally { await rm(scratch, { recursive: true, force: true }); }
+    finally {
+      await unsealDirs({ root: profileGuidance({ profile: scratch }) });
+      await rm(scratch, { recursive: true, force: true });
+    }
   });
   const port = Number(process.env.JENZI_PORT ?? 5418);
   const linkedPort = port + 1;
   shell = await startShell({ defaultDataDir: scratch, host: '::1', port,
     linkedPreview: { staticHost: '::1', staticPort: linkedPort, apiHost: '127.0.0.1', apiPort: linkedPort } });
-  const page = await browser.open(t, `${shell.url}/apps`);
-  await page.click('button', 'New app');
-  await page.fill('App name', 'AINSEP scratch preview');
-  await page.click('radio', 'Web + Expo');
-  await page.click('button', 'Create app');
-  await page.click('tab', 'Preview');
-  await page.see('React web preview', 100_000);
-  // Both opens on its Web face. The Phone face holds the QR panel.
-  await page.click('tab', 'Phone');
-  await page.see('Preview on your phone');
+  // The browser's after hook runs before profile cleanup, even if shell shutdown or rm fails.
+  await t.test('open both faces', async browserTest => {
+    const page = await browser.open(browserTest, `${shell.url}/apps`);
+    await page.click('button', 'New app');
+    await page.fill('App name', 'AINSEP scratch preview');
+    await page.click('radio', 'Web + Expo');
+    await page.click('button', 'Create app');
+    await page.click('tab', 'Preview');
+    await page.see('React web preview', 100_000);
+    // Both opens on its Web face. The Phone face holds the QR panel.
+    await page.click('tab', 'Phone');
+    await page.see('Preview on your phone');
+  });
 
   const response = await fetch(`${shell.url}/api/tools/call`, { method: 'POST',
     headers: { origin: shell.url, 'content-type': 'application/json' },

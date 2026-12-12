@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
+import { profileGuidance, unsealDirs } from './sealed-guidance.mjs';
 import { startShell } from '../server/start.mjs';
 
 const visible = (locator, timeout = 12_000) => locator.waitFor({ state: 'visible', timeout });
@@ -14,8 +15,14 @@ test('one linked revision syncs tasks and looks through the Board, shares a rule
   process.env.JENZI_PORT ??= '5411';
   let shell, browser;
   t.after(async () => {
-    try { await browser?.close(); await shell?.close(); }
-    finally { await rm(data, { recursive: true, force: true }); }
+    try { await browser?.close(); }
+    finally {
+      try { await shell?.close(); }
+      finally {
+        await unsealDirs({ root: profileGuidance({ profile: data }) });
+        await rm(data, { recursive: true, force: true });
+      }
+    }
   });
   shell = await startShell();
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
@@ -133,8 +140,14 @@ test('the web preview stays readable when the assistant narrows a desktop worksp
   process.env.JENZI_PORT = '5411';
   let shell, browser;
   t.after(async () => {
-    try { await browser?.close(); await shell?.close(); }
-    finally { await rm(data, { recursive: true, force: true }); }
+    try { await browser?.close(); }
+    finally {
+      try { await shell?.close(); }
+      finally {
+        await unsealDirs({ root: profileGuidance({ profile: data }) });
+        await rm(data, { recursive: true, force: true });
+      }
+    }
   });
   shell = await startShell({ defaultDataDir: data });
   const result = await fetch(shell.url + '/api/tools/call', { method: 'POST',

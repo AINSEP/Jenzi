@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { chromium } from 'playwright';
+import { profileGuidance, unsealDirs } from './sealed-guidance.mjs';
 import { startShell } from '../server/start.mjs';
 
 // The Both starter as it was before slice 2 (packages/core, apps/web, apps/mobile), byte for byte
@@ -16,8 +17,14 @@ test('a Both app made from the old packages/core layout still builds its web fac
   const data = await mkdtemp(join(tmpdir(), 'jenzi-linked-legacy-'));
   let shell, browser;
   t.after(async () => {
-    try { await browser?.close(); await shell?.close(); }
-    finally { await rm(data, { recursive: true, force: true }); }
+    try { await browser?.close(); }
+    finally {
+      try { await shell?.close(); }
+      finally {
+        await unsealDirs({ root: profileGuidance({ profile: data }) });
+        await rm(data, { recursive: true, force: true });
+      }
+    }
   });
   process.env.JENZI_SHELL_DATA_DIR = data;
   shell = await startShell();
