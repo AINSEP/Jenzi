@@ -110,6 +110,7 @@ export async function pick(page, { engine, model, models, reasoning }) {
 
 async function chat(page, say) {
   const assistant = dock(page);
+  if (!await assistant.isVisible()) await page.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
   await assistant.getByPlaceholder('Message Jenzi…').fill(say);
   await observeReply(page);
   const [response] = await Promise.all([
@@ -144,6 +145,6 @@ export async function sendTurn({ page, turn, selection, seconds, trace }) {
     assert.equal(input.selection.model, selection.model, 'The composer dropped the selected model');
     const { runs } = trace.since(mark);
     verifyTrace(runs, selection);
-    return { runs, events };
+    return { input, runs, events };
   } finally { await page.unroute('**/api/tools/call', guard); }
 }

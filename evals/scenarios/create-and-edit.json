@@ -1,0 +1,75 @@
+{
+  "budget": {
+    "codex": 600
+  },
+  "cases": [
+    {
+      "id": "lobby-web-then-app-chat",
+      "turns": [
+        {
+          "say": "Make me a web app called Pantry Notes. I want to type a grocery item and add it to a visible list. Open it when it is ready. Label the button Add."
+        },
+        {
+          "say": "In this app, rename the heading to Evening Pantry and make the heading purple (#663399). Keep adding items working."
+        }
+      ],
+      "checks": [
+        "trace",
+        "react",
+        "created-filled-landed",
+        "turn-history",
+        "preview",
+        "add-item",
+        "app-chat-edit",
+        "scoped-tools-only"
+      ]
+    },
+    {
+      "id": "lobby-phone-then-app-chat",
+      "turns": [
+        {
+          "say": "Make me a phone app called Pocket Notes. Let me save a note and see it in a list. Open my phone preview. Use only the standard Expo dependencies."
+        },
+        {
+          "say": "Rename the heading to Pocket Journal. Keep saving notes working and show me the updated phone preview."
+        }
+      ],
+      "checks": [
+        "trace",
+        "expo",
+        "created-filled-landed",
+        "turn-history",
+        "app-chat-edit",
+        "phone-start-and-revision",
+        "ios-bundle",
+        "android-bundle",
+        "handset-note",
+        "scoped-tools-only"
+      ]
+    },
+    {
+      "id": "lobby-both-beyond-the-starter",
+      "turns": [
+        {
+          "say": "Make one app called Stretch Coach for web and phone. On each screen I should be able to count stretches. Stop the count at 3. Keep that rule shared and open Preview. Label the increment button Stretch and show the count as a separate number."
+        },
+        {
+          "say": "Change the shared maximum to 5. Leave both screens and the counter behavior otherwise as they are."
+        }
+      ],
+      "checks": [
+        "trace",
+        "linked",
+        "created-filled-landed",
+        "turn-history",
+        "preview",
+        "app-chat-edit",
+        "phone-start-and-revision",
+        "ios-bundle",
+        "android-bundle",
+        "shared-action-on-both",
+        "scoped-tools-only"
+      ]
+    }
+  ]
+}

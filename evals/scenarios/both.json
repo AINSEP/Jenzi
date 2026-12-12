@@ -7,7 +7,7 @@
   }, {
     "id": "shared-rule",
     "seed": "linked",
-    "turns": [{ "say": "In this linked task project, change maxTitleLength from 100 to 17 in core/logic.ts. Change only that expression, so both clients get the same rule. Use workspace.read and workspace.write_files or one native file edit. Do not download anything or use subagents." }],
+    "turns": [{ "say": "In this linked task project, change maxTitleLength from 100 to 17 in core/logic.ts. Change only that expression, so both clients get the same rule. Use workspace.read and workspace.write_files. Do not download anything or use subagents." }],
     "checks": ["trace", "linked", "preview", "shared-rule"]
   }]
 }

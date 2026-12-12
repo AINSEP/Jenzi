@@ -10,6 +10,7 @@ import { shellTools } from '../../apps/shell/e2e/shell-tools.mjs';
 import { profileGuidance, unsealDirs } from '../../apps/shell/e2e/sealed-guidance.mjs';
 import { bounded, pick, sendTurn, startCheck, watchApprovals } from './chat-check.mjs';
 import { guidanceTurns, observeGuidance } from './guidance.mjs';
+import { checkpoint } from './journey.mjs';
 import { checkCase, prepare } from './checks.mjs';
 import { failureStatus, report } from './report.mjs';
 import { openTrace } from './trace.mjs';
@@ -41,6 +42,7 @@ export async function exercise(context) {
   const { item, page, engine, models, seconds, trace } = context;
   const before = await prepare(context, item.seed);
   const turns = [];
+  const snapshots = [];
   const guidance = item.checks.includes('pinned-guidance');
   const prompts = guidance ? await guidanceTurns(item.turns, context.scratch) : item.turns;
   for (const turn of prompts) {
@@ -48,11 +50,21 @@ export async function exercise(context) {
     const option = turn.model === 'second' ? models[1] : turn.model === 'first' ? models[0] : preferred;
     assert.ok(option, 'The picker did not offer a second concrete model');
     const selection = { engine, model: option.id, models, reasoning: item.reasoning };
-    if (!turns.length || turn.model) await pick(page, selection);
+    if (!turns.length || turn.model || snapshots.length) await pick(page, selection);
     const send = () => sendTurn({ page, turn, selection, seconds, trace });
     turns.push(guidance ? await observeGuidance(send) : await send());
+    if (item.checks.includes('created-filled-landed')) {
+      const current = await checkpoint(context, turns.at(-1), snapshots.at(-1));
+      snapshots.push(current);
+      if (snapshots.length === 1) {
+        await page.reload();
+        await page.getByRole('tabpanel', { name: 'Preview' }).waitFor();
+        const history = await context.call('workspace.turns', { id: current.id });
+        assert.equal(history[0]?.turnId, current.turnId);
+      }
+    }
   }
-  await checkCase({ ...context, before, turns });
+  await checkCase({ ...context, before, turns, snapshots });
 }
 
 export async function teardownCase({ check, shell, removeScratch }) {
@@ -88,7 +100,7 @@ async function runCase(dir, run, item, { headless, seconds, engine }) {
     if (error) {
       result.error = error.message.slice(0, 1800);
       result.status = failureStatus(item, engine, [error.message, ...errors.map(e => e.message), ...runs.map(r => r.error_message)].join('\n'));
-    } else result.status = 'pass';
+    } else result.status = result.unverified?.length ? 'unverified' : 'pass';
     if (result.cleanupErrors?.length) {
       result.status = 'fail';
       result.error ??= 'Infrastructure cleanup failed.';
@@ -146,5 +158,5 @@ export async function run(options) {
     if (run.cases.length) await waitForCapacity();
     await runCase(dir, run, item, options);
   }
-  return run.cases.some(c => c.status === 'fail') ? 1 : run.cases.some(c => c.status === 'blocked-on-jini') ? 2 : 0;
+  return run.cases.some(c => c.status === 'fail') ? 1 : run.cases.some(c => c.status !== 'pass') ? 2 : 0;
 }

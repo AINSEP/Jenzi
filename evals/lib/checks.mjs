@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { addItem, currentWeb } from './journey.mjs';
 import { readFile, readdir } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
@@ -59,7 +59,7 @@ async function checkSharedRule({ before, after, turns, frame }) {
   await frame.locator('input[maxlength="17"]').waitFor();
 }
 
-export async function checkCase({ page, call, profile, url, item, scratch, before, turns, result }) {
+export async function checkCase({ page, call, profile, url, item, scratch, before, turns, snapshots = [], result }) {
   const apps = await call('apps.list', {});
   const checks = item.checks;
   if (checks.includes('no-apps')) assert.deepEqual(apps, []);
@@ -75,6 +75,13 @@ export async function checkCase({ page, call, profile, url, item, scratch, befor
     switch (check) {
       case 'trace': // Checked for every turn by sendTurn.
       case 'no-apps': break;
+      case 'created-filled-landed':
+      case 'turn-history':
+      case 'app-chat-edit':
+      case 'scoped-tools-only':
+        assert.equal(snapshots.length, 2);
+        assert.deepEqual(snapshots.at(-1).revision, after.revision);
+        break;
       case 'distinct-models':
         assert.equal(new Set(turns.map(turn => turn.runs.at(-1).model)).size, 2);
         break;
@@ -106,6 +113,10 @@ export async function checkCase({ page, call, profile, url, item, scratch, befor
         const view = await call('workspace.preview', { id });
         assert.equal(view.error, undefined);
         assert.equal(view.artifact?.revision, after.revision.revisionId, 'Preview is stale');
+        if (snapshots.length || item.turns[0].repair) {
+          frame = await currentWeb(page, app, after);
+          break;
+        }
         await page.goto(workspace(url, id));
         if (app.platform === 'linked') {
           assert.equal((await page.request.get(view.artifact.webUrl)).status(), 200);
@@ -114,13 +125,7 @@ export async function checkCase({ page, call, profile, url, item, scratch, befor
         await frame.locator('#root').waitFor();
         break;
       }
-      case 'add-item': {
-        const text = 'Buy pears ' + randomUUID().slice(0, 8);
-        await frame.getByRole('textbox').first().fill(text);
-        await frame.getByRole('button', { name: /^add$/i }).click();
-        await frame.getByText(text, { exact: true }).first().waitFor();
-        break;
-      }
+      case 'add-item': await addItem(frame); break;
       case 'purple-heading': {
         const title = frame.getByRole('heading', { name: 'Evening Notes', exact: true });
         assert.equal(await title.evaluate(node => getComputedStyle(node).color), 'rgb(102, 51, 153)');

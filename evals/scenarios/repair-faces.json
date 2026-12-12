@@ -1,0 +1,69 @@
+{
+  "budget": {
+    "codex": 360
+  },
+  "cases": [
+    {
+      "id": "web-runtime-after-picker-change",
+      "seed": "broken-react-runtime",
+      "blocked": "blocked-on-jini only for Codex 0.175+ unknown configuration field `features.skills` with userSettings off",
+      "turns": [
+        {
+          "say": "Fix the shown web error",
+          "repair": true,
+          "model": "second"
+        }
+      ],
+      "checks": [
+        "trace",
+        "react",
+        "repair-picker-committed",
+        "repair-once",
+        "files-changed",
+        "preview",
+        "runtime-recovered"
+      ]
+    },
+    {
+      "id": "linked-web-compile-error",
+      "seed": "broken-linked-web",
+      "blocked": "blocked-on-jini only for Codex 0.175+ unknown configuration field `features.skills` with userSettings off",
+      "turns": [
+        {
+          "say": "Fix the linked web compile error",
+          "repair": true
+        }
+      ],
+      "checks": [
+        "trace",
+        "linked",
+        "repair-once",
+        "files-changed",
+        "preview",
+        "repaired-heading",
+        "other-face-preserved"
+      ]
+    },
+    {
+      "id": "phone-bundle-error",
+      "seed": "broken-expo-mobile",
+      "blocked": "blocked-on-jini only for Codex 0.175+ unknown configuration field `features.skills` with userSettings off",
+      "turns": [
+        {
+          "say": "Fix the phone preview error",
+          "repair": true
+        }
+      ],
+      "checks": [
+        "trace",
+        "expo",
+        "repair-once",
+        "files-changed",
+        "phone-recovered",
+        "ios-bundle",
+        "android-bundle",
+        "handset-note"
+      ]
+    }
+  ]
+}

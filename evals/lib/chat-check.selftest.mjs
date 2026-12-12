@@ -230,7 +230,7 @@ test('scripted Codex creates, actually lands, then edits the same app with two r
   const models = [{ id: 'gpt-6.2-sol', label: 'Fixture' }, { id: 'gpt-6.1-sol', label: 'Second' }];
   const page = await fixture.page('/agent-chat', { waitUntil: 'commit' });
   await page.route('**/api/tools/call', route => route.request().postDataJSON()?.tool === 'agent.inventory'
-    ? route.fulfill({ json: [{ id: 'codex', name: 'Codex', available: true, authStatus: 'ok', models }] }) : route.fallback());
+    ? route.fulfill({ json: [{ id: 'claude', name: 'Claude Code', available: true, authStatus: 'ok', models: [] }, { id: 'codex', name: 'Codex', available: true, authStatus: 'ok', models }] }) : route.fallback());
   const scripted = steps => ({ say: 'Fixture tool calls ' + Buffer.from(JSON.stringify(steps)).toString('base64url') });
   const steps = title => [
     { toolId: 'workspace.read', input: {}, read: true },
