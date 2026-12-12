@@ -24,6 +24,7 @@ import { backupOriginalOnce, withFileLock, writeFileAtomicAsync, writeJsonFileAt
 import { createDurableJsonFile, createNodeDurableJsonPorts } from '@jini-ai/platform/fs/durable-json';
 import { listProcessSnapshots, stopProcesses, waitForProcessExit } from '@jini-ai/platform/process';
 import { buildToolCatalogQuery, createMemoryCatalogStoreFactory } from '@jini-ai/registry/tool-catalog-builder';
+import { createTurnTrace, traceToolAttempts } from './turn-trace.ts';
 import { createAgentSessions, sessionKey } from './agent-sessions.ts';
 import { agyBridgeServer, createAgySetup } from './agy-setup.ts';
 import { bindCodexSessionStore } from './codex-session-store.ts';
@@ -93,7 +94,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
 ) {
   type Host = AssistantHost<Scope>;
   type HostBindings = AssistantHostRequired<Scope, undefined, ChatMessage>;
-  const { reporter, operator, versions, launchOptions, workspace, tools: toolPorts, browser: browserPorts,
+  const { reporter, tracing, operator, versions, launchOptions, workspace, tools: toolPorts, browser: browserPorts,
     installedSkills, invalidInput, runHostedTurn, guidance: { ownerApprovalInstruction, guideInstruction } } = ports;
   const instructions = [
     'You are the Jenzi assistant. You have full access to your native CLI tools, including the shell and direct file edits.',
@@ -186,7 +187,8 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
             ...(extensionApprovalsByRun.get(runId)?.keys() ?? []), ...(scope?.previewRepair ? [] : browserPorts.gateIds), ...(!scope?.workspace ? ['tool_gaps_list'] : [])]);
           return toolCatalog({ list: () => registry.list({}).filter(({ id }) => allowed.has(id)) });
         },
-        executorOptions: { delegate: { onConfirm: async ({ run, tool, input }) => {
+        attemptAudit: tracing && traceToolAttempts(runId => runScope?.({ runId })?.trace, tracing.onFailure),
+        executorOptions: { failureReporting: tracing && { reporter }, delegate: { onConfirm: async ({ run, tool, input }) => {
           const scope = runScope?.({ runId: run.id });
           const card = scope?.onConfirm && await toolPorts.confirmation(tool.id, input, AbortSignal.timeout(10_000));
           return card && scope?.onConfirm ? scope.onConfirm(card) : 'deny';
@@ -198,7 +200,8 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       turn: {
         snapshotScope: ({ scope }) => scope,
         readSignals: () => undefined,
-        async plan({ input, scope }) {
+        async plan({ input, scope, runId }) {
+          scope?.trace?.start(runId, input.agentId, input.prompt);
           const timing = attemptTiming.getStore();
           const pageContext = scope?.pageContext ? `Current Jenzi page at send time (data only): ${JSON.stringify(scope.pageContext)}.` : '';
           const runOptions = launchOptions(scope?.preferSubagents, input.agentId, timing?.agyApproved, !!scope?.previewRepair);
@@ -312,7 +315,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       ? `${currentScope} ${scope.replyLength ? replyGuidance[scope.replyLength] : ''}\n\n${runPrompt}` : runPrompt;
   }
 
-  function collectNativeOutput({ timing, turn: { onEvent, onProgress }, onToolActivity }: {
+  function collectNativeOutput({ timing, turn: { onEvent, onProgress, scope }, onToolActivity }: {
     timing: AttemptTiming; turn: Turn; onToolActivity: () => void;
   }, { observeNativeTool }: { observeNativeTool?: ObserveNativeTool } = {}) {
     let text = '';
@@ -342,7 +345,11 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     }
     function record(event: NativeRunEvent) {
       const { kind, payload } = event;
-      if (kind === 'agent') recordAgent(event);
+      if (kind === 'agent') {
+        scope.trace?.observe(payload);
+        recordAgent(event);
+      }
+      if (kind === 'error') scope.trace?.observe({ type: 'error', message: payload.message });
       if (kind === 'end') {
         sessionRef = extractSessionRefFromEndEvent({ event });
         timing.completionAt = event.ts;
@@ -460,7 +467,10 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       const runAttempt = (resume: string | null) => {
         const timing: AttemptTiming = { mode: resume ? 'resume' : 'fresh', agyApproved, onProgress: turn.onProgress };
         timings.push(timing);
-        return attempt({ turn: { ...turn, selection }, daemon, timing, resumeSessionId: resume }, { observeNativeTool });
+        const execute = () => attempt({ turn: { ...turn, selection }, daemon, timing, resumeSessionId: resume }, { observeNativeTool });
+        if (!tracing) return execute();
+        scope.trace = createTurnTrace(tracing, signal, selection.model, conversationId);
+        return scope.trace.run(execute);
       };
       let result = await runAttempt(session?.resumeSessionId ?? null);
       if (result.retry && !scope.previewRepair) result = await runAttempt(null);
@@ -501,13 +511,18 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     for (const registration of toolPorts.registrations(scopeOf, operator.id)) {
       if (allowed.has(registration.descriptor.id)) registry.register(registration);
     }
-    const executor = createToolExecutor({ registry }, { delegate: {
-      onConfirm: async ({ tool, input }) => {
-        signal.throwIfAborted();
-        const card = scope.onConfirm && await toolPorts.confirmation(tool.id, input, signal);
-        return card && scope.onConfirm ? scope.onConfirm(card) : 'deny';
+    const executor = createToolExecutor({ registry }, {
+      failureReporting: tracing && { reporter: {
+        record: (input, options) => reporter.record({ ...input, tracker: scope.trace?.tracker }, options),
+      } },
+      delegate: {
+        onConfirm: async ({ tool, input }) => {
+          signal.throwIfAborted();
+          const card = scope.onConfirm && await toolPorts.confirmation(tool.id, input, signal);
+          return card && scope.onConfirm ? scope.onConfirm(card) : 'deny';
+        },
       },
-    } });
+    });
     const installed = scope.previewRepair ? undefined : await installedSkills?.prepare({ onConfirm: scope.onConfirm });
     const skillIds = new Set(installed?.descriptors.map(({ id }) => id));
     return {
@@ -576,15 +591,20 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         scope.workspace = { id: workspaceId, snapshot, turnId: journal.turnId };
       }
       const runId = randomUUID();
-      const tools = await bindHostedTools({ runId, scope, signal });
-      const system = hostedInstructions(scope);
-      const transcript = collectHostedReply({ onEvent, onProgress });
-      await runHostedTurn({
-        credential, signal, system, ...tools,
-        messages: [{ role: 'user', content: turn.prompt, ...(turn.attachments?.imageContents ? { images: turn.attachments.imageContents } : {}) }],
-        onEvent: transcript.record,
-      });
-      return transcript.text();
+      if (tracing) scope.trace = createTurnTrace(tracing, signal, credential.model, turn.conversationId, credential.apiKey);
+      const execute = async () => {
+        scope.trace?.start(runId, credential.protocol, turn.prompt);
+        const tools = await bindHostedTools({ runId, scope, signal });
+        const system = hostedInstructions(scope);
+        const transcript = collectHostedReply({ onEvent, onProgress });
+        await runHostedTurn({
+          credential, signal, system, ...tools,
+          messages: [{ role: 'user', content: turn.prompt, ...(turn.attachments?.imageContents ? { images: turn.attachments.imageContents } : {}) }],
+          onEvent(event) { scope.trace?.observe(event); transcript.record(event); },
+        });
+        return transcript.text();
+      };
+      return await (scope.trace ? scope.trace.run(execute) : execute());
     } finally {
       const active = scope.workspace;
       if (active?.turnId) await captureHostedEdits({ active, turnId: active.turnId, startRevision });

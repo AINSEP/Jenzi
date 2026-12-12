@@ -19,7 +19,7 @@ import { sendWebResponse } from '@jini-ai/http-kit/node-bridge';
 import { createConfirmationStore, renderConfirmationDocument } from '@jini-ai/ui/mcp-ui/surfaces';
 import { appFaces, hasReactWeb, FacesManifestError, summaryFaces, appIdPattern, engineNames, phonePreviewOperation, type AgentReply, type EngineId, type EngineSelection, type PreviewArtifact, type PreviewRuntimeReport, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { maxPreviewErrorLength, previewRenderFailureMessage, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
-import { bindChat, operator } from './composition/slices/chat.ts';
+import { bindChat, operator, type ChatScope } from './composition/slices/chat.ts';
 import { attachedFolders, bindFolders, FolderPickerBusy } from './composition/slices/chat-folders.ts';
 import { routeHost } from './daemon-http.ts';
 import { createObservability, type MemoryPreviews, type ReadMemorySnapshot } from './composition/observability.ts';
@@ -109,14 +109,14 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
       return { status: error instanceof FolderPickerBusy ? 409 : 400, body: { error: error.message } };
     }
   }
-  function incident(error: unknown, step: string, operation: string, message: string, action: string) {
-    const failed = reporter.describe({ error, step, scope: 'shell', operation, tracker: NOOP_OPERATION_TRACKER,
+  function incident(error: unknown, step: string, operation: string, message: string, action: string, tracker = NOOP_OPERATION_TRACKER) {
+    const failed = reporter.describe({ error, step, scope: 'shell', operation, tracker,
       fallback: { message, action } }, { audience: 'signed-in' });
     const errorId = failed.receipt?.errorId;
     return { error: formatIncidentCopy({ message: message + ' ' + action, reference: errorId }), errorId };
   }
-  const chatIncident = (error: unknown) => incident(error, 'Run engine', 'jenzi.chat',
-    'Jenzi could not finish this reply.', 'Try sending your message again.');
+  const chatIncident = (error: unknown, tracker = NOOP_OPERATION_TRACKER) => incident(error, 'Run engine', 'jenzi.chat',
+    'Jenzi could not finish this reply.', 'Try sending your message again.', tracker);
   type Offer = { revision?: string; key?: string; reportsErrors: boolean; react?: Extract<PreviewArtifact, { html: string }>;
     linked?: ReturnType<ReturnType<typeof createProjectTools>['linkedMarker']> };
   type Shown = { version: number; visible: boolean; order: number; artifact: Offer };
@@ -529,7 +529,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
       onTimeout: () => idle.abort(new Error('The engine made no progress for three minutes.')) });
     const signal = AbortSignal.any([requestSignal, idle.signal]);
     const onProgress = () => { if (!signal.aborted) watchdog.noteActivity({}); };
-    const scope: AgentToolScope = { replyLength, onLanding: onWindowEvent, onTerminal: onWindowEvent, windowId, userMessage: message ?? prompt,
+    const scope: ChatScope = { replyLength, onLanding: onWindowEvent, onTerminal: onWindowEvent, windowId, userMessage: message ?? prompt,
       onExecutionSettingsChanged: onWindowEvent && (() => onWindowEvent({ type: 'execution-settings' })),
       pageContext: windowId ? turnPageContext(input.pageContext) : null, preferSubagents: !repair && input.preferSubagents !== false,
       previewRepair: repair?.turn };
@@ -564,7 +564,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
       const failure = requestSignal.aborted ? { error: 'The chat request was cancelled.' }
         : idle.signal.aborted ? { error: (idle.signal.reason as Error).message }
         : refusal(error)?.body ?? observability.withApp(scope.workspace && { appId: scope.workspace.id,
-          revision: scope.workspace.snapshot.revision.revisionId }, () => chatIncident(error));
+          revision: scope.workspace.snapshot.revision.revisionId }, () => chatIncident(error, scope.trace?.tracker));
       result = { text: '', ...failure, workspace: scope.workspace?.updated, app: scope.workspace?.renamedApp };
     } finally {
       watchdog.cancel({});
