@@ -34,7 +34,8 @@ export async function startCheck({ headless, onWatchdog, onWarning = console.war
     async page() {
       return instance.browser.newPage({ viewport: { width: 1440, height: 950 }, reducedMotion: 'reduce' });
     },
-    async close() {
+    disarm: () => clearTimeout(watchdog),
+    async close({ keepWatchdog = false } = {}) {
       // A heavy Preview can take a while to drain. The case watchdog remains
       // armed until the browser server has actually stopped.
       const slow = setTimeout(() => onWarning('Browser shutdown is taking longer than 5s'), 5000);
@@ -52,7 +53,7 @@ export async function startCheck({ headless, onWatchdog, onWarning = console.war
         throw error;
       } finally {
         clearTimeout(slow);
-        clearTimeout(watchdog);
+        if (!keepWatchdog) clearTimeout(watchdog);
       }
     },
   };

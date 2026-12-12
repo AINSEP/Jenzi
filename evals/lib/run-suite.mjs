@@ -55,6 +55,22 @@ export async function exercise(context) {
   await checkCase({ ...context, before, turns });
 }
 
+export async function teardownCase({ check, shell, removeScratch }) {
+  const errors = [];
+  async function step(label, close) {
+    try { await close(); }
+    catch (error) { errors.push(label + ' · ' + String(error?.message ?? error).slice(0, 600)); }
+  }
+  // Closing the page cancels its streaming phone lease. Let the shell drain
+  // before removing its files, even if Playwright failed to close cleanly.
+  try {
+    await step('Browser', () => check?.close({ keepWatchdog: true }));
+    await step('Shell', () => bounded(async () => shell?.close(), 20_000, 'Shell shutdown'));
+    await step('Scratch', () => bounded(removeScratch, 20_000, 'Scratch cleanup'));
+  } finally { check?.disarm?.(); }
+  return errors;
+}
+
 async function runCase(dir, run, item, { headless, seconds, engine }) {
   const started = Date.now();
   const scenario = run.scenario + '/' + item.id;
@@ -73,6 +89,10 @@ async function runCase(dir, run, item, { headless, seconds, engine }) {
       result.error = error.message.slice(0, 1800);
       result.status = failureStatus(item, engine, [error.message, ...errors.map(e => e.message), ...runs.map(r => r.error_message)].join('\n'));
     } else result.status = 'pass';
+    if (result.cleanupErrors?.length) {
+      result.status = 'fail';
+      result.error ??= 'Infrastructure cleanup failed.';
+    }
     report(dir, run, result);
     trace.close();
   }
@@ -99,18 +119,14 @@ async function runCase(dir, run, item, { headless, seconds, engine }) {
     ]);
   } catch (error) { failure = error; }
   finally {
-    try {
-      await bounded(async () => {
-        await shell?.close();
-        if (!scratch) return;
-        const profile = join(scratch, 'profile');
-        const hash = createHash('sha256').update(profile).digest('hex').slice(0, 24);
-        await rm(join(homedir(), '.jenzi-agent-' + hash), { recursive: true, force: true });
-        await unsealDirs({ root: profileGuidance({ profile }) });
-        await rm(scratch, { recursive: true, force: true });
-      }, 20_000, 'Shell shutdown');
-    } catch (error) { failure ??= error; }
-    try { await check?.close(); } catch (error) { failure ??= error; }
+    result.cleanupErrors = await teardownCase({ check, shell, async removeScratch() {
+      if (!scratch) return;
+      const profile = join(scratch, 'profile');
+      const hash = createHash('sha256').update(profile).digest('hex').slice(0, 24);
+      await rm(join(homedir(), '.jenzi-agent-' + hash), { recursive: true, force: true });
+      await unsealDirs({ root: profileGuidance({ profile }) });
+      await rm(scratch, { recursive: true, force: true });
+    } });
     finish(failure);
   }
 }
