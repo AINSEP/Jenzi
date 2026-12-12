@@ -473,3 +473,16 @@ test('publish one record from the right app', { timeout: 150_000 }, async t => {
   assert.equal(response.status(), 200);
   assert.deepEqual((await response.json()).records, [{ title: 'Agent keyboard', quantity: 7 }]);
 });
+
+test('moving an app to Trash releases its member listener', { timeout: 120_000 }, async t => {
+  const fx = await fixture(t);
+  const id = await makeApp(fx.call, 'Member lifecycle');
+  await fx.call('workspace.backend_enable', { id });
+  const url = await recordsEndpoint(fx, id);
+  await fx.call('apps.delete', { id });
+  await assert.rejects(fetch(url), /fetch failed/);
+  await fx.call('trash.restore', { items: [{ entityType: 'App', entityId: id }] });
+  assert.equal((await fx.call('workspace.backend_status', { id })).state, 'stopped');
+  await fx.call('workspace.backend_enable', { id });
+  await recordsEndpoint(fx, id);
+});

@@ -512,7 +512,8 @@ test('publishes the approved static revision and reports only verified live', { 
   assert.equal((await request('shipping.credential_save', { providerId: 'github-pages', repository: 'octo/site', token })).status, 200);
   async function save(label) {
     const { revision } = await fx.call('workspace.read_source', { id });
-    return fx.call('workspace.write_files', { id, revision, files: entry(label) });
+    return fx.call('workspace.write_files', { id, revision,
+      files: { 'web/src/App.jsx': `export default function App() { return <h1>${label}</h1>; }` } });
   }
   await save('Pages first');
   const tab = await page();
@@ -557,7 +558,7 @@ test('publishes the approved static revision and reports only verified live', { 
   assert.equal(verified.revision, fresh.revision);
   assert.equal(verified.url, 'https://octo.github.io/site/');
   await tab.getByRole('button', { name: 'Check Pages status' }).click({ timeout: 5000 });
-  const live = tab.getByRole('link', { name: 'Open live site' });
+  const live = tab.getByRole('link', { name: verified.url, exact: true });
   await live.waitFor({ timeout: 5000 });
   assert.equal(await live.getAttribute('href'), verified.url);
   await tab.getByRole('button', { name: 'Review Pages publish' }).click();
