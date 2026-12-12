@@ -1,3 +1,4 @@
+import { PhoneBundleError } from './expo-phone-lan.ts';
 import { randomUUID } from 'node:crypto';
 import { redactSecrets } from '@jini-ai/core';
 import type { ActiveLinkedExport, BuiltPreview, PreviewArtifact, PreviewBuildStatus, PreviewPlatform, PreviewRevision, PreviewView, ReactPreviewArtifact } from '../contract.ts';
@@ -92,7 +93,7 @@ export function createPreviewBuildCache(host: PreviewBuildHost, preview: Preview
   function rememberBuildFailure(id: string, revision: string | null, error: unknown, face: 'web' | 'mobile' = 'web') {
     if (preview.isSetupRequired(error)) return;
     const message = error instanceof Error ? error.message : 'The build failed.';
-    (face === 'mobile' ? phoneBuilds : lastBuilds).set(id, { revision, ok: false, error: redactSecrets({ input: message }).slice(0, 2000) });
+    (face === 'mobile' ? phoneBuilds : lastBuilds).set(id, { revision, ok: false, ...(error instanceof PhoneBundleError && { bundleFailure: true }), error: redactSecrets({ input: message }).slice(0, 2000) });
   }
 
   /** A Both app's Web face can be ready while its phone face still needs the Expo download: keep offering the card. */

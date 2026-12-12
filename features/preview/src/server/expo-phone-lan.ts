@@ -4,6 +4,8 @@ import { networkInterfaces } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { ListenTcp, PreviewPortPlan } from './expo-host.ts';
 
+export class PhoneBundleError extends Error {}
+
 const loopback = '127.0.0.1';
 
 export type PhoneBuild = {
@@ -58,7 +60,7 @@ export async function checkPhoneBundles({ metroOrigin, signal }: { metroOrigin: 
     const headers = { 'expo-platform': platform, 'expo-protocol-version': '0', accept: 'application/expo+json, application/json' };
     const manifest = await fetch(metroOrigin + '/', { headers, signal });
     const body = await manifest.text();
-    if (!manifest.ok) throw new Error(`The ${label} bundle did not compile: ${metroError(body)}`);
+    if (!manifest.ok) throw new PhoneBundleError(`The ${label} bundle did not compile: ${metroError(body)}`);
     let launch: string;
     try { launch = (JSON.parse(body) as { launchAsset: { url: string } }).launchAsset.url; }
     catch { throw new Error(`Expo did not describe the ${label} bundle, so Jenzi could not check it.`); }
@@ -66,7 +68,7 @@ export async function checkPhoneBundles({ metroOrigin, signal }: { metroOrigin: 
     const { pathname, search } = new URL(launch);
     const bundle = await fetch(metroOrigin + pathname + search, { headers, signal });
     const source = await bundle.text();
-    if (!bundle.ok) throw new Error(`The ${label} bundle did not compile: ${metroError(source)}`);
+    if (!bundle.ok) throw new PhoneBundleError(`The ${label} bundle did not compile: ${metroError(source)}`);
   }
 }
 

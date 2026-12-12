@@ -2,12 +2,12 @@ export type ReactPreviewArtifact = { key: string; revision: string; html: string
 export type PreviewArtifact = ReactPreviewArtifact | { key: string; revision: string; webUrl: string; nativeCommand?: string };
 export type PreviewRuntimeReport = { kind: 'error' | 'unhandledrejection' | 'render'; message: string };
 // A rejected build-gated edit never receives a committed revision.
-export type PreviewBuildStatus = { revision: string | null; ok: boolean; error?: string };
+export type PreviewBuildStatus = { revision: string | null; ok: boolean; bundleFailure?: true; error?: string };
 export type PreviewObservation = { shownRevision: string | null; runtimeErrors: PreviewRuntimeReport[]; observed: boolean };
 export type PreviewStatus = PreviewObservation & {
   phone?: { lastBuild: PreviewBuildStatus | null; lastGood?: string };
   lastBuild: PreviewBuildStatus | null };
-export type PreviewView = { artifact: PreviewArtifact | null; error?: string; needsExpoSdk?: true; leaseVersion?: number };
+export type PreviewView = { artifact: PreviewArtifact | null; error?: string; needsExpoSdk?: true; sourceRevision?: string; leaseVersion?: number };
 export type PreviewRepairState = {
   offer?: string;
   diagnostic?: string;

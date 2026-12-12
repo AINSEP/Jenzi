@@ -77,7 +77,7 @@ function WorkspacePhonePreview({ input, model }: { input: WorkspacePreviewInput;
   const { app, host, active, phonePrompted } = input;
   if (!active || (model.poppedOut && !phonePrompted)) return null;
   if (model.face.face !== 'phone') return null;
-  return <PhonePreview startPhone={host.startPhone} key={app.id} id={app.id}
+  return <PhonePreview sourceRevision={model.preview.sourceRevision} startPhone={host.startPhone} key={app.id} id={app.id}
     needsExpoSdk={model.preview.needsExpoSdk} prompted={phonePrompted} autoStart={!model.preview.updating && !phonePrompted} />;
 }
 
@@ -100,7 +100,7 @@ export function useWorkspacePreview(input: WorkspacePreviewInput) {
   const pane = <div className="workbench-body preview-pane" role="tabpanel" aria-label="Preview" hidden={!active}>
     <PreviewToolbar input={input} model={model} />
     {model.addFace.error && <p role="alert" className="page-error">{model.addFace.error}</p>}
-    {model.face.face === 'web' && <RepairDiagnostic input={input} model={model} />}
+    {(model.face.face === 'web' || model.repair.state?.diagnostic) && <RepairDiagnostic input={input} model={model} />}
     {model.face.face === 'web' && <RepairOutcome state={model.repair.state} />}
     {active && !model.poppedOut && (model.face.face === 'phone' || app.platform === 'linked') && model.preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id} />}
     {!model.poppedOut && <PreviewFaceSwitch face={model.face} />}
@@ -177,7 +177,7 @@ function LivePreviewWindow({ app, host }: { app: PreviewApp; host: PreviewHost }
     <PreviewError error={closeError || preview.error} />
     {(face.face === 'phone' || app.platform === 'linked') && preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id} />}
     <PreviewFaceSwitch face={face} />
-    {face.face === 'phone' && <PhonePreview startPhone={host.startPhone} key={app.id} id={app.id} needsExpoSdk={preview.needsExpoSdk}
+    {face.face === 'phone' && <PhonePreview sourceRevision={preview.sourceRevision} startPhone={host.startPhone} key={app.id} id={app.id} needsExpoSdk={preview.needsExpoSdk}
       autoStart={!preview.updating} />}
     {face.face === 'web' && <PreviewFrame host={host} {...preview} platform={app.platform} empty="Build an app in Jenzi to see a preview." />}
   </main>;

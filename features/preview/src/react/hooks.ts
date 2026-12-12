@@ -112,9 +112,10 @@ export function useWorkspacePreviewState({ app, active, platform, faceControls, 
   const poppedOut = previewWindow.appId === app.id;
   const face = usePreviewFace(app, host, phonePrompted);
   const addFace = useAddFace(faceControls, refreshApps, face.select);
-  const preview = useLivePreview(app.id, connection, host, active && !poppedOut && face.face === 'web');
+  const phoneVisible = active && !poppedOut && face.face === 'phone';
+  const preview = useLivePreview(app.id, connection, host, active && !poppedOut && face.face === 'web', phoneVisible);
   const reactWorkspace = !poppedOut && platform !== 'vue' && face.face === 'web';
-  const repair = usePreviewRepair(active && reactWorkspace, preview, host);
+  const repair = usePreviewRepair(active && reactWorkspace || phoneVisible, preview, host);
   const [skipped, setSkipped] = useState<string>();
   const [repairError, setRepairError] = useState<{ offer: string; message: string }>();
   const sending = useRef(false);

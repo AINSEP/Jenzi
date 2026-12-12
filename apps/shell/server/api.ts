@@ -121,7 +121,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     'Jenzi could not finish this reply.', 'Try sending your message again.', tracker);
   type Offer = { revision?: string; key?: string; reportsErrors: boolean; react?: Extract<PreviewArtifact, { html: string }>;
     linked?: ReturnType<ReturnType<typeof createProjectTools>['linkedMarker']> };
-  type Shown = { version: number; visible: boolean; order: number; artifact: Offer };
+  type Shown = { version: number; visible: boolean; phone: boolean; order: number; artifact: Offer };
   type PreviewConnection = {
     id: string; windowId?: string; offers: Map<number, Offer>; shown?: Shown; deliberatelyClosed?: true; lastReactOffer?: number;
     errors: (PreviewRuntimeReport & { revision: string; key?: string })[];
@@ -306,14 +306,14 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     notify();
   }
 
-  function acknowledgePreview(viewId: string, view: PreviewConnection, version: number, artifact: Offer, visible: boolean, signal: AbortSignal) {
+  function acknowledgePreview(viewId: string, view: PreviewConnection, version: number, artifact: Offer, visible: boolean, signal: AbortSignal, phone = false) {
     const order = ++shownOrder;
     return view.lease.shown(version, signal, () => {
       if (previewViews.get(viewId) !== view || (visible && (!view.notify || view.deliberatelyClosed)) || (view.shown &&
         (version < view.shown.version || version === view.shown.version &&
           (order < view.shown.order || visible && !view.shown.visible && artifact.react)))) return;
       const marked = visible ? artifact : view.shown?.visible ? view.shown.artifact : undefined;
-      const next = { version, visible, order, artifact };
+      const next = { version, visible, phone, order, artifact };
       const commit = () => {
         view.shown = next;
         for (const offered of view.offers.keys()) if (offered < version) view.offers.delete(offered);
@@ -379,7 +379,8 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
       view.offers.set(leaseVersion, { revision: artifact?.revision,
         key: artifact?.key, react,
         linked: artifact ? projects.linkedMarker(artifact) : undefined, reportsErrors: Boolean(artifact) });
-      return { ...preview, leaseVersion };
+      const sourceRevision = (await projects.readSource(id, signal)).revision.revisionId;
+      return { ...preview, leaseVersion, sourceRevision };
     }
     const version = input.leaseVersion;
     if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) throw new BadRequest('Invalid preview version.');
@@ -391,7 +392,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
       signal.throwIfAborted();
       // As with native Return, drain a deliberate hide already admitted when quit starts.
       return acknowledgePreview(viewId, view, version, artifact, input.visible !== false,
-        input.visible === false ? new AbortController().signal : signal);
+        input.visible === false ? new AbortController().signal : signal, input.visible === false && input.phone === true);
     }
     if (artifact.reportsErrors && artifact.revision && artifact.revision === input.revision) {
       const { kind, message } = object(input.report);
@@ -416,12 +417,20 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
 
   function shownRepairView(viewId: string, id: string, windowId: string) {
     const view = previewViews.get(viewId);
-    return view?.notify && !view.deliberatelyClosed && view.id === id && view.windowId === windowId && view.shown?.visible ? view : undefined;
+    return view?.notify && !view.deliberatelyClosed && view.id === id && view.windowId === windowId && (view.shown?.visible || view.shown?.phone) ? view : undefined;
   }
 
   function repairCandidate(id: string, { platform, files, revision }: WorkspaceSource, view: PreviewConnection) {
-    if (platform === 'vue' || !appFaces(platform, files).web) return;
+    if (platform === 'vue') return;
+    const faces = appFaces(platform, files);
     const shown = view.shown!;
+    if (shown.phone) {
+      const phone = projects.lastBuild(id, 'mobile');
+      if (!faces.mobile || !phone?.bundleFailure || phone.revision !== revision.revisionId || !phone.error) return;
+      const diagnostic: RepairDiagnostic = { phase: 'build', kind: 'bundle', message: redactPreviewMessage(phone.error, maxPreviewErrorLength) };
+      return { platform, diagnostic, revision, frameKey: undefined };
+    }
+    if (!faces.web) return;
     const build = projects.lastBuild(id);
     const error = shown.artifact.revision === revision.revisionId && view.errors.find(row =>
       row.revision === revision.revisionId && row.key === shown.artifact.key);
@@ -442,9 +451,10 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     const shown = view.shown!;
     if (input.observed === true && shown.artifact.key) view.observedKey = shown.artifact.key;
     const build = projects.lastBuild(id);
-    const verified = shown.artifact.key && shown.artifact.key === view.observedKey && shown.artifact.revision === revision.revisionId &&
+    const verified = shown.phone ? projects.checkedPhoneRevision(id) === revision.revisionId
+      : shown.artifact.key && shown.artifact.key === view.observedKey && shown.artifact.revision === revision.revisionId &&
       build?.ok && build.revision === revision.revisionId;
-    return repairs.state(id, viewId, windowId, revision, repairCandidate(id, source, view), Boolean(verified));
+    return repairs.state(shown.phone ? id + '/mobile' : id, viewId, windowId, revision, repairCandidate(id, source, view), Boolean(verified));
   }
 
   type AdmittedRepair = { execution: Awaited<ReturnType<typeof replyExecution>>; turn: PreviewRepairTurn; finish: (revision?: PreviewRepairTurn['revision']) => void };
@@ -483,7 +493,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     const view = shownRepairView(viewId, id, windowId);
     const { revision } = source;
     const candidate = view ? repairCandidate(id, source, view) : undefined;
-    const finish = candidate && repairs.admit(id, viewId, windowId, offer, candidate);
+    const finish = candidate && repairs.admit(view?.shown?.phone ? id + '/mobile' : id, viewId, windowId, offer, candidate);
     if (!finish || !candidate) throw new BadRequest('This Preview repair offer is stale or has already been used.');
     return { execution: admitted, turn: { platform: candidate.platform, revision, diagnostic: candidate.diagnostic }, finish };
   }
@@ -994,9 +1004,9 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
           const id = string(input.id, 36);
           if (!appIdPattern.test(id)) throw new BadRequest('Invalid app ID.');
           try {
-            await projects.openPhonePreview(id, signal, (url) => {
+            await projects.openPhonePreview(id, signal, (url, revision) => {
               response.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
-              response.write(JSON.stringify({ url }) + '\n');
+              response.write(JSON.stringify({ url, revision }) + '\n');
             }, input.lastGood === undefined ? undefined : string(input.lastGood, 100));
             if (!response.destroyed) response.end();
           } catch (error) {

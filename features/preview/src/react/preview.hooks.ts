@@ -38,7 +38,7 @@ export function usePreviewChanges(id: string, host: PreviewHost) {
 }
 
 /** Reuse Jini's stale-response guard. Release earlier pins only after React replaces their frame. */
-export function useLivePreview(id: string, { viewId, revision }: ReturnType<typeof usePreviewChanges>, host: PreviewHost, visible = true) {
+export function useLivePreview(id: string, { viewId, revision }: ReturnType<typeof usePreviewChanges>, host: PreviewHost, visible = true, phone = false) {
   const render = useCallback(async ({ source }: { source: string }, { signal }: { signal: AbortSignal }) => {
     if (!source) return '';
     const view = await host.render(source, viewId, signal);
@@ -62,7 +62,7 @@ export function useLivePreview(id: string, { viewId, revision }: ReturnType<type
   }, [visible]);
   useLayoutEffect(() => {
     if (leaseVersion === undefined) return;
-    if (react) {
+    if (react && !phone) {
       if (visible) {
         if (loadedKey !== artifactKey || leaseVersion <= retired.current) return;
         reactShown.current = leaseVersion;
@@ -72,15 +72,19 @@ export function useLivePreview(id: string, { viewId, revision }: ReturnType<type
         retired.current = leaseVersion;
       }
     }
+    if (phone && react) {
+      reactShown.current = undefined;
+      retired.current = leaseVersion;
+    }
     let mounted = true;
     // Hiding is explicit. Unmount, reload and SSE disconnect don't revoke intent.
-    void host.shown({ id, viewId, leaseVersion, visible }).then(result => {
+    void host.shown({ id, viewId, leaseVersion, visible, phone }).then(result => {
       if (!mounted) return;
-      setShownVersion(visible ? leaseVersion : undefined);
+      setShownVersion(visible || phone ? leaseVersion : undefined);
       if (react && visible) setSaveError({ version: leaseVersion, message: result.error });
     }).catch(() => {});
     return () => { mounted = false; };
-  }, [host, id, viewId, leaseVersion, artifactKey, visible, react, loadedKey]);
+  }, [host, id, viewId, leaseVersion, artifactKey, visible, phone, react, loadedKey]);
   const reportScope = { id, viewId, leaseVersion, revision: view.artifact?.revision };
   const checkpointError = saveError?.version === leaseVersion ? saveError?.message : undefined;
   return { ...view, reportScope, shownVersion, loaded, error: preview.loading ? undefined : preview.error ?? view.error ?? checkpointError,

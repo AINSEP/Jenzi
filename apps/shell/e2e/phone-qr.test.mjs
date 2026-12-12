@@ -199,7 +199,9 @@ test('agent shows the QR panel, LAN starts only after the owner clicks Start, ag
   assertQrPort(qr);
   assertPlainExpoUrl(qr);
   assert.equal((await fetch(metro(qr, '/status'))).status, 200);
-  assert.deepEqual(toolOutput((await turn([status], id)).results[0], status.toolId), { status: 'ready' });
+  assert.deepEqual(toolOutput((await turn([status], id)).results[0], status.toolId), {
+    status: 'ready', revision: (await call('workspace.read_source', { id })).revision.revisionId, stale: false,
+  });
 
   const unrelated = await call('apps.create', { name: 'Unrelated phone app', platform: 'expo' });
   const unrelatedTurn = await turn([stop, status], unrelated.id);

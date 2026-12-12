@@ -602,12 +602,13 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }
     if (tool === 'workspace.preview_status') {
       const id = workspace.id;
-      let lastBuild = projects.lastBuild(id);
+      const mobileRepair = scope.previewRepair?.diagnostic.kind === 'bundle';
+      let lastBuild = projects.lastBuild(id, mobileRepair ? 'mobile' : 'web');
       if (scope.previewRepair && lastBuild?.error) lastBuild = { ...lastBuild, error: redactPreviewMessage(lastBuild.error, maxPreviewErrorLength) };
       const faces = appFaces(workspace.snapshot.platform, workspace.snapshot.files);
       const phone = faces.mobile && !scope.previewRepair
         ? { lastBuild: projects.lastBuild(id, 'mobile'), lastGood: projects.lastPhone(id)?.revision } : undefined;
-      const status: PreviewStatus = { lastBuild: faces.web ? lastBuild : phone?.lastBuild ?? null,
+      const status: PreviewStatus = { lastBuild: faces.web || mobileRepair ? lastBuild : phone?.lastBuild ?? null,
         ...(phone && { phone }), ...previewObservation(id, scope.windowId) };
       return scope.previewRepair ? { ...status, repairDiagnostic: scope.previewRepair.diagnostic } : status;
     }
@@ -621,7 +622,12 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const installed = await (platform === 'linked' ? expo.linked.installed() : expo.installed());
       signal.throwIfAborted();
       const status: PhonePreviewStatus = installed ? expo.phone.status(id) : 'sdk-required';
-      if (args.action === 'status') return { status };
+      if (args.action === 'status') {
+        const revision = expo.phone.checkedRevision(id);
+        if (!revision) return { status };
+        const current = (await projects.readSource(id, signal)).revision.revisionId;
+        return { status, revision, stale: revision !== current };
+      }
       return { status: status === 'stopped' ? 'pending' : status, route: workspacePhonePath(id) };
     }
     if (tool === 'design.screen.read') return design.readForAgent(workspace.id, args, signal);
@@ -695,8 +701,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         if (!sameRepairRevision(workspace.snapshot.revision, repair.revision)) throw new ToolInputError({ message: 'The source changed before repair could save.' });
         repair.writeAttempted = true;
         const paths = Object.keys(sourceFiles(fileEntries(input.files)));
-        if (paths.some(path => /^(?:apps\/)?mobile\//.test(path))) {
-          throw new ToolInputError({ message: 'A Web repair cannot edit the phone face.' });
+        const otherFace = repair.diagnostic.kind === 'bundle' ? /^(?:apps\/)?web\// : /^(?:apps\/)?mobile\//;
+        if (paths.some(path => otherFace.test(path))) {
+          throw new ToolInputError({ message: 'Repair only the failing face or its shared logic.' });
         }
       }
       const output = tool === 'workspace.apply_starter' ? await applyStarter(workspace.id, signal, workspace.turnId)
@@ -888,12 +895,14 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     })];
   }
 
-  async function openPhonePreview(id: string, signal: AbortSignal, send: (url: string) => void, lastGood?: string) {
+  async function openPhonePreview(id: string, signal: AbortSignal, send: (url: string, revision: string) => void, lastGood?: string) {
     let source: WorkspaceSource | undefined;
     await expo.phone.open({ id, signal, send(url) {
       // Metro publishes only after both native bundles have compiled.
-      if (source && !lastGood) projects.rememberPhone(id, source.revision.revisionId, source.files);
-      send(url);
+      if (!source) throw new BadRequest('No phone source was staged.');
+      if (!lastGood) projects.rememberPhone(id, source.revision.revisionId, source.files);
+      send(url, lastGood ?? source.revision.revisionId);
+      onChanged(id);
     }, async prepare(signal) {
       const app = await apps.summary(id);
       if (!summaryFaces(app).mobile) throw new BadRequest('This app does not use Expo.');
@@ -903,9 +912,12 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const files = previous ? previous.files : source.files;
       if (app.platform !== 'linked' && !await expo.installed()) throw new ExpoSetupRequired();
       const linked = app.platform === 'linked' ? await expo.linked.phone(id, files) : undefined;
-      return { app, files, linked, layout: sourceLayout(Object.keys(files)) };
+      return { app, files, linked, revision: lastGood ?? source.revision.revisionId, layout: sourceLayout(Object.keys(files)) };
     } }).catch(error => {
-      if (source && !lastGood && !signal.aborted) projects.rememberBuildFailure(id, source.revision.revisionId, error, 'mobile');
+      if (source && !lastGood && !signal.aborted) {
+        projects.rememberBuildFailure(id, source.revision.revisionId, error, 'mobile');
+        onChanged(id);
+      }
       throw error;
     });
   }
@@ -917,7 +929,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const previous = projects.lastPhone(id);
       return failed && !failed.ok && previous && previous.revision !== failed.revision ? previous.revision : undefined;
     },
-    liveMetro: expo.phone.liveMetro,
+    checkedPhoneRevision: expo.phone.checkedRevision, liveMetro: expo.phone.liveMetro,
     stopPhonePreview: (id: string) => stopLivePhonePreview(expo.phone, id),
     engineToolCatalog: (workspace: boolean, appEntries?: boolean, repair?: boolean) =>
       engineToolCatalog(workspace, appEntries, !!readMemorySnapshot).filter(({ tool }) => !repair || repairTools.has(tool)),

@@ -15,12 +15,12 @@ export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone
   /** The faces layout's pinned package.json, mobile/package.json, mobile/app.json and mobile/index.js. */
   expoFacesFiles?: Files;
 }) {
-  type Session = { id: string; signal: AbortSignal; controller: AbortController; ready: boolean; done: Promise<void>; metro?: MetroChild };
+  type Session = { id: string; signal: AbortSignal; controller: AbortController; ready: boolean; revision?: string; done: Promise<void>; metro?: MetroChild };
   let session: Session | undefined;
 
   async function open({ id, signal: requestSignal, send, prepare }: {
     id: string; signal: AbortSignal; send: (url: string) => void;
-    prepare: (signal: AbortSignal) => Promise<{ app: { name: string }; files: Files; linked?: LinkedPhone; layout?: 'src' | 'faces' }>;
+    prepare: (signal: AbortSignal) => Promise<{ revision?: string; app: { name: string }; files: Files; linked?: LinkedPhone; layout?: 'src' | 'faces' }>;
   }) {
     // The same app asking again (a reload, or the page re-running its effects) replaces its own earlier start,
     // even when that start's cancel hasn't reached the server yet. Overlapping requests take turns: each one
@@ -40,12 +40,13 @@ export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone
     const signal = AbortSignal.any([requestSignal, controller.signal]);
     const active: Session = { id, signal, controller, ready: false, done: Promise.resolve() };
     session = active;
-    active.done = prepare(signal).then(({ app, files, linked, layout }) => runPhone({
+    active.done = prepare(signal).then(({ app, files, linked, layout, revision }) => runPhone({
       signal,
       onMetro(child) { active.metro = child; },
       send(url) {
         signal.throwIfAborted();
         active.ready = true;
+        active.revision = revision;
         send(url);
       },
       async stage({ signal }) {
@@ -108,5 +109,9 @@ export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone
     return { appId: active.id, pid: child.pid, identity: child };
   }
 
-  return { open, status, stop, liveMetro };
+  function checkedRevision(id: string) {
+    return session?.id === id && !session.signal.aborted ? session.revision : undefined;
+  }
+
+  return { open, status, stop, liveMetro, checkedRevision };
 }

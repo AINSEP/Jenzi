@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PreviewHost } from './host.ts';
 
-type PhonePreview = { state: 'idle' | 'starting' } | { state: 'ready'; url: string; previous?: string } | { state: 'stopped' | 'error'; message: string; lastGood?: string };
+type PhonePreview = { state: 'idle' | 'starting' } | { state: 'ready'; url: string; revision: string; previous?: string } | { state: 'stopped' | 'error'; message: string; lastGood?: string };
 const stopped = 'Phone preview stopped. Open a new QR code to reconnect.';
 /**
  * Apps whose phone preview the owner stopped, per surface, for the life of the page. The panel remounts when the
@@ -53,9 +53,9 @@ export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'
           pending += chunk.value;
           const newline = pending.indexOf('\n');
           if (newline < 0) continue;
-          const { url } = JSON.parse(pending.slice(0, newline)) as { url: string };
+          const { url, revision } = JSON.parse(pending.slice(0, newline)) as { url: string; revision: string };
           started = true;
-          if (!signal.aborted) setPreview({ state: 'ready', url, previous: lastGood });
+          if (!signal.aborted) setPreview({ state: 'ready', url, revision, previous: lastGood });
         }
       } finally { reader.releaseLock(); }
       if (!signal.aborted) setPreview({ state: 'stopped', message: stopped });
@@ -82,7 +82,8 @@ export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'
     current.current = null;
     setPreview({ state: 'idle' });
   }
-  return { preview, open, close, link: phoneLink(preview.state) };
+  function restart() { close(); void open(); }
+  return { preview, open, close, restart, link: phoneLink(preview.state) };
 }
 
 /** The phone link status in plain words: only a ready link can be scanned. */

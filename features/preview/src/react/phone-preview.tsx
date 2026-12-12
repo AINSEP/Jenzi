@@ -13,30 +13,33 @@ const expoGoStores = [
  * The phone QR panel. With `autoStart`, it starts the phone preview on its own once the Expo download is approved.
  * `prompted` marks an agent landing: the panel offers Start and the owner decides whether to share on the network.
  */
-export function PhonePreview({ id, needsExpoSdk, prompted, showStatus, autoStart, startPhone, surface }: {
-  id: string; needsExpoSdk?: boolean; prompted?: boolean; showStatus?: boolean; autoStart?: boolean;
+export function PhonePreview({ id, sourceRevision, needsExpoSdk, prompted, showStatus, autoStart, startPhone, surface }: {
+  id: string; sourceRevision?: string; needsExpoSdk?: boolean; prompted?: boolean; showStatus?: boolean; autoStart?: boolean;
   startPhone: PreviewHost['startPhone']; surface?: 'preview' | 'expo';
 }) {
-  const { preview, open, close, link } = usePhonePreview(id, startPhone, Boolean(autoStart && !needsExpoSdk), surface);
+  const { preview, open, close, restart, link } = usePhonePreview(id, startPhone, Boolean(autoStart && !needsExpoSdk), surface);
   const showing = preview.state === 'starting' || preview.state === 'ready';
   const ready = preview.state === 'ready';
-  return <section className="phone-share phone-share-main" aria-label="Real phone preview">
+  const stale = ready && sourceRevision && preview.revision && preview.revision !== sourceRevision;
+  return <section data-checked-revision={ready ? preview.revision : undefined} className="phone-share phone-share-main" aria-label="Real phone preview">
     <h2>Preview on your phone</h2>
-    {showStatus && <p className="phone-share-status" aria-live="polite">{`Phone link: ${link}`}</p>}
+    {showStatus && <p className="phone-share-status" aria-live="polite">{`Phone link: ${stale ? 'earlier revision' : link}`}</p>}
     <div className="phone-share-actions">
       <Button variant="secondary" disabled={Boolean(needsExpoSdk && !showing)} onPress={showing ? close : () => void open()}>
         <RemixIcon name={showing ? 'close-line' : 'qr-code-line'} size={16} />
         {showing ? 'Stop phone preview' : prompted ? 'Start phone preview' : 'Show phone preview'}
       </Button>
+      {stale && <Button variant="secondary" onPress={restart}>Restart phone preview</Button>}
       {preview.state === 'error' && preview.lastGood && !needsExpoSdk &&
         <Button variant="secondary" onPress={() => void open(preview.lastGood)}>Open last checked version</Button>}
       {needsExpoSdk && !showing && <span>Approve the Expo download first.</span>}
     </div>
+    {stale && !preview.previous && <p role="status">This QR opens an earlier revision. Restart to check your latest edits.</p>}
     {preview.state === 'starting' && <p role="status">Starting Expo on your local network and checking the phone bundle…</p>}
     <div className={`phone-share-body${ready ? ' phone-share-with-qr' : ''}`}>
       {ready && <QRCodeCanvas value={preview.url} size={164} marginSize={4} level="M" role="img" aria-label="Phone preview QR code" />}
       <div>
-        <p><strong>{ready ? 'Scan to open this app in Expo Go' : 'The QR code appears here when the phone bundle compiles'}</strong></p>
+        <p><strong>{stale ? 'Earlier version in Expo Go' : ready ? 'Scan to open this app in Expo Go' : 'The QR code appears here when the phone bundle compiles'}</strong></p>
         {ready && preview.previous && <p role="status">Showing the last checked phone version ({preview.previous.slice(0, 10)}). Your latest edits are still saved.</p>}
         {ready && <p>Bundle checked: the Android and iPhone bundles compiled.</p>}
         <p>Install Expo Go first: {expoGoStores.map(({ name, href }, index) => <span key={name}>{index ? ' · ' : ''}
