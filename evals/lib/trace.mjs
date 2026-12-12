@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -13,16 +14,17 @@ export function replay(path, incident) {
 
 // One shell, one writer, sequential turns. Never credit an earlier case's good run or incident.
 export function openTrace(path, scenario) {
-  const db = new DatabaseSync(path, { readOnly: true });
-  const rows = (sql, ...args) => db.prepare(sql).all('jenzi', scenario, ...args);
+  let db; // The provider creates its file on the first event.
+  const rows = (sql, ...args) => (db ??= new DatabaseSync(path, { readOnly: true })).prepare(sql).all('jenzi', scenario, ...args);
   const where = 'app = ? AND scenario = ?';
   return {
-    close: () => db.close(),
-    mark: () => ({
+    close: () => db?.close(),
+    mark: () => !existsSync(path) ? { run: 0, error: 0 } : ({
       run: rows(`SELECT coalesce(max(rowid),0) n FROM runs WHERE ${where}`)[0].n,
       error: rows(`SELECT coalesce(max(rowid),0) n FROM errors WHERE ${where}`)[0].n,
     }),
     since({ run, error }) {
+      if (!existsSync(path)) return { runs: [], errors: [] };
       const runs = rows(`SELECT trace_id, run_id, agent_id, model, outcome FROM runs
         WHERE ${where} AND rowid > ? AND agent_id IS NOT NULL ORDER BY rowid`, run);
       for (const row of runs) {

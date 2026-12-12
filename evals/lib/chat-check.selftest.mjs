@@ -13,10 +13,6 @@ test('the second picker choice reaches the scripted CLI and its own SQLite trace
   const path = join(root, 'trace.sqlite');
   const scenario = 'chat-check-selftest';
   const before = { ...process.env };
-  t.after(async () => {
-    process.env = before;
-    await rm(root, { recursive: true, force: true });
-  });
   for (const key of Object.keys(process.env)) {
     if (/(?:_API_KEY|_AUTH_TOKEN|_OAUTH_TOKEN|_ACCESS_TOKEN|_SECRETS_KEY)$/.test(key)) delete process.env[key];
   }
@@ -24,9 +20,14 @@ test('the second picker choice reaches the scripted CLI and its own SQLite trace
   Object.assign(process.env, { JENZI_TRACE_SQLITE: path, JENZI_TRACE_SCENARIO: scenario });
   useFixturePorts(t, '5810-5819');
   const fixture = await actionFixture(t, { sandbox: true, probeCodex: true, scratchRoot: root });
+  t.after(async () => {
+    process.env = before;
+    await rm(root, { recursive: true, force: true });
+  });
   const check = await startCheck({ headless: true, onWatchdog: () => console.error('Self-test watchdog expired') });
-  const trace = openTrace(path, scenario);
+  let trace;
   try {
+    trace = openTrace(path, scenario);
     const page = await check.page();
     const models = [{ id: 'gpt-6.2-sol', label: 'First' }, { id: 'gpt-6.1-sol', label: 'Second' }];
     const selection = { engine: 'codex', model: models[1].id, models };
@@ -50,7 +51,7 @@ test('the second picker choice reaches the scripted CLI and its own SQLite trace
     await Promise.race([failure, page.frameLocator('iframe').getByRole('button').waitFor({ state: 'detached' })]);
     assert.deepEqual(approvals, ['Download once']);
   } finally {
-    trace.close();
+    trace?.close();
     await check.close();
   }
 });
