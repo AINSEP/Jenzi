@@ -102,7 +102,8 @@ export function useWorkspacePreview(input: WorkspacePreviewInput) {
     {model.addFace.error && <p role="alert" className="page-error">{model.addFace.error}</p>}
     {model.face.face === 'web' && <RepairDiagnostic input={input} model={model} />}
     {model.face.face === 'web' && <RepairOutcome state={model.repair.state} />}
-    {active && !model.poppedOut && (model.face.face === 'phone' || app.platform === 'linked') && model.preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id} />}
+    {active && !model.poppedOut && (model.face.face === 'phone' || app.platform === 'linked') && model.preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id}
+      compact={model.face.face === 'web' && !!model.preview.artifact && !model.preview.error} />}
     {!model.poppedOut && <PreviewFaceSwitch face={model.face} />}
     <WorkspacePhonePreview input={input} model={model} />
     <WorkspacePreviewSurface input={input} model={model} />
@@ -174,7 +175,8 @@ function LivePreviewWindow({ app, host }: { app: PreviewApp; host: PreviewHost }
       </Button>
     </header>
     <PreviewError error={closeError || preview.error} />
-    {(face.face === 'phone' || app.platform === 'linked') && preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id} />}
+    {(face.face === 'phone' || app.platform === 'linked') && preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id}
+      compact={face.face === 'web' && !!preview.artifact && !preview.error} />}
     <PreviewFaceSwitch face={face} />
     {face.face === 'phone' && <PhonePreview startPhone={host.startPhone} key={app.id} id={app.id} needsExpoSdk={preview.needsExpoSdk}
       autoStart={!preview.updating} />}
