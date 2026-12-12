@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 
-export function shellTools(url) {
+export function shellTools({ url, sessionHeaders }) {
   async function request(tool, input, accept = 'application/json', signal) {
     return fetch(url + '/api/tools/call', { method: 'POST',
-      headers: { origin: url, 'content-type': 'application/json', accept, 'sec-fetch-site': 'same-origin' }, body: JSON.stringify({ tool, input }), signal });
+      headers: { ...sessionHeaders(), origin: url, 'content-type': 'application/json', accept, 'sec-fetch-site': 'same-origin' }, body: JSON.stringify({ tool, input }), signal });
   }
   async function call(tool, input) {
     const response = await request(tool, input);

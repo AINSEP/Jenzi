@@ -147,7 +147,7 @@ test('Settings and dock keep the same Local CLI model after restart', { timeout:
   const before = savedRows();
   await tab.close();
   await fixture.restartShell();
-  const restored = await fetch(fixture.url + '/api/ai-providers/settings', { headers: { Origin: fixture.url } });
+  const restored = await fetch(fixture.url + '/api/ai-providers/settings', { headers: { ...fixture.sessionHeaders(), Origin: fixture.url } });
   assert.equal(restored.status, 200);
   assert.equal((await restored.json()).localCli.modelByAgentId?.claude, 'claude-sonnet-fixture',
     `The persisted model did not survive shell restart before a browser mounted. Rows before: ${JSON.stringify(before)}, after: ${JSON.stringify(savedRows())}`);
@@ -157,7 +157,7 @@ test('Settings and dock keep the same Local CLI model after restart', { timeout:
   await settings(fresh);
   const restoredModel = fresh.getByTestId('jini-agent-model-claude');
   await restoredModel.getByText(name, { exact: true }).waitFor(visible).catch(async error => {
-    const response = await fetch(fixture.url + '/api/ai-providers/settings', { headers: { Origin: fixture.url } });
+    const response = await fetch(fixture.url + '/api/ai-providers/settings', { headers: { ...fixture.sessionHeaders(), Origin: fixture.url } });
     const persisted = (await response.json()).localCli;
     const displayed = await restoredModel.allTextContents();
     assert.fail(`After the fresh dock mounted, model display was ${JSON.stringify(displayed)} and persisted selection was ${JSON.stringify(persisted)}. ${error.message.split('\n')[0]}`);
@@ -172,7 +172,7 @@ test('Settings and dock keep the same Local CLI model after restart', { timeout:
 
 test('the dock runtime picker persists both execution modes', { timeout: 90_000 }, async t => {
   const fixture = await actionFixture(t, { scratchRoot, sandbox: true });
-  const options = { headers: { Origin: fixture.url, 'Content-Type': 'application/json' } };
+  const options = { headers: { ...fixture.sessionHeaders(), Origin: fixture.url, 'Content-Type': 'application/json' } };
   const credential = await fetch(fixture.url + '/api/ai-providers/credential', { ...options, method: 'PUT',
     body: JSON.stringify({ protocol: 'anthropic', providerId: 'anthropic', baseUrl: 'https://api.anthropic.com', apiKey: 'sk-ant-test-dock-only' }) });
   assert.equal(credential.status, 200);
@@ -261,8 +261,8 @@ test('Saved provider discovers models without returning its key', { timeout: 120
   assert.equal(await save.isDisabled(), true, 'A blank draft could overwrite the key');
 
   const request = async (name, body) => nativeFetch(fixture.url + '/api/ai-providers/' + name, body ? {
-    method: 'POST', headers: { Origin: fixture.url, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  } : { headers: { Origin: fixture.url } });
+    method: 'POST', headers: { ...fixture.sessionHeaders(), Origin: fixture.url, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  } : { headers: { ...fixture.sessionHeaders(), Origin: fixture.url } });
   const probe = { protocol: 'anthropic', providerId: 'anthropic', baseUrl: 'https://api.anthropic.com', useAdminStoredCredential: true };
   const invalid = await request('models', { ...probe, baseUrl: 'https://unrelated.invalid' });
   assert.equal(invalid.status, 400);
@@ -362,7 +362,7 @@ test('Selected model handles the next Jenzi tool turn', { timeout: 120_000 }, as
   const app = await call('apps.create', { name: 'Provider project', platform: 'react' });
   secret = await call('secrets.save', { appId: app.id, name: 'FIXTURE_TOKEN', value: 'test-only' });
   const provider = { protocol: 'anthropic', providerId: 'anthropic', baseUrl: 'https://api.anthropic.com' };
-  const headers = { Origin: url, 'Content-Type': 'application/json' };
+  const headers = { ...fixture.sessionHeaders(), Origin: url, 'Content-Type': 'application/json' };
   const saved = await nativeFetch(url + '/api/ai-providers/credential', { method: 'PUT', headers,
     body: JSON.stringify({ ...provider, apiKey: 'sk-ant-fixture-tool-use' }) });
   assert.equal(saved.status, 200);
@@ -472,7 +472,7 @@ test('An agent changes execution settings only after owner approval', { timeout:
   };
   t.after(() => { globalThis.fetch = nativeFetch; });
   const fixture = await actionFixture(t, { scratchRoot, sandbox: true, shellOptions: { providerAdapters: anthropicFixtureAdapters } });
-  const headers = { Origin: fixture.url, 'Content-Type': 'application/json' };
+  const headers = { ...fixture.sessionHeaders(), Origin: fixture.url, 'Content-Type': 'application/json' };
   const endpoint = fixture.url + '/api/ai-providers/';
   const provider = { protocol: 'anthropic', providerId: 'anthropic', baseUrl: 'https://api.anthropic.com' };
   const put = await nativeFetch(endpoint + 'credential', { method: 'PUT', headers,

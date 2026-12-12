@@ -1,3 +1,4 @@
+import { bindShellSession } from '../../apps/shell/server/browser-session.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -32,6 +33,7 @@ test('the second picker choice reaches the scripted CLI and its own SQLite trace
   try {
     trace = openTrace(path, scenario);
     const page = await check.page();
+    await bindShellSession(page.context(), fixture);
     const models = [{ id: 'gpt-6.2-sol', label: 'First' }, { id: 'gpt-6.1-sol', label: 'Second' }];
     const selection = { engine: 'codex', model: models[1].id, models };
     // Only the menu inventory is fixed. Replies must go through the shell and the sandbox CLI.

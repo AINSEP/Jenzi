@@ -1,3 +1,4 @@
+import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -14,9 +15,15 @@ import { startShell } from '../server/start.mjs';
 const port = '5411';
 const origin = `http://127.0.0.1:${port}`;
 
-async function createLinked(name) {
+async function createLinked(name, { shell, page }) {
+  if (page) return page.evaluate(async name => {
+    const response = await fetch('/api/tools/call', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ tool: 'apps.create', input: { name, platform: 'linked' } }) });
+    if (!response.ok) throw new Error(await response.text());
+    return response.json();
+  }, name);
   const reply = await fetch(`${origin}/api/tools/call`, {
-    method: 'POST', headers: { origin, 'content-type': 'application/json' },
+    method: 'POST', headers: { ...shell.sessionHeaders(), origin, 'content-type': 'application/json' },
     body: JSON.stringify({ tool: 'apps.create', input: { name, platform: 'linked' } }),
   });
   assert.equal(reply.status, 200);
@@ -71,13 +78,14 @@ test('linked phone preview uses its saved task limit before any web preview publ
     finally { await rm(data, { recursive: true, force: true }); }
   });
   shell = await startShell({ defaultDataDir: data });
-  const { id } = await createLinked('Short titles');
+  const { id } = await createLinked('Short titles', { shell });
   const source = join(data, id, 'files/core/logic.ts');
   const original = await readFile(source, 'utf8');
   assert.match(original, /maxTitleLength = 100;/);
   await writeFile(source, original.replace('maxTitleLength = 100;', 'maxTitleLength = 12;'));
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
   const page = await browser.newPage();
+  await bindShellSession(page.context(), shell);
   // Do not let the desktop web build initialize the board rule before the phone starts. Stub only the web render:
   // the change stream still arrives, so the preview stops "Updating…" and the Phone face starts the QR.
   await page.route('**/api/tools/call', (route) => route.request().postDataJSON()?.tool === 'workspace.preview'
@@ -158,8 +166,8 @@ test('Electron phone preview closes its listeners and Metro process tree on wind
   const browser = await chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`);
   const [context] = browser.contexts();
   const main = context.pages().find((page) => page.url().startsWith(origin)) ?? await context.waitForEvent('page');
-  const { id } = await createLinked('Fieldnotes verification');
-  const { id: otherId } = await createLinked('Unshared board');
+  const { id } = await createLinked('Fieldnotes verification', { page: main });
+  const { id: otherId } = await createLinked('Unshared board', { page: main });
   await main.goto(`${origin}/workspace?app=${id}`);
   await main.getByRole('tab', { name: 'Preview' }).click();
   const opened = context.waitForEvent('page');

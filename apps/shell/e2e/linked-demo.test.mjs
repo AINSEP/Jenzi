@@ -1,3 +1,4 @@
+import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -21,7 +22,7 @@ test('one linked revision syncs tasks and looks through the Board, shares a rule
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
   const call = async (tool, input) => {
     const response = await fetch(shell.url + '/api/tools/call', {
-      method: 'POST', headers: { origin: shell.url, 'content-type': 'application/json' }, body: JSON.stringify({ tool, input }),
+      method: 'POST', headers: { ...shell.sessionHeaders(), origin: shell.url, 'content-type': 'application/json' }, body: JSON.stringify({ tool, input }),
     });
     const body = await response.json();
     assert.equal(response.status, 200, tool + ': ' + JSON.stringify(body).slice(0, 1200));
@@ -35,6 +36,7 @@ test('one linked revision syncs tasks and looks through the Board, shares a rule
   assert.ok(source.files['package-lock.json'].includes('"@jini-ai/ui"'));
   assert.ok(source.files['package-lock.json'].includes('"react-native-safe-area-context"'));
   const page = await browser.newPage({ viewport: { width: 1370, height: 926 }, reducedMotion: 'reduce' });
+  await bindShellSession(page.context(), shell);
   const browserMessages = [];
   page.on('console', (message) => { if (message.type() === 'error') browserMessages.push(message.text()); });
   page.on('pageerror', (error) => browserMessages.push(error.message));
@@ -102,6 +104,7 @@ test('one linked revision syncs tasks and looks through the Board, shares a rule
   const current = await revision.getAttribute('data-revision');
   assert.equal(current, edited.revision.revisionId);
   const workspace = await browser.newPage({ viewport: { width: 1370, height: 926 } });
+  await bindShellSession(workspace.context(), shell);
   await workspace.goto(shell.url + '/workspace?app=' + id);
   await visible(workspace.getByRole('heading', { name: 'Fieldnotes', level: 1 }));
   await workspace.getByRole('tab', { name: 'Preview' }).click();
@@ -138,12 +141,13 @@ test('the web preview stays readable when the assistant narrows a desktop worksp
   });
   shell = await startShell({ defaultDataDir: data });
   const result = await fetch(shell.url + '/api/tools/call', { method: 'POST',
-    headers: { origin: shell.url, 'content-type': 'application/json' },
+    headers: { ...shell.sessionHeaders(), origin: shell.url, 'content-type': 'application/json' },
     body: JSON.stringify({ tool: 'apps.create', input: { name: 'Narrow Fieldnotes', platform: 'linked' } }) });
   assert.equal(result.status, 200);
   const { id } = await result.json();
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
   const page = await browser.newPage({ viewport: { width: 1024, height: 760 } });
+  await bindShellSession(page.context(), shell);
   await page.goto(shell.url + '/workspace?app=' + id);
   const dock = page.getByRole('complementary', { name: 'Assistant' });
   // Open the dock from the top bar without leaving the workspace.

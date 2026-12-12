@@ -60,7 +60,7 @@ async function startFixture(t, { badPayload } = {}) {
   assert.ok(/^(?:54(?:1[5-9]|2[1-9])|551[0-9])$/.test(process.env.JENZI_PORT));
   process.env.JENZI_SHELL_DATA_DIR = profile;
   shell = await startShell({ repoRoot });
-  return { call: shellTools(shell.url).call, launchLog, profile };
+  return { call: shellTools(shell).call, launchLog, profile };
 }
 
 test('scripted in-app task loads a pinned skill and classifies all five consequential effects', async t => {

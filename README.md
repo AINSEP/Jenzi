@@ -16,13 +16,17 @@ Use Node.js 24 and the pnpm version pinned in `package.json`. From the repo root
 corepack enable
 pnpm install --frozen-lockfile
 pnpm dev       # launches the desktop shell, the same as pnpm desktop
-pnpm browser   # starts the same shell in the browser without Electron
+pnpm browser   # opens the authenticated shell in Playwright Chromium
 ```
 
 The shell normally serves at `http://127.0.0.1:5410`. For a separate development
 instance, set `JENZI_PORT`, a matching `JENZI_PORT_RANGE`, and a separate
-`JENZI_SHELL_DATA_DIR`. Set `JENZI_CDP_PORT=off` to turn off Electron's DevTools
-listener. The first desktop launch downloads the pinned Electron binary if it
+`JENZI_SHELL_DATA_DIR`. Use the window opened by the launcher. Copying the local URL
+into another browser does not authorize API access. For browser mode install
+Chromium with `pnpm --filter @jenzi/shell exec playwright install chromium`.
+Electron's DevTools listener defaults to off because it grants local processes
+control of the authorized page. For trusted debugging only, set `JENZI_CDP_PORT`
+to a port number or `auto`. The first desktop launch downloads the pinned Electron binary if it
 is not already installed.
 
 The shell and features consume published `@jini-ai/*` packages. CI also builds

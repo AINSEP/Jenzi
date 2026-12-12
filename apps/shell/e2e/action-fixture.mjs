@@ -1,3 +1,4 @@
+import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -74,7 +75,7 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
   shell = await startShell({ ...shellOptions, ...(fixtureRepo && { repoRoot: fixtureRepo }) });
   if (selectFixtureModel) {
     const settingsUrl = shell.url + '/api/ai-providers/settings';
-    const headers = { origin: shell.url, 'content-type': 'application/json' };
+    const headers = { ...shell.sessionHeaders(), origin: shell.url, 'content-type': 'application/json' };
     const response = await fetch(settingsUrl, { headers });
     assert.equal(response.status, 200, 'Read the fixture execution selection');
     const previous = await response.json();
@@ -83,7 +84,8 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     assert.equal(save.status, 200, 'Select the fixture model instead of probing a native default');
     await save.json();
   }
-  const { request, call } = shellTools(shell.url);
+  const session = { url: shell.url, sessionHeaders: () => shell.sessionHeaders() };
+  const { request, call } = shellTools(session);
   async function page(route = '/agent-chat', navigationOptions) {
     browser ??= await launchChromium();
     const context = await browser.newContext({ viewport: { width: 1440, height: 950 } });
@@ -96,6 +98,7 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
         Number(url.port) >= Number(previewRange[1]) && Number(url.port) <= Number(previewRange[2])) return route.fallback();
       return route.abort();
     });
+    await bindShellSession(context, session);
     const tab = await context.newPage();
     if (selectFixtureModel) {
       // Same deterministic inventory as the AI Providers browser fixture. Agent replies
@@ -195,7 +198,7 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     await shell.close();
     shell = await start();
   }
-  return { url: shell.url, profile, scratch, isolated, call, request, page, turn, send, probe, restartShell, log };
+  return { ...session, profile, scratch, isolated, call, request, page, turn, send, probe, restartShell, log };
 }
 
 function assertTurn(events) {

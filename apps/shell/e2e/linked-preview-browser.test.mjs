@@ -22,7 +22,7 @@ test('the selected browser creates a Web + Expo app and renders Preview', { time
   const linkedPort = port + 1;
   shell = await startShell({ defaultDataDir: scratch, host: '::1', port,
     linkedPreview: { staticHost: '::1', staticPort: linkedPort, apiHost: '127.0.0.1', apiPort: linkedPort } });
-  const page = await browser.open(t, `${shell.url}/apps`);
+  const page = await browser.open(t, `${shell.url}/apps`, shell);
   await page.click('button', 'New app');
   await page.fill('App name', 'AINSEP scratch preview');
   await page.click('radio', 'Web + Expo');
@@ -34,7 +34,7 @@ test('the selected browser creates a Web + Expo app and renders Preview', { time
   await page.see('Preview on your phone');
 
   const response = await fetch(`${shell.url}/api/tools/call`, { method: 'POST',
-    headers: { origin: shell.url, 'content-type': 'application/json' },
+    headers: { ...shell.sessionHeaders(), origin: shell.url, 'content-type': 'application/json' },
     body: JSON.stringify({ tool: 'apps.list', input: {} }) });
   assert.equal(response.status, 200);
   const apps = await response.json();

@@ -1,3 +1,4 @@
+import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -24,7 +25,7 @@ test('a repaired preview clears the failed Run build alert', { timeout: 45_000 }
   });
   shell = await startShell();
   const response = await fetch(shell.url + '/api/tools/call', {
-    method: 'POST', headers: { origin: shell.url, 'content-type': 'application/json' },
+    method: 'POST', headers: { ...shell.sessionHeaders(), origin: shell.url, 'content-type': 'application/json' },
     body: JSON.stringify({ tool: 'apps.create', input: { name: 'Preview recovery', platform: 'react' } }),
   });
   assert.equal(response.status, 200);
@@ -37,6 +38,7 @@ test('a repaired preview clears the failed Run build alert', { timeout: 45_000 }
 
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
   const page = await browser.newPage();
+  await bindShellSession(page.context(), shell);
   const preview = page.frameLocator('iframe[title="React app preview"]');
   const oldError = /Unsupported import: \.\/missing-for-recovery/;
   await page.goto(`${shell.url}/workspace?app=${id}`);

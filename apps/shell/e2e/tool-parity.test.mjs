@@ -53,7 +53,7 @@ test('the live shell tool catalog and guide cover every mapped control', async (
 
 test('the rendered Start phone control has an owner-only parity exemption', { timeout: 120_000 }, async t => {
   const { parity } = await import('../server/tool-parity.ts');
-  const { call, page } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
+  const { call, page, sessionHeaders } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
   const { id } = await call('apps.create', { name: 'Start control parity', platform: 'linked' });
   // The owner's Start button on the agent's phone landing. The sandbox has no Expo SDK, so the real
   // preview reply would keep Start disabled; this check pretends the SDK is installed. The cold approval
@@ -64,11 +64,11 @@ test('the rendered Start phone control has an owner-only parity exemption', { ti
   await tab.route('**/api/tools/call', async route => {
     const operation = route.request().postDataJSON()?.tool;
     if (operation === 'workspace.preview') {
-      const response = await route.fetch();
+      const response = await route.fetch({ headers: { ...route.request().headers(), ...sessionHeaders() } });
       const { needsExpoSdk, ...view } = await response.json();
       return route.fulfill({ response, json: view });
     }
-    if (!operation?.startsWith('workspace.phone')) return route.continue();
+    if (!operation?.startsWith('workspace.phone')) return route.fallback();
     receive(operation);
     await route.abort(); // Capture the actual control operation without starting a LAN share.
   });

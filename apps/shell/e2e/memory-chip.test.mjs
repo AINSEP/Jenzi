@@ -28,7 +28,7 @@ const frames = items => new Response(items.map(data => `event: ${data.type}\ndat
 
 async function selectHosted(fixture) {
   const { url } = fixture;
-  const headers = { origin: url, 'content-type': 'application/json' };
+  const headers = { ...fixture.sessionHeaders(), origin: url, 'content-type': 'application/json' };
   const provider = { protocol: 'anthropic', providerId: 'anthropic', baseUrl: 'https://api.anthropic.com' };
   const credential = await fetch(url + '/api/ai-providers/credential', { method: 'PUT', headers,
     body: JSON.stringify({ ...provider, apiKey: 'sk-ant-fixture-memory' }) });
@@ -78,7 +78,7 @@ test('diagnostics.memory.get returns the fixture snapshot with zero approvals an
   const viewId = randomUUID();
   const session = new AbortController();
   const lease = await fetch(fixture.url + '/api/preview/changes?' + new URLSearchParams({ app: id, view: viewId }),
-    { headers: { origin: fixture.url }, signal: session.signal });
+    { headers: { ...fixture.sessionHeaders(), origin: fixture.url }, signal: session.signal });
   t.after(() => session.abort());
   assert.equal(lease.status, 200);
   const { artifact, leaseVersion } = await fixture.call('workspace.preview', { id, viewId });

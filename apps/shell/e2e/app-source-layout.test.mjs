@@ -1,3 +1,4 @@
+import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -24,7 +25,7 @@ test('new Web and Mobile apps start on web/, mobile/ and core/, and a src/ app s
   });
   shell = await startShell({ defaultDataDir: data });
   const request = (tool, input) => fetch(shell.url + '/api/tools/call', {
-    method: 'POST', headers: { origin: shell.url, 'content-type': 'application/json' }, body: JSON.stringify({ tool, input }),
+    method: 'POST', headers: { ...shell.sessionHeaders(), origin: shell.url, 'content-type': 'application/json' }, body: JSON.stringify({ tool, input }),
   });
   const call = async (tool, input) => {
     const response = await request(tool, input);
@@ -47,6 +48,7 @@ test('new Web and Mobile apps start on web/, mobile/ and core/, and a src/ app s
   const heading = text => `export default function App() { return <h1>${text}</h1>; }\n`;
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1024 } });
+  await bindShellSession(page.context(), shell);
   page.setDefaultTimeout(20_000);
   const preview = async (id, text) => {
     await page.goto(`${shell.url}/workspace?app=${id}&tab=preview`);

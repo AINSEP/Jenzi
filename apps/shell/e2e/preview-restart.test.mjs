@@ -1,3 +1,4 @@
+import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { channel } from 'node:diagnostics_channel';
@@ -88,7 +89,7 @@ async function fixture(t, { scriptedStatus = false, profileParent = scratch, por
   const url = shell.url;
   async function call(tool, input) {
     const response = await boundedFetch(url + '/api/tools/call', { signal: AbortSignal.timeout(25_000), method: 'POST', headers: {
-      origin: url, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin',
+      ...shell.sessionHeaders(), origin: url, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin',
     }, body: JSON.stringify({ tool, input }) });
     const body = await response.json();
     assert.equal(response.status, 200, tool + ': ' + (body.error ?? response.status));
@@ -97,7 +98,7 @@ async function fixture(t, { scriptedStatus = false, profileParent = scratch, por
   async function open(id, windowId, platform = 'linked') {
     const viewId = randomUUID();
     const query = new URLSearchParams({ app: id, view: viewId, ...(windowId && { window: windowId }) });
-    const stream = await boundedFetch(`${url}/api/preview/changes?${query}`, { headers: { origin: url } });
+    const stream = await boundedFetch(`${url}/api/preview/changes?${query}`, { headers: { ...shell.sessionHeaders(), origin: url } });
     assert.equal(stream.status, 200);
     const preview = await call('workspace.preview', { id, viewId });
     if (platform === 'linked') assert.ok(preview.artifact?.webUrl && !('expoUrl' in preview.artifact), preview.error);
@@ -126,7 +127,7 @@ async function fixture(t, { scriptedStatus = false, profileParent = scratch, por
     assert.deepEqual(rows.map(({ toolId, input }) => ({ toolId, input })), [{ toolId: step.toolId, input: {} }]);
     return toolOutput(rows[0].result, step.toolId);
   }
-  return { data, url, start, close, closePreviewWindow: id => shell.closePreviewWindow(id),
+  return { data, url, sessionHeaders: () => shell.sessionHeaders(), start, close, closePreviewWindow: id => shell.closePreviewWindow(id),
     async restart() { await close(); await start(); assert.equal(shell.url, url); }, call, create, edit, open, status, builds };
 }
 
@@ -193,6 +194,7 @@ test('Two active linked apps regain the same preview pairs when the isolated she
   const browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
   try {
     const page = await browser.newPage();
+    await bindShellSession(page.context(), f);
     await page.route('**/*', route => /^http:\/\/127\.0\.0\.1:569\d\//.test(route.request().url()) ? route.fallback() : route.abort());
     const web = await openPreviewFrame(page, f.url, b.artifact.webUrl);
     await web.getByRole('heading', { name: 'Web linked export' }).waitFor({ timeout: 10_000 });
@@ -340,6 +342,7 @@ async function reactPage(t, f) {
   const browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
   t.after(() => browser.close());
   const page = await browser.newPage();
+  await bindShellSession(page.context(), f);
   await page.route('**/*', route => route.request().url().startsWith(f.url + '/') ? route.fallback() : route.abort());
   const frame = page.frameLocator('iframe[title="React app preview"]');
   return { page, frame };

@@ -1,3 +1,4 @@
+import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
@@ -53,7 +54,7 @@ after(async () => {
 
 async function call(tool, input, { accept = 'application/json' } = {}) {
   return fetch(shell.url + '/api/tools/call', {
-    method: 'POST', headers: { origin: shell.url, 'content-type': 'application/json', accept },
+    method: 'POST', headers: { ...shell.sessionHeaders(), origin: shell.url, 'content-type': 'application/json', accept },
     body: JSON.stringify({ tool, input }),
   });
 }
@@ -78,6 +79,7 @@ async function workspace(t, { name = 'Dock workspace', messages, viewport = { wi
   const { id } = await response.json();
   const legacyId = randomUUID();
   const context = sharedContext ?? await browser.newContext({ viewport, reducedMotion: 'reduce' });
+  if (!sharedContext) await bindShellSession(context, shell);
   if (!sharedContext) t.after(() => context.close());
   if (messages) {
     const prep = await context.newPage();
@@ -131,7 +133,7 @@ const executionSettings = (page, agentId) => page.waitForResponse(response =>
 
 async function preserveExecutionSettings(t) {
   const url = shell.url + executionPath;
-  const headers = { origin: shell.url, 'content-type': 'application/json' };
+  const headers = { ...shell.sessionHeaders(), origin: shell.url, 'content-type': 'application/json' };
   async function read() {
     const response = await fetch(url, { headers });
     assert.equal(response.status, 200);
@@ -260,6 +262,7 @@ test('a form built on a blank React workspace submits by click and Enter in the 
 test('a reloaded workspace uses the owner’s latest engine without changing its chat thread', { timeout: 55_000 }, async t => {
   await preserveExecutionSettings(t);
   const sharedContext = await browser.newContext();
+  await bindShellSession(sharedContext, shell);
   t.after(() => sharedContext.close());
   if (repoLocal) await sharedContext.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());
   const setupPage = async page => {
@@ -312,6 +315,7 @@ test('a reloaded workspace uses the owner’s latest engine without changing its
 test('a reloaded workspace dock shows the owner’s saved local CLI engine', { timeout: 60_000 }, async t => {
   await preserveExecutionSettings(t);
   const context = await browser.newContext();
+  await bindShellSession(context, shell);
   t.after(() => context.close());
   if (repoLocal) await context.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());
   const ready = new Map();
@@ -466,13 +470,13 @@ test('legacy migration only clears a snapshot it has durably imported', async (t
     const request = route.request().postDataJSON();
     if (inject && request?.tool === 'chat.import' && request.input.id === legacyId) {
       inject = false;
-      const response = await route.fetch();
+      const response = await route.fetch({ headers: { ...route.request().headers(), ...shell.sessionHeaders() } });
       assert.equal(response.status(), 200, 'The initial import must succeed before the old tab writes newer data');
       await seed(latest);
       await route.fulfill({ response });
       return;
     }
-    await route.continue();
+    await route.fallback();
   });
   await page.reload();
   await visible(dock(page).locator('.jini-message-content').getByText(first.content, { exact: true }));
@@ -691,7 +695,7 @@ async function holdChatResponse(t, page, tool, matches = () => true) {
     if (request?.tool !== tool || !matches(request.input)) return route.fallback();
     arrived.resolve();
     await release.promise;
-    return route.continue();
+    return route.fallback();
   };
   const path = '**/api/tools/call';
   await page.route(path, intercept);

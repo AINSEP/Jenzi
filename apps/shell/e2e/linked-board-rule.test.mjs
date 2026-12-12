@@ -16,7 +16,7 @@ test('the shared title rule is enforced at the board API for the active preview 
   shell = await startShell({ defaultDataDir: data });
   async function call(tool, input) {
     const response = await fetch(shell.url + '/api/tools/call', {
-      method: 'POST', headers: { origin: shell.url, 'content-type': 'application/json' }, body: JSON.stringify({ tool, input }),
+      method: 'POST', headers: { ...shell.sessionHeaders(), origin: shell.url, 'content-type': 'application/json' }, body: JSON.stringify({ tool, input }),
     });
     const body = await response.json();
     assert.equal(response.status, 200, `${tool}: ${body.error}`);

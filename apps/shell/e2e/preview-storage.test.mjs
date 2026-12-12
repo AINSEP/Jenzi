@@ -1,3 +1,4 @@
+import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -62,13 +63,14 @@ async function fixture(t) {
   const launch = async () => {
     const browser = await chromium.launchPersistentContext(browserDir, { executablePath: process.env.JENZI_E2E_CHROMIUM });
     if (repoLocal) await browser.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());
+    await bindShellSession(browser, shell);
     return browser;
   };
   shell = await start();
   context = await launch();
   async function call(tool, input) {
     const response = await fetch(shell.url + '/api/tools/call', {
-      method: 'POST', headers: { origin: shell.url, 'content-type': 'application/json' }, body: JSON.stringify({ tool, input }),
+      method: 'POST', headers: { ...shell.sessionHeaders(), origin: shell.url, 'content-type': 'application/json' }, body: JSON.stringify({ tool, input }),
     });
     const result = await response.json();
     assert.equal(response.status, 200, tool + ': ' + JSON.stringify(result).slice(0, 500));

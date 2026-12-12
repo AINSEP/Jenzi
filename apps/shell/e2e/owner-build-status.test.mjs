@@ -1,3 +1,4 @@
+import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -24,7 +25,7 @@ test('Run build tells the owner what a Mobile app build actually checked', { tim
   });
   shell = await startShell({ defaultDataDir: data });
   const response = await fetch(shell.url + '/api/tools/call', {
-    method: 'POST', headers: { origin: shell.url, 'content-type': 'application/json' },
+    method: 'POST', headers: { ...shell.sessionHeaders(), origin: shell.url, 'content-type': 'application/json' },
     body: JSON.stringify({ tool: 'apps.create', input: { name: 'Pocket Steps', platform: 'expo' } }),
   });
   assert.equal(response.status, 200, await response.clone().text());
@@ -37,6 +38,7 @@ test('Run build tells the owner what a Mobile app build actually checked', { tim
 
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1024 } });
+  await bindShellSession(page.context(), shell);
   page.setDefaultTimeout(20_000);
   // A Mobile build has no web artifact (no Expo web export), so build, refresh and render all answer artifact null.
   // Keep the phone preview off: this check is only about the status line.

@@ -1,3 +1,4 @@
+import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -44,7 +45,7 @@ test('cold Expo preview never starts npm until the owner confirms the download c
   shell = await startShell({ defaultDataDir: data, port });
   const call = async (tool, input) => {
     const response = await fetch(`${shell.url}/api/tools/call`, { method: 'POST', headers: {
-      origin: shell.url, 'content-type': 'application/json',
+      ...shell.sessionHeaders(), origin: shell.url, 'content-type': 'application/json',
     }, body: JSON.stringify({ tool, input }) });
     return { status: response.status, body: await response.json() };
   };
@@ -63,6 +64,7 @@ test('cold Expo preview never starts npm until the owner confirms the download c
   assert.deepEqual(await runs(), [], 'Cold workspace.build started npm before an owner decision');
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
   const page = await browser.newPage();
+  await bindShellSession(page.context(), shell);
   await page.goto(`${shell.url}/live-preview?app=${id}`);
   const card = page.frameLocator('iframe[title="Expo download approval"]');
   const approve = card.getByRole('button', { name: 'Download once' });

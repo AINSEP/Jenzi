@@ -243,7 +243,7 @@ test('Hosted tools use the actual provider projection and execute without a nati
   await f.turn([query('workspace')], id);
   assert.ok(assembled.length > start);
   expected = assembled.at(-1).map(row => row.id).filter(id => !isBrowserGate(id)).sort();
-  const headers = { origin: f.url, 'content-type': 'application/json' };
+  const headers = { ...f.sessionHeaders(), origin: f.url, 'content-type': 'application/json' };
   const provider = { protocol: 'anthropic', providerId: 'anthropic', baseUrl: 'https://api.anthropic.com' };
   const saved = await fetch(f.url + '/api/ai-providers/credential', { method: 'PUT', headers,
     body: JSON.stringify({ ...provider, apiKey: 'sk-ant-fixture-offline' }) });

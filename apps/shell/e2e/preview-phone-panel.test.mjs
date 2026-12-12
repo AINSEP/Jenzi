@@ -1,3 +1,4 @@
+import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -27,7 +28,7 @@ test('Preview by kind: Web shows the page, Mobile the phone QR by itself, Both a
   shell = await startShell({ defaultDataDir: data });
   const createApp = async (name, platform) => {
     const response = await fetch(shell.url + '/api/tools/call', {
-      method: 'POST', headers: { origin: shell.url, 'content-type': 'application/json' },
+      method: 'POST', headers: { ...shell.sessionHeaders(), origin: shell.url, 'content-type': 'application/json' },
       body: JSON.stringify({ tool: 'apps.create', input: { name, platform } }),
     });
     assert.equal(response.status, 200, await response.clone().text());
@@ -38,6 +39,7 @@ test('Preview by kind: Web shows the page, Mobile the phone QR by itself, Both a
   const webOnly = await createApp('Web Only', 'react');
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1024 } });
+  await bindShellSession(page.context(), shell);
   if (repoLocal) await page.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());
   page.setDefaultTimeout(20_000);
   const go = (path) => page.goto(shell.url + path, { waitUntil: 'commit' });

@@ -41,7 +41,7 @@ async function fixture(t) {
   await listenTcp(server, portPlan.shellPort, '127.0.0.1');
   async function request(tool, input, accept = 'application/json') {
     return fetch(origin + '/api/tools/call', { method: 'POST',
-      headers: { origin, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin', accept },
+      headers: { ...api.sessionHeaders(), origin, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin', accept },
       body: JSON.stringify({ tool, input }) });
   }
   async function call(tool, input) {

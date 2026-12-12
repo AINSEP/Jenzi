@@ -1,3 +1,4 @@
+import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -23,7 +24,7 @@ test('a Both app made from the old packages/core layout still builds its web fac
   shell = await startShell();
   const call = async (tool, input) => {
     const response = await fetch(shell.url + '/api/tools/call', {
-      method: 'POST', headers: { origin: shell.url, 'content-type': 'application/json' }, body: JSON.stringify({ tool, input }),
+      method: 'POST', headers: { ...shell.sessionHeaders(), origin: shell.url, 'content-type': 'application/json' }, body: JSON.stringify({ tool, input }),
     });
     const body = await response.json();
     assert.equal(response.status, 200, tool + ': ' + JSON.stringify(body).slice(0, 1200));
@@ -54,6 +55,7 @@ test('a Both app made from the old packages/core layout still builds its web fac
 
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
   const page = await browser.newPage({ viewport: { width: 1180, height: 1020 } });
+  await bindShellSession(page.context(), shell);
   await page.goto(shell.url + '/live-preview?app=' + id);
   const web = page.frameLocator('iframe[title="React web preview"]');
   await web.getByRole('heading', { name: /Small steps/ }).waitFor({ timeout: 70_000 });

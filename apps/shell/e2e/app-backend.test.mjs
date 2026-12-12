@@ -202,7 +202,7 @@ async function restartInNewProcess(fx) {
       const shell = await startShell({ folderPicker: { available: false, pick: async () => null } });
       if (process.connected) {
         process.once('disconnect', async () => { await shell.close(); });
-        process.send(shell.url, error => { if (error) void shell.close(); });
+        process.send({ url: shell.url, headers: shell.sessionHeaders() }, error => { if (error) void shell.close(); });
       } else await shell.close();
     `], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'], env: { ...process.env,
       JENZI_PORT: new URL(fx.url).port, JENZI_PORT_RANGE: process.env.JENZI_PORT_RANGE ?? '5490-5499', JENZI_SHELL_DATA_DIR: fx.profile,
@@ -214,10 +214,10 @@ async function restartInNewProcess(fx) {
       await exited;
     }
     try {
-      const [url] = await Promise.race([once(child, 'message', { signal: AbortSignal.timeout(90_000) }),
+      const [{ url, headers }] = await Promise.race([once(child, 'message', { signal: AbortSignal.timeout(90_000) }),
         exited.then(([code]) => { throw new Error(`Restarted Jenzi exited before listening (${code})`); })]);
       assert.equal(url, fx.url);
-      return { url, close };
+      return { url, close, sessionHeaders: () => headers };
     } catch (error) {
       await close();
       throw error;

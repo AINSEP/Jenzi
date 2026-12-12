@@ -1,3 +1,4 @@
+import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -38,6 +39,7 @@ test('Plain shell paints Glide in Inter Tight served by Jenzi, never by Google F
   shell = await startShell({ repoRoot, defaultDataDir: join(scratch, 'profile') });
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
   const tab = await browser.newPage();
+  await bindShellSession(tab.context(), shell);
   // Every frame's requests, including ones the runtime defers until after window load.
   const requests = [];
   tab.on('request', request => requests.push(request.url()));
@@ -226,14 +228,8 @@ test('The default design system is the one line in the theme config', { timeout:
   assert.equal(look.theme, themeConfig.defaultTheme);
 });
 
-async function appearanceRequest(url, tool, input) {
-  return fetch(url + '/api/tools/call', { method: 'POST',
-    headers: { origin: url, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
-    body: JSON.stringify({ tool, input }) });
-}
-
 test('Appearance audit rejects unsupported CSS values and syntax at the server boundary', { timeout: 60_000 }, async t => {
-  const { url, call } = await actionFixture(t, { scratchRoot });
+  const { request, call } = await actionFixture(t, { scratchRoot });
   const cases = [
     ['arbitrary font import', '@import "https://invalid.example/theme.css"; :root { --surface: red; }'],
     ['nested rule', ':root { @media (color) { --surface: red; } }'],
@@ -248,7 +244,7 @@ test('Appearance audit rejects unsupported CSS values and syntax at the server b
   ];
   const accepted = [];
   for (const [name, css] of cases) {
-    const response = await appearanceRequest(url, 'appearance.import', { name, css });
+    const response = await request('appearance.import', { name, css });
     if (response.status !== 400) accepted.push([name, response.status]);
     await response.text();
   }
@@ -260,13 +256,13 @@ test('Appearance audit rejects unsupported CSS values and syntax at the server b
 });
 
 test('Appearance audit rejects malformed UTF-8 in the HTTP theme import', { timeout: 60_000 }, async t => {
-  const { url, call } = await actionFixture(t, { scratchRoot });
+  const { sessionHeaders, url, call } = await actionFixture(t, { scratchRoot });
   const body = Buffer.concat([
     Buffer.from("{\"tool\":\"appearance.import\",\"input\":{\"name\":\"Broken bytes\",\"css\":\":root { --font-ui: '"),
     Buffer.from([0xff]), Buffer.from("'; }\"}}"),
   ]);
   const response = await fetch(url + '/api/tools/call', { method: 'POST',
-    headers: { origin: url, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' }, body });
+    headers: { ...sessionHeaders(), origin: url, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' }, body });
   assert.equal(response.status, 400, 'The server silently replaced malformed UTF-8 in the theme JSON');
   assert.equal((await call('appearance.get', {})).imported.length, 0);
 });

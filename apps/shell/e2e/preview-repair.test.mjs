@@ -133,7 +133,7 @@ test('Fix it repairs a saved React build error with one scripted turn', timeout,
     const input = { id: f.id, viewId: request.input.previewRepair.viewId };
     const refreshed = await f.call('workspace.preview', input);
     await f.call('workspace.preview_shown', { ...input, leaseVersion: refreshed.leaseVersion, visible: true });
-    await route.continue();
+    await route.fallback();
   });
   const input = await clickRepair(tab);
   assert.ok(input.threadId, 'Repair needs a current app thread');
@@ -206,7 +206,7 @@ test('Fix it consumes repeated clicks and stops after the same or a new repair e
     if (changed || route.request().postDataJSON()?.tool !== 'agent.reply') return route.fallback();
     changed = true;
     await f.write(runtime(runtimeError, '// independent source change before admission'));
-    await route.continue();
+    await route.fallback();
   };
   await tab.route(endpoint, stale);
   const [staleReply] = await Promise.all([responseFor(tab, 'agent.reply'), action(tab).click()]);

@@ -1,3 +1,4 @@
+import { bindShellSession } from '../server/browser-session.mjs';
 export async function launchChromium({ headless = true } = {}) {
   const { chromium } = await import('playwright');
   return chromium.launch({ headless, executablePath: process.env.JENZI_E2E_CHROMIUM });
@@ -15,10 +16,11 @@ export function testBrowser() {
   if (kind !== 'playwright') throw new Error(`Unknown JENZI_E2E_BROWSER ${kind}. Choose playwright or ainsep.`);
   return {
     kind,
-    async open(t, url) {
+    async open(t, url, shell) {
       const browser = await launchChromium();
       t.after(() => browser.close());
       const page = await browser.newPage();
+      await bindShellSession(page.context(), shell);
       await page.goto(url);
       const control = (role, name) => page.getByRole(role, { name, exact: true });
       return {

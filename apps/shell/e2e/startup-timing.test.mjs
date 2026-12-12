@@ -1,3 +1,4 @@
+import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { channel } from 'node:diagnostics_channel';
@@ -78,6 +79,7 @@ test('First paint survives a stalled font', timeout, async t => {
   t.after(() => browser.close());
   timed(t, 'Chromium launch', performance.now() - launch);
   const page = await browser.newPage();
+  await bindShellSession(page.context(), f);
   const font = gate();
   const outside = [];
   // Glide's Inter Tight is self-hosted. Hold its files to prove first paint never waits for them.
@@ -86,9 +88,9 @@ test('First paint survives a stalled font', timeout, async t => {
     if (url.origin === f.url && url.pathname.endsWith('.woff2')) {
       font.entered.resolve();
       await font.release.promise;
-      return route.continue();
+      return route.fallback();
     }
-    if (url.origin === f.url) return route.continue();
+    if (url.origin === f.url) return route.fallback();
     outside.push(url.origin);
     return route.abort();
   });
@@ -263,7 +265,7 @@ test('Settings stays usable during slow inventory / model discovery; inventory n
 test('Settings reads and saves with thirty enabled add-ons; toggling updates the open list and next run', timeout, async t => {
   const f = await fixture(t);
   const settings = method => fetch(f.url + '/api/ai-providers/settings', {
-    ...method, headers: { origin: f.url, 'content-type': 'application/json' },
+    ...method, headers: { ...f.sessionHeaders(), origin: f.url, 'content-type': 'application/json' },
   });
   async function measure(label, mode) {
     let start = performance.now();

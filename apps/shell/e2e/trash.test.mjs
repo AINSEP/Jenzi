@@ -128,7 +128,7 @@ test('Trash detaches the React preview already running in another window', { tim
 });
 
 test('Trash restores an app with an in-flight preview source capture', { timeout: 30_000 }, async t => {
-  const { call, profile, url } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
+  const { call, profile, url, sessionHeaders } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
   const { id } = await call('apps.create', { name: 'Capturing preview', platform: 'react' });
   const appDir = join(profile, id);
   const src = join(appDir, 'files', 'src');
@@ -158,7 +158,7 @@ test('Trash restores an app with an in-flight preview source capture', { timeout
   t.signal.addEventListener('abort', released.resolve, { once: true });
   try {
     const changes = await fetch(`${url}/api/preview/changes?app=${id}&view=${randomUUID()}`, {
-      headers: { origin: url }, signal: stop.signal,
+      headers: { ...sessionHeaders(), origin: url }, signal: stop.signal,
     });
     assert.equal(changes.status, 200);
     await entered.promise;
@@ -177,7 +177,7 @@ test('Trash restores an app with an in-flight preview source capture', { timeout
 });
 
 test('moving or purging an app revokes its running phone session, exports, pins and linked Board URL', { timeout: 120_000 }, async t => {
-  const { call, profile, url } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
+  const { call, profile, url, sessionHeaders } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
   const work = join(profile, 'expo');
   for (const sdk of ['sdk-', 'linked-sdk-']) {
     const dir = join(work, sdk + expoDependencies.expo);
@@ -214,12 +214,12 @@ test('moving or purging an app revokes its running phone session, exports, pins 
       const stop = new AbortController();
       try {
         const events = await fetch(`${url}/api/preview/changes?app=${id}&view=${viewId}`, {
-          headers: { origin: url }, signal: stop.signal,
+          headers: { ...sessionHeaders(), origin: url }, signal: stop.signal,
         });
         assert.equal(events.status, 200);
         const { leaseVersion } = await call('workspace.preview', { id, viewId });
         const phone = await fetch(url + '/api/tools/call', { method: 'POST', signal: stop.signal,
-          headers: { origin: url, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+          headers: { ...sessionHeaders(), origin: url, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
           body: JSON.stringify({ tool: 'workspace.phone_preview', input: { id } }) });
         assert.equal(phone.status, 200);
         const reader = phone.body.getReader();

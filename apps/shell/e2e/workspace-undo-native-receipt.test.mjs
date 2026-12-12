@@ -12,7 +12,7 @@ const parse = raw => raw.split('\n\n').flatMap(block => {
   return data ? [{ kind, data: JSON.parse(data) }] : [];
 });
 test('native edit receipts drive Undo without taking ownership of later saves', { timeout: 90_000 }, async t => {
-  const { url, call, page, profile, isolated, turn } = await actionFixture(t, {
+  const { sessionHeaders, url, call, page, profile, isolated, turn } = await actionFixture(t, {
     scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true, probeCodex: true,
   });
   const scratch = dirname(profile);
@@ -89,7 +89,7 @@ test('native edit receipts drive Undo without taking ownership of later saves', 
   async function reply(id, agentId, scenario = '', onReceipt) {
     const prompt = 'Native undo verification. Edit the existing source file with your native tool. ' + scenario;
     const response = await fetch(url + '/api/tools/call', { method: 'POST',
-      headers: { origin: url, 'content-type': 'application/json', accept: 'text/event-stream', 'sec-fetch-site': 'same-origin' },
+      headers: { ...sessionHeaders(), origin: url, 'content-type': 'application/json', accept: 'text/event-stream', 'sec-fetch-site': 'same-origin' },
       body: JSON.stringify({ tool:'agent.reply', input:{id, prompt, message:prompt,
         selection:{agentId, ...(agentId === 'codex' ? {model:'gpt-6.1-sol'} : agentId === 'claude' ? {model:'claude-sonnet-fixture'} : {})}, preferSubagents:false} }),
     });

@@ -1,3 +1,4 @@
+import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -81,7 +82,7 @@ test('the first Antigravity chat waits for owner approval and then calls apps.li
   });
   shell = await start();
   const call = (tool, input) => fetch(shell.url + '/api/tools/call', {
-    method: 'POST', headers: { origin: shell.url, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
+    method: 'POST', headers: { ...shell.sessionHeaders(), origin: shell.url, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
     body: JSON.stringify({ tool, input }),
   });
   const created = await call('apps.create', { name: 'Scratch app for the first turn' });
@@ -103,10 +104,11 @@ test('the first Antigravity chat waits for owner approval and then calls apps.li
 
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
   const page = await browser.newPage();
+  await bindShellSession(page.context(), shell);
   if (repoLocal) await page.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());
   await page.addInitScript(() => localStorage.setItem('jenzi-engine-selection:lobby', JSON.stringify({ agentId: 'antigravity' })));
   await page.route('**/api/tools/call', async (route) => {
-    if (route.request().postDataJSON()?.tool !== 'agent.inventory') return route.continue();
+    if (route.request().postDataJSON()?.tool !== 'agent.inventory') return route.fallback();
     // Bypass vendor inventory/auth probes. The actual turn still goes through the real daemon.
     await route.fulfill({ json: [{ id: 'antigravity', name: 'Antigravity', available: true, authStatus: 'ok', models: [] }] });
   });

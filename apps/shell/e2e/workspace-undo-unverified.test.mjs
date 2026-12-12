@@ -21,7 +21,7 @@ async function lane(t) {
       'web/src/main.jsx': 'export {};', [file]: initial, ...(scenario === 'shell-overlap' ? { 'web/src/owner.js': initial } : {}),
     } });
     const raw = (tool, input, accept = 'application/json') => fetch(url + '/api/tools/call', {
-      method: 'POST', headers: { origin: url, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin', accept },
+      method: 'POST', headers: { ...fx.sessionHeaders(), origin: url, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin', accept },
       body: JSON.stringify({ tool, input: { id, ...input } }),
     });
     const prompt = 'Native edge ' + scenario;

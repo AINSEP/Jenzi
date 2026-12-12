@@ -1,3 +1,4 @@
+import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
 import { channel } from 'node:diagnostics_channel';
 import fs from 'node:fs';
@@ -42,7 +43,7 @@ async function fixture(t, options = {}) {
   await listenTcp(server, portPlan.shellPort, '127.0.0.1');
   const url = origin + '/api/tools/call';
   const client = async (tool, input, accept = 'application/json') => fetch(url, {
-    method: 'POST', headers: { origin, 'content-type': 'application/json', accept, 'sec-fetch-site': 'same-origin' },
+    method: 'POST', headers: { ...api.sessionHeaders(), origin, 'content-type': 'application/json', accept, 'sec-fetch-site': 'same-origin' },
     body: JSON.stringify({ tool, input }),
   });
   async function restart() { await api.close(); await start(); }
@@ -216,10 +217,11 @@ async function browserFixture(t) {
   if (process.env.JENZI_E2E_REPO_LOCAL === '1') {
     await context.route('**/*', route => new URL(route.request().url()).origin === shell.url ? route.fallback() : route.abort());
   }
+  await bindShellSession(context, shell);
   const page = await context.newPage();
   const shot = name => page.screenshot({ path: join(shots, name + '.png'), fullPage: true });
   const pick = () => fetch(shell.url + '/api/tools/call', { method: 'POST',
-    headers: { origin: shell.url, 'content-type': 'application/json', ...ownerHeaders },
+    headers: { ...shell.sessionHeaders(), origin: shell.url, 'content-type': 'application/json', ...ownerHeaders },
     body: JSON.stringify({ tool: 'folders.pick', input: {} }) }).then(response => response.json());
   return { page, origin: shell.url, shot, pick, dataDir: profile };
 }

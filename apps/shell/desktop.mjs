@@ -51,8 +51,9 @@ function pickCdpPort(portPlan) {
 /** @param {import('./server/port-plan.ts').PortPlan} portPlan */
 function configureCdp(portPlan) {
   const portSwitch = 'remote-debugging-port';
-  const port = process.env.JENZI_CDP_PORT
-    ?? (app.commandLine.getSwitchValue(portSwitch) || (portPlan.ownerDefaults ? '9420' : pickCdpPort(portPlan)));
+  let port = process.env.JENZI_CDP_PORT
+    ?? (app.commandLine.getSwitchValue(portSwitch) || 'off');
+  if (port === 'auto') port = portPlan.ownerDefaults ? '9420' : pickCdpPort(portPlan);
   app.commandLine.removeSwitch('remote-debugging-pipe');
   if (port === 'off') {
     app.commandLine.removeSwitch(portSwitch);
@@ -197,6 +198,17 @@ export async function startDesktop({ speechPort } = {}) {
       const result = await (owner ? dialog.showOpenDialog(owner, options) : dialog.showOpenDialog(options));
       return result.canceled ? null : result.filePaths[0] ?? null;
     } },
+  });
+  // Scope the credential to this exact listener. Loopback cookies are shared across
+  // ports, including app previews. Never disclose the credential to renderer JS.
+  session.defaultSession.webRequest.onBeforeSendHeaders({ urls: [shell.url + '/api/*'] }, (details, done) => {
+    const { frame, requestHeaders } = details;
+    const target = new URL(details.url);
+    if (target.origin === shell.url && frame && URL.parse(frame.top?.url ?? '')?.origin === shell.url &&
+        (frame === frame.top || target.pathname.startsWith('/api/plugin-assets/'))) {
+      Object.assign(requestHeaders, shell.sessionHeaders());
+    }
+    done({ requestHeaders });
   });
   readPreviews = shell.memoryPreviews;
   let closeBindings = () => {};

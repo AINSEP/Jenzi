@@ -10,7 +10,7 @@ const visible = { timeout: 8_000 };
 test('Workbench closes a real shell rooted in the selected app', { timeout: 120_000 }, async t => {
   const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
   assert.ok(scratchRoot, 'Set JENZI_TEST_SCRATCH_ROOT to an isolated checkout directory');
-  const { call, url, page, profile, restartShell } = await actionFixture(t, { scratchRoot, sandbox: true });
+  const { call, url, page, profile, restartShell, sessionHeaders } = await actionFixture(t, { scratchRoot, sandbox: true });
   const fixturePids = new Set();
   t.after(() => {
     // Clean up only interactive children whose PID this isolated fixture read from its own PTY.
@@ -33,7 +33,7 @@ test('Workbench closes a real shell rooted in the selected app', { timeout: 120_
   const other = await call('apps.create', { name: 'Different root', platform: 'react' });
   const tab = await page('/workspace?app=' + app.id);
   const list = async appId => {
-    const response = await fetch(url + '/api/terminals?resourceRef=' + appId, { headers: { Origin: url } });
+    const response = await fetch(url + '/api/terminals?resourceRef=' + appId, { headers: { ...sessionHeaders(), Origin: url } });
     assert.equal(response.status, 200);
     return (await response.json()).terminals;
   };
@@ -68,11 +68,11 @@ test('Workbench closes a real shell rooted in the selected app', { timeout: 120_
   await send("printf 'INTERRUPT_%s\\n' 'DONE'");
   await seen('INTERRUPT_DONE');
   const wrong = await fetch(url + '/api/terminals', { method: 'POST',
-    headers: { Origin: 'https://different.invalid', 'Content-Type': 'application/json' },
+    headers: { ...sessionHeaders(), Origin: 'https://different.invalid', 'Content-Type': 'application/json' },
     body: JSON.stringify({ resourceRef: other.id }) });
   assert.equal(wrong.status, 403);
   const custom = await fetch(url + '/api/terminals', { method: 'POST',
-    headers: { Origin: url, 'Content-Type': 'application/json' },
+    headers: { ...sessionHeaders(), Origin: url, 'Content-Type': 'application/json' },
     body: JSON.stringify({ resourceRef: other.id, shell: '/bin/sh' }) });
   assert.ok(!custom.ok, 'Workbench allowed a client-supplied shell');
   const close = tab.getByRole('button', { name: 'Close terminal', exact: true });

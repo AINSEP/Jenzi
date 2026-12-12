@@ -1,3 +1,4 @@
+import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
 import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { homedir, networkInterfaces, tmpdir } from 'node:os';
@@ -24,13 +25,14 @@ test('phone QR shares one linked app over LAN and stops it on close, then opens 
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
   const call = async (tool, input) => {
     const response = await fetch(shell.url + '/api/tools/call', {
-      method: 'POST', headers: { origin: shell.url, 'content-type': 'application/json' }, body: JSON.stringify({ tool, input }),
+      method: 'POST', headers: { ...shell.sessionHeaders(), origin: shell.url, 'content-type': 'application/json' }, body: JSON.stringify({ tool, input }),
     });
     const body = await response.json();
     assert.equal(response.status, 200, tool + ': ' + JSON.stringify(body).slice(0, 900));
     return body;
   };
   const page = await browser.newPage({ viewport: { width: 1180, height: 1020 } });
+  await bindShellSession(page.context(), shell);
   const screenshots = process.env.JENZI_E2E_SCREENSHOTS;
   if (screenshots) await mkdir(screenshots, { recursive: true });
   const shot = (target, name) => screenshots && target.screenshot({ path: join(screenshots, name) });
@@ -112,6 +114,7 @@ test('phone QR shares one linked app over LAN and stops it on close, then opens 
   await writeFile(join(src, 'App.tsx'),
     "import { Text } from 'react-native'; import { useName } from './hooks'; export default function App() { return <Text>{useName()}</Text>; }");
   const workspace = await browser.newPage({ viewport: { width: 990, height: 970 } });
+  await bindShellSession(workspace.context(), shell);
   await workspace.goto(shell.url + '/workspace?app=' + single.id);
   await workspace.getByRole('tab', { name: 'Preview' }).click();
   const approval = workspace.frameLocator('iframe[title="Expo download approval"]');
@@ -131,6 +134,7 @@ test('phone QR shares one linked app over LAN and stops it on close, then opens 
   await cp(localSdk, join(data, 'expo', sdk), { recursive: true, mode: 2,
     filter: (path) => dirname(path) !== localSdk || !basename(path).startsWith('build-') });
   const warmWorkspace = await browser.newPage({ viewport: { width: 990, height: 970 } });
+  await bindShellSession(warmWorkspace.context(), shell);
   await warmWorkspace.goto(shell.url + '/workspace?app=' + single.id);
   await warmWorkspace.getByRole('tab', { name: 'Preview' }).click();
   // Owner 12-10: an Expo app's phone panel shows the QR by itself, with no Show click.

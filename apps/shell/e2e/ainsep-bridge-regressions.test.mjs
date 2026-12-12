@@ -47,7 +47,7 @@ test('AINSEP internal gates validate and forward the nested browser envelope', a
 });
 
 async function lane(t) {
-  const { url, profile, isolated } = await actionFixture(t, { sandbox: true, probeCodex: true });
+  const { sessionHeaders, url, profile, isolated } = await actionFixture(t, { sandbox: true, probeCodex: true });
   for (const engine of ['claude', 'codex']) {
     const file = join(dirname(profile), 'bin', engine);
     const old = await readFile(file, 'utf8');
@@ -68,7 +68,7 @@ async function lane(t) {
     const token = Buffer.from(JSON.stringify({ out, operations })).toString('base64url');
     const message = 'Fixture tool roster ' + randomUUID() + '\nBridge audit ' + token;
     const response = await fetch(url + '/api/tools/call', {
-      method: 'POST', headers: { origin: url, 'content-type': 'application/json',
+      method: 'POST', headers: { ...sessionHeaders(), origin: url, 'content-type': 'application/json',
         'sec-fetch-site': 'same-origin', accept: 'text/event-stream' },
       body: JSON.stringify({ tool: 'agent.reply', input: { prompt: message, message, windowId: randomUUID(),
         threadId: randomUUID(), replyId: randomUUID(), selection: {

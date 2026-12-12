@@ -1,3 +1,4 @@
+import { bindShellSession } from '../../apps/shell/server/browser-session.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -84,9 +85,10 @@ async function runCase(dir, run, item, { headless, seconds, engine }) {
     Object.assign(process.env, { JENZI_PORT: '5820', JENZI_PORT_RANGE: '5820-5829', JENZI_CDP_PORT: 'off',
       JENZI_SHELL_DATA_DIR: profile, JENZI_TRACE_SQLITE: run.trace, JENZI_TRACE_SCENARIO: scenario });
     shell = await startShell();
-    const { call } = shellTools(shell.url);
+    const { call } = shellTools(shell);
     const models = await inventory(call, engine);
     const page = await check.page();
+    await bindShellSession(page.context(), shell);
     const allowDownloads = item.checks.includes('ios-bundle') || item.checks.includes('add-item');
     await Promise.race([
       watchApprovals(page, result.approvals, { allowDownloads }),

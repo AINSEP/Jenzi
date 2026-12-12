@@ -147,7 +147,7 @@ export async function startShell({
     throw error;
   }
   markStartup('vite', 'end');
-  return { url, readApp: api.readApp, memoryPreviews: api.memoryPreviews, stopPhonePreview: api.stopPhonePreview,
+  return { url, sessionHeaders: api.sessionHeaders, readApp: api.readApp, memoryPreviews: api.memoryPreviews, stopPhonePreview: api.stopPhonePreview,
     closePreviewWindow: api.closePreviewWindow, close: async () => { await Promise.all([api.close(), closeVite(server)]); } };
 }
 

@@ -8,7 +8,7 @@ import { bindLocalIntegrations, describePluginRefusal } from './composition/add-
 import { followPluginActivation, providerActivations } from './composition/bridges/plugins-agent-plugins.ts';
 import { seedJenziGuidance } from './agent-guidance.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { redactSecrets, resolveApproval, ToolInputError } from '@jini-ai/core';
 import type { NativeFolderPicker } from '@jini-ai/cms/fs-files/native-folder-picker';
 import type { AgentEvent } from '@jini-ai/chat/core';
@@ -99,6 +99,15 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
   linkedPreview?: LinkedPreviewListeners; agyConfigHome?: string; pluginSurfaceHandlers?: PluginSurfaceHandlers; skillFetch?: typeof fetch;
   providerAdapters?: import('@jini-ai/agent-runtime/providers/tool-turn').ProviderTurnAdapters; externalMcpTestOrigin?: string; shippingTransport?: ShippingTransport; readMemorySnapshot?: ReadMemorySnapshot;
 }) {
+  // Only the in-process launcher gets this capability. Public HTML, CLI children and
+  // profile files must never carry it. Consume it before forwarding to any adapter.
+  const secret = randomBytes(32).toString('base64url');
+  const sessionHeaders = () => ({ 'x-jenzi-session': secret });
+  function authenticated(request: IncomingMessage) {
+    const supplied = request.headers['x-jenzi-session'];
+    delete request.headers['x-jenzi-session'];
+    return supplied === secret;
+  }
   const observability = await createObservability(dataDir);
   const { reporter, ingress } = observability;
   function refusal(error: unknown): { status: number; body: { error: string; code?: string } } | undefined {
@@ -752,7 +761,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
   }
 
   async function pluginSurfaceRequest(request: IncomingMessage, response: ServerResponse, path: string, asset: boolean) {
-    if (request.headers.host !== new URL(origin).host) return json(response, 403, { error: 'This action requires the local Jenzi shell.' });
+    if (!authenticated(request) || request.headers.host !== new URL(origin).host) return json(response, 403, { error: 'This action requires the local Jenzi shell.' });
     if (asset) {
       const match = /^\/api\/plugin-assets\/([^/]+)\/([^/]+)\/(.+)$/.exec(path);
       if (!match) return json(response, 404, { error: 'Plugin asset not found.' });
@@ -844,7 +853,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     if (!isTool && !isPreview && !isTerminal && !isAttachment && !isDesign && !isExecution && !isProvider) return next();
     const fromShell = request.headers.origin === origin ||
       ((isPreview || isTerminal || isDesign || isExecution || isProvider) && request.method === 'GET' && request.headers['sec-fetch-site'] === 'same-origin');
-    if (request.headers.host !== new URL(origin).host || !fromShell) {
+    if (!authenticated(request) || request.headers.host !== new URL(origin).host || !fromShell) {
       json(response, 403, { error: 'This action requires the local Jenzi shell.' });
       return;
     }
@@ -1084,7 +1093,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     return { sharedAppIds, owned: metro ? [{ ...metro, kind: 'metro' }] : [] };
   }
 
-  return { handle, readApp: projects.readApp, memoryPreviews, stopPhonePreview: projects.stopPhonePreview, closePreviewWindow, async close() {
+  return { handle, sessionHeaders, readApp: projects.readApp, memoryPreviews, stopPhonePreview: projects.stopPhonePreview, closePreviewWindow, async close() {
     shutdown.abort();
     for (const view of previewViews.values()) clearTimeout(view.expiry);
     await Promise.allSettled([terminals.close(), agents.dispose(), ...pending]);
