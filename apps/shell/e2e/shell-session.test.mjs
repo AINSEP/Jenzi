@@ -59,6 +59,9 @@ test('locking from Settings gives only the shell an HttpOnly cookie and shows a 
   assert.ok(token.length >= 32);
   const cookies = await tab.context().cookies(url + '/api/tools/call');
   assert.ok(cookies.some(c => c.httpOnly && c.sameSite === 'Strict' && c.expires === -1));
+  const cookie = cookies.find(c => c.name.startsWith('jenzi_session_'));
+  assert.equal((await post(url, { cookie: cookie.name + '=' + cookie.value })).status, 200);
+  assert.equal((await post(url, { authorization: 'Bearer invalid' })).status, 403);
   const headers = { origin: url, 'sec-fetch-site': 'same-origin' };
   assert.equal((await post(url, headers)).status, 403, 'Host and Origin alone do not authenticate a locked request');
   assert.equal(await upgrade(url, headers), 403);
@@ -78,6 +81,10 @@ test('locking from Settings gives only the shell an HttpOnly cookie and shows a 
   assert.equal((await post(url, auth)).status, 403, 'a restart rotates the token');
   const fresh = await page('/settings?tab=agents');
   await fresh.getByLabel('MCP token', { exact: true }).waitFor();
+  await fresh.getByRole('button', { name: 'Unlock local access' }).click();
+  await fresh.frameLocator('iframe[title="Confirm action"]').getByRole('button', { name: 'Allow once' }).click();
+  await fresh.getByRole('button', { name: 'Lock local access', exact: true }).waitFor();
+  assert.equal((await post(url)).status, 200);
 });
 
 test('the agent locks without approval but only a confirmed unlock persists', { timeout: 90_000 }, async t => {

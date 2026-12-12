@@ -82,9 +82,9 @@ export async function localAccessPolicy(dataDir: string, origin: string, ownerId
     const hooks = {
       scopeKind: 'instance' as const, scopeId: 'jenzi', domain: 'local-access',
       readPermission: 'local-access.read', mutatePermission: 'local-access.unlock',
-      computePlan: async () => ({ planHash: 'unlock/' + revision, details: { revision } }),
+      computePlan: async () => ({ planHash: revision, details: { mode: 'open' } }),
       resolveActorClassIdentity: async () => ownerId,
-      executeMutation: ({ details }: { details: { revision: string } }) => commit('open', signal, details.revision),
+      executeMutation: ({ planHash }: { planHash: string }) => commit('open', signal, planHash),
     };
     const context = { deps, principalId: ownerId, principalKind: 'user', hooks, signal };
     const { planId, planHash } = await plan(context);

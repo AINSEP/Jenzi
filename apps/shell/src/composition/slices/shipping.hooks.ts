@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
 import { createRespawnPolicy } from '@jini-ai/sidecar/respawn-policy';
 import { watchSourcePushReceipt, type ShippingBackupPort, type SourcePushReceipt } from '@jenzi/shipping/react';
 import { invoke, shellWindowId } from '../../shared/api';
-import type { WindowEvent } from '../../shared/contracts';
+import { useConfirmedAction } from './confirmation.hooks';
 
 function useSourcePushReceipt(id: string) {
   const [received, setReceived] = useState<{ id: string; receipt: SourcePushReceipt | null }>();
@@ -49,38 +49,13 @@ function useSourcePushReceipt(id: string) {
 
 export function useShippingPush(id: string) {
   const receipt = useSourcePushReceipt(id);
-  const current = useRef<AbortController>(null);
-  const [confirmation, setConfirmation] = useState<{ token: string; html: string }>();
-  useEffect(() => () => current.current?.abort(), [id]);
+  const action = useConfirmedAction(id);
   const port: ShippingBackupPort = {
     plan: ({ owner, repo, branch }) => invoke('shipping.push_plan', { id, windowId: shellWindowId(), repo: owner + '/' + repo, branch }),
-    async push({ planId }) {
-      const controller = new AbortController();
-      current.current?.abort();
-      current.current = controller;
-      try {
-        const response = await fetch('/api/tools/call', { method: 'POST', signal: controller.signal,
-          headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-          body: JSON.stringify({ tool: 'shipping.push', input: { id, planId, windowId: shellWindowId() } }) });
-        if (!response.ok || !response.body) throw new Error('Ship could not open the source push.');
-        // Chromium has iterable response bodies. The shell's DOM types omit DOM.AsyncIterable.
-        const source = response.body as ReadableStream<Uint8Array> & AsyncIterable<Uint8Array>;
-        for await (const frame of decodeSseStream({ source })) {
-          if (frame.event === 'window') {
-            const event: WindowEvent = JSON.parse(frame.data);
-            if (event.type === 'confirmation') setConfirmation(event.html ? { token: event.token, html: event.html } : undefined);
-          }
-          if (frame.event === 'error') throw new Error(JSON.parse(frame.data).error);
-          if (frame.event === 'result') return JSON.parse(frame.data);
-        }
-        throw new Error('No push result returned. Check the GitHub branch before planning again.');
-      } finally {
-        if (current.current === controller) {
-          current.current = null;
-          setConfirmation(undefined);
-        }
-      }
-    },
+    push: ({ planId }) => action.run('shipping.push', { id, planId }, {
+      open: 'Ship could not open the source push.',
+      incomplete: 'No push result returned. Check the GitHub branch before planning again.',
+    }),
   };
-  return { port, confirmation, receipt, close: () => setConfirmation(undefined) };
+  return { port, receipt, confirmation: action.confirmation, close: action.close };
 }

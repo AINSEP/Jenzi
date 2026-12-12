@@ -16,6 +16,7 @@ export interface ChatDockPorts extends ConfirmationTransport {
   statusOf: (error: unknown) => number | undefined;
   isAppId: (id: string) => boolean;
   readPageContext: () => unknown;
+  refreshLocalAccess: () => void;
   refreshExecution: () => void;
   completeWindowTurn: (appId: string | undefined, landing: Landing | undefined) => void;
   execution: {

@@ -57,7 +57,11 @@ export type WorkspaceSnapshot = WorkspaceSource & {
 export const phonePreviewOperation = 'workspace.phone_preview';
 export type PhonePreviewStatus = 'pending' | 'ready' | 'stopped' | 'sdk-required';
 export type AgentReply = { text: string; workspace?: WorkspaceSource; app?: AppSummary; error?: string; errorId?: string };
+export type LocalAccessSession = { mode: 'open' } | { mode: 'locked'; mcpToken: string };
 export type Operations = DesignOperations & ChatOperations & {
+  'settings.local_access.get': { input: Record<string, never>; output: { mode: 'open' | 'locked' } };
+  'settings.local_access.session': { input: Record<string, never>; output: LocalAccessSession };
+  'settings.local_access.set': { input: { mode: 'locked' }; output: LocalAccessSession };
   'observability.status': { input: Record<string, never>; output: { enabled: boolean; serviceName: string | null; canSendTestError: boolean; exportEnabled: boolean; capturing: boolean } };
   'plugins.list': { input: Record<string, never>; output: { plugins: PluginSummary[] } };
   'plugins.install': { input: { path: string }; output: PluginSummary };

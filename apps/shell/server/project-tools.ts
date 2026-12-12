@@ -529,6 +529,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (tool === 'settings.local_access.set') {
       const result = await access.set(input.mode, signal, scope.onConfirm);
       scope.onLocalAccessChanged?.(result.mode);
+      if (result.mode === 'locked' && scope.windowId) {
+        scope.onLanding?.({ type: 'navigate', route: pagePaths.settings + '?tab=agents', actor: 'agent' });
+      }
       return result;
     }
     if (tool === 'observability.status') return observability.status();

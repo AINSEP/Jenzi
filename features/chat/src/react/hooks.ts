@@ -447,6 +447,7 @@ function bindWindowDecoder({ ports, config }: { ports: ChatDockPorts; config: Sc
         else confirmations.delete(event.token);
         onConfirmation(event);
       } else if (event.type === 'terminal') onTerminalAction(event);
+      else if (event.type === 'local-access') ports.refreshLocalAccess();
       else if (event.type === 'execution-settings') ports.refreshExecution();
       else if (event.type === 'navigate' || event.type === 'history') landing = event;
     }

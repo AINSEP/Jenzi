@@ -26,6 +26,9 @@ const chat = { exempt: 'owner-chat', reason: 'Manages the owner’s conversation
 const transport = { exempt: 'transport', reason: 'Internal shell transport.' } as const;
 
 export const parity = {
+  'settings.local_access.get': { tool: 'settings.local_access.get' },
+  'settings.local_access.set': { tool: 'settings.local_access.set' },
+  'settings.local_access.session': { exempt: 'owner-setting', reason: 'Only the launched shell displays the MCP token.' },
   'execution.selection': { tool: 'settings_set_value' },
   'execution.credential': { exempt: 'owner-setting', reason: 'Provider key entry and disconnect belong to the owner’s secure form.' },
   'observability.open': { tool: 'shell.open_page' },

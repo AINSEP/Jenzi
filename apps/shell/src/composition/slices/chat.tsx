@@ -23,6 +23,7 @@ const ports: ChatDockPorts = {
   statusOf: error => error instanceof ApiError ? error.status : undefined,
   isAppId: id => appIdPattern.test(id),
   readPageContext,
+  refreshLocalAccess: () => publishSettingsRefresh(['local-access']),
   refreshExecution: () => publishSettingsRefresh([EXECUTION_NAMESPACE]),
   completeWindowTurn(appId, landing) {
     publishContentRefresh({ resources: ['trash', 'secrets', 'appearance', ...(appId ? [appAdminPath(appId, 'content', true)] : [])] });
