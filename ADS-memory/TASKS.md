@@ -34,7 +34,8 @@ Spec: `ADS-memory/specs/web-mobile-both/spec.md`. The owner approved it on 2026-
   - [ ] Adopt from Jini when jini-release-queue.md lists them published: typed error text with ids, tool-catalog cache, trace parentTrace, @jini-ai/ui browser tracing, plugin-skill alwaysLoaded; and the replayed agent plugins 0.3.0 (steward sends the npm version; then drop the ignored-errors.md:40 pin).
 - 2026-12-11 evening (branch `jenzi/real-ai-evals-1211`): real-AI evals; Codex fixed bugs 0-3 and is doing gap-audit steps 1-2 (`codex-jobs/full-app-steps-1-2-1211.md`). Designs done, not built: app modules incl. /ai (`reports/plans/app-modules-design.md`), Google Play + App Store plugins (`reports/plans/app-store-plugins-design.md`), gap audit (`reports/plans/full-app-gap-audit.md`).
   - [ ] Owner 12-11 TODO (later, low priority): add **Desktop** as a third face next to Web and Phone (UI pattern + Preview + build). Owner notes their desktop apps are complex; design first (likely wrap the web face in Tauri/Electron vs React Native macOS/Windows).
-  - [ ] Owner decisions open: build store-plugin step 1 (fake stores) now?; Pages off hold for web publish?; phone builds in Expo cloud or Mac?
+  - [x] Owner 12-11 DECIDED: phone builds run in **Expo's cloud (EAS Build) first**; fall back to the Mac only when the cloud can't do it.
+  - [ ] Owner decisions open: build store-plugin step 1 (fake stores) now?; start web publishing (Pages, on hold) now?
 - [x] CI red from today: "closing the shell during the first dependency scan" (EACCES on the read-only guidance plugins). The test was wrong, not the shell; fixed in 73e297b, green in CI.
 - [x] Four e2e tests each copy the "make agent/guidance writable before deleting the profile" step. Make it one shared e2e helper. (4d7ee95; action-fixture's own copy folded in 9606ff0)
 - [x] Metro came up on 5419, not 5418 as the port plan says. (e28c280: naming the default range 5410-5419 dropped the owner pins)
