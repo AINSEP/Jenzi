@@ -27,6 +27,7 @@ const skip = {
   'show-the-result': 'checks the real linked Expo export',
 };
 const failed = [], completedFixtures = [], proven = new Map();
+let tracedFiles = 0;
 console.log(`Shard ${index + 1}/${count}: ${shard.files.length} files, ${Math.round(shard.seconds / 60)} measured minutes of tests`);
 for (const file of shard.files) {
   const name = basename(file).replace(/\.(test|spec)\.(mjs|ts)$/, '');
@@ -45,6 +46,7 @@ for (const file of shard.files) {
   for (const key of ['JENZI_PLUGIN_LIVE_ENGINE', 'JENZI_E2E_REPO_LOCAL', 'JENZI_PORT', 'JENZI_PORT_RANGE', 'JENZI_SHELL_DATA_DIR']) delete env[key];
   // Only the isolated, scripted e2e children inherit the shard trace. Never pass provider credentials.
   if (isE2E(file) && env.JENZI_TRACE_SQLITE) {
+    tracedFiles++;
     for (const key of Object.keys(env)) {
       if (/(?:_API_KEY|_AUTH_TOKEN|_OAUTH_TOKEN|_ACCESS_TOKEN|_SECRETS_KEY)$/.test(key)) delete env[key];
     }
@@ -75,4 +77,20 @@ writeFileSync(join(artifacts, 'covered-tools.json'), JSON.stringify({ files: com
 if (failed.length) {
   console.error('Failed test files:\n' + failed.join('\n'));
   process.exitCode = 1;
+}
+if (tracedFiles) {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { JENZI_TRACE_SQLITE: path, JENZI_TRACE_SCENARIO: scenario = 'dev', GITHUB_SHA: sha } = process.env;
+  assert.ok(existsSync(path), `${tracedFiles} traced e2e files ran but no SQLite trace was written at ${path}`);
+  // A failed migration can leave an empty file. Verify the shard's rows without creating a database.
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    const counts = {};
+    for (const table of ['runs', 'turns', 'tool_calls', 'spans', 'errors']) {
+      counts[table] = db.prepare(`SELECT count(*) AS n FROM ${table} WHERE app = 'jenzi' AND scenario = ? AND (? IS NULL OR "commit" = ?)`)
+        .get(scenario, sha ?? null, sha ?? null).n;
+    }
+    console.log(`SQLite trace ${path} (${tracedFiles} e2e files, ${scenario})`, counts);
+    assert.ok(counts.runs, `No Jenzi runs recorded for ${scenario} in ${path}`);
+  } finally { db.close(); }
 }
