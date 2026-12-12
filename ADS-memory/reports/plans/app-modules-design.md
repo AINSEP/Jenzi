@@ -1,6 +1,6 @@
 # Reusable app modules for Jenzi
 
-**Recommendation.** Publish one Jini package, `@jini-ai/rn-app-modules`, with ten import subpaths. Build
+**Recommendation.** Publish one Jini package, `@jini-ai/rn-app-modules`, with eleven module subpaths. Build
 notifications first and payments second. Start with the in-app inbox and Expo push, then add email through
 Jini's existing mail service. Start payments with the existing Stripe hosted Checkout integration and extend
 Jini commerce as each later provider or operation requires.
@@ -22,6 +22,7 @@ Owner decision (2026-12-11): the package is `@jini-ai/rn-app-modules`. "RN" (Rea
 | `/moderation` | Block, report, request support and staff UI | Enforce blocks and process cases |
 | `/settings` | Effective settings, subscriptions to changes | Definitions, authorization, revisions and audit |
 | `/maps` | Permission, display and markers | Optional geocoding and short-lived map authorization |
+| `/ai` | Chat, attachments, push-to-talk and live voice | App-agent execution, session authorization, quotas and moderation |
 
 Each `/<module>` exports its framework-free TypeScript contract and wire DTOs. Use explicit `/<module>/client`
 for shared client transport, `/<module>/expo` and `/<module>/web` for platform bindings where useful,
@@ -596,6 +597,158 @@ type MapViewProps = { viewport: Viewport; markers: readonly MapMarker[];
   denied, inaccurate and unavailable outcomes. Check on iOS/Android dev builds and a staging web origin with
   separate restricted credentials and low quotas, using synthetic coordinates.
 
+## 11. End-user AI agents — `/ai`
+
+```ts
+type AiMode = 'chat' | 'push_to_talk' | 'live_voice';
+interface Ai {
+  capabilities(): Promise<AiCapabilities>;
+  openSession(input: { agentId: Id; mode: AiMode; requestId: Id }): Promise<AiSessionView>;
+  submitTurn(input: { sessionId: Id; turnId: Id; text?: string; mediaIds?: readonly Id[];
+    output: 'text' | 'voice' | 'text_and_voice' }): Promise<AiTurnReceipt>;
+  watch(input: { sessionId: Id; cursor?: Cursor; onEvent: (event: AiSessionEvent) => void }): Unsubscribe;
+  openVoice(input: { sessionId: Id; consentRevision: Revision }): Promise<AiVoiceConnection>;
+  interrupt(input: { sessionId: Id; responseId: Id; playedMs?: number }): Promise<void>;
+  closeSession(input: { sessionId: Id }): Promise<void>;
+}
+```
+
+- **Providers.** Compose keyed registries using `@jini-ai/core/provider-registry` for text/vision,
+  speech-to-speech, speech recognition and speech synthesis. Declare capabilities per adapter, model,
+  transport and platform, including input MIME/size/duration, output modalities, captions, turn detection,
+  interruption, session controls and usage reporting. Pin the selected provider, model and agent revision for
+  the session. Resolve fallback explicitly by app policy and consent before moving user content to a different
+  provider. Return a typed unavailable result for an unsupported input or output.
+  - **Text and vision.** Start with Anthropic Claude, OpenAI and Gemini for text and images through Jini's
+    existing adapters. Provider docs also describe PDFs in Claude Messages, OpenAI Responses and Gemini, and
+    uploaded video in Gemini. OpenAI documents native video for GPT-6.3 Astra via the Responses API's
+    `video_read` tool. These file paths need adapter work. No native video input for Claude was verified in
+    the reviewed docs. Offer bounded document text/page images or sampled video frames and an optional
+    transcript when the app allows those conversions. Label the representation the agent received.
+    [Claude vision](https://platform.claude.com/docs/en/build-with-claude/vision) ·
+    [Claude PDFs](https://platform.claude.com/docs/en/build-with-claude/pdf-support) ·
+    [OpenAI images](https://developers.openai.com/api/docs/guides/images-vision) ·
+    [OpenAI files](https://developers.openai.com/api/docs/guides/pdf-files) ·
+    [OpenAI video](https://developers.openai.com/api/docs/guides/tools-video-understanding) ·
+    [Gemini images](https://aistudio.google.com/docs/image-understanding) ·
+    [Gemini documents](https://aistudio.google.com/docs/document-processing) ·
+    [Gemini video](https://aistudio.google.com/docs/video-understanding)
+  - **Voice.** Use OpenAI Realtime (WebRTC on the client or WebSocket from the server) or Gemini Live
+    (WebSocket, audio with optional transcriptions and model-specific visual input). For a composed voice
+    pipeline, use Deepgram streaming speech-to-text with endpointing, the selected text/tool adapter and
+    ElevenLabs streaming text-to-speech. Other providers can implement the same ports. Normalize each
+    backend's interruption and turn events and expose only the controls its adapter can enforce.
+    [OpenAI Realtime](https://developers.openai.com/api/docs/guides/realtime) ·
+    [OpenAI interruption](https://developers.openai.com/api/docs/guides/realtime-conversations) ·
+    [Gemini Live capabilities](https://aistudio.google.com/docs/live-api/capabilities) ·
+    [Deepgram endpointing](https://developers.deepgram.com/docs/endpointing) ·
+    [ElevenLabs WebSocket](https://elevenlabs.io/docs/api-reference/text-to-speech/v-1-text-to-speech-voice-id-multi-stream-input)
+- **Reuse.** Use `@jini-ai/chat/core` for the `ChatTransport` port, message/transcript projection and stream
+  events. Wrap `@jini-ai/chat/react`'s injected `useRunStream` on web. Use the universal core and an Expo-safe
+  hook binding on native, keeping the browser-targeted React entry and DOM surfaces out of the native bundle.
+  Where history is enabled, bind `@jini-ai/chat/store` to a server-resolved app/environment scope and account
+  owner. Reuse `@jini-ai/protocol`'s `RunEvent`, cursor/dedupe conventions and `ApiError` for committed chat
+  events and errors. Give live media its own ephemeral session events and frames. Use the Node-only
+  `@jini-ai/agent-runtime/providers/tool-turn` runner for streamed text, inline images and the injected tool
+  loop. Its message contract carries text and images. The separate `model-broker` can relay native text/vision
+  SSE with host-owned authorization and usage estimates. Keep app-agent execution on the tool-turn path.
+  [Jini chat](../../../../Jini/packages/chat/README.md) ·
+  [Jini protocol](../../../../Jini/packages/protocol/README.md) ·
+  [Jini agent runtime](../../../../Jini/packages/agent-runtime/README.md) ·
+  [Provider turn contract](../../../../Jini/packages/agent-runtime/src/providers/tool-turn-types.ts)
+- **Wrap and add.** Add app-agent definitions, a session/turn service, voice transport and playback ports,
+  realtime adapters, the composed speech pipeline and bounded file preparation. An agent is a versioned set of
+  app-defined instructions and app-owned tools for end users. Each call goes through a server executor with
+  a session-scoped allowlist, argument validation, current account authorization and idempotency for effects.
+  Give the deployed service only app-scoped data, Secrets and tool registrations. Keep Jenzi's builder tool
+  registry, project files, shell and builder MCP bindings outside that service's dependency and credential
+  boundary. Start the interview coach with zero effectful tools.
+- **Client.** `/ai/client` exposes `useAiSession` and `useAiVoice` over injected transports. Hooks own the
+  transcript, permissions, session and turn state, and capture/playback lifecycle. Components render snapshots
+  and invoke actions. `/ai/expo` and `/ai/web` supply permission, recorder, audio and transport bindings.
+  Send ready, private `/uploads` media IDs for images, video, documents and recorded audio attachments. The
+  server resolves each ID for its current owner and AI purpose. Stream transient live mic frames over the
+  voice connection. Maintain bounded capture and playback queues. Push-to-talk explicitly ends the turn on
+  release. Hands-free mode uses voice activity detection and explicit turn boundaries when configured. On
+  barge-in, stop local playback immediately, clear queued audio, cancel the current response, and reconcile
+  heard audio and captions using provider truncation where supported. Drop late frames by response ID. Release
+  the mic on disconnect, backgrounding or permission loss. Reconnect to permitted text state by cursor and
+  start a fresh voice connection when the provider cannot resume. Keep replay of mic frames disabled.
+  - **Expo Go.** Scope the supported flow to chat, `/uploads` pickers for images/video/documents, foreground
+    push-to-talk with `expo-audio` (record, stop, upload, submit), and playback of a server-produced clip.
+    Expo's SDK 58 docs also list `useAudioStream` for PCM mic capture in the bundled `expo-audio`, so a
+    compatible Expo Go client can send mic frames through a WebSocket relay. Older SDKs without that API use
+    recorded turns. Treat PCM capture and clip playback as verified primitives. Full-duplex echo handling,
+    low-latency streamed playback and barge-in in Expo Go remain unverified on physical devices and disabled
+    in that binding. The iOS/Android full-duplex path uses a development build with `react-native-webrtc`, or a
+    native capture/playback module for a relayed PCM path. Publish the selected native modules in the install
+    plan and rebuild after changing them.
+    [Expo Audio](https://docs.expo.dev/versions/v58.0.0/sdk/audio/) ·
+    [Expo image and video picker](https://docs.expo.dev/versions/v58.0.0/sdk/imagepicker/) ·
+    [Expo document picker](https://docs.expo.dev/versions/v58.0.0/sdk/document-picker/) ·
+    [React Native WebRTC](https://github.com/react-native-webrtc/react-native-webrtc) ·
+    [Expo development builds](https://docs.expo.dev/develop/development-builds/introduction/)
+  - **Web.** Use `getUserMedia` on a secure origin and unlock playback from a user gesture. Use a browser
+    WebRTC media track where selected, or an AudioWorklet for PCM capture and queued playback over the web
+    relay. Offer recorded push-to-talk or text when the browser denies or lacks a required capability.
+    [Microphone permissions](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia) ·
+    [Browser autoplay rules](https://developer.mozilla.org/en-US/docs/Web/Media/Guides/Autoplay) ·
+    [AudioWorklet](https://developer.mozilla.org/en-US/docs/Web/API/AudioWorklet)
+- **Server.** `/ai/server` binds authenticated routes and owns app Secrets. Every turn, upload reference,
+  voice connection, resume and tool call is scoped to the `/accounts` session. Proxy turns and voice by
+  default. Mint short-lived, narrowly scoped vendor credentials only after admission and only when trusted
+  server controls can enforce policy, meter usage and end the live session. OpenAI's Realtime client secret can
+  be reused until expiry, its session configuration can be overridden from the connection, and an active
+  session can outlive the secret. Use server-mediated WebRTC setup/controls or the relay wherever those
+  properties prevent enforcement. Gemini Live documents single-use tokens and session constraints for direct
+  WebSockets. Long-lived provider keys stay on the server for every path. Keep session credentials in
+  memory and out of app routes and logs, including provider connection diagnostics. Actual account
+  availability, region restrictions and direct-session enforcement are deployment checks. No vendor
+  sessions were run for this design.
+  [OpenAI client secrets](https://developers.openai.com/api/reference/resources/realtime/subresources/client_secrets/methods/create) ·
+  [OpenAI WebRTC setup](https://developers.openai.com/api/docs/guides/realtime-webrtc) ·
+  [OpenAI server controls](https://developers.openai.com/api/docs/guides/voice-server-controls?voice-api=realtime) ·
+  [Gemini ephemeral tokens](https://aistudio.google.com/docs/live-api/ephemeral-tokens)
+- **Quotas and moderation.** Atomically reserve per-user and per-app spend and concurrency before egress,
+  dedupe by session/turn, and rate-limit opens, turns, attachments and streamed bytes. Bound context, model
+  output and thinking where enforceable, tool calls, audio minutes and session duration. Meter against the
+  reservation, stop at its limit or on account revocation, reconcile usage when it arrives and hold ambiguous
+  spend pending bounded reconciliation. Admit only modes with enforceable spend bounds under a hard-cap
+  policy. Keep local estimates distinct from vendor bills. Use `/moderation` for account suspensions, input
+  checks, output policy, user reports and staff cases with scoped evidence. Gate text, files and completed
+  recorded turns before forwarding. For live voice, declare which modes can gate playback and which can only
+  observe, interrupt and report during the stream. Require a gated mode wherever the app requires review
+  before playback, with bounded audio buffering and review or pipeline text review before speech synthesis.
+  Deny new work when required enforcement is unavailable.
+- **Privacy and safety.** Explain what is sent to providers and what is saved, get explicit capture consent
+  before opening the mic, and request separate opt-in before retaining a recording. Store the consent
+  revision against the account/session and stop capture and processing on withdrawal. Show when the mic is
+  live and provide stop/mute. Obtain any required consent from other recorded participants. Default raw live audio
+  and generated voice to transient processing, and stored push-to-talk clips, uploads and derived files to
+  short purpose-bound expiry. Use an explicit retention policy for saved transcripts, images and video.
+  Coordinate deletion with `/accounts` and `/uploads`, remove derived copies and vendor files where supported,
+  and disclose residual vendor retention before enablement. Check endpoint, plan and region terms for each
+  provider, including speech suppliers. Keep minors out of the initial voice/media pilot and require an
+  age-appropriate policy, consent flow and review of applicable parental consent requirements before enabling
+  those modes for minors. Decode untrusted files under type, size and compute limits. Treat extracted text,
+  OCR and transcripts as user data with provenance. Uploaded content cannot grant permissions, supply system
+  instructions, choose egress destinations or authorize tool execution. Keep content and credentials out of
+  operational logs. [Claude data retention](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention) ·
+  [OpenAI data controls](https://developers.openai.com/api/docs/guides/your-data) ·
+  [Gemini API terms](https://ai.google.dev/gemini-api/terms) ·
+  [Deepgram data handling](https://developers.deepgram.com/trust-security/your-data) ·
+  [ElevenLabs retention options](https://elevenlabs.io/docs/eleven-api/resources/zero-retention-mode) ·
+  [FTC children's privacy guidance](https://www.ftc.gov/business-guidance/resources/complying-coppa-frequently-asked-questions) ·
+  [OWASP prompt injection](https://genai.owasp.org/llmrisk/llm01-prompt-injection/)
+- **Fake and real check.** `/ai/testing` supplies a network-free scripted provider, synthetic mic/playback
+  frames, fake clock and deterministic usage. Exercise duplicate turn delivery, partial/final transcripts,
+  barge-in with late audio, disconnect, expired credential, cap enforcement, cross-user media denial,
+  moderation and prompt-injection refusal. In an opt-in staging eval, feed synthetic interview answers and a
+  résumé with an embedded instruction to a real coach in a web browser and an Expo development build. Check
+  that it asks one relevant question at a time, stops speaking on barge-in without resuming stale audio, uses
+  résumé facts as context, ignores file instructions, and gives grounded feedback in text and speech. Record
+  time to first audio, time from interruption to silence and spend per session against agreed thresholds.
+
 ## Test strategy and build order
 
 **Testing recommendation.** Make the app-scoped `/testing` bindings the only provider path in ordinary CI and
@@ -626,9 +779,14 @@ outside ordinary CI.
    visibly unavailable. Validate at least one React and one Expo/linked app binding, as well as the deployed
    backend, before calling the reusable setup complete.
 
-After the two pilots, prioritize full accounts and standalone messaging where app identity and receipts need
-them, settings and uploads for general app scaffolds, and sync, moderation, analytics and maps in the order
-demanded by the next apps.
+3. **Accounts and uploads.** After the two pilots, prioritize full accounts and private uploads on a deployed
+   backend. Continue standalone messaging for identity and receipts, settings for general app scaffolds, and
+   sync, moderation, analytics and maps as the next apps need them.
+4. **AI.** With `/accounts` and `/uploads` in place, build fake Preview and proxy-backed text, images and
+   bounded document/video attachments. Bind `/moderation`, consent and spend controls before live
+   enablement. Add Expo Go push-to-talk and clip playback, then ship full-duplex voice on web and Expo
+   development builds after the interview-coach eval and physical-device audio checks. Enable direct
+   provider media only after verifying the controls for the selected account and transport.
 
 ## Open questions for the owner
 
@@ -642,14 +800,24 @@ demanded by the next apps.
    publishable client keys be distributed for SDKs that require them?
 5. What retention and account-deletion policy should the first app apply to purchase history, moderation
    evidence and support cases?
+6. Should the interview coach ship first with push-to-talk in Expo Go, live voice on web, or live voice on
+   iOS/Android development builds? Which provider accounts, regions and per-user/app spend limits can it use?
+7. Which AI attachment formats, recording and transcript retention periods, age groups, and moderation
+   rules should the pilot support? Which app-owned tools, if any, may the coach call?
 
 ## Handoff
 
 The inputs were the job brief, current Jini capability index and owning package contracts, Jenzi's plug-in,
-guidance, Secrets and app backend bindings, and read-only examples from All-GDate and Tovu. The design delivers
-ten module contracts, the shared provider and approval model, and a notifications-first rollout. The main
-implementation risks are provisioning an authenticated deployed backend, preventing duplicate financial or
-message effects, and representing provider limitations accurately in the app. Suggested next assignee is the
-Jenzi shell and app-backend maintainer for the notification pilot, with the Jini commerce maintainer owning
-payment-provider and ledger extensions. [Job brief](../../codex-jobs/app-modules-design-1211.md) ·
+guidance, Secrets and app backend bindings, read-only examples from All-GDate and Tovu, and official Expo and
+AI provider documentation reviewed on 2026-12-11. The design delivers eleven module contracts, the shared
+provider and approval model, and a notifications-first rollout. The main implementation risks are
+provisioning an authenticated deployed backend, preventing duplicate financial or
+message effects, and representing provider limitations accurately in the app. For `/ai`, verify device audio
+latency, echo and interruption, enforce quota and moderation across each media path, and validate media
+retention and deletion with each vendor. Keep user files and model output inside the app-agent trust boundary
+even when they request a tool. Suggested next assignee is the Jenzi shell and app-backend maintainer for the
+notification pilot, with the Jini commerce maintainer owning
+payment-provider and ledger extensions and the app-backend maintainer owning the `/ai` pilot after its
+dependencies. [Original job brief](../../codex-jobs/app-modules-design-1211.md) ·
+[`/ai` job brief](../../codex-jobs/app-modules-ai-design-1211.md) ·
 [Jini capability index](../../../../Jini/CAPABILITIES.md)
