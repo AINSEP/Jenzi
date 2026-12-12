@@ -27,7 +27,6 @@ import { buildToolCatalogQuery, createMemoryCatalogStoreFactory } from '@jini-ai
 import { createTurnTrace } from './turn-trace.ts';
 import { createAgentSessions, sessionKey } from './agent-sessions.ts';
 import { agyBridgeServer, createAgySetup } from './agy-setup.ts';
-import { bindCodexSessionStore } from './codex-session-store.ts';
 
 import { engineNames, type AgentInventory, type EngineId, type EngineSelection } from '../contract.ts';
 import type { BrowserSession, ChatRuntimePorts, RunScope, Snapshot } from './ports.ts';
@@ -104,7 +103,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   const env = { ...process.env };
   delete env.CLAUDECODE;
   delete env.CLAUDE_CODE_ENTRYPOINT;
-  const runtime = createNativeAgentRuntime({ env });
+  const runtime = createNativeAgentRuntime({ env }, { appDataDir: dataDir });
   const stateDir = join(dataDir, 'agent');
   const file = createDurableJsonFile({ ...createNodeDurableJsonPorts({}), filePath: join(stateDir, 'conversations.json'),
     notices: { prefix: '[Jenzi]', lockTimeout: () => 'Jenzi conversation storage is busy.' } });
@@ -115,7 +114,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   const agySetup = createAgySetup({ stateDir, configHome: agyConfigHome,
     connectors: { [agyBridgeServer]: bridge }, legacyConnector: legacyAgy });
   const attemptTiming = new AsyncLocalStorage<AttemptTiming>();
-  const bindingsWithCodex = bindCodexSessionStore(createAgentRuntimeBindings({ runtime }), dataDir, env.CODEX_HOME);
+  const bindingsWithCodex = createAgentRuntimeBindings({ runtime });
   const agentRuntime: typeof bindingsWithCodex = {
     ...bindingsWithCodex,
     strategies: { ...bindingsWithCodex.strategies, for(input) {

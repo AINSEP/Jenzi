@@ -16,7 +16,8 @@ export async function listMcpRoster(servers, onBrowserUse, browse, steps = []) {
       inbox.set(id, data => {
         clearTimeout(timeout);
         inbox.delete(id);
-        data.error ? reject(new Error(JSON.stringify(data.error))) : resolve(data.result);
+        if (data.error) reject(new Error(JSON.stringify(data.error)));
+        else resolve(data.result);
       });
       child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
     });

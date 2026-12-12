@@ -36,7 +36,7 @@ async function inventory(call, engine) {
 }
 
 export async function exercise(context) {
-  const { item, page, engine, models, result, seconds, trace } = context;
+  const { item, page, engine, models, seconds, trace } = context;
   const before = await prepare(context, item.seed);
   const turns = [];
   const guidance = item.checks.includes('pinned-guidance');

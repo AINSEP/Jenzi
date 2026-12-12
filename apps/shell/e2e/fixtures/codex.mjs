@@ -39,7 +39,7 @@ try {
   record({ roster: await listMcpRoster(servers, undefined, external, steps) });
 } catch (error) { record({ rosterError: error.message }); }
 for (const event of [
-  { type: 'thread.started', thread_id: randomUUID() },
+  { type: 'thread.started', thread_id: (args.includes('resume') && args.find(arg => /^[a-f0-9-]{36}$/.test(arg))) || randomUUID() },
   { type: 'turn.started' },
   { type: 'item.completed', item: { id: 'fixture', type: 'agent_message', text: 'Fixture engine replied.' } },
   { type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } },
