@@ -36,3 +36,7 @@ Every AI run, tool call, span and incident in a Jenzi dev or test run lands in a
 - No shims, no lint suppressions, no weakened checks, no new non-Jini dependencies (node:sqlite is built in).
 - One commit per step group, each with a `Root:` line where it fixes something.
 - Report: the files changed, the CI run URL and its result, and a trace-run excerpt from the CI artifact if one can be uploaded.
+
+## Addendum (Jini steward, after this task started)
+1. If Jenzi's existing provider host cannot take the `sqlite_trace` plugin, use the headless path in `ADS-memory/codex-jobs/inputs/jini-sqlite-trace-headless-adapter.md` (packaged manifest, digest check before import, contribution capture, registry, provider host). Do not hand-build `loadProviderPluginArtifact`'s SDK binding. Keep the digest check: refuse bytes that do not match the manifest.
+2. CI trace artifacts (step 8b): keep the capture mode at the README's redacted default, never full payloads; set `retention-days: 3` on the `traces-<shard>` upload; never trace with real user credentials in CI (the scripted engine and fixtures only).
