@@ -15,7 +15,7 @@ export async function bounded(work, ms, label) {
   } finally { clearTimeout(timer); }
 }
 
-export async function startCheck({ headless, onWatchdog }) {
+export async function startCheck({ headless, onWatchdog, onWarning = console.warn }) {
   let instance, watchdog;
   function arm(seconds) {
     clearTimeout(watchdog);
@@ -35,9 +35,23 @@ export async function startCheck({ headless, onWatchdog }) {
       return instance.browser.newPage({ viewport: { width: 1440, height: 950 }, reducedMotion: 'reduce' });
     },
     async close() {
-      try { await bounded(() => instance.server.close(), 5000, 'Browser shutdown'); }
-      finally {
-        if (instance.server.process().exitCode === null) instance.server.process().kill('SIGKILL');
+      // A heavy Preview can take a while to drain. The case watchdog remains
+      // armed until the browser server has actually stopped.
+      const slow = setTimeout(() => onWarning('Browser shutdown is taking longer than 5s'), 5000);
+      try {
+        try {
+          for (const context of instance.browser.contexts()) {
+            await Promise.all(context.pages().map(page => page.close()));
+            await context.close();
+          }
+          await instance.browser.close();
+        } finally { await instance.server.close(); }
+      } catch (error) {
+        const child = instance.server.process();
+        if (child.exitCode === null && !child.signalCode) child.kill('SIGKILL');
+        throw error;
+      } finally {
+        clearTimeout(slow);
         clearTimeout(watchdog);
       }
     },

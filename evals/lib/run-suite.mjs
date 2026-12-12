@@ -59,7 +59,7 @@ async function runCase(dir, run, item, { headless, seconds, engine }) {
   const started = Date.now();
   const scenario = run.scenario + '/' + item.id;
   const trace = openTrace(run.trace, scenario);
-  const result = { id: item.id, status: 'fail', checked: [], evidence: [], approvals: [], runs: [], incidents: [] };
+  const result = { id: item.id, status: 'fail', checked: [], evidence: [], warnings: [], approvals: [], runs: [], incidents: [] };
   run.cases.push(result);
   function finish(error) {
     result.ms = Date.now() - started;
@@ -78,7 +78,10 @@ async function runCase(dir, run, item, { headless, seconds, engine }) {
   }
   let check, shell, scratch, failure;
   try {
-    check = await startCheck({ headless, onWatchdog: () => finish(new Error('Hard watchdog expired')) });
+    check = await startCheck({ headless, onWarning(message) {
+      result.warnings.push(message);
+      console.warn(item.id, message);
+    }, onWatchdog: () => finish(new Error('Hard watchdog expired')) });
     check.arm(seconds * item.turns.length + 480);
     scratch = await mkdtemp(join(tmpdir(), 'jenzi-eval-'));
     const profile = join(scratch, 'profile');

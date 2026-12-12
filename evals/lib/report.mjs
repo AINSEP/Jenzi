@@ -13,7 +13,7 @@ export function report(dir, run, result) {
   for (const c of run.cases) {
     const actual = c.runs.map(r => r.agent_id + '/' + r.model).join(' → ') || 'no traced model';
     lines.push(`- **${c.status}** ${c.id} · ${(c.ms / 1000).toFixed(1)}s · ${actual}`,
-      ...[...c.evidence, ...c.incidents, c.error?.split('\n')[0]].filter(Boolean).map(note => '  - ' + note));
+      ...[...c.evidence, ...c.warnings.map(note => 'Warning · ' + note), ...c.incidents, c.error?.split('\n')[0]].filter(Boolean).map(note => '  - ' + note));
   }
   writeFileSync(join(dir, 'report.md'), lines.join('\n') + '\n');
   console.log(result.id, result.status, result.ms + 'ms', ...result.evidence);
