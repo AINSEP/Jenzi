@@ -9,6 +9,12 @@ export const nativeLaunchOptions = {
 export const supportsMultiAgent = (agentId: string | null | undefined) => agentId === 'claude' || agentId === 'codex';
 
 export function launchOptions(preferSubagents: boolean | undefined, agentId: string | null | undefined, agyApproved = false, repair = false) {
+  // OpenCode is admitted only by the isolated eval profile. Give it an explicit
+  // scoped policy: adding the engine name alone would otherwise inherit the
+  // broad default branch and its native settings.
+  if (agentId === 'opencode') return { ...nativeLaunchOptions, cliParity: false, nativeToolAccess: false,
+    nativeCapabilities: { ...nativeLaunchOptions.nativeCapabilities, shell: false, fileWrite: false,
+      userMcp: false, userSettings: false, subagents: false, web: false, workflows: false } };
   // 0.7.8 requires the MCP switch on for admission. With native tools locked, both
   // package adapters stage only the app bridge and do not inherit personal MCP.
   // Ordinary Codex turns use the read-only sandbox and Jenzi bridge. Keep

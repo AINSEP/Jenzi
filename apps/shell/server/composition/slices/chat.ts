@@ -3,7 +3,7 @@ import { isNonArrayRecord, type Principal } from '@jini-ai/core';
 import { mapToolExecutionResult } from '@jini-ai/daemon/byok-meta-tool-result';
 import { createNodeDispatcher } from '@jini-ai/http-kit/node-bridge';
 import { META_TOOLS } from '@jini-ai/mcp';
-import { createChatAttachments, createAgentRuntime, createChatHistory, type TurnTrace } from '@jenzi/chat/server';
+import { assertEngineSelectionAdmitted, createChatAttachments, createAgentRuntime, createChatHistory, type TurnTrace } from '@jenzi/chat/server';
 import { runHostedTurn } from '@jenzi/ai-providers/server';
 import type { ProviderTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { appIdPattern, type WorkspaceSource } from '../../../src/shared/contracts.ts';
@@ -17,16 +17,17 @@ import { BadRequest, object, string, type AgentToolScope, type createProjectTool
 import type { attachInstalledSkills } from '../installed-extension-tools.ts';
 import { memoryToolDefinition, versions, type ShellObservability } from '../observability.ts';
 
+export { assertEngineSelectionAdmitted };
 export type ChatScope = AgentToolScope & { trace?: TurnTrace };
 export const operator: Principal = { id: 'jenzi-operator', roles: ['owner'] };
 const invalidInput = (message: string) => new BadRequest(message);
 const connector = (script: URL) => ({ command: process.execPath, args: [fileURLToPath(script)],
   env: process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {} as Record<string, string> });
 
-export function bindChat({ dataDir, repoRoot, origin, projects, portPlan, observability, agyConfigHome, providerAdapters, installedSkills }: {
+export function bindChat({ dataDir, repoRoot, origin, projects, portPlan, observability, agyConfigHome, providerAdapters, installedSkills, engineCredentials }: {
   dataDir: string; repoRoot: string; origin: string; projects: ReturnType<typeof createProjectTools>;
   portPlan: PortPlan; observability: ShellObservability; agyConfigHome?: string; providerAdapters?: ProviderTurnAdapters;
-  installedSkills?: ReturnType<typeof attachInstalledSkills>;
+  installedSkills?: ReturnType<typeof attachInstalledSkills>; engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>>;
 }) {
   const { reporter, sqlite, outbound } = observability;
   const history = createChatHistory(dataDir, projects.readApp, { isAppId: value => appIdPattern.test(value), invalidInput, object, string });
@@ -67,7 +68,7 @@ export function bindChat({ dataDir, repoRoot, origin, projects, portPlan, observ
         },
       });
     },
-  }, agyConfigHome);
+  }, agyConfigHome, engineCredentials);
   const { transport, ...store } = createChatAttachments(dataDir, invalidInput, routesFor => {
     const dispatcher = createNodeDispatcher({}, { reporter });
     const host = routeHost(() => Number(new URL(origin).port), reporter);

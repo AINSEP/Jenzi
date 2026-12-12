@@ -37,7 +37,30 @@ export function openTrace(path, scenario) {
   };
 }
 
-export function verifyTrace(runs, { engine, model }) {
+/**
+ * Extract positive runtime model receipts from the translated event stream.
+ * Only explicit status/model shapes count; a request echo or a default model
+ * name is never inferred from an arbitrary event.
+ */
+export function observedModelReceipts(events = []) {
+  const receipts = [];
+  for (const event of events) {
+    const data = event?.data ?? event;
+    if (!data || typeof data !== 'object') continue;
+    const model = data.kind === 'status' && (data.status === 'model' || data.label === 'model')
+      ? data.model ?? data.value ?? data.detail
+      : data.kind === 'model' ? data.model ?? data.value : undefined;
+    if (typeof model === 'string' && model.trim()) receipts.push({ model: model.trim(), runId: data.runId });
+  }
+  return receipts;
+}
+
+/**
+ * Verify the run/turn rows and, for OpenCode, a positive observed model.
+ * SQLite model fields can echo the requested setting, so they are necessary
+ * but not sufficient there. Missing or mixed receipts fail closed.
+ */
+export function verifyTrace(runs, { engine, model }, { observed = [] } = {}) {
   assert.ok(runs.length, 'No AI run in the SQLite trace');
   for (const row of runs) {
     assert.equal(row.agent_id, engine, 'Trace engine differs from picker');
@@ -46,4 +69,10 @@ export function verifyTrace(runs, { engine, model }) {
   }
   assert.equal(runs.at(-1).outcome, 'succeeded');
   assert.ok(runs.at(-1).turns.length, 'Missing model turn in trace');
+  if (engine !== 'opencode') return;
+  const sameRun = observed.filter(receipt => !receipt.runId || runs.some(row => row.run_id === receipt.runId));
+  const seen = sameRun.map(receipt => receipt.model);
+  assert.ok(sameRun.length && sameRun.every(receipt => receipt.model === model),
+    'No positive OpenCode model receipt for this run (' + (seen.length ? 'observed ' + [...new Set(seen)].join(', ') : 'missing_observed_model') +
+    '). The pinned 0.7.16 event surface must expose message.updated status/model; without that Jini upstream contract the live case fails closed.');
 }

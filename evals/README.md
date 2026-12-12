@@ -1,6 +1,6 @@
 # Jenzi chat evals
 
-Run **one file at a time on the owner's Mac** from the Jenzi checkout. Every real turn spends Codex credits through the normal ChatGPT CLI login. `codex` is the default and the only accepted engine. Never run these scenarios in CI or with API keys. Keep the usual HOME and CODEX_HOME. Do not copy sign-ins.
+Run **one file at a time on the owner's Mac** from the Jenzi checkout. Every real turn spends credits through a local CLI. `codex` is the default; `opencode` is admitted only for the reviewed web React scenario inside a disposable eval profile, with the exact `subq/subq-savant-1.4` model, the steward's SubQ slot and the shared SubQ lock. Never run these scenarios in CI. Keep the usual HOME and CODEX_HOME. Do not copy sign-ins.
 
 ## Before running
 
@@ -28,6 +28,17 @@ Choose **one** command. Wait for the report before starting another.
 | Switch between the first two Codex models in one chat | `node evals/run.mjs --scenario evals/scenarios/picker.json --engine codex` |
 | Answer a question without changing the seeded app | `node evals/run.mjs --scenario evals/scenarios/chat-only.json --engine codex` |
 
+The one OpenCode/Savant case reuses the web React scenario. It is headed, Mac-only and needs a steward-granted slot plus one free shared SubQ lock:
+
+```sh
+JENZI_EVAL_SUBQ_SLOT=<steward slot file> \
+JENZI_EVAL_SUBQ_LOCK_DIR=<shared .subq-lock directory> \
+node evals/run.mjs --scenario evals/scenarios/web-react.json \
+  --engine opencode --model subq/subq-savant-1.4
+```
+
+Only `SUBQ_API_KEY` is handed to that subprocess; it is never printed or saved. If the event stream has no positive model receipt for the run, the case fails closed instead of trusting the requested model echoed in SQLite.
+
 For the two new suites, use a headed browser and an interactive terminal with `JENZI_EVAL_HANDSETS=1`. At each phone checkpoint scan the displayed QR in Expo Go, perform the requested action on the named device and type `verified` only after seeing it work. The report ties owner confirmation to the app and revision. Without that confirmation the device check stays **unverified** and the runner exits 2 if there are no failures. The other phone cases check bundles only.
 
 Creation checks observe the actual destination before any reload. The two-turn cases inspect the saved changes after reload and require a second revision in the same app. Repair cases use Fix it, check one scoped write and require the shell to reject replay. The runtime case holds the picker save through the click and checks the selected model in the trace.
@@ -47,6 +58,7 @@ These commands are safe without sign-ins. Dry runs read JSON only. The self-test
 ```sh
 node evals/lib/chat-check.selftest.mjs
 node evals/run.mjs --scenario evals/scenarios/web-react.json --engine codex --dry-run
+node evals/run.mjs --scenario evals/scenarios/web-react.json --engine opencode --model subq/subq-savant-1.4 --dry-run
 node evals/run.mjs --scenario evals/scenarios/create-and-edit.json --dry-run
 node evals/run.mjs --scenario evals/scenarios/repair-faces.json --dry-run
 node --test development/ci/suite-plan.test.mjs

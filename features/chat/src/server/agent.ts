@@ -29,6 +29,7 @@ import { createAgentSessions, sessionKey } from './agent-sessions.ts';
 import { agyBridgeServer, createAgySetup } from './agy-setup.ts';
 
 import { engineNames, type AgentInventory, type EngineId, type EngineSelection } from '../contract.ts';
+import { admittedEngineIds, assertEngineSelectionAdmitted, opencodeEngineId } from './engine-admission.ts';
 import type { BrowserSession, ChatRuntimePorts, RunScope, Snapshot } from './ports.ts';
 
 const engineIds = Object.keys(engineNames) as EngineId[];
@@ -64,7 +65,7 @@ function toolCatalog(registry: Pick<ToolRegistry, 'list'>) {
   }, { includeSearchKeywords: false, includeDoc2query: false });
 }
 
-type AttemptTiming = { mode: 'fresh' | 'resume'; runId?: string; spawnAt?: number; mcpReadyAt?: number; firstTextAt?: number;
+type AttemptTiming = { mode: 'fresh' | 'resume'; agentId: EngineId; runId?: string; spawnAt?: number; mcpReadyAt?: number; firstTextAt?: number;
   completionAt?: number; agyApproved: boolean; onProgress: () => void };
 
 function isInsideRepo(repo: string, target: string) {
@@ -96,6 +97,7 @@ export async function ensureAgentWorkDir(dataDir: string, repoRoot: string) {
 /** Use the same native-runtime and assistant host composition as Tovu desktop. */
 export function createAgentRuntime<S extends Snapshot, B extends BrowserSession, Scope extends RunScope<S, B>>(
   dataDir: string, repoRoot: string, ports: ChatRuntimePorts<S, B, Scope>, agyConfigHome = homedir(),
+  engineCredentials: Partial<Record<'SUBQ_API_KEY', string>> = {},
 ) {
   type Host = AssistantHost<Scope>;
   type HostBindings = AssistantHostRequired<Scope, undefined, ChatMessage>;
@@ -109,6 +111,11 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   const env = { ...process.env };
   delete env.CLAUDECODE;
   delete env.CLAUDE_CODE_ENTRYPOINT;
+  // Keep the one allowlisted SubQ credential out of the shell-wide child
+  // environment. It is added back only to a trusted OpenCode launch below and
+  // is never logged or persisted.
+  const opencodeCredential = engineCredentials.SUBQ_API_KEY ?? env.SUBQ_API_KEY;
+  delete env.SUBQ_API_KEY;
   const runtime = createNativeAgentRuntime({ env }, { appDataDir: dataDir });
   const stateDir = join(dataDir, 'agent');
   const file = createDurableJsonFile({ ...createNodeDurableJsonPorts({}), filePath: join(stateDir, 'conversations.json'),
@@ -158,8 +165,14 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         runtime: {
           spawn: (input, options) => {
             const timing = attemptTiming.getStore();
-            const child = nodeSpawnPort(input, timing?.agyApproved
-              ? { ...options, env: { ...options?.env, JENZI_MCP_RECEIPTS: receipts } } : options);
+            let spawnOptions = options;
+            if (timing?.agyApproved) spawnOptions = { ...options, env: { ...options?.env, JENZI_MCP_RECEIPTS: receipts } };
+            // The SubQ key reaches only the admitted OpenCode subprocess, not
+            // the shell-wide environment every other CLI inherits.
+            if (timing?.agentId === opencodeEngineId && opencodeCredential) {
+              spawnOptions = { ...spawnOptions, env: { ...(spawnOptions?.env ?? runtime.hostEnv), SUBQ_API_KEY: opencodeCredential } };
+            }
+            const child = nodeSpawnPort(input, spawnOptions);
             if (timing) child.once('spawn', () => { timing.spawnAt ??= Date.now(); timing.onProgress(); });
             return child;
           },
@@ -242,7 +255,9 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   async function inventory(rescan: boolean, signal: AbortSignal, onAgent?: (row: AgentInventory) => void): Promise<AgentInventory[]> {
     const needsAgySetup = !await agySetup.approved();
     signal.throwIfAborted();
-    const agentIds = needsAgySetup ? engineIds.filter(id => id !== 'antigravity') : engineIds;
+    // OpenCode stays out of the picker unless this isolated eval profile admits it.
+    const admitted = admittedEngineIds(engineIds);
+    const agentIds = needsAgySetup ? admitted.filter(id => id !== 'antigravity') : admitted;
     const agents = new Map<EngineId, AgentInventory>();
     function publish(row: AgentInventory) {
       signal.throwIfAborted();
@@ -440,6 +455,9 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
 
   async function run(turn: Turn) {
     const { conversationId, previousReplyId, replyId, workspaceId, scope, signal, receivedAt } = turn;
+    // Revalidate here too: a direct run request must not bypass the picker gate.
+    try { assertEngineSelectionAdmitted(turn.selection); }
+    catch (error) { throw invalidInput((error as Error).message); }
     const isAgy = turn.selection.agentId === 'antigravity';
     const agyApproved = isAgy && await agySetup.approved();
     if (isAgy && !agyApproved) throw invalidInput('Approve Antigravity setup in the Jenzi chat before starting a turn.');
@@ -472,7 +490,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         previousReplyId: turn.message && replyId ? previousReplyId : undefined }) : undefined;
       binding = session?.binding;
       const runAttempt = (resume: string | null) => {
-        const timing: AttemptTiming = { mode: resume ? 'resume' : 'fresh', agyApproved, onProgress: turn.onProgress };
+        const timing: AttemptTiming = { mode: resume ? 'resume' : 'fresh', agentId: selection.agentId, agyApproved, onProgress: turn.onProgress };
         timings.push(timing);
         const execute = () => attempt({ turn: { ...turn, selection }, daemon, timing, resumeSessionId: resume }, { observeNativeTool });
         if (!tracing) return execute();

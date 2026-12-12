@@ -20,7 +20,7 @@ import { sendWebResponse } from '@jini-ai/http-kit/node-bridge';
 import { createConfirmationStore, renderConfirmationDocument } from '@jini-ai/ui/mcp-ui/surfaces';
 import { appFaces, FacesManifestError, summaryFaces, appIdPattern, engineNames, phonePreviewOperation, type AgentReply, type EngineId, type EngineSelection, type PreviewArtifact, type PreviewRuntimeReport, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { maxPreviewErrorLength, previewRenderFailureMessage, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
-import { bindChat, operator, type ChatScope } from './composition/slices/chat.ts';
+import { assertEngineSelectionAdmitted, bindChat, operator, type ChatScope } from './composition/slices/chat.ts';
 import { attachedFolders, bindFolders, FolderPickerBusy } from './composition/slices/chat-folders.ts';
 import { routeHost } from './daemon-http.ts';
 import { createObservability, type MemoryPreviews, type ReadMemorySnapshot } from './composition/observability.ts';
@@ -54,8 +54,13 @@ async function readJson(request: IncomingMessage): Promise<unknown> {
 function engineSelection(value: unknown): EngineSelection {
   const { agentId, model, reasoning } = object(value);
   if (typeof agentId !== 'string' || !Object.hasOwn(engineNames, agentId)) throw new BadRequest('Unknown agent engine.');
-  return { agentId: agentId as EngineId, model: model === undefined ? undefined : string(model, 130),
+  const selection: EngineSelection = { agentId: agentId as EngineId, model: model === undefined ? undefined : string(model, 130),
     reasoning: reasoning === undefined ? undefined : string(reasoning, 40) };
+  // Settings saves and run starts share this boundary. OpenCode must carry the
+  // isolated-profile admission and its exact model on both.
+  try { assertEngineSelectionAdmitted(selection); }
+  catch (error) { throw new BadRequest((error as Error).message); }
+  return selection;
 }
 
 function localExecutionSelection(local: Record<string, unknown>): ExecutionConfig['localCli'] {
@@ -95,10 +100,11 @@ function json(response: ServerResponse, status: number, value: unknown) {
 }
 
 /** Host browser actions and the PTY routes on the same loopback origin. */
-export async function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot }: {
+export async function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials }: {
   dataDir: string; repoRoot: string; origin: string; folderPicker: NativeFolderPicker; portPlan: PortPlan;
   linkedPreview?: LinkedPreviewListeners; agyConfigHome?: string; pluginSurfaceHandlers?: PluginSurfaceHandlers; skillFetch?: typeof fetch;
   providerAdapters?: import('@jini-ai/agent-runtime/providers/tool-turn').ProviderTurnAdapters; externalMcpTestOrigin?: string; shippingTransport?: ShippingTransport; readMemorySnapshot?: ReadMemorySnapshot;
+  engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>>;
 }) {
   const access = await localAccessPolicy(dataDir, origin, operator.id);
   const observability = await createObservability(dataDir);
@@ -154,7 +160,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
   await projects.reconcilePreview();
   const { designId } = projects.design;
   const { agents, history, attachments } = bindChat({ dataDir, repoRoot, origin, projects, portPlan, observability,
-    agyConfigHome, providerAdapters, installedSkills });
+    agyConfigHome, providerAdapters, installedSkills, engineCredentials });
   const folders = bindFolders(folderPicker);
   const observabilityRoutes = createObservabilityRoutes(origin, observability, operator.id, agents.listToolGaps);
   const terminals = bindWorkspaceTerminal({ origin, projectRoot: projects.root, reporter });

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { launchBrowserServer } from '../../apps/shell/e2e/browser.mjs';
 import { observeReply, parseEvents } from '../../apps/shell/e2e/shell-tools.mjs';
 import { clickRepair } from '../../apps/shell/e2e/fixtures/preview-repair.mjs';
-import { verifyTrace } from './trace.mjs';
+import { observedModelReceipts, verifyTrace } from './trace.mjs';
 
 const dock = page => page.getByRole('complementary', { name: 'Assistant' });
 
@@ -20,10 +20,16 @@ export async function startCheck({ headless, onWatchdog, onWarning = console.war
   function arm(seconds) {
     clearTimeout(watchdog);
     watchdog = setTimeout(() => {
-      try {
-        instance?.server.process().kill('SIGKILL');
-        onWatchdog();
-      } finally { process.exit(2); }
+      void (async () => {
+        try {
+          instance?.server.process().kill('SIGKILL');
+          // The case owns the SubQ lock and native teardown. Await it so the
+          // wrapper cannot exit while the CLI is still shutting down.
+          await onWatchdog?.({ browser: instance?.browser });
+        } catch (error) {
+          console.error('Watchdog teardown failed', error?.message ?? error);
+        } finally { process.exit(2); }
+      })();
     }, seconds * 1000);
   }
   arm(120);
@@ -86,7 +92,37 @@ export function watchApprovals(page, approvals, { allowDownloads = false } = {})
   return failure.promise;
 }
 
-export async function pick(page, { engine, model, models, reasoning }) {
+/**
+ * Read the execution settings the shell actually persisted.
+ * The picker's in-memory choice is not evidence that the save landed.
+ */
+export async function persistedExecution(page) {
+  return page.evaluate(async () => {
+    const response = await fetch('/api/ai-providers/settings', { signal: AbortSignal.timeout(3000) });
+    return response.json();
+  });
+}
+
+/** True when both the engine and its exact model are stored for that engine. */
+export function selectionPersisted(config, { engine, model }) {
+  return config?.localCli?.agentId === engine && config?.localCli?.modelByAgentId?.[engine] === model;
+}
+
+/**
+ * Wait for the durable picker save. A stale list or failed save fails closed.
+ */
+export async function waitForPersistedSelection(page, selection, { timeout = 10_000 } = {}) {
+  const deadline = Date.now() + timeout;
+  let last;
+  do {
+    last = await persistedExecution(page).catch(error => ({ error: error.message }));
+    if (selectionPersisted(last, selection)) return last;
+    await page.waitForTimeout(250);
+  } while (Date.now() < deadline);
+  assert.fail(`Picker did not persist ${selection.engine}/${selection.model}. Stored: ${JSON.stringify(last?.localCli ?? last)}`);
+}
+
+export async function pick(page, { engine, model, models, reasoning, durable = true }) {
   const assistant = dock(page);
   await page.getByRole('button', { name: 'Toggle assistant', exact: true }).or(assistant).first().waitFor();
   if (!await assistant.isVisible()) await page.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
@@ -106,6 +142,9 @@ export async function pick(page, { engine, model, models, reasoning }) {
     await page.getByRole('menu', { name: 'Reasoning' }).getByRole('menuitemradio',
       { name: new RegExp('^' + reasoning + '$', 'i') }).click();
   }
+  // OpenCode is admitted by one exact engine/model pair. Read the server's
+  // persisted value back instead of trusting the picker's rendered state.
+  if (engine === 'opencode' && durable) return waitForPersistedSelection(page, { engine, model });
 }
 
 async function chat(page, say) {
@@ -144,7 +183,7 @@ export async function sendTurn({ page, turn, selection, seconds, trace }) {
     assert.equal(input.selection?.agentId, selection.engine);
     assert.equal(input.selection.model, selection.model, 'The composer dropped the selected model');
     const { runs } = trace.since(mark);
-    verifyTrace(runs, selection);
+    verifyTrace(runs, selection, { observed: observedModelReceipts(events) });
     return { input, runs, events };
   } finally { await page.unroute('**/api/tools/call', guard); }
 }
@@ -168,7 +207,9 @@ export async function pendingPickerRepair(page, selection, send) {
   };
   await page.route(path, hold);
   try {
-    await pick(page, selection);
+    // The held save is verified from its response below, so skip the durable
+    // readback that would otherwise wait on this same request.
+    await pick(page, { ...selection, durable: false });
     const request = await bounded(() => save.promise, 8000, 'Picker save');
     const clicked = page.evaluate(() => new Promise(resolve => {
       document.addEventListener('click', function clicked(event) {

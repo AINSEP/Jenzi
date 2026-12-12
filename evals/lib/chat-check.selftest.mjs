@@ -1,19 +1,21 @@
 import { createRequire } from 'node:module';
-import { prepare } from './checks.mjs';
+import { checkedPanel, prepare, sanitizePhoneDiagnostic } from './checks.mjs';
 import { clickRepair } from '../../apps/shell/e2e/fixtures/preview-repair.mjs';
 import { bindShellSession } from '../../apps/shell/server/browser-session.mjs';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture } from '../../apps/shell/e2e/action-fixture.mjs';
 import { useFixturePorts } from '../../apps/shell/e2e/sandbox-shell.mjs';
-import { bounded, pendingPickerRepair, pick, sendTurn, startCheck, watchApprovals } from './chat-check.mjs';
+import { bounded, pendingPickerRepair, pick, selectionPersisted, sendTurn, startCheck, watchApprovals } from './chat-check.mjs';
 import { exercise } from './run-suite.mjs';
 import { edit } from './guidance.mjs';
 import { failureStatus } from './report.mjs';
-import { openTrace, verifyTrace } from './trace.mjs';
+import { acquireSubqLock } from './subq-lock.mjs';
+import { observedModelReceipts, openTrace, verifyTrace } from './trace.mjs';
 
 test('the second picker choice reaches the scripted CLI and its own SQLite trace', { timeout: 110_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'jenzi-chat-check-'));
@@ -294,6 +296,94 @@ test('phone repair seed keeps the checked snapshot, repairs once and restarts fr
   const checks = ['repair-once', 'files-changed', 'phone-recovered'];
   await checkCase({ ...context, item: { turns: [{ repair: true }], checks }, before, turns: [{ input, runs }] });
   assert.deepEqual(context.result.checked, checks);
+});
+
+test('OpenCode admission is isolated to the eval profile and exact model', async () => {
+  const { admittedEngineIds, assertEngineSelectionAdmitted } = await import('../../features/chat/src/server/engine-admission.ts');
+  const ids = ['claude', 'codex', 'antigravity', 'opencode'];
+  assert.deepEqual(admittedEngineIds(ids, {}), ['claude', 'codex', 'antigravity']);
+  assert.deepEqual(admittedEngineIds(ids, { JENZI_EVAL_OPENCODE_PROFILE: '1' }), ids);
+  assert.throws(() => assertEngineSelectionAdmitted({ agentId: 'opencode', model: 'subq/subq-savant-1.4' }, {}), /isolated eval profile/);
+  assert.throws(() => assertEngineSelectionAdmitted({ agentId: 'opencode' }, { JENZI_EVAL_OPENCODE_PROFILE: '1' }), /exact model/);
+  assert.throws(() => assertEngineSelectionAdmitted({ agentId: 'opencode', model: 'subq/other' },
+    { JENZI_EVAL_OPENCODE_PROFILE: '1' }), /exact model/);
+  assert.throws(() => assertEngineSelectionAdmitted({ agentId: 'opencode', model: 'subq/subq-savant-1.4', reasoning: 'high' },
+    { JENZI_EVAL_OPENCODE_PROFILE: '1' }), /effort switching/);
+  assert.doesNotThrow(() => assertEngineSelectionAdmitted({ agentId: 'opencode', model: 'subq/subq-savant-1.4' },
+    { JENZI_EVAL_OPENCODE_PROFILE: '1' }));
+  assert.doesNotThrow(() => assertEngineSelectionAdmitted({ agentId: 'codex', model: 'gpt-6.2-sol' }, {}));
+});
+
+test('OpenCode verification needs a positive same-run observed model, not echoed SQLite rows', () => {
+  const model = 'subq/subq-savant-1.4';
+  const runs = [{ run_id: 'run-1', agent_id: 'opencode', model, outcome: 'succeeded', turns: [{ model }] }];
+  const selection = { engine: 'opencode', model };
+  assert.doesNotThrow(() => verifyTrace(runs, selection, { observed: [{ model, runId: 'run-1' }] }));
+  assert.throws(() => verifyTrace(runs, selection, { observed: [] }), /missing_observed_model/);
+  assert.throws(() => verifyTrace(runs, selection, { observed: [{ model: 'subq/other', runId: 'run-1' }] }), /observed subq\/other/);
+  assert.throws(() => verifyTrace(runs, selection, { observed: [{ model, runId: 'run-2' }] }), /missing_observed_model/);
+  assert.throws(() => verifyTrace(runs, selection, { observed: [{ model, runId: 'run-1' }, { model: 'subq/other' }] }),
+    /observed .*subq\/other/);
+  const codex = [{ ...runs[0], agent_id: 'codex', model: 'gpt-6.2-sol', turns: [{ model: 'gpt-6.2-sol' }] }];
+  assert.doesNotThrow(() => verifyTrace(codex, { engine: 'codex', model: 'gpt-6.2-sol' }));
+  assert.deepEqual(observedModelReceipts([{ kind: 'status', data: { kind: 'status', status: 'model', model } }]),
+    [{ model, runId: undefined }]);
+  assert.deepEqual(observedModelReceipts([{ kind: 'text', data: { kind: 'text', text: 'model: ' + model } }]), []);
+  assert.equal(selectionPersisted({ localCli: { agentId: 'opencode', modelByAgentId: { opencode: model } } },
+    { engine: 'opencode', model }), true);
+  assert.equal(selectionPersisted({ localCli: { agentId: 'codex', modelByAgentId: { codex: model } } },
+    { engine: 'opencode', model }), false);
+  assert.equal(selectionPersisted({ localCli: { agentId: 'opencode', modelByAgentId: { opencode: 'subq/other' } } },
+    { engine: 'opencode', model }), false);
+  assert.equal(selectionPersisted(undefined, { engine: 'opencode', model }), false);
+});
+
+test('the shared SubQ lock is exclusive and a stale holder cannot remove a replaced lock', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'subq-lock-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const lockDir = join(root, '.subq-lock');
+  const first = await acquireSubqLock({ lockDir, owner: 'first' });
+  await assert.rejects(acquireSubqLock({ lockDir, owner: 'second' }), /held/);
+  await first.release();
+  await first.release();
+  const second = await acquireSubqLock({ lockDir, owner: 'second' });
+  await writeFile(join(lockDir, 'owner.json'), JSON.stringify({ token: 'another-holder' }));
+  await second.release();
+  assert.equal(existsSync(lockDir), true, 'A stale holder must not remove a replaced lock');
+  await rm(lockDir, { recursive: true, force: true });
+});
+
+test('phone diagnostics report the checked revision and only a current alert', async t => {
+  const check = await startCheck({ headless: true, onWatchdog: () => {} });
+  t.after(() => check.close());
+  const page = await check.page();
+  await page.setContent(`<section aria-label="Real phone preview">
+    <p role="alert">Earlier Metro failure</p>
+    <button onclick="this.parentElement.dataset.checkedRevision='one';this.remove()">Start phone preview</button>
+    <button onclick="this.parentElement.querySelector('[role=alert]').textContent='Current failure'">Restart phone preview</button>
+    </section>`);
+  await checkedPanel(page, 'one', { prompted: true });
+  await assert.rejects(checkedPanel(page, 'two', { restart: true, timeoutMs: 400 }), error => {
+    assert.match(error.message, /checked revision wait: expected revision two, actual one/);
+    assert.match(error.message, /alert now: Current failure/);
+    assert.doesNotMatch(error.message, /Earlier Metro failure/);
+    return true;
+  });
+  assert.equal(sanitizePhoneDiagnostic('Metro http://192.168.1.5:8081 sk-abcdefgh1234'),
+    'Metro [redacted URL] [redacted]');
+});
+
+test('readQr reports a pre-existing alert on timeout but still fails on a new one', async t => {
+  const { readQr } = await import('../../apps/shell/e2e/phone-preview.mjs');
+  const check = await startCheck({ headless: true, onWatchdog: () => {} });
+  t.after(() => check.close());
+  const page = await check.page();
+  await page.setContent('<section aria-label="Real phone preview"><p role="alert">Old failure</p></section>');
+  await assert.rejects(readQr(page, 300), /alert \(pre-existing\): Old failure/);
+  const pending = readQr(page, 5000);
+  await new Promise(resolve => setTimeout(resolve, 150));
+  await page.locator('p').evaluate(node => { node.textContent = 'New failure'; });
+  await assert.rejects(pending, /New failure/);
 });
 
 test('history verification leaves a cold SDK download and first phone session uninterrupted', async () => {

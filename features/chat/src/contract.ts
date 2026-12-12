@@ -1,8 +1,16 @@
 import type { ChatMessage } from '@jini-ai/chat/core';
 import type { ChatConversation } from '@jini-ai/chat/store';
 
-export const engineNames = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' } as const;
+export const engineNames = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' } as const;
 export type EngineId = keyof typeof engineNames;
+/** OpenCode is admitted only by the isolated eval profile, with this exact model and no fallback. */
+export const opencodeEngineId = 'opencode' satisfies EngineId;
+export const opencodeEvalModel = 'subq/subq-savant-1.4';
+export const opencodeProfileFlag = 'JENZI_EVAL_OPENCODE_PROFILE';
+/** Shared, environment-explicit admission check; ordinary profiles never set the flag. */
+export function opencodeProfileAdmitted(env: Record<string, string | undefined>): boolean {
+  return env[opencodeProfileFlag] === '1';
+}
 export type EngineSelection = { agentId: EngineId; model?: string; reasoning?: string };
 export type PreviewRepairIntent = { viewId: string; offer: string };
 export type WindowEvent = { type: 'terminal'; appId: string; action: 'open' | 'close' | 'interrupt' }

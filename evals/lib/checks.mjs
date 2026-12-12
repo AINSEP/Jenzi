@@ -63,23 +63,87 @@ export async function prepare(context, seed) {
 }
 
 const phonePanel = page => page.getByRole('region', { name: 'Real phone preview' });
-const phoneTimeout = { timeout: 180000 };
+const phoneTimeoutMs = 180_000;
 
-export async function checkedPanel(page, revision, { prompted, restart, recovered } = {}) {
-  const panel = phonePanel(page);
-  await panel.waitFor(phoneTimeout);
-  const button = name => panel.getByRole('button', { name, exact: true });
-  if (prompted) {
-    assert.equal(await panel.getAttribute('data-checked-revision'), null, 'Phone started before the owner clicked Start');
-    assert.equal(await panel.getByRole('img').count(), 0);
-    await button('Start phone preview').click(phoneTimeout);
-  } else if (recovered) await button('Show phone preview').click(phoneTimeout);
-  else if (restart) {
-    // A fresh landing can remount the panel. A retained session must expose Restart.
-    await button('Restart phone preview').or(button('Start phone preview')).click(phoneTimeout);
+/**
+ * Keep phone failure text short, local and free of QR, URL or credential material.
+ * Metro and the panel can echo a dev-server URL or token in their error text.
+ */
+export function sanitizePhoneDiagnostic(text, max = 400) {
+  // Bound the input before pattern work: panel text is untrusted and can be long.
+  return String(text ?? '').slice(0, 4000)
+    .replace(/exp:\/\/\S+/gi, 'exp://[redacted]')
+    .replace(/https?:\/\/\S+/gi, '[redacted URL]')
+    .replace(/\b(?:sk|pk|api|key|token)[-_]?[A-Za-z0-9]{8,}\b/gi, '[redacted]')
+    .replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+/**
+ * Read the visible terminal state the phone panel already renders.
+ * This only inspects the page: it starts no preview and performs no I/O.
+ */
+async function phonePanelState(panel) {
+  const texts = async locator => (await locator.allInnerTexts().catch(() => [])).map(text => sanitizePhoneDiagnostic(text));
+  const alert = await texts(panel.getByRole('alert'));
+  return {
+    checkedRevision: await panel.getAttribute('data-checked-revision').catch(() => null),
+    alert: alert.join(' '),
+    status: (await texts(panel.getByRole('status'))).join(' '),
+    buttons: (await texts(panel.getByRole('button'))).map(text => sanitizePhoneDiagnostic(text, 80)),
+    qr: await panel.getByRole('img').count().catch(() => 0),
+    sdkApprovalHint: await panel.getByText('Approve the Expo download first.').count().catch(() => 0) > 0,
+  };
+}
+
+/**
+ * Explain a failed phone checkpoint with the expected and shown revision plus
+ * the panel's sanitized terminal state. An alert already present before the
+ * action is reported as pre-existing, never as this action's failure.
+ */
+export function phonePanelEvidence({ expected, before, after, label }) {
+  const lines = [`${label}: expected revision ${expected ?? '(none)'}, actual ${after.checkedRevision ?? '(none)'}`];
+  if (after.alert && after.alert !== before.alert) lines.push(`alert now: ${after.alert}`);
+  else if (after.alert) lines.push(`alert (pre-existing): ${after.alert}`);
+  if (after.status) lines.push(`status: ${after.status}`);
+  if (after.sdkApprovalHint) lines.push('SDK approval: required (the panel still asks for the Expo download)');
+  if (after.qr) lines.push('QR: shown');
+  if (after.buttons.length) lines.push(`buttons: ${after.buttons.join(' | ')}`);
+  return lines.join('; ');
+}
+
+async function withPhoneDiagnostics({ panel, expected, before, label, work }) {
+  try { return await work(); }
+  catch (error) {
+    const after = await phonePanelState(panel).catch(() => ({ alert: '', buttons: [] }));
+    throw new Error(phonePanelEvidence({ expected, before, after, label }) + ' · ' + sanitizePhoneDiagnostic(error.message, 240));
   }
-  await page.locator('[data-checked-revision="' + revision + '"]').waitFor(phoneTimeout);
-  assert.equal(await panel.getAttribute('data-checked-revision'), revision);
+}
+
+/**
+ * Wait for the owner's Start/Restart and the requested checked revision.
+ * `timeoutMs` exists for engine-free tests; live callers use the 180s default.
+ */
+export async function checkedPanel(page, revision, { prompted, restart, recovered, timeoutMs = phoneTimeoutMs } = {}) {
+  const timeout = { timeout: timeoutMs };
+  const panel = phonePanel(page);
+  await panel.waitFor(timeout);
+  const before = await phonePanelState(panel);
+  const button = name => panel.getByRole('button', { name, exact: true });
+  await withPhoneDiagnostics({ panel, expected: revision, before, label: 'phone action', work: async () => {
+    if (prompted) {
+      assert.equal(await panel.getAttribute('data-checked-revision'), null, 'Phone started before the owner clicked Start');
+      assert.equal(await panel.getByRole('img').count(), 0);
+      await button('Start phone preview').click(timeout);
+    } else if (recovered) await button('Show phone preview').click(timeout);
+    else if (restart) {
+      // A fresh landing can remount the panel. A retained session must expose Restart.
+      await button('Restart phone preview').or(button('Start phone preview')).click(timeout);
+    }
+  } });
+  await withPhoneDiagnostics({ panel, expected: revision, before, label: 'checked revision wait', work: () =>
+    page.locator('[data-checked-revision="' + revision + '"]').waitFor(timeout) });
+  const after = await phonePanelState(panel);
+  assert.equal(after.checkedRevision, revision, phonePanelEvidence({ expected: revision, before, after, label: 'checked revision' }));
 }
 
 async function currentPhone({ page, result }, source, options) {

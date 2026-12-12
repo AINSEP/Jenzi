@@ -9,7 +9,7 @@ import type { AssistantBridgeAppPort } from '@jini-ai/daemon/host';
 import { agentListRoute, type DaemonRouteHost } from '@jini-ai/daemon/http';
 import { createReporterRouteInternalError } from '@jini-ai/http-kit';
 import { createNodeDispatcher } from '@jini-ai/http-kit/node-bridge';
-import { engineNames } from '../src/shared/contracts.ts';
+import { engineNames, opencodeProfileAdmitted } from '../src/shared/contracts.ts';
 import { listenTcp, type PortPlan } from './port-plan.ts';
 import { withAinsepCatalog } from './ainsep-bridge.ts';
 
@@ -41,7 +41,8 @@ export function createAssistantBridge(portPlan: PortPlan, scopeOf: (input: { run
       // RUN_TOOLS advertises list_agents against this bridge. Serve the static, host-supported
       // registration only; CLI discovery and rescan are not part of the MCP contract.
       dispatcher.server.route(hostedJsonRoute({ spec: agentListRoute, host: hostRoutes, deps: {
-        listAgents: () => AGENT_DEFS.filter(({ id }) => Object.hasOwn(engineNames, id)).map(({ id, name }) => ({ id, name })),
+        listAgents: () => AGENT_DEFS.filter(({ id }) => Object.hasOwn(engineNames, id)
+          && (id !== 'opencode' || opencodeProfileAdmitted(process.env))).map(({ id, name }) => ({ id, name })),
       } }));
       return {
         routeHost: hostRoutes,
