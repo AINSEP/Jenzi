@@ -107,10 +107,18 @@ test('locking from Settings gives only the shell an HttpOnly cookie and shows a 
 
 test('the agent locks without approval but only a confirmed unlock persists', { timeout: 90_000 }, async t => {
   useFixturePorts(t, '5820-5829');
-  const { turn, url, restartShell, request } = await actionFixture(t, { sandbox: true });
+  const { page, send, turn, url, restartShell, request, log } = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
   const read = { toolId: get, input: {}, read: true };
-  const { results, approvals } = await turn([read, change('locked'), read]);
-  assert.equal(approvals, 0);
+  const tab = await page('/agent-chat');
+  const { results, events } = await send(tab, [read, change('locked'), read], 'Lock local access.');
+  assert.equal(events.some(frame => frame.kind === 'window' && frame.data.type === 'confirmation'), false);
+  await tab.waitForURL(url + '/settings?tab=agents');
+  const token = await tab.getByLabel('MCP token', { exact: true }).inputValue();
+  assert.ok(token.length >= 32);
+  assert.equal(JSON.stringify([events, await log()]).includes(token), false, 'no token in the turn or scripted agent log');
+  assert.equal((await post(url, { authorization: 'Bearer ' + token })).status, 200);
+  assert.ok((await tab.context().cookies(url + '/api/tools/call')).some(c => c.httpOnly && c.sameSite === 'Strict'));
+  await tab.close();
   assert.deepEqual(toolOutput(results[0], get), { mode: 'open' });
   assert.deepEqual(toolOutput(results[1], set), { mode: 'locked' });
   assert.deepEqual(toolOutput(results[2], get), { mode: 'locked' });
