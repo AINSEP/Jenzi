@@ -379,7 +379,9 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
       view.offers.set(leaseVersion, { revision: artifact?.revision,
         key: artifact?.key, react,
         linked: artifact ? projects.linkedMarker(artifact) : undefined, reportsErrors: Boolean(artifact) });
-      const sourceRevision = (await projects.readSource(id, signal)).revision.revisionId;
+      // The app can be removed between the preview answer and this read. Keep the
+      // answer (possibly artifact: null) so the open frame can still retire.
+      const sourceRevision = (await projects.readSource(id, signal).catch(() => undefined))?.revision.revisionId;
       return { ...preview, leaseVersion, sourceRevision };
     }
     const version = input.leaseVersion;
@@ -776,8 +778,9 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
       const [, pluginId, surfaceId, file] = match.map(decodeURIComponent);
       const result = await plugins.surfaces.serve({ pluginId: pluginId!, surfaceId: surfaceId!, path: file! });
       if (!result.ok) return json(response, 404, { error: 'Plugin asset not found.' });
-      const headers = Object.entries(result.headers).filter(([key]) => !key.toLowerCase().startsWith('access-control-allow-'));
-      response.writeHead(200, Object.fromEntries(headers));
+      // The surface runs in a sandboxed frame with an opaque origin, so its module
+      // loads are CORS requests. Keep Jini's headers, including the script's ACAO.
+      response.writeHead(200, result.headers);
       response.end(result.body);
       return;
     }
