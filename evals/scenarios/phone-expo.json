@@ -3,6 +3,6 @@
   "cases": [{
     "id": "expo-notes",
     "turns": [{ "say": "Make a new phone-only notes app with Expo and React Native. Call it Pocket Notes. Put Pocket Notes in the app's heading and open its phone preview. Use Jenzi's standard Expo dependencies." }],
-    "checks": ["trace", "expo", "ios-bundle", "android-bundle"]
+    "checks": ["trace", "agent-landing", "expo", "ios-bundle", "android-bundle"]
   }]
 }

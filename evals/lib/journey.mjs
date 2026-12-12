@@ -58,6 +58,16 @@ export async function currentWeb(page, app, source) {
   return frame;
 }
 
+export async function verifyLanding({ page, result }, turn, { id, platform }) {
+  assert.equal(turn.input.id, undefined);
+  const route = '/workspace?app=' + id + '&tab=preview' + (platform === 'expo' ? '&phone=1' : '');
+  assert.ok(turn.events.some(e => e.kind === 'window' && e.data.type === 'navigate' && e.data.route === route), 'Missing agent landing');
+  await page.waitForURL(url => url.pathname + url.search === route);
+  result.evidence.push('Agent landed on ' + route);
+  await page.getByRole('tabpanel', { name: 'Preview' }).waitFor();
+  if (platform === 'linked') assert.equal(await page.getByRole('tab', { name: 'Web', exact: true }).getAttribute('aria-selected'), 'true');
+}
+
 // Observe the actual navigation before any fixture reload or face switch.
 export async function checkpoint({ call, page, result }, turn, previous) {
   const apps = await call('apps.list', {});
@@ -69,10 +79,7 @@ export async function checkpoint({ call, page, result }, turn, previous) {
   if (!first) assert.equal(id, previous.id);
   requireScopedTurn(turn, first);
   if (first) {
-    const route = '/workspace?app=' + id + '&tab=preview' + (platform === 'expo' ? '&phone=1' : '');
-    assert.ok(turn.events.some(e => e.kind === 'window' && e.data.type === 'navigate' && e.data.route === route), 'Missing agent landing');
-    await page.waitForURL(url => url.pathname + url.search === route);
-    result.evidence.push('Agent landed on ' + route);
+    await verifyLanding({ page, result }, turn, app);
   }
   await page.getByRole('tabpanel', { name: 'Preview' }).waitFor();
   const source = await call('workspace.read_source', { id });

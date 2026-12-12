@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mobileSource, oneRepair, recoveredRuntime, runtimeSource } from './repair-checks.mjs';
-import { addItem, currentWeb } from './journey.mjs';
+import { addItem, currentWeb, requireHandset, verifyLanding } from './journey.mjs';
 import { readFile, readdir } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
@@ -62,6 +62,55 @@ export async function prepare(context, seed) {
   return { id, ...await read(), lastGoodPhoneRevision, runtimeReports };
 }
 
+const phonePanel = page => page.getByRole('region', { name: 'Real phone preview' });
+const phoneTimeout = { timeout: 180000 };
+
+export async function checkedPanel(page, revision, { prompted, restart, recovered } = {}) {
+  const panel = phonePanel(page);
+  await panel.waitFor(phoneTimeout);
+  const button = name => panel.getByRole('button', { name, exact: true });
+  if (prompted) {
+    assert.equal(await panel.getAttribute('data-checked-revision'), null, 'Phone started before the owner clicked Start');
+    assert.equal(await panel.getByRole('img').count(), 0);
+    await button('Start phone preview').click(phoneTimeout);
+  } else if (recovered) await button('Show phone preview').click(phoneTimeout);
+  else if (restart) await button('Restart phone preview').click(phoneTimeout);
+  await page.locator('[data-checked-revision="' + revision + '"]').waitFor(phoneTimeout);
+  assert.equal(await panel.getAttribute('data-checked-revision'), revision);
+}
+
+async function currentPhone({ page, result }, source, options) {
+  const revision = source.revision.revisionId;
+  if (source.platform === 'linked') await page.getByRole('tab', { name: 'Phone', exact: true }).click();
+  await checkedPanel(page, revision, options);
+  const qr = await readQr(page);
+  assertPlainExpoUrl(qr);
+  assertQrPort(qr);
+  assert.ok(Object.values(networkInterfaces()).flat().some(addr => addr.address === qr.hostname && !addr.internal));
+  assert.ok(result.approvals.includes('Download once'), 'Missing cold Expo download approval');
+  result.evidence.push('Checked QR · ' + revision);
+  return qr;
+}
+
+async function devices({ result }, source, action, devices) {
+  for (const device of devices) {
+    await requireHandset({ result, appId: source.id, revision: source.revision.revisionId, device, action });
+  }
+}
+
+export async function phoneCheckpoint(context, source, first) {
+  const { result } = context;
+  const expo = source.platform === 'expo';
+  const qr = await currentPhone(context, source, { prompted: expo });
+  for (const os of ['ios', 'android']) result.evidence.push(await checkBundle(qr, os));
+  if (expo) {
+    await devices(context, source, 'Confirm ' + (first ? 'Pocket Notes' : 'Pocket Journal') + ' and save a unique note in the list', ['iPhone', 'Android']);
+  } else {
+    await devices(context, source, 'Stretch increments once per tap and stops at ' + (first ? 3 : 5), ['iPhone or Android']);
+  }
+  return source.revision.revisionId;
+}
+
 async function checkBundle(qr, platform) {
   const { bundleUrl } = await openManifest(qr, platform);
   assert.equal(bundleUrl.searchParams.get('platform'), platform);
@@ -102,6 +151,9 @@ export async function checkCase(context) {
     switch (check) {
       case 'trace': // Checked for every turn by sendTurn.
       case 'no-apps': break;
+      case 'agent-landing':
+        await verifyLanding(context, turns[0], app);
+        break;
       case 'created-filled-landed':
       case 'turn-history':
       case 'app-chat-edit':
@@ -141,7 +193,7 @@ export async function checkCase(context) {
         assert.equal(view.error, undefined);
         assert.equal(view.artifact?.revision, after.revision.revisionId, 'Preview is stale');
         if (app.platform === 'linked') assert.equal((await page.request.get(view.artifact.webUrl)).status(), 200);
-        if (snapshots.length || item.turns[0].repair) {
+        if (snapshots.length || item.turns[0].repair || checks.includes('agent-landing')) {
           frame = await currentWeb(page, app, after);
           break;
         }
@@ -184,18 +236,33 @@ export async function checkCase(context) {
         await checkSharedRule({ before, after, turns, frame });
         break;
       case 'twin-tasks':
+        assert.ok(Object.entries(after.files).some(([path, text]) => path.startsWith('mobile/') && text.includes('Twin Tasks')));
         await frame.getByRole('heading', { name: 'Twin Tasks', exact: true }).waitFor();
+        break;
+      case 'phone-start-and-revision':
+        assert.equal(snapshots.length, 2);
+        for (const snapshot of snapshots) assert.equal(snapshot.checkedPhone, snapshot.revision.revisionId);
+        break;
+      case 'phone-recovered':
+        assert.ok(before.lastGoodPhoneRevision && before.lastGoodPhoneRevision !== before.revision.revisionId);
+        qr = await currentPhone(context, after, { recovered: true });
+        assert.equal((await call('workspace.preview', { id })).lastGoodPhoneRevision, after.revision.revisionId);
+        break;
+      case 'handset-note':
+      case 'shared-action-on-both':
+        if (!snapshots.length) {
+          assert.ok(qr);
+          await devices(context, { ...after, id }, 'Confirm Pocket Journal and save a unique note', ['iPhone', 'Android']);
+        }
+        if (result.unverified?.length) continue;
         break;
       case 'ios-bundle':
       case 'android-bundle':
-        if (!qr) {
-          if (app.platform === 'linked') await page.getByRole('tab', { name: 'Phone', exact: true }).click();
-          else await page.goto(workspace(url, id));
-          qr = await readQr(page, 180_000);
-          assertPlainExpoUrl(qr);
-          assertQrPort(qr);
-          assert.ok(Object.values(networkInterfaces()).flat().some(addr => addr.address === qr.hostname && !addr.internal));
+        if (snapshots.length) {
+          assert.equal(snapshots.at(-1).checkedPhone, after.revision.revisionId);
+          break;
         }
+        qr ??= await currentPhone(context, after, { prompted: app.platform === 'expo' });
         result.evidence.push(await checkBundle(qr, check.split('-')[0]));
         break;
       default: assert.fail('Unknown check ' + check);

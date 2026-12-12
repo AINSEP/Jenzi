@@ -247,3 +247,20 @@ for (const [seed, path] of [['broken-react-runtime', 'web/src/main.jsx'], ['brok
     assert.deepEqual(context.result.checked, checks);
   });
 }
+
+test('phone checkpoint waits for owner Start and the requested revision, including after a stale QR', async t => {
+  const { checkedPanel } = await import('./checks.mjs');
+  const check = await startCheck({ headless: true, onWatchdog: () => {} });
+  t.after(() => check.close());
+  const page = await check.page();
+  await page.setContent(`<section aria-label="Real phone preview">
+    <button onclick="this.parentElement.dataset.checkedRevision='one';this.remove()">Start phone preview</button>
+    </section>`);
+  await checkedPanel(page, 'one', { prompted: true });
+  await page.locator('section').evaluate(panel => {
+    panel.innerHTML = '<button onclick="this.parentElement.dataset.checkedRevision=\'two\';this.remove()">Restart phone preview</button>';
+  });
+  await checkedPanel(page, 'two', { restart: true });
+  assert.equal(await page.locator('section').getAttribute('data-checked-revision'), 'two');
+  await assert.rejects(checkedPanel(page, 'two', { prompted: true }), /owner/i);
+});

@@ -11,7 +11,7 @@ import { profileGuidance, unsealDirs } from '../../apps/shell/e2e/sealed-guidanc
 import { bounded, pendingPickerRepair, pick, sendTurn, startCheck, watchApprovals } from './chat-check.mjs';
 import { guidanceTurns, observeGuidance } from './guidance.mjs';
 import { checkpoint } from './journey.mjs';
-import { checkCase, prepare } from './checks.mjs';
+import { checkCase, phoneCheckpoint, prepare } from './checks.mjs';
 import { failureStatus, report } from './report.mjs';
 import { openTrace } from './trace.mjs';
 
@@ -57,6 +57,9 @@ export async function exercise(context) {
       : guidance ? await observeGuidance(send) : await send());
     if (item.checks.includes('created-filled-landed')) {
       const current = await checkpoint(context, turns.at(-1), snapshots.at(-1));
+      if (item.checks.includes('phone-start-and-revision')) {
+        current.checkedPhone = await phoneCheckpoint(context, current, !snapshots.length);
+      }
       snapshots.push(current);
       if (snapshots.length === 1) {
         await page.reload();

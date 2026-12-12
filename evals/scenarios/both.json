@@ -3,7 +3,7 @@
   "cases": [{
     "id": "one-app-two-faces",
     "turns": [{ "say": "Create one new Both app using Jenzi's linked task list starter. Keep core shared between a React web face and an Expo phone face. Use the heading Twin Tasks on both faces and open Preview." }],
-    "checks": ["trace", "linked", "preview", "twin-tasks", "ios-bundle", "android-bundle"]
+    "checks": ["trace", "agent-landing", "linked", "preview", "twin-tasks", "ios-bundle", "android-bundle"]
   }, {
     "id": "shared-rule",
     "seed": "linked",
