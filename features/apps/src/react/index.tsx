@@ -2,7 +2,7 @@ import { useCallback, useId, useRef, type ComponentType, type ReactNode } from '
 import { RemixIcon } from '@jini-ai/ui';
 import { SiteCard } from '@jini-ai/ui/site-card';
 import { Button, IconButton, TextField } from '@jini-ai/ui-kit/react';
-import { appPlatforms, type AppPlatform } from '../contract';
+import { appKind, appKindLabels, summaryFaces, type AppPlatform } from '../contract';
 import type { useApps } from './hooks';
 
 export { useApps, type AppsPort } from './hooks';
@@ -87,7 +87,7 @@ export function AppsPage({ useAppsHook, appHref, Header }: {
         <ul className="app-grid" aria-label="Your apps">
           {model.apps.map((app) => <li key={app.id}>
             <a className="app-card-link" href={appHref(app.id)} aria-label={app.name}>
-              <SiteCard name={app.name} details={appPlatforms[app.platform]} />
+              <SiteCard name={app.name} details={app.facesError ?? appKindLabels[appKind(summaryFaces(app))]} />
             </a>
             <div className="jini-site-card__actions">
               <IconButton label="Move app to Trash" variant="ghost" disabled={!!model.deleting}
