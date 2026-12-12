@@ -37,10 +37,10 @@
   },
   "dependencies": {
     "@jini-ai/admin": "0.7.12",
-    "@jini-ai/agent-plugins": "0.7.12",
-    "@jini-ai/agentic": "0.7.12",
+    "@jini-ai/agent-plugins": "0.7.16",
+    "@jini-ai/agentic": "0.7.16",
     "@jini-ai/cms": "0.7.12",
-    "@jini-ai/core": "0.7.12",
+    "@jini-ai/core": "0.7.16",
     "@jini-ai/platform": "0.7.12",
     "@jini-ai/plugins": "0.7.12",
     "@jini-ai/ui": "0.7.12",
