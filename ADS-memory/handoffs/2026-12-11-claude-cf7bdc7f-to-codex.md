@@ -89,3 +89,17 @@ jini-5e (Jini steward) objects to a new `@jini-ai/rn-app-modules` package in Jin
 6. The packed-tarball install CI job must pass.
 7. Branch `feat/rn-app-modules-notifications` in Jini. Run CI with base set to the SHA of origin/main. Ping jini-5e for review before merging. The first npm publish still needs the owner's own yes. Jini main is red until jini-5e's fix lands.
 - An inflight entry `notifications-savant` (Savant's first notifications implementation) was running when I left. It is not mine; whoever owns it should check it against these notes.
+
+## Real-AI reruns, 22:21–22:59 (Claude cf7bdc7f, Jini slot 2, codex engine with the shim)
+**Every case with a phone face failed. Every web-only case passed.**
+
+| Result | Cases |
+|---|---|
+| PASS | react-todo, shared-rule, fix-syntax, web-runtime-after-picker-change, linked-web-compile-error, lobby-web-then-app-chat |
+| FAIL | expo-notes, one-app-two-faces, phone-bundle-error, lobby-phone-then-app-chat, lobby-both-beyond-the-starter |
+
+- Every failure has the same symptom: `locator.waitFor` times out after 180s waiting for `[data-checked-revision="<rev>"]`. The agent's turn finishes and saves a revision, but the phone preview never marks that revision as checked.
+- The agent trace has 0 errors, so the stall comes after the turn, in the Expo/Metro preview check.
+- Logs: `ADS-memory/.local-artifacts/notifications-takeover/evals-rerun-*.log`. Result folders: `ADS-memory/.local-artifacts/evals/2026-12-12T06-*`.
+- `run.mjs` exits 0 even when a case fails. That is a small bug of its own; read the pass/fail lines instead.
+- Next: write a failing test, find the root cause (5 Whys), then fix. Savant in a scratch clone suits this, since it's free until Sunday night. Suspects: the phone preview's check step, or the first-run download of the phone tools (TASKS.md warns that the first phone preview re-downloads them).
