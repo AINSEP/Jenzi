@@ -140,11 +140,24 @@ export async function startShell({
     await api.close().catch(() => {});
     throw error;
   });
-  // HMR is disabled. There is no public WebSocket endpoint on this listener.
-  server.httpServer?.on('upgrade', (request, socket) => {
-    const status = api.admitUpgrade(request) ? '404 Not Found' : '403 Forbidden';
-    socket.end('HTTP/1.1 ' + status + '\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
-  });
+  // Vite installs a socket listener even with HMR disabled. Gate it before
+  // it can send a 101, and give exactly one handler ownership of the socket.
+  const http = server.httpServer;
+  if (http) {
+    const upgrades = http.rawListeners('upgrade');
+    for (const listener of upgrades) http.off('upgrade', listener);
+    http.on('upgrade', (request, socket, head) => {
+      const allowed = api.admitUpgrade(request);
+      const protocol = request.headers['sec-websocket-protocol'];
+      if (allowed && upgrades.length && request.url?.split('?', 1)[0] === '/' &&
+          (protocol === 'vite-hmr' || protocol === 'vite-ping')) {
+        for (const listener of upgrades) listener.call(http, request, socket, head);
+        return;
+      }
+      const status = allowed ? '404 Not Found' : '403 Forbidden';
+      socket.end('HTTP/1.1 ' + status + '\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    });
+  }
   try { await server.listen(); }
   catch (error) {
     markStartup('vite', 'error');
