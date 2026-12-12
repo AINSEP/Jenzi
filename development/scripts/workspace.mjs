@@ -15,6 +15,8 @@ function workspacePatterns(source) {
   let inList = false;
   for (const [index, line] of source.split(/\r?\n/).entries()) {
     if (/^\s*(?:#.*)?$/.test(line)) continue;
+    // Recognize only the reviewed release policy above packages. Keep rejecting unknown YAML.
+    if (!inList && (line === 'minimumReleaseAge: 20160' || line === "minimumReleaseAgeExclude: ['@jini-ai/*']")) continue;
     if (!inList && /^packages:\s*(?:#.*)?$/.test(line)) {
       inList = true;
       continue;
