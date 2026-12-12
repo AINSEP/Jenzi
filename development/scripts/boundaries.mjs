@@ -19,7 +19,7 @@ const serverOwners = new Map(Object.entries({
   'phone-preview': ['expo-cache.ts', 'expo-phone-lan.ts', 'expo-phone.ts', 'expo-preview.ts',
     'linked.ts', 'linked-web-build.mjs', 'preview.ts'],
   // Projects also owns app-directory operations. Starter also contains the Expo template.
-  workspace: ['projects.ts', 'starter.ts', 'terminal.ts'],
+  workspace: ['projects.ts', 'add-face.ts', 'starter.ts', 'terminal.ts'],
   secrets: ['secrets.ts'],
   trash: ['trash.ts', 'trash-record.ts'],
 }).flatMap(([owner, files]) => files.map(file => [file, owner])));
