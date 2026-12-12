@@ -1,8 +1,10 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { applyAdminTheme } from '@jini-ai/ui/theme';
 import { Check, ClipboardList, NotebookPen, Plus } from './ui/icons.tsx';
 import { ErrorBoundary } from '../../core/app/ErrorBoundary.tsx';
-import { filters, maxTitleLength, useTaskList, type Dependencies } from '../../core/orchestrator.ts';
+import { validateBoardTitle } from '../../core/board-form.ts';
+import type { AppDependencies } from '../../core/app/dependencies.ts';
+import { filters, maxTitleLength, useTaskList } from '../../core/orchestrator.ts';
 import { defaultTheme, themeChoices, themes, type Theme } from '../../core/theme/tokens.ts';
 import { Button, Card, Input } from './ui/shadcn.tsx';
 import { designFrom, designs } from './designs/designs.ts';
@@ -19,13 +21,18 @@ function useTheme(theme: Theme) {
   return ref;
 }
 
-function Board({ dependencies }: { dependencies: Dependencies }) {
+function Board({ dependencies }: { dependencies: AppDependencies }) {
   const model = useTaskList(dependencies);
   const [design, setDesign] = useState(() => designFrom(new URLSearchParams(window.location.search).get('design')));
+  const [intent, setIntent] = useState(() => dependencies.navigator.current());
+  useEffect(() => dependencies.navigator.subscribe(setIntent), [dependencies.navigator]);
   const themeId = model.board?.theme ?? defaultTheme;
   const theme = themes[themeId];
   const target = useTheme(theme);
   const customDesign = design !== 'original';
+  const titleCheck = model.draft ? validateBoardTitle({ title: model.draft }) : null;
+  const titleError = titleCheck && !titleCheck.ok ? titleCheck.errors.title ?? null : null;
+  const opened = intent?.screen === 'boardItem' ? model.board?.tasks.find(task => task.id === intent.itemId) : undefined;
   const style = {
     '--hero': theme.hero, '--soft': theme.soft,
     '--card': theme.card, '--stroke': theme.outline + 'px',
@@ -65,9 +72,15 @@ function Board({ dependencies }: { dependencies: Dependencies }) {
         </div>
         <label htmlFor="new-task">New task</label>
         <form onSubmit={(event) => { event.preventDefault(); void model.add(); }}>
-          <Input id="new-task" name="task" autoComplete="off" placeholder="What needs doing?" value={model.draft} onChange={(event) => model.setDraft(event.target.value)} maxLength={maxTitleLength}/>
+          <Input id="new-task" name="task" autoComplete="off" placeholder="What needs doing?" value={model.draft} onChange={(event) => model.setDraft(event.target.value)}
+            maxLength={maxTitleLength} aria-invalid={Boolean(titleError)} aria-describedby={titleError ? 'new-task-error' : undefined}/>
           <Button type="submit" disabled={!model.board || model.pending}><Plus size={17} aria-hidden="true"/> Add task</Button>
         </form>
+        {titleError && <p id="new-task-error" role="alert">{titleError}</p>}
+        {intent?.screen === 'boardItem' && <Card className="feedback" role="status">
+          <strong>{opened ? opened.title : intent.itemId}</strong>
+          <Button className="chip" onClick={() => dependencies.navigator.back()}>Back to board</Button>
+        </Card>}
         {model.feedback && <Card className="feedback" role="alert">{model.feedback.message}<Button className="chip" onClick={() => void model.retry()}>Retry</Button></Card>}
         {!model.board && !model.feedback && <Card className="empty" role="status"><span className="spinner"/> Loading the board…</Card>}
         {model.board && (model.visible.length
@@ -77,6 +90,7 @@ function Board({ dependencies }: { dependencies: Dependencies }) {
                 <span className="check" aria-hidden="true">{task.done && <Check size={15}/>}</span>
                 <span className="task-text">{task.title}</span><span className="task-label">{task.label}</span>
               </label>
+              <Button className="chip" aria-label={'Open ' + task.title} onClick={() => dependencies.navigator.navigate({ screen: 'boardItem', itemId: task.id })}>Open</Button>
             </li>)}</ul>
           : <Card className="empty"><ClipboardList size={22} aria-hidden="true"/><strong>No tasks here yet</strong><span>Add a task or try a different filter.</span></Card>)}
       </section>
@@ -95,7 +109,7 @@ function Board({ dependencies }: { dependencies: Dependencies }) {
   </main>;
 }
 
-export function App({ dependencies }: { dependencies: Dependencies }) {
+export function App({ dependencies }: { dependencies: AppDependencies }) {
   return <ErrorBoundary errors={dependencies.telemetry.errors} fallback={(reset) => <main className="crash"><h1>This board couldn’t open.</h1><Button onClick={reset}>Try again</Button></main>}>
     <Board dependencies={dependencies}/>
   </ErrorBoundary>;

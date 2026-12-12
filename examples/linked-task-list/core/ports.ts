@@ -16,5 +16,24 @@ export type KeyValueStorage = {
 };
 
 /** Where the app should go, by intent. Each face maps an intent to its own router or screen. */
-export type AppIntent = { screen: 'board' };
-export type Navigator = { navigate(intent: AppIntent): void; back(): void };
+export type BoardIntent = { screen: 'board' } | { screen: 'boardItem'; itemId: string };
+export type AppIntent = BoardIntent;
+
+/** Intent-level navigation. The face owns URLs, history, the back button and resume. */
+export type Navigator = {
+  navigate(intent: AppIntent): void;
+  replace(intent: AppIntent): void;
+  back(): void;
+  current(): AppIntent | null;
+  subscribe(listener: (intent: AppIntent) => void): () => void;
+};
+
+/** Typed field errors shared by the form and the trusted host. */
+export type BoardFieldErrors = Readonly<Partial<Record<'title', string>>>;
+
+/** What one idempotent Board submit can return. Transport failures reject; outcomes resolve. */
+export type BoardSubmitResult =
+  | { status: 'committed'; itemId: string; revision: number }
+  | { status: 'invalid'; fields: BoardFieldErrors; formError?: string }
+  | { status: 'denied'; reason: 'forbidden' | 'not-found' }
+  | { status: 'conflict'; message: string };
