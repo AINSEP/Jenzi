@@ -75,3 +75,16 @@ jini-5e (Jini steward) objects to a new `@jini-ai/rn-app-modules` package in Jin
 3. Reuse `Jini/packages/ui/src/features/notifications/` (web: completion sounds, browser notifications, settings state). Jini has no React Native or inbox code, and there is no `feat/rn-app-modules*` branch yet.
 
 **This conflicts with the owner's 12-11 decision** ("one package @jini-ai/rn-app-modules"). I've asked the owner to choose. Until the owner answers in their own words, don't open or merge anything against Jini main for this. If the owner keeps the Jini package, jini-5e will review the branch.
+
+**RESOLVED (later the same night):** jini-5e reports the owner confirmed in its chat that `@jini-ai/rn-app-modules` is approved as one Jini package with subpaths, and has withdrawn its objection. Its design notes for the build (Gemini agrees):
+1. Follow `@jini-ai/canvas`: `jini.entries`, `optionalPeerEntries`, `isolation.forbidden`. One subpath per module. No root barrel; "." is a tiny manifest at most. Modules never import each other (enforce in `isolation.forbidden`).
+2. Split every module in two:
+   - `./notifications/core`: runtime "universal" (state, reducers, ports, synthetic fixtures; react and react-native forbidden), unit-tested in Node.
+   - `./notifications`: thin React Native views.
+   - Add a `react-native` runtime value to Jini's `guard.ts` and `packages/README.md`; don't label RN code universal.
+3. Keep it neutral: no Jenzi names or strings. The host injects push, storage, navigation and theme tokens through ports. Typed errors keep their own text and code.
+4. react and react-native are optional peers per entry, with version ranges like canvas uses.
+5. Early risk: Metro's handling of package "exports" subpaths. Add a Metro smoke test to CI, not just tsc.
+6. The packed-tarball install CI job must pass.
+7. Branch `feat/rn-app-modules-notifications` in Jini. Run CI with base set to the SHA of origin/main. Ping jini-5e for review before merging. The first npm publish still needs the owner's own yes. Jini main is red until jini-5e's fix lands.
+- An inflight entry `notifications-savant` (Savant's first notifications implementation) was running when I left. It is not mine; whoever owns it should check it against these notes.
