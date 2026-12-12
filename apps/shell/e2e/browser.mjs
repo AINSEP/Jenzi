@@ -1,3 +1,8 @@
+export async function launchChromium({ headless = true } = {}) {
+  const { chromium } = await import('playwright');
+  return chromium.launch({ headless, executablePath: process.env.JENZI_E2E_CHROMIUM });
+}
+
 export function testBrowser() {
   const kind = process.env.JENZI_E2E_BROWSER || 'playwright';
   if (kind === 'ainsep') return {
@@ -11,8 +16,7 @@ export function testBrowser() {
   return {
     kind,
     async open(t, url) {
-      const { chromium } = await import('playwright');
-      const browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
+      const browser = await launchChromium();
       t.after(() => browser.close());
       const page = await browser.newPage();
       await page.goto(url);

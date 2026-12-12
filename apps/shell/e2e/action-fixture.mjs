@@ -4,7 +4,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { launchChromium } from './browser.mjs';
+import { observeReply, parseEvents, shellTools } from './shell-tools.mjs';
 import { decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
 import { startShell } from '../server/start.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';
@@ -82,18 +83,9 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     assert.equal(save.status, 200, 'Select the fixture model instead of probing a native default');
     await save.json();
   }
-  async function request(tool, input, accept = 'application/json', signal) {
-    return fetch(shell.url + '/api/tools/call', { method: 'POST',
-      headers: { origin: shell.url, 'content-type': 'application/json', accept, 'sec-fetch-site': 'same-origin' }, body: JSON.stringify({ tool, input }), signal });
-  }
-  async function call(tool, input) {
-    const response = await request(tool, input);
-    const body = await response.json();
-    assert.equal(response.status, 200, tool + ': ' + JSON.stringify(body).slice(0, 500));
-    return body;
-  }
+  const { request, call } = shellTools(shell.url);
   async function page(route = '/agent-chat', navigationOptions) {
-    browser ??= await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
+    browser ??= await launchChromium();
     const context = await browser.newContext({ viewport: { width: 1440, height: 950 } });
     if (repoLocal) await context.route('**/*', route => {
       const request = route.request();
@@ -139,31 +131,7 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     // The top bar's toggle is on every page.
     if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
     await dock.getByPlaceholder('Message Jenzi…').fill(prompt(steps, target, message));
-    // Observe the terminal frame before Jini handles it and cancels the upstream fetch.
-    await tab.evaluate(() => {
-      const original = window.fetch;
-      window.__fixtureReply = new Promise((resolve, reject) => {
-        window.fetch = async (...args) => {
-          const response = await original(...args);
-          if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')
-              || typeof args[1]?.body !== 'string' || JSON.parse(args[1].body).tool !== 'agent.reply.follow') return response;
-          window.fetch = original;
-          const signal = args[1]?.signal;
-          signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
-          const decoder = new TextDecoder();
-          let text = '';
-          const body = response.body.pipeThrough(new TransformStream({
-            transform(chunk, controller) {
-              text += decoder.decode(chunk, { stream: true });
-              if (/(?:^|\n\n)event: end\n[^\n]*\n\n/.test(text)) resolve(text);
-              controller.enqueue(chunk);
-            },
-            flush() { resolve(text + decoder.decode()); },
-          }));
-          return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
-        };
-      });
-    });
+    await observeReply(tab);
     const turnResponse = tab.waitForResponse(response => {
       const request = response.request();
       return request.method() === 'POST' && response.url().endsWith('/api/tools/call')
@@ -228,14 +196,6 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     shell = await start();
   }
   return { url: shell.url, profile, scratch, isolated, call, request, page, turn, send, probe, restartShell, log };
-}
-
-function parseEvents(text) {
-  return text.split('\n\n').flatMap(block => {
-    const kind = /^event: (.+)$/m.exec(block)?.[1];
-    const data = /^data: (.+)$/m.exec(block)?.[1];
-    return data ? [{ kind, data: JSON.parse(data) }] : [];
-  });
 }
 
 function assertTurn(events) {
