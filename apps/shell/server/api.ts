@@ -447,7 +447,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     return repairs.state(id, viewId, windowId, revision, repairCandidate(id, source, view), Boolean(verified));
   }
 
-  type AdmittedRepair = { turn: PreviewRepairTurn; finish: (revision?: PreviewRepairTurn['revision']) => void };
+  type AdmittedRepair = { execution: Awaited<ReturnType<typeof replyExecution>>; turn: PreviewRepairTurn; finish: (revision?: PreviewRepairTurn['revision']) => void };
   async function admitRepair(input: Record<string, unknown>, signal: AbortSignal): Promise<AdmittedRepair> {
     const { id, windowId, threadId } = input;
     const { offer, viewId } = object(input.previewRepair);
@@ -465,9 +465,13 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     signal.throwIfAborted();
     if (!Array.isArray(threads) || !threads.some(thread => thread.id === threadId)) throw new BadRequest('Open the current app chat first.');
     if (input.requestedMode !== committed.mode) throw new BadRequest('The execution mode changed. Refresh and try again.');
+    // Resolve once, including the provider credential. Another window can
+    // commit a different picker value between the click and this admission.
+    const { agentId, modelByAgentId, reasoningByAgentId } = committed.localCli;
+    const admitted = await replyExecution({ ...input, selection: {
+      agentId, model: modelByAgentId?.[agentId], reasoning: reasoningByAgentId?.[agentId],
+    } }, signal, committed);
     if (committed.mode === 'local-cli') {
-      const { agentId } = engineSelection(input.selection);
-      if (agentId !== committed.localCli.agentId) throw new BadRequest('The selected engine changed. Refresh and try again.');
       // In the pinned Jini version Antigravity cannot disable native subagents or edits.
       if (!supportsMultiAgent(agentId)) throw new BadRequest('This engine cannot run a bounded preview repair. No engine was started.');
     }
@@ -481,7 +485,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     const candidate = view ? repairCandidate(id, source, view) : undefined;
     const finish = candidate && repairs.admit(id, viewId, windowId, offer, candidate);
     if (!finish || !candidate) throw new BadRequest('This Preview repair offer is stale or has already been used.');
-    return { turn: { platform: candidate.platform, revision, diagnostic: candidate.diagnostic }, finish };
+    return { execution: admitted, turn: { platform: candidate.platform, revision, diagnostic: candidate.diagnostic }, finish };
   }
 
   function replyInput(input: Record<string, unknown>, repair?: AdmittedRepair) {
@@ -499,8 +503,8 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     return { prompt, id, windowId, threadId, message, previousReplyId, replyId, replyLength };
   }
 
-  async function replyExecution(input: Record<string, unknown>, signal: AbortSignal) {
-    const committed = await execution.load();
+  async function replyExecution(input: Record<string, unknown>, signal: AbortSignal, snapshot?: ExecutionConfig) {
+    const committed = snapshot ?? await execution.load();
     signal.throwIfAborted();
     if (input.requestedMode !== undefined && input.requestedMode !== committed.mode) {
       throw new BadRequest('The execution mode changed. Wait for Settings to refresh and try again.');
@@ -546,7 +550,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     }
     let result: AgentReply = { text: '' };
     try {
-      const { selection, credential } = admitted ?? await replyExecution(input, signal);
+      const { selection, credential } = repair?.execution ?? admitted ?? await replyExecution(input, signal);
       signal.throwIfAborted();
       if (id) {
         try { scope.designTurn = await projects.design.beginTurn(id); }
