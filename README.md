@@ -16,13 +16,19 @@ Use Node.js 24 and the pnpm version pinned in `package.json`. From the repo root
 corepack enable
 pnpm install --frozen-lockfile
 pnpm dev       # launches the desktop shell, the same as pnpm desktop
-pnpm browser   # opens the authenticated shell in Playwright Chromium
+pnpm browser   # opens the shell in Playwright Chromium
 ```
 
 The shell normally serves at `http://127.0.0.1:5410`. For a separate development
 instance, set `JENZI_PORT`, a matching `JENZI_PORT_RANGE`, and a separate
-`JENZI_SHELL_DATA_DIR`. Use the window opened by the launcher. Copying the local URL
-into another browser does not authorize API access. For browser mode install
+`JENZI_SHELL_DATA_DIR`. Local access defaults to **open**. Any process on this
+computer can call the loopback API, including an AI agent. To restrict access,
+choose **Lock local access** in **Settings → AI agent** in the launched window.
+The shell sets a session cookie and displays the bearer token for trusted MCP
+clients. The lock persists across restarts. The token changes on each launch
+and each new lock. Unlocking requires approval in Jenzi.
+
+For browser mode install
 Chromium with `pnpm --filter @jenzi/shell exec playwright install chromium`.
 Electron's DevTools listener defaults to off because it grants local processes
 control of the authorized page. For trusted debugging only, set `JENZI_CDP_PORT`

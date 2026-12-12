@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { useFixturePorts } from './sandbox-shell.mjs';
 
@@ -96,6 +97,8 @@ test('the agent locks without approval but only a confirmed unlock persists', { 
   assert.deepEqual(toolOutput(results[0], get), { mode: 'open' });
   assert.deepEqual(toolOutput(results[1], set), { mode: 'locked' });
   assert.deepEqual(toolOutput(results[2], get), { mode: 'locked' });
+  proveTool(t, get, 'lobby');
+  proveTool(t, set, 'lobby');
   assert.equal((await request(set, { mode: 'open' })).ok, false);
   for (const decision of ['deny', 'approve']) {
     const answer = await turn([change('open')], undefined, { onApproval: card => {

@@ -35,7 +35,7 @@ export async function checkGuidance({ turns: [first, second], scratch, after, re
     result.evidence.push(`${pluginId}@${pluginVersion} / ${skillId}`);
   }
   delivered(first, 'expo-rn', '0.1.0', 'expo-router');
-  delivered(second, 'how-jenzi-works', '1.8.0', 'how-jenzi-works');
+  delivered(second, 'how-jenzi-works', '1.9.0', 'how-jenzi-works');
   delivered(second, 'operations', '0.1.0', 'jini-observability-boundaries');
   assert.equal(first.attempts[0].mode, 'fresh');
   assert.deepEqual(second.attempts.map(a => a.mode), ['resume']);
