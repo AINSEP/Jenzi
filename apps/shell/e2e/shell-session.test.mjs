@@ -49,7 +49,14 @@ test('open by default accepts local JSON without Origin or credentials and rejec
   assert.equal(local.status, 200);
   assert.equal(local.headers.has('set-cookie'), false);
   assert.equal((await post(url, { 'sec-fetch-site': 'none' })).status, 200);
-  assert.equal((await post(url, { 'content-type': 'text/plain' })).ok, false);
+  assert.equal((await post(url, { 'content-type': 'text/plain' })).status, 415);
+  assert.equal((await post(url, { 'content-type': 'application/json; charset=utf-8' })).status, 200);
+  assert.equal(await upgrade(url, { host: 'foreign.invalid' }), 403);
+  const untrusted = await fetch(url + '/api/tools/call', { method: 'POST',
+    headers: { ...json, origin: url, 'sec-fetch-site': 'same-origin' },
+    body: JSON.stringify({ tool: 'settings.local_access.session', input: {} }) });
+  assert.equal(untrusted.status, 403);
+  assert.equal(untrusted.headers.has('set-cookie'), false);
   await rejectedSites(url);
 });
 
@@ -77,6 +84,11 @@ test('locking from Settings gives only the shell an HttpOnly cookie and shows a 
   }
   const auth = { authorization: 'Bearer ' + token };
   assert.equal((await post(url, auth)).status, 200);
+  assert.equal((await post(url, { ...auth, 'content-type': 'text/plain' })).status, 415);
+  const bearerSession = await fetch(url + '/api/tools/call', { method: 'POST', headers: { ...json, ...headers, ...auth },
+    body: JSON.stringify({ tool: 'settings.local_access.session', input: {} }) });
+  assert.equal(bearerSession.status, 403);
+  assert.equal(bearerSession.headers.has('set-cookie'), false);
   await rejectedSites(url, auth);
   assert.equal(await tab.evaluate(async body => (await fetch('/api/tools/call',
     { method: 'POST', headers: { 'content-type': 'application/json' }, body })).status, body), 200);

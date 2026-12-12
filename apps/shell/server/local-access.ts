@@ -116,7 +116,13 @@ export async function localAccessPolicy(dataDir: string, origin: string, ownerId
       if (!upgrade && !path.startsWith('/api/')) return { status: 200, launcher: false };
       const cookies = headers.cookie?.split(';').map(part => part.trim()) ?? [];
       const browser = cookies.some(part => matches(part, cookieName + '=' + cookie));
-      if (browser) headers.cookie = cookies.filter(part => !part.startsWith(cookieName + '=')).join('; ');
+      // Cookies span loopback ports. Do not forward credentials (including
+      // stale ones from another launch) to a delegated app or agent.
+      if (headers.cookie) {
+        const remaining = cookies.filter(part => !/^jenzi_session_\d+=/.test(part));
+        if (remaining.length) headers.cookie = remaining.join('; ');
+        else delete headers.cookie;
+      }
       if (mode === 'locked' && !launcher && !browser && !matches(headers.authorization, 'Bearer ' + mcpToken)) {
         return { status: 403, launcher: false };
       }

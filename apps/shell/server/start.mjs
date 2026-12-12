@@ -145,7 +145,7 @@ export async function startShell({
   const http = server.httpServer;
   if (http) {
     const upgrades = http.rawListeners('upgrade');
-    for (const listener of upgrades) http.off('upgrade', listener);
+    http.removeAllListeners('upgrade');
     http.on('upgrade', (request, socket, head) => {
       const allowed = api.admitUpgrade(request);
       const protocol = request.headers['sec-websocket-protocol'];
