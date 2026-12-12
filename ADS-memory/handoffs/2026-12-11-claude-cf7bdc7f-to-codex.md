@@ -12,6 +12,7 @@ The owner is moving Jenzi coordination to Codex. You can run Gemini (agy) and Su
 - `jenzi/backlog-1210` is the other live branch. Both still need merging into `main` (later, owner-visible step).
 
 ## In flight right now
+- **UPDATE:** CI run 48938562336 on `39ea4f0` finished, and only the 9 known failures remain. The Trash and plugin-iframe tests now pass, so this counts as green for us. Inflight `evals-ci` is closed and the local commits are pushed. Next: item 2 below (real-AI reruns). I deleted Claude's heartbeat cron, so you own the follow-through now.
 1. **CI on `39ea4f0`**: tracked as inflight `evals-ci`. It carries two Savant fixes:
    - `01410eb`: Trash leaves the preview open. `workspace.preview` did an extra `readSource` that throws for a Trashed app; now best-effort.
    - `39ea4f0`: plugin surfaces blocked by local-access. Static `/api/plugin-assets/` GETs from Origin `null` (sandboxed frame) are now admitted, and Jini's ACAO is kept.
