@@ -1,32 +1,103 @@
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import { request } from 'node:http';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { actionFixture } from './action-fixture.mjs';
+import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { useFixturePorts } from './sandbox-shell.mjs';
 
-test('only the launched shell page can use the local API', { timeout: 75_000 }, async t => {
+const json = { 'content-type': 'application/json' };
+const body = JSON.stringify({ tool: 'apps.list', input: {} });
+const post = (url, headers = {}) => fetch(url + '/api/tools/call', { method: 'POST', headers: { ...json, ...headers }, body });
+const foreign = 'https://other.invalid';
+const get = 'settings.local_access.get';
+const set = 'settings.local_access.set';
+const change = mode => ({ toolId: set, input: { mode } });
+
+function upgrade(url, headers) {
+  return new Promise((resolve, reject) => {
+    const req = request(url + '/api/tools/call', { headers: { connection: 'Upgrade', upgrade: 'websocket', ...headers } });
+    req.on('response', res => { res.resume(); resolve(res.statusCode); });
+    req.on('upgrade', (res, socket) => { socket.destroy(); resolve(res.statusCode); });
+    req.on('error', reject);
+    req.setTimeout(4000, () => req.destroy(new Error('Upgrade was not answered')));
+    req.end();
+  });
+}
+
+async function rejectedSites(url, auth = {}) {
+  for (const headers of [{ origin: foreign }, { origin: 'null' }, { 'sec-fetch-site': 'cross-site' },
+    { origin: url, 'sec-fetch-site': 'same-site' }]) {
+    assert.equal((await post(url, { ...auth, ...headers })).status, 403);
+    assert.equal(await upgrade(url, { ...auth, ...headers }), 403);
+  }
+  const preflight = await fetch(url + '/api/tools/call', { method: 'OPTIONS',
+    headers: { origin: foreign, 'access-control-request-method': 'POST', 'access-control-request-private-network': 'true' } });
+  assert.equal(preflight.status, 403);
+  for (const name of ['access-control-allow-origin', 'access-control-allow-private-network']) assert.equal(preflight.headers.has(name), false);
+}
+
+test('open by default accepts local JSON without Origin or credentials and rejects foreign sites', async t => {
   useFixturePorts(t, '5820-5829');
-  const { url, page, restartShell, sessionHeaders } = await actionFixture(t, { sandbox: true });
-  const body = JSON.stringify({ tool: 'apps.list', input: {} });
-  const headers = { origin: url, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' };
-  const local = await fetch(url + '/api/tools/call', { method: 'POST', headers, body });
-  assert.equal(local.status, 403, 'a local client can supply both Host and Origin');
-  const entry = await fetch(url + '/agent-chat', { headers });
-  assert.equal(entry.headers.get('set-cookie'), null, 'public HTML must not issue a session');
+  const { url } = await actionFixture(t, { sandbox: true });
+  const local = await post(url);
+  assert.equal(local.status, 200);
+  assert.equal(local.headers.has('set-cookie'), false);
+  assert.equal((await post(url, { 'sec-fetch-site': 'none' })).status, 200);
+  assert.equal((await post(url, { 'content-type': 'text/plain' })).ok, false);
+  await rejectedSites(url);
+});
+
+test('locking from Settings gives only the shell an HttpOnly cookie and shows a launch-scoped MCP token', { timeout: 90_000 }, async t => {
+  useFixturePorts(t, '5820-5829');
+  const { url, page, restartShell, profile } = await actionFixture(t, { sandbox: true });
+  const tab = await page('/settings?tab=agents');
+  await tab.getByRole('button', { name: 'Lock local access', exact: true }).click({ timeout: 15_000 });
+  const field = tab.getByLabel('MCP token', { exact: true });
+  await field.waitFor();
+  const token = await field.inputValue();
+  assert.ok(token.length >= 32);
+  const cookies = await tab.context().cookies(url + '/api/tools/call');
+  assert.ok(cookies.some(c => c.httpOnly && c.sameSite === 'Strict' && c.expires === -1));
+  const headers = { origin: url, 'sec-fetch-site': 'same-origin' };
+  assert.equal((await post(url, headers)).status, 403, 'Host and Origin alone do not authenticate a locked request');
+  assert.equal(await upgrade(url, headers), 403);
+  assert.equal((await fetch(url + '/agent-chat', { headers })).headers.has('set-cookie'), false);
   for (const path of ['/api/ai-providers/settings', '/api/plugins/test/surfaces', '/api/plugin-assets/test/view/main.js']) {
     assert.equal((await fetch(url + path, { headers })).status, 403, path);
   }
-  const tab = await page();
-  const apps = await tab.evaluate(async body => {
-    const response = await fetch('/api/tools/call', { method: 'POST', headers: { 'content-type': 'application/json' }, body });
-    if (!response.ok) throw new Error('Shell request failed ' + response.status);
-    return response.json();
-  }, body);
-  assert.deepEqual(apps, []);
-  const previous = sessionHeaders();
-  assert.equal((await fetch(url + '/api/tools/call', { method: 'POST', body,
-    headers: { ...headers, ...previous, origin: 'https://other.invalid' } })).status, 403);
+  const auth = { authorization: 'Bearer ' + token };
+  assert.equal((await post(url, auth)).status, 200);
+  await rejectedSites(url, auth);
+  assert.equal(await tab.evaluate(async body => (await fetch('/api/tools/call',
+    { method: 'POST', headers: { 'content-type': 'application/json' }, body })).status, body), 200);
   await tab.close();
+  await writeFile(join(profile, 'local-access.json'), '{"mode":"open"}');
   await restartShell();
-  const stale = await fetch(url + '/api/tools/call', { method: 'POST', body, headers: { ...headers, ...previous } });
-  assert.equal(stale.status, 403, 'restarting on the same port invalidates the old session');
+  assert.equal((await post(url)).status, 403, 'a file edit is not an approved unlock');
+  assert.equal((await post(url, auth)).status, 403, 'a restart rotates the token');
+  const fresh = await page('/settings?tab=agents');
+  await fresh.getByLabel('MCP token', { exact: true }).waitFor();
+});
+
+test('the agent locks without approval but only a confirmed unlock persists', { timeout: 90_000 }, async t => {
+  useFixturePorts(t, '5820-5829');
+  const { turn, url, restartShell, request } = await actionFixture(t, { sandbox: true });
+  const read = { toolId: get, input: {}, read: true };
+  const { results, approvals } = await turn([read, change('locked'), read]);
+  assert.equal(approvals, 0);
+  assert.deepEqual(toolOutput(results[0], get), { mode: 'open' });
+  assert.deepEqual(toolOutput(results[1], set), { mode: 'locked' });
+  assert.deepEqual(toolOutput(results[2], get), { mode: 'locked' });
+  assert.equal((await request(set, { mode: 'open' })).ok, false);
+  for (const decision of ['deny', 'approve']) {
+    const answer = await turn([change('open')], undefined, { onApproval: card => {
+      assert.match(card.html, /Unlock local access/);
+      return decision;
+    } });
+    assert.equal(answer.approvals, 1);
+    assert.equal((await post(url)).status, decision === 'approve' ? 200 : 403);
+  }
+  await restartShell();
+  assert.equal((await post(url)).status, 200);
 });
