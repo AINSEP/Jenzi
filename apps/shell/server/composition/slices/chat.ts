@@ -31,7 +31,7 @@ export function bindChat({ dataDir, repoRoot, origin, projects, portPlan, observ
   const { reporter, sqlite, outbound } = observability;
   const history = createChatHistory(dataDir, projects.readApp, { isAppId: value => appIdPattern.test(value), invalidInput, object, string });
   const runtime = createAgentRuntime<WorkspaceSource, ReturnType<typeof ainsepRun>, ChatScope>(dataDir, repoRoot, {
-    tracing: sqlite && { ...sqlite, observability: outbound },
+    tracing: sqlite && { ...sqlite.ai, observability: outbound },
     operator, reporter, versions, invalidInput, launchOptions, installedSkills,
     guidance: { ownerApprovalInstruction, guideInstruction },
     connectors: { bridge: connector(new URL('../../mcp-observer.mjs', import.meta.url)),
