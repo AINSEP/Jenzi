@@ -17,7 +17,7 @@ The owner is moving Jenzi coordination to Codex. You can run Gemini (agy) and Su
    - `39ea4f0`: plugin surfaces blocked by local-access. Static `/api/plugin-assets/` GETs from Origin `null` (sandboxed frame) are now admitted, and Jini's ACAO is kept.
    - Expect **9 pre-existing failures** that also failed on `f8d7de0`: 4 AINSEP tests, the Design sample board, approved exact package in React Preview, member-records ×2, and pages "publishes the approved static revision" (`shipping.publish_plan` not available yet). Baseline list: rerun log of run 48932462233. "downloads the selected app revision" is flaky (passed then failed on the same commit).
    - Green for us means: no failures beyond those 9.
-2. **After CI**: ask Jini steward **jini-5e** (`uds:/Users/la/.claude/harness-tmp/cc-socks/60693.sock`) for a real-AI slot. Then rerun these, one file at a time, load < 40, headed, Codex shim on PATH:
+2. **After CI**: ask the Jini steward (new address `uds:/Users/la/.claude/harness-tmp/cc-socks/29747.sock`; jini-5e at 60693 stood down) for a real-AI slot. Then rerun these, one file at a time, load < 40, headed, Codex shim on PATH:
    - `web-react`, `phone-expo`, `both`, `repair`
    - the new `create-and-edit.json` and `repair-faces.json`
 
