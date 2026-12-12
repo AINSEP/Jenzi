@@ -111,8 +111,13 @@ export async function localAccessPolicy(dataDir: string, origin: string, ownerId
       const launcher = matches(headers['x-jenzi-session'], launcherKey);
       delete headers['x-jenzi-session'];
       const path = (request.url ?? '').split('?', 1)[0]!;
-      if (headers.host !== host || (headers.origin !== undefined && headers.origin !== origin) ||
-          (site !== undefined && site !== 'same-origin' && site !== 'none')) return { status: 403, launcher: false };
+      // A plugin surface is a sandboxed frame with an opaque origin, so its module
+      // loads arrive cross-site with Origin: null even though the shell hosts them.
+      // Admit only that opaque origin, only for static asset GETs; a real foreign
+      // origin is still refused, and the lock check below still applies.
+      const opaqueAsset = request.method === 'GET' && path.startsWith('/api/plugin-assets/') && headers.origin === 'null';
+      if (headers.host !== host || (!opaqueAsset && headers.origin !== undefined && headers.origin !== origin) ||
+          (!opaqueAsset && site !== undefined && site !== 'same-origin' && site !== 'none')) return { status: 403, launcher: false };
       if (!upgrade && !path.startsWith('/api/')) return { status: 200, launcher: false };
       const cookies = headers.cookie?.split(';').map(part => part.trim()) ?? [];
       const browser = cookies.some(part => matches(part, cookieName + '=' + cookie));
