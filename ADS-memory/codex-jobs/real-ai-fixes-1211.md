@@ -4,6 +4,18 @@ Branch: `jenzi/real-ai-evals-1211`. Push there only. No PR.
 
 The first Mac run used Codex, headed, with trace on, on f8d7de0 with Jini 0.7.16 installed. Results: chat-only, edit, picker and guidance passed. web-react, phone-expo, both/one-app-two-faces and repair failed. Each live eval is the failing test for its bug. You can't run them in the cloud. Add a deterministic e2e or unit test that reproduces each bug (failing test first), then fix it. Put a `Root:` line in each fix commit.
 
+## Bug 0 (do this FIRST, security): any local process can call `/api/tools/call` by forging an Origin header
+Evidence: in the same web-react trace (`ad6b4aeed4ef1a13933f0c3f1024a322`), after the 404s Codex's own Bash POSTed `workspace.build` and `workspace.preview` to `http://127.0.0.1:5820/api/tools/call` with a hand-set `Origin` header and got 200. `apps/shell/server/api.ts:845` treats `request.headers.origin === origin` (plus the Host check) as proof that the request came from the shell UI. A non-browser client can set any Origin, including the agent's own shell, so a request like that skips the per-turn tool scope and the confirmation cards.
+
+5 Whys (Jini steward and Coordinator, confirmed in source):
+1. Why did the forged call work? The only check was Host plus Origin.
+2. Why is that weak? Origin and Host only defend against cross-site browser requests. They prove nothing about a local process.
+3. Why does that matter here? The agent runs local shell commands on the same machine, so it is a local process.
+4. Why was nothing stopping it? No secret is shared between the shell page and the server.
+5. Root: the app layer's shell API authentication relies on headers any local client can set.
+
+Fix: when the shell starts, create a per-launch secret and give it only to the shell page, for example as an httpOnly SameSite=Strict cookie set when the shell page loads, or as a token in the page. Never put it in the agent's environment, prompt or any file the agent can read under the profile. Require it on `/api/tools/call` and on the other routes gated at api.ts:845, :755, :773 and :778. Keep the existing Host, Origin and sec-fetch-site guards as extra checks. Failing test first: a POST with the correct Origin and Host but no secret gets 403, and the real shell UI flow still works. Search the shared-lessons gotchas and Jini's packages for an existing local-session-token helper before writing one (see `/Users/la/Programming/Jini/CAPABILITIES.md`). Reply with the commit SHA.
+
 ## Bug 1: a lobby chat can create an app but can't fill it (web-react, phone-expo, both case 1)
 Evidence from trace `ad6b4aeed4ef1a13933f0c3f1024a322` (web-react):
 - `apps.create` succeeded at 02:51:24.
@@ -17,7 +29,7 @@ Evidence from trace `ad6b4aeed4ef1a13933f0c3f1024a322` (web-react):
 4. Why does the prompt not cover it? The lobby prompt (`features/chat/src/server/agent.ts` ~217 and ~311) says "React and Expo projects start empty" and offers apps.create, but gives no way to fill the app in the same turn.
 5. Root (your job to confirm): this is the app layer. Lobby turns have no create-then-build path.
 
-Fix the structure: when `apps.create` succeeds in a lobby turn, the same turn should gain that app's workspace tools and scope, as if the chat were inside the app. Don't tell the model to use the shell or HTTP. Add a test that checks the turn's tool set after `apps.create` and asserts that `workspace.write_files` and `workspace.read` are present. If the tools truly can't be added, the turn must end with a clear error and must not fall back to Bash (Jini steward agrees). The phone-expo run also failed on "Browser shutdown exceeded 5s" (bug 3), although the iOS and Android bundles both checked out. both/one-app-two-faces hit a 180s locator timeout, almost certainly from the same cause.
+Fix the structure: when `apps.create` succeeds in a lobby turn, the same turn should gain that app's workspace tools and scope, as if the chat were inside the app. Don't tell the model to use the shell or HTTP. Add a test that checks the turn's tool set after `apps.create` and asserts that `workspace.write_files` and `workspace.read` are present. Also: `how-jenzi-works/references/code.json` lists `workspace.*` without saying they need an open app, so fix that text. If the tools truly can't be added, the turn must end with a clear error and must not fall back to Bash (Jini steward agrees). The phone-expo run also failed on "Browser shutdown exceeded 5s" (bug 3), although the iOS and Android bundles both checked out. both/one-app-two-faces hit a 180s locator timeout, almost certainly from the same cause.
 
 ## Bug 2: repair admission refuses after a picker selection (repair)
 Result `ADS-memory/.local-artifacts/evals/2026-12-12T03-18-52.299Z-er10kO`: the driver chose the Codex model in the picker, then clicked **Fix it**. The answer was `400 {"error":"The selected engine changed. Refresh and try again."}` after 11.5s.
