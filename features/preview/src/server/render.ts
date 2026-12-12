@@ -49,6 +49,8 @@ async function renderWebPreview({ root, resolveRuntime, dependencyNames, package
     outdir: 'preview',
     bundle: true,
     jsx: entry.platform === 'react' ? 'automatic' : undefined,
+    // Compile away the starter's optional host callback only for public builds.
+    define: entry.platform === 'react' && entry.standalone ? { 'globalThis.__jenziPreviewRenderFault': 'undefined' } : undefined,
     write: false,
     minify: true,
     logLevel: 'silent',
