@@ -41,8 +41,14 @@ test('a scripted tool failure can be replayed by its returned incident ID', { ti
         assert.ok(db.prepare(`SELECT 1 FROM ${table} WHERE trace_id = ? AND app = ? AND scenario = ?`)
           .get(row.trace_id, 'jenzi', scenario), 'Missing ' + table);
       }
-      assert.ok(db.prepare('SELECT 1 FROM tool_calls WHERE trace_id = ? AND name = ? AND app = ? AND scenario = ?')
-        .get(row.trace_id, toolId, 'jenzi', scenario));
+      const tool = db.prepare('SELECT is_error, input_text, output_text FROM tool_calls WHERE trace_id = ? AND name = ? AND app = ? AND scenario = ?')
+        .get(row.trace_id, toolId, 'jenzi', scenario);
+      assert.equal(tool?.is_error, 1);
+      if (process.env.GITHUB_ACTIONS) {
+        assert.equal(tool.input_text, null);
+        assert.equal(tool.output_text, null);
+        assert.equal(db.prepare('SELECT input_text FROM runs WHERE trace_id = ?').get(row.trace_id).input_text, null);
+      }
     } finally { db.close(); }
 
     const manifest = createRequire(import.meta.url).resolve('@jini-ai/provider-plugins/observability-sqlite-trace');

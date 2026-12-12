@@ -89,7 +89,7 @@ export async function startSqliteTrace(file: string, dataDir: string, onFailure:
   const input = { path, app: 'jenzi', scenario: process.env.JENZI_TRACE_SCENARIO || 'dev', commit: revision() };
   const exactSecrets = Object.entries(process.env).flatMap(([key, value]) =>
     value && /(?:_KEY|_TOKEN|_SECRET|_PASSWORD)$/i.test(key) ? [value] : []);
-  const factoryOptions = { open, exactSecrets, onFailure };
+  const factoryOptions = { open, exactSecrets, onFailure: ({ error }: { error: unknown }) => onFailure(error) };
   const host = await traceHost(onFailure);
   const leases: PluginProviderLease[] = [];
   async function initialize(contract: string) {
@@ -105,7 +105,7 @@ export async function startSqliteTrace(file: string, dataDir: string, onFailure:
   try {
     const sink = await initialize('ai_trace') as AiTraceSink;
     const port = await initialize('observability') as ObservabilityPort;
-    return { sink, port, exactSecrets, onFailure, dispose };
+    return { ai: { sink, exactSecrets, onFailure }, port, dispose };
   } catch (error) {
     await dispose();
     throw error;
