@@ -556,6 +556,16 @@ test('publishes the approved static revision and reports only verified live', { 
   assert.equal(verified.live, true);
   assert.equal(verified.revision, fresh.revision);
   assert.equal(verified.url, 'https://octo.github.io/site/');
+  await tab.getByRole('button', { name: 'Check Pages status' }).click({ timeout: 5000 });
+  const live = tab.getByRole('link', { name: 'Open live site' });
+  await live.waitFor({ timeout: 5000 });
+  assert.equal(await live.getAttribute('href'), verified.url);
+  await tab.getByRole('button', { name: 'Review Pages publish' }).click();
+  await tab.getByRole('button', { name: 'Publish to Pages' }).click();
+  const approval = tab.frameLocator('iframe[title="Confirm action"]');
+  await approval.getByRole('button', { name: 'Deny', exact: true }).click();
+  await tab.getByText('Publication cancelled.', { exact: true }).waitFor();
+  assert.equal(github.writeRoutes().filter(route => route.includes('/git/refs')).length, 1);
   const visitor = await fx.page();
   await visitor.route('https://octo.github.io/site/', route => route.fulfill({ contentType: 'text/html', body: github.site.html }));
   await visitor.goto(verified.url);
