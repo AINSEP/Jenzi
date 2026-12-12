@@ -35,11 +35,11 @@ export function createTurnTrace(tracing: ChatTracing, signal: AbortSignal, model
     observe(event: Record<string, unknown>) {
       safely(() => recorder?.observe(event));
     },
-    async run<T>(work: () => Promise<T>) {
+    async run<T>(work: () => Promise<T>, successful?: (result: T) => boolean) {
       let succeeded = false;
       try {
         const result = await tracker.run(work);
-        succeeded = true;
+        succeeded = successful?.(result) ?? true;
         return result;
       } finally {
         const outcome = signal.aborted ? 'cancelled' : succeeded ? 'succeeded' : 'failed';

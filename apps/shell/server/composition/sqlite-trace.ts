@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
+import { closeSync, constants, lstatSync, mkdirSync, openSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
@@ -13,6 +13,8 @@ import { createPluginContributionCapture, createPluginContributionRegistry, crea
 type Statement = { sql: string; params?: readonly SQLInputValue[] };
 
 function open({ path }: { path: string }) {
+  // SQLite uses the process umask for new files. Keep local dev transcripts private.
+  closeSync(openSync(path, constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW, 0o600));
   const db = new DatabaseSync(path, { timeout: 5000 });
   return {
     exec: ({ sql }: Statement) => db.exec(sql),
@@ -41,7 +43,8 @@ function tracePath(file: string, dataDir: string) {
   const path = resolve(file);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const target = join(realpathSync(dirname(path)), basename(path));
-  const profile = existsSync(dataDir) ? realpathSync(dataDir) : resolve(dataDir);
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const profile = realpathSync(dataDir);
   const offset = relative(profile, target);
   if (!offset.startsWith('..' + sep)) throw new Error('Choose a trace file outside the Jenzi profile');
   const stat = lstatSync(target, { throwIfNoEntry: false });
