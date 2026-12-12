@@ -23,10 +23,11 @@ export function createAppStores(profile: string, opener: SqliteOpener, host: Mem
     finally { lock.release('exclusive'); }
   }
 
-  function status(id: string): Promise<AppBackendStatus> {
+  function status(id: string, includeSite: boolean): Promise<AppBackendStatus> {
     return transition(async () => {
       const store = stores.get(id);
       if (!store) return { id, state: await appStoreExists(profile, id) ? 'stopped' : 'disabled' };
+      if (!includeSite) return { id, state: 'ready' };
       if (!sites.has(id)) sites.set(id, await serveMembers(host, id, store));
       return { id, state: 'ready', appUrl: sites.get(id)!.appUrl };
     });

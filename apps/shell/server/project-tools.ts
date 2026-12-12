@@ -257,7 +257,12 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   const secrets = bindSecrets(dataDir, apps.list);
   const shipping = bindShipping({ projects: { summary: apps.summary, readShippingSource: projects.readShippingSource }, appBackend, origin: shellOrigin, ownerId, secrets, transport: shippingTransport });
   const appearance = createAppearance(dataDir);
-  const trash = bindTrash(dataDir, { listApps: apps.list, readApp: apps.summary, withAppRemoval: projects.withAppRemoval, design, clearProjectSecrets: secrets.clearProject });
+  const trash = bindTrash(dataDir, { listApps: apps.list, readApp: apps.summary, design, clearProjectSecrets: secrets.clearProject,
+    withAppRemoval: (target, move) => projects.withAppRemoval(target, async () => {
+      await appBackend.release(target.id);
+      return move();
+    }),
+  });
   const registry = process.env.JENZI_NPM_REGISTRY;
 
   function offerUndo(id: string, turnId: string, paths: string[]) {
@@ -463,7 +468,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         const app = await apps.find(input.id);
         signal.throwIfAborted();
         if (tool === 'workspace.backend_stop') return appBackend.stop(app.id);
-        if (tool === 'workspace.backend_status') return appBackend.status(app.id);
+        if (tool === 'workspace.backend_status') return appBackend.status(app.id, true);
         if (!hasReactWeb(app)) throw new BadRequest('Local app data is available only for React web apps.');
         return appBackend.enable(app.id);
       }
