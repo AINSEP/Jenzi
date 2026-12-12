@@ -34,7 +34,9 @@ try {
   }
   const external = prompt.includes('Fixture delegated MCP lookup')
     ? { name: 'lookup_fixture', query: 'lookup_fixture', input: { item: 'codex' }, result: 'fixture:codex' } : undefined;
-  record({ roster: await listMcpRoster(servers, undefined, external) });
+  const script = [...prompt.matchAll(/Fixture tool calls ([A-Za-z0-9_-]+)/g)].at(-1);
+  const steps = script && JSON.parse(Buffer.from(script[1], 'base64url').toString('utf8'));
+  record({ roster: await listMcpRoster(servers, undefined, external, steps) });
 } catch (error) { record({ rosterError: error.message }); }
 for (const event of [
   { type: 'thread.started', thread_id: randomUUID() },

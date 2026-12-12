@@ -39,13 +39,15 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-ci-${{ hashFiles('Jini/pnpm-lock.yaml', 'Jenzi/pnpm-lock.yaml') }}
       - id: setup
         run: bash development/ci/setup.sh
-      - name: Engine-free eval harness and discovery
-        if: matrix.shard == 0
-        run: node --test development/ci/suite-plan.test.mjs evals/lib/chat-check.selftest.mjs
       - id: bundles
         continue-on-error: true
         uses: actions/checkout@v4
         with: {repository: AINSEP/Jini, path: jini-se-plugin, ref: 2f25bd81137e02c3a5fd4dcb3b1c139bcdaf45ac, persist-credentials: false}
+      - name: Engine-free eval harness and discovery
+        if: matrix.shard == 0
+        run: node --test development/ci/suite-plan.test.mjs evals/lib/chat-check.selftest.mjs
+        env:
+          JENZI_AGENT_PLUGINS_DIR: ${{ github.workspace }}/jini-se-plugin/packages/agent-plugins
       - if: matrix.shard == 0
         run: bash development/ci/check-source.sh
       # Keep the source check mandatory and still collect this shard's trace on a source failure.

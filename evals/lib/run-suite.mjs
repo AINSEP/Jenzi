@@ -8,6 +8,7 @@ import { startShell } from '../../apps/shell/server/start.mjs';
 import { shellTools } from '../../apps/shell/e2e/shell-tools.mjs';
 import { profileGuidance, unsealDirs } from '../../apps/shell/e2e/sealed-guidance.mjs';
 import { bounded, pick, sendTurn, startCheck, watchApprovals } from './chat-check.mjs';
+import { guidanceTurns, observeGuidance } from './guidance.mjs';
 import { checkCase, prepare } from './checks.mjs';
 import { failureStatus, report } from './report.mjs';
 import { openTrace } from './trace.mjs';
@@ -38,13 +39,16 @@ export async function exercise(context) {
   const { item, page, engine, models, result, seconds, trace } = context;
   const before = await prepare(context, item.seed);
   const turns = [];
-  for (const turn of item.turns) {
+  const guidance = item.checks.includes('pinned-guidance');
+  const prompts = guidance ? await guidanceTurns(item.turns, context.scratch) : item.turns;
+  for (const turn of prompts) {
     const preferred = models.find(option => option.id === 'gpt-6.2-sol') ?? models[0];
     const option = turn.model === 'second' ? models[1] : turn.model === 'first' ? models[0] : preferred;
     assert.ok(option, 'The picker did not offer a second concrete model');
     const selection = { engine, model: option.id, models };
     if (!turns.length || turn.model) await pick(page, selection);
-    turns.push(await sendTurn({ page, turn, selection, seconds, trace }));
+    const send = () => sendTurn({ page, turn, selection, seconds, trace });
+    turns.push(guidance ? await observeGuidance(send) : await send());
   }
   await checkCase({ ...context, before, turns });
 }

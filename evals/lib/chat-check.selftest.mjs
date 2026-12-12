@@ -6,6 +6,9 @@ import { test } from 'node:test';
 import { actionFixture } from '../../apps/shell/e2e/action-fixture.mjs';
 import { useFixturePorts } from '../../apps/shell/e2e/sandbox-shell.mjs';
 import { bounded, pick, sendTurn, startCheck, watchApprovals } from './chat-check.mjs';
+import { exercise } from './run-suite.mjs';
+import { edit } from './guidance.mjs';
+import { failureStatus } from './report.mjs';
 import { openTrace, verifyTrace } from './trace.mjs';
 
 test('the second picker choice reaches the scripted CLI and its own SQLite trace', { timeout: 110_000 }, async t => {
@@ -45,10 +48,30 @@ test('the second picker choice reaches the scripted CLI and its own SQLite trace
     assert.throws(() => verifyTrace(trace.since(trace.mark()).runs, selection), /No AI run/);
     t.diagnostic(JSON.stringify(runs));
 
+    if (process.env.JENZI_AGENT_PLUGINS_DIR) {
+      const scripted = steps => ({ say: 'Fixture tool calls ' + Buffer.from(JSON.stringify(steps)).toString('base64url') });
+      const item = { seed: 'react', turns: [
+        scripted([{ toolId: 'agent_plugin_expo_rn', read: true, input: { skill: 'expo-router' } }]),
+        scripted([
+          { toolId: 'agent_plugin_how_jenzi_works', read: true, input: {} },
+          { toolId: 'agent_plugin_operations', read: true, input: { skill: 'jini-observability-boundaries' } },
+          { toolId: 'workspace.write_files', input: { files: [edit] } },
+          { toolId: 'workspace.build', input: {} },
+        ]),
+      ], checks: ['trace', 'react', 'files-changed', 'pinned-guidance', 'preview'] };
+      const result = { checked: [], evidence: [], approvals: [] };
+      await exercise({ ...fixture, page, item, trace, models, engine: 'codex', seconds: 40, result }).catch(async error => {
+        t.diagnostic(JSON.stringify((await fixture.log()).map(row => row.rosterError)));
+        throw error;
+      });
+      assert.deepEqual(result.checked, item.checks);
+      t.diagnostic(result.evidence.join(', '));
+    }
+
     const approvals = [];
     const failure = watchApprovals(page, approvals, { allowDownloads: true });
-    await page.setContent(`<iframe title="Expo download approval" srcdoc="<button onclick='this.remove()'>Download once</button>"></iframe>`);
-    await Promise.race([failure, page.frameLocator('iframe').getByRole('button').waitFor({ state: 'detached' })]);
+    await page.setContent(`<iframe title="Expo download approval" srcdoc="<button onclick='this.parentNode.textContent=123'>Download once</button>"></iframe>`);
+    await Promise.race([failure, page.frameLocator('iframe').getByText('123').waitFor()]);
     assert.deepEqual(approvals, ['Download once']);
   } finally {
     trace?.close();
@@ -58,4 +81,12 @@ test('the second picker choice reaches the scripted CLI and its own SQLite trace
 
 test('turn deadlines reject stalled work', async () => {
   await assert.rejects(bounded(() => new Promise(() => {}), 10, 'Chat turn'), /Chat turn exceeded/);
+});
+
+test('only the known Codex repair launch error is blocked on Jini', () => {
+  const repair = { turns: [{ repair: true }] };
+  const message = 'unknown configuration field `features.skills`';
+  assert.equal(failureStatus(repair, 'codex', message), 'blocked-on-jini');
+  assert.equal(failureStatus(repair, 'codex', 'unknown configuration field `features.other`'), 'fail');
+  assert.equal(failureStatus({ turns: [{}] }, 'codex', message), 'fail');
 });

@@ -1,8 +1,8 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
-/** Inspect what an engine was actually offered. No tool calls or browser tab access. */
-export async function listMcpRoster(servers, onBrowserUse, browse) {
+/** Inspect the offered roster and optionally run scripted bridge probes. */
+export async function listMcpRoster(servers, onBrowserUse, browse, steps = []) {
   return Object.fromEntries(await Promise.all(Object.entries(servers).map(async ([name, server]) => {
     const child = spawn(server.command, server.args, { env: { ...process.env, ...server.env }, stdio: ['pipe', 'pipe', 'ignore'] });
     const inbox = new Map();
@@ -34,6 +34,14 @@ export async function listMcpRoster(servers, onBrowserUse, browse) {
         const result = await request(3, 'tools/call', { name: 'browser_snapshot', arguments: { tabId: 1 } });
         if (result.isError) throw new Error('The stub browser call failed');
         onBrowserUse();
+      }
+      if (names.includes('execute_delegated_tool')) {
+        for (const [index, { read, toolId, input }] of steps.entries()) {
+          const result = await request(10 + index, 'tools/call', {
+            name: read ? 'execute_readonly_delegated_tool' : 'execute_delegated_tool', arguments: { toolId, input },
+          });
+          if (result.isError) throw new Error(JSON.stringify(result.content));
+        }
       }
       if (names.includes('search_tools') && browse) {
         const call = (id, name, args) => request(id, 'tools/call', { name, arguments: args });

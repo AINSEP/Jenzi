@@ -4,6 +4,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { assertPlainExpoUrl, assertQrPort, nativeHeaders, openManifest, readQr } from '../../apps/shell/e2e/phone-preview.mjs';
+import { checkGuidance } from './guidance.mjs';
 import { repairAction } from '../../apps/shell/e2e/fixtures/preview-repair.mjs';
 
 const entry = 'web/src/main.jsx';
@@ -58,7 +59,7 @@ async function checkSharedRule({ before, after, turns, frame }) {
   await frame.locator('input[maxlength="17"]').waitFor();
 }
 
-export async function checkCase({ page, call, profile, url, item, before, turns, result }) {
+export async function checkCase({ page, call, profile, url, item, scratch, before, turns, result }) {
   const apps = await call('apps.list', {});
   const checks = item.checks;
   if (checks.includes('no-apps')) assert.deepEqual(apps, []);
@@ -127,6 +128,9 @@ export async function checkCase({ page, call, profile, url, item, before, turns,
       }
       case 'repaired-heading':
         await frame.getByRole('heading', { name: 'Morning Notes', exact: true }).waitFor();
+        break;
+      case 'pinned-guidance':
+        await checkGuidance({ turns, scratch, after, result });
         break;
       case 'shared-rule':
         await checkSharedRule({ before, after, turns, frame });
