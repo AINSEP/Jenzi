@@ -23,7 +23,7 @@ export type ChatOperations = {
   'chat.delete': { input: { appId?: string; id: string }; output: object };
   'chat.save': { input: { appId?: string; id: string; message: ChatMessage }; output: object };
   'chat.import': { input: { appId?: string; id?: string; messages: ChatMessage[] }; output: object };
-  'folders.probe': { input: Record<string, never>; output: object };
+  'folders.probe': { input: Record<string, never>; output: { available: boolean } };
   'folders.pick': { input: Record<string, never>; output: { path: string | null } };
   'folders.validate': { input: { path: string }; output: { path: string } };
   'workspace.confirmation_answer': { input: { windowId: string; token: string; decision: 'approve' | 'deny' }; output: object };

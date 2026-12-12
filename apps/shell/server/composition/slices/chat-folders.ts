@@ -24,8 +24,8 @@ export function bindFolders(picker: NativeFolderPicker) {
   return async (tool: string, input: Record<string, unknown>) => {
     if (tool === 'folders.validate') return { path: await validateFolder(input.path) };
     if (tool !== 'folders.probe' && tool !== 'folders.pick') throw new BadRequest('Unknown folder action.');
+    if (tool === 'folders.probe') return { available: picker.available };
     if (!picker.available) throw new BadRequest('There is no native folder chooser on this computer.');
-    if (tool === 'folders.probe') return {};
     if (picking) throw new FolderPickerBusy('A folder dialog is already open.');
     picking = true;
     try {
