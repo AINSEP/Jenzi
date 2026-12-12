@@ -67,3 +67,11 @@ The owner is moving Jenzi coordination to Codex. You can run Gemini (agy) and Su
 - Never `git checkout` to revert a shared file; strip changes instead. Keep `ADS-memory/TASKS.md` current.
 - Don't push while a CI run you're waiting on is in progress: each push cancels the branch's previous run.
 - Jini pins: core, protocol, agent-runtime, chat, agentic, provider-plugins, plugin-catalog, daemon and agent-plugins at 0.7.16; the other @jini-ai packages at 0.7.12.
+
+## Late addition: the Jini steward objects to the rn-app-modules package (2026-12-11 night)
+jini-5e (Jini steward) objects to a new `@jini-ai/rn-app-modules` package in Jini. The request came from session jenzi-23, which has since exited. Its points:
+1. Jini's standing rule is that app features ship as agent plugins (hosts integrate through their own reverse-DNS client-extension key), not as new @jini-ai packages. A notifications inbox and preferences screen is an app feature, so it belongs in Jenzi or in an agent plugin.
+2. The first npm publish of any NEW @jini-ai package needs the owner's yes in their own words.
+3. Reuse `Jini/packages/ui/src/features/notifications/` (web: completion sounds, browser notifications, settings state). Jini has no React Native or inbox code, and there is no `feat/rn-app-modules*` branch yet.
+
+**This conflicts with the owner's 12-11 decision** ("one package @jini-ai/rn-app-modules"). I've asked the owner to choose. Until the owner answers in their own words, don't open or merge anything against Jini main for this. If the owner keeps the Jini package, jini-5e will review the branch.
