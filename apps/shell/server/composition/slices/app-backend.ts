@@ -8,6 +8,7 @@ import { createNodeDispatcher, sendWebResponse } from '@jini-ai/http-kit/node-br
 import { createMemoryCounterStore, createRateLimiter } from '@jini-ai/http-kit/rate-limit';
 import { createConfirmationStore } from '@jini-ai/ui/mcp-ui/surfaces';
 import { hasReactWeb, appIdPattern, type AppSummary } from '../../../src/shared/contracts.ts';
+import { listenTcp, type PortPlan } from '../../port-plan.ts';
 import { routeHost } from '../../daemon-http.ts';
 import type { AppBackendStatus } from '@jenzi/app-backend/server';
 import type { OwnerEntriesAccess } from '@jenzi/app-backend/server/tools';
@@ -46,10 +47,13 @@ const openSqlite: SqliteOpener = (name, { readonly }) => {
 };
 
 /** Plain apps need neither a backend module load nor a storage directory at shell startup. */
-export function bindAppBackend(dataDir: string, origin: string, reporter: ErrorReporter) {
+export function bindAppBackend(dataDir: string, origin: string, reporter: ErrorReporter, portPlan: PortPlan) {
   let stores: Promise<Stores> | undefined;
   const service = () => stores ??= import('@jenzi/app-backend/server')
-    .then(({ createAppStores }) => createAppStores(dataDir, openSqlite));
+    .then(({ createAppStores }) => createAppStores(dataDir, openSqlite, {
+      limiter, bind: (server, address) => portPlan.bind('member site', port => listenTcp(server, port, address)),
+      report: error => reporter.record({ error, step: 'Serve member request', operation: 'jenzi.app-backend' }),
+    }));
   const expected = new URL(origin);
   const host = routeHost(() => Number(expected.port), reporter);
   const limiter = createRateLimiter({ profile: { max: 10, windowSeconds: 60, burst: 0 }, clock: { nowMs: Date.now }, store: createMemoryCounterStore({}) });
@@ -84,7 +88,7 @@ export function bindAppBackend(dataDir: string, origin: string, reporter: ErrorR
           (headers.origin !== undefined && headers.origin !== origin) || (incoming.method !== 'GET' && headers.origin !== origin)) {
         return answer(403, 'App Admin requires the trusted local Jenzi shell.');
       }
-      const parsed = /^\/api\/app-backend\/([^/]+)\/admin\/(status|setup|login|logout|me|content-types|entries(?:\/[0-9a-f-]{36}(?:\/lifecycle)?)?)$/.exec((incoming.url ?? '').split('?', 1)[0]!);
+      const parsed = /^\/api\/app-backend\/([^/]+)\/admin\/(status|setup|login|logout|me|members|content-types|entries(?:\/[0-9a-f-]{36}(?:\/lifecycle)?)?)$/.exec((incoming.url ?? '').split('?', 1)[0]!);
       const id = parsed?.[1];
       if (!id || !appIdPattern.test(id)) return answer(404, 'App Admin not found.');
       try {

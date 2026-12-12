@@ -12,6 +12,14 @@ import { SqlPolicyPermissionRepo, SqlPolicyRepo, SqlRoleRepo } from '@jini-ai/us
 import { SqlPrincipalPolicyRepo, SqlPrincipalRoleRepo, SqlRolePolicyRepo } from '@jini-ai/user-management/server/sql';
 import { currentUserRoute, logoutRoute, passwordLoginRoute, type AuthRequest, type PasswordLoginRouteDeps } from '@jini-ai/user-management/admin-http/auth';
 
+import { orFallbackSync } from '@jini-ai/core/errors/idioms';
+import { createMember } from '@jini-ai/user-management/members/member-sign-in';
+import { signInWithPassword } from '@jini-ai/user-management/members/password-auth';
+import { activeMemberFromSession } from '@jini-ai/user-management/members/access-resolver';
+import { SqlMemberRepo, SqlMemberTierRepo, SqlMemberSubscriptionRepo } from '@jini-ai/user-management/members/repo';
+import { SqlMemberSessionRepo, SqlMagicLinkTokenRepo } from '@jini-ai/user-management/members/repo.sessions';
+import { MemberValidationError, MemberConflictError, MemberAuthError } from '@jini-ai/user-management/members/types';
+
 const ownerUsername = 'owner';
 const clock = { nowMs: Date.now };
 const idGen = { newId: randomUUID };
@@ -37,6 +45,37 @@ function bindIdentity(kernel: KyselyKernel<unknown>) {
   };
   const hasher = new Argon2PasswordHasher({ loadBinding: loadArgon2Binding });
   return { repos, hasher, clock, idGen, tokens: new NodeSessionTokens({}) };
+}
+
+function memberDeps(kernel: KyselyKernel<unknown>, identity: ReturnType<typeof bindIdentity>) {
+  const sqlDeps = { kernel, tables: { members: 'members', memberSessions: 'member_sessions', memberTiers: 'member_tiers',
+    memberSubscriptions: 'member_subscriptions', memberMagicTokens: 'member_magic_tokens', memberConsents: 'member_consents',
+    memberRevisions: 'member_revisions', memberExternalIdentities: 'member_external_identities' } };
+  // Only password provisioning and sign-in are enabled. No mail or magic link flow is exposed.
+  const noMail = () => { throw new Error('This app has no mail delivery.'); };
+  return { clock, ids: idGen, members: new SqlMemberRepo(sqlDeps), passwordHasher: identity.hasher,
+    sessions: new SqlMemberSessionRepo({ ...sqlDeps, keepStoredRevocation: () =>
+      sql<string | null>`COALESCE(${sql.ref('member_sessions.revoked_at')}, ${sql.ref('excluded.revoked_at')})` }),
+    tiers: new SqlMemberTierRepo(sqlDeps), subscriptions: new SqlMemberSubscriptionRepo(sqlDeps),
+    magicLinks: new SqlMagicLinkTokenRepo(sqlDeps), principals: identity.repos.principals, credentialLifecycle: kernel,
+    orFallbackSync, mailer: { capabilities: noMail, send: noMail, sendBatch: noMail } };
+}
+
+export function memberAccess(kernel: KyselyKernel<unknown>, workspaceId: string) {
+  const deps = memberDeps(kernel, bindIdentity(kernel));
+  return {
+    async signIn(email: string, password: string) {
+      try {
+        const result = await signInWithPassword({ deps, input: { workspaceId, email, password } });
+        return { token: result.rawSessionToken, expires: new Date(result.session.expiresAt) };
+      } catch (error) {
+        if (error instanceof MemberAuthError || error instanceof MemberValidationError) return null;
+        throw error;
+      }
+    },
+    current: (token?: string) => activeMemberFromSession({ deps: { workspaceId, memberSessionRepo: deps.sessions,
+      memberRepo: deps.members, sessionToken: () => token, nowIso: () => new Date().toISOString() } }),
+  };
 }
 
 type Host = Parameters<typeof hostedJsonRoute>[0]['host'];
@@ -100,7 +139,43 @@ export function ownerRoutes({ workspaceId, kernel, host, writeHeader, clientAddr
       return ok({ value: { configured: true } });
     },
   });
-  const routes = [mount('login', passwordLoginRoute, { identityReady: Promise.resolve(), workspaceId, login: signIn, beginOwnerLogin: signIn }, auth),
+  const memberRoutes = ['get', 'post'].map(method => {
+    const spec = defineJsonRoute({
+      method: method === 'get' ? 'get' : 'post', path: path + '/members',
+      parse: ({ body }) => ok({ value: body }),
+      async handle({ input, context }: { input: unknown; context?: Awaited<ReturnType<AuthRequest['currentPrincipal']>> }) {
+        if (!context || context.kind !== 'user') rejectRoute({ status: 401, error: 'Sign in as the app owner.' });
+        const members = memberDeps(kernel, deps);
+        if (method === 'post') {
+          if (!input || typeof input !== 'object' || !('email' in input) || typeof input.email !== 'string' ||
+              !('password' in input) || typeof input.password !== 'string' || input.password.length > 512) {
+            rejectRoute({ status: 400, error: 'Enter a member email and password.' });
+          }
+          try {
+            await createMember({ deps: members, input: { workspaceId, email: input.email } },
+              { ownerProvisioning: { callerPrincipalId: context.id, repos: deps.repos, password: input.password } });
+          } catch (error) {
+            if (error instanceof MemberConflictError) rejectRoute({ status: 409, error: 'That email is already registered.' });
+            if (error instanceof MemberValidationError) rejectRoute({ status: 400, error: error.message });
+            throw error;
+          }
+        }
+        const emails: string[] = [];
+        let cursor: string | null = null;
+        do {
+          const page = await members.members.list({ workspaceId }, { cursor });
+          emails.push(...page.items.map(member => member.email));
+          cursor = page.nextCursor;
+        } while (cursor);
+        return ok({ value: { emails } });
+      },
+    });
+    return hostedJsonRoute({ spec: { ...spec, maxBodyBytes: 8192, ports: {
+      authenticate: ({ request }) => auth(request).currentPrincipal(),
+      onError: ({ error }) => { if (error instanceof RouteRefusalError) return jsonResponse(error.response); throw error; },
+    } }, deps: {}, host });
+  });
+  const routes = [...memberRoutes, mount('login', passwordLoginRoute, { identityReady: Promise.resolve(), workspaceId, login: signIn, beginOwnerLogin: signIn }, auth),
     mount('logout', logoutRoute, { identityReady: Promise.resolve() }, auth),
     mount('me', currentUserRoute, { workspaceId, findUserByPrincipalId: input => deps.repos.users.findByPrincipalId(input),
       effectivePermissions: permissions, callerMayManageUserTrash: async () => false, canPublishToLive: () => false }, auth),

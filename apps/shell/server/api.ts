@@ -144,7 +144,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
   const skills = await bindSkills({ dataDir, origin, ownerId: operator.id, observability, skillFetch });
   await followPluginActivation(plugins.service, agentPlugins.service);
   const execution = await openExecutionSettings(dataDir, operator);
-  const appBackend = bindAppBackend(dataDir, origin, reporter);
+  const appBackend = bindAppBackend(dataDir, origin, reporter, portPlan);
   const { integrations, installedSkills, closeIntegrationsStore } = bindLocalIntegrations({ dataDir, origin,
     ownerId: operator.id, observability, skills: skills.service, guidance: guidanceSeed, testOrigin: externalMcpTestOrigin });
   const projects = createProjectTools(dataDir, origin, notifyWorkspace, portPlan, linkedPreview, previewObservation, plugins, agentPlugins, observability, execution,

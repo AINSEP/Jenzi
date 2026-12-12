@@ -3,9 +3,9 @@ import { useI18n } from '@jini-ai/ui';
 import { Login } from '@jini-ai/admin/screens/auth/Login';
 import { secretToggleLabels } from '@jini-ai/admin/shell/components/SecretInput/SecretInput';
 import type { AuthErrorNoticeProps, AuthSecretInputProps } from '@jini-ai/admin/screens/auth/auth-host-slots';
-import { Badge, Button, Notice, SecretInput } from '@jini-ai/ui-kit/react';
+import { Badge, Button, Dialog, Notice, SecretInput } from '@jini-ai/ui-kit/react';
 import type { AppBackendStatus } from '../index';
-import { useOwnerAdmin, useOwnerLogin, type AdminRequest } from './hooks';
+import { useMembers, useOwnerAdmin, useOwnerLogin, type AdminRequest } from './hooks';
 import './owner.css';
 
 type App = { id: string; name: string };
@@ -24,6 +24,26 @@ const noUnsupportedSignIn = () => null;
 const PrivatePassword = ({ locale, ...props }: AuthSecretInputProps) =>
   <SecretInput {...props} toggleLabels={secretToggleLabels({ label: props.label }, locale ? { locale } : {})} data-agent-private="" />;
 const ErrorNotice = ({ failure }: AuthErrorNoticeProps) => <Notice tone="danger">{failure.message}</Notice>;
+
+function People({ request }: { request: AdminRequest }) {
+  const members = useMembers(request);
+  const { locale } = useI18n();
+  return <>
+    <Button variant="primary" disabled={members.busy} onPress={members.show} agentHandle={false}>Add member</Button>
+    {!members.open && members.error && <Notice tone="danger">{members.error}</Notice>}
+    <ul>{members.emails.map(email => <li key={email}>{email}</li>)}</ul>
+    {members.open && <Dialog open title="Add member" onClose={members.close} pending={members.busy}>
+      <form onSubmit={members.add}>
+        <p><label>Email <input name="email" type="email" className="jini-input" autoComplete="off" required data-agent-private="" /></label></p>
+        <label htmlFor="member-password">Password</label>
+        <SecretInput id="member-password" label="Password" name="password" required maxLength={512} autoComplete="new-password"
+          toggleLabels={secretToggleLabels({ label: 'Password' }, { locale })} data-agent-private="" />
+        {members.error && <Notice tone="danger">{members.error}</Notice>}
+        <Button type="submit" variant="primary" disabled={members.busy} agentHandle={false}>Add member</Button>
+      </form>
+    </Dialog>}
+  </>;
+}
 
 function OwnerSession({ app, section, sectionTitle, entry, records, request, Header }: {
   app: App; section: string; sectionTitle: string; entry?: string; records: RecordsNavigation; request: AdminRequest; Header: Header;
@@ -51,7 +71,8 @@ function OwnerSession({ app, section, sectionTitle, entry, records, request, Hea
     <Header kicker={app.name} title={sectionTitle} description="Signed in as this app’s owner."
       actions={signOut} />
     {owner.error && <Notice tone="danger">{owner.error}</Notice>}
-    {section !== 'database' && <Notice>This Admin section does not have live actions yet.</Notice>}
+    {section === 'people' && <People request={request} />}
+    {section !== 'people' && section !== 'database' && <Notice>This Admin section does not have live actions yet.</Notice>}
     {section === 'database' && <Notice>Local data is private to this app.</Notice>}
   </section>;
 }

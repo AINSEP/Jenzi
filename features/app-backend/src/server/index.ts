@@ -3,12 +3,15 @@ import { TurnLock } from '@jini-ai/db/kernel';
 import type { AppBackendStatus } from '../index.ts';
 import { appStoreExists, openAppStore } from './store.ts';
 
+import { serveMembers, type MemberHost } from './member-site.ts';
+
 export { ownerRoutes } from './auth.ts';
 export { bindEntries, entryRoutes } from './entries.ts';
 export type { AppBackendStatus } from '../index.ts';
 
 /** Own all app connections for this Jenzi shell. App lookup/eligibility belongs to the host. */
-export function createAppStores(profile: string, opener: SqliteOpener) {
+export function createAppStores(profile: string, opener: SqliteOpener, host: MemberHost) {
+  const sites = new Map<string, Awaited<ReturnType<typeof serveMembers>>>();
   const stores = new Map<string, Awaited<ReturnType<typeof openAppStore>>>();
   const stopped = new Set<string>();
   const lock = new TurnLock();
@@ -21,9 +24,12 @@ export function createAppStores(profile: string, opener: SqliteOpener) {
   }
 
   function status(id: string): Promise<AppBackendStatus> {
-    return transition(async () => ({ id,
-      state: stores.has(id) ? 'ready' : await appStoreExists(profile, id) ? 'stopped' : 'disabled',
-    }));
+    return transition(async () => {
+      const store = stores.get(id);
+      if (!store) return { id, state: await appStoreExists(profile, id) ? 'stopped' : 'disabled' };
+      if (!sites.has(id)) sites.set(id, await serveMembers(host, id, store));
+      return { id, state: 'ready', appUrl: sites.get(id)!.appUrl };
+    });
   }
 
   return {
@@ -40,6 +46,8 @@ export function createAppStores(profile: string, opener: SqliteOpener) {
     },
     stop(id: string): Promise<AppBackendStatus> {
       return transition(async () => {
+        await sites.get(id)?.close();
+        sites.delete(id);
         await stores.get(id)?.close();
         stores.delete(id);
         if (!await appStoreExists(profile, id)) return { id, state: 'disabled' };
@@ -63,6 +71,8 @@ export function createAppStores(profile: string, opener: SqliteOpener) {
     close() {
       return transition(async () => {
         closed = true;
+        await Promise.all([...sites.values()].map(site => site.close()));
+        sites.clear();
         const results = await Promise.allSettled([...stores.values()].map(store => store.close()));
         stores.clear();
         const failures = results.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
