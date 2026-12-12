@@ -169,3 +169,17 @@ test('a slow successful browser shutdown warns and drains pages before the serve
   assert.deepEqual(order, ['page', 'context', 'browser', 'server']);
   assert.match(warnings.join(' '), /shutdown.*5s/i);
 });
+
+test('teardown releases the page lease before stopping the shell and keeps independent cleanup failures', async () => {
+  const { teardownCase } = await import('./run-suite.mjs');
+  const order = [];
+  const errors = await teardownCase({
+    check: { async close() { order.push('page'); throw new Error('page failed'); } },
+    shell: { async close() { order.push('shell'); } },
+    async removeScratch() { order.push('scratch'); throw new Error('profile failed'); },
+  });
+  assert.deepEqual(order, ['page', 'shell', 'scratch']);
+  assert.equal(errors.length, 2);
+  assert.match(errors[0], /page failed/);
+  assert.match(errors[1], /profile failed/);
+});

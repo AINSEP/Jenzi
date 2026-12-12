@@ -332,3 +332,23 @@ test('The Mobile starter installs no web packages and has no Expo web config', (
   // Phone screens use the universal @expo/ui import first, at the version Expo SDK 58 bundles.
   assert.equal(expoDependencies['@expo/ui'], '~58.1.0');
 });
+
+test('Fix it launches the committed model when a second window changes the picker before admission', timeout, async t => {
+  const f = await setup(t);
+  const tab = await buildFailure(f);
+  await f.script(repaired);
+  const nextModel = 'claude-opus-4-5';
+  await tab.route('**/api/tools/call', async route => {
+    if (route.request().postDataJSON()?.tool !== 'agent.reply') return route.fallback();
+    const settings = f.url + '/api/ai-providers/settings';
+    const previous = await (await fetch(settings)).json();
+    const next = { ...previous, localCli: { ...previous.localCli, modelByAgentId: { claude: nextModel } } };
+    const changed = await fetch(settings, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ previous, next }) });
+    assert.equal(changed.status, 200);
+    return route.fallback();
+  });
+  const input = await clickRepair(tab);
+  assert.equal(input.selection.model, model);
+  const [launch] = await f.launches();
+  assert.ok(launch.args.includes(nextModel), 'used the stale picker value');
+});
