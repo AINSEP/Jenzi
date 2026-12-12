@@ -131,11 +131,11 @@ test('A running Web face leaves room for the task form while offering the Phone 
   await t.test('Web keeps enough height to show the complete form', async () => {
     const frame = await web.boundingBox();
     const button = await add.boundingBox();
-    assert.ok(frame.height >= 400 && button.y + button.height <= frame.y + frame.height,
+    assert.ok(Math.min(frame.y + frame.height, page.viewportSize().height) - frame.y >= 400 && button.y + button.height <= Math.min(frame.y + frame.height, page.viewportSize().height),
       JSON.stringify({ frame, button }));
   });
   await t.test('the approval explains that only Phone needs the download', async () => {
-    await page.getByRole('tab', { name: 'Phone' }).click();
+    await page.getByRole('tab', { name: 'Phone', exact: true }).click();
     const card = page.frameLocator('iframe[title="Expo download approval"]');
     await card.getByRole('button', { name: 'Download once' }).waitFor();
     const copy = await card.locator('body').innerText();
