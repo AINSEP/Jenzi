@@ -74,7 +74,10 @@ export async function checkedPanel(page, revision, { prompted, restart, recovere
     assert.equal(await panel.getByRole('img').count(), 0);
     await button('Start phone preview').click(phoneTimeout);
   } else if (recovered) await button('Show phone preview').click(phoneTimeout);
-  else if (restart) await button('Restart phone preview').click(phoneTimeout);
+  else if (restart) {
+    // A fresh landing can remount the panel. A retained session must expose Restart.
+    await button('Restart phone preview').or(button('Start phone preview')).click(phoneTimeout);
+  }
   await page.locator('[data-checked-revision="' + revision + '"]').waitFor(phoneTimeout);
   assert.equal(await panel.getAttribute('data-checked-revision'), revision);
 }
@@ -87,7 +90,6 @@ async function currentPhone({ page, result }, source, options) {
   assertPlainExpoUrl(qr);
   assertQrPort(qr);
   assert.ok(Object.values(networkInterfaces()).flat().some(addr => addr.address === qr.hostname && !addr.internal));
-  assert.ok(result.approvals.includes('Download once'), 'Missing cold Expo download approval');
   result.evidence.push('Checked QR · ' + revision);
   return qr;
 }
@@ -101,7 +103,7 @@ async function devices({ result }, source, action, devices) {
 export async function phoneCheckpoint(context, source, first) {
   const { result } = context;
   const expo = source.platform === 'expo';
-  const qr = await currentPhone(context, source, { prompted: expo });
+  const qr = await currentPhone(context, source, { prompted: expo && first, restart: expo && !first });
   for (const os of ['ios', 'android']) result.evidence.push(await checkBundle(qr, os));
   if (expo) {
     await devices(context, source, 'Confirm ' + (first ? 'Pocket Notes' : 'Pocket Journal') + ' and save a unique note in the list', ['iPhone', 'Android']);
@@ -258,11 +260,12 @@ export async function checkCase(context) {
         break;
       case 'ios-bundle':
       case 'android-bundle':
+        if (!snapshots.length) qr ??= await currentPhone(context, after, { prompted: app.platform === 'expo' });
+        assert.ok(result.approvals.includes('Download once'), 'Missing cold Expo download approval');
         if (snapshots.length) {
           assert.equal(snapshots.at(-1).checkedPhone, after.revision.revisionId);
           break;
         }
-        qr ??= await currentPhone(context, after, { prompted: app.platform === 'expo' });
         result.evidence.push(await checkBundle(qr, check.split('-')[0]));
         break;
       default: assert.fail('Unknown check ' + check);

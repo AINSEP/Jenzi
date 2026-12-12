@@ -18,7 +18,7 @@ export function report(dir, run, result) {
   writeFileSync(join(dir, 'report.md'), lines.join('\n') + '\n');
   console.log(result.id, result.status, result.ms + 'ms', ...result.evidence);
   if (result.status !== 'pass') {
-    console.error(result.error, '\nTrace:', run.trace);
+    console.error(result.error ?? result.unverified?.join('\n'), '\nTrace:', run.trace);
     for (const id of result.incidents) console.error(replay(run.trace, id));
     if (!result.incidents.length && result.runs.length) console.error(replay(run.trace, null, result.runs.at(-1).trace_id));
   }

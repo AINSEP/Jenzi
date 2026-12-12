@@ -57,15 +57,19 @@ export async function exercise(context) {
       : guidance ? await observeGuidance(send) : await send());
     if (item.checks.includes('created-filled-landed')) {
       const current = await checkpoint(context, turns.at(-1), snapshots.at(-1));
-      if (item.checks.includes('phone-start-and-revision')) {
-        current.checkedPhone = await phoneCheckpoint(context, current, !snapshots.length);
-      }
       snapshots.push(current);
       if (snapshots.length === 1) {
+        if (current.platform === 'expo') {
+          await page.getByRole('button', { name: 'Start phone preview', exact: true }).waitFor();
+        }
         await page.reload();
         await page.getByRole('tabpanel', { name: 'Preview' }).waitFor();
         const history = await context.call('workspace.turns', { id: current.id });
         assert.equal(history[0]?.turnId, current.turnId);
+      }
+      // Keep the first checked session alive across the app-chat edit.
+      if (item.checks.includes('phone-start-and-revision')) {
+        current.checkedPhone = await phoneCheckpoint(context, current, snapshots.length === 1);
       }
     }
   }

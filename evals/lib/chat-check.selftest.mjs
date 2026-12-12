@@ -253,14 +253,45 @@ test('phone checkpoint waits for owner Start and the requested revision, includi
   const check = await startCheck({ headless: true, onWatchdog: () => {} });
   t.after(() => check.close());
   const page = await check.page();
-  await page.setContent(`<section aria-label="Real phone preview">
+  await page.setContent(`<section aria-label="Real phone preview"><h2>Preview</h2>
     <button onclick="this.parentElement.dataset.checkedRevision='one';this.remove()">Start phone preview</button>
     </section>`);
   await checkedPanel(page, 'one', { prompted: true });
   await page.locator('section').evaluate(panel => {
-    panel.innerHTML = '<button onclick="this.parentElement.dataset.checkedRevision=\'two\';this.remove()">Restart phone preview</button>';
+    panel.innerHTML = '<h2>Preview</h2><button onclick="this.parentElement.dataset.checkedRevision=\'two\';this.remove()">Restart phone preview</button>';
   });
   await checkedPanel(page, 'two', { restart: true });
   assert.equal(await page.locator('section').getAttribute('data-checked-revision'), 'two');
   await assert.rejects(checkedPanel(page, 'two', { prompted: true }), /owner/i);
+});
+
+test('phone repair seed keeps the checked snapshot, repairs once and restarts from saved source', { timeout: 100000 }, async t => {
+  const { fakeExpoInstall } = await import('../../apps/shell/e2e/fake-expo-install.mjs');
+  const { expoDependencies } = await import('../../apps/shell/server/starter.ts');
+  const { scriptReactRepair } = await import('../../apps/shell/e2e/fixtures/preview-repair.mjs');
+  const { mobileSource } = await import('./repair-checks.mjs');
+  const { checkCase } = await import('./checks.mjs');
+  useFixturePorts(t, '5830-5839');
+  const fixture = await actionFixture(t, { sandbox: true, previewListeners: true, selectFixtureModel: 'claude-sonnet-4-5' });
+  const cli = `
+    const port = Number(process.argv[process.argv.indexOf('--port') + 1]);
+    const source = require('node:fs').readFileSync('src/App.tsx', 'utf8');
+    require('node:http').createServer((req, res) => {
+      if (req.url === '/') return res.end(JSON.stringify({launchAsset:{url:'http://127.0.0.1:'+port+'/index.bundle'}}));
+      if (req.url === '/index.bundle') {
+        if (source.endsWith('}\\n}')) { res.statusCode = 500; return res.end('Unexpected brace in mobile/src/App.tsx'); }
+        return res.end(source);
+      }
+      res.end('packager-status:running');
+    }).listen(port, '127.0.0.1', () => console.log('Waiting on http'));`;
+  await fakeExpoInstall(join(fixture.profile, 'expo', 'sdk-' + expoDependencies.expo), { cli });
+  const page = await fixture.page();
+  const context = { ...fixture, page, result: { checked: [], evidence: [], approvals: [] } };
+  const before = await prepare(context, 'broken-expo-mobile');
+  await scriptReactRepair(fixture, before.id, 'mobile/src/App.tsx', mobileSource + '\n// repaired');
+  const input = await clickRepair(page);
+  const runs = [{ tools: [{ name: 'workspace.write_files', is_error: 0 }] }];
+  const checks = ['repair-once', 'files-changed', 'phone-recovered'];
+  await checkCase({ ...context, item: { turns: [{ repair: true }], checks }, before, turns: [{ input, runs }] });
+  assert.deepEqual(context.result.checked, checks);
 });
