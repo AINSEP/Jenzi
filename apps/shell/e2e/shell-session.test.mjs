@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { join } from 'node:path';
@@ -15,9 +16,10 @@ const get = 'settings.local_access.get';
 const set = 'settings.local_access.set';
 const change = mode => ({ toolId: set, input: { mode } });
 
-function upgrade(url, headers) {
+function upgrade(url, headers, path = '/api/tools/call') {
   return new Promise((resolve, reject) => {
-    const req = request(url + '/api/tools/call', { headers: { connection: 'Upgrade', upgrade: 'websocket', ...headers } });
+    const req = request(url + path, { headers: { connection: 'Upgrade', upgrade: 'websocket',
+      'sec-websocket-key': randomBytes(16).toString('base64'), 'sec-websocket-version': '13', ...headers } });
     req.on('response', res => { res.resume(); resolve(res.statusCode); });
     req.on('upgrade', (res, socket) => { socket.destroy(); resolve(res.statusCode); });
     req.on('error', reject);
@@ -32,6 +34,8 @@ async function rejectedSites(url, auth = {}) {
     assert.equal((await post(url, { ...auth, ...headers })).status, 403);
     assert.equal(await upgrade(url, { ...auth, ...headers }), 403);
   }
+  // Vite also recognizes its own protocols at the root, even with HMR disabled.
+  assert.equal(await upgrade(url, { ...auth, origin: foreign, 'sec-websocket-protocol': 'vite-ping' }, '/'), 403);
   const preflight = await fetch(url + '/api/tools/call', { method: 'OPTIONS',
     headers: { origin: foreign, 'access-control-request-method': 'POST', 'access-control-request-private-network': 'true' } });
   assert.equal(preflight.status, 403);
@@ -66,6 +70,7 @@ test('locking from Settings gives only the shell an HttpOnly cookie and shows a 
   const headers = { origin: url, 'sec-fetch-site': 'same-origin' };
   assert.equal((await post(url, headers)).status, 403, 'Host and Origin alone do not authenticate a locked request');
   assert.equal(await upgrade(url, headers), 403);
+  assert.equal(await upgrade(url, { 'sec-websocket-protocol': 'vite-hmr' }, '/'), 403);
   assert.equal((await fetch(url + '/agent-chat', { headers })).headers.has('set-cookie'), false);
   for (const path of ['/api/ai-providers/settings', '/api/plugins/test/surfaces', '/api/plugin-assets/test/view/main.js']) {
     assert.equal((await fetch(url + path, { headers })).status, 403, path);
