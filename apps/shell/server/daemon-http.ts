@@ -1,3 +1,4 @@
+import type { OperationTracker } from '@jini-ai/core/contracts/observability';
 import { timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { AGENT_DEFS } from '@jini-ai/agent-runtime';
@@ -27,8 +28,11 @@ export function routeHost(port: () => number, reporter: ErrorReporter): DaemonRo
   };
 }
 
+type BridgeScope = NonNullable<ReturnType<Parameters<typeof withAinsepCatalog>[3]>> & { trace?: { tracker: OperationTracker } };
+
 /** Bind the Jini run-scoped MCP routes to an authenticated IPv4 loopback listener. */
-export function createAssistantBridge(portPlan: PortPlan, scopeOf: Parameters<typeof withAinsepCatalog>[3], { reporter, ingress }: ShellObservability): AssistantBridgeAppPort {
+export function createAssistantBridge(portPlan: PortPlan, scopeOf: (input: { runId: string }) => BridgeScope | null | undefined,
+  { reporter, ingress, sqlite }: ShellObservability): AssistantBridgeAppPort {
   return {
     prepare({ authenticate }) {
       const dispatcher = createNodeDispatcher({}, { reporter });
@@ -53,7 +57,8 @@ export function createAssistantBridge(portPlan: PortPlan, scopeOf: Parameters<ty
                 out.end(JSON.stringify({ error: decision.error }));
                 return;
               }
-              void ingress(() => dispatcher.handle({ incoming, out }, { origin: `http://${host}:${port}` }));
+              const tracker = sqlite && scopeOf({ runId: decision.caller.runId })?.trace?.tracker;
+              void ingress(() => dispatcher.handle({ incoming, out }, { origin: `http://${host}:${port}` }), tracker);
             });
             await listenTcp(server, port, host);
             boundPort = port;

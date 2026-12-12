@@ -1,3 +1,4 @@
+import type { ChatTracing, TurnTrace } from './turn-trace.ts';
 import type { RuntimeBuildOptions } from '@jini-ai/core/contracts/agents';
 import type { ChatMessage } from '@jini-ai/chat/core';
 import type { Principal, ToolDescriptor, ToolRegistration } from '@jini-ai/core';
@@ -21,6 +22,7 @@ type WorkspaceTurn<S extends Snapshot> = {
   turnId?: string;
 };
 export type RunScope<S extends Snapshot, B extends BrowserSession> = {
+  trace?: TurnTrace;
   workspace?: WorkspaceTurn<S>;
   previewRepair?: { platform: 'react' | 'expo'; revision: { revisionId: string; generation: number } };
   cwd?: string;
@@ -45,6 +47,7 @@ type Connector = { command: string; args: string[]; env: Record<string, string> 
 export interface ChatRuntimePorts<S extends Snapshot, B extends BrowserSession, Scope extends RunScope<S, B>> {
   operator: Principal;
   reporter: ErrorReporter;
+  tracing?: ChatTracing;
   versions: ErrorReporterPorts['versions'];
   invalidInput: (message: string) => Error;
   launchOptions: (preferSubagents: boolean | undefined, agentId: string, agyApproved?: boolean, repair?: boolean) => RuntimeBuildOptions;

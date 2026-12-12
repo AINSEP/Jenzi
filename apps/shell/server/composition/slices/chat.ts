@@ -3,7 +3,7 @@ import { isNonArrayRecord, type Principal } from '@jini-ai/core';
 import { mapToolExecutionResult } from '@jini-ai/daemon/byok-meta-tool-result';
 import { createNodeDispatcher } from '@jini-ai/http-kit/node-bridge';
 import { META_TOOLS } from '@jini-ai/mcp';
-import { createChatAttachments, createAgentRuntime, createChatHistory } from '@jenzi/chat/server';
+import { createChatAttachments, createAgentRuntime, createChatHistory, type TurnTrace } from '@jenzi/chat/server';
 import { runHostedTurn } from '@jenzi/ai-providers/server';
 import type { ProviderTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { appIdPattern, type WorkspaceSource } from '../../../src/shared/contracts.ts';
@@ -17,6 +17,7 @@ import { BadRequest, object, string, type AgentToolScope, type createProjectTool
 import type { attachInstalledSkills } from '../installed-extension-tools.ts';
 import { memoryToolDefinition, versions, type ShellObservability } from '../observability.ts';
 
+export type ChatScope = AgentToolScope & { trace?: TurnTrace };
 export const operator: Principal = { id: 'jenzi-operator', roles: ['owner'] };
 const invalidInput = (message: string) => new BadRequest(message);
 const connector = (script: URL) => ({ command: process.execPath, args: [fileURLToPath(script)],
@@ -27,9 +28,10 @@ export function bindChat({ dataDir, repoRoot, origin, projects, portPlan, observ
   portPlan: PortPlan; observability: ShellObservability; agyConfigHome?: string; providerAdapters?: ProviderTurnAdapters;
   installedSkills?: ReturnType<typeof attachInstalledSkills>;
 }) {
-  const { reporter } = observability;
+  const { reporter, sqlite, outbound } = observability;
   const history = createChatHistory(dataDir, projects.readApp, { isAppId: value => appIdPattern.test(value), invalidInput, object, string });
-  const runtime = createAgentRuntime<WorkspaceSource, ReturnType<typeof ainsepRun>, AgentToolScope>(dataDir, repoRoot, {
+  const runtime = createAgentRuntime<WorkspaceSource, ReturnType<typeof ainsepRun>, ChatScope>(dataDir, repoRoot, {
+    tracing: sqlite && { ...sqlite, observability: outbound },
     operator, reporter, versions, invalidInput, launchOptions, installedSkills,
     guidance: { ownerApprovalInstruction, guideInstruction },
     connectors: { bridge: connector(new URL('../../mcp-observer.mjs', import.meta.url)),
