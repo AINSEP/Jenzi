@@ -43,6 +43,7 @@ export async function startShell({
   folderPicker = createNativeFolderPicker({ platform: process.platform, env: process.env }),
   host = '127.0.0.1', port, portPlan = createPortPlan(port), linkedPreview, agyConfigHome, repoRoot = checkoutRoot, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot,
 } = {}) {
+  if (host !== '127.0.0.1' && host !== '::1') throw new Error('Jenzi requires a loopback address.');
   const shellPort = portPlan.shellPort;
   const url = `http://${host === '::1' ? '[::1]' : host}:${shellPort}`;
   const dataDir = resolve(process.env.JENZI_SHELL_DATA_DIR || defaultDataDir);
@@ -138,6 +139,11 @@ export async function startShell({
     // The API can already own restored listeners before Vite creates the shell server.
     await api.close().catch(() => {});
     throw error;
+  });
+  // HMR is disabled. There is no public WebSocket endpoint on this listener.
+  server.httpServer?.on('upgrade', (request, socket) => {
+    const status = api.admitUpgrade(request) ? '404 Not Found' : '403 Forbidden';
+    socket.end('HTTP/1.1 ' + status + '\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
   });
   try { await server.listen(); }
   catch (error) {

@@ -1,6 +1,6 @@
 /** @param {string} path */
 export function isSessionPath(path) {
-  return /^\/api\/(?:tools\/call|preview\/changes|attachments|design\/(?:asset|capture)|terminals(?:\/.*)?|(?:plugins|plugin-assets|ai-providers)\/.*)$/.test(path);
+  return path.startsWith('/api/');
 }
 
 // Keep credentials in the launcher. Authenticate only requests made by the

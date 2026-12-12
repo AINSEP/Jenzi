@@ -11,6 +11,7 @@ import { bindShipping, isShippingTool, shippingCapabilities, type ShippingTransp
 import { appEntryRegistrations, appEntryToolCatalog, type bindAppBackend } from './composition/slices/app-backend.ts';
 import { integrationToolCatalog, type bindIntegrations } from './composition/slices/integrations.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { LocalAccessPolicy } from './local-access.ts';
 import { randomBytes } from 'node:crypto';
 import { bindExpoPreview, bindWorkspacePreview, buildCheck, ExpoSetupRequired, InvalidBoardCommand, stopLivePhonePreview, type LinkedPreviewListeners } from './composition/slices/preview.ts';
 import { bindAppDirectory } from './composition/slices/apps.ts';
@@ -65,6 +66,9 @@ const capabilities = {
   ...pluginsCapabilities,
   ...agentPluginCapabilities,
   ...skillsCapabilities,
+  'settings.local_access.get': { description: 'Read whether local access is open or locked. Never returns credentials.', risk: 'read', properties: {} },
+  'settings.local_access.set': { description: 'Set local access to locked or open. Locking is immediate. Opening requires the owner confirmation card. Settings shows the MCP token privately.', risk: 'write',
+    properties: { mode: { type: 'string', enum: ['open', 'locked'] } }, required: ['mode'] },
   'observability.status': { description: 'Read local incident capture and export status without reading any credentials.', risk: 'read', properties: {} },
   'apps.list': { description: 'List existing Jenzi apps with their IDs, names, platforms and declared faces.', risk: 'read', properties: {}, required: [], additionalProperties: false },
   'apps.open': { description: 'Finish by opening the result in the calling Jenzi window. Use appId and tab (Code, Diff, Preview, Design, Phone, or Secrets). Secrets opens the app tab’s Secrets page, scoped to that app. Use file with Code or boardId and screenId with Design. Returns the validated route and selection and queues one landing for the end of the turn. Without a caller window it only returns the destination. On a Mobile (Expo) app, Preview is only the phone QR code. Tell the owner to scan it with Expo Go, and never to check the app in Preview (owner 12-06, 97c2c14). On a Both app, Preview has a Web | Phone switch.',
@@ -141,6 +145,7 @@ const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffect[]> =
   'appearance.get': ['read'], 'appearance.set': ['write'], 'appearance.export': ['read'], 'appearance.import': ['write'],
   'secrets.list': ['read'], 'secrets.delete': ['delete'], 'trash.list': ['read'], 'trash.restore': ['write'], 'trash.purge': ['delete'],
   'workspace.terminal': ['write'], 'workspace.add_package': ['download'], 'workspace.turns': ['read'], 'workspace.undo_turn': ['write'], 'workspace.delete_files': ['delete'],
+  'settings.local_access.get': ['read'], 'settings.local_access.set': ['write'],
   'observability.status': ['read'], 'apps.list': ['read'], 'apps.open': ['write'], 'shell.page_context': ['read'], 'apps.create': ['write'], 'apps.add_face': ['write'], 'workspace.apply_starter': ['write'], 'workspace.rename_app': ['write'], 'workspace.read': ['read'], 'workspace.write_files': ['write'],
   'workspace.board': ['write'], 'workspace.phone_qr': ['write'], 'workspace.preview_status': ['read'], 'workspace.build': ['write'], 'workspace.refresh_preview': ['write'],
   'workspace.backend_status': ['read'], 'workspace.backend_enable': ['write'], 'workspace.backend_stop': ['write'], 'workspace.backend_admin': ['write'],
@@ -148,7 +153,7 @@ const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffect[]> =
 
 const isDesignTool = (tool: string): tool is DesignTool => Object.hasOwn(designCapabilities, tool);
 const workspaceTool = (tool: string) => tool === 'apps.add_face' || tool.startsWith('workspace.') || isShippingTool(tool) || isDesignTool(tool);
-const availableIn = (tool: string, workspace: boolean) => tool === 'apps.open' || tool === 'observability.status' || tool.startsWith('shell.') || tool.startsWith('appearance.') || tool.startsWith('secrets.') || tool.startsWith('trash.') || isPluginsTool(tool) || isAgentPluginTool(tool) || isSkillsTool(tool) || workspace === workspaceTool(tool);
+const availableIn = (tool: string, workspace: boolean) => tool.startsWith('settings.local_access.') || tool === 'apps.open' || tool === 'observability.status' || tool.startsWith('shell.') || tool.startsWith('appearance.') || tool.startsWith('secrets.') || tool.startsWith('trash.') || isPluginsTool(tool) || isAgentPluginTool(tool) || isSkillsTool(tool) || workspace === workspaceTool(tool);
 const toolIds = Object.keys(capabilities) as ProjectTool[];
 
 function catalogEntry(tool: ProjectTool): { tool: ProjectTool; capability: CapabilityDef } {
@@ -181,7 +186,7 @@ export type WorkspaceScope = { id: string; snapshot: WorkspaceSource; updated?: 
 type Confirmation = Pick<ConfirmationSurfaceSpec, 'title' | 'description' | 'details' | 'detailDisclosure'> & {
   binding?: Readonly<Record<string, string | number>> };
 const repairTools = new Set(['workspace.preview_status', 'workspace.read', 'workspace.write_files']);
-export type AgentToolScope = { previewRepair?: PreviewRepairTurn; ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; designTurn?: DesignTurn; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; onTerminal?: (event: Extract<WindowEvent, { type: 'terminal' }>) => void; onExecutionSettingsChanged?: () => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[]; appEntries?: boolean; ownerEntries?: ReturnType<ReturnType<typeof bindAppBackend>['ownerEntries']> };
+export type AgentToolScope = { previewRepair?: PreviewRepairTurn; ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; designTurn?: DesignTurn; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; onTerminal?: (event: Extract<WindowEvent, { type: 'terminal' }>) => void; onLocalAccessChanged?: (mode: 'open' | 'locked') => void; onExecutionSettingsChanged?: () => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[]; appEntries?: boolean; ownerEntries?: ReturnType<ReturnType<typeof bindAppBackend>['ownerEntries']> };
 
 /** Honor direct stay-put instructions even if the model still calls apps.open. */
 function asksToStay(message: string) {
@@ -247,7 +252,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   linkedPreview: LinkedPreviewListeners | undefined, previewObservation: (id: string, windowId?: string) => PreviewObservation,
   plugins: Awaited<ReturnType<typeof bindPlugins>>, agentPlugins: Awaited<ReturnType<typeof bindAgentPlugins>>, observability: ShellObservability,
   execution: ExecutionSettings, skillsTools: SkillsManagementTools, appBackend: ReturnType<typeof bindAppBackend>,
-  integrations: ReturnType<typeof bindIntegrations> | undefined, ownerId: string, shippingTransport?: ShippingTransport, readMemorySnapshot?: ReadMemorySnapshot) {
+  integrations: ReturnType<typeof bindIntegrations> | undefined, ownerId: string, access: LocalAccessPolicy, shippingTransport?: ShippingTransport, readMemorySnapshot?: ReadMemorySnapshot) {
   const expo = bindExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview);
   const apps = bindAppDirectory(dataDir, message => { throw new BadRequest(message); });
   const projects = createProjects(apps, host => bindWorkspacePreview(apps.location, expo, host), onChanged, observability.reporter);
@@ -520,6 +525,12 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     const error = findCapabilityInputError({ capability: catalogEntry(tool).capability, input });
     if (error) throw new BadRequest(error);
     if (isPluginsTool(tool) || isAgentPluginTool(tool)) return dispatch(tool, input, signal);
+    if (tool === 'settings.local_access.get') return access.get();
+    if (tool === 'settings.local_access.set') {
+      const result = await access.set(input.mode, signal, scope.onConfirm);
+      scope.onLocalAccessChanged?.(result.mode);
+      return result;
+    }
     if (tool === 'observability.status') return observability.status();
     if (tool === 'apps.create') return createForTurn(input, scope, signal);
     if (tool === 'apps.open') return openApp({ args, scope, signal });

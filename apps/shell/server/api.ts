@@ -8,7 +8,8 @@ import { bindLocalIntegrations, describePluginRefusal } from './composition/add-
 import { followPluginActivation, providerActivations } from './composition/bridges/plugins-agent-plugins.ts';
 import { seedJenziGuidance } from './agent-guidance.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { localAccessPolicy } from './local-access.ts';
+import { createHash, randomUUID } from 'node:crypto';
 import { redactSecrets, resolveApproval, ToolInputError } from '@jini-ai/core';
 import type { NativeFolderPicker } from '@jini-ai/cms/fs-files/native-folder-picker';
 import type { AgentEvent } from '@jini-ai/chat/core';
@@ -99,15 +100,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
   linkedPreview?: LinkedPreviewListeners; agyConfigHome?: string; pluginSurfaceHandlers?: PluginSurfaceHandlers; skillFetch?: typeof fetch;
   providerAdapters?: import('@jini-ai/agent-runtime/providers/tool-turn').ProviderTurnAdapters; externalMcpTestOrigin?: string; shippingTransport?: ShippingTransport; readMemorySnapshot?: ReadMemorySnapshot;
 }) {
-  // Only the in-process launcher gets this capability. Public HTML, CLI children and
-  // profile files must never carry it. Consume it before forwarding to any adapter.
-  const secret = randomBytes(32).toString('base64url');
-  const sessionHeaders = () => ({ 'x-jenzi-session': secret });
-  function authenticated(request: IncomingMessage) {
-    const supplied = request.headers['x-jenzi-session'];
-    delete request.headers['x-jenzi-session'];
-    return supplied === secret;
-  }
+  const access = await localAccessPolicy(dataDir, origin, operator.id);
   const observability = await createObservability(dataDir);
   const { reporter, ingress } = observability;
   function refusal(error: unknown): { status: number; body: { error: string; code?: string } } | undefined {
@@ -157,7 +150,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
   const { integrations, installedSkills, closeIntegrationsStore } = bindLocalIntegrations({ dataDir, origin,
     ownerId: operator.id, observability, skills: skills.service, guidance: guidanceSeed, testOrigin: externalMcpTestOrigin });
   const projects = createProjectTools(dataDir, origin, notifyWorkspace, portPlan, linkedPreview, previewObservation, plugins, agentPlugins, observability, execution,
-    skills.bindManagementTools(), appBackend, integrations, operator.id, shippingTransport, readMemorySnapshot);
+    skills.bindManagementTools(), appBackend, integrations, operator.id, access, shippingTransport, readMemorySnapshot);
   await projects.reconcilePreview();
   const { designId } = projects.design;
   const { agents, history, attachments } = bindChat({ dataDir, repoRoot, origin, projects, portPlan, observability,
@@ -539,6 +532,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     const signal = AbortSignal.any([requestSignal, idle.signal]);
     const onProgress = () => { if (!signal.aborted) watchdog.noteActivity({}); };
     const scope: ChatScope = { replyLength, onLanding: onWindowEvent, onTerminal: onWindowEvent, windowId, userMessage: message ?? prompt,
+      onLocalAccessChanged: onWindowEvent && (mode => onWindowEvent({ type: 'local-access', mode })),
       onExecutionSettingsChanged: onWindowEvent && (() => onWindowEvent({ type: 'execution-settings' })),
       pageContext: windowId ? turnPageContext(input.pageContext) : null, preferSubagents: !repair && input.preferSubagents !== false,
       previewRepair: repair?.turn };
@@ -761,7 +755,6 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
   }
 
   async function pluginSurfaceRequest(request: IncomingMessage, response: ServerResponse, path: string, asset: boolean) {
-    if (!authenticated(request) || request.headers.host !== new URL(origin).host) return json(response, 403, { error: 'This action requires the local Jenzi shell.' });
     if (asset) {
       const match = /^\/api\/plugin-assets\/([^/]+)\/([^/]+)\/(.+)$/.exec(path);
       if (!match) return json(response, 404, { error: 'Plugin asset not found.' });
@@ -769,7 +762,8 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
       const [, pluginId, surfaceId, file] = match.map(decodeURIComponent);
       const result = await plugins.surfaces.serve({ pluginId: pluginId!, surfaceId: surfaceId!, path: file! });
       if (!result.ok) return json(response, 404, { error: 'Plugin asset not found.' });
-      response.writeHead(200, result.headers);
+      const headers = Object.entries(result.headers).filter(([key]) => !key.toLowerCase().startsWith('access-control-allow-'));
+      response.writeHead(200, Object.fromEntries(headers));
       response.end(result.body);
       return;
     }
@@ -779,12 +773,8 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     const pluginId = decodeURIComponent(plugin!);
     if (!operation) {
       if (request.method !== 'GET') return json(response, 405, { error: 'Expected a GET request.' });
-      if (request.headers.origin !== origin && request.headers['sec-fetch-site'] !== 'same-origin') {
-        return json(response, 403, { error: 'This action requires the local Jenzi shell.' });
-      }
       return json(response, 200, await plugins.surfaces.list(pluginId));
     }
-    if (request.headers.origin !== origin) return json(response, 403, { error: 'This action requires the local Jenzi shell.' });
     if (request.method !== 'POST' || request.headers['content-type'] !== 'application/json') {
       return json(response, 400, { error: 'Expected a JSON POST request.' });
     }
@@ -805,6 +795,8 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
   }
 
   function handleRequest(request: IncomingMessage, response: ServerResponse, next: () => void) {
+    const { status, launcher } = access.admit(request);
+    if (status !== 200) return json(response, status, { error: status === 415 ? 'Expected application/json.' : 'Local access denied.' });
     const receivedAt = Date.now();
     const path = (request.url ?? '').split('?', 1)[0]!;
     if (path.startsWith('/api/ship/')) {
@@ -851,12 +843,6 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     const isAttachment = /^\/api\/attachments(?:\?|$)/.test(request.url ?? '');
     const isDesign = /^\/api\/design\/(?:asset|capture)(?:\?|$)/.test(request.url ?? '');
     if (!isTool && !isPreview && !isTerminal && !isAttachment && !isDesign && !isExecution && !isProvider) return next();
-    const fromShell = request.headers.origin === origin ||
-      ((isPreview || isTerminal || isDesign || isExecution || isProvider) && request.method === 'GET' && request.headers['sec-fetch-site'] === 'same-origin');
-    if (!authenticated(request) || request.headers.host !== new URL(origin).host || !fromShell) {
-      json(response, 403, { error: 'This action requires the local Jenzi shell.' });
-      return;
-    }
     if (isDesign) {
       const controller = new AbortController();
       response.once('close', () => controller.abort());
@@ -952,6 +938,30 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
         const input = object(value);
         if (typeof tool === 'string' && /^(workspace|design)\./.test(tool)
           && typeof input.id === 'string' && appIdPattern.test(input.id)) failedApp = input.id;
+        if (tool === 'settings.local_access.get') return json(response, 200, access.get());
+        if (tool === 'settings.local_access.session' || tool === 'settings.local_access.set') {
+          // Only the launcher can exchange its private proof for visible credentials.
+          // A delegated tool, a bearer or an ordinary open client never receives them.
+          if (!launcher || request.headers.authorization || request.headers['sec-fetch-site'] !== 'same-origin') {
+            return json(response, 403, { error: 'Use Local access in the launched Settings window.' });
+          }
+          if (tool === 'settings.local_access.set' && input.mode === 'open') {
+            if (request.headers.accept !== 'text/event-stream') throw new BadRequest('Use the unlock confirmation card.');
+            const windowId = string(input.windowId, 36);
+            if (!appIdPattern.test(windowId)) throw new BadRequest('Invalid shell window.');
+            const stream = openToolStream(response, signal);
+            try {
+              const ask = workspaceConfirmation(windowId, signal, event => stream.send('window', event));
+              const result = await access.set('open', signal, ask);
+              stream.send('result', result);
+            } catch (error) {
+              if (!signal.aborted) stream.send('error', refusal(error)?.body ?? { error: 'Could not unlock local access.' });
+            } finally { await stream.close(); }
+            return;
+          }
+          if (tool === 'settings.local_access.set') await access.set(input.mode, signal);
+          return json(response, 200, access.ownerSession(response));
+        }
         const shipRequest = isShippingTool(tool) || tool === 'shipping.credential_save' || tool === 'shipping.providers' || tool === watchSourcePushReceipt;
         if (shipRequest) response.setHeader('Cache-Control', 'no-store');
         if (shipRequest &&
@@ -1093,7 +1103,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     return { sharedAppIds, owned: metro ? [{ ...metro, kind: 'metro' }] : [] };
   }
 
-  return { handle, sessionHeaders, readApp: projects.readApp, memoryPreviews, stopPhonePreview: projects.stopPhonePreview, closePreviewWindow, async close() {
+  return { handle, sessionHeaders: access.sessionHeaders, admitUpgrade: (request: IncomingMessage) => access.admit(request, true).status === 200, readApp: projects.readApp, memoryPreviews, stopPhonePreview: projects.stopPhonePreview, closePreviewWindow, async close() {
     shutdown.abort();
     for (const view of previewViews.values()) clearTimeout(view.expiry);
     await Promise.allSettled([terminals.close(), agents.dispose(), ...pending]);

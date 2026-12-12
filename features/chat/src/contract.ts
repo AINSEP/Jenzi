@@ -7,6 +7,7 @@ export type EngineSelection = { agentId: EngineId; model?: string; reasoning?: s
 export type PreviewRepairIntent = { viewId: string; offer: string };
 export type WindowEvent = { type: 'terminal'; appId: string; action: 'open' | 'close' | 'interrupt' }
   | { type: 'execution-settings' }
+  | { type: 'local-access'; mode: 'open' | 'locked' }
   | { type: 'navigate'; route: string; actor?: 'agent' }
   | { type: 'history'; direction: 'back' | 'forward'; actor: 'agent' }
   | { type: 'confirmation'; token: string; html?: string };

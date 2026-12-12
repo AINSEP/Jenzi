@@ -1,0 +1,131 @@
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { lstat, unlink } from 'node:fs/promises';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { join } from 'node:path';
+import { ToolInputError } from '@jini-ai/core';
+import { confirm, execute, InMemoryTokenStore, plan, type GatewayDeps } from '@jini-ai/core/gated-mutations';
+import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
+
+type Mode = 'open' | 'locked';
+type AskOwner = (card: { title: string; description: string; binding: Record<string, string> }) => Promise<'confirm' | 'deny'>;
+type Access = { mode: Mode };
+export interface LocalAccessPolicy {
+  get(): Access;
+  set(mode: unknown, signal: AbortSignal, ask?: AskOwner): Promise<Access>;
+  admit(request: IncomingMessage, upgrade?: boolean): { status: 200 | 403 | 415; launcher: boolean };
+  sessionHeaders(): Record<string, string>;
+  ownerSession(response: ServerResponse): Access & { mcpToken?: string };
+}
+
+const secret = () => randomBytes(32).toString('base64url');
+function matches(value: unknown, expected: string) {
+  if (typeof value !== 'string') return false;
+  const bytes = Buffer.from(value);
+  return bytes.length === expected.length && timingSafeEqual(bytes, Buffer.from(expected));
+}
+
+function jsonRequired(request: IncomingMessage, path: string) {
+  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method ?? '')) return false;
+  // Attachments and design uploads stream binary data. Bodyless operations
+  // (e.g. deleting a credential) have no JSON document to decode.
+  if (path === '/api/attachments' || path === '/api/design/asset' || path === '/api/design/capture') return false;
+  return path === '/api/tools/call' || !!request.headers['transfer-encoding'] || Number(request.headers['content-length']) > 0;
+}
+
+/** Replace this adapter when http-kit ships the two-mode local access policy. */
+export async function localAccessPolicy(dataDir: string, origin: string, ownerId: string): Promise<LocalAccessPolicy> {
+  const { host, port } = new URL(origin);
+  const filePath = join(dataDir, 'local-access.json');
+  // Presence is the latch. Editing the document to say "open" cannot redeem
+  // approval, even after restart. Only the confirmed mutation removes it.
+  const exists = await lstat(filePath).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+    return undefined;
+  });
+  let mode: Mode = exists ? 'locked' : 'open';
+  const launcherKey = secret();
+  const cookieName = 'jenzi_session_' + port;
+  let cookie = secret();
+  let mcpToken = secret();
+  let revision = randomUUID();
+  let changing = false;
+  const get = () => ({ mode });
+
+  async function commit(next: Mode, signal: AbortSignal, expected: string) {
+    signal.throwIfAborted();
+    if (changing || revision !== expected) throw new ToolInputError({ message: 'Local access changed. Check the setting again.' });
+    changing = true;
+    try {
+      if (next === 'locked') await writeJsonFileAtomicAsync({ filePath, data: { mode: next } }, { mode: 0o600 });
+      else await unlink(filePath);
+      revision = randomUUID();
+      cookie = secret();
+      mcpToken = secret();
+      mode = next;
+      return get();
+    } finally { changing = false; }
+  }
+
+  async function set(next: unknown, signal: AbortSignal, ask?: AskOwner) {
+    if (next !== 'locked' && next !== 'open') throw new ToolInputError({ message: 'Choose open or locked local access.' });
+    if (next === mode) return get();
+    if (next === 'locked') return commit(next, signal, revision);
+    if (!ask) throw new ToolInputError({ message: 'Unlock local access from an owner confirmation card.' });
+
+    // Bind one card and one redemption to this installation's current lock.
+    const deps: GatewayDeps = {
+      clock: { nowMs: Date.now }, idGen: { newId: randomUUID }, ttlSeconds: 90, generateToken: secret,
+      tokens: new InMemoryTokenStore({}),
+      authorize: async () => ({ allowed: false, reason: 'Instance setting' }),
+      authorizeInstance: async ({ principalId }) => ({ allowed: principalId === ownerId, reason: 'Local owner' }),
+    };
+    const hooks = {
+      scopeKind: 'instance' as const, scopeId: 'jenzi', domain: 'local-access',
+      readPermission: 'local-access.read', mutatePermission: 'local-access.unlock',
+      computePlan: async () => ({ planHash: 'unlock/' + revision, details: { revision } }),
+      resolveActorClassIdentity: async () => ownerId,
+      executeMutation: ({ details }: { details: { revision: string } }) => commit('open', signal, details.revision),
+    };
+    const context = { deps, principalId: ownerId, principalKind: 'user', hooks, signal };
+    const { planId, planHash } = await plan(context);
+    const answer = await ask({ title: 'Unlock local access?',
+      description: 'Any local process, including an AI agent, will be able to call Jenzi without a token.',
+      binding: { planId, planHash } });
+    if (answer !== 'confirm') throw new ToolInputError({ message: 'Local access remains locked.' });
+    const { confirmationToken } = await confirm({ ...context, planId, planHash });
+    return execute({ ...context, confirmationToken });
+  }
+
+  return {
+    get, set,
+    sessionHeaders: () => ({ 'x-jenzi-session': launcherKey }),
+    ownerSession(response) {
+      response.setHeader('Cache-Control', 'no-store');
+      if (mode === 'open') return get();
+      response.setHeader('Set-Cookie', cookieName + '=' + cookie + '; Path=/api/; HttpOnly; SameSite=Strict');
+      return { mode, mcpToken };
+    },
+    admit(request, upgrade = false) {
+      const headers = request.headers;
+      const site = headers['sec-fetch-site'];
+      const launcher = matches(headers['x-jenzi-session'], launcherKey);
+      delete headers['x-jenzi-session'];
+      const path = (request.url ?? '').split('?', 1)[0]!;
+      if (headers.host !== host || (headers.origin !== undefined && headers.origin !== origin) ||
+          (site !== undefined && site !== 'same-origin' && site !== 'none')) return { status: 403, launcher: false };
+      if (!upgrade && !path.startsWith('/api/')) return { status: 200, launcher: false };
+      const cookies = headers.cookie?.split(';').map(part => part.trim()) ?? [];
+      const browser = cookies.some(part => matches(part, cookieName + '=' + cookie));
+      if (browser) headers.cookie = cookies.filter(part => !part.startsWith(cookieName + '=')).join('; ');
+      if (mode === 'locked' && !launcher && !browser && !matches(headers.authorization, 'Bearer ' + mcpToken)) {
+        return { status: 403, launcher: false };
+      }
+      if (jsonRequired(request, path)) {
+        const mediaType = headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase();
+        if (mediaType !== 'application/json') return { status: 415, launcher: false };
+        headers['content-type'] = mediaType;
+      }
+      return { status: 200, launcher };
+    },
+  };
+}
