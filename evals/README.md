@@ -17,6 +17,8 @@ Choose **one** command. Wait for the report before starting another.
 
 | Case | Command |
 | --- | --- |
+| Create React, Expo and Both, then edit each from its app chat | `JENZI_EVAL_HANDSETS=1 node evals/run.mjs --scenario evals/scenarios/create-and-edit.json` |
+| Repair a Web runtime error, a linked Web compile error and a phone bundle error | `JENZI_EVAL_HANDSETS=1 node evals/run.mjs --scenario evals/scenarios/repair-faces.json` |
 | Create React and add a to-do in the preview | `node evals/run.mjs --scenario evals/scenarios/web-react.json --engine codex` |
 | Create an Expo app and fetch both native bundles | `node evals/run.mjs --scenario evals/scenarios/phone-expo.json --engine codex` |
 | Build both faces of one app, then edit a shared rule in a fresh linked app | `node evals/run.mjs --scenario evals/scenarios/both.json --engine codex` |
@@ -26,13 +28,17 @@ Choose **one** command. Wait for the report before starting another.
 | Switch between the first two Codex models in one chat | `node evals/run.mjs --scenario evals/scenarios/picker.json --engine codex` |
 | Answer a question without changing the seeded app | `node evals/run.mjs --scenario evals/scenarios/chat-only.json --engine codex` |
 
-Phone results mean **bundle checked** for iOS and Android. Device behavior remains unverified. The driver decodes the phone QR and fetches each Expo Go manifest and its launch asset. React uses an inline preview, so the driver checks the HTTP response for `workspace.preview`, verifies the current revision and exercises the rendered iframe. Linked apps also serve a web URL that must return HTTP 200.
+For the two new suites, use a headed browser and an interactive terminal with `JENZI_EVAL_HANDSETS=1`. At each phone checkpoint scan the displayed QR in Expo Go, perform the requested action on the named device and type `verified` only after seeing it work. The report ties owner confirmation to the app and revision. Without that confirmation the device check stays **unverified** and the runner exits 2 if there are no failures. The other phone cases check bundles only.
+
+Creation checks observe the actual destination before any reload. The two-turn cases inspect the saved changes after reload and require a second revision in the same app. Repair cases use Fix it, check one scoped write and require the shell to reject replay. The runtime case holds the picker save through the click and checks the selected model in the trace.
+
+The driver decodes the phone QR and fetches each Expo Go manifest and its launch asset. React uses an inline preview, so the driver checks the HTTP response for `workspace.preview`, verifies the current revision and exercises the rendered iframe. Linked apps also serve a web URL that must return HTTP 200.
 
 **Repair is blocked on Jini** when Codex 0.175+ reports ``unknown configuration field `features.skills` `` with user settings off. The runner keeps the normal repair launch policy and classifies only that error as `blocked-on-jini`. Other failures remain failures. When the patch lands, a successful repair must change the source and render the heading.
 
 ## Evidence
 
-Tracing is always on. Each run writes `trace.sqlite` via `JENZI_TRACE_SQLITE`, `result.json` and `report.md` in `ADS-memory/.local-artifacts/evals/<run-id>/`. These private files may include chat content. Keep them local. Each case records elapsed time, the actual engine and model from SQLite, checks, approvals and incident IDs. Failures print the trace path and the installed `trace-run.mjs --incident ERR-…` command for each incident. A failed check without a Jenzi incident uses the last trace ID when available. Exit codes are 0 for pass, 1 for failure and 2 for a blocked run or hard watchdog.
+Tracing is always on. Each run writes `trace.sqlite` via `JENZI_TRACE_SQLITE`, `result.json` and `report.md` in `ADS-memory/.local-artifacts/evals/<run-id>/`. These private files may include chat content. Keep them local. Each case records elapsed time, the actual engine and model from SQLite, checks, approvals and incident IDs. Failures print the trace path and the installed `trace-run.mjs --incident ERR-…` command for each incident. A failed check without a Jenzi incident uses the last trace ID when available. Exit codes are 0 for pass, 1 for failure and 2 for a blocked run, unverified handset or hard watchdog.
 
 ## Engine-free verification
 
@@ -41,6 +47,8 @@ These commands are safe without sign-ins. Dry runs read JSON only. The self-test
 ```sh
 node evals/lib/chat-check.selftest.mjs
 node evals/run.mjs --scenario evals/scenarios/web-react.json --engine codex --dry-run
+node evals/run.mjs --scenario evals/scenarios/create-and-edit.json --dry-run
+node evals/run.mjs --scenario evals/scenarios/repair-faces.json --dry-run
 node --test development/ci/suite-plan.test.mjs
 ```
 
