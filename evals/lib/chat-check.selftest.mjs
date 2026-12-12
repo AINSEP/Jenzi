@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture } from '../../apps/shell/e2e/action-fixture.mjs';
 import { useFixturePorts } from '../../apps/shell/e2e/sandbox-shell.mjs';
-import { bounded, pick, sendTurn, startCheck, watchApprovals } from './chat-check.mjs';
+import { bounded, pendingPickerRepair, pick, sendTurn, startCheck, watchApprovals } from './chat-check.mjs';
 import { exercise } from './run-suite.mjs';
 import { edit } from './guidance.mjs';
 import { failureStatus } from './report.mjs';
@@ -118,30 +118,9 @@ test('Fix it admits the chosen Codex model even while its picker save is pending
       { id: 'codex', name: 'Codex', available: true, authStatus: 'ok', models },
     ] }) : route.fallback());
   await prepare({ ...fixture, page }, 'broken');
-  const save = Promise.withResolvers();
-  const release = Promise.withResolvers();
-  await page.route('**/api/ai-providers/settings', async route => {
-    if (route.request().method() === 'POST') {
-      save.resolve();
-      await release.promise;
-    }
-    return route.fallback();
-  });
-  await pick(page, { engine: 'codex', model: models[1].id, models });
-  await bounded(() => save.promise, 5000, 'Picker save');
-  const clicked = page.evaluate(() => new Promise(resolve => {
-    document.addEventListener('click', function clicked(event) {
-      if (event.target.closest('button')?.textContent.trim() !== 'Fix it') return;
-      document.removeEventListener('click', clicked);
-      resolve();
-    }, true);
-  }));
-  const repair = clickRepair(page);
-  try {
-    // Give the original admission path a chance to race the held settings commit.
-    await Promise.race([repair, clicked.then(() => page.waitForTimeout(1200))]);
-  } finally { release.resolve(); }
-  const input = await repair;
+  const selection = { engine: 'codex', model: models[1].id, models };
+  const { input, delayedModel } = await pendingPickerRepair(page, selection, async () => ({ input: await clickRepair(page) }));
+  assert.equal(delayedModel, models[1].id);
   assert.equal(input.selection.agentId, 'codex');
   assert.equal(input.selection.model, models[1].id);
 });

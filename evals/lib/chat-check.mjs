@@ -148,3 +148,45 @@ export async function sendTurn({ page, turn, selection, seconds, trace }) {
     return { input, runs, events };
   } finally { await page.unroute('**/api/tools/call', guard); }
 }
+
+// Hold just the chosen model's write through the click. The UI must wait
+// for that commit before it sends a repair to the shell.
+export async function pendingPickerRepair(page, selection, send) {
+  const path = '**/api/ai-providers/settings';
+  const save = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let held = false;
+  const hold = async route => {
+    const request = route.request();
+    if (!held && request.method() === 'POST' &&
+        request.postDataJSON()?.next?.localCli?.modelByAgentId?.[selection.engine] === selection.model) {
+      held = true;
+      save.resolve(request);
+      await release.promise;
+    }
+    return route.fallback();
+  };
+  await page.route(path, hold);
+  try {
+    await pick(page, selection);
+    const request = await bounded(() => save.promise, 8000, 'Picker save');
+    const clicked = page.evaluate(() => new Promise(resolve => {
+      document.addEventListener('click', function clicked(event) {
+        if (event.target.closest('button')?.textContent.trim() !== 'Fix it') return;
+        document.removeEventListener('click', clicked);
+        resolve();
+      }, true);
+    }));
+    const repair = send();
+    try {
+      await Promise.race([repair.then(() => assert.fail('Repair finished before picker save')),
+        clicked.then(() => page.waitForTimeout(1200))]);
+    } finally { release.resolve(); }
+    const result = await repair;
+    assert.ok((await request.response())?.ok(), 'Picker save failed');
+    return { ...result, delayedModel: selection.model };
+  } finally {
+    release.resolve();
+    await page.unroute(path, hold);
+  }
+}

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { mobileSource, oneRepair, recoveredRuntime, runtimeSource } from './repair-checks.mjs';
 import { addItem, currentWeb } from './journey.mjs';
 import { readFile, readdir } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
@@ -15,25 +16,50 @@ createRoot(document.getElementById('root')).render(<h1 style={{color: '#113355'}
 const web = page => page.frameLocator('iframe[title="React app preview"]');
 const workspace = (url, id) => url + '/workspace?app=' + id;
 
-export async function prepare({ page, call, url }, seed) {
+export async function prepare(context, seed) {
+  const { page, call, url } = context;
   if (!seed) {
     await page.goto(url + '/agent-chat');
     return;
   }
-  const { id } = await call('apps.create', { name: 'Disposable ' + seed, platform: seed === 'linked' ? 'linked' : 'react' });
+  const platform = seed === 'linked' || seed === 'broken-linked-web' ? 'linked' : seed === 'broken-expo-mobile' ? 'expo' : 'react';
+  const { id } = await call('apps.create', { name: 'Disposable ' + seed, platform });
   const read = () => call('workspace.read_source', { id });
-  if (seed !== 'linked') {
-    await call('workspace.write_files', { id, revision: (await read()).revision, files: { [entry]: source } });
+  const save = async (path, content) => call('workspace.save_file', { id, revision: (await read()).revision, path, content });
+  const mobile = 'mobile/src/App.tsx';
+  if (platform !== 'linked') {
+    const files = platform === 'expo' ? { [mobile]: mobileSource, 'core/hooks.ts': 'export {}' }
+      : { [entry]: seed === 'broken-react-runtime' ? runtimeSource : source };
+    await call('workspace.write_files', { id, revision: (await read()).revision, files });
   }
   await page.goto(workspace(url, id));
+  let lastGoodPhoneRevision;
   if (seed === 'broken') {
-    // Editor saves admit broken code. A normal workspace.write_files would reject it.
     await web(page).getByRole('heading', { name: 'Morning Notes' }).waitFor();
-    await call('workspace.save_file', { id, path: entry, revision: (await read()).revision,
-      content: source.replace('</h1>);', '</h1>);)') });
-    await repairAction(page).waitFor();
+    await save(entry, source.replace('</h1>);', '</h1>);)'));
+  } else if (seed === 'broken-linked-web') {
+    await page.frameLocator('iframe[title="React web preview"]').getByRole('heading', { name: /Small steps/ }).waitFor();
+    lastGoodPhoneRevision = (await call('workspace.preview', { id })).lastGoodPhoneRevision;
+    await save('web/src/App.tsx', 'export function App(){ return <h1>Morning Notes</h1>; }}');
+  } else if (seed === 'broken-expo-mobile') {
+    const healthy = await read();
+    await currentPhone(context, healthy);
+    lastGoodPhoneRevision = healthy.revision.revisionId;
+    await save(mobile, mobileSource + '}');
+    const panel = phonePanel(page);
+    await panel.getByRole('button', { name: 'Restart phone preview' }).click();
+    await panel.getByRole('button', { name: 'Open last checked version' }).waitFor({ timeout: 180000 });
+    assert.equal(await panel.getByRole('img').count(), 0);
+    assert.equal((await call('workspace.preview', { id })).lastGoodPhoneRevision, lastGoodPhoneRevision);
   }
-  return { id, ...await read() };
+  if (seed.startsWith('broken')) await repairAction(page).waitFor();
+  const runtimeReports = [];
+  if (seed === 'broken-react-runtime') page.on('request', request => {
+    if (request.url().endsWith('/api/tools/call') && request.postDataJSON()?.tool === 'workspace.preview_errors') {
+      runtimeReports.push(request.postDataJSON().input.report.message);
+    }
+  });
+  return { id, ...await read(), lastGoodPhoneRevision, runtimeReports };
 }
 
 async function checkBundle(qr, platform) {
@@ -59,7 +85,8 @@ async function checkSharedRule({ before, after, turns, frame }) {
   await frame.locator('input[maxlength="17"]').waitFor();
 }
 
-export async function checkCase({ page, call, profile, url, item, scratch, before, turns, snapshots = [], result }) {
+export async function checkCase(context) {
+  const { page, call, profile, url, item, scratch, before, turns, snapshots = [], result } = context;
   const apps = await call('apps.list', {});
   const checks = item.checks;
   if (checks.includes('no-apps')) assert.deepEqual(apps, []);
@@ -113,13 +140,13 @@ export async function checkCase({ page, call, profile, url, item, scratch, befor
         const view = await call('workspace.preview', { id });
         assert.equal(view.error, undefined);
         assert.equal(view.artifact?.revision, after.revision.revisionId, 'Preview is stale');
+        if (app.platform === 'linked') assert.equal((await page.request.get(view.artifact.webUrl)).status(), 200);
         if (snapshots.length || item.turns[0].repair) {
           frame = await currentWeb(page, app, after);
           break;
         }
         await page.goto(workspace(url, id));
         if (app.platform === 'linked') {
-          assert.equal((await page.request.get(view.artifact.webUrl)).status(), 200);
           frame = page.frameLocator('iframe[title="React web preview"]');
         } else frame = web(page);
         await frame.locator('#root').waitFor();
@@ -129,6 +156,22 @@ export async function checkCase({ page, call, profile, url, item, scratch, befor
       case 'purple-heading': {
         const title = frame.getByRole('heading', { name: 'Evening Notes', exact: true });
         assert.equal(await title.evaluate(node => getComputedStyle(node).color), 'rgb(102, 51, 153)');
+        break;
+      }
+      case 'repair-once':
+        await oneRepair({ ...context, after });
+        break;
+      case 'repair-picker-committed':
+        assert.equal(turns[0].delayedModel, turns[0].runs[0].model);
+        break;
+      case 'runtime-recovered':
+        await recoveredRuntime(page, frame, before.runtimeReports);
+        break;
+      case 'other-face-preserved': {
+        const mobile = files => Object.fromEntries(Object.entries(files).filter(([path]) => path.startsWith('mobile/')));
+        assert.ok(Object.keys(mobile(before.files)).length);
+        assert.deepEqual(mobile(after.files), mobile(before.files));
+        assert.equal((await call('workspace.preview', { id })).lastGoodPhoneRevision, before.lastGoodPhoneRevision);
         break;
       }
       case 'repaired-heading':

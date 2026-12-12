@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 import { startShell } from '../../apps/shell/server/start.mjs';
 import { shellTools } from '../../apps/shell/e2e/shell-tools.mjs';
 import { profileGuidance, unsealDirs } from '../../apps/shell/e2e/sealed-guidance.mjs';
-import { bounded, pick, sendTurn, startCheck, watchApprovals } from './chat-check.mjs';
+import { bounded, pendingPickerRepair, pick, sendTurn, startCheck, watchApprovals } from './chat-check.mjs';
 import { guidanceTurns, observeGuidance } from './guidance.mjs';
 import { checkpoint } from './journey.mjs';
 import { checkCase, prepare } from './checks.mjs';
@@ -50,9 +50,11 @@ export async function exercise(context) {
     const option = turn.model === 'second' ? models[1] : turn.model === 'first' ? models[0] : preferred;
     assert.ok(option, 'The picker did not offer a second concrete model');
     const selection = { engine, model: option.id, models, reasoning: item.reasoning };
-    if (!turns.length || turn.model || snapshots.length) await pick(page, selection);
+    const delay = item.checks.includes('repair-picker-committed');
+    if (!delay && (!turns.length || turn.model || snapshots.length)) await pick(page, selection);
     const send = () => sendTurn({ page, turn, selection, seconds, trace });
-    turns.push(guidance ? await observeGuidance(send) : await send());
+    turns.push(delay ? await pendingPickerRepair(page, selection, send)
+      : guidance ? await observeGuidance(send) : await send());
     if (item.checks.includes('created-filled-landed')) {
       const current = await checkpoint(context, turns.at(-1), snapshots.at(-1));
       snapshots.push(current);
@@ -120,14 +122,14 @@ async function runCase(dir, run, item, { headless, seconds, engine }) {
     Object.assign(process.env, { JENZI_PORT: '5820', JENZI_PORT_RANGE: '5820-5829', JENZI_CDP_PORT: 'off',
       JENZI_SHELL_DATA_DIR: profile, JENZI_TRACE_SQLITE: run.trace, JENZI_TRACE_SCENARIO: scenario });
     shell = await startShell();
-    const { call } = shellTools(shell);
+    const { call, request } = shellTools(shell);
     const models = await inventory(call, engine);
     const page = await check.page();
     await bindShellSession(page.context(), shell);
     const allowDownloads = item.checks.includes('ios-bundle') || item.checks.includes('add-item');
     await Promise.race([
       watchApprovals(page, result.approvals, { allowDownloads }),
-      exercise({ item, result, engine, models, page, call, url: shell.url, trace, profile, scratch, seconds }),
+      exercise({ item, result, engine, models, page, call, request, url: shell.url, trace, profile, scratch, seconds }),
     ]);
   } catch (error) { failure = error; }
   finally {
