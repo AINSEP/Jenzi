@@ -5,6 +5,7 @@ import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { expoDependencies } from '../server/starter.ts';
+import { profileGuidance, unsealDirs } from './sealed-guidance.mjs';
 import { startShell } from '../server/start.mjs';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
@@ -62,8 +63,14 @@ test('phone QR shares one linked app over LAN and stops it on close, then opens 
   const data = await mkdtemp(join(tmpdir(), 'jenzi-phone-qr-'));
   let shell, browser;
   t.after(async () => {
-    try { await browser?.close(); await shell?.close(); }
-    finally { await rm(data, { recursive: true, force: true }); }
+    try { await browser?.close(); }
+    finally {
+      try { await shell?.close(); }
+      finally {
+        await unsealDirs({ root: profileGuidance({ profile: data }) });
+        await rm(data, { recursive: true, force: true });
+      }
+    }
   });
   shell = await startShell({ defaultDataDir: data });
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
