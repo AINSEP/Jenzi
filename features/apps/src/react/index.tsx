@@ -42,7 +42,7 @@ export function AppRows({ apps, appHref }: { appHref: (id: string) => string; ap
   return <ul className="app-list">
     {apps.map((app) => <li key={app.id}><a className="app-row" href={appHref(app.id)}>
       <span className="app-icon"><RemixIcon name="code-s-slash-line" size={17} /></span>
-      <span><strong>{app.name}</strong><small>{appPlatforms[app.platform]}</small></span>
+      <span><strong>{app.name}</strong><small>{app.facesError ?? appKindLabels[appKind(summaryFaces(app))]}</small></span>
       <RemixIcon name="arrow-right-s-line" className="row-arrow" size={18} />
     </a></li>)}
   </ul>;
