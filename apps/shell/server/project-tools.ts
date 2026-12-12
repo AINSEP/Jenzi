@@ -109,7 +109,7 @@ const capabilities = {
   'workspace.turns': { description: 'List up to ten recent AI turns with source changes, newest first, to find a turnId for undo.', risk: 'read', properties: {} },
   'workspace.undo_turn': { description: 'Restore source edited in a recent AI turn in one build-gated revision. Requires owner confirmation for unverified edits. Reports conflicts without writing anything and returns created paths as needsDelete. After a successful undo, use apps.open with tab Diff to show the result unless the owner asks to stay.', risk: 'write', properties: { turnId: { type: 'string' } }, required: ['turnId'], inputExample: { turnId: 'turn-example' } },
   'workspace.delete_files': { description: 'Delete specific editable source paths in one build-gated revision, only after owner approval. Use after undo only if the owner wants the created files removed.', risk: 'write', properties: { paths: pathsInput }, required: ['paths'] },
-  'workspace.add_package': { description: 'Request owner approval to download one exact npm package for this React app’s Preview. Pass a registry package name and exact semver version. Does not edit app source. Expo and linked apps are not yet supported.',
+  'workspace.add_package': { description: 'Request owner approval to download one exact npm package for this React app’s Preview. Pass a registry package name and exact semver version. Does not edit app source. Mobile-only, Vue and linked apps are not yet supported.',
     risk: 'write', properties: { name: { type: 'string' }, version: { type: 'string' } }, required: ['name', 'version'] },
   'workspace.apply_starter': { description: 'Apply the offline todo starter to an empty React workspace.', risk: 'write',
     properties: { starter: { type: 'string', enum: ['offline-todo'] } }, required: ['starter'] },
@@ -799,7 +799,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
             packagePin(object(input));
             packageRegistry(registry);
             if (!scope.workspace || !hasReactWeb(await apps.summary(scope.workspace.id))) {
-              throw new ToolInputNormalizationError({ message: 'Preview packages require a React web face.' });
+              throw new ToolInputNormalizationError({ message: 'Preview packages are not yet supported for this app. They require a standard React web face.' });
             }
           }
           return 'allow';
