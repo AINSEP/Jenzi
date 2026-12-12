@@ -9,17 +9,18 @@ import { asciiSlug } from '@jini-ai/admin/shell/lib/ascii-slug';
 import { VIEWER_TIME_ZONE } from '@jini-ai/admin/shell/lib/viewer-time-zone';
 import { Icon } from '@jini-ai/ui';
 import { FetchQueryProvider, useFetchQuery } from '@jini-ai/ui/fetch-query';
+import { PublishRunResult } from '@jini-ai/devops/deploy/react';
 import { GitBackupCard } from '@jini-ai/admin/screens/import-export/GitBackupCard';
 import { agentHandle } from '@jini-ai/core/agent-handles';
 import type { SourcePushReceipt } from '../receipt';
-import { sourceText, useShippingBackup, useSourceDownload, useShippingConnections, type ShippingBackupPort, type ShippingConnectionsPort } from './hooks';
+import { usePages, type PagesPort, sourceText, useShippingBackup, useSourceDownload, useShippingConnections, type ShippingBackupPort, type ShippingConnectionsPort } from './hooks';
 export type { ShippingBackupPort, ShippingConnectionsPort } from './hooks';
 export { watchSourcePushReceipt, type SourcePushReceipt } from '../receipt';
 import './tovu.css';
 
-export function ShippingView({ id, appName, header, download, port, backup, confirmation, receipt }: {
+export function ShippingView({ id, appName, header, download, port, backup, pages, confirmation, receipt }: {
   id: string; appName: string; header: ReactNode; download: Parameters<typeof SourceDownload>[0]['download'];
-  port: ShippingConnectionsPort; backup: ShippingBackupPort; confirmation?: ReactNode; receipt?: SourcePushReceipt;
+  port: ShippingConnectionsPort; backup: ShippingBackupPort; pages: PagesPort; confirmation?: ReactNode; receipt?: SourcePushReceipt;
 }) {
   return <section className="jini-page jenzi-ship">
     {header}
@@ -30,6 +31,7 @@ export function ShippingView({ id, appName, header, download, port, backup, conf
       <a href={receipt.commitUrl} target="_blank" rel="noreferrer">View commit {receipt.commitSha}</a>
     </Notice></div>}
     <ShippingConnections key={id + ':connections'} port={port} backup={backup} appName={appName} />
+    <Pages key={id + ':pages'} port={pages} />
     {confirmation}
   </section>;
 }
@@ -105,4 +107,28 @@ function ShippingBackup({ port, saved, appName }: { port: ShippingBackupPort; sa
     </section>;
   }
   return <GitBackupCard controller={controller} t={sourceText} agentHandle={agentHandle} />;
+}
+
+function Pages({ port }: { port: PagesPort }) {
+  const { plan, result, busy, error, cancelled, run } = usePages(port);
+  return <section className="site-transfer" aria-labelledby="ship-pages">
+    <h2 className="site-transfer-subtitle" id="ship-pages">GitHub Pages</h2>
+    <p className="site-transfer-lead">Publish the saved web app to a public repository. Approval replaces the contents of the existing gh-pages branch and enables Pages if needed.</p>
+    {plan && <p>{plan.repository} · gh-pages · {plan.url}<br />Revision <code>{plan.revision}</code></p>}
+    <div className="site-export-actions">
+      <Button variant="primary" disabled={busy} onPress={() => void run(plan ? 'publish' : 'plan')}>
+        {plan ? 'Publish to Pages' : 'Review Pages publish'}
+      </Button>
+      <Button variant="secondary" disabled={busy} onPress={() => void run('status')}>Check Pages status</Button>
+    </div>
+    {busy && <p role="status">Waiting for approval or GitHub…</p>}
+    {error && <div role="alert"><Notice tone="danger">{error}</Notice></div>}
+    {result && <div role="status">{result.live && result.url
+      ? <PublishRunResult run={{ status: 'completed', result: { ok: true, url: result.url } }}
+          classes={{ success: 'site-transfer-lead', error: 'jini-field-hint' }} publishedLabel="Live on GitHub Pages"
+          linkHandle="ship-pages-site" linkLabel="Open live site" />
+      : cancelled ? 'Publication cancelled.' : result.published ? 'Submitted to GitHub. Check again to verify the live site.' : 'No Pages publication in this session.'}
+      {result.revision && <p>Revision <code>{result.revision}</code></p>}
+    </div>}
+  </section>;
 }
