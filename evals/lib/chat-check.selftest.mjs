@@ -183,3 +183,67 @@ test('teardown releases the page lease before stopping the shell and keeps indep
   assert.match(errors[0], /page failed/);
   assert.match(errors[1], /profile failed/);
 });
+
+test('the app journeys cover each platform and each saved repair face, with real evidence gates', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const load = async name => JSON.parse(await readFile(new URL('../scenarios/' + name + '.json', import.meta.url), 'utf8')).cases;
+  const creation = await load('create-and-edit');
+  assert.deepEqual(creation.map(c => c.checks.find(k => ['react', 'expo', 'linked'].includes(k))), ['react', 'expo', 'linked']);
+  for (const item of creation) {
+    assert.equal(item.turns.length, 2);
+    for (const check of ['turn-history', 'created-filled-landed', 'app-chat-edit', 'scoped-tools-only']) assert.ok(item.checks.includes(check));
+  }
+  const fixes = await load('repair-faces');
+  assert.deepEqual(fixes.map(c => c.seed), ['broken-react-runtime', 'broken-linked-web', 'broken-expo-mobile']);
+  for (const item of fixes) {
+    assert.ok(item.turns[0].repair && item.checks.includes('repair-once'));
+    assert.equal(failureStatus(item, 'codex', 'unknown configuration field `features.skills`'), 'blocked-on-jini');
+  }
+  const { requireScopedTurn, requireHandset } = await import('./journey.mjs');
+  const trace = names => ({ runs: [{ tools: names.map(name => ({ name, is_error: 0 })) }], events: [] });
+  const valid = ['apps.create', 'workspace.write_files', 'workspace.build', 'apps.open'];
+  requireScopedTurn(trace(valid), true);
+  assert.throws(() => requireScopedTurn(trace([...valid, 'Bash']), true), /native/i);
+  assert.throws(() => requireScopedTurn(trace(valid.slice(1)), true), /apps.create/);
+  const result = { evidence: [], unverified: [] };
+  await requireHandset({ result, appId: 'fixture', revision: 'v2', device: 'iPhone', action: 'save note', interactive: false });
+  assert.match(result.unverified[0], /iPhone.*v2/);
+});
+
+test('scripted Codex creates, actually lands, then edits the same app with two recorded revisions', { timeout: 120000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'jenzi-journey-'));
+  const path = join(root, 'trace.sqlite');
+  const scenario = 'scripted-journey';
+  useFixturePorts(t, '5810-5819');
+  const previous = { JENZI_TRACE_SQLITE: process.env.JENZI_TRACE_SQLITE, JENZI_TRACE_SCENARIO: process.env.JENZI_TRACE_SCENARIO };
+  Object.assign(process.env, { JENZI_TRACE_SQLITE: path, JENZI_TRACE_SCENARIO: scenario });
+  const fixture = await actionFixture(t, { sandbox: true, probeCodex: true, scratchRoot: root });
+  const trace = openTrace(path, scenario);
+  t.after(async () => {
+    trace.close();
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await rm(root, { recursive: true, force: true });
+  });
+  const models = [{ id: 'gpt-6.2-sol', label: 'Fixture' }, { id: 'gpt-6.1-sol', label: 'Second' }];
+  const page = await fixture.page('/agent-chat', { waitUntil: 'commit' });
+  await page.route('**/api/tools/call', route => route.request().postDataJSON()?.tool === 'agent.inventory'
+    ? route.fulfill({ json: [{ id: 'codex', name: 'Codex', available: true, authStatus: 'ok', models }] }) : route.fallback());
+  const scripted = steps => ({ say: 'Fixture tool calls ' + Buffer.from(JSON.stringify(steps)).toString('base64url') });
+  const steps = title => [
+    { toolId: 'workspace.read', input: {}, read: true },
+    { toolId: 'workspace.write_files', input: { files: [{ path: 'web/src/main.jsx', content:
+      `const root = document.getElementById('root'); root.innerHTML = '<h1 style="color:#663399">${title}</h1><input/><button>Add</button><output></output>'; root.querySelector('button').onclick = () => root.querySelector('output').textContent = root.querySelector('input').value;` }] } },
+    { toolId: 'workspace.build', input: {} },
+    { toolId: 'apps.open', input: { tab: 'Preview' } },
+  ];
+  const item = { turns: [
+    scripted([{ toolId: 'apps.create', input: { name: 'Pantry Notes', platform: 'react' } }, ...steps('Pantry Notes')]),
+    scripted(steps('Evening Pantry')),
+  ], checks: ['trace', 'react', 'created-filled-landed', 'turn-history', 'preview', 'add-item', 'app-chat-edit', 'scoped-tools-only'] };
+  const result = { evidence: [], checked: [], approvals: [] };
+  await exercise({ ...fixture, page, item, trace, models, engine: 'codex', seconds: 45, result });
+  assert.deepEqual(result.checked, item.checks);
+});
