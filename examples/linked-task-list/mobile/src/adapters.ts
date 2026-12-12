@@ -11,7 +11,8 @@ export const http: HttpClient = async (url, { timeoutMs, ...init }) => {
 };
 
 type LinkingAdapter = {
-  getInitialURL(): Promise<string | null>;
+  // React Native's public declaration allows an absent initial URL to be undefined as well as null.
+  getInitialURL(): Promise<string | null | undefined>;
   addEventListener(type: 'url', listener: (event: { url: string }) => void): { remove(): void };
 };
 type BackHandlerAdapter = {
@@ -30,7 +31,8 @@ export function createMobileNavigator({ linking = Linking, backHandler = BackHan
 }): Navigator {
   const session = createIntentSession({
     config: { scheme: 'jenzi', authority: 'fieldnotes', basePath: '/', expoGoOrigin },
-    readInitialUrl: () => linking.getInitialURL(),
+    // Normalize an absent URL at the native boundary; the intent session only sees string or null.
+    readInitialUrl: () => linking.getInitialURL().then(url => url ?? null),
   });
   void session.initial();
   linking.addEventListener('url', ({ url }) => session.warm(url));

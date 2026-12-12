@@ -14,6 +14,7 @@ import { createFixtureClient } from '../test-support/savant-fixture/client.ts';
 import { createFixtureHost } from '../test-support/savant-fixture/host.ts';
 import { createIdentityRegistry, scopeKey, type FixturePrincipal } from '../test-support/savant-fixture/identity.ts';
 import { createMemoryBoardRepository, createSqliteBoardRepository, type BoardRepository } from '../test-support/savant-fixture/repository.ts';
+import { inspectSqlite } from '../test-support/savant-fixture/sqlite-inspect.ts';
 
 async function readTree(root: string): Promise<Record<string, string>> {
   const entries = await readdir(root, { withFileTypes: true });
@@ -146,6 +147,7 @@ function createFakeWindow(href = 'https://preview.example/app/index.html?design=
   const url = new URL(href);
   const events = new Map<string, Set<() => void>>();
   const emit = (type: string) => { for (const listener of events.get(type) ?? []) listener(); };
+  let backCalls = 0;
   const location = {
     get protocol() { return url.protocol; },
     get host() { return url.host; },
@@ -155,10 +157,11 @@ function createFakeWindow(href = 'https://preview.example/app/index.html?design=
     set hash(value: string) { url.hash = value; emit('hashchange'); },
   };
   const history = {
+    // Like the browser: replacing the URL fires no hash or pop event.
     replaceState(_data: unknown, _unused: string, next?: string | URL | null) {
       if (typeof next === 'string' && next.startsWith('#')) url.hash = next;
     },
-    back() { url.hash = ''; emit('popstate'); },
+    back() { backCalls += 1; },
   };
   const window = {
     location, history,
@@ -168,36 +171,115 @@ function createFakeWindow(href = 'https://preview.example/app/index.html?design=
       events.set(type, set);
     },
   };
-  return { window: window as unknown as Window, url };
+  return {
+    window: window as unknown as Window,
+    url,
+    backCalls: () => backCalls,
+    // The browser itself, not the adapter: ordinary Back loses the hash and fires popstate.
+    browserBack() { url.hash = ''; emit('popstate'); },
+    // The existing Skip to tasks anchor changes only the fragment.
+    followAnchor(hash: string) { url.hash = hash; emit('hashchange'); },
+  };
 }
 
 describe('the web face lifecycle', () => {
-  it('navigates the Board item hash, keeps the design query, and clears the item on back', () => {
+  it('keeps the visible Back to board in-document from a directly entered item hash', () => {
+    const fake = createFakeWindow('https://preview.example/app/index.html?design=console#/board/item/direct');
+    const navigator = createWebNavigator({ window: fake.window });
+    expect(navigator.current()).toEqual({ screen: 'boardItem', itemId: 'direct' });
+    navigator.back(); // The method the visible Back to board button calls.
+    expect(fake.url.pathname).toBe('/app/index.html');
+    expect(fake.url.search).toBe('?design=console');
+    expect(fake.url.hash).toBe('#/board');
+    expect(fake.backCalls()).toBe(0);
+    expect(navigator.current()).toEqual({ screen: 'board' });
+  });
+
+  it('still treats ordinary browser Back to a hashless Board as the Board', () => {
+    const fake = createFakeWindow();
+    const navigator = createWebNavigator({ window: fake.window });
+    navigator.navigate({ screen: 'boardItem', itemId: 'item-1' });
+    fake.browserBack();
+    expect(navigator.current()).toEqual({ screen: 'board' });
+  });
+
+  it('keeps the route snapshot through the existing Skip to tasks anchor', () => {
+    const fake = createFakeWindow();
+    const navigator = createWebNavigator({ window: fake.window });
+    navigator.navigate({ screen: 'boardItem', itemId: 'item-1' });
+    const seen: AppIntent[] = [];
+    navigator.subscribe(intent => seen.push(intent));
+    fake.followAnchor('#tasks-heading');
+    expect(navigator.current()).toEqual({ screen: 'boardItem', itemId: 'item-1' });
+    expect(seen).toEqual([]);
+  });
+
+  it('publishes an in-document replacement without a hash or pop event', () => {
     const fake = createFakeWindow();
     const navigator = createWebNavigator({ window: fake.window });
     const seen: AppIntent[] = [];
     navigator.subscribe(intent => seen.push(intent));
-    expect(navigator.current()).toEqual({ screen: 'board' });
-    navigator.navigate({ screen: 'boardItem', itemId: 'item-1' });
-    expect(fake.url.hash).toBe('#/board/item/item-1');
-    expect(fake.url.search).toBe('?design=console');
-    expect(navigator.current()).toEqual({ screen: 'boardItem', itemId: 'item-1' });
-    fake.window.history.back();
-    expect(navigator.current()).toEqual({ screen: 'board' });
-    expect(seen.at(-1)).toEqual({ screen: 'board' });
+    navigator.replace({ screen: 'boardItem', itemId: 'item-2' });
+    expect(fake.url.hash).toBe('#/board/item/item-2');
+    expect(seen.at(-1)).toEqual({ screen: 'boardItem', itemId: 'item-2' });
+    expect(navigator.current()).toEqual({ screen: 'boardItem', itemId: 'item-2' });
+  });
+
+  it('returns a stable snapshot between changes', () => {
+    const fake = createFakeWindow();
+    const navigator = createWebNavigator({ window: fake.window });
+    expect(navigator.current()).toBe(navigator.current());
   });
 });
 
 describe('the phone intent lifecycle', () => {
   const config: RouteConfig = { scheme: 'jenzi', authority: 'fieldnotes', basePath: '/', expoGoOrigin: 'exp://127.0.0.1:8081' };
 
-  it('delivers the Expo Go cold link once', async () => {
-    const session = createIntentSession({ config, readInitialUrl: async () => 'exp://127.0.0.1:8081/--/board/item/cold' });
+  it('reads and delivers the Expo Go cold link once', async () => {
+    let reads = 0;
+    const session = createIntentSession({
+      config,
+      readInitialUrl: async () => { reads += 1; return 'exp://127.0.0.1:8081/--/board/item/cold'; },
+    });
     const seen: AppIntent[] = [];
     session.subscribe(intent => seen.push(intent));
     await session.initial();
     await session.initial();
+    session.resume();
+    expect(reads).toBe(1);
+    expect(seen[0]).toEqual({ screen: 'boardItem', itemId: 'cold' });
+  });
+
+  it('treats an absent initial URL as no route', async () => {
+    const session = createIntentSession({ config, readInitialUrl: async () => null });
+    const seen: AppIntent[] = [];
+    session.subscribe(intent => seen.push(intent));
+    await session.initial();
+    expect(seen).toEqual([]);
+  });
+
+  it('keeps a valid cold route eligible after a rejected warm link', async () => {
+    let resolveInitial!: (href: string | null) => void;
+    const session = createIntentSession({ config, readInitialUrl: () => new Promise(resolve => { resolveInitial = resolve; }) });
+    const seen: AppIntent[] = [];
+    session.subscribe(intent => seen.push(intent));
+    const initial = session.initial();
+    session.warm('exp://not-bound.example/--/board/item/warm');
+    resolveInitial('jenzi://fieldnotes/board/item/cold');
+    await initial;
     expect(seen).toEqual([{ screen: 'boardItem', itemId: 'cold' }]);
+  });
+
+  it('lets a newer local route supersede a pending cold read', async () => {
+    let resolveInitial!: (href: string | null) => void;
+    const session = createIntentSession({ config, readInitialUrl: () => new Promise(resolve => { resolveInitial = resolve; }) });
+    const seen: AppIntent[] = [];
+    session.subscribe(intent => seen.push(intent));
+    const initial = session.initial();
+    session.navigate({ screen: 'boardItem', itemId: 'local' });
+    resolveInitial('jenzi://fieldnotes/board/item/cold');
+    await initial;
+    expect(seen).toEqual([{ screen: 'boardItem', itemId: 'local' }]);
   });
 
   it('fails closed for Expo Go when no development origin is bound', async () => {
@@ -343,6 +425,33 @@ describe.each(adapters)('the scoped Board host over $name', ({ open }) => {
       expect(read.status === 'ok' ? read.board?.items ?? [] : []).toHaveLength(1);
     } finally { await close(); }
   });
+
+  it('keeps clear exclusive and fences a declaration retained across it', async () => {
+    const { repository, close } = await open();
+    try {
+      const scope = 'guard-scope';
+      const lease = repository.begin(scope);
+      await expect(repository.clearScope(scope)).rejects.toThrow(/exclusive/i);
+      // A declaration computed under the old epoch, retained past the clear.
+      const retained = {
+        scope, generation: lease.generation, expectedRevision: 0,
+        board: { scope, revision: 1, items: [{ id: 'stale', title: 'Stale' }] },
+        key: 'stale-key', fingerprint: 'stale',
+        result: { status: 'committed', itemId: 'stale', revision: 1 } as const,
+      };
+      lease.release();
+      // Exclusivity is per fixture scope: another scope's lease does not block this clear.
+      const other = repository.begin('other-scope');
+      await repository.clearScope(scope);
+      other.release();
+      expect(await repository.commit(retained)).toEqual({ applied: false, receipt: null, stale: 'scope' });
+      expect(await repository.read(scope)).toBeNull();
+      const fresh = repository.begin(scope);
+      expect(await repository.commit({ ...retained, generation: fresh.generation, key: 'fresh-key' }))
+        .toMatchObject({ applied: true });
+      fresh.release();
+    } finally { await close(); }
+  });
 });
 
 describe('the fixture client', () => {
@@ -367,14 +476,22 @@ describe('the fixture client', () => {
       identities: createIdentityRegistry(principals), repository,
       afterCommit: () => { if (lose) { lose = false; throw new Error('response lost'); } },
     });
+    // Count what reaches the transport, so a denied retry cannot hide as a quiet no-op.
+    const transportCalls: unknown[] = [];
+    const submit = host.submit;
+    const transport = { ...host, submit(input: Parameters<typeof submit>[0]) {
+      transportCalls.push(input.token);
+      return submit(input);
+    } };
     let switched = false;
     const client = createFixtureClient({
-      host,
+      host: transport,
       onRetry: () => { if (!switched) { switched = true; client.switchAccount('reader-token'); } },
     });
     client.switchAccount('writer-token');
     expect(await client.submit({ key: 'key-switch', title: 'Switch' })).toEqual({ status: 'discarded' });
-    // The retry never ran as the reader: that scope still has no board.
+    // Exactly the one dispatch: the retry was skipped at the transport, not sent as the reader.
+    expect(transportCalls).toEqual(['writer-token']);
     expect(await host.read({ token: 'reader-token' })).toEqual({ status: 'ok', board: null });
   });
 
@@ -419,7 +536,7 @@ describe('the SQLite fixture adapter', () => {
       const v1 = createSqliteBoardRepository({ path, version: 1 });
       const result = { status: 'committed', itemId: 'item-1', revision: 4 } as const;
       expect(await v1.commit({
-        scope: 'scope', expectedRevision: 0, board: { scope: 'scope', revision: 4, items: [{ id: 'item-1', title: 'Kept' }] },
+        scope: 'scope', generation: 0, expectedRevision: 0, board: { scope: 'scope', revision: 4, items: [{ id: 'item-1', title: 'Kept' }] },
         key: 'receipt-key', fingerprint: 'fingerprint', result,
       })).toMatchObject({ applied: true });
       await v1.close();
@@ -427,6 +544,10 @@ describe('the SQLite fixture adapter', () => {
       expect(await v2.read('scope')).toEqual({ scope: 'scope', revision: 4, items: [{ id: 'item-1', title: 'Kept' }] });
       expect(await v2.receipt('scope', 'receipt-key')).toEqual({ fingerprint: 'fingerprint', result });
       await v2.close();
+      // Reopen the file directly: the schema is v2 and the additive index exists, not just readable fields.
+      const reopened = inspectSqlite(path);
+      expect(reopened.version).toBe(2);
+      expect(reopened.indexes).toContain('receipts_by_fingerprint');
     } finally { await rm(dir, { recursive: true, force: true }); }
   });
 });

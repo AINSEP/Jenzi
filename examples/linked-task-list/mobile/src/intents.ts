@@ -29,10 +29,12 @@ export function createIntentSession({ config, readInitialUrl }: {
   const listeners = new Set<(intent: AppIntent) => void>();
   let currentIntent: AppIntent | null = null;
   let deliveredHref: string | null = null;
-  let warmSeen = false;
+  let superseded = false;
   let coldConsumed = false;
 
   function commit(intent: AppIntent) {
+    // A local route is newer than any pending cold read.
+    superseded = true;
     const same = currentIntent?.screen === intent.screen && JSON.stringify(currentIntent) === JSON.stringify(intent);
     if (same) return;
     currentIntent = intent;
@@ -40,14 +42,15 @@ export function createIntentSession({ config, readInitialUrl }: {
     for (const listener of listeners) listener(intent);
   }
 
-  function deliver(href: string) {
+  function deliver(href: string): boolean {
     // Cold start, a warm event and a resume can all carry the same link.
-    if (href === deliveredHref) return;
+    if (href === deliveredHref) return false;
     deliveredHref = href;
     const parsed = parseBoardRoute({ href, config });
-    if (!parsed.ok) return;
+    if (!parsed.ok) return false;
     currentIntent = parsed.route;
     for (const listener of listeners) listener(parsed.route);
+    return true;
   }
 
   async function initial() {
@@ -56,13 +59,13 @@ export function createIntentSession({ config, readInitialUrl }: {
     coldConsumed = true;
     let href: string | null = null;
     try { href = await readInitialUrl(); } catch { return; /* No link is not an error. */ }
-    if (!href || warmSeen) return;
+    if (!href || superseded) return;
     deliver(href);
   }
 
   return {
     initial,
-    warm(href) { warmSeen = true; deliver(href); },
+    warm(href) { if (deliver(href)) superseded = true; },
     resume() { if (currentIntent) for (const listener of listeners) listener(currentIntent); },
     navigate(intent) { commit(intent); },
     back() {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { Button, Checkbox, Column, Host, Row, ScrollView, Spacer, Text, TextInput } from '@expo/ui';
 import { Platform } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -24,8 +24,8 @@ function Board({ deps }: { deps: AppDependencies }) {
   const s = usePhoneStyles(theme);
   const draft = useDraftField(model.draft);
   const busy = !model.board || model.pending;
-  const [intent, setIntent] = useState(() => deps.navigator.current());
-  useEffect(() => deps.navigator.subscribe(setIntent), [deps.navigator]);
+  // A stable snapshot subscription: a change between render and subscribe is reconciled by React.
+  const intent = useSyncExternalStore(deps.navigator.subscribe, deps.navigator.current);
   const titleCheck = model.draft ? validateBoardTitle({ title: model.draft }) : null;
   const titleError = titleCheck && !titleCheck.ok ? titleCheck.errors.title ?? null : null;
   const opened = intent?.screen === 'boardItem' ? model.board?.tasks.find(task => task.id === intent.itemId) : undefined;

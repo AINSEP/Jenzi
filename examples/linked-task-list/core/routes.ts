@@ -31,8 +31,16 @@ export type RouteConfig = {
 const defaultMaxLength = 2048;
 const maxItemIdLength = 128;
 const itemIdPattern = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
-const controlPattern = /[\u0000-\u001f\u007f]/;
 const schemePattern = /^([A-Za-z][A-Za-z0-9+.-]*):/;
+
+/** C0 controls and DEL, checked by code point so the source needs no control-character regex. */
+function hasControl(value: string): boolean {
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
 
 type UriParts = { scheme: string | null; authority: string | null; path: string; query: string; fragment: string | null };
 
@@ -77,7 +85,7 @@ function pathSegments(rawPath: string): string[] | RouteErrorCode {
     }
     const value = decodeOnce(part);
     if (value === null) return 'bad-encoding';
-    if (controlPattern.test(value)) return 'control-character';
+    if (hasControl(value)) return 'control-character';
     if (value === '.' || value === '..') return 'traversal';
     if (/[/\\?#]/.test(value)) return 'encoded-separator';
     segments.push(value);
@@ -95,7 +103,7 @@ function queryPairs(rawQuery: string): Map<string, string> | RouteErrorCode {
     const key = decodeOnce(equals === -1 ? part : part.slice(0, equals));
     const value = decodeOnce(equals === -1 ? '' : part.slice(equals + 1));
     if (key === null || value === null) return 'bad-encoding';
-    if (!key || controlPattern.test(key) || controlPattern.test(value)) return 'control-character';
+    if (!key || hasControl(key) || hasControl(value)) return 'control-character';
     if (pairs.has(key)) return 'duplicate-parameter';
     pairs.set(key, value);
   }
@@ -125,7 +133,7 @@ export function formatBoardRoute(intent: BoardRoute): string {
 /** Parse a return target as an internal route. It is already decoded once, so it may not encode again. */
 function parseReturnTo(value: string, base: readonly string[]): BoardRoute | RouteErrorCode {
   if (!value.startsWith('/') || value.startsWith('//')) return 'out-of-scope';
-  if (/[\\?#%]/.test(value) || controlPattern.test(value)) return 'out-of-scope';
+  if (/[\\?#%]/.test(value) || hasControl(value)) return 'out-of-scope';
   const segments = value.split('/').filter((segment, index, all) => !(segment === '' && (index === 0 || index === all.length - 1)));
   if (segments.some(segment => !segment || segment === '.' || segment === '..')) return 'out-of-scope';
   if (!withinBase(segments, base)) return 'out-of-scope';
@@ -137,7 +145,7 @@ export function parseBoardRoute({ href, config }: { href: string; config: RouteC
   const maxLength = config.maxLength ?? defaultMaxLength;
   if (typeof href !== 'string' || !href) return fail('invalid-input');
   if (href.length > maxLength) return fail('too-long');
-  if (controlPattern.test(href)) return fail('control-character');
+  if (hasControl(href)) return fail('control-character');
   if (href.includes('\\')) return fail('backslash');
   if (href.startsWith('//')) return fail('protocol-relative');
 

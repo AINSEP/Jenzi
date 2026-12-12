@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { applyAdminTheme } from '@jini-ai/ui/theme';
 import { Check, ClipboardList, NotebookPen, Plus } from './ui/icons.tsx';
 import { ErrorBoundary } from '../../core/app/ErrorBoundary.tsx';
@@ -24,8 +24,8 @@ function useTheme(theme: Theme) {
 function Board({ dependencies }: { dependencies: AppDependencies }) {
   const model = useTaskList(dependencies);
   const [design, setDesign] = useState(() => designFrom(new URLSearchParams(window.location.search).get('design')));
-  const [intent, setIntent] = useState(() => dependencies.navigator.current());
-  useEffect(() => dependencies.navigator.subscribe(setIntent), [dependencies.navigator]);
+  // A stable snapshot subscription: a change between render and subscribe is reconciled by React.
+  const intent = useSyncExternalStore(dependencies.navigator.subscribe, dependencies.navigator.current);
   const themeId = model.board?.theme ?? defaultTheme;
   const theme = themes[themeId];
   const target = useTheme(theme);

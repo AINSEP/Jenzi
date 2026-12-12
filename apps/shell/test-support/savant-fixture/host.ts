@@ -71,22 +71,27 @@ export function createFixtureHost({ identities, repository, newId = () => random
       const scope = scopeKey(caller.context);
       const derivedKey = dedupKey({ context: caller.context, requestKey: key });
       const print = fingerprint({ context: caller.context, title: checked.title });
-      for (let attempt = 0; attempt < maxCommitAttempts; attempt += 1) {
-        const board = await repository.read(scope) ?? { scope, revision: 0, items: [] };
-        // A replay of an existing receipt is answered even when the Board is full.
-        if (!await repository.receipt(scope, derivedKey) && board.items.length >= maxBoardItems) {
-          return { status: 'conflict', message: 'The Board is full.' };
+      // The lease drains a clear for the whole read/declare loop.
+      const lease = repository.begin(scope);
+      try {
+        for (let attempt = 0; attempt < maxCommitAttempts; attempt += 1) {
+          const board = await repository.read(scope) ?? { scope, revision: 0, items: [] };
+          // A replay of an existing receipt is answered even when the Board is full.
+          if (!await repository.receipt(scope, derivedKey) && board.items.length >= maxBoardItems) {
+            return { status: 'conflict', message: 'The Board is full.' };
+          }
+          const itemId = newId();
+          const next: BoardRecord = { scope, revision: board.revision + 1, items: [{ id: itemId, title: checked.title }, ...board.items] };
+          const outcome = await repository.commit({
+            scope, generation: lease.generation, expectedRevision: board.revision, board: next, key: derivedKey, fingerprint: print,
+            result: { status: 'committed', itemId, revision: next.revision },
+          });
+          // A stale board is re-read; a same-key race returns the winner's receipt. Neither is a lost write.
+          if (outcome.receipt) { afterCommit?.(); return outcome.receipt.result; }
+          if (outcome.stale === 'scope') return { status: 'conflict', message: 'The Board was reset. Try again.' };
         }
-        const itemId = newId();
-        const next: BoardRecord = { scope, revision: board.revision + 1, items: [{ id: itemId, title: checked.title }, ...board.items] };
-        const outcome = await repository.commit({
-          scope, expectedRevision: board.revision, board: next, key: derivedKey, fingerprint: print,
-          result: { status: 'committed', itemId, revision: next.revision },
-        });
-        // A stale board is re-read; a same-key race returns the winner's receipt. Neither is a lost write.
-        if (outcome.receipt) { afterCommit?.(); return outcome.receipt.result; }
-      }
-      return { status: 'conflict', message: 'The Board changed while saving. Try again.' };
+        return { status: 'conflict', message: 'The Board changed while saving. Try again.' };
+      } finally { lease.release(); }
     },
     async clear({ token }) {
       const caller = authenticate(token);
