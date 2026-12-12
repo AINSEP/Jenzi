@@ -13,7 +13,8 @@ import { actionFixture } from './action-fixture.mjs';
 test('a scripted tool failure can be replayed by its returned incident ID', { timeout: 60_000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'jenzi-trace-'));
   // Keep the failed call in the shard artifact when CI provides a throwaway database.
-  const path = process.env.GITHUB_ACTIONS && process.env.JENZI_TRACE_SQLITE || join(dir, 'trace.sqlite');
+  const path = process.env.GITHUB_ACTIONS ? process.env.JENZI_TRACE_SQLITE : join(dir, 'trace.sqlite');
+  assert.ok(path, 'CI must replay the same SQLite file it uploads');
   const scenario = process.env.JENZI_TRACE_SCENARIO || 'failed-tool';
   const previous = { JENZI_TRACE_SQLITE: process.env.JENZI_TRACE_SQLITE, JENZI_TRACE_SCENARIO: process.env.JENZI_TRACE_SCENARIO };
   Object.assign(process.env, { JENZI_TRACE_SQLITE: path, JENZI_TRACE_SCENARIO: scenario });
