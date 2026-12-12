@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+const shell = createRequire(new URL('../../apps/shell/package.json', import.meta.url));
+
+export function replay(path, incident) {
+  const manifest = shell.resolve('@jini-ai/provider-plugins/observability-sqlite-trace');
+  const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
+  return `node ${quote(join(dirname(manifest), 'trace-run.mjs'))} ${quote(path)} --incident ${incident}`;
+}
+
+// One shell, one writer, sequential turns. Never credit an earlier case's good run or incident.
+export function openTrace(path, scenario) {
+  const db = new DatabaseSync(path, { readOnly: true });
+  const rows = (sql, ...args) => db.prepare(sql).all('jenzi', scenario, ...args);
+  const where = 'app = ? AND scenario = ?';
+  return {
+    close: () => db.close(),
+    mark: () => ({
+      run: rows(`SELECT coalesce(max(rowid),0) n FROM runs WHERE ${where}`)[0].n,
+      error: rows(`SELECT coalesce(max(rowid),0) n FROM errors WHERE ${where}`)[0].n,
+    }),
+    since({ run, error }) {
+      const runs = rows(`SELECT trace_id, run_id, agent_id, model, outcome FROM runs
+        WHERE ${where} AND rowid > ? AND agent_id IS NOT NULL ORDER BY rowid`, run);
+      for (const row of runs) {
+        row.turns = rows(`SELECT model FROM turns WHERE ${where} AND trace_id = ? ORDER BY turn_index`, row.trace_id);
+        row.tools = rows(`SELECT name, is_error FROM tool_calls WHERE ${where} AND trace_id = ? ORDER BY started_at`, row.trace_id);
+      }
+      const errors = rows(`SELECT error_id, message FROM errors WHERE ${where} AND rowid > ? ORDER BY rowid`, error);
+      return { runs, errors };
+    },
+  };
+}
+
+export function verifyTrace(runs, { engine, model }) {
+  assert.ok(runs.length, 'No AI run in the SQLite trace');
+  for (const row of runs) {
+    assert.equal(row.agent_id, engine, 'Trace engine differs from picker');
+    assert.equal(row.model, model, 'Trace model differs from picker');
+    for (const turn of row.turns) assert.equal(turn.model, model, 'Model turn differs from picker');
+  }
+  assert.equal(runs.at(-1).outcome, 'succeeded');
+  assert.ok(runs.at(-1).turns.length, 'Missing model turn in trace');
+}

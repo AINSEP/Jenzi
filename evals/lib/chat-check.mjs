@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import { launchBrowserServer } from '../../apps/shell/e2e/browser.mjs';
+import { observeReply, parseEvents } from '../../apps/shell/e2e/shell-tools.mjs';
+import { clickRepair } from '../../apps/shell/e2e/fixtures/preview-repair.mjs';
+import { verifyTrace } from './trace.mjs';
+
+const names = { codex: /Codex/i, claude: /Claude Code/i, antigravity: /Antigravity|^agy /i };
+const dock = page => page.getByRole('complementary', { name: 'Assistant' });
+
+export async function bounded(work, ms, label) {
+  let timer;
+  try {
+    return await Promise.race([work(), new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${label} exceeded ${ms / 1000}s`)), ms);
+    })]);
+  } finally { clearTimeout(timer); }
+}
+
+export async function startCheck({ headless, onWatchdog }) {
+  let instance, watchdog;
+  function arm(seconds) {
+    clearTimeout(watchdog);
+    watchdog = setTimeout(() => {
+      try {
+        instance?.server.process().kill('SIGKILL');
+        onWatchdog();
+      } finally { process.exit(2); }
+    }, seconds * 1000);
+  }
+  arm(120);
+  try { instance = await launchBrowserServer({ headless }); }
+  catch (error) { clearTimeout(watchdog); throw error; }
+  return {
+    arm,
+    async page() {
+      return instance.browser.newPage({ viewport: { width: 1440, height: 950 }, reducedMotion: 'reduce' });
+    },
+    async close() {
+      try { await bounded(() => instance.server.close(), 5000, 'Browser shutdown'); }
+      finally {
+        if (instance.server.process().exitCode === null) instance.server.process().kill('SIGKILL');
+        clearTimeout(watchdog);
+      }
+    },
+  };
+}
+
+// Listen only to the shell's approval surfaces. Never click a button inside generated app content.
+export function watchApprovals(page, approvals, { allowDownloads = false } = {}) {
+  const failure = Promise.withResolvers();
+  const seen = new WeakSet();
+  async function inspect(frame) {
+    if (frame.parentFrame() !== page.mainFrame() || seen.has(frame)) return;
+    seen.add(frame);
+    const title = await (await frame.frameElement()).getAttribute('title');
+    if (!['Confirm action', 'Expo download approval'].includes(title)) return;
+    if (!allowDownloads) throw new Error(`Unexpected approval: ${title}`);
+    const button = frame.getByRole('button', { name: /^(Allow once|Download once|Approve|Confirm)$/ });
+    const label = await button.innerText({ timeout: 10_000 });
+    // The only consequential action the app-building cases need is a package download.
+    if (title === 'Confirm action' && !/download|install packages/i.test(await frame.locator('body').innerText())) {
+      throw new Error('Unexpected non-download action');
+    }
+    await button.click({ timeout: 10_000 });
+    approvals.push(label);
+  }
+  page.on('framenavigated', frame => {
+    inspect(frame).catch(error => { if (!frame.isDetached()) failure.reject(error); });
+  });
+  return failure.promise;
+}
+
+export async function pick(page, { engine, model, models }) {
+  const assistant = dock(page);
+  await page.getByRole('button', { name: 'Toggle assistant', exact: true }).or(assistant).first().waitFor();
+  if (!await assistant.isVisible()) await page.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
+  const picker = assistant.getByRole('button', { name: 'Choose AI runtime' });
+  await picker.click();
+  await page.getByRole('radio', { name: names[engine] }).click();
+  if (await picker.getAttribute('aria-expanded') === 'true') await picker.click();
+  await assistant.getByRole('button', { name: /^Model:/ }).click();
+  const options = page.getByRole('menu', { name: 'Model', exact: true }).getByRole('menuitemradio');
+  await options.first().waitFor();
+  const index = models.findIndex(option => option.id === model);
+  assert.ok(index >= 0, `Model unavailable: ${model}`);
+  assert.equal(await options.count(), models.length, 'Picker differs from the concrete CLI inventory');
+  await options.nth(index).click();
+}
+
+async function chat(page, say) {
+  const assistant = dock(page);
+  await assistant.getByPlaceholder('Message Jenzi…').fill(say);
+  await observeReply(page);
+  const [response] = await Promise.all([
+    page.waitForResponse(res => res.url().endsWith('/api/tools/call') && res.request().postDataJSON()?.tool === 'agent.reply.start'),
+    assistant.getByRole('button', { name: 'Send', exact: true }).click(),
+  ]);
+  if (response.status() !== 202) throw new Error('Chat admission failed: ' + await response.text());
+  const events = parseEvents(await page.evaluate(() => window.__fixtureReply));
+  const end = events.findLast(event => event.kind === 'end');
+  if (end?.data.status !== 'succeeded') throw new Error(JSON.stringify(events.slice(-4)));
+  return { input: response.request().postDataJSON().input, events };
+}
+
+export async function sendTurn({ page, turn, selection, seconds, trace }) {
+  const mark = trace.mark();
+  const { input, events } = await bounded(async () => turn.repair
+    ? { input: await clickRepair(page), events: [] }
+    : chat(page, turn.say), seconds * 1000, 'Chat turn');
+  assert.equal(input.selection?.agentId, selection.engine);
+  assert.equal(input.selection.model, selection.model, 'The composer dropped the selected model');
+  const { runs } = trace.since(mark);
+  verifyTrace(runs, selection);
+  return { runs, events };
+}

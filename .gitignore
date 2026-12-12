@@ -40,3 +40,6 @@ sites/
 
 # local pnpm content store
 .pnpm-store/
+
+# Local real-engine traces can include chat content.
+ADS-memory/.local-artifacts/evals/

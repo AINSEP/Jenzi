@@ -12,8 +12,8 @@ const excluded = new Set([
 ]);
 const tracked = () => execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0');
 export const isE2E = file => /\/e2e\/.+\.(test|spec)\.mjs$/.test(file);
-const included = file => /^(apps|features|packages)\/.+\/__tests__\/.+\.test\.ts$/.test(file)
-  || /^development\/.+\.test\.mjs$/.test(file) || isE2E(file);
+const included = file => !file.startsWith('evals/') && (/^(apps|features|packages)\/.+\/__tests__\/.+\.test\.ts$/.test(file)
+  || /^development\/.+\.test\.mjs$/.test(file) || isE2E(file));
 export function planSuite(count) {
   const timings = new Map([...readFileSync(new URL('../../ADS-memory/.local-artifacts/ci-tool-coverage/test-timings.md', import.meta.url), 'utf8')
     .matchAll(/^\| `([^`]+)` \| ([\d.]+) \|/gm)].map(([, file, seconds]) => [file, Number(seconds)]));
