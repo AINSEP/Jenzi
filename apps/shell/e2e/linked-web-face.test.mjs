@@ -93,5 +93,53 @@ test('A Both web face that imports lucide-react waits for the Expo download', { 
   await f.call('workspace.write_files', { id, revision: source.revision, files: { 'web/src/App.tsx': app } });
   const view = await f.call('workspace.preview', { id });
   assert.match(view.error ?? '', /approval card/, JSON.stringify(view).slice(0, 600));
+  assert.match((await f.call('workspace.expo_offer', { id })).html, /build the web page/i);
   assert.equal(view.needsExpoSdk, true);
+});
+
+test('Apps grid shows the same Web, Mobile and Both kinds as the sidebar, including a grown app', async t => {
+  useFixturePorts(t, '5760-5769');
+  const f = await actionFixture(t, fixtureOptions);
+  const cases = [['Browser', 'react', 'Web'], ['Handset', 'expo', 'Mobile'], ['Paired', 'linked', 'Both'], ['Expanded', 'react', 'Both']];
+  for (const [name, platform] of cases) {
+    const { id } = await f.call('apps.create', { name, platform });
+    if (name === 'Expanded') {
+      const { revision } = await f.call('workspace.read_source', { id });
+      await f.call('workspace.write_files', { id, revision, files: { 'web/src/main.jsx': "document.title = 'Hello';" } });
+      await f.call('apps.add_face', { id, face: 'mobile' });
+    }
+  }
+  const page = await f.page('/apps');
+  const grid = page.getByRole('list', { name: 'Your apps' });
+  await grid.waitFor();
+  const labels = await Promise.all(cases.map(async ([name]) => {
+    const text = await grid.getByRole('link', { name, exact: true }).innerText();
+    return text.replace(name, '').trim();
+  }));
+  assert.deepEqual(labels, cases.map(([, , label]) => label));
+});
+
+test('A running Web face leaves room for the task form while offering the Phone download', { timeout: 90_000 }, async t => {
+  useFixturePorts(t, '5760-5769');
+  const f = await actionFixture(t, fixtureOptions);
+  const { id } = await f.call('apps.create', { name: 'Phone setup', platform: 'linked' });
+  const page = await f.page('/workspace?app=' + id + '&tab=preview');
+  const web = page.locator('iframe[title="React web preview"]');
+  const add = web.contentFrame().getByRole('button', { name: 'Add task' });
+  await add.waitFor();
+  await page.locator('.expo-download-approval').waitFor();
+  await t.test('Web keeps enough height to show the complete form', async () => {
+    const frame = await web.boundingBox();
+    const button = await add.boundingBox();
+    assert.ok(frame.height >= 400 && button.y + button.height <= frame.y + frame.height,
+      JSON.stringify({ frame, button }));
+  });
+  await t.test('the approval explains that only Phone needs the download', async () => {
+    await page.getByRole('tab', { name: 'Phone' }).click();
+    const card = page.frameLocator('iframe[title="Expo download approval"]');
+    await card.getByRole('button', { name: 'Download once' }).waitFor();
+    const copy = await card.locator('body').innerText();
+    assert.match(copy, /only (?:the )?phone/i);
+    assert.doesNotMatch(copy, /build the web page/i);
+  });
 });

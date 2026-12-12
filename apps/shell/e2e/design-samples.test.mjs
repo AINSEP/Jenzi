@@ -155,3 +155,11 @@ test('Design adds an editable sample board with twelve rendered mobile screens i
   await menu.locator(`a[href="/design?app=${id}&board=${boardId}"]`).click();
   await tab.waitForURL('**/design?app=' + id + '&board=' + boardId);
 });
+
+test('an unavailable folder chooser is a successful capability probe and still refuses picking', async t => {
+  const { call, request } = await actionFixture(t, { scratchRoot, sandbox: true, shellOptions: {
+    folderPicker: { available: false, pick: async () => assert.fail('No native picker is installed') },
+  } });
+  assert.deepEqual(await call('folders.probe', {}), { available: false });
+  assert.equal((await request('folders.pick', {})).status, 400);
+});

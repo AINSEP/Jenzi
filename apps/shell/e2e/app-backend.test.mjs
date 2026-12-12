@@ -313,11 +313,23 @@ test('member sees only their app’s published records', { timeout: 120_000 }, a
   const aAdmin = await newOwner(fx, a, 'content');
   const bAdmin = await newOwner(fx, b, 'people');
   const bRecords = await recordsEndpoint(fx, b);
+  assert.notEqual(new URL(aRecords).hostname, new URL(bRecords).hostname, 'Ports alone do not isolate member cookies');
+  assert.notEqual(new URL(aRecords).hostname, new URL(aAdmin.url()).hostname, 'Member and owner cookies must use distinct hosts');
+  const anonymous = await fx.page();
+  const refused = await anonymous.request.post(new URL('/api/app-backend/' + a + '/admin/members', fx.url).href, {
+    headers: { origin: fx.url, 'sec-fetch-site': 'same-origin' }, data: { email: 'other@example.test', password: newPassword() },
+  });
+  assert.equal(refused.status(), 401, 'Only signed-in owners may provision members');
+  await anonymous.close();
   const alice = await memberOn(fx, a, aAdmin, aRecords);
   const bob = await memberOn(fx, b, bAdmin, bRecords);
   assert.equal(new URL(aRecords).origin === new URL(aAdmin.url()).origin, false, 'Generated JS shares the Admin origin');
   assert.equal((await aAdmin.request.get(aRecords)).status(), 401, 'A staff session authorized a member read');
   assert.equal((await bob.request.get(aRecords)).status(), 401, 'The sibling app member session authorized a read');
+  const cookies = await alice.context().cookies(aRecords);
+  assert.ok(cookies.some(cookie => cookie.httpOnly && cookie.sameSite === 'Strict'));
+  const crossApp = await bob.request.get(aRecords, { headers: { cookie: (await bob.context().cookies(bRecords)).map(c => c.name + '=' + c.value).join('; ') } });
+  assert.equal(crossApp.status(), 401, 'Forwarding a sibling session cannot read this app');
   const records = async () => {
     const response = await alice.request.get(aRecords);
     assert.equal(response.status(), 200);
