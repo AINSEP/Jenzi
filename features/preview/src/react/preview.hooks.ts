@@ -54,7 +54,7 @@ export function useLivePreview(id: string, { viewId, revision }: ReturnType<type
   const reactShown = useRef<number | undefined>(undefined);
   const retired = useRef(0);
   const wasVisible = useRef(visible);
-  const [shownVersion, setShownVersion] = useState<number>();
+  const [shown, setShown] = useState<{ version: number; phone: boolean }>();
   const [saveError, setSaveError] = useState<{ version: number; message?: string }>();
   useLayoutEffect(() => {
     if (visible && !wasVisible.current && retired.current) setReentry(value => value + 1);
@@ -67,7 +67,7 @@ export function useLivePreview(id: string, { viewId, revision }: ReturnType<type
         if (loadedKey !== artifactKey || leaseVersion <= retired.current) return;
         reactShown.current = leaseVersion;
       } else {
-        if (reactShown.current === undefined) return;
+        if (reactShown.current === undefined && !shown?.phone) return;
         reactShown.current = undefined;
         retired.current = leaseVersion;
       }
@@ -80,14 +80,14 @@ export function useLivePreview(id: string, { viewId, revision }: ReturnType<type
     // Hiding is explicit. Unmount, reload and SSE disconnect don't revoke intent.
     void host.shown({ id, viewId, leaseVersion, visible, phone }).then(result => {
       if (!mounted) return;
-      setShownVersion(visible || phone ? leaseVersion : undefined);
+      setShown(visible || phone ? { version: leaseVersion, phone } : undefined);
       if (react && visible) setSaveError({ version: leaseVersion, message: result.error });
     }).catch(() => {});
     return () => { mounted = false; };
   }, [host, id, viewId, leaseVersion, artifactKey, visible, phone, react, loadedKey]);
   const reportScope = { id, viewId, leaseVersion, revision: view.artifact?.revision };
   const checkpointError = saveError?.version === leaseVersion ? saveError?.message : undefined;
-  return { ...view, reportScope, shownVersion, loaded, error: preview.loading ? undefined : preview.error ?? view.error ?? checkpointError,
+  return { ...view, reportScope, shown: shown?.phone === phone ? shown : undefined, loaded, error: preview.loading ? undefined : preview.error ?? view.error ?? checkpointError,
     updating: !revision || preview.loading };
 }
 
@@ -116,7 +116,7 @@ export function usePreviewRepair(visible: boolean, preview: ReturnType<typeof us
   const [loadedKey, setLoadedKey] = useState<string>();
   const [observedKey, setObservedKey] = useState<string>();
   const [change, setChange] = useState(0);
-  const [result, setResult] = useState<{ version: number; state: PreviewRepairState }>();
+  const [result, setResult] = useState<{ shown: typeof preview.shown; state: PreviewRepairState }>();
   const refresh = useCallback(() => setChange(value => value + 1), []);
   useEffect(() => {
     if (!visible || !key || loadedKey !== key || observedKey === key) return;
@@ -125,11 +125,11 @@ export function usePreviewRepair(visible: boolean, preview: ReturnType<typeof us
     return () => clearTimeout(timer);
   }, [visible, key, loadedKey, observedKey]);
   useEffect(() => {
-    if (!visible || leaseVersion === undefined || preview.shownVersion !== leaseVersion) return;
+    if (!visible || leaseVersion === undefined || preview.shown?.version !== leaseVersion) return;
     const abort = new AbortController();
     void host.repairState({ id, viewId, leaseVersion, observed: key && observedKey === key ? true : undefined }, abort.signal)
-      .then(state => { if (!abort.signal.aborted) setResult({ version: leaseVersion, state }); }).catch(() => {});
+      .then(state => { if (!abort.signal.aborted) setResult({ shown: preview.shown, state }); }).catch(() => {});
     return () => abort.abort();
-  }, [visible, host, id, viewId, leaseVersion, preview.shownVersion, change, key, observedKey]);
-  return { state: visible && result?.version === leaseVersion ? result?.state : undefined, refresh, loaded: setLoadedKey };
+  }, [visible, host, id, viewId, leaseVersion, preview.shown, change, key, observedKey]);
+  return { state: visible && preview.shown?.version === leaseVersion && result?.shown === preview.shown ? result?.state : undefined, refresh, loaded: setLoadedKey };
 }

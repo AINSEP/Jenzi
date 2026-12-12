@@ -480,7 +480,12 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         if (app.platform !== 'linked') throw new BadRequest('The Board is available only in linked apps.');
         return expo.linked.board(app.id);
       }
-      case 'workspace.preview': return projects.readPreview(string(input.id, 36), { signal });
+      case 'workspace.preview': {
+        const id = string(input.id, 36);
+        const preview = await projects.readPreview(id, { signal });
+        const phone = projects.lastPhone(id);
+        return phone ? { ...preview, lastGoodPhoneRevision: phone.revision } : preview;
+      }
       case 'workspace.save_file': return save(input, signal, true);
       case 'workspace.build':
       case 'workspace.refresh_preview': {
@@ -717,11 +722,12 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }
     if (tool === 'workspace.build' || tool === 'workspace.refresh_preview') {
       const view = await projects.readPreview(workspace.id, { force: true, signal });
-      if (view.error && !view.needsExpoSdk) {
+      const source = await projects.readSource(workspace.id, signal);
+      const web = projects.lastBuild(workspace.id);
+      if (view.error && (!view.needsExpoSdk || web?.ok === false && web.revision === source.revision.revisionId)) {
         onChanged(workspace.id);
         throw new ToolInputError({ message: view.error });
       }
-      const source = await projects.readSource(workspace.id, signal);
       const status = checked(workspace.id, source);
       return view.needsExpoSdk ? { ...status, needsExpoSdk: true } : status;
     }
