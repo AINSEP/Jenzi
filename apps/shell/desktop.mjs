@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { createAppWindow } from '@jini-ai/desktop-host/electron/windows';
 import { installAppWindowNavigationPolicy } from '@jini-ai/desktop-host/electron/navigation-policy';
 import { routeQuitSignals } from '@jini-ai/desktop-host/shutdown';
+import { isSessionPath } from './server/browser-session.mjs';
 import { startShell, startupPhase } from './server/start.mjs';
 import { createPortPlan } from './server/port-plan.ts';
 import { appIdPattern } from './src/shared/contracts.ts';
@@ -204,7 +205,7 @@ export async function startDesktop({ speechPort } = {}) {
   session.defaultSession.webRequest.onBeforeSendHeaders({ urls: [shell.url + '/api/*'] }, (details, done) => {
     const { frame, requestHeaders } = details;
     const target = new URL(details.url);
-    if (target.origin === shell.url && frame && URL.parse(frame.top?.url ?? '')?.origin === shell.url &&
+    if (target.origin === shell.url && isSessionPath(target.pathname) && frame && URL.parse(frame.top?.url ?? '')?.origin === shell.url &&
         (frame === frame.top || target.pathname.startsWith('/api/plugin-assets/'))) {
       Object.assign(requestHeaders, shell.sessionHeaders());
     }

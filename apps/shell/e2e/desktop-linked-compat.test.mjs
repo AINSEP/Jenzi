@@ -1,3 +1,4 @@
+import { pageTool } from './shell-tools.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -52,7 +53,9 @@ test('normal desktop New app opens Fieldnotes with pinned guidance and preserves
   const fixture = await readFile(new URL('./fixtures/plugin-claude.mjs', import.meta.url), 'utf8');
   await writeFile(join(bin, 'claude'), fixture.replace(/'__LAUNCH_LOG__'/, JSON.stringify(toolLog)), { mode: 0o700 });
   const { startShell } = await import(pathToFileURL(join(old, 'apps/shell/server/start.mjs')).href);
+  let ownerPage;
   async function call(tool, input) {
+    if (ownerPage) return pageTool(ownerPage, tool, input);
     const response = await fetch(origin + '/api/tools/call', { method: 'POST', headers: { origin, 'content-type': 'application/json' },
       body: JSON.stringify({ tool, input }) });
     const body = await response.json();
@@ -94,6 +97,7 @@ test('normal desktop New app opens Fieldnotes with pinned guidance and preserves
   browser = await chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`);
   const context = browser.contexts()[0];
   const page = context.pages().find(p => p.url().startsWith(origin)) ?? await context.waitForEvent('page', timeout);
+  ownerPage = page;
   await page.getByRole('link', { name: 'Apps', exact: true }).first().click(timeout);
   for (const { name } of existingApps) await page.getByRole('link', { name, exact: true }).waitFor(timeout);
   await page.getByRole('button', { name: 'New app', exact: true }).click(timeout);

@@ -1,3 +1,4 @@
+import { pageTool } from './shell-tools.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -146,10 +147,8 @@ async function memoryDesktop(t, { mode = 'approximate', previews = false } = {})
   const url = 'http://127.0.0.1:' + port;
   const scratch = await mkdtemp(join(scratchRoot, 'memory-electron-'));
   const workspace = join(scratch, 'workspace');
-  const abort = new AbortController();
   let child, browser, exited;
   t.after(async () => {
-    abort.abort();
     try { await browser?.close(); }
     finally {
       if (child?.exitCode === null && !child.signalCode) {
@@ -224,25 +223,21 @@ async function memoryDesktop(t, { mode = 'approximate', previews = false } = {})
   await settings(page).waitFor(uiTimeout);
   assert.equal(await page.evaluate(async () => (await window.jenziMemory.getSnapshot()).sampleId), snapshot.sampleId);
 
-  async function request(tool, input) {
-    const response = await fetch(url + '/api/tools/call', { method: 'POST', signal: abort.signal, headers: {
-      origin: url, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin',
-    }, body: JSON.stringify({ tool, input }) });
-    assert.equal(response.status, 200, response.ok ? undefined : await response.text());
-    return response;
-  }
-  const call = async (tool, input) => (await request(tool, input)).json();
+  const call = (tool, input) => pageTool(page, tool, input);
   if (!previews) return { page };
 
   const { id: shared } = await call('apps.create', { name: sharedTitle, platform: 'react' });
   await call('workspace.offline_todo', { id: shared });
   const viewId = randomUUID();
-  const lease = await fetch(url + '/api/preview/changes?' + new URLSearchParams({ app: shared, view: viewId }),
-    { headers: { origin: url }, signal: abort.signal });
-  assert.equal(lease.status, 200);
-  // Keep the SSE body in use until cleanup aborts it. An unconsumed fetch response
-  // can be collected and disconnected even though the fixture is still testing its lease.
-  const leaseDone = lease.text().then(() => 'disconnected', () => abort.signal.aborted ? 'aborted' : 'disconnected');
+  const lease = await page.evaluateHandle(async query => {
+    const response = await fetch('/api/preview/changes?' + query);
+    if (!response.ok) throw new Error(await response.text());
+    return response.body.getReader();
+  }, String(new URLSearchParams({ app: shared, view: viewId })));
+  const leaseDone = lease.evaluate(async reader => {
+    while (!(await reader.read()).done) { /* keep the lease open */ }
+    return 'disconnected';
+  }).catch(() => 'disconnected');
   const { artifact, leaseVersion } = await call('workspace.preview', { id: shared, viewId });
   assert.ok(artifact?.revision, 'The shared fixture built a real preview');
   await call('workspace.preview_shown', { id: shared, viewId, leaseVersion, visible: true });
@@ -252,9 +247,14 @@ async function memoryDesktop(t, { mode = 'approximate', previews = false } = {})
     'mobile/src/App.tsx': 'export default function App() { return null; }',
     'core/hooks.ts': 'export const useModel = () => null;',
   } });
-  const stream = await request('workspace.phone_preview', { id: phone });
-  const reader = stream.body.getReader();
-  const { url: qr } = JSON.parse(new TextDecoder().decode((await reader.read()).value));
+  const stream = await page.evaluateHandle(async id => {
+    const response = await fetch('/api/tools/call', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ tool: 'workspace.phone_preview', input: { id } }) });
+    if (!response.ok) throw new Error(await response.text());
+    return response.body.getReader();
+  }, phone);
+  const reader = { read: () => stream.evaluate(reader => reader.read()) };
+  const { url: qr } = await stream.evaluate(async reader => JSON.parse(new TextDecoder().decode((await reader.read()).value)));
   // The QR is Expo's plain exp://<lan-ip>:<port>; Metro answers its status check at that host and port.
   const gateway = 'http://' + new URL(qr).host + '/status';
   assert.equal((await fetch(gateway)).status, 200);

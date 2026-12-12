@@ -489,7 +489,7 @@ test('Appearance 2: a design system package uploads as a folder or files, with f
   const cases = [
     ['no-manifest', { manifest: null }, /manifest\.json/],
     ['no-dark', { css: ':root { --bg: #ffffff; }' }, /dark/i],
-    ['bad-css', { css: packageCss + ':root { --bg: request(https://invalid.example/x.png); }' }, /custom propert|token/i],
+    ['bad-css', { css: packageCss + ':root { --bg: url(https://invalid.example/x.png); }' }, /custom propert|token/i],
     ['bad-font', { manifest: { ...packageManifest, name: 'Bad font', fonts: [{ family: 'Bad', file: 'fonts/missing.woff2', weight: 400 }] } }, /missing\.woff2/],
     ['bad-name', { manifest: { ...packageManifest, name: '' } }, /name/i],
   ];
@@ -636,8 +636,8 @@ fixTest('oversized multi-font packages are refused on both surfaces', async t =>
 fixTest('the shared contract keeps Jenzi font URLs and cross-sheet scheme precedence', async () => {
   const { effectiveTokens } = await import('@jenzi/appearance/contract');
   const rules = ':root { --bg: white; } :root[data-color-scheme="dark"] { --bg: black; }';
-  const request = 'https://fonts.googleapis.com/css2';
-  const css = suffix => `@import request('${request}${suffix}'); ${rules}`;
+  const url = 'https://fonts.googleapis.com/css2';
+  const css = suffix => `@import url('${url}${suffix}'); ${rules}`;
   assert.ok(validateThemeCss(css('?family=DM+Sans:wght@400;500&display=swap')).ok);
   for (const suffix of ['', '?', '?family=a/b', '?family=a?b', '/../css2?family=a', '?family=a#fragment']) {
     assert.equal(validateThemeCss(css(suffix)).ok, false, suffix);

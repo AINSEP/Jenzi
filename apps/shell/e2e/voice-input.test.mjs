@@ -1,3 +1,4 @@
+import { pageTool } from './shell-tools.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
@@ -87,10 +88,7 @@ test('Only the shell has the speech port', { timeout: 120_000 }, async t => {
     document.body.appendChild(frame);
   }));
   assert.equal(frames, 'undefined', 'Sandboxed plugin content received the bridge');
-  const response = await fetch(url + '/api/tools/call', { method: 'POST', headers: { Origin: url, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ tool: 'apps.create', input: { name: 'Voice fixture preview', platform: 'react' } }) });
-  assert.equal(response.status, 200);
-  const { id } = await response.json();
+  const { id } = await pageTool(page, 'apps.create', { name: 'Voice fixture preview', platform: 'react' });
   const opened = page.context().waitForEvent('page');
   await page.evaluate(id => window.jenziPreview.open(id), id);
   const preview = await opened;

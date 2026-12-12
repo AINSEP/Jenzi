@@ -1,3 +1,4 @@
+import { pageTool } from './shell-tools.mjs';
 import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -16,12 +17,7 @@ const port = '5411';
 const origin = `http://127.0.0.1:${port}`;
 
 async function createLinked(name, { shell, page }) {
-  if (page) return page.evaluate(async name => {
-    const response = await fetch('/api/tools/call', { method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ tool: 'apps.create', input: { name, platform: 'linked' } }) });
-    if (!response.ok) throw new Error(await response.text());
-    return response.json();
-  }, name);
+  if (page) return pageTool(page, 'apps.create', { name, platform: 'linked' });
   const reply = await fetch(`${origin}/api/tools/call`, {
     method: 'POST', headers: { ...shell.sessionHeaders(), origin, 'content-type': 'application/json' },
     body: JSON.stringify({ tool: 'apps.create', input: { name, platform: 'linked' } }),

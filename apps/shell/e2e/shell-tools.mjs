@@ -49,3 +49,12 @@ export function parseEvents(text) {
     return data ? [{ kind, data: JSON.parse(data) }] : [];
   });
 }
+
+// Desktop fixtures already control the authorized window. Keep their calls in that window.
+export function pageTool(page, tool, input) {
+  return page.evaluate(async body => {
+    const response = await fetch('/api/tools/call', { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+    if (!response.ok) throw new Error(await response.text());
+    return response.json();
+  }, JSON.stringify({ tool, input }));
+}
