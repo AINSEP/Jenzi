@@ -61,21 +61,28 @@ test('the rendered Start phone control has an owner-only parity exemption', { ti
   const tab = await page();
   let receive;
   const invoked = new Promise(resolve => { receive = resolve; });
+  let previewsInFlight = 0;
   await tab.route('**/api/tools/call', async route => {
     const operation = route.request().postDataJSON()?.tool;
     if (operation === 'workspace.preview') {
+      previewsInFlight++;
       const response = await route.fetch();
       const { needsExpoSdk, ...view } = await response.json();
-      return route.fulfill({ response, json: view });
+      await route.fulfill({ response, json: view });
+      previewsInFlight--;
+      return;
     }
     if (!operation?.startsWith('workspace.phone')) return route.continue();
-    receive(operation);
     await route.abort(); // Capture the actual control operation without starting a LAN share.
+    receive(operation);
   });
   await tab.goto(new URL(workspacePhonePath(id), tab.url()).href);
   const start = tab.getByRole('button', { name: 'Start phone preview', exact: true });
   await start.click();
   const operation = await invoked;
+  // A background Preview refresh may still be using the context when Start resolves.
+  await tab.unrouteAll({ behavior: 'wait' });
+  assert.equal(previewsInFlight, 0, 'Preview route still running when the phone fixture closes');
   assert.equal(operation, 'workspace.phone_preview');
   assert.deepEqual(parity['workspace.phone_panel'], { tool: 'workspace.phone_qr' });
   assert.ok(![...engineToolCatalog(false), ...engineToolCatalog(true)].some(({ tool }) => tool === operation),
