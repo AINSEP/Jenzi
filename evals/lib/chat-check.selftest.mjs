@@ -1,3 +1,6 @@
+import { createRequire } from 'node:module';
+import { prepare } from './checks.mjs';
+import { clickRepair } from '../../apps/shell/e2e/fixtures/preview-repair.mjs';
 import { bindShellSession } from '../../apps/shell/server/browser-session.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -99,4 +102,60 @@ test('only the known Codex repair launch error is blocked on Jini', () => {
   assert.equal(failureStatus(repair, 'codex', message), 'blocked-on-jini');
   assert.equal(failureStatus(repair, 'codex', 'unknown configuration field `features.other`'), 'fail');
   assert.equal(failureStatus({ turns: [{}] }, 'codex', message), 'fail');
+});
+
+test('Fix it admits the chosen Codex model even while its picker save is pending', { timeout: 80_000 }, async t => {
+  useFixturePorts(t, '5810-5819');
+  const fixture = await actionFixture(t, { sandbox: true, probeCodex: true });
+  const page = await fixture.page();
+  const models = [{ id: 'gpt-6.2-sol', label: 'First' }, { id: 'gpt-6.1-sol', label: 'Second' }];
+  await page.route('**/api/tools/call', route => route.request().postDataJSON()?.tool === 'agent.inventory'
+    ? route.fulfill({ json: [
+      { id: 'claude', name: 'Claude Code', available: true, authStatus: 'ok', models: [] },
+      { id: 'codex', name: 'Codex', available: true, authStatus: 'ok', models },
+    ] }) : route.fallback());
+  await prepare({ ...fixture, page }, 'broken');
+  const save = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  await page.route('**/api/ai-providers/settings', async route => {
+    if (route.request().method() === 'POST') {
+      save.resolve();
+      await release.promise;
+    }
+    return route.fallback();
+  });
+  await pick(page, { engine: 'codex', model: models[1].id, models });
+  await bounded(() => save.promise, 5000, 'Picker save');
+  const repair = clickRepair(page);
+  try {
+    // Give the original admission path a chance to race the held settings commit.
+    await Promise.race([repair, page.waitForTimeout(1200)]);
+  } finally { release.resolve(); }
+  const input = await repair;
+  assert.equal(input.selection.agentId, 'codex');
+  assert.equal(input.selection.model, models[1].id);
+});
+
+test('a slow successful browser shutdown warns and drains pages before the server', async t => {
+  const { chromium } = createRequire(new URL('../../apps/shell/package.json', import.meta.url))('playwright');
+  const order = [];
+  const child = { exitCode: null, kill: () => order.push('kill') };
+  const context = { pages: () => [{ close: async () => order.push('page') }], close: async () => order.push('context') };
+  const started = Promise.withResolvers();
+  const closed = Promise.withResolvers();
+  t.mock.method(chromium, 'launchServer', async () => ({
+    wsEndpoint: () => '', process: () => child,
+    async close() { order.push('server'); started.resolve(); await closed.promise; child.exitCode = 0; },
+  }));
+  t.mock.method(chromium, 'connect', async () => ({ contexts: () => [context], close: async () => order.push('browser') }));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const warnings = [];
+  const check = await startCheck({ headless: true, onWarning: message => warnings.push(message) });
+  const pending = check.close();
+  await started.promise;
+  t.mock.timers.tick(6000);
+  closed.resolve();
+  await pending;
+  assert.deepEqual(order, ['page', 'context', 'browser', 'server']);
+  assert.match(warnings.join(' '), /shutdown.*5s/i);
 });
