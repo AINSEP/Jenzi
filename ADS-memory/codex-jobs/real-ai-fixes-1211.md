@@ -14,7 +14,19 @@ Evidence: in the same web-react trace (`ad6b4aeed4ef1a13933f0c3f1024a322`), afte
 4. Why was nothing stopping it? No secret is shared between the shell page and the server.
 5. Root: the app layer's shell API authentication relies on headers any local client can set.
 
-Fix: when the shell starts, create a per-launch secret and give it only to the shell page, for example as an httpOnly SameSite=Strict cookie set when the shell page loads, or as a token in the page. Never put it in the agent's environment, prompt or any file the agent can read under the profile. Require it on `/api/tools/call` and on the other routes gated at api.ts:845, :755, :773 and :778. Keep the existing Host, Origin and sec-fetch-site guards as extra checks. Failing test first: a POST with the correct Origin and Host but no secret gets 403, and the real shell UI flow still works. Search the shared-lessons gotchas and Jini's packages for an existing local-session-token helper before writing one (see `/Users/la/Programming/Jini/CAPABILITIES.md`). Reply with the commit SHA.
+**OWNER CHANGE (2026-12-11, relayed by the Jini steward), replacing the earlier "always require a secret" fix.** Local access has two modes:
+- **open (default):** no secret, cookie or MCP token is needed, so nothing breaks when a cookie is missing. Keep the loopback bind and the Host check. Reject any request that carries an `Origin` for another site; that blocks web pages and DNS rebinding. Local processes, including the agent, may call `/api/tools/call` by design.
+- **locked (user opt-in):** also require a per-launch secret: an httpOnly SameSite=Strict shell cookie in the browser, or a bearer token for MCP and external clients. Never put the secret in the agent's environment, prompt or readable files.
+
+Tests, failing first:
+- open mode: a POST with no Origin and no secret succeeds.
+- both modes: a cross-site Origin gets 403.
+- locked mode: a POST without the secret gets 403, and the real shell UI still works.
+- cbe5b10's test applies to locked mode only, so scope it that way.
+
+The setting has to be drivable by the agent. Add a settings tool the AI can read and change. Switching from locked to open loosens protection, so it must go through the existing approval card (core gated-mutations); otherwise locked mode could be undone by the very agent it guards against. Switching from open to locked needs no card. Explain both modes and the trade-off in how-jenzi-works.
+
+Implement this behind your own small port (for example `localAccessPolicy`), so it can be swapped later for the shared helper Jini will ship in `@jini-ai/http-kit`. Reply with the commit SHA.
 
 ## Bug 1: a lobby chat can create an app but can't fill it (web-react, phone-expo, both case 1)
 Evidence from trace `ad6b4aeed4ef1a13933f0c3f1024a322` (web-react):
