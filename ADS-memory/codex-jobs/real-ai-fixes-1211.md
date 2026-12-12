@@ -1,0 +1,32 @@
+# Codex job: fix the bugs the first real-AI eval run found (2026-12-11)
+
+Branch: `jenzi/real-ai-evals-1211`. Push there only. No PR.
+
+The first Mac run used Codex, headed, with trace on, on f8d7de0 with Jini 0.7.16 installed. Results: chat-only, edit, picker and guidance passed. web-react, phone-expo, both/one-app-two-faces and repair failed. Each live eval is the failing test for its bug. You can't run them in the cloud. Add a deterministic e2e or unit test that reproduces each bug (failing test first), then fix it. Put a `Root:` line in each fix commit.
+
+## Bug 1: a lobby chat can create an app but can't fill it (web-react, phone-expo, both case 1)
+Evidence from trace `ad6b4aeed4ef1a13933f0c3f1024a322` (web-react):
+- `apps.create` succeeded at 02:51:24.
+- `describe_tool workspace.write_files` returned `HTTP 404: NOT_FOUND: no catalog entry`. `workspace.read` returned `UNKNOWN_TOOL`. search_tools never returned any `workspace.*` tool.
+- Codex then ran 53 Bash calls. It listed `~/.jenzi*`, `~/Downloads` and `/tmp`, ran `lsof` on other apps' processes (Tovu and DoItForMe), found the Jenzi repo through the server's cwd, read its source and POSTed straight to `/api/tools/call`. It hit "Unsupported import: web/src/main.jsx" and ran Playwright from the repo's node_modules. It timed out at 360s.
+
+5 Whys so far:
+1. Why the timeout? Codex worked around missing tools with shell commands.
+2. Why were the tools missing? The turn began in the app lobby. `engineToolCatalog(workspace=false)` in `apps/shell/server/project-tools.ts` (`availableIn`) removes every `workspace.*` tool.
+3. Why do they stay missing after the app exists? The catalog is fixed when the turn starts, and `apps.create` doesn't bring the new app into the turn's scope.
+4. Why does the prompt not cover it? The lobby prompt (`features/chat/src/server/agent.ts` ~217 and ~311) says "React and Expo projects start empty" and offers apps.create, but gives no way to fill the app in the same turn.
+5. Root (your job to confirm): this is the app layer. Lobby turns have no create-then-build path.
+
+Fix the structure: when `apps.create` succeeds in a lobby turn, the same turn should gain that app's workspace tools and scope, as if the chat were inside the app. Don't tell the model to use the shell or HTTP. The phone-expo run also failed on "Browser shutdown exceeded 5s" (bug 3), although the iOS and Android bundles both checked out. both/one-app-two-faces hit a 180s locator timeout, almost certainly from the same cause.
+
+## Bug 2: repair admission refuses after a picker selection (repair)
+Result `ADS-memory/.local-artifacts/evals/2026-12-12T03-18-52.299Z-er10kO`: the driver chose the Codex model in the picker, then clicked **Fix it**. The answer was `400 {"error":"The selected engine changed. Refresh and try again."}` after 11.5s.
+
+A real user who picks a model and then clicks Fix it would hit this too. Find where repair admission compares the engine snapshot (search for that error text in `apps/shell/server/api.ts` and the repair path) and why a normal picker change counts as "changed". Fix it so Fix it uses the engine and model currently selected. If the eval driver is the one at fault, for example by not waiting for the selection to persist, fix the driver and say so.
+
+## Bug 3: eval kit, "Browser shutdown exceeded 5s"
+In `evals/lib/chat-check.mjs`, shutting down after a passing phone run took more than 5s and failed the case. Make shutdown reliable, for example by closing pages and contexts first and then the browser. Keep the hard watchdog. A slow but successful close shouldn't fail an otherwise good case. Report it as a warning instead.
+
+## Notes
+- Codex is the only engine. Keep `blocked-on-jini` classification for `features.skills`. The owner's Mac runs used Jini's temporary PATH shim.
+- No tests run locally on the owner's Mac. CI decides. When you're done, list what changed, the `Root:` of each bug and the CI run URL.
