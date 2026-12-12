@@ -43,6 +43,15 @@ for (const file of shard.files) {
     JENZI_TOOL_EVIDENCE: join(temp, 'covered-tools.json'), JENZI_TOOL_CATALOG: join(artifacts, 'tool-catalog.json'),
     PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH ?? join(root, 'chromium') };
   for (const key of ['JENZI_PLUGIN_LIVE_ENGINE', 'JENZI_E2E_REPO_LOCAL', 'JENZI_PORT', 'JENZI_PORT_RANGE', 'JENZI_SHELL_DATA_DIR']) delete env[key];
+  // Only the isolated, scripted e2e children inherit the shard trace. Never pass provider credentials.
+  if (isE2E(file) && env.JENZI_TRACE_SQLITE) {
+    for (const key of Object.keys(env)) {
+      if (/(?:_API_KEY|_AUTH_TOKEN|_OAUTH_TOKEN|_ACCESS_TOKEN|_SECRETS_KEY)$/.test(key)) delete env[key];
+    }
+  } else {
+    delete env.JENZI_TRACE_SQLITE;
+    delete env.JENZI_TRACE_SCENARIO;
+  }
   if (name === 'engineering-guidance') delete env.JENZI_AGENT_PLUGINS_DIR; // This file substitutes its own missing and bad digests.
   if (local.has(name)) env.JENZI_E2E_REPO_LOCAL = '1';
   if (port) Object.assign(env, { JENZI_PORT: String(port), JENZI_PORT_RANGE: `${port}-${Math.floor(port / 10) * 10 + 9}` });

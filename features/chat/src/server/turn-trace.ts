@@ -25,6 +25,8 @@ export function createTurnTrace(tracing: ChatTracing, signal: AbortSignal, model
       safely(() => {
         recorder = createAiTraceRecorder({ sink, runId, agentId }, {
           traceId: tracker.traceIds?.()?.traceId, provider: agentId, model, sessionId,
+          // CI artifacts retain event metadata and counts without fixture payloads.
+          capture: process.env.GITHUB_ACTIONS ? 'metadata' : sink.capture,
           exactSecrets: apiKey ? [...exactSecrets, apiKey] : exactSecrets, onSinkError: onFailure,
         });
         recorder.start({ input });
