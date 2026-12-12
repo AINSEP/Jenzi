@@ -694,6 +694,10 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         if (repair.writeAttempted) throw new ToolInputError({ message: 'This Preview repair has already attempted its one source batch.' });
         if (!sameRepairRevision(workspace.snapshot.revision, repair.revision)) throw new ToolInputError({ message: 'The source changed before repair could save.' });
         repair.writeAttempted = true;
+        const paths = Object.keys(sourceFiles(fileEntries(input.files)));
+        if (paths.some(path => /^(?:apps\/)?mobile\//.test(path))) {
+          throw new ToolInputError({ message: 'A Web repair cannot edit the phone face.' });
+        }
       }
       const output = tool === 'workspace.apply_starter' ? await applyStarter(workspace.id, signal, workspace.turnId)
         : await save(scopedInput, signal, false, workspace.turnId);

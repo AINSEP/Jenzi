@@ -77,7 +77,7 @@ export function summaryFaces(app: Pick<AppSummary, 'platform' | 'faces' | 'faces
   return app.faces ?? platformFaces(app.platform);
 }
 
-/** Only the standard React pipeline supports Ship, Admin, packages and preview repair. */
+/** Only the standard React pipeline supports Ship, Admin and packages. */
 export function hasReactWeb(app: Pick<AppSummary, 'platform' | 'faces' | 'facesError'>) {
   return !app.facesError && (app.platform === 'react' || app.platform === 'expo') && summaryFaces(app).web;
 }

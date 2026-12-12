@@ -18,7 +18,7 @@ import { createSseStream } from '@jini-ai/core/contracts/server';
 import { createInactivityWatchdog } from '@jini-ai/daemon';
 import { sendWebResponse } from '@jini-ai/http-kit/node-bridge';
 import { createConfirmationStore, renderConfirmationDocument } from '@jini-ai/ui/mcp-ui/surfaces';
-import { appFaces, hasReactWeb, FacesManifestError, summaryFaces, appIdPattern, engineNames, phonePreviewOperation, type AgentReply, type EngineId, type EngineSelection, type PreviewArtifact, type PreviewRuntimeReport, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { appFaces, FacesManifestError, summaryFaces, appIdPattern, engineNames, phonePreviewOperation, type AgentReply, type EngineId, type EngineSelection, type PreviewArtifact, type PreviewRuntimeReport, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { maxPreviewErrorLength, previewRenderFailureMessage, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { bindChat, operator, type ChatScope } from './composition/slices/chat.ts';
 import { attachedFolders, bindFolders, FolderPickerBusy } from './composition/slices/chat-folders.ts';
@@ -420,7 +420,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
   }
 
   function repairCandidate(id: string, { platform, files, revision }: WorkspaceSource, view: PreviewConnection) {
-    if ((platform !== 'react' && platform !== 'expo') || !appFaces(platform, files).web) return;
+    if (platform === 'vue' || !appFaces(platform, files).web) return;
     const shown = view.shown!;
     const build = projects.lastBuild(id);
     const error = shown.artifact.revision === revision.revisionId && view.errors.find(row =>
@@ -437,7 +437,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     if (!shownRepairView(viewId, id, windowId)) return {};
     const source = await projects.readSource(id, signal);
     const view = shownRepairView(viewId, id, windowId);
-    if (!hasReactWeb({ platform: source.platform, faces: appFaces(source.platform, source.files) }) || !view || view.shown?.version !== input.leaseVersion) return {};
+    if (source.platform === 'vue' || !view || view.shown?.version !== input.leaseVersion) return {};
     const { revision } = source;
     const shown = view.shown!;
     if (input.observed === true && shown.artifact.key) view.observedKey = shown.artifact.key;

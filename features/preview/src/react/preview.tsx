@@ -123,8 +123,8 @@ export function PreviewFrame({ artifact, updating, reportScope, loaded, empty, h
   const storageStatus = artifact && storageFailure === artifact.key
     ? <PreviewError error="Preview couldn’t save app data in this browser profile." /> : null;
   if (artifact && 'webUrl' in artifact) return <LinkedPreviewSurface artifact={artifact} webUrl={artifact.webUrl}
-    errorFrame={errorFrame} storageStatus={storageStatus} />;
-  return <div className="preview-render">
+    errorFrame={errorFrame} storageStatus={storageStatus} onLoad={() => onLoad?.(artifact.key)} />;
+  return <div className="preview-render" data-revision={artifact?.revision}>
     {storageStatus}
     {artifact && srcDoc ? <iframe ref={errorFrame} key={artifact.key} title={platform === 'vue' ? 'Vue app preview' : 'React app preview'} srcDoc={srcDoc} onLoad={() => {
       loaded(artifact.key);
@@ -135,7 +135,8 @@ export function PreviewFrame({ artifact, updating, reportScope, loaded, empty, h
   </div>;
 }
 
-function LinkedPreviewSurface({ artifact, webUrl, errorFrame, storageStatus }: {
+function LinkedPreviewSurface({ artifact, webUrl, errorFrame, storageStatus, onLoad }: {
+  onLoad: () => void;
   artifact: Extract<NonNullable<Model['artifact']>, { webUrl: string }>; webUrl: string;
   errorFrame: { current: HTMLIFrameElement | null }; storageStatus: ReactNode;
 }) {
@@ -150,7 +151,7 @@ function LinkedPreviewSurface({ artifact, webUrl, errorFrame, storageStatus }: {
       </div>
       <section aria-label="React web preview" className="linked-pane">
         <div className="linked-pane-label">React web preview</div>
-        <iframe ref={errorFrame} key={artifact.key + '-web'} title="React web preview" src={webUrl} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer"/>
+        <iframe ref={errorFrame} key={artifact.key + '-web'} title="React web preview" onLoad={onLoad} src={webUrl} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer"/>
       </section>
     </div>;
 }
