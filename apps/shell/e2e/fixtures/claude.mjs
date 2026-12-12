@@ -215,6 +215,7 @@ if (prompt.includes('Fixture call rename tool')) {
     } finally { mcp.kill(); }
   } catch (error) { record({ renameToolResult: { isError: true, message: error.message } }); }
 }
+if (prompt.includes('Fixture fail after tools.')) process.exit(9);
 const answer = prompt.includes('Fixture long reply') ? 'Fixture long response: ' + 'x'.repeat(70_000)
   : prompt.includes('Fixture markdown depth') ? '#### Before Sending (Checklist)\n\n- Verify the preview'
   : 'Fixture engine replied.';
