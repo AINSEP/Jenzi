@@ -13,7 +13,7 @@ type WebRenderHost = {
 };
 /** Where a web app's code lives: src/, or (spec web-mobile-both, slice 2b) Both's web/src plus a shared core/. */
 export type WebLayout = 'src' | 'faces';
-type WebEntry = { platform: 'react'; deps?: string; layout: WebLayout } | { platform: 'vue'; runtimeAsset: URL };
+type WebEntry = { platform: 'react'; deps?: string; layout: WebLayout; standalone?: boolean } | { platform: 'vue'; runtimeAsset: URL };
 const webRoots: Record<WebLayout, readonly string[]> = { src: ['src/'], faces: ['web/src/', 'core/'] };
 
 const bundledImports = new Set(['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom/client', '@jini-ai/ui']);
@@ -26,8 +26,8 @@ function inside(directory: string, path: string) {
 }
 const unsupported = (path: string) => ({ errors: [{ text: `Unsupported import: ${path}` }] });
 
-export function renderReactPreview(host: WebRenderHost, files: Record<string, string>, deps?: string, layout: WebLayout = 'src') {
-  return renderWebPreview(host, files, { platform: 'react', deps, layout });
+export function renderReactPreview(host: WebRenderHost, files: Record<string, string>, deps?: string, layout: WebLayout = 'src', standalone = false) {
+  return renderWebPreview(host, files, { platform: 'react', deps, layout, standalone });
 }
 
 export function renderVuePreview(host: WebRenderHost, files: Record<string, string>, runtimeAsset: URL) {
@@ -109,6 +109,9 @@ async function renderWebPreview({ root, resolveRuntime, dependencyNames, package
   });
   const script = bundle.outputFiles.find(({ path }) => path.endsWith('.js'))?.text ?? '';
   const style = bundle.outputFiles.find(({ path }) => path.endsWith('.css'))?.text ?? '';
+  if (entry.platform === 'react' && entry.standalone) {
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Web app</title><style>${style.replace(/<\/style/gi, '<\\/style')}</style></head><body><div id="root"></div><script>${script.replace(/<\/script/gi, '<\\/script')}</script></body></html>`;
+  }
   const title = entry.platform === 'vue' ? 'Vue preview' : 'React preview';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>${style.replace(/<\/style/gi, '<\\/style')}</style><script>${errorScript}</script>${storageScript}</head><body><div id="root"></div><script type="application/x-jenzi-preview" data-jenzi-entry="classic">${script.replace(/<\/script/gi, '<\\/script')}</script></body></html>`;
 }

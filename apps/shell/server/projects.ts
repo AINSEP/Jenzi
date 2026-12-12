@@ -45,6 +45,7 @@ export type WorkspacePreviewHost = {
   waitForWork: <T>(work: Promise<T>, signal: AbortSignal) => Promise<T>;
 };
 export type WorkspacePreviewPort = {
+  staticWeb: (id: string, files: Files) => Promise<string | null>;
   reconcile: (isLinkedApp: (id: string) => Promise<boolean>, isLiveReact: (id: string) => Promise<boolean>) => Promise<void>;
   linkedMarker: (artifact: PreviewArtifact) => ActiveLinkedExport | undefined;
   clearReactRestore: (id: string) => void;
@@ -256,7 +257,7 @@ export function createProjects({ location, summary, root, setPlatform }: {
     throw new Error('The app changed while reading files. Try again.');
   }
 
-  async function readShippingSource(id: string, signal: AbortSignal) {
+  async function readShippingSource(id: string, signal: AbortSignal, publish = false) {
     const deps = join(location(id), 'deps');
     return withFileLock({ lockPath: deps + '.lock', run: async () => {
       const { files, platform, revision } = await readSource(id, signal);
@@ -268,8 +269,9 @@ export function createProjects({ location, summary, root, setPlatform }: {
       const pins = await dependencyPins(deps);
       // Built-ins resolve from the shell first in Preview. Export those same exact versions.
       manifest.dependencies = { ...pins, ...manifest.dependencies };
-      return { files: { ...scaffold, ...Object.fromEntries(Object.entries(files).filter(([name]) => inSourceRoots('react', layout, name))),
-        'package.json': JSON.stringify(manifest, null, 2) + '\n' }, revision: revision.revisionId };
+      const web = { ...scaffold, ...Object.fromEntries(Object.entries(files).filter(([name]) => inSourceRoots('react', layout, name))),
+        'package.json': JSON.stringify(manifest, null, 2) + '\n' };
+      return { files: web, revision: revision.revisionId, ...(publish && { html: await preview.staticWeb(id, web) }) };
     } }, { sleep: ({ durationMs }) => setTimeout(durationMs, undefined, { signal }) });
   }
 

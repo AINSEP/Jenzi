@@ -724,13 +724,13 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     }
   }
 
-  async function streamSourcePush(input: Record<string, unknown>, response: ServerResponse, signal: AbortSignal) {
+  async function streamShipping(tool: 'shipping.push' | 'shipping.publish', input: Record<string, unknown>, response: ServerResponse, signal: AbortSignal) {
     const windowId = string(input.windowId, 36);
     if (!appIdPattern.test(windowId)) throw new BadRequest('Use Ship in the owning Jenzi window.');
     const stream = openToolStream(response, signal);
     try {
       const onConfirm = workspaceConfirmation(windowId, signal, event => stream.send('window', event));
-      const result = await projects.shipping.dispatch('shipping.push', input, signal, { windowId, onConfirm });
+      const result = await projects.shipping.dispatch(tool, input, signal, { windowId, onConfirm });
       stream.send('result', result);
     } catch (error) {
       if (!signal.aborted) stream.send('error', refusal(error)?.body ??
@@ -956,8 +956,8 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
           await streamSourcePushReceipt(input, response, signal);
           return;
         }
-        if (tool === 'shipping.push' && request.headers.accept === 'text/event-stream') {
-          await streamSourcePush(input, response, signal);
+        if ((tool === 'shipping.push' || tool === 'shipping.publish') && request.headers.accept === 'text/event-stream') {
+          await streamShipping(tool, input, response, signal);
           return;
         }
         if (tool === 'shipping.credential_save' || tool === 'shipping.providers') {

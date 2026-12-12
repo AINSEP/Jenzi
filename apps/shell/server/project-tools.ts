@@ -136,6 +136,7 @@ type DesignTool = keyof typeof designCapabilities;
 const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffect[]> = {
   ...pluginsEffects, ...agentPluginEffects, ...skillsEffects,
   'shipping.connect': ['write'], 'shipping.connections': ['read'], 'shipping.verify': ['read'], 'shipping.download': ['read'],
+  'shipping.publish_plan': ['read'], 'shipping.publish': ['publish'], 'shipping.publish_status': ['read'],
   'shipping.push_plan': ['read'], 'shipping.push': ['publish'],
   'shell.open_page': ['write'], 'shell.back': ['write'], 'shell.forward': ['write'], 'apps.delete': ['write'],
   'appearance.get': ['read'], 'appearance.set': ['write'], 'appearance.export': ['read'], 'appearance.import': ['write'],
@@ -784,9 +785,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
           } : capability.inputSchema,
           readOnly: capability.risk === 'read', inputExample: capability.inputExample,
           // Ship uses the same window delegate inside its handler, after taking the exact reviewed plan.
-          requiresConfirmation: tool !== 'shipping.push' &&
+          requiresConfirmation: tool !== 'shipping.push' && tool !== 'shipping.publish' &&
             (tool === 'workspace.terminal' || needsApproval(isDesignTool(tool) ? [designCapabilities[tool].risk] : effects[tool])),
-          timeoutMs: tool === 'shipping.push' ? 275_000 : tool.startsWith('workspace.') ? 150_000 : 30_000 },
+          timeoutMs: tool === 'shipping.push' || tool === 'shipping.publish' ? 275_000 : tool.startsWith('workspace.') ? 150_000 : 30_000 },
         policy: { async authorize({ principal, run, input }) {
           const scope = scoped(run.id);
           if (principal.id !== principalId || !scope) return 'deny';

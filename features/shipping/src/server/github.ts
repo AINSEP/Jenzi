@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { HttpClientPort } from '@jini-ai/core/primitives';
 import { ToolInputError } from '@jini-ai/core';
 import { createHttpClient, createNodeGuardedHttpPorts, guardedFetch } from '@jini-ai/platform/http/guarded';
@@ -199,5 +201,93 @@ export function createShippingGitHub(transport?: ShippingTransport) {
     }
     return { inspect, assertOwnedFolder, commit };
   }
-  return { verify, backup };
+  /** The bundled target writes only the already-reviewed Pages branch. Public probes never carry the token. */
+  async function pages(repository: string, token: string, signal: AbortSignal) {
+    const { owner, repo, baseUrl, authorization } = await target(repository, token);
+    const api = baseUrl + '/repos/' + owner + '/' + repo;
+    const domain = owner + '.github.io';
+    const url = 'https://' + domain + (repo === domain ? '/' : '/' + repo + '/');
+    const read = async (path: string) => {
+      signal.throwIfAborted();
+      const response = await send({ method: 'GET', url: api + path, headers: { Authorization: authorization,
+        Accept: 'application/vnd.github+json' }, timeoutMs: 10_000, signal });
+      if (response.status !== 200) return null;
+      return JSON.parse(response.bodyText);
+    };
+    const ref = '/git/ref/heads/gh-pages';
+    const checkUrl = (raw: string) => {
+      const parsed = new URL(raw);
+      if (parsed.href !== url) return refuse('Unexpected Pages URL. Use the public repository URL.');
+      return parsed;
+    };
+    const publicPage = (raw: string) => guardedFetch({ client: http, url: checkUrl(raw).href, timeoutMs: 10_000 },
+      { signal, redirect: 'error', method: 'GET' });
+    return {
+      url,
+      async inspect() {
+        await verify('github-pages', repository, token);
+        const tip: unknown = (await read(ref))?.object?.sha;
+        if (typeof tip !== 'string' || !/^[a-f0-9]{40}$/.test(tip)) return refuse('Create the gh-pages branch in the public repository first.');
+        const site = await read('/pages');
+        if (site && (site.source?.branch !== 'gh-pages' || site.source?.path !== '/')) {
+          return refuse('Set Pages to the root of the gh-pages branch first.');
+        }
+        if (site?.html_url) checkUrl(site.html_url);
+        return tip;
+      },
+      async live(commit: string, digest: string) {
+        try {
+          const build = await read('/pages/builds/latest');
+          if (build?.status !== 'built' || build.commit !== commit || (await read(ref))?.object?.sha !== commit) return false;
+          const response = await publicPage(url);
+          return response.ok && createHash('sha256').update(await response.text()).digest('hex') === digest;
+        } catch {
+          signal.throwIfAborted();
+          return false;
+        }
+      },
+      async publish(tip: string, html: string) {
+        let updated = false;
+        const kit = createDeployHostKit({
+          now: Date.now, sleep: async ({ ms }) => { if (!transport) await delay(ms, undefined, { signal }); },
+          createReachability: () => ({ guard: { assertSafeUrl: ({ raw }) => checkUrl(raw) },
+            fetch: ({ url }) => publicPage(url), close: async () => {} }),
+          createSigV4Client: () => { throw new Error('Pages does not use SigV4.'); },
+          async fetchFn(input, init) {
+            signal.throwIfAborted();
+            const raw = String(input);
+            if (!raw.startsWith(api + '/')) return refuse('Unexpected Pages destination.');
+            const path = raw.slice(api.length);
+            const method = init?.method ?? 'GET';
+            const body = init?.body;
+            if (body != null && typeof body !== 'string') return refuse('Unexpected Pages request body.');
+            const data = body ? JSON.parse(body) : {};
+            if (method === 'PATCH' && path === '/git/refs/heads/gh-pages' && !updated && data.force === false) {
+              updated = true;
+            } else if (method === 'POST' && /^\/git\/(blobs|trees|commits)$/.test(path) && !updated) {
+              if (path === '/git/commits' && (data.parents?.length !== 1 || data.parents[0] !== tip)) return refuse('The Pages branch moved. Plan again.');
+            } else if (method === 'POST' && path === '/pages' && updated && data.source?.branch === 'gh-pages') {
+              // The approval explicitly covers enabling Pages on this repository.
+            } else if (method !== 'GET' || ![ref, '/pages', '/pages/builds/latest'].includes(path)) {
+              return refuse('Only an existing gh-pages branch may be updated.');
+            }
+            const response = await guardedFetch({ client: http, url: raw, timeoutMs: 30_000 }, {
+              method: method as 'GET' | 'POST' | 'PATCH', headers: init?.headers, body: body ?? undefined,
+              signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal, redirect: 'error',
+            });
+            if (path === ref && (!response.ok || (await response.clone().json()).object?.sha !== tip)) {
+              return refuse('The Pages branch moved. Plan again.');
+            }
+            return response;
+          },
+        });
+        const provider = (await pagesModule()).create({ kit, credential: { token },
+          config: { owner, repo, branch: 'gh-pages', requireExistingBranch: true, fastForwardOnly: true } });
+        const result = await provider.publish({ projectName: repo, files: [{ file: 'index.html', data: html }] });
+        if (!updated || !result.deploymentId || !/^[a-f0-9]{40}$/.test(result.deploymentId)) return refuse('Check the Pages branch before retrying.');
+        return result.deploymentId;
+      },
+    };
+  }
+  return { verify, backup, pages };
 }

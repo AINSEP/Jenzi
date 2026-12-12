@@ -93,6 +93,8 @@ export type Operations = DesignOperations & ChatOperations & {
   'shipping.credential_save': { input: { id: string; credentialId?: string; providerId?: string; token?: string; repository?: string };
     output: Awaited<ReturnType<ShippingPort['createCredential']>> };
   'shipping.download': { input: { id: string }; output: { url: string; filename: string; revision: string; expiresAt: string } };
+  'shipping.publish_plan': { input: { id: string; windowId: string }; output: { planId: string; repository: string; revision: string; tip: string; digest: string; url: string } };
+  'shipping.publish_status': { input: { id: string }; output: { published: boolean; live: boolean; revision?: string; url?: string; commit?: string } };
   'shipping.push_plan': { input: { id: string; windowId: string; repo: string; branch?: string }; output: Awaited<ReturnType<ShippingBackupPort['plan']>> };
   'apps.add_face': { input: { id: string; face: 'web' | 'mobile' }; output: WorkspaceSnapshot };
   'apps.remove_added_face': { input: { id: string; revision: RevisionToken }; output: WorkspaceSnapshot };

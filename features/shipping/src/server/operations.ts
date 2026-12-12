@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { ToolInputError } from '@jini-ai/core';
 import type { ConfirmationSurfaceSpec } from '@jini-ai/ui/mcp-ui/surfaces';
@@ -12,6 +13,10 @@ export const shippingCapabilities = {
   'shipping.verify': { description: 'Verify a saved connection and its selected repository without changing it.', risk: 'read',
     properties: { providerId: { type: 'string', enum: ['github', 'github-pages'] } }, required: ['providerId'] },
   'shipping.download': { description: 'Make an owner-only link to download this app’s saved runnable React source ZIP.', risk: 'read', properties: {} },
+  'shipping.publish_plan': { description: 'Review the saved web build for the existing public gh-pages branch without writing.', risk: 'read', properties: {} },
+  'shipping.publish': { description: 'Ask for separate owner approval and publish the exact reviewed build to GitHub Pages once.', risk: 'write',
+    properties: { planId: { type: 'string' } }, required: ['planId'], inputExample: { planId: 'plan-example' } },
+  'shipping.publish_status': { description: 'Verify the latest Pages commit and public HTML before reporting live.', risk: 'read', properties: {} },
   'shipping.push_plan': { description: 'Review a source push to the saved private GitHub repository and its existing default branch. Never writes to GitHub.', risk: 'read',
     properties: { repo: { type: 'string', description: 'Optional saved repository in owner/name form.' }, branch: { type: 'string' } } },
   'shipping.push': { description: 'Ask the owner to approve this exact plan in the current Jenzi window, then push it once. Never takes credentials or an approval flag.', risk: 'write',
@@ -34,7 +39,7 @@ type ShippingPorts = {
   ownerId: string;
   transport?: ShippingTransport;
   resolveApp(value: unknown): Promise<{ id: string; name: string }>;
-  readSource(id: string, signal: AbortSignal): Promise<{ files: Record<string, string>; revision: string }>;
+  readSource(id: string, signal: AbortSignal, publish?: boolean): Promise<{ html?: string | null; files: Record<string, string>; revision: string }>;
   windowBinding(windowId: unknown): string;
   isId(value: unknown): value is string;
   connectionPath(appId: string): string;
@@ -176,8 +181,77 @@ export function createShippingOperations({
     return refuse('Jenzi did not receive a source push result. Check the GitHub branch before planning again.');
   }
 
+  type Publication = { repository: string; revision: string; tip: string; digest: string; url: string;
+    credentialId: string; savedAt: string };
+  const reviews = new SiteBackupPlanStore<Publication>({}, { ttlMs: 5 * 60_000 });
+  const deployments = new Map<string, Publication & { commit: string }>();
+  const publishing = new Set<string>();
+  async function pagesConnection(id: string, signal: AbortSignal) {
+    const saved = (await secrets.shippingRows(id)).find(row => row.providerId === 'github-pages');
+    const opened = saved && await secrets.openShipping(id, saved.id, 'github-pages');
+    if (!opened) return refuse('Save a verified GitHub Pages connection in Ship first.');
+    const { connection, token } = opened;
+    return { connection, site: await github.pages(connection.repository, token, signal) };
+  }
+  async function review(id: string, signal: AbortSignal) {
+    const { connection, site } = await pagesConnection(id, signal);
+    const tip = await site.inspect();
+    const { html, revision } = await readSource(id, signal, true);
+    if (!html || Buffer.byteLength(html) > 4 * 1024 * 1024) return refuse('Build a web page no larger than 4 MiB first.');
+    const digest = createHash('sha256').update(html).digest('hex');
+    return { site, html, content: { repository: connection.repository, revision, tip, digest, url: site.url,
+      credentialId: connection.id, savedAt: connection.savedAt } };
+  }
+  async function publishStatus(id: string, signal: AbortSignal) {
+    const last = deployments.get(id);
+    if (!last) return { published: false, live: false };
+    const { site, connection } = await pagesConnection(id, signal);
+    const { revision, commit, url } = last;
+    const live = connection.repository === last.repository && await site.live(commit, last.digest);
+    return { published: true, revision, commit, live, ...(live && { url }) };
+  }
+  async function publish(id: string, name: string, input: Record<string, unknown>, signal: AbortSignal, scope?: ApprovalScope) {
+    if (!scope?.onConfirm || !isId(input.planId) || Object.keys(input).some(key => !['id', 'planId', 'windowId'].includes(key))) {
+      return refuse('Use a fresh Pages plan and approve the separate Pages card.');
+    }
+    const record = reviews.take({ planId: input.planId, principalId: windowBinding(scope.windowId), workspaceId: id });
+    if (!record.ok) return refuse('Plan the Pages publish again in this window.');
+    const plan = record.plan;
+    const { repository, revision, tip, digest, url, credentialId, savedAt } = plan;
+    const binding = { action: 'publish-pages', app: id, planId: plan.planId, repository, revision, tip, digest, url, credentialId, savedAt };
+    const decision = await scope.onConfirm({ title: 'Publish this web app publicly?',
+      description: 'Replace the contents of gh-pages and enable GitHub Pages if needed. Anyone can view the site.',
+      details: [{ label: 'App', value: name }, { label: 'Public repository', value: repository + ' · gh-pages' },
+        { label: 'Address', value: url }, { label: 'Revision', value: revision }],
+      detailDisclosure: { label: 'Details', details: [{ label: 'Current branch commit', value: tip }, { label: 'Web build digest', value: digest }] },
+      binding });
+    if (decision !== 'confirm') return { published: false, live: false };
+    if (publishing.has(repository)) return refuse('A publish is already running for this repository.');
+    publishing.add(repository);
+    try {
+      const { content, html, site } = await review(id, signal);
+      if (Date.now() >= plan.expiresAtMs || Object.entries(content).some(([key, value]) => plan[key as keyof Publication] !== value)) {
+        return refuse('The Pages plan changed or expired. Review it again.');
+      }
+      const commit = await site.publish(tip, html);
+      deployments.delete(id);
+      deployments.set(id, { ...content, commit });
+      if (deployments.size > 128) deployments.delete(deployments.keys().next().value!);
+      return await publishStatus(id, signal);
+    } finally { publishing.delete(repository); }
+  }
+
   async function dispatch(tool: ShippingTool, input: Record<string, unknown>, signal: AbortSignal, scope?: ApprovalScope) {
     const { id, name } = await resolveApp(input.id);
+    if (tool === 'shipping.publish_plan') {
+      const { content } = await review(id, signal);
+      const principalId = windowBinding(scope ? scope.windowId : input.windowId);
+      const { planId } = reviews.save({ principalId, workspaceId: id, content });
+      const { repository, revision, tip, digest, url } = content;
+      return { planId, repository, revision, tip, digest, url };
+    }
+    if (tool === 'shipping.publish') return publish(id, name, input, signal, scope);
+    if (tool === 'shipping.publish_status') return publishStatus(id, signal);
     if (tool === 'shipping.push_plan') return planPush(id, input, signal, scope);
     if (tool === 'shipping.push') return push(id, name, input, signal, scope);
     if (tool === 'shipping.connect') return { href: connectionPath(id) };

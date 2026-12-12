@@ -10,7 +10,7 @@ export type UiOnlyControl =
   | 'workspace.select_tab' | 'workspace.select_file' | 'design.screen.select' | 'workspace.phone_panel'
   | 'design.screen.build' | 'design.canvas.view' | 'design.image.upload' | 'design.image.read' | 'design.screen.capture'
   | 'workspace.preview_status' | 'workspace.undo'
-  | 'shipping.push'
+  | 'shipping.push' | 'shipping.publish'
   | 'observability.memory' | 'observability.open' | 'observability.logs' | 'observability.copy' | 'observability.gaps'
   | 'plugins.inspect' | 'agent_plugins.inspect' | 'plugins.select' | 'agent_plugins.select'
   | 'agent_plugins.choose_zip' | 'plugins.surface_frame'
@@ -75,6 +75,9 @@ export const parity = {
   'shipping.credential_save': { exempt: 'owner-input', reason: 'Only the owner may submit the token in the secure form.' },
   'shipping.download': { tool: 'shipping.download' },
   'shipping.push_plan': { tool: 'shipping.push_plan' },
+  'shipping.publish_plan': { tool: 'shipping.publish_plan' },
+  'shipping.publish': { tool: 'shipping.publish' },
+  'shipping.publish_status': { tool: 'shipping.publish_status' },
   'shipping.push': { tool: 'shipping.push' },
   'apps.delete': { tool: 'apps.delete' },
   'appearance.get': { tool: 'appearance.get' },
