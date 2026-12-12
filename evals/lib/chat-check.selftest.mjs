@@ -28,7 +28,10 @@ test('the second picker choice reaches the scripted CLI and its own SQLite trace
   useFixturePorts(t, '5810-5819');
   const fixture = await actionFixture(t, { sandbox: true, probeCodex: true, scratchRoot: root });
   t.after(async () => {
-    process.env = before;
+    // Keep Node's live environment object. Replacing it disconnects os.homedir()
+    // and subsequent child launches from the next fixture's sandbox overrides.
+    for (const key of Object.keys(process.env)) if (!(key in before)) delete process.env[key];
+    Object.assign(process.env, before);
     await rm(root, { recursive: true, force: true });
   });
   const check = await startCheck({ headless: true, onWatchdog: () => console.error('Self-test watchdog expired') });
@@ -126,10 +129,17 @@ test('Fix it admits the chosen Codex model even while its picker save is pending
   });
   await pick(page, { engine: 'codex', model: models[1].id, models });
   await bounded(() => save.promise, 5000, 'Picker save');
+  const clicked = page.evaluate(() => new Promise(resolve => {
+    document.addEventListener('click', function clicked(event) {
+      if (event.target.closest('button')?.textContent.trim() !== 'Fix it') return;
+      document.removeEventListener('click', clicked);
+      resolve();
+    }, true);
+  }));
   const repair = clickRepair(page);
   try {
     // Give the original admission path a chance to race the held settings commit.
-    await Promise.race([repair, page.waitForTimeout(1200)]);
+    await Promise.race([repair, clicked.then(() => page.waitForTimeout(1200))]);
   } finally { release.resolve(); }
   const input = await repair;
   assert.equal(input.selection.agentId, 'codex');
