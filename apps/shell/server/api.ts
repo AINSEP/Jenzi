@@ -479,7 +479,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     // commit a different picker value between the click and this admission.
     const { agentId, modelByAgentId, reasoningByAgentId } = committed.localCli;
     const admitted = await replyExecution({ ...input, selection: {
-      agentId, model: modelByAgentId?.[agentId], reasoning: reasoningByAgentId?.[agentId],
+      agentId, model: agentId ? modelByAgentId?.[agentId] : undefined, reasoning: agentId ? reasoningByAgentId?.[agentId] : undefined,
     } }, signal, committed);
     if (committed.mode === 'local-cli') {
       // In the pinned Jini version Antigravity cannot disable native subagents or edits.

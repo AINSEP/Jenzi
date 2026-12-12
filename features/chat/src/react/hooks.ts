@@ -74,8 +74,8 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
   useLayoutEffect(() => {
     if (!appId || !repairSender) return;
     const sendRepair: SendPreviewRepair = async (viewId, offer) => {
-      // Admission compares the requested engine with committed settings. Wait for
-      // this dock's picker write before capturing the pane and sending its model.
+      // Wait for this dock's write before the server takes its single
+      // committed execution snapshot for the repair.
       await waitForSave();
       if (repairSender.current !== sendRepair) throw new Error('Open the current app chat before repairing Preview.');
       const current = latest.current;

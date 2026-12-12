@@ -584,10 +584,12 @@ test('multi-agent defaults on and the gear toggle changes engine launch policy',
   for (const runtimeContext of [{ cwd: chosen }, { cwd: chosen, resumeSessionId: randomUUID() }]) {
     const codexArgs = (enabled) => buildCodexArgs({ imagePaths: [] }, { options: launchOptions(enabled, 'codex'), runtimeContext, extraAllowedDirs: [chosen] });
     const on = codexArgs(true), off = codexArgs(false);
-    const overrides = new Set(['features.multi_agent=false', 'features.collab=false']);
-    const extra = off.filter(arg => overrides.has(arg));
-    assert.deepEqual(extra, [...overrides]);
-    assert.deepEqual(off.filter((arg, i) => !overrides.has(arg) && !(arg === '-c' && overrides.has(off[i + 1]))), on);
+    // The bounded Codex launch must never regain native writes or subagents
+    // from the general dock preference, including on resume.
+    assert.deepEqual(on, off);
+    for (const option of ['features.multi_agent=false', 'features.collab=false', 'features.shell_tool=false',
+      'features.apply_patch_freeform=false', 'sandbox_mode="read-only"']) assert.ok(on.includes(option), option);
+    assert.ok(!on.includes('features.skills=false'));
     if (!runtimeContext.resumeSessionId) assert.equal(on[on.indexOf('--add-dir') + 1], chosen);
   }
 });
