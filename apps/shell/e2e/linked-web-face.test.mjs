@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -53,38 +54,20 @@ test('A Both app builds its Web face with no Expo download, and only the phone a
   assert.match((await phone.json()).error, /approval card/);
 });
 
-// The starter's pinned files as earlier commits wrote them, rebuilt from today's template (checked byte for byte
-// against 7fc3d8f and c4cc14e when written).
-const template = path => readFile(new URL('../../../examples/linked-task-list/' + path, import.meta.url), 'utf8');
-function without(text, dependencies, packages = []) {
-  const manifest = JSON.parse(text);
-  const root = manifest.packages?.[''] ?? manifest;
-  for (const name of dependencies) delete root.dependencies[name];
-  for (const name of packages) delete manifest.packages[name];
-  return JSON.stringify(manifest, null, 2) + '\n';
-}
-async function earlierPins() {
-  const [manifest, lock, mobileConfig] = await Promise.all(['package.json', 'package-lock.json', 'mobile/tsconfig.json'].map(template));
-  return {
-    // 7fc3d8f: the first core/ web/ mobile/ starter, before @expo/ui and the phone's expo/types.
-    '7fc3d8f': {
-      'package.json': without(manifest, ['@expo/ui']),
-      'package-lock.json': without(lock, ['@expo/ui'], ['node_modules/@expo/ui', 'node_modules/sf-symbols-typescript']),
-      'mobile/tsconfig.json': mobileConfig.replace('  "compilerOptions": { "types": ["expo/types"] },\n', ''),
-    },
-    // c4cc14e: the starter briefly dropped lucide-react.
-    'c4cc14e': {
-      'package.json': without(manifest, ['lucide-react']),
-      'package-lock.json': without(lock, ['lucide-react'], ['node_modules/lucide-react']),
-    },
-  };
+// CI checks out full history. Read the exact reviewed starter bytes so dependency upgrades
+// cannot silently change the old lockfiles this compatibility check exercises.
+function earlierPins(commit) {
+  return Object.fromEntries(['package.json', 'package-lock.json', 'mobile/tsconfig.json'].map(path => [
+    path, execFileSync('git', ['show', commit + ':examples/linked-task-list/' + path], { cwd: import.meta.dirname, encoding: 'utf8' }),
+  ]));
 }
 
 // Owner 12-10: Both apps made today in the core/ web/ mobile/ layout keep building after the starter's pins move on.
 test('A Both app made with earlier pinned starter files still builds its Web face', { timeout: 180_000 }, async t => {
   useFixturePorts(t, '5760-5769');
   const f = await actionFixture(t, fixtureOptions);
-  for (const [commit, pins] of Object.entries(await earlierPins())) {
+  for (const commit of ['7fc3d8f', 'c4cc14e', '1bf12ba']) {
+    const pins = earlierPins(commit);
     const { id } = await f.call('apps.create', { name: 'Both from ' + commit, platform: 'linked' });
     for (const [path, content] of Object.entries(pins)) await writeFile(join(f.profile, id, 'files', path), content);
     const source = await f.call('workspace.read_source', { id });
