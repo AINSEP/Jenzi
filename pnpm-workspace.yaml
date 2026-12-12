@@ -1,3 +1,7 @@
+# Only the platform packages may resolve sooner than fourteen days after publication.
+minimumReleaseAge: 20160
+minimumReleaseAgeExclude: ['@jini-ai/*']
+
 # Jini owns the platform, registry and reusable capabilities. Jenzi product features
 # live in private packages under features/* and are bound by app composition.
 #
@@ -7,8 +11,3 @@ packages:
   - "apps/*"
   - "packages/*"
   - features/*
-
-# Only the platform packages may resolve sooner than fourteen days after publication.
-minimumReleaseAge: 20160
-minimumReleaseAgeExclude:
-  - '@jini-ai/*'
