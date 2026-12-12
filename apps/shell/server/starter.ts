@@ -81,6 +81,34 @@ export const expoFacesFiles: Files = {
   'mobile/index.js': expoAppFiles['index.js']!,
 };
 
+export const webScreen = `import React from 'react';
+
+export default function App() {
+  return <main><h1>Your web face is ready to build.</h1></main>;
+}
+`;
+
+export function phoneScreen(files: Files) {
+  // Load shared code through Metro, without assuming a particular app API or calling an arbitrary hook.
+  const shared = Object.keys(files).sort().find(path => /^core\/(?:[\w-]+\/)*[\w-]+\.[jt]sx?$/.test(path) && /\bexport\s/.test(files[path]!));
+  const link = shared ? `import '../../${shared.replace(/\.[^.]+$/, '')}';\n` : '';
+  return `import { Host, Text } from '@expo/ui';
+${link}
+export default function App() {
+  return <Host style={{ flex: 1 }}><Text>Your phone face is ready to build.</Text></Host>;
+}
+`;
+}
+
+export function mergePackages(base: string, addition: string) {
+  const current = JSON.parse(base);
+  const other = JSON.parse(addition);
+  for (const key of ['dependencies', 'devDependencies', 'scripts']) {
+    if (other[key]) current[key] = { ...current[key], ...other[key] };
+  }
+  return JSON.stringify(current, null, 2) + '\n';
+}
+
 const todoHooks = `import { useState } from 'react';
 
 type Task = { id: number; title: string; done: boolean };

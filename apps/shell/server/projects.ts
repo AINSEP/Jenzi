@@ -9,9 +9,8 @@ import { openFileTreeProject, ProjectError, type FileChange, type FileTreeProjec
 import { appFaces, facesManifestPath, hasReactWeb, summaryFaces, inSourceRoots, isEditableSourcePath, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { dependencyPins, installPackage, type packagePin } from './dependencies.ts';
-import { facesScaffold, planFaceAddition } from './add-face.ts';
 import { createTurnChanges } from './turn-changes.ts';
-import { appFacesFiles, appFiles, expoAppFiles, expoFacesFiles, vueAppFiles } from './starter.ts';
+import { appFacesFiles, appFiles, expoAppFiles, expoFacesFiles, mergePackages, phoneScreen, vueAppFiles, webScreen } from './starter.ts';
 
 export const maxSourceBytes = 64_000;
 export const maxProjectFiles = 48;
@@ -79,6 +78,43 @@ async function waitForWork<T>(work: Promise<T>, signal: AbortSignal): Promise<T>
   const canceled = new Promise<never>((_, reject) => { stop = addAbortListener(signal, () => reject(signal.reason)); });
   try { return await Promise.race([work, canceled]); }
   finally { stop?.[Symbol.dispose](); }
+}
+
+function facesScaffold(platform: 'react' | 'expo', files: Files) {
+  const faces = appFaces(platform, files);
+  if (!faces.web || !faces.mobile) return faces.mobile ? expoFacesFiles : appFacesFiles;
+  return { ...appFacesFiles, ...expoFacesFiles,
+    'package.json': mergePackages(appFacesFiles['package.json']!, expoFacesFiles['package.json']!),
+    [facesManifestPath]: '{"version":1,"faces":["web","mobile"]}\n' };
+}
+
+/** Compute the inverse from the actual bytes before the write, including absent pre-manifest files. */
+export function planFaceAddition(platform: AppPlatform, previous: Files, face: 'web' | 'mobile') {
+  if (platform === 'linked' || platform === 'vue') throw new ToolInputError({ message: 'This app cannot add another face.' });
+  if (sourceLayout(Object.keys(previous)) === 'src') {
+    throw new ToolInputError({ message: "This app uses the older src/ layout. Moving it needs the owner's OK." });
+  }
+  const faces = appFaces(platform, previous);
+  if (faces[face]) throw new ToolInputError({ message: 'This app already has that face.' });
+  const base = faces.web ? appFacesFiles : expoFacesFiles;
+  if (!Object.hasOwn(previous, faces.web ? 'web/index.html' : 'mobile/index.js')) {
+    throw new ToolInputError({ message: 'Save the first face before adding another.' });
+  }
+  const starter = face === 'mobile' ? expoFacesFiles : appFacesFiles;
+  const patch: Files = Object.fromEntries(Object.entries(starter).filter(([path]) => path.startsWith(face + '/')));
+  if (face === 'mobile') patch['mobile/src/App.tsx'] = phoneScreen(previous);
+  else patch['web/src/App.jsx'] = webScreen;
+  for (const path of Object.keys(patch)) {
+    if (Object.hasOwn(previous, path)) throw new ToolInputError({ message: path + ' already exists. Keep it safe before adding this face.' });
+  }
+  patch['package.json'] = mergePackages(previous['package.json'] ?? base['package.json']!, starter['package.json']!);
+  patch[facesManifestPath] = '{"version":1,"faces":["web","mobile"]}\n';
+  const rollback = { patch: {} as Files, deletePaths: [] as string[] };
+  for (const path of Object.keys(patch)) {
+    if (Object.hasOwn(previous, path)) rollback.patch[path] = previous[path]!;
+    else rollback.deletePaths.push(path);
+  }
+  return { patch, rollback };
 }
 
 /** Compose Jini's project API with the host-bound app directory and preview compilers. */

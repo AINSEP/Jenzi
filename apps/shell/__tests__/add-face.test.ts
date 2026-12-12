@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { planFaceAddition } from '../server/add-face.ts';
+import { planFaceAddition } from '../server/projects.ts';
 import { appFacesFiles, appFiles, expoDependencies, expoFacesFiles } from '../server/starter.ts';
 
 it('pins one React in both starters', () => {
