@@ -1,0 +1,9 @@
+{
+  "budget": { "codex": 240 },
+  "cases": [{
+    "id": "title-and-colour",
+    "seed": "react",
+    "turns": [{ "say": "Change the heading from Morning Notes to Evening Notes. Make the heading text #663399. Show the change in Preview." }],
+    "checks": ["trace", "react", "files-changed", "preview", "purple-heading"]
+  }]
+}

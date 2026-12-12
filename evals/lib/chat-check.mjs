@@ -4,7 +4,6 @@ import { observeReply, parseEvents } from '../../apps/shell/e2e/shell-tools.mjs'
 import { clickRepair } from '../../apps/shell/e2e/fixtures/preview-repair.mjs';
 import { verifyTrace } from './trace.mjs';
 
-const names = { codex: /Codex/i, claude: /Claude Code/i, antigravity: /Antigravity|^agy /i };
 const dock = page => page.getByRole('complementary', { name: 'Assistant' });
 
 export async function bounded(work, ms, label) {
@@ -76,7 +75,7 @@ export async function pick(page, { engine, model, models }) {
   if (!await assistant.isVisible()) await page.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
   const picker = assistant.getByRole('button', { name: 'Choose AI runtime' });
   await picker.click();
-  await page.getByRole('radio', { name: names[engine] }).click();
+  await page.getByRole('radio', { name: new RegExp('^' + engine + '\\b', 'i') }).click();
   if (await picker.getAttribute('aria-expanded') === 'true') await picker.click();
   await assistant.getByRole('button', { name: /^Model:/ }).click();
   const options = page.getByRole('menu', { name: 'Model', exact: true }).getByRole('menuitemradio');
@@ -103,13 +102,26 @@ async function chat(page, say) {
 }
 
 export async function sendTurn({ page, turn, selection, seconds, trace }) {
-  const mark = trace.mark();
-  const { input, events } = await bounded(async () => turn.repair
-    ? { input: await clickRepair(page), events: [] }
-    : chat(page, turn.say), seconds * 1000, 'Chat turn');
-  assert.equal(input.selection?.agentId, selection.engine);
-  assert.equal(input.selection.model, selection.model, 'The composer dropped the selected model');
-  const { runs } = trace.since(mark);
-  verifyTrace(runs, selection);
-  return { runs, events };
+  // Fail a dropped UI selection before a different provider can receive the prompt.
+  const guard = async route => {
+    const { tool, input } = route.request().postDataJSON() ?? {};
+    if (['agent.reply.start', 'agent.reply'].includes(tool) &&
+        (input.requestedMode !== 'local-cli' || input.selection?.agentId !== selection.engine ||
+          input.selection.model !== selection.model)) {
+      return route.fulfill({ status: 409, json: { error: 'Picker did not send the selected CLI and model' } });
+    }
+    return route.fallback();
+  };
+  await page.route('**/api/tools/call', guard);
+  try {
+    const mark = trace.mark();
+    const { input, events } = await bounded(async () => turn.repair
+      ? { input: await clickRepair(page), events: [] }
+      : chat(page, turn.say), seconds * 1000, 'Chat turn');
+    assert.equal(input.selection?.agentId, selection.engine);
+    assert.equal(input.selection.model, selection.model, 'The composer dropped the selected model');
+    const { runs } = trace.since(mark);
+    verifyTrace(runs, selection);
+    return { runs, events };
+  } finally { await page.unroute('**/api/tools/call', guard); }
 }

@@ -1,0 +1,8 @@
+{
+  "budget": { "codex": 360 },
+  "cases": [{
+    "id": "react-todo",
+    "turns": [{ "say": "Make me a simple to-do list website as a new React web app. Include a text box and a button labeled Add. Show each added item as visible text and open Preview." }],
+    "checks": ["trace", "react", "preview", "add-item"]
+  }]
+}

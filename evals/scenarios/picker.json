@@ -1,0 +1,11 @@
+{
+  "budget": { "codex": 120 },
+  "cases": [{
+    "id": "switch-codex-model",
+    "turns": [
+      { "model": "first", "say": "What is 30 plus 1? Reply with the number only. Do not use tools." },
+      { "model": "second", "say": "Now what is 40 plus 2? Reply with the number only. Do not use tools." }
+    ],
+    "checks": ["trace", "distinct-models", "no-apps"]
+  }]
+}

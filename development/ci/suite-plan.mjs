@@ -4,8 +4,6 @@ import { readFileSync } from 'node:fs';
 const excluded = new Set([
   // Native desktop, display, or speech. Instance ports also needs real Expo.
   'desktop-cdp', 'desktop-linked-compat', 'instance-ports', 'sidebar-reorder', 'voice-input',
-  // Signed-in real provider.
-  'linked-agent',
   // Real Expo SDK/linked export or a demo, not fixture software.
   'design-export', 'linked-board-actions', 'linked-board-fields', 'linked-board-rule',
   'linked-demo', 'linked-legacy-layout', 'linked-preview-browser', 'phone-qr', 'phone-qr-verify',

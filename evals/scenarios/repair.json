@@ -1,0 +1,10 @@
+{
+  "budget": { "codex": 240 },
+  "cases": [{
+    "id": "fix-syntax",
+    "seed": "broken",
+    "blocked": "blocked-on-jini only for Codex 0.175+ unknown configuration field `features.skills` with userSettings off",
+    "turns": [{ "say": "Fix the preview", "repair": true }],
+    "checks": ["trace", "react", "files-changed", "preview", "repaired-heading"]
+  }]
+}

@@ -11,12 +11,12 @@ export function assertQrPort(qr) {
   assert.ok(port >= first && port <= last, `QR port ${port} is outside Jenzi range ${range}`);
 }
 
-export async function readQr(page) {
+export async function readQr(page, timeout = 65_000) {
   const canvas = page.getByRole('img', { name: 'Phone preview QR code' });
   const failure = page.getByRole('region', { name: 'Real phone preview' }).getByRole('alert');
   await Promise.race([
-    canvas.waitFor({ timeout: 65_000 }),
-    failure.waitFor({ timeout: 65_000 }).then(async () => assert.fail(await failure.textContent())),
+    canvas.waitFor({ timeout }),
+    failure.waitFor({ timeout }).then(async () => assert.fail(await failure.textContent())),
   ]);
   const { width, height, data } = await canvas.evaluate((node) => ({
     width: node.width, height: node.height, data: Array.from(node.getContext('2d').getImageData(0, 0, node.width, node.height).data),

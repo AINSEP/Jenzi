@@ -6,10 +6,10 @@ import { DatabaseSync } from 'node:sqlite';
 
 const shell = createRequire(new URL('../../apps/shell/package.json', import.meta.url));
 
-export function replay(path, incident) {
+export function replay(path, incident, traceId) {
   const manifest = shell.resolve('@jini-ai/provider-plugins/observability-sqlite-trace');
   const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
-  return `node ${quote(join(dirname(manifest), 'trace-run.mjs'))} ${quote(path)} --incident ${incident}`;
+  return `node ${quote(join(dirname(manifest), 'trace-run.mjs'))} ${quote(path)} ${incident ? "--incident " + incident : "--trace " + traceId}`;
 }
 
 // One shell, one writer, sequential turns. Never credit an earlier case's good run or incident.

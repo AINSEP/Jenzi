@@ -1,0 +1,9 @@
+{
+  "budget": { "codex": 120 },
+  "cases": [{
+    "id": "answer-only",
+    "seed": "react",
+    "turns": [{ "say": "What is 19 plus 23? Reply with just the number. Do not use tools or change any app files." }],
+    "checks": ["trace", "answer-42", "files-unchanged"]
+  }]
+}
