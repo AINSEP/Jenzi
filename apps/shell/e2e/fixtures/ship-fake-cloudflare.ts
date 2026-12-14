@@ -18,6 +18,7 @@ export class FakeCloudflare implements Fixture {
   deployments = 0;
   creates = 0;
   race = false;
+  rejectAccount = false;
   loseCreate = false;
   afterCreate?: () => Promise<void>;
   beforeUpload?: () => Promise<void>;
@@ -60,6 +61,8 @@ export class FakeCloudflare implements Fixture {
       if (path === base + '/tokens/verify') return success({ status: 'active' });
       if (path === list) {
         assert.equal(url.searchParams.get('per_page'), '10');
+        if (this.rejectAccount) return Response.json({ success: false,
+          errors: [{ message: new Headers(init.headers).get('authorization') }] }, { status: 403 });
         return success(this.remote ? [row()] : []);
       }
       if (path === detail) return this.remote ? success(row()) : refusal(404);

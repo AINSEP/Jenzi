@@ -77,6 +77,9 @@ export function cloudflareHost(transport: ShippingTransport | undefined, signal:
         return fake.fetch(url.href, { ...init, signal: active }, { appId: approval.appId, plan: approval.plan });
       }
       if (fake) return fake.fetch(url.href, { ...init, signal: active }, approval && { appId: approval.appId, plan: approval.plan });
+      if (!/^\/client\/v4\/(?:user\/tokens\/verify|accounts\/[a-f0-9]{32}\/(?:tokens\/verify|pages\/projects))$/.test(url.pathname)) {
+        return refusePages(unavailable);
+      }
       return guardedFetch({ client: http, url: url.href, timeoutMs: 10_000 },
         { method: 'GET', headers: init.headers, redirect: 'error', signal: active });
     },
@@ -100,26 +103,40 @@ export async function saveCloudflareCredential(appId: string, input: Record<stri
   const kit = cloudflareHost(transport, signal);
   const verified = await module?.verifyCredential?.({ credential: { token, accountId }, kit }).catch(() => undefined);
   if (!verified?.ok) return refusePages('Could not verify the Cloudflare token. Check account access in Ship.');
+  // A user token can verify even when it cannot access this particular account.
+  await projectAction(appId, { accountId, project }, token, signal, transport);
   signal.throwIfAborted();
   return secrets.saveCloudflare(appId, token, { accountId, project, revision }, signal);
 }
 
-/** The plugin's capped, paginated inventory is advisory. A name match never transfers ownership. */
-export async function inspectPages(appId: string, connection: CloudflareConnection, token: string,
+/** The shipped preview reads up to 11 pages of 10 projects and refuses incomplete inventory.
+ * @complexity At most 110 entries, with an aggregate timeout in addition to each request's deadline. */
+async function projectAction(appId: string, connection: Pick<CloudflareConnection, 'accountId' | 'project'>, token: string,
   signal: AbortSignal, transport?: ShippingTransport) {
   const { accountId, project } = connection;
   const registry = await pagesRegistry(appId);
   const config = { target: cloudflareTarget, resourceName: project };
   const checked = planStaticPublish({ registry, config });
   if (!checked.ok) return refusePages('Cloudflare Pages is unavailable.');
+  const bounded = AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
   const preview = await checked.target.module.preview?.({ config, credential: { accountId, token },
-    kit: cloudflareHost(transport, signal), projectName: project }).catch(() => undefined);
+    kit: cloudflareHost(transport, bounded), projectName: project }).catch(() => undefined);
   if (!preview || preview.resourceName !== project || preview.targetId !== cloudflareTarget || preview.hostingChanges.length !== 1) {
     return refusePages('Could not verify the Cloudflare project inventory.');
   }
-  const remote = transport?.cloudflareFixture?.inspect(accountId, project);
-  if (preview.hostingChanges[0]?.action === 'create' && !remote) return undefined;
-  if (preview.hostingChanges[0]?.action !== 'update' || remote?.appId !== appId || remote.branch !== 'main') {
+  const change = preview.hostingChanges[0];
+  if (change?.resourceName !== project || change.targetId !== cloudflareTarget ||
+      (change.action !== 'create' && change.action !== 'update')) return refusePages('Unexpected Cloudflare project.');
+  return change.action;
+}
+
+/** A matching name in the selected account never transfers ownership. */
+export async function inspectPages(appId: string, connection: CloudflareConnection, token: string,
+  signal: AbortSignal, transport?: ShippingTransport) {
+  const action = await projectAction(appId, connection, token, signal, transport);
+  const remote = transport?.cloudflareFixture?.inspect(connection.accountId, connection.project);
+  if (action === 'create' && !remote) return undefined;
+  if (action !== 'update' || remote?.appId !== appId || remote.branch !== 'main') {
     return refusePages('This project is not verified as owned by this app. Choose a new project.');
   }
   return remote;

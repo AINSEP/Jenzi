@@ -117,3 +117,10 @@
 .jenzi-ship .jini-import-export-card .jini-notice-error {
   border-color: var(--danger); background: var(--danger-bg); color: var(--danger);
 }
+
+.jenzi-ship .jenzi-pages-connection {
+  min-inline-size: 0; max-inline-size: 42rem; margin: 0 0 var(--space-3);
+  padding: var(--space-4); border: 1px solid var(--border-strong); border-radius: var(--r-md);
+}
+.jenzi-ship .jenzi-pages-connection legend { padding-inline: var(--space-1); font-weight: 600; }
+.jenzi-ship .jenzi-pages-review { overflow-wrap: anywhere; }

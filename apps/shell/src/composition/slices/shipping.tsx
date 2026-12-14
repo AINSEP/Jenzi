@@ -16,7 +16,7 @@ export function ShippingPage({ id, appName }: { id: string; appName: string }) {
   };
   return <ShippingView id={id} appName={appName} port={connectionPort} backup={push.port} pages={push.pages}
     cloudflare={push.cloudflare} pagesReceipt={push.pagesReceipt} receipt={push.receipt}
-    header={<PageHeader title="Ship" description="Download source, back it up privately or publish to GitHub Pages or review a Cloudflare Pages build." />}
+    header={<PageHeader title="Ship" description="Download or back up your source, publish to GitHub Pages, or review a Cloudflare Pages build." />}
     download={() => invoke('shipping.download', { id })}
     confirmation={push.confirmation && <ShellToolConfirmation key={push.confirmation.token} {...push.confirmation} onClose={push.close} />} />;
 }
