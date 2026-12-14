@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { setTimeout } from 'node:timers/promises';
 
-const { chrome, firefox } = JSON.parse(readFileSync(new URL('./catalog.json', import.meta.url), 'utf8'));
+let media;
+const { chrome, firefox, mediaFixture } = JSON.parse(readFileSync(new URL('./catalog.json', import.meta.url), 'utf8'));
 let platform = 'chrome';
 const handoffWaiters = new Set();
 const send = (id, result) => console.log(JSON.stringify({ jsonrpc: '2.0', id, result }));
@@ -20,6 +21,15 @@ for await (const line of createInterface({ input: process.stdin })) {
   else if (method === 'tools/call') {
     const { name, arguments: args } = params;
     let structuredContent;
+    if (name === 'list_connected_browsers') {
+      structuredContent = { selected: platform, browsers: ['chrome', 'firefox'].map(browser => ({ browser, profile: 'platform-check' })) };
+    }
+    if (mediaFixture && ['browser_extract', 'browser_upload', 'browser_screenshot', 'browser_record'].includes(name)) {
+      if (mediaFixture.chromium) process.env.JENZI_E2E_CHROMIUM = mediaFixture.chromium;
+      if (mediaFixture.browsersPath) process.env.PLAYWRIGHT_BROWSERS_PATH = mediaFixture.browsersPath;
+      media ??= await (await import(mediaFixture.module)).mediaTab();
+      structuredContent = await media.call(name, args);
+    }
     if (name === 'browser_handoff') {
       if (args.action === 'wait' && args.tabId === 28) {
         handoffWaiters.add(id);
@@ -46,6 +56,8 @@ for await (const line of createInterface({ input: process.stdin })) {
       continue;
     }
     send(id, { content: [{ type: 'text', text: structuredContent?.status === 'waiting_for_user'
-      ? 'Still waiting for you to click Continue.' : 'stub:' + name }], structuredContent });
+      ? 'Still waiting for you to click Continue.' : structuredContent ? JSON.stringify(structuredContent) : 'stub:' + name }], structuredContent });
   }
 }
+
+await media?.close();

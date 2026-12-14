@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { createCommandSurface, META_TOOLS } from '@jini-ai/mcp';
 import { ainsepRegistrations, browserGate } from '../server/ainsep-tools.ts';
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { actionFixture } from './action-fixture.mjs';
 
 const fixture = name => new URL('./fixtures/ainsep-bridge-' + name, import.meta.url);
@@ -46,7 +47,7 @@ test('AINSEP internal gates validate and forward the nested browser envelope', a
   assert.equal(calls.length, 2);
 });
 
-async function lane(t) {
+async function lane(t, { media = false } = {}) {
   const { sessionHeaders, url, profile, isolated, log } = await actionFixture(t, { sandbox: true, probeCodex: true });
   // Both scripted CLIs import this single module from their private bin directory.
   // Keep each CLI's actual server parsing and replace only the roster probe.
@@ -56,7 +57,10 @@ async function lane(t) {
   const entry = join(configHome, 'stub.mjs');
   await mkdir(configHome, { recursive: true });
   await copyFile(fixture('companion.mjs'), entry);
-  await copyFile(fixture('descriptors.json'), join(configHome, 'catalog.json'));
+  const catalog = JSON.parse(await readFile(fixture('descriptors.json'), 'utf8'));
+  if (media) catalog.mediaFixture = { module: fixture('media.mjs').href, chromium: process.env.JENZI_E2E_CHROMIUM,
+    browsersPath: process.env.PLAYWRIGHT_BROWSERS_PATH };
+  await writeFile(join(configHome, 'catalog.json'), JSON.stringify(catalog));
   await writeFile(join(configHome, 'companion.json'), JSON.stringify({ schema: 1, node: process.execPath, entry }));
 
   return async function run(operations, agentId = 'claude') {
@@ -106,6 +110,7 @@ test('AINSEP handoff waits longer than five seconds', { timeout: 45_000 }, async
   ok(pending);
   assert.equal(data(pending).status, 'waiting_for_user');
   ok(afterExpiry);
+  proveTool(t, 'ainsep.browser_handoff', 'browser add-on');
 });
 
 test('AINSEP read-only routing follows companion annotations', { timeout: 35_000 }, async t => {
@@ -169,6 +174,8 @@ test('AINSEP catalog follows Firefox selections and tool-list notifications', { 
   assert.ok(!ranked.some(hit => hit.id === 'ainsep.browser_record'));
   const [fresh] = await run([describe('browser_record')], 'codex');
   ok(fresh);
+  proveTool(t, 'ainsep.select_browser', 'browser add-on');
+  proveTool(t, 'ainsep.switch_browser', 'browser add-on');
 });
 
 test('AINSEP search finds browser tools with everyday words', { timeout: 35_000 }, async t => {
@@ -182,4 +189,29 @@ test('AINSEP search finds browser tools with everyday words', { timeout: 35_000 
   const sizes = results.map(result => result.content.reduce((n, block) => n + (block.text?.length ?? 0), 0));
   t.diagnostic('search_tools sizes: ' + sizes.join(', '));
   assert.deepEqual(results.map((result, i) => !!result.paged || sizes[i] >= 12_000), queries.map(() => false), 'A search result was paged or reached 12,000 chars');
+});
+
+test('AINSEP drives extraction, staging and capture on a network-disabled fixture tab', { timeout: 90_000 }, async t => {
+  const run = await lane(t, { media: true });
+  const replies = await run([
+    use(true, 'list_connected_browsers', {}),
+    use(true, 'browser_extract', { tabId: 27, fields: [{ name: 'heading', kind: 'title' }] }),
+    use(false, 'browser_record', { tabId: 27, action: 'start' }),
+    use(false, 'browser_upload', { tabId: 27, ref: '00000000-0000-4000-8000-000000000001:1',
+      fileIds: ['00000000-0000-4000-8000-000000000002'] }),
+    use(true, 'browser_screenshot', { tabId: 27 }),
+    use(false, 'browser_record', { tabId: 27, action: 'stop' }),
+  ]);
+  replies.forEach(ok);
+  const [connected, extracted, started, uploaded, image, stopped] = replies.map(data);
+  assert.equal(connected.selected, 'chrome');
+  assert.deepEqual(connected.browsers.map(row => row.browser), ['chrome', 'firefox']);
+  assert.deepEqual(extracted, { heading: 'Attachment lab' });
+  assert.deepEqual(uploaded, { name: 'fixture.txt', content: 'local attachment' });
+  assert.deepEqual(image, { magic: '89504e470d0a1a0a', width: 320, height: 200 });
+  assert.ok(started.recordingId && stopped.recordingId === started.recordingId);
+  assert.ok(stopped.frames > 0, 'Recording must contain a frame from the shared fixture tab');
+  for (const name of ['list_connected_browsers', 'browser_extract', 'browser_upload', 'browser_screenshot', 'browser_record']) {
+    proveTool(t, 'ainsep.' + name, 'browser add-on');
+  }
 });
