@@ -1,13 +1,12 @@
 import { spawn } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
 /** Script the verifier's calls against the actual Jini MCP connection supplied to the engine. */
-export async function exercise(servers, prompt) {
-  const token = /Bridge audit ([A-Za-z0-9_-]+)/.exec(prompt)?.[1];
-  if (!token) return {};
-  const { out, operations } = JSON.parse(Buffer.from(token, 'base64url'));
+export async function listMcpRoster(servers) {
+  const { out, operations } = JSON.parse(readFileSync(new URL('./bridge-audit.json', import.meta.url), 'utf8'));
   const bridge = Object.values(servers).find(server => server.args?.some(arg => arg.endsWith('mcp-observer.mjs')));
+  if (!bridge) throw new Error('The engine did not receive Jenzi’s MCP bridge.');
   const child = spawn(bridge.command, bridge.args, { stdio: ['pipe', 'pipe', 'ignore'],
     env: { ...process.env, ...bridge.env } });
   let next = 0;

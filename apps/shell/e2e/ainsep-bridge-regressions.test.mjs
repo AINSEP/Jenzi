@@ -47,15 +47,11 @@ test('AINSEP internal gates validate and forward the nested browser envelope', a
 });
 
 async function lane(t) {
-  const { sessionHeaders, url, profile, isolated } = await actionFixture(t, { sandbox: true, probeCodex: true });
-  for (const engine of ['claude', 'codex']) {
-    const file = join(dirname(profile), 'bin', engine);
-    const old = await readFile(file, 'utf8');
-    const from = engine === 'claude' ? 'listMcpRoster(servers, onBrowserUse, browse)' : 'listMcpRoster(servers, undefined, external)';
-    assert.ok(old.includes(from));
-    await writeFile(file, old.replace(from,
-      `(await import(${JSON.stringify(fixture('client.mjs').href)})).exercise(servers,prompt)`));
-  }
+  const { sessionHeaders, url, profile, isolated, log } = await actionFixture(t, { sandbox: true, probeCodex: true });
+  // Both scripted CLIs import this single module from their private bin directory.
+  // Keep each CLI's actual server parsing and replace only the roster probe.
+  const bin = join(dirname(profile), 'bin');
+  await copyFile(fixture('client.mjs'), join(bin, 'mcp-tool-roster.mjs'));
   const configHome = join(isolated.home, '.local/share/ainsep');
   const entry = join(configHome, 'stub.mjs');
   await mkdir(configHome, { recursive: true });
@@ -65,8 +61,9 @@ async function lane(t) {
 
   return async function run(operations, agentId = 'claude') {
     const out = join(dirname(profile), 'browser-wire-' + randomUUID() + '.json');
-    const token = Buffer.from(JSON.stringify({ out, operations })).toString('base64url');
-    const message = 'Fixture tool roster ' + randomUUID() + '\nBridge audit ' + token;
+    await writeFile(join(bin, 'bridge-audit.json'), JSON.stringify({ out, operations }));
+    const target = randomUUID();
+    const message = 'Fixture tool roster ' + target;
     const response = await fetch(url + '/api/tools/call', {
       method: 'POST', headers: { ...sessionHeaders(), origin: url, 'content-type': 'application/json',
         'sec-fetch-site': 'same-origin', accept: 'text/event-stream' },
@@ -79,6 +76,9 @@ async function lane(t) {
     assert.equal(response.status, 200, stream);
     assert.match(stream, /^event: end$/m);
     assert.doesNotMatch(stream, /^event: error$/m);
+    const report = (await log()).find(row => row.rosterTarget === target);
+    assert.ok(report, 'The scripted engine did not attempt the bridge audit.');
+    assert.equal(report.rosterError, undefined);
     const replies = JSON.parse(await readFile(out, 'utf8'));
     assert.equal(replies.length, operations.length, JSON.stringify(replies));
     assert.ok(replies.every(x => !x.clientError), JSON.stringify(replies));
