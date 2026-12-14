@@ -49,18 +49,21 @@ const orcBash = [['react', 'frontend-react-orcbash'], ['software-engineering', '
 const platformSkills: Partial<Record<string, readonly (readonly [string, string])[]>> = {
   react: [['react', 'react'], ...orcBash],
   expo: [['expo-rn', 'expo-rn'], ['expo-rn', 'expo-project-structure'], ...orcBash],
-  linked: [['react', 'react'], ['expo-rn', 'expo-rn'], ...orcBash],
+  linked: [['react', 'react'], ['expo-rn', 'expo-rn'], ['expo-rn', 'expo-project-structure'], ...orcBash],
   vue: [['software-engineering', 'coding-foundations']],
 };
 
 /** The per-platform structure brief for a workspace turn, limited to guidance tools registered this boot. */
-export function platformGuidancePrompt({ platform, toolIds }: { platform?: string; toolIds: readonly string[] }) {
+export function platformGuidancePrompt({ platform, toolIds, expoSkills = [] }: { platform?: string; toolIds: readonly string[]; expoSkills?: readonly string[] }) {
   const registered = new Set(toolIds);
   const reads = (platformSkills[platform ?? ''] ?? [])
     .filter(([pluginId]) => registered.has(`agent_plugin_${pluginId.replaceAll('-', '_')}`))
     .map(([pluginId, skill]) => pointer(pluginId, skill));
+  // The active, digest-checked plugin supplies the whole menu. Load Markdown only for the skills a task needs.
+  const mobile = (platform === 'expo' || platform === 'linked') && registered.has('agent_plugin_expo_rn');
+  const menu = mobile && expoSkills.length ? ` Read the relevant skills with agent_plugin_expo_rn. Available Expo skills: ${expoSkills.join(', ')}.` : '';
   return reads.length
-    ? `Before you create or restructure code in this ${platform} app, read its structure guidance: ${reads.join(', ')}. Follow it over generic habits.`
+    ? `Before you create or restructure code in this ${platform} app, read its structure guidance: ${reads.join(', ')}. Follow it over generic habits.${menu}`
     : '';
 }
 
@@ -173,9 +176,10 @@ export async function loadJenziGuidance({ seed, ownerId }: { seed: GuidanceSeed;
     };
   });
   const toolIds = registrations.map(({ descriptor }) => descriptor.id);
+  const expoSkills = sources.find(source => source.pluginId === 'expo-rn')?.skills.map(skill => skill.name).sort() ?? [];
   const refs = await lifecycle.resolveAgentPluginRefs({ workspaceLayout, pluginRefIds: sources.map(({ pluginId }) => pluginId) });
   const navigationHint = refs.ok && refs.promptPrefix ? refs.promptPrefix : `Available guidance tool IDs: ${toolIds.join(', ')}.`;
-  return { registrations, toolIds, platformPrompt: (platform?: string) => platformGuidancePrompt({ platform, toolIds }), prompt: toolIds.length
+  return { registrations, toolIds, platformPrompt: (platform?: string) => platformGuidancePrompt({ platform, toolIds, expoSkills }), prompt: toolIds.length
     ? `Use execute_readonly_delegated_tool to load guidance when it applies. Before building or restyling any screen, read ui-ux-design and the relevant skills from agent_plugin_ui_ux_design. For a software engineering task, use the engineering router or a relevant named skill. For work inside Jenzi, use the Jenzi guide. ${navigationHint}`
     : '' };
 }

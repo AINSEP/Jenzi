@@ -27,6 +27,8 @@ const requests = prompt.includes('Fixture load design guidance') ? [['ui-ux-desi
   : prompt.includes('Fixture load structure guidance') ? [
     ['react', 'frontend-react-orcbash'], ['expo-rn', 'expo-project-structure'], ['software-engineering', 'orc-bash'],
     ['software-engineering', 'coding-foundations'],
+    ...((args.join(' ') + prompt).includes('Available Expo skills: ')
+      ? ['expo-dev-client', 'eas-app-stores', 'eas-update-insights', 'eas-workflows'].map(skill => ['expo-rn', skill]) : []),
   ]
   : prompt.includes('Fixture load pinned plugin roster') ? [
     ['software-engineering'], ['react'], ['expo-rn'], ['database'], ['operations', 'jini-observability-boundaries'],

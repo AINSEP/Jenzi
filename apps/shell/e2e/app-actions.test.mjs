@@ -81,3 +81,24 @@ test('a lobby turn discovers, writes and reads only its newly created workspace'
   assert.equal((await call('workspace.read_source', { id })).files[path], content);
   assert.deepEqual((await call('workspace.read_source', { id: other.id })).files, {});
 });
+
+test('agent board edits affect only this linked app and leave its source untouched', { timeout: 80_000 }, async t => {
+  const { call, turn } = await actionFixture(t, { sandbox: true });
+  const { id } = await call('apps.create', { name: 'Selected board', platform: 'linked' });
+  const sibling = await call('apps.create', { name: 'Sibling board', platform: 'linked' });
+  const source = await call('workspace.read_source', { id });
+  const toolId = 'workspace.board';
+  const other = await call(toolId, { id: sibling.id });
+  const title = 'Hand off this workspace';
+  const { results: [added] } = await turn([{ toolId, input: { command: { type: 'add', title } } }], id);
+  const task = toolOutput(added, toolId).tasks.find(row => row.title === title);
+  assert.ok(task?.id);
+  assert.equal(task.done, false);
+  const { results: [changed] } = await turn([{ toolId, input: { command: { type: 'toggle', id: task.id } } }], id);
+  assert.equal(toolOutput(changed, toolId).tasks.find(row => row.id === task.id).done, true);
+  const saved = await call(toolId, { id });
+  assert.deepEqual(saved.tasks.find(row => row.id === task.id), { ...task, done: true });
+  assert.deepEqual(await call(toolId, { id: sibling.id }), other);
+  assert.deepEqual((await call('workspace.read_source', { id })).revision, source.revision);
+  proveTool(t, toolId, 'workspace');
+});

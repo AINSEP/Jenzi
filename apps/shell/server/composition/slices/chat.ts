@@ -6,7 +6,7 @@ import { META_TOOLS } from '@jini-ai/mcp';
 import { assertEngineSelectionAdmitted, createChatAttachments, createAgentRuntime, createChatHistory, opencodeProfileAdmitted, type TurnTrace } from '@jenzi/chat/server';
 import { runHostedTurn } from '@jenzi/ai-providers/server';
 import type { ProviderTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
-import { appIdPattern, type WorkspaceSource } from '../../../src/shared/contracts.ts';
+import { appFaces, appIdPattern, type WorkspaceSource } from '../../../src/shared/contracts.ts';
 import { launchOptions } from '../../../src/shared/engine-policy.ts';
 import { guideInstruction, ownerApprovalInstruction } from '../../agent-guidance.ts';
 import { ainsepRegistrations, ainsepRun, browserGate, loadAinsepTools } from '../../ainsep-tools.ts';
@@ -39,7 +39,15 @@ export function bindChat({ dataDir, repoRoot, origin, projects, portPlan, observ
   const history = createChatHistory(dataDir, projects.readApp, { isAppId: value => appIdPattern.test(value), invalidInput, object, string });
   const runtime = createAgentRuntime<WorkspaceSource, ReturnType<typeof ainsepRun>, ChatScope>(dataDir, repoRoot, {
     tracing: sqlite && { ...sqlite.ai, observability: outbound },
-    operator, reporter, versions, invalidInput, launchOptions, installedSkills,
+    operator, reporter, versions, invalidInput, launchOptions,
+    installedSkills: installedSkills && {
+      prepare: installedSkills.prepare,
+      guidancePrompt(platform, snapshot) {
+        // Adding a face keeps the original platform. Select the brief from the saved layout.
+        const faces = snapshot && appFaces(snapshot.platform, snapshot.files);
+        return installedSkills.guidancePrompt(faces?.web && faces.mobile ? 'linked' : platform);
+      },
+    },
     guidance: { ownerApprovalInstruction, guideInstruction },
     connectors: { bridge: connector(new URL('../../mcp-observer.mjs', import.meta.url)),
       legacyAgy: connector(new URL('../../ainsep-agy.mjs', import.meta.url)) },

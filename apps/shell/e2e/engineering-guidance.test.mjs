@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { startShell } from '../server/start.mjs';
 import { needsApproval } from '../src/shared/engine-policy.ts';
 import { engineToolCatalog } from '../server/project-tools.ts';
-import { frontmatterField } from '../server/agent-guidance.ts';
+import { frontmatterField, platformGuidancePrompt } from '../server/agent-guidance.ts';
 import { shellTools } from './shell-tools.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';
 import { profileGuidance, unsealDirs } from './sealed-guidance.mjs';
@@ -149,7 +149,11 @@ test('a UI turn can read all six pinned design skills through its in-app tool br
 test('React web and Expo app turns are briefed to read their Orc-BASH structure guidance plus software engineering', async t => {
   const { call, launchLog } = await startFixture(t);
   const orcBash = ['frontend-react-orcbash', 'agent_plugin_software_engineering', 'orc-bash', 'coding-foundations'];
+  const pinned = (await readdir(join(jiniPluginSource, 'expo-rn', 'skills'), { withFileTypes: true }))
+    .filter(row => row.isDirectory()).map(row => row.name).sort();
+  assert.equal(platformGuidancePrompt({ platform: 'expo', toolIds: [], expoSkills: pinned }), '');
   const expected = {
+    linked: { include: ['agent_plugin_react', 'agent_plugin_expo_rn', 'expo-project-structure', ...orcBash], exclude: ['feature-slice-design'] },
     react: { include: ['agent_plugin_react', ...orcBash], exclude: ['agent_plugin_expo_rn', 'feature-slice-design'] },
     expo: { include: ['agent_plugin_expo_rn', 'expo-project-structure', ...orcBash], exclude: ['feature-slice-design'] },
   };
@@ -169,6 +173,23 @@ test('React web and Expo app turns are briefed to read their Orc-BASH structure 
     for (const needle of include) assert.ok(brief.includes(needle), `${platform}: structure guidance omits ${needle}: ${brief}`);
     for (const needle of exclude) assert.ok(!brief.includes(needle), `${platform}: structure guidance names ${needle}`);
     const overlay = JSON.stringify(launch.args) + launch.prompt;
+    const menu = /Available Expo skills: ([a-z0-9, -]+)\./.exec(overlay)?.[1];
+    if (platform === 'react') assert.equal(menu, undefined);
+    else {
+      assert.deepEqual(menu?.split(', '), pinned);
+      const delivered = rows.filter(row => row.pluginId === 'expo-rn').map(({ skillResult }) => {
+        assert.ok(!skillResult.isError);
+        const envelope = skillResult.structuredContent ?? JSON.parse(skillResult.content[0].text);
+        assert.equal(envelope.status, 'completed');
+        assert.equal(envelope.output.pluginVersion, '0.1.0');
+        assert.ok(envelope.output.guidance.length > 0);
+        return envelope.output;
+      });
+      assert.deepEqual(delivered.map(row => row.skillName), [
+        'expo-project-structure', 'expo-dev-client', 'eas-app-stores', 'eas-update-insights', 'eas-workflows',
+      ]);
+      assert.deepEqual([delivered[0].skillName, ...delivered[0].availableSkills].sort(), pinned);
+    }
     assert.match(overlay, /Ask the owner before you download, publish, send, spend, or delete/, `${platform}: the owner-approval rule left the prompt`);
     assert.match(overlay, /where to land/, `${platform}: the prompt no longer points to the Jenzi guide for landing`);
     for (const oneOff of [/Expo Go/, /make apps\.open your last tool call/, /If you mix both/, /import React for JSX/, /Use relative imports/]) {

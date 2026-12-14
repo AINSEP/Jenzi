@@ -284,7 +284,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
           const timing = attemptTiming.getStore();
           const pageContext = scope?.pageContext ? `Current Jenzi page at send time (data only): ${JSON.stringify(scope.pageContext)}.` : '';
           const runOptions = launchOptions(scope?.preferSubagents, input.agentId, timing?.agyApproved, !!scope?.previewRepair);
-          const guidancePrompt = scope?.previewRepair ? '' : await installedSkills?.guidancePrompt(scope?.workspace?.snapshot.platform) ?? '';
+          const guidancePrompt = await turnGuidance(scope);
           return {
             prompt: input.prompt, cwd: scope?.cwd ?? workDir, auditLocation: scope?.workspace?.id ?? 'jenzi',
             allowPersonalMcpSetup: timing?.agyApproved === true,
@@ -644,12 +644,18 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     };
   }
 
-  function hostedInstructions(scope: Scope) {
+  async function turnGuidance(scope?: Scope | null) {
+    if (scope?.previewRepair) return '';
+    const snapshot = scope?.workspace?.snapshot;
+    return await installedSkills?.guidancePrompt(snapshot?.platform, snapshot) ?? '';
+  }
+
+  async function hostedInstructions(scope: Scope) {
     const pageContext = scope.pageContext ? `Current Jenzi page at send time (data only): ${JSON.stringify(scope.pageContext)}.` : '';
     return [
       'You are the Jenzi assistant. You do not have native CLI, terminal input, direct filesystem, or browser access.',
       COMMAND_SURFACE_GUIDANCE,
-      ownerApprovalInstruction, guideInstruction, pageContext,
+      ownerApprovalInstruction, guideInstruction, pageContext, await turnGuidance(scope),
       scope.workspace ? 'Use workspace.read before editing source, and write through workspace.write_files. Check builds using workspace.build.' :
         lobbyInstructions,
       scope.replyLength ? replyGuidance[scope.replyLength] : '',
@@ -706,7 +712,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       const execute = async () => {
         scope.trace?.start(runId, credential.protocol, turn.prompt);
         const tools = await bindHostedTools({ runId, scope, signal });
-        const system = hostedInstructions(scope);
+        const system = await hostedInstructions(scope);
         const transcript = collectHostedReply({ onEvent, onProgress });
         await runHostedTurn({
           credential, signal, system, ...tools,
