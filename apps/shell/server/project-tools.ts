@@ -113,7 +113,7 @@ const capabilities = {
   'workspace.turns': { description: 'List up to ten recent AI turns with source changes, newest first, to find a turnId for undo.', risk: 'read', properties: {} },
   'workspace.undo_turn': { description: 'Restore source edited in a recent AI turn in one build-gated revision. Requires owner confirmation for unverified edits. Reports conflicts without writing anything and returns created paths as needsDelete. After a successful undo, use apps.open with tab Diff to show the result unless the owner asks to stay.', risk: 'write', properties: { turnId: { type: 'string' } }, required: ['turnId'], inputExample: { turnId: 'turn-example' } },
   'workspace.delete_files': { description: 'Delete specific editable source paths in one build-gated revision, only after owner approval. Use after undo only if the owner wants the created files removed.', risk: 'write', properties: { paths: pathsInput }, required: ['paths'] },
-  'workspace.add_package': { description: 'Request owner approval to download one exact npm package for this React app’s Preview. Pass a registry package name and exact semver version. Does not edit app source. Expo and linked apps are not yet supported.',
+  'workspace.add_package': { description: 'Request owner approval to download one exact npm package for this React app’s Preview. Pass a registry package name and exact semver version. Does not edit app source. Mobile-only, Vue and linked apps are not yet supported.',
     risk: 'write', properties: { name: { type: 'string' }, version: { type: 'string' } }, required: ['name', 'version'] },
   'workspace.apply_starter': { description: 'Apply the offline todo starter to an empty React workspace.', risk: 'write',
     properties: { starter: { type: 'string', enum: ['offline-todo'] } }, required: ['starter'] },
@@ -140,6 +140,7 @@ type DesignTool = keyof typeof designCapabilities;
 const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffect[]> = {
   ...pluginsEffects, ...agentPluginEffects, ...skillsEffects,
   'shipping.connect': ['write'], 'shipping.connections': ['read'], 'shipping.verify': ['read'], 'shipping.download': ['read'],
+  'shipping.publish_plan': ['read'], 'shipping.publish': ['publish'], 'shipping.publish_status': ['read'],
   'shipping.push_plan': ['read'], 'shipping.push': ['publish'],
   'shell.open_page': ['write'], 'shell.back': ['write'], 'shell.forward': ['write'], 'apps.delete': ['write'],
   'appearance.get': ['read'], 'appearance.set': ['write'], 'appearance.export': ['read'], 'appearance.import': ['write'],
@@ -263,7 +264,12 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   const secrets = bindSecrets(dataDir, apps.list);
   const shipping = bindShipping({ projects: { summary: apps.summary, readShippingSource: projects.readShippingSource }, appBackend, origin: shellOrigin, ownerId, secrets, transport: shippingTransport });
   const appearance = createAppearance(dataDir);
-  const trash = bindTrash(dataDir, { listApps: apps.list, readApp: apps.summary, withAppRemoval: projects.withAppRemoval, design, clearProjectSecrets: secrets.clearProject });
+  const trash = bindTrash(dataDir, { listApps: apps.list, readApp: apps.summary, design, clearProjectSecrets: secrets.clearProject,
+    withAppRemoval: (target, move) => projects.withAppRemoval(target, async () => {
+      await appBackend.release(target.id);
+      return move();
+    }),
+  });
   const registry = process.env.JENZI_NPM_REGISTRY;
 
   function offerUndo(id: string, turnId: string, paths: string[]) {
@@ -471,7 +477,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         const app = await apps.find(input.id);
         signal.throwIfAborted();
         if (tool === 'workspace.backend_stop') return appBackend.stop(app.id);
-        if (tool === 'workspace.backend_status') return appBackend.status(app.id);
+        if (tool === 'workspace.backend_status') return appBackend.status(app.id, true);
         if (!hasReactWeb(app)) throw new BadRequest('Local app data is available only for React web apps.');
         return appBackend.enable(app.id);
       }
@@ -863,9 +869,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
           } : capability.inputSchema,
           readOnly: capability.risk === 'read', inputExample: capability.inputExample,
           // Ship uses the same window delegate inside its handler, after taking the exact reviewed plan.
-          requiresConfirmation: tool !== 'shipping.push' &&
+          requiresConfirmation: tool !== 'shipping.push' && tool !== 'shipping.publish' &&
             (tool === 'workspace.terminal' || needsApproval(isDesignTool(tool) ? [designCapabilities[tool].risk] : effects[tool])),
-          timeoutMs: tool === 'shipping.push' ? 275_000 : tool.startsWith('workspace.') ? 150_000 : 30_000 },
+          timeoutMs: tool === 'shipping.push' || tool === 'shipping.publish' ? 275_000 : tool.startsWith('workspace.') ? 150_000 : 30_000 },
         policy: { async authorize({ principal, run, input }) {
           const scope = scoped(run.id);
           if (principal.id !== principalId || !scope) return 'deny';
@@ -878,7 +884,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
             packagePin(object(input));
             packageRegistry(registry);
             if (!scope.workspace || !hasReactWeb(await apps.summary(scope.workspace.id))) {
-              throw new ToolInputNormalizationError({ message: 'Preview packages require a React web face.' });
+              throw new ToolInputNormalizationError({ message: 'Preview packages are not yet supported for this app. They require a standard React web face.' });
             }
           }
           return 'allow';

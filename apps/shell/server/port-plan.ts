@@ -2,7 +2,7 @@ import type { Server } from 'node:net';
 
 const defaultShell = 5410;
 const defaultEnd = 5419;
-type Role = 'linked web' | 'Board API' | 'phone board' | 'Metro' | 'agent bridge' | 'CDP';
+type Role = 'member site' | 'linked web' | 'Board API' | 'phone board' | 'Metro' | 'agent bridge' | 'CDP';
 // Metro is pinned so the phone QR is the same exp://<lan-ip>:5418 each time, as `expo start --lan --port 5418` gives.
 const ownerPorts: Partial<Record<Role, number>> = { 'linked web': 5412, 'Board API': 5414, Metro: 5418 };
 const ownerReserved = new Set(Object.values(ownerPorts));

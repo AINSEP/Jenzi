@@ -79,3 +79,33 @@ export function useOwnerAdmin(id: string, request: AdminRequest) {
   return { view, busy, error, setup, signOut, me,
     signedIn: () => { void me().then(() => setView('owner'), () => setView('unavailable')); } };
 }
+
+export function useMembers(request: AdminRequest) {
+  const [emails, setEmails] = useState<string[]>([]);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const abort = new AbortController();
+    void send<{ emails: string[] }>(request, 'members', undefined, abort.signal).then(result => {
+      if (!abort.signal.aborted) setEmails(result.emails);
+    }).catch(() => { if (!abort.signal.aborted) setError('Could not load members.'); })
+      .finally(() => { if (!abort.signal.aborted) setBusy(false); });
+    return () => abort.abort();
+  }, []);
+  async function add(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const fields = new FormData(event.currentTarget);
+    setBusy(true);
+    setError('');
+    try {
+      const result = await send<{ emails: string[] }>(request, 'members', { email: fields.get('email'), password: fields.get('password') });
+      setEmails(result.emails);
+      setOpen(false);
+    } catch (failure) {
+      setError(failure instanceof AdminRequestError ? failure.message : 'Could not add this member.');
+    } finally { setBusy(false); }
+  }
+  return { emails, open, busy, error, add, show: () => { setError(''); setOpen(true); }, close: () => { setError(''); setOpen(false); } };
+}

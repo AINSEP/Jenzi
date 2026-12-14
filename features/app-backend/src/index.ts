@@ -1,1 +1,1 @@
-export type AppBackendStatus = { id: string; state: 'disabled' | 'stopped' | 'ready' };
+export type AppBackendStatus = { id: string; state: 'disabled' | 'stopped' | 'ready'; appUrl?: string };

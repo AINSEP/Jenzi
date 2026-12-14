@@ -57,5 +57,14 @@ export function useShippingPush(id: string) {
       incomplete: 'No push result returned. Check the GitHub branch before planning again.',
     }),
   };
-  return { port, receipt, confirmation: action.confirmation, close: action.close };
+  const status = () => invoke('shipping.publish_status', { id });
+  const pages = {
+    plan: () => invoke('shipping.publish_plan', { id, windowId: shellWindowId() }),
+    publish: (planId: string) => action.run<Awaited<ReturnType<typeof status>>>('shipping.publish', { id, planId }, {
+      open: 'Ship could not open the Pages approval request.',
+      incomplete: 'No publish result returned. Check GitHub Pages before planning again.',
+    }),
+    status,
+  };
+  return { port, pages, receipt, confirmation: action.confirmation, close: action.close };
 }

@@ -59,3 +59,36 @@ export const sourceText = (key: string) => sourceCopy[key] ?? key;
 export function useShippingBackup(port: ShippingBackupPort, saved: Awaited<ReturnType<ShippingConnectionsPort['createCredential']>>) {
   return useGitBackup({ port: { ...port, listConnections: async () => [saved] }, t: sourceText, host: { describeError: describeApiError } });
 }
+
+type PagesPlan = { planId: string; repository: string; revision: string; url: string };
+type PagesResult = { published: boolean; live: boolean; url?: string; revision?: string };
+export type PagesPort = {
+  plan(): Promise<PagesPlan>;
+  publish(planId: string): Promise<PagesResult>;
+  status(): Promise<PagesResult>;
+};
+
+// The target is fixed by the saved connection. Jenzi's window-bound approval consumes the plan even on denial.
+export function usePages(port: PagesPort) {
+  const [plan, setPlan] = useState<PagesPlan>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const [result, setResult] = useState<PagesResult>();
+  const [cancelled, setCancelled] = useState(false);
+  async function run(action: 'plan' | 'publish' | 'status') {
+    setBusy(true);
+    setError(undefined);
+    setResult(undefined);
+    setPlan(undefined);
+    setCancelled(false);
+    try {
+      if (action === 'plan') return setPlan(await port.plan());
+      const next = action === 'publish' && plan ? await port.publish(plan.planId) : await port.status();
+      setCancelled(action === 'publish' && !next.published);
+      setResult(next);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not reach GitHub Pages.');
+    } finally { setBusy(false); }
+  }
+  return { plan, result, busy, error, cancelled, run };
+}

@@ -70,7 +70,9 @@ export function bindWorkspacePreview(location: (id: string) => string, expo: Exp
   };
   const cache = createPreviewBuildCache(host, compiler);
   return {
-    ...cache, async reconcile(isLinkedApp, isLiveReact) {
+    ...cache, staticWeb: (id, files) =>
+      renderReactPreview(webRenderHost, files, join(location(id), 'deps'), sourceLayout(Object.keys(files)), true),
+    async reconcile(isLinkedApp, isLiveReact) {
       for (const [id, seed] of await expo.linked.reconcile(isLinkedApp)) cache.seedLinked(id, seed);
       for (const [id, seed] of await expo.restoreReact(isLiveReact).catch(() => [])) cache.seedReact(id, seed);
     }, close: expo.close, removeApp: expo.removeApp,

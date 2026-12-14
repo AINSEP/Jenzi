@@ -147,7 +147,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
   const skills = await bindSkills({ dataDir, origin, ownerId: operator.id, observability, skillFetch });
   await followPluginActivation(plugins.service, agentPlugins.service);
   const execution = await openExecutionSettings(dataDir, operator);
-  const appBackend = bindAppBackend(dataDir, origin, reporter);
+  const appBackend = bindAppBackend(dataDir, origin, reporter, portPlan);
   const { integrations, installedSkills, closeIntegrationsStore } = bindLocalIntegrations({ dataDir, origin,
     ownerId: operator.id, observability, skills: skills.service, guidance: guidanceSeed, testOrigin: externalMcpTestOrigin });
   const projects = createProjectTools(dataDir, origin, notifyWorkspace, portPlan, linkedPreview, previewObservation, plugins, agentPlugins, observability, execution,
@@ -230,12 +230,13 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     return { id, platform: app.platform === 'linked' ? 'linked' as const : 'expo' as const };
   }
 
-  function expoApprovalDocument({ id, platform, summary, token }: {
-    id: string; platform: 'expo' | 'linked'; summary: string; token: string;
+  function expoApprovalDocument({ id, platform, summary, token, webReady }: {
+    id: string; platform: 'expo' | 'linked'; summary: string; token: string; webReady: boolean;
   }) {
     return renderConfirmationDocument({
       title: summary,
-      description: (platform === 'linked' ? 'Jenzi needs these packages to build the web page and run the phone preview.'
+      description: (webReady ? 'Web is ready. Only Phone needs these packages.'
+        : platform === 'linked' ? 'Jenzi needs these packages to build the web page and run the phone preview.'
         : 'Jenzi needs these packages for the phone preview.') + ' This one-time download does not change your project files.',
       details: [{ label: 'SDK', value: `Expo SDK ${expoDependencies.expo}` }, { label: 'Source', value: expoRegistry },
         { label: 'Packages', value: platform === 'linked' ? 'Linked Web + Expo starter lockfile' :
@@ -251,9 +252,11 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     const binding = { appId: id, action: 'install-expo-preview-sdk:' + platform, version: expoDependencies.expo, registry: expoRegistry };
     if (tool === 'workspace.expo_offer') {
       if (await projects.expoInstalled(platform)) return {};
-      const summary = 'Download Expo preview dependencies?';
+      const build = projects.lastBuild(id);
+      const webReady = !!build?.ok && build.revision === (await projects.readSource(id, signal)).revision.revisionId;
+      const summary = webReady ? 'Download Expo for Phone?' : 'Download Expo preview dependencies?';
       const { token } = sdkApprovals.mint({ binding, summary });
-      return { html: expoApprovalDocument({ id, platform, summary, token }) };
+      return { html: expoApprovalDocument({ id, platform, summary, token, webReady }) };
     }
     if (input.decision !== 'download' && input.decision !== 'cancel') throw new BadRequest('Choose Download once or Cancel.');
     signal.throwIfAborted();
@@ -754,13 +757,13 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     }
   }
 
-  async function streamSourcePush(input: Record<string, unknown>, response: ServerResponse, signal: AbortSignal) {
+  async function streamShipping(tool: 'shipping.push' | 'shipping.publish', input: Record<string, unknown>, response: ServerResponse, signal: AbortSignal) {
     const windowId = string(input.windowId, 36);
     if (!appIdPattern.test(windowId)) throw new BadRequest('Use Ship in the owning Jenzi window.');
     const stream = openToolStream(response, signal);
     try {
       const onConfirm = workspaceConfirmation(windowId, signal, event => stream.send('window', event));
-      const result = await projects.shipping.dispatch('shipping.push', input, signal, { windowId, onConfirm });
+      const result = await projects.shipping.dispatch(tool, input, signal, { windowId, onConfirm });
       stream.send('result', result);
     } catch (error) {
       if (!signal.aborted) stream.send('error', refusal(error)?.body ??
@@ -1007,8 +1010,8 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
           await streamSourcePushReceipt(input, response, signal);
           return;
         }
-        if (tool === 'shipping.push' && request.headers.accept === 'text/event-stream') {
-          await streamSourcePush(input, response, signal);
+        if ((tool === 'shipping.push' || tool === 'shipping.publish') && request.headers.accept === 'text/event-stream') {
+          await streamShipping(tool, input, response, signal);
           return;
         }
         if (tool === 'shipping.credential_save' || tool === 'shipping.providers') {

@@ -12,7 +12,7 @@ export { isShippingTool, shippingCapabilities, watchSourcePushReceipt, type Ship
 
 type ShippingTool = keyof typeof shippingCapabilities;
 type OwnerShippingTool = 'shipping.credential_save' | 'shipping.providers';
-export type ShippingDispatchOutput = Operations[Exclude<ShippingTool, 'shipping.push'>]['output']
+export type ShippingDispatchOutput = Operations[Exclude<ShippingTool, 'shipping.push' | 'shipping.publish'>]['output']
   | BackupPushResult | { pushed: false; message: string };
 export type OwnerShippingOutput = Operations[OwnerShippingTool]['output'];
 

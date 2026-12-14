@@ -14,8 +14,8 @@ export function ShippingPage({ id, appName }: { id: string; appName: string }) {
     createCredential: ({ connection }) => invoke('shipping.credential_save', { id, ...connection }),
     updateCredential: ({ id: credentialId, input }) => invoke('shipping.credential_save', { id, credentialId, ...input.connection }),
   };
-  return <ShippingView id={id} appName={appName} port={connectionPort} backup={push.port} receipt={push.receipt}
-    header={<PageHeader title="Ship" description="Download the saved source or push it to a private GitHub repository." />}
+  return <ShippingView id={id} appName={appName} port={connectionPort} backup={push.port} pages={push.pages} receipt={push.receipt}
+    header={<PageHeader title="Ship" description="Download source, back it up privately or publish the web app to GitHub Pages." />}
     download={() => invoke('shipping.download', { id })}
     confirmation={push.confirmation && <ShellToolConfirmation key={push.confirmation.token} {...push.confirmation} onClose={push.close} />} />;
 }

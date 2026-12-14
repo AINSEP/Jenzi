@@ -7,7 +7,7 @@ export function useConfirmedAction(id: string) {
   const current = useRef<AbortController>(null);
   const [confirmation, setConfirmation] = useState<{ token: string; html: string }>();
   useEffect(() => () => current.current?.abort(), [id]);
-  async function run<T>(tool: 'shipping.push' | 'settings.local_access.set', input: Record<string, string>,
+  async function run<T>(tool: 'shipping.push' | 'shipping.publish' | 'settings.local_access.set', input: Record<string, string>,
     errors: { open: string; incomplete: string }): Promise<T> {
     const controller = new AbortController();
     current.current?.abort();

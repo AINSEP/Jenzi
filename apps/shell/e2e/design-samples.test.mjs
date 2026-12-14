@@ -50,8 +50,10 @@ test('Design adds an editable sample board with twelve rendered mobile screens i
   assert.equal(board.screens.length, 12);
   assert.deepEqual(board.sketch.map(mark => [mark.kind, mark.text]), directions.map(([label]) => ['note', label]));
   assert.equal(new Set(board.screens.map(screen => screen.id)).size, 12);
-  await tab.waitForFunction(labels => labels.every(label => window.sampleCanvasText.has(label)), directions.map(([label]) => label));
+  // The third row starts below the initial canvas viewport. Fit the mounted editor before checking every label.
+  await tab.locator('.design-canvas').getByTestId('toolbar-selection').waitFor();
   await tab.getByRole('button', { name: 'Fit board' }).click();
+  await tab.waitForFunction(labels => labels.every(label => window.sampleCanvasText.has(label)), directions.map(([label]) => label));
 
   const evidence = join(scratchRoot, 'evidence');
   await mkdir(evidence, { recursive: true });
@@ -152,4 +154,12 @@ test('Design adds an editable sample board with twelve rendered mobile screens i
   assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 390, 'Board choices must stay in the viewport');
   await menu.locator(`a[href="/design?app=${id}&board=${boardId}"]`).click();
   await tab.waitForURL('**/design?app=' + id + '&board=' + boardId);
+});
+
+test('an unavailable folder chooser is a successful capability probe and still refuses picking', async t => {
+  const { call, request } = await actionFixture(t, { scratchRoot, sandbox: true, shellOptions: {
+    folderPicker: { available: false, pick: async () => assert.fail('No native picker is installed') },
+  } });
+  assert.deepEqual(await call('folders.probe', {}), { available: false });
+  assert.equal((await request('folders.pick', {})).status, 400);
 });

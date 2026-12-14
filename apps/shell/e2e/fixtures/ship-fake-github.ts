@@ -19,6 +19,7 @@ export type BlobFault = { readonly status: number; readonly headers?: Record<str
  *  `unexpected` and answered 599 so it cannot pass silently. A tree entry may carry its file inline
  *  (`content`, UTF-8) instead of a blob `sha`, as the backup push sends small text files. */
 export class FakeGitHub implements PositionalHttpClient {
+  readonly site = { tip: '', built: '', upload: '', html: '' };
   folder = "demo-site";
   readonly commitSha = "37d4a22e2e9a4cadc94a95cf98ba5e0308fa5853";
   readonly calls: HttpRequest[] = [];
@@ -42,6 +43,31 @@ export class FakeGitHub implements PositionalHttpClient {
     if (this.state.networkDown) throw Object.assign(new Error("connect ECONNREFUSED 140.82.112.6:443"), { code: "ECONNREFUSED" });
     const url = new URL(request.url);
     const route = `${request.method} ${url.pathname.replace(/^\/repos\/octo\/backups/, "")}${url.search}`;
+    if (url.pathname.startsWith('/repos/octo/site/')) {
+      const path = url.pathname.slice('/repos/octo/site'.length);
+      const body = JSON.parse(Buffer.from(request.body ?? '{}').toString('utf8'));
+      if (path === '/git/ref/heads/gh-pages') return this.site.tip ? json(200, { object: { sha: this.site.tip } }) : json(404, {});
+      if (path === '/git/blobs') {
+        const bytes = Buffer.from(body.content, 'base64');
+        if (bytes.length) this.site.upload = bytes.toString();
+        return json(201, { sha: String(bytes.length).padStart(40, '0') });
+      }
+      if (path === '/git/trees') {
+        assert.deepEqual(body.tree.map((f: { path: string }) => f.path).sort(), ['.nojekyll', 'index.html']);
+        return json(201, { sha: 'e'.repeat(40) });
+      }
+      if (path === '/git/commits') {
+        assert.deepEqual(body.parents, [this.site.tip]);
+        return json(201, { sha: this.commitSha });
+      }
+      if (path === '/git/refs/heads/gh-pages' && request.method === 'PATCH') {
+        assert.deepEqual(body, { sha: this.commitSha, force: false });
+        this.site.tip = this.commitSha;
+        return json(200, { object: { sha: this.site.tip } });
+      }
+      if (path === '/pages') return json(200, { html_url: 'https://octo.github.io/site/', source: { branch: 'gh-pages', path: '/' } });
+      if (path === '/pages/builds/latest') return json(200, { status: 'built', commit: this.site.built || 'c'.repeat(40) });
+    }
     const s = this.state;
     if (route === "GET ") {
       return json(200, { private: s.visibility === "private", visibility: s.visibility, default_branch: "main", html_url: "https://github.com/octo/backups", permissions: { push: s.push } });

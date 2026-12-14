@@ -83,6 +83,20 @@ CREATE TABLE entry_revisions (
 );
 CREATE INDEX idx_entry_revisions_workspace_entry ON entry_revisions (workspace_id, entry_id, seq);`;
 
+// Member credentials and sessions are never read through the owner's identity tables.
+const membersDdl = `CREATE TABLE members (
+  id text PRIMARY KEY NOT NULL, workspace_id text NOT NULL, email text NOT NULL, name text,
+  email_verified_at text, credentials_revoked_at text, password_hash text, status text NOT NULL, note text,
+  fields_json text, created_at text NOT NULL, updated_at text NOT NULL, version integer NOT NULL
+);
+CREATE UNIQUE INDEX members_workspace_email_unique ON members (workspace_id, email);
+CREATE TABLE member_sessions (
+  id text PRIMARY KEY NOT NULL, workspace_id text NOT NULL, member_id text NOT NULL, token_hash text NOT NULL,
+  created_at text NOT NULL, expires_at text NOT NULL, revoked_at text, last_seen_at text, user_agent text, ip text
+);
+CREATE UNIQUE INDEX member_sessions_token ON member_sessions (workspace_id, token_hash);
+CREATE INDEX member_sessions_member ON member_sessions (workspace_id, member_id);`;
+
 export function migrateAppStore(kernel: KyselyKernel<unknown>) {
   return runMigrations(kernel, [{
     id: '0000_outbox', checksum: sourceChecksum({ text: outboxDdl }),
@@ -93,5 +107,8 @@ export function migrateAppStore(kernel: KyselyKernel<unknown>) {
   }, {
     id: '0002_collections', checksum: sourceChecksum({ text: collectionsDdl }),
     up: next => executeDdl({ kernel: next, ddl: collectionsDdl.replaceAll('__AUTO_ID__', autoIdColumnSql({ dialect: next.dialect })) }),
+  }, {
+    id: '0003_members', checksum: sourceChecksum({ text: membersDdl }),
+    up: next => executeDdl({ kernel: next, ddl: membersDdl }),
   }], { ledgerTable: 'jenzi_app_migrations', appName: 'Jenzi', historyCheck: 'ordered-prefix' });
 }

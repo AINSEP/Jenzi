@@ -6,7 +6,12 @@ import type { ChatDockPorts } from './ports';
 import { readLocal, writeLocal } from './hooks';
 
 export const createNativeFolderPickerDeps = ({ invoke, statusOf }: ChatDockPorts) => ({
-  probe: () => invoke('folders.probe', {}),
+  // Jini's picker hook hides the control when its probe rejects.
+  async probe() {
+    const status = await invoke('folders.probe', {});
+    if (!status.available) throw new Error('Native folder selection is unavailable.');
+    return status;
+  },
   pick: () => invoke('folders.pick', {}),
   isDialogAlreadyOpen: (error: unknown) => statusOf(error) === 409,
 });
