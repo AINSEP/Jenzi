@@ -11,8 +11,10 @@ export const supportsMultiAgent = (agentId: string | null | undefined) => agentI
 export function launchOptions(preferSubagents: boolean | undefined, agentId: string | null | undefined, agyApproved = false, repair = false) {
   // OpenCode is admitted only by the isolated eval profile. Give it an explicit
   // scoped policy: adding the engine name alone would otherwise inherit the
-  // broad default branch and its native settings.
-  if (agentId === 'opencode') return { ...nativeLaunchOptions, permissionMode: 'default', cliParity: false, nativeToolAccess: false,
+  // broad default branch and its native settings. 'restricted' is the only
+  // non-bypass mode Jini accepts; any other value is read as bypass and would
+  // pass OpenCode --dangerously-skip-permissions.
+  if (agentId === 'opencode') return { ...nativeLaunchOptions, permissionMode: 'restricted' as const, cliParity: false, nativeToolAccess: false,
     nativeCapabilities: { ...nativeLaunchOptions.nativeCapabilities, shell: false, fileWrite: false,
       userMcp: false, userSettings: false, subagents: false, web: false, workflows: false } };
   // 0.7.8 requires the MCP switch on for admission. With native tools locked, both

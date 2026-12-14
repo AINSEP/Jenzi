@@ -97,11 +97,11 @@ export function admittedEngineIds(ids: readonly EngineId[], admission: Admission
  * OpenCode requires the isolated profile, the exact Savant model on a run and
  * no effort override.
  *
- * @param {{ agentId: EngineId, model?: string, reasoning?: string }} selection
+ * @param {{ agentId: string, model?: string, reasoning?: string }} selection
  * @param {AdmissionInput & { requireModel?: boolean }} admission
  * @throws {Error} when OpenCode is requested without those conditions.
  */
-export function assertEngineSelectionAdmitted({ agentId, model, reasoning }: Pick<EngineSelection, 'agentId' | 'model' | 'reasoning'>,
+export function assertEngineSelectionAdmitted({ agentId, model, reasoning }: Pick<EngineSelection, 'model' | 'reasoning'> & { agentId: string },
   admission: AdmissionInput & { requireModel?: boolean }): void {
   if (agentId !== opencodeEngineId) return;
   const { requireModel = true, ...profileAdmission } = admission;
