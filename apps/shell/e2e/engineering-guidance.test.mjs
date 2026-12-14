@@ -108,7 +108,7 @@ for (const [name, badPayload] of [
       assert.ok(result && !result.isError, `${id}: ${JSON.stringify(result)?.slice(0, 550)}`);
       const envelope = result.structuredContent ?? JSON.parse(result.content[0].text);
       assert.equal(envelope.status, 'completed', id);
-      assert.equal(envelope.output.pluginVersion, id === 'software-engineering' ? '0.4.1' : '0.1.0', id);
+      assert.equal(envelope.output.pluginVersion, { 'software-engineering': '0.4.2', react: '0.1.1' }[id] ?? '0.1.0', id);
       if (id === 'operations') assert.equal(envelope.output.skillName, 'jini-observability-boundaries');
       assert.equal(installed.get(id)?.enabled, true, id);
       proveTool(t, 'agent_plugin_' + id.replaceAll('-', '_'), 'lobby');
@@ -144,18 +144,20 @@ test('a UI turn can read all six pinned design skills through its in-app tool br
   proveTool(t, 'agent_plugin_ui_ux_design', 'workspace');
 });
 
-// Owner goal 12-10: an app-building turn is told to read its platform's Orc-BASH structure guidance, and the bridge delivers it.
+// Owner 12-14: an app-building turn carries its required guides in the system prompt (the Jenzi guide excerpt, the
+// engineering router and the platform's structure skills), plus the Expo skill menu; reading them is not optional.
 // Owner 12-10: one-off landing and tool rules live in the how-jenzi-works guide and tool descriptions, not in the chat prompt.
-test('React web and Expo app turns are briefed to read their Orc-BASH structure guidance plus software engineering', async t => {
+test('React web and Expo app turns carry their required guides and Orc-BASH structure guidance in the prompt', async t => {
   const { call, launchLog } = await startFixture(t);
-  const orcBash = ['frontend-react-orcbash', 'agent_plugin_software_engineering', 'orc-bash', 'coding-foundations'];
   const pinned = (await readdir(join(jiniPluginSource, 'expo-rn', 'skills'), { withFileTypes: true }))
     .filter(row => row.isDirectory()).map(row => row.name).sort();
   assert.equal(platformGuidancePrompt({ platform: 'expo', toolIds: [], expoSkills: pinned }), '');
+  const everywhere = ['how-jenzi-works / how-jenzi-works', 'software-engineering / software-engineering', 'software-engineering / orc-bash', 'software-engineering / coding-foundations'];
   const expected = {
-    linked: { include: ['agent_plugin_react', 'agent_plugin_expo_rn', 'expo-project-structure', ...orcBash], exclude: ['feature-slice-design'] },
-    react: { include: ['agent_plugin_react', ...orcBash], exclude: ['agent_plugin_expo_rn', 'feature-slice-design'] },
-    expo: { include: ['agent_plugin_expo_rn', 'expo-project-structure', ...orcBash], exclude: ['feature-slice-design'] },
+    linked: { include: ['react / react', 'expo-rn / expo-rn', 'expo-rn / expo-project-structure', 'react / frontend-react-orcbash', ...everywhere], exclude: ['feature-slice-design'] },
+    react: { include: ['react / react', 'react / frontend-react-orcbash', ...everywhere], exclude: ['expo-rn / expo-rn', 'feature-slice-design'] },
+    // An Expo-only app skips the React Orc-BASH guide (owner 12-14).
+    expo: { include: ['expo-rn / expo-rn', 'expo-rn / expo-project-structure', ...everywhere], exclude: ['react / frontend-react-orcbash', 'feature-slice-design'] },
   };
   for (const [platform, { include, exclude }] of Object.entries(expected)) {
     const { id: appId } = await call('apps.create', { name: `Structure guidance ${platform}`, platform });
@@ -168,15 +170,20 @@ test('React web and Expo app turns are briefed to read their Orc-BASH structure 
     const launch = rows.find(row => row.args);
     assert.ok(launch, `${platform}: no engine launch recorded`);
     // The overlay travels as a CLI flag or, without one, ahead of the user message.
-    const brief = /read its structure guidance: (.*?)\. Follow it/.exec(JSON.stringify(launch.args) + launch.prompt)?.[1];
-    assert.ok(brief, `${platform}: the system prompt names no structure guidance`);
-    for (const needle of include) assert.ok(brief.includes(needle), `${platform}: structure guidance omits ${needle}: ${brief}`);
-    for (const needle of exclude) assert.ok(!brief.includes(needle), `${platform}: structure guidance names ${needle}`);
     const overlay = JSON.stringify(launch.args) + launch.prompt;
+    assert.match(overlay, /REQUIRED GUIDES, already loaded for this turn/, `${platform}: the required guides are not in the prompt`);
+    assert.match(overlay, /Shared rules and logic go in core\/, never in a face\./, `${platform}: the core/ rule left the prompt`);
+    assert.doesNotMatch(overlay, /could not be loaded/, `${platform}: a required guide failed to load`);
+    for (const needle of include) assert.ok(overlay.includes(`### ${needle}\\n`), `${platform}: required guides omit ${needle}`);
+    for (const needle of exclude) assert.ok(!overlay.includes(needle), `${platform}: the prompt names ${needle}`);
+    // Only the Jenzi guide's app kinds and routing table travel in the prompt; its pitfalls stay a tool read away.
+    assert.match(overlay, /Excerpt of the Jenzi guide/, `${platform}: the Jenzi guide is not the excerpt`);
+    assert.doesNotMatch(overlay, /## Pitfalls/, `${platform}: the whole Jenzi guide is in the prompt`);
+    assert.doesNotMatch(overlay, /read its structure guidance:/, `${platform}: the prompt still asks to re-read guides it carries`);
     const menu = /Available Expo skills: ([a-z0-9, -]+)\./.exec(overlay)?.[1];
     if (platform === 'react') assert.equal(menu, undefined);
     else {
-      assert.deepEqual(menu?.split(', '), pinned);
+      assert.deepEqual(menu?.split(', '), pinned, `${platform}: the Expo skill menu is missing from the app turn`);
       const delivered = rows.filter(row => row.pluginId === 'expo-rn').map(({ skillResult }) => {
         assert.ok(!skillResult.isError);
         const envelope = skillResult.structuredContent ?? JSON.parse(skillResult.content[0].text);
@@ -192,10 +199,11 @@ test('React web and Expo app turns are briefed to read their Orc-BASH structure 
     }
     assert.match(overlay, /Ask the owner before you download, publish, send, spend, or delete/, `${platform}: the owner-approval rule left the prompt`);
     assert.match(overlay, /where to land/, `${platform}: the prompt no longer points to the Jenzi guide for landing`);
-    for (const oneOff of [/Expo Go/, /make apps\.open your last tool call/, /If you mix both/, /import React for JSX/, /Use relative imports/]) {
+    // The injected guides now carry Expo Go and React notes on purpose, so only rules found in no guide are checked here.
+    for (const oneOff of [/make apps\.open your last tool call/, /If you mix both/, /Use relative imports/]) {
       assert.doesNotMatch(overlay, oneOff, `${platform}: the one-off rule ${oneOff} is still in the chat prompt`);
     }
-    for (const [pluginId, version] of [['react', '0.1.0'], ['expo-rn', '0.1.0'], ['software-engineering', '0.4.1']]) {
+    for (const [pluginId, version] of [['react', '0.1.1'], ['expo-rn', '0.1.0'], ['software-engineering', '0.4.2']]) {
       const result = rows.find(row => row.pluginId === pluginId)?.skillResult;
       assert.ok(result && !result.isError, `${platform}/${pluginId}: ${JSON.stringify(result)?.slice(0, 550)}`);
       const { status, output } = result.structuredContent ?? JSON.parse(result.content[0].text);
