@@ -682,3 +682,70 @@ test('history verification leaves a cold SDK download and first phone session un
     reloads = 0;
   }
 });
+
+test('cold phone cases require a scoped SDK answer before the exact revision', { timeout: 60_000 }, async t => {
+  const { readyPhone } = await import('./checks.mjs');
+  const { observePhoneSetup } = await import('./phone-setup.mjs');
+  const { expoDependencies } = await import('../../apps/shell/server/starter.ts');
+  const check = await startCheck({ headless: true, onWatchdog: () => {} });
+  t.after(() => check.close());
+  // Browser-only fixture. The real, scripted repair test above also exercises the shell and CLI boundary.
+  const url = 'http://127.0.0.1:5830';
+  for (const [id, platform, edit] of [
+    ['expo-notes', 'expo'], ['one-app-two-faces', 'linked'],
+    ['lobby-phone-then-app-chat', 'expo', true], ['lobby-both-beyond-the-starter', 'linked', true],
+    ['phone-bundle-error', 'expo'],
+  ]) await t.test(id, async () => {
+    const page = await check.page();
+    const prompted = platform === 'expo' && id !== 'phone-bundle-error';
+    const result = { evidence: [], approvals: [] };
+    const context = { page, result, url, item: { checks: ['ios-bundle'] } };
+    observePhoneSetup(context);
+    let answers = 0;
+    await page.route('**/*', async route => {
+      const request = route.request();
+      if (request.url() === url + '/api/tools/call') {
+        const { tool, input } = request.postDataJSON();
+        assert.equal(input.id, id);
+        if (tool === 'workspace.expo_answer') answers++;
+        return route.fulfill({ json: {} });
+      }
+      if (request.url() !== url + '/workspace?app=' + id) return route.abort();
+      return route.fulfill({ contentType: 'text/html', body: `<button role="tab" onclick="document.querySelector('details')?.setAttribute('open', '')">Phone</button>
+        <section aria-label="Real phone preview"></section>
+        <details class="expo-download-approval" ${platform === 'expo' ? 'open' : ''}><summary>Download</summary>
+        <iframe title="Expo download approval" sandbox="allow-scripts" srcdoc="<p>Expo SDK ${expoDependencies.expo}</p>
+        <p>https://registry.npmjs.org/</p><button onclick='parent.postMessage(1, &quot;*&quot;)'>Download once</button>"></iframe></details>
+        <script>
+          const panel = document.querySelector('section');
+          const call = tool => fetch('/api/tools/call', {method:'POST',headers:{'content-type':'application/json'},
+            body:JSON.stringify({tool,input:{id:${JSON.stringify(id)},decision:'download',token:'private-value'}})});
+          async function start(revision) { await call('workspace.phone_preview'); panel.dataset.checkedRevision=revision; panel.textContent="Bundle checked"; }
+          function offer(action, revision) {
+            const button = document.createElement('button');
+            button.textContent = action + ' phone preview';
+            button.onclick = () => start(revision);
+            panel.replaceChildren(button);
+          }
+          window.addEventListener('message', async () => {
+            await call('workspace.expo_answer');
+            document.querySelector('details').remove();
+            if (${prompted}) offer('Start', 'first'); else start('first');
+          });
+        </script>` });
+    });
+    await page.goto(url + '/workspace?app=' + id);
+    const source = { id, platform, revision: { revisionId: 'first' } };
+    await readyPhone(context, source, { prompted, timeoutMs: 3000 });
+    if (edit) {
+      await page.evaluate(linked => linked ? window.start('second') : window.offer('Restart', 'second'), platform === 'linked');
+      await readyPhone(context, { ...source, revision: { revisionId: 'second' } }, { restart: prompted, timeoutMs: 3000 });
+    }
+    assert.equal(answers, 1);
+    assert.deepEqual(result.approvals, ['Download once']);
+    assert.equal(result.sdkApprovedFor, id);
+    assert.ok(result.evidence.includes('workspace.phone_preview HTTP 200'));
+    assert.doesNotMatch(JSON.stringify(result), /private-value/);
+    await page.close();
+  });
+});

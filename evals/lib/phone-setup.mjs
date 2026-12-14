@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import { expoDependencies } from '../../apps/shell/server/starter.ts';
 
+// A detached frame, a service worker or another app must never supply a receipt.
+function ownerOperation(reply, page, url) {
+  if (page.isClosed() || reply.url() !== url + '/api/tools/call') return;
+  const request = reply.request();
+  if (request.method() !== 'POST' || request.serviceWorker() || request.isNavigationRequest()) return;
+  try {
+    if (request.frame() === page.mainFrame()) return request.postDataJSON();
+  } catch { /* The request lost its frame or did not carry a JSON operation. */ }
+}
+
 /** Handle only the current app's owner-shell SDK card, once the Phone face is open. */
 export async function approvePhoneSdk({ page, result, id, url }) {
   const here = new URL(page.url());
@@ -17,9 +27,7 @@ export async function approvePhoneSdk({ page, result, id, url }) {
   result.evidence.push('Expo SDK · owner card visible');
   const [response] = await Promise.all([
     page.waitForResponse(reply => {
-      const request = reply.request();
-      if (reply.url() !== url + '/api/tools/call' || request.frame() !== page.mainFrame() || request.method() !== 'POST') return false;
-      const payload = request.postDataJSON();
+      const payload = ownerOperation(reply, page, url);
       return payload?.tool === 'workspace.expo_answer' && payload.input?.id === id && payload.input.decision === 'download';
     }, { timeout: 105_000 }),
     card.getByRole('button', { name: 'Download once', exact: true }).click({ timeout: 10_000 }),
@@ -36,10 +44,7 @@ export function observePhoneSetup({ page, result, url }) {
   const stages = new Set(['workspace.preview', 'workspace.expo_offer', 'workspace.phone_preview']);
   const recorded = new Set();
   page.on('response', reply => {
-    const request = reply.request();
-    if (reply.url() !== url + '/api/tools/call' || request.method() !== 'POST' ||
-        request.serviceWorker() || request.frame() !== page.mainFrame()) return;
-    const payload = request.postDataJSON();
+    const payload = ownerOperation(reply, page, url);
     if (!stages.has(payload?.tool)) return;
     const line = payload.tool + ' HTTP ' + reply.status();
     if (recorded.size < 12 && !recorded.has(line)) {

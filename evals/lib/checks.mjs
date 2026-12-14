@@ -158,13 +158,19 @@ export async function checkedPanel(page, revision, { prompted, restart, recovere
   assert.equal(after.checkedRevision, revision, phonePanelEvidence({ expected: revision, before, after, label: 'checked revision wait' }));
 }
 
-async function currentPhone({ page, result, item, url }, source, options) {
+export async function readyPhone({ page, result, item, url }, source, options) {
   const revision = source.revision.revisionId;
   if (source.platform === 'linked') await page.getByRole('tab', { name: 'Phone', exact: true }).click();
   if (item?.checks.includes('ios-bundle') && result.sdkApprovedFor !== source.id) {
     await approvePhoneSdk({ page, result, id: source.id, url });
   }
   await checkedPanel(page, revision, options);
+}
+
+async function currentPhone(context, source, options) {
+  const { page, result } = context;
+  const revision = source.revision.revisionId;
+  await readyPhone(context, source, options);
   const qr = await readQr(page);
   assertPlainExpoUrl(qr);
   assertQrPort(qr);
