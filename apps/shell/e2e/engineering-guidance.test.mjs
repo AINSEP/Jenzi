@@ -154,10 +154,10 @@ test('React web and Expo app turns carry their required guides and Orc-BASH stru
   assert.equal(platformGuidancePrompt({ platform: 'expo', toolIds: [], expoSkills: pinned }), '');
   const everywhere = ['how-jenzi-works / how-jenzi-works', 'software-engineering / software-engineering', 'software-engineering / orc-bash', 'software-engineering / coding-foundations'];
   const expected = {
-    linked: { include: ['react / react', 'expo-rn / expo-rn', 'expo-rn / expo-project-structure', 'react / frontend-react-orcbash', ...everywhere], exclude: ['feature-slice-design'] },
-    react: { include: ['react / react', 'react / frontend-react-orcbash', ...everywhere], exclude: ['expo-rn / expo-rn', 'feature-slice-design'] },
+    linked: { include: ['react / react', 'expo-rn / expo-rn', 'expo-rn / expo-project-structure', 'react / frontend-react-orcbash', ...everywhere], exclude: ['react / feature-slice-design'] },
+    react: { include: ['react / react', 'react / frontend-react-orcbash', ...everywhere], exclude: ['expo-rn / expo-rn', 'react / feature-slice-design'] },
     // An Expo-only app skips the React Orc-BASH guide (owner 12-14).
-    expo: { include: ['expo-rn / expo-rn', 'expo-rn / expo-project-structure', ...everywhere], exclude: ['react / frontend-react-orcbash', 'feature-slice-design'] },
+    expo: { include: ['expo-rn / expo-rn', 'expo-rn / expo-project-structure', ...everywhere], exclude: ['react / frontend-react-orcbash', 'react / feature-slice-design'] },
   };
   for (const [platform, { include, exclude }] of Object.entries(expected)) {
     const { id: appId } = await call('apps.create', { name: `Structure guidance ${platform}`, platform });
@@ -175,7 +175,8 @@ test('React web and Expo app turns carry their required guides and Orc-BASH stru
     assert.match(overlay, /Shared rules and logic go in core\/, never in a face\./, `${platform}: the core/ rule left the prompt`);
     assert.doesNotMatch(overlay, /could not be loaded/, `${platform}: a required guide failed to load`);
     for (const needle of include) assert.ok(overlay.includes(`### ${needle}\\n`), `${platform}: required guides omit ${needle}`);
-    for (const needle of exclude) assert.ok(!overlay.includes(needle), `${platform}: the prompt names ${needle}`);
+    // A guide's own text may mention another skill; only a loaded guide heading counts as the prompt carrying it.
+    for (const needle of exclude) assert.ok(!overlay.includes(`### ${needle}\\n`), `${platform}: the prompt carries ${needle}`);
     // Only the Jenzi guide's app kinds and routing table travel in the prompt; its pitfalls stay a tool read away.
     assert.match(overlay, /Excerpt of the Jenzi guide/, `${platform}: the Jenzi guide is not the excerpt`);
     assert.doesNotMatch(overlay, /## Pitfalls/, `${platform}: the whole Jenzi guide is in the prompt`);
