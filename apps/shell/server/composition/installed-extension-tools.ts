@@ -26,7 +26,9 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
   let guidanceIds = '';
   let guidancePrompt = '';
   let platformPrompt: (platform?: string) => string = () => '';
-  let requiredGuidance: (input: { platform?: string; runId: string }) => Promise<string> = async () => '';
+  let skillMenu: (platform?: string) => string = () => '';
+  let requiredGuidance: (input: { platform?: string; runId?: string }) => Promise<string> = async () => '';
+  let guidanceBound = false;
   const guidance = createSkillRefresher({
     load: async () => guidanceSeed ? [await loadJenziGuidance({ seed: guidanceSeed, ownerId })] : [],
     replace: ({ tools: [snapshot] }) => {
@@ -40,7 +42,11 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
       guidanceIds = ids;
       guidancePrompt = snapshot?.prompt ?? '';
       platformPrompt = snapshot?.platformPrompt ?? (() => '');
-      requiredGuidance = snapshot?.requiredGuidance ?? (async () => '');
+      skillMenu = snapshot?.skillMenu ?? (() => '');
+      // Each refresh builds a new snapshot. While the pinned ids are unchanged keep the first one, so its cached guide text
+      // survives and the guides are not re-read on every turn.
+      if (changed || !guidanceBound) requiredGuidance = snapshot?.requiredGuidance ?? (async () => '');
+      guidanceBound = true;
       return changed;
     },
   });
@@ -102,8 +108,9 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
     async guidancePrompt(platform?: string) {
       await refreshGuidance();
       if (!platform) return guidancePrompt;
-      const required = await requiredGuidance({ platform, runId: 'turn-guidance' });
-      return required ? `${guidancePrompt} ${required}` : guidancePrompt;
+      const required = await requiredGuidance({ platform });
+      // The required guides carry the structure text; the Expo skill menu still tells the model which others exist.
+      return [guidancePrompt, required, skillMenu(platform).trim()].filter(Boolean).join(' ');
     },
     async prepare({ onConfirm }: Pick<AgentToolScope, 'onConfirm'> = {}) {
       await Promise.all([refreshSkills(), refreshGuidance()]);

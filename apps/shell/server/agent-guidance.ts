@@ -45,11 +45,13 @@ const pointer = (pluginId: string, skill: string) =>
   `execute_readonly_delegated_tool(${JSON.stringify({ toolId: `agent_plugin_${pluginId.replaceAll('-', '_')}`, input: { skill } })})`;
 // Structure guidance each app platform must read before it writes code. Only registered tools are named.
 // Owner 12-10: React and Expo apps use Orc-BASH, so feature-slice-design is left out as a competing layout.
-const orcBash = [['react', 'frontend-react-orcbash'], ['software-engineering', 'orc-bash'], ['software-engineering', 'coding-foundations']] as const;
+// The React-specific Orc-BASH guide is left out of an Expo-only app: it would add react-dom habits to a phone app.
+const orcBashCore = [['software-engineering', 'orc-bash'], ['software-engineering', 'coding-foundations']] as const;
+const orcBashReact = [['react', 'frontend-react-orcbash'], ...orcBashCore] as const;
 const platformSkills: Partial<Record<string, readonly (readonly [string, string])[]>> = {
-  react: [['react', 'react'], ...orcBash],
-  expo: [['expo-rn', 'expo-rn'], ['expo-rn', 'expo-project-structure'], ...orcBash],
-  linked: [['react', 'react'], ['expo-rn', 'expo-rn'], ['expo-rn', 'expo-project-structure'], ...orcBash],
+  react: [['react', 'react'], ...orcBashReact],
+  expo: [['expo-rn', 'expo-rn'], ['expo-rn', 'expo-project-structure'], ...orcBashCore],
+  linked: [['react', 'react'], ['expo-rn', 'expo-rn'], ['expo-rn', 'expo-project-structure'], ...orcBashReact],
   vue: [['software-engineering', 'coding-foundations']],
 };
 
@@ -61,12 +63,18 @@ export function platformGuidancePrompt({ platform, toolIds, expoSkills = [] }: {
   const reads = (platformSkills[platform ?? ''] ?? [])
     .filter(([pluginId]) => registered.has(toolIdOf(pluginId)))
     .map(([pluginId, skill]) => pointer(pluginId, skill));
-  // The active, digest-checked plugin supplies the whole menu. Load Markdown only for the skills a task needs.
-  const mobile = (platform === 'expo' || platform === 'linked') && registered.has('agent_plugin_expo_rn');
-  const menu = mobile && expoSkills.length ? ` Read the relevant skills with agent_plugin_expo_rn. Available Expo skills: ${expoSkills.join(', ')}.` : '';
   return reads.length
-    ? `Before you create or restructure code in this ${platform} app, read its structure guidance: ${reads.join(', ')}. Follow it over generic habits.${menu}`
+    ? `Before you create or restructure code in this ${platform} app, read its structure guidance: ${reads.join(', ')}. Follow it over generic habits.${expoSkillMenu({ platform, toolIds, expoSkills })}`
     : '';
+}
+
+/**
+ * The Expo skills a phone app may read on demand. The active, digest-checked plugin supplies the whole menu; only the
+ * skills a task needs are loaded. An app turn already carries the required guides, so it adds only this menu.
+ */
+export function expoSkillMenu({ platform, toolIds, expoSkills = [] }: { platform?: string; toolIds: readonly string[]; expoSkills?: readonly string[] }) {
+  const mobile = (platform === 'expo' || platform === 'linked') && toolIds.includes('agent_plugin_expo_rn');
+  return mobile && expoSkills.length ? ` Read the relevant skills with agent_plugin_expo_rn. Available Expo skills: ${expoSkills.join(', ')}.` : '';
 }
 
 // Owner 12-14 ("Why would opening those be optional?"): the Stillwave build read only ui-ux-design and never saw the
@@ -78,6 +86,18 @@ const requiredEverywhere = [['how-jenzi-works', 'how-jenzi-works'], ['software-e
 export function requiredGuideReads({ platform }: { platform?: string }): (readonly [string, string])[] {
   const all = [...requiredEverywhere, ...(platformSkills[platform ?? ''] ?? [])];
   return all.filter(([plugin, skill], index) => all.findIndex(([otherPlugin, otherSkill]) => otherPlugin === plugin && otherSkill === skill) === index);
+}
+
+/**
+ * The part of the Jenzi guide an app turn needs: the app kinds and faces layout, then the routing table. The rest
+ * (sidebar, admin, local access, pitfalls) stays one `agent_plugin_how_jenzi_works` read away. Falls back to the whole guide
+ * if the headings move, so a reworded guide never leaves a turn with nothing.
+ */
+export function jenziGuideExcerpt(markdown: string) {
+  const kinds = /^\*\*App kinds and Preview\.\*\*[\s\S]*?(?=^\*\*(?!App kinds)|^## )/m.exec(markdown)?.[0];
+  const routing = /^## Routing table\n[\s\S]*?(?=^## |(?![\s\S]))/m.exec(markdown)?.[0];
+  if (!kinds || !routing) return markdown;
+  return `${kinds.trim()}\n\n${routing.trim()}\n\n(Excerpt of the Jenzi guide. Read the rest with agent_plugin_how_jenzi_works when a task needs it.)`;
 }
 
 /** The system-prompt block holding the guides' text. A guide that could not load is named, so the model must say so instead of guessing. */
@@ -205,24 +225,36 @@ export async function loadJenziGuidance({ seed, ownerId }: { seed: GuidanceSeed;
   const refs = await lifecycle.resolveAgentPluginRefs({ workspaceLayout, pluginRefIds: sources.map(({ pluginId }) => pluginId) });
   const byToolId = new Map(registrations.map(registration => [registration.descriptor.id, registration]));
   /** Read the required guides through the same gate and handler the model's own read would use, so a disabled plugin stays off. */
-  async function requiredGuidance({ platform, runId }: { platform?: string; runId: string }) {
-    const loaded: { pluginId: string; skill: string; text: string }[] = [];
-    const missing: (readonly [string, string])[] = [];
+  async function readRequiredGuides({ platform }: { platform?: string }) {
     const principal = { id: ownerId, roles: ['owner'] };
-    for (const [pluginId, skill] of requiredGuideReads({ platform })) {
+    const results = await Promise.all(requiredGuideReads({ platform }).map(async ([pluginId, skill]) => {
       const registration = byToolId.get(toolIdOf(pluginId));
-      const context = { executionId: `guidance-${pluginId}-${skill}`, principal, run: { id: runId }, input: { skill }, signal: AbortSignal.timeout(5_000) };
+      const context = { executionId: `guidance-${pluginId}-${skill}`, principal, run: { id: 'required-guidance' }, input: { skill }, signal: AbortSignal.timeout(5_000) };
       try {
         if (!registration || await registration.policy.authorize({ principal, run: context.run, tool: registration.descriptor, input: context.input }) !== 'allow') throw new Error('unavailable');
         const result = await registration.handler(context, {}) as { guidance?: unknown; skillName?: unknown };
         if (result.skillName !== skill || typeof result.guidance !== 'string' || !result.guidance.length) throw new Error('empty');
-        loaded.push({ pluginId, skill, text: result.guidance });
-      } catch { missing.push([pluginId, skill]); }
-    }
-    return formatRequiredGuides({ loaded, missing });
+        return { pluginId, skill, text: pluginId === 'how-jenzi-works' ? jenziGuideExcerpt(result.guidance) : result.guidance };
+      } catch { return [pluginId, skill] as const; }
+    }));
+    const loaded = results.filter((row): row is { pluginId: string; skill: string; text: string } => !Array.isArray(row));
+    const missing = results.filter((row): row is readonly [string, string] => Array.isArray(row));
+    return { text: formatRequiredGuides({ loaded, missing }), complete: missing.length === 0 };
+  }
+  // The bundles are digest-pinned for this snapshot, so the formatted text is read once per platform and reused. A guide
+  // that failed to load is not remembered, so the next turn tries again.
+  const formatted = new Map<string, string>();
+  async function requiredGuidance({ platform }: { platform?: string; runId?: string }) {
+    const key = platform ?? '';
+    const cached = formatted.get(key);
+    if (cached !== undefined) return cached;
+    const { text, complete } = await readRequiredGuides({ platform });
+    if (complete) formatted.set(key, text);
+    return text;
   }
   const navigationHint = refs.ok && refs.promptPrefix ? refs.promptPrefix : `Available guidance tool IDs: ${toolIds.join(', ')}.`;
-  return { registrations, toolIds, requiredGuidance, platformPrompt: (platform?: string) => platformGuidancePrompt({ platform, toolIds, expoSkills }), prompt: toolIds.length
+  return { registrations, toolIds, requiredGuidance, skillMenu: (platform?: string) => expoSkillMenu({ platform, toolIds, expoSkills }),
+    platformPrompt: (platform?: string) => platformGuidancePrompt({ platform, toolIds, expoSkills }), prompt: toolIds.length
     ? `Use execute_readonly_delegated_tool to load guidance when it applies. Before building or restyling any screen, read ui-ux-design and the relevant skills from agent_plugin_ui_ux_design. For a software engineering task, use the engineering router or a relevant named skill. For work inside Jenzi, use the Jenzi guide. ${navigationHint}`
     : '' };
 }

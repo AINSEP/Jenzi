@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { loadJenziGuidance, seedJenziGuidance } from '../server/agent-guidance.ts';
 
 // Loads the real reviewed guides when the pinned Jini checkout is present (CI and the owner's Mac).
@@ -25,4 +25,24 @@ it.skipIf(!present)('puts the real guide text into an app turn for react and exp
     expect(prompt, platform).not.toContain('could not be loaded');
   }
   expect(await guidance.requiredGuidance({ platform: 'expo', runId: 'test-run' })).toContain('### expo-rn / expo-project-structure');
+}, 60_000);
+
+it.skipIf(!present)('reads the guides once per platform and keeps the how-jenzi-works excerpt, not the whole guide', async () => {
+  const seed = await seedJenziGuidance({ dataDir: mkdtempSync(join(tmpdir(), 'jenzi-guides-')), repoRoot });
+  const guidance = await loadJenziGuidance({ seed, ownerId: 'jenzi-operator' });
+  const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+  try {
+    const first = await guidance.requiredGuidance({ platform: 'expo', runId: 'test-run' });
+    const reads = info.mock.calls.length;
+    expect(reads).toBeGreaterThan(0);
+    expect(await guidance.requiredGuidance({ platform: 'expo', runId: 'test-run' })).toBe(first);
+    expect(info.mock.calls.length, 'a second turn must not re-read the guides').toBe(reads);
+    expect(first).toContain('Shared rules and logic go in core/, never in a face.');
+    expect(first).toContain('Excerpt of the Jenzi guide');
+    expect(first).not.toContain('## Pitfalls');
+    expect(first).not.toContain('react / frontend-react-orcbash');
+    expect(await guidance.requiredGuidance({ platform: 'react', runId: 'test-run' })).toContain('### react / frontend-react-orcbash');
+    expect(guidance.skillMenu('expo')).toContain('Available Expo skills:');
+    expect(guidance.skillMenu('react')).toBe('');
+  } finally { info.mockRestore(); }
 }, 60_000);

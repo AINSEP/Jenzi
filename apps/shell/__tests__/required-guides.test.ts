@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { formatRequiredGuides, requiredGuideReads } from '../server/agent-guidance.ts';
+import { expoSkillMenu, formatRequiredGuides, jenziGuideExcerpt, requiredGuideReads } from '../server/agent-guidance.ts';
 
 const ids = (platform?: string) => requiredGuideReads({ platform }).map(([plugin, skill]) => `${plugin}/${skill}`);
 
@@ -8,6 +8,22 @@ it('every app turn carries the Jenzi guide, the engineering router and its platf
   expect(ids('react')).toEqual(expect.arrayContaining(['how-jenzi-works/how-jenzi-works', 'software-engineering/software-engineering', 'react/react']));
   expect(ids('expo')).toEqual(expect.arrayContaining(['how-jenzi-works/how-jenzi-works', 'software-engineering/software-engineering', 'expo-rn/expo-rn', 'expo-rn/expo-project-structure']));
   expect(ids('linked')).toEqual(expect.arrayContaining(['react/react', 'expo-rn/expo-rn']));
+});
+
+it('keeps the React Orc-BASH guide out of an Expo-only turn', () => {
+  expect(ids('expo')).not.toContain('react/frontend-react-orcbash');
+  expect(ids('expo')).toEqual(expect.arrayContaining(['software-engineering/orc-bash', 'software-engineering/coding-foundations']));
+  expect(ids('react')).toContain('react/frontend-react-orcbash');
+  expect(ids('linked')).toContain('react/frontend-react-orcbash');
+});
+
+it('gives an app turn the Expo skill menu only for a phone app whose plugin is registered', () => {
+  const toolIds = ['agent_plugin_expo_rn'];
+  const expoSkills = ['expo-dev-client', 'eas-workflows'];
+  expect(expoSkillMenu({ platform: 'expo', toolIds, expoSkills })).toContain('Available Expo skills: expo-dev-client, eas-workflows.');
+  expect(expoSkillMenu({ platform: 'linked', toolIds, expoSkills })).toContain('Available Expo skills:');
+  expect(expoSkillMenu({ platform: 'react', toolIds, expoSkills })).toBe('');
+  expect(expoSkillMenu({ platform: 'expo', toolIds: [], expoSkills })).toBe('');
 });
 
 it('reads each guide once, even when two platforms share a skill', () => {
@@ -32,4 +48,15 @@ it('no longer tells an older src/ app to keep its paths, and says how to move it
     expect(text).toMatch(/src\/rules\//);
   }
   expect(guideFile('skills/how-jenzi-works/SKILL.md')).toMatch(/Moving an older `src\/` app onto the faces layout[^\n]*never tell the owner to "restore"/);
+});
+
+it('injects only the app kinds and routing table of the Jenzi guide, not its admin pages or pitfalls', () => {
+  const skill = guideFile('skills/how-jenzi-works/SKILL.md');
+  const excerpt = jenziGuideExcerpt(skill);
+  expect(excerpt).toContain('**App kinds and Preview.**');
+  expect(excerpt).toMatch(/shared rules in `core\/`/);
+  expect(excerpt).toMatch(/\| Request \| Tool or page \|/);
+  for (const dropped of ['## Pitfalls', '## Local access', '**Sidebar tabs.**', '**Administration.**']) expect(excerpt).not.toContain(dropped);
+  expect(excerpt.length).toBeLessThan(skill.length * 0.6);
+  expect(jenziGuideExcerpt('No known headings here.')).toBe('No known headings here.');
 });
