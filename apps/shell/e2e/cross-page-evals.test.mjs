@@ -263,7 +263,7 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   assert.deepEqual(original, { platform: 'react', files: Object.keys(initial.files) });
   const output = toolOutput(edit.results[2], 'workspace.write_files');
   assert.equal(output.built, true);
-  assert.deepEqual([...output.changed].sort(), ['jenzi.json', 'package.json', 'web/index.html', sourcePath]);
+  assert.deepEqual([...output.changed].sort(), ['core/ports.ts', 'jenzi.json', 'oxlint.json', 'package.json', 'tsconfig.json', 'web/index.html', sourcePath]);
   const failed = await call('workspace.read_source', { id });
   assert.notEqual(failed.revision.revisionId, initial.revision.revisionId, 'Edited Preview refreshes in place');
   assert.equal(failed.files[sourcePath], broken);
@@ -399,7 +399,7 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   const marker = JSON.parse(github.files.get(github.folder + '/jenzi-source.json'));
   assert.deepEqual([marker.appId, marker.revision, marker.digest], [id, saved.revision.revisionId, plan.digest]);
   assert.equal(github.files.get(github.folder + '/' + sourcePath).toString(), bytes);
-  assert.deepEqual(marker.files.map(file => file.path), ['package.json', 'web/index.html', sourcePath]);
+  assert.deepEqual(marker.files.map(file => file.path), ['core/ports.ts', 'oxlint.json', 'package.json', 'tsconfig.json', 'web/index.html', sourcePath]);
   for (const file of marker.files) {
     const blob = github.files.get(github.folder + '/' + file.path);
     assert.equal(blob.length, file.bytes);

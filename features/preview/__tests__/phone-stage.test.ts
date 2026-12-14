@@ -30,12 +30,12 @@ async function listFiles(root: string, dir = root): Promise<string[]> {
 async function stage(files: Record<string, string>, layout: 'src' | 'faces') {
   const dataDir = await mkdtemp(join(tmpdir(), 'jenzi-phone-stage-'));
   dirs.push(dataDir);
-  let seen: { cwd: string; root: string; files: string[]; appJson: unknown; metro: string } | undefined;
+  let seen: { core?: string[]; cwd: string; root: string; files: string[]; appJson: unknown; metro: string } | undefined;
   const runPhone: PreviewPhoneRunner = async ({ stage: prepareStage, send }) => {
     const { cwd } = await prepareStage({ signal: new AbortController().signal });
     const root = join(dataDir, 'expo', 'phone', (await readdir(join(dataDir, 'expo', 'phone')))[0]!);
     const base = relative(root, cwd);
-    seen = { cwd: base, root, files: await listFiles(root), appJson: JSON.parse(await readFile(join(cwd, 'app.json'), 'utf8')),
+    seen = { core: layout === 'faces' ? await readdir(join(root, 'core')) : undefined, cwd: base, root, files: await listFiles(root), appJson: JSON.parse(await readFile(join(cwd, 'app.json'), 'utf8')),
       metro: await readFile(join(cwd, 'metro.config.cjs'), 'utf8') };
     send('exp://192.0.2.10:8081');
   };
@@ -60,6 +60,11 @@ describe('a Mobile app on the phone', () => {
     // Metro must watch core/, or it cannot resolve ../../core imports, and core/ keeps Both's platform import ban.
     expect(seen.metro).toContain('config.watchFolders = [core, modules];');
     expect(seen.metro).toContain('core/ cannot import');
+  });
+
+  it('creates the Metro watch folder for a Web app that added Phone without shared files', async () => {
+    const seen = await stage({ 'mobile/src/App.tsx': 'export default function App() { return null; }' }, 'faces');
+    expect(seen.core).toEqual([]);
   });
 
   it('refuses a faces app whose only App.tsx is in core/', async () => {

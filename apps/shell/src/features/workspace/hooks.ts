@@ -67,8 +67,9 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
   const preferredPath = snapshot?.platform === 'linked' ? (Object.hasOwn(files, 'packages/core/logic.ts') ? 'packages/core/logic.ts' : 'core/logic.ts')
     : snapshot?.platform === 'vue' ? 'src/main.js'
       : sourceLayouts[sourceLayout(Object.keys(files))][snapshot?.platform === 'expo' ? 'expo' : 'react'].app;
+  const webEntry = sourceLayouts[sourceLayout(Object.keys(files))].react.entry;
   const path = selectedPath ?? (Object.hasOwn(files, preferredPath) ? preferredPath
-    : Object.keys(files).find(isEditableSourcePath) ?? preferredPath);
+    : Object.hasOwn(files, webEntry) ? webEntry : Object.keys(files).find(isEditableSourcePath) ?? preferredPath);
   const draft = drafts.get(path);
   const file = tab === 'Code' && Object.hasOwn(files, path) ? path : undefined;
   usePageDetails(route ?? workspaceLandingPath(id), { appId: id, tab: workbenchTabId(tab), file, selection: file ? { type: 'file', id: file } : undefined });

@@ -73,6 +73,8 @@ export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone
           + "const phoneModules = require('node:fs').realpathSync(resolve(__dirname, 'node_modules'));\n"
           + 'config.watchFolders = [phoneModules]; config.resolver.nodeModulesPaths = [phoneModules];\n';
         const staged = { ...projectFiles, [appPath]: JSON.stringify(config), [configPath]: metro };
+        // A pre-ports Web app may have no shared files yet. Metro requires every watch folder to exist.
+        if (onFaces) await mkdir(join(root, faces.core), { recursive: true });
         await symlink(modules, join(root, 'node_modules'), 'dir');
         await Promise.all(Object.entries(staged).map(async ([path, content]) => {
           const dest = join(root!, path);

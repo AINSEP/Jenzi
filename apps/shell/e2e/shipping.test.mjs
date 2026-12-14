@@ -96,7 +96,7 @@ test('downloads the selected app revision', { timeout: 120_000 }, async t => {
   };
   try {
     const files = extract('-Z1').trim().split('\n').sort();
-    assert.deepEqual(files, ['package.json', 'web/index.html', 'web/src/main.jsx']);
+    assert.deepEqual(files, ['core/ports.ts', 'oxlint.json', 'package.json', 'tsconfig.json', 'web/index.html', 'web/src/main.jsx']);
     assert.match(extract('-p', 'web/src/main.jsx'), /Selected app marker/);
     assert.match(extract('-p', 'web/index.html'), /src\/main\.jsx/);
     const pkg = JSON.parse(extract('-p', 'package.json'));
@@ -493,7 +493,7 @@ test('push requires its own approval and pins the source and tip', { timeout: 36
   assert.equal(digest, fresh.digest);
   assert.equal(revision, fresh.revision);
   assert.match(JSON.parse(github.files.get(prefix + 'package.json')).dependencies.react, /^\d+\.\d+\.\d+$/);
-  assert.deepEqual(files.map(({ path }) => path), ['package.json', 'web/index.html', 'web/src/main.jsx']);
+  assert.deepEqual(files.map(({ path }) => path), ['core/ports.ts', 'oxlint.json', 'package.json', 'tsconfig.json', 'web/index.html', 'web/src/main.jsx']);
   assert.deepEqual([...github.files.keys()], ['README.md', ...files.map(({ path }) => prefix + path), prefix + 'jenzi-source.json']);
   for (const { path, bytes, sha256 } of files) {
     const actual = github.files.get(prefix + path);

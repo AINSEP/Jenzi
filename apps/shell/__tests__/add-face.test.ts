@@ -3,7 +3,7 @@ import { appFaces, facesManifestPath, sourceLayout } from '../composition/app-ca
 import { createFacePlanner } from '../server/add-face.ts';
 import { appFacesFiles, appFiles, expoDependencies, expoFacesFiles } from '../server/starter.ts';
 
-const { planFaceAddition } = createFacePlanner({ appFaces, facesManifestPath, sourceLayout });
+const { planFaceAddition, facesScaffold } = createFacePlanner({ appFaces, facesManifestPath, sourceLayout });
 
 it('pins one React in both starters', () => {
   for (const starter of [appFacesFiles, expoFacesFiles]) {
@@ -34,4 +34,17 @@ it('refuses migration, duplicate faces, and clobbering a native file', () => {
   expect(() => planFaceAddition('react', appFiles, 'mobile')).toThrow(/older src/);
   expect(() => planFaceAddition('expo', expoFacesFiles, 'mobile')).toThrow(/already/);
   expect(() => planFaceAddition('react', { ...appFacesFiles, 'mobile/src/App.tsx': 'mine' }, 'mobile')).toThrow(/already/);
+});
+
+it.each(['expo', 'react'] as const)('gives new %s projects the shared compiler, lint and adapter boundaries', platform => {
+  const scaffold = facesScaffold(platform, {});
+  expect(JSON.parse(scaffold['tsconfig.json']!)).toMatchObject({
+    include: ['core'], compilerOptions: { types: [], lib: ['ES2022'] },
+  });
+  const lint = JSON.parse(scaffold['oxlint.json']!);
+  const [, rule] = lint.overrides[0].rules['no-restricted-imports'];
+  expect(rule.patterns[0].group).toEqual(expect.arrayContaining(['react-dom/*', 'react-native', 'expo', '@expo/*']));
+  expect(scaffold['core/ports.ts']).toContain('KeyValueStorage');
+  // Deleting or replacing an editable adapter file remains a durable owner choice.
+  expect(facesScaffold(platform, scaffold)).not.toHaveProperty(['core/ports.ts']);
 });

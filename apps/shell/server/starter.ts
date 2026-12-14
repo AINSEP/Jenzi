@@ -1,4 +1,6 @@
 import type { Files } from '../src/shared/contracts.ts';
+import coreTypes from '../../../examples/linked-task-list/tsconfig.json' with { type: 'json' };
+import coreLint from '../../../examples/linked-task-list/oxlint.json' with { type: 'json' };
 import shellManifest from '../package.json' with { type: 'json' };
 
 // The same entry is built by managed Preview and by the exported index.html.
@@ -61,9 +63,27 @@ export const expoAppFiles: Files = {
   'index.js': "import { registerRootComponent } from 'expo';\nimport App from './src/App';\n\nregisterRootComponent(App);\n",
 };
 
+// Share the same no-DOM compiler settings and lint ban as the linked starter.
+const coreChecks = {
+  'tsconfig.json': JSON.stringify(coreTypes, null, 2) + '\n',
+  'oxlint.json': JSON.stringify(coreLint, null, 2) + '\n',
+};
+
+// Editable starter code, added only on first save. Each face injects its own adapters.
+export const corePorts = `export type KeyValueStorage = {
+  getItem(key: string): Promise<string | null>;
+  setItem(key: string, value: string): Promise<void>;
+  removeItem(key: string): Promise<void>;
+};
+export type Navigator<Intent> = { navigate(intent: Intent): void; back(): void };
+export type HttpClient = (url: string, options: { method: 'GET' | 'POST'; body?: string }) =>
+  Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+`;
+
 // Spec web-mobile-both, slice 2b: a new Web or Mobile app has Both's layout, so its shared code is already in core/.
 // Apps made before that keep appFiles or expoAppFiles. Vue apps stay on src/.
 export const appFacesFiles: Files = {
+  ...coreChecks,
   'package.json': JSON.stringify({ ...JSON.parse(appFiles['package.json']!),
     scripts: { dev: 'vite web', build: 'vite build web' } }, null, 2) + '\n',
   'jenzi.json': '{"version":1,"faces":["web"]}\n',
@@ -73,6 +93,7 @@ export const appFacesFiles: Files = {
 
 // The phone face runs from mobile/, like a Both app's. The root package.json holds the dependencies.
 export const expoFacesFiles: Files = {
+  ...coreChecks,
   'package.json': JSON.stringify({ name: 'jenzi-expo-app', private: true,
     scripts: { start: 'cd mobile && expo start' }, dependencies: expoDependencies }, null, 2) + '\n',
   'jenzi.json': '{"version":1,"faces":["mobile"]}\n',

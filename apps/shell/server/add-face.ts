@@ -1,5 +1,5 @@
 import { ToolInputError } from '@jini-ai/core';
-import { appFacesFiles, expoFacesFiles } from './starter.ts';
+import { appFacesFiles, corePorts, expoFacesFiles } from './starter.ts';
 
 type Files = typeof appFacesFiles;
 type Face = 'web' | 'mobile';
@@ -36,9 +36,12 @@ export function createFacePlanner<Platform extends string>({ appFaces, facesMani
   facesManifestPath: string;
   sourceLayout: (paths: string[]) => string;
 }) {
-  function facesScaffold(platform: Platform, files: Files) {
+  function facesScaffold(platform: Platform, files: Files): Files {
     const faces = appFaces(platform, files);
-    if (!faces.web || !faces.mobile) return faces.mobile ? expoFacesFiles : appFacesFiles;
+    if (!faces.web || !faces.mobile) {
+      const starter = faces.mobile ? expoFacesFiles : appFacesFiles;
+      return Object.keys(files).length ? starter : { ...starter, 'core/ports.ts': corePorts };
+    }
     return { ...appFacesFiles, ...expoFacesFiles,
       'package.json': mergePackages(appFacesFiles['package.json']!, expoFacesFiles['package.json']!),
       [facesManifestPath]: '{"version":1,"faces":["web","mobile"]}\n' };

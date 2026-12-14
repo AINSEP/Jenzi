@@ -279,7 +279,12 @@ export async function checkCase(context) {
         const view = await call('workspace.preview', { id });
         assert.equal(view.error, undefined);
         assert.equal(view.artifact?.revision, after.revision.revisionId, 'Preview is stale');
-        if (app.platform === 'linked') assert.equal((await page.request.get(view.artifact.webUrl)).status(), 200);
+        if (app.platform === 'linked') {
+          // Probe the public preview independently of the shell's browser session and cookies.
+          const publicPage = await fetch(view.artifact.webUrl, { redirect: 'error', signal: AbortSignal.timeout(15_000) });
+          await publicPage.body?.cancel();
+          assert.equal(publicPage.status, 200);
+        }
         if (snapshots.length || item.turns[0].repair || checks.includes('agent-landing')) {
           frame = await currentWeb(page, app, after);
           break;
