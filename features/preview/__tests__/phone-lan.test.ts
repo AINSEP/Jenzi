@@ -129,6 +129,19 @@ describe('phone preview on the LAN', () => {
     expect(sent).toBe(false);
   }, 30_000);
 
+  it('withholds the QR and stops at the first platform when the Android bundle does not compile', async () => {
+    const phone = await launchPhone(undefined, { failingBundle: 'android' });
+    const outcome = await Promise.race([
+      phone.qr.then(() => 'qr-sent' as const),
+      phone.run.then(() => 'stopped' as const, (error: unknown) => error),
+    ]);
+    expect(outcome).toBeInstanceOf(Error);
+    expect((outcome as Error).message).toMatch(/Android bundle did not compile.*Unable to resolve module \.\/Missing/);
+    const requests = (await readFile(join(phone.cwd, 'requests.log'), 'utf8')).split('\n').filter(Boolean);
+    expect(requests.some((path) => path.startsWith('/index.bundle?platform=ios&')),
+      'The iPhone bundle is not checked after the Android one fails').toBe(false);
+  }, 30_000);
+
   it('serves a linked app’s Board at a plain /board route on the LAN, and stops it with Metro', async () => {
     const seen: string[] = [];
     const board: Board = async (req, res, origin) => {

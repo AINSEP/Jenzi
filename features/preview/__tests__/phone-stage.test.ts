@@ -62,6 +62,13 @@ describe('a Mobile app on the phone', () => {
     expect(seen.metro).toContain('core/ cannot import');
   });
 
+  it('refuses a faces app whose only App.tsx is in core/', async () => {
+    await expect(stage({
+      'core/App.tsx': 'export default function App() { return null; }\n',
+      'core/hooks.ts': 'export function useSteps() { return 3; }\n',
+    }, 'faces')).rejects.toThrow('Build an Expo app in this workspace before opening the phone preview.');
+  });
+
   it('still runs an app made before slice 2b from its src/ folder', async () => {
     const seen = await stage({ 'src/App.tsx': 'export default function App() { return null; }\n', 'src/hooks.ts': 'export {};\n' }, 'src');
     expect(seen.cwd).toBe('');

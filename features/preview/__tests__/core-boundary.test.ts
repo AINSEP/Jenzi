@@ -10,6 +10,10 @@ describe('core boundary', () => {
     }
   });
 
+  it('bans a deep React Native host import from core', () => {
+    expect(isCorePlatformImport('react-native/Libraries/Utilities/Platform')).toBe(true);
+  });
+
   it('allows React, relative files and platform-neutral packages', () => {
     for (const name of ['react', 'react/jsx-runtime', './logic.ts', '../types.ts', 'zod', '@jini-ai/ui/theme', 'expose', 'reactive', 'react-domain']) {
       expect(isCorePlatformImport(name), name).toBe(false);

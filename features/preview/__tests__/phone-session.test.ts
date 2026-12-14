@@ -52,6 +52,27 @@ describe('one phone preview at a time', () => {
     expect(phone.status('app-1')).toBe('stopped');
   });
 
+  it('cancelling while the phone preview is still starting stops it without sending a QR link', async () => {
+    let starting!: () => void;
+    const inFlight = new Promise<void>(resolve => { starting = resolve; });
+    const runPhone: PreviewPhoneRunner = async ({ signal, send }) => {
+      starting();
+      await new Promise(resolve => signal.aborted ? resolve(undefined) : signal.addEventListener('abort', resolve, { once: true }));
+      signal.throwIfAborted();
+      send('exp://192.0.2.10:8081');
+    };
+    const phone = createPhonePreview({ dataDir: '/nonexistent', expoModules: '', metroConfig: '', runPhone, expoAppFiles: {} });
+    const sent: string[] = [];
+    const owner = new AbortController();
+    const opening = phone.open({ id: 'app-1', signal: owner.signal, send: url => sent.push(url), prepare });
+    await inFlight;
+    expect(phone.status('app-1')).toBe('pending');
+    await phone.stop('app-1');
+    await expect(opening).resolves.toBeUndefined();
+    expect(sent).toEqual([]);
+    expect(phone.status('app-1')).toBe('stopped');
+  });
+
   it('a different app still waits for the owner to close the running phone preview', async () => {
     const phone = phonePreview();
     const owner = new AbortController();
