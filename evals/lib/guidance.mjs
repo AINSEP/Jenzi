@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+
+// The guide's version moves with every guide edit, so read it from the plugin instead of naming one.
+const jenziGuideVersion = JSON.parse(readFileSync(new URL('../../apps/shell/server/guides/how-jenzi-works/plugin.json', import.meta.url), 'utf8')).version;
 
 export const edit = { path: 'web/src/main.jsx', content: 'import React from "react";\nimport { createRoot } from "react-dom/client";\ncreateRoot(document.getElementById("root")).render(<p data-fixture="jenzi-guidance">Local verification</p>);\n' };
 
@@ -35,7 +39,7 @@ export async function checkGuidance({ turns: [first, second], scratch, after, re
     result.evidence.push(`${pluginId}@${pluginVersion} / ${skillId}`);
   }
   delivered(first, 'expo-rn', '0.1.0', 'expo-router');
-  delivered(second, 'how-jenzi-works', '1.10.0', 'how-jenzi-works');
+  delivered(second, 'how-jenzi-works', jenziGuideVersion, 'how-jenzi-works');
   delivered(second, 'operations', '0.1.0', 'jini-observability-boundaries');
   assert.equal(first.attempts[0].mode, 'fresh');
   assert.deepEqual(second.attempts.map(a => a.mode), ['resume']);
