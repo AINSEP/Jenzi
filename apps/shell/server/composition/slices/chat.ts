@@ -17,7 +17,7 @@ import { BadRequest, object, string, type AgentToolScope, type createProjectTool
 import type { attachInstalledSkills } from '../installed-extension-tools.ts';
 import { memoryToolDefinition, versions, type ShellObservability } from '../observability.ts';
 
-export { assertEngineSelectionAdmitted };
+export { assertEngineSelectionAdmitted, opencodeProfileAdmitted };
 export type ChatScope = AgentToolScope & { trace?: TurnTrace };
 export const operator: Principal = { id: 'jenzi-operator', roles: ['owner'] };
 const invalidInput = (message: string) => new BadRequest(message);

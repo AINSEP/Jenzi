@@ -33,7 +33,8 @@ function jsonRequired(request: IncomingMessage, path: string) {
 }
 
 /** Replace this adapter when http-kit ships the two-mode local access policy. */
-export async function localAccessPolicy(dataDir: string, origin: string, ownerId: string): Promise<LocalAccessPolicy> {
+export async function localAccessPolicy(dataDir: string, origin: string, ownerId: string,
+  { scopedWorkspace = false }: { scopedWorkspace?: boolean } = {}): Promise<LocalAccessPolicy> {
   const { host, port } = new URL(origin);
   const filePath = join(dataDir, 'local-access.json');
   // Presence is the latch. Editing the document to say "open" cannot redeem
@@ -128,7 +129,9 @@ export async function localAccessPolicy(dataDir: string, origin: string, ownerId
         if (remaining.length) headers.cookie = remaining.join('; ');
         else delete headers.cookie;
       }
-      if (mode === 'locked' && !launcher && !browser && !matches(headers.authorization, 'Bearer ' + mcpToken)) {
+      // Scoped evals must exercise the delegated bridge. A local CLI can forge the
+      // browser headers, so keep this launch constraint independent of user settings.
+      if ((scopedWorkspace || mode === 'locked') && !launcher && !browser && !matches(headers.authorization, 'Bearer ' + mcpToken)) {
         return { status: 403, launcher: false };
       }
       if (jsonRequired(request, path)) {

@@ -226,7 +226,7 @@ async function runCase(dir, run, item, { headless, seconds, engine, admission, e
     }
     Object.assign(process.env, { JENZI_PORT: '5820', JENZI_PORT_RANGE: '5820-5829', JENZI_CDP_PORT: 'off',
       JENZI_SHELL_DATA_DIR: profile, JENZI_TRACE_SQLITE: run.trace, JENZI_TRACE_SCENARIO: scenario });
-    shell = await startShell({ engineCredentials });
+    shell = await startShell({ engineCredentials, scopedWorkspace: true });
     const { call, request } = shellTools(shell);
     const models = await inventory(call, engine);
     const page = await check.page();

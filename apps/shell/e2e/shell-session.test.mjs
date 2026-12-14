@@ -136,3 +136,40 @@ test('the agent locks without approval but only a confirmed unlock persists', { 
   await restartShell();
   assert.equal((await post(url)).status, 200);
 });
+
+test('scoped evals require the launcher or a real session even when local access is open', { timeout: 90_000 }, async t => {
+  useFixturePorts(t, '5820-5829');
+  const fx = await actionFixture(t, { sandbox: true, shellOptions: { scopedWorkspace: true } });
+  const { url, call, page, sessionHeaders } = fx;
+  const { id } = await call('apps.create', { name: 'Scoped app', platform: 'react' });
+  const forged = { origin: url, 'sec-fetch-site': 'same-origin' };
+  const invoke = (tool, headers, input = { id }) => fetch(url + '/api/tools/call', {
+    method: 'POST', headers: { ...json, ...headers }, body: JSON.stringify({ tool, input }),
+  });
+  assert.deepEqual(await call(get, {}), { mode: 'open' });
+  for (const tool of ['workspace.build', 'workspace.preview', 'workspace.write_files', 'agent.reply', 'agent.reply.start',
+    'settings.local_access.session', set, 'apps.delete']) {
+    for (const headers of [{}, forged, { ...forged, 'x-jenzi-session': 'invented' }]) {
+      const response = await invoke(tool, headers, tool === set ? { mode: 'locked' } : { id });
+      assert.equal(response.status, 403, tool);
+      assert.equal(response.headers.has('set-cookie'), false);
+    }
+  }
+  assert.equal((await fetch(url + '/api/ai-providers/settings', { headers: forged })).status, 403);
+  assert.equal(await upgrade(url, { ...forged, 'sec-websocket-protocol': 'vite-ping' }, '/'), 403);
+  assert.equal(await upgrade(url, { ...forged, ...sessionHeaders() }), 404, 'authenticated unknown upgrade reaches dispatch');
+  assert.deepEqual(await call(get, {}), { mode: 'open' });
+  const source = await call('workspace.read_source', { id });
+  const tab = await page('/apps');
+  const browser = await tab.evaluate(async id => {
+    const response = await fetch('/api/tools/call', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ tool: 'workspace.read_source', input: { id } }) });
+    return response.json();
+  }, id);
+  assert.deepEqual(browser, source);
+  const locked = await call(set, { mode: 'locked' });
+  assert.ok(locked.mcpToken);
+  assert.equal((await invoke('workspace.read_source', { authorization: 'Bearer ' + locked.mcpToken })).status, 200);
+  const session = await invoke('settings.local_access.session', { ...forged, ...sessionHeaders() }, {});
+  assert.equal((await invoke('workspace.read_source', { cookie: session.headers.get('set-cookie').split(';')[0] })).status, 200);
+});
