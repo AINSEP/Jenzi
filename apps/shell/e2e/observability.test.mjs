@@ -447,3 +447,20 @@ test('browser relay rejects foreign origin', async t => {
   assert.equal(pageview.status, 204);
   assert.deepEqual(await incidentRows(dataDir), rows);
 });
+
+test('Overview preserves the server reference exactly once across both route envelopes', { timeout: 75_000 }, async t => {
+  const { page, origin } = await browserFixture(t);
+  const reference = 'ERR-ABCD-1234-5678-DEF0';
+  let response;
+  await page.route('**/system/observability-status*', route => route.fulfill({ status: 500, json: response }));
+  for (const body of [
+    { error: 'Local telemetry is unavailable.', code: 'INTERNAL_ERROR', errorId: reference },
+    { error: { message: 'Local telemetry is unavailable. (error ' + reference + ')', code: 'INTERNAL_ERROR', requestId: reference } },
+  ]) {
+    response = body;
+    await page.goto(origin + '/observability', { waitUntil: 'domcontentloaded' });
+    const text = page.getByText(/Local telemetry is unavailable/).first();
+    await text.waitFor();
+    assert.equal((await text.innerText()).split(reference).length, 2);
+  }
+});

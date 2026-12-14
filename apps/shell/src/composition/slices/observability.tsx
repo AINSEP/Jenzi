@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'react';
+import { formatIncidentCopy, isIncidentId } from '@jini-ai/core/errors/reporter';
 import { ApiError } from '../../shared/api';
 import { navigation } from '../../app/history.hooks';
 
@@ -7,10 +8,15 @@ const ObservabilityPage = lazy(async () => ({ default: (await loadObservability(
   async request<T>({ path }: { path: string }, options?: { init?: RequestInit }) {
     const response = await fetch('/api/admin/v1' + path, options?.init);
     if (!response.ok) {
-      const refusal = await response.json().catch(() => null);
-      throw new ApiError(typeof refusal?.error === 'string' ? refusal.error : 'Jenzi could not read local observability. Try refreshing.',
-        response.status, typeof refusal?.code === 'string' ? refusal.code : undefined,
-        typeof refusal?.errorId === 'string' ? refusal.errorId : undefined);
+      const body = await response.json().catch(() => null);
+      // Jenzi refusals use a flat envelope. Jini route failures carry error.message and error.requestId.
+      const refusal = body?.error && typeof body.error === 'object' ? body.error : body;
+      const message = typeof body?.error === 'string' ? body.error : refusal?.message;
+      const reference = isIncidentId(refusal?.errorId) ? refusal.errorId : refusal?.requestId;
+      const errorId = isIncidentId(reference) ? reference : undefined;
+      const copy = typeof message === 'string' && message.trim() ? message : 'Jenzi could not read local observability. Try refreshing.';
+      throw new ApiError(errorId && !copy.includes(errorId) ? formatIncidentCopy({ message: copy, reference: errorId }) : copy,
+        response.status, typeof refusal?.code === 'string' ? refusal.code : undefined, errorId);
     }
     return await response.json() as T;
   },
