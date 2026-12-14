@@ -298,3 +298,29 @@ test('moving or purging an app revokes its running phone session, exports, pins 
     });
   }
 });
+
+// Owner 12-14: an app chat had no tool to move its app to Trash. apps.trash asks first, in both chats, and then moves it.
+test('apps.trash moves an app to Trash only after the owner allows it, from the Dashboard chat and from an app chat', { timeout: 90_000 }, async t => {
+  const { call, turn } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
+  const listed = async id => (await call('apps.list', {})).some(app => app.id === id);
+  const trash = id => ({ toolId: 'apps.trash', input: { id } });
+  const { id: lobbyApp } = await call('apps.create', { name: 'Trash by card', platform: 'react' });
+  const denied = await turn([trash(lobbyApp)], undefined, { onApproval: async card => {
+    assert.ok(await listed(lobbyApp), 'The app moved before the owner answered');
+    assert.match(JSON.stringify(card), /Trash by card/);
+    return 'deny';
+  } });
+  assert.equal(denied.approvals, 1);
+  assert.ok(await listed(lobbyApp), 'A denied card must leave the app in place');
+  const allowed = await turn([trash(lobbyApp)], undefined, { onApproval: () => 'approve' });
+  assert.equal(allowed.approvals, 1);
+  assert.ok(!await listed(lobbyApp));
+  assert.equal((await call('trash.list', {})).items.filter(item => item.entityId === lobbyApp).length, 1);
+  proveTool(t, 'apps.trash', 'lobby');
+  // Inside the app's own chat, where apps.delete is not offered.
+  const { id: ownApp } = await call('apps.create', { name: 'Trash from its own chat', platform: 'react' });
+  const own = await turn([trash(ownApp)], ownApp, { onApproval: () => 'approve' });
+  assert.equal(own.approvals, 1);
+  assert.ok(!await listed(ownApp));
+  proveTool(t, 'apps.trash', 'workspace');
+});

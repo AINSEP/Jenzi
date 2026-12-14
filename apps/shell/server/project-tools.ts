@@ -95,6 +95,8 @@ const capabilities = {
   'shell.forward': { description: 'Go forward one page in the calling Jenzi window after the turn.', risk: 'write', properties: {} },
   'apps.delete': { description: 'Move a Jenzi app to Trash. This can be undone.', risk: 'write',
     properties: { id: { type: 'string' } }, required: ['id'], inputExample: { id: 'app-example' } },
+  'apps.trash': { description: 'Move a Jenzi app to Trash after owner approval. Works in the Dashboard chat and in an app chat. Pass the app ID: in an app chat, the appId from the current page. The owner can restore it from Trash.', risk: 'write',
+    properties: { id: { type: 'string' } }, required: ['id'], inputExample: { id: 'app-example' } },
   'secrets.list': { description: 'List global secret metadata and, in a project chat, that project’s secret metadata. Values are never returned.', risk: 'read', properties: {} },
   'secrets.delete': { description: 'Ask the owner to approve removing a stored secret. Provide its ID, never the value.', risk: 'write',
     properties: { id: { type: 'string' } }, required: ['id'], inputExample: { id: 'secret-example' } },
@@ -144,7 +146,7 @@ const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffect[]> =
   'shipping.connect': ['write'], 'shipping.connections': ['read'], 'shipping.verify': ['read'], 'shipping.download': ['read'],
   'shipping.publish_plan': ['read'], 'shipping.publish': ['publish'], 'shipping.publish_status': ['read'],
   'shipping.push_plan': ['read'], 'shipping.push': ['publish'],
-  'shell.open_page': ['write'], 'shell.back': ['write'], 'shell.forward': ['write'], 'apps.delete': ['write'],
+  'shell.open_page': ['write'], 'shell.back': ['write'], 'shell.forward': ['write'], 'apps.delete': ['write'], 'apps.trash': ['delete'],
   'appearance.get': ['read'], 'appearance.set': ['write'], 'appearance.export': ['read'], 'appearance.import': ['write'],
   'secrets.list': ['read'], 'secrets.delete': ['delete'], 'trash.list': ['read'], 'trash.restore': ['write'], 'trash.purge': ['delete'],
   'workspace.terminal': ['write'], 'workspace.add_package': ['download'], 'workspace.turns': ['read'], 'workspace.undo_turn': ['write'], 'workspace.delete_files': ['delete'],
@@ -156,7 +158,7 @@ const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffect[]> =
 
 const isDesignTool = (tool: string): tool is DesignTool => Object.hasOwn(designCapabilities, tool);
 const workspaceTool = (tool: string) => tool === 'apps.add_face' || tool.startsWith('workspace.') || isShippingTool(tool) || isDesignTool(tool);
-const availableIn = (tool: string, workspace: boolean) => tool.startsWith('settings.local_access.') || tool === 'apps.open' || tool === 'observability.status' || tool.startsWith('shell.') || tool.startsWith('appearance.') || tool.startsWith('secrets.') || tool.startsWith('trash.') || isPluginsTool(tool) || isAgentPluginTool(tool) || isSkillsTool(tool) || workspace === workspaceTool(tool);
+const availableIn = (tool: string, workspace: boolean) => tool.startsWith('settings.local_access.') || tool === 'apps.open' || tool === 'apps.trash' || tool === 'observability.status' || tool.startsWith('shell.') || tool.startsWith('appearance.') || tool.startsWith('secrets.') || tool.startsWith('trash.') || isPluginsTool(tool) || isAgentPluginTool(tool) || isSkillsTool(tool) || workspace === workspaceTool(tool);
 const toolIds = Object.keys(capabilities) as ProjectTool[];
 
 function catalogEntry(tool: ProjectTool): { tool: ProjectTool; capability: CapabilityDef } {
@@ -578,7 +580,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (tool === 'apps.open') return openApp({ args, scope, signal });
     if (tool === 'shell.page_context') return scope.pageContext ?? null;
     if (tool === 'shell.open_page' || tool === 'shell.back' || tool === 'shell.forward') return runShellNavigation({ tool, args, scope });
-    if (tool === 'apps.delete') return trash.moveApp(args.id, 'agent', signal);
+    if (tool === 'apps.delete' || tool === 'apps.trash') return trash.moveApp(args.id, 'agent', signal);
     if (tool === 'appearance.get') {
       const { imported: _css, ...look } = await appearance.get();
       return look;
@@ -764,6 +766,12 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       if (!row) return;
       return { title: 'Delete this secret?', description: 'The saved credential will be removed. Its value is not shown.',
         details: [{ label: 'Secret', value: row.name }, { label: 'Scope', value: row.appId ?? 'Jenzi' }] };
+    }
+    if (tool === 'apps.trash') {
+      const app = await apps.summary(string(object(args).id, 36)).catch(() => undefined);
+      if (!app) return;
+      return { title: 'Move this app to Trash?', description: 'Trash keeps the app. You can restore it from Trash.',
+        details: [{ label: 'App', value: app.name }] };
     }
     if (tool === 'trash.purge') return { title: 'Delete these items permanently?',
       description: 'The selected items cannot be restored after this action.', details: await trash.describe(object(args).ids, signal) };
