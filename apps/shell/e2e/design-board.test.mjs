@@ -10,7 +10,8 @@ test('board layout and partial screen updates persist', { timeout: 230_000 }, as
   const caller = await page(route);
   const other = await page(route);
   caller.on('pageerror', error => t.diagnostic(String(error)));
-  caller.on('console', msg => { if (msg.type() === 'error') t.diagnostic(msg.text()); });
+  const consoleErrors = [];
+  caller.on('console', msg => { if (msg.type() === 'error') { t.diagnostic(msg.text()); consoleErrors.push(msg.text()); } });
   async function tool(toolId, input, read = false) {
     const { results: [result], events } = await send(caller, [{ toolId, input, read }]);
     return [toolOutput(result, toolId), events];
@@ -40,6 +41,8 @@ test('board layout and partial screen updates persist', { timeout: 230_000 }, as
     throw error;
   }
   await caller.frameLocator('iframe[title="Desktop"]').getByRole('heading', { name: 'Desktop original' }).waitFor({ timeout: 20_000 });
+  assert.equal(await caller.getByText('This Jenzi page could not open').count(), 0);
+  assert.deepEqual(consoleErrors.filter(text => /Invalid hook call/.test(text)), []);
   const persisted = await call('design.board.open', { id, boardId });
   assert.deepEqual(persisted.screens.map(({ id, x, y, title, html }) => ({ id, x, y, title, html })), [
     { id: phone.id, x: 80, y: 125, title: 'Phone revised', html },

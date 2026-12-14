@@ -25,3 +25,17 @@ test('every canvas module the browser imports is pre-bundled by the dev server',
     .map(match => match[1]).filter(specifier => !specifier.endsWith('.css'))));
   expect([...imported].filter(specifier => !include.has(specifier)).sort()).toEqual([]);
 });
+
+// The dev server runs with hmr:false, so a tab cannot be told to reload when Vite re-optimizes. Any
+// package the Design page imports that is missing from the list is found only when Design opens,
+// which builds a new optimizer generation (with its own React) under a tab that already loaded the old one.
+test('every package the Design page imports is pre-bundled, including dynamic imports', () => {
+  const start = readFileSync(join(repo, 'apps/shell/server/start.mjs'), 'utf8');
+  const include = new Set([...start.slice(start.indexOf('optimizeDeps')).matchAll(/'([^']+)'/g)]
+    .map(match => match[1].replace(/^@jenzi\/design > /, '')));
+  const imported = new Set(sources(join(repo, 'features/design/src/react')).flatMap(file => [...readFileSync(file, 'utf8')
+    .matchAll(/^import\s+(?!type\s)[^;]*?\sfrom\s+'([^'.][^']*)'|\bimport\('([^'.][^']*)'\)/gm)]
+    .map(match => match[1] ?? match[2])
+    .filter(specifier => !/^(react|react-dom)(\/|$)/.test(specifier) && !specifier.startsWith('@jenzi/') && !specifier.endsWith('.css'))));
+  expect([...imported].filter(specifier => !include.has(specifier)).sort()).toEqual([]);
+});
