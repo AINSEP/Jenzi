@@ -35,7 +35,9 @@ export class FakeGitHub implements PositionalHttpClient {
   readonly files = new Map<string, Buffer>([["README.md", Buffer.from("Outside the backup folder")]]);
   private readonly treeFiles = new Map<string, Map<string, Buffer>>();
   private commitTree: string | undefined;
-  readonly state = { visibility: "private", push: true, tip: "tip-1", folderExists: false, patchStatus: 200, networkDown: false };
+  readonly state = { visibility: "private", push: true, tip: "tip-1", folderExists: false, patchStatus: 200, networkDown: false,
+    /** A brand-new repository with no commit: the branch ref answers 409 until the first file is created. */
+    empty: false };
   private trees = 0;
 
   async send(request: HttpRequest): Promise<HttpResponse> {
@@ -72,7 +74,19 @@ export class FakeGitHub implements PositionalHttpClient {
     if (route === "GET ") {
       return json(200, { private: s.visibility === "private", visibility: s.visibility, default_branch: "main", html_url: "https://github.com/octo/backups", permissions: { push: s.push } });
     }
-    if (route === "GET /git/ref/heads/main") return json(200, { object: { sha: s.tip } });
+    if (route === "GET /git/ref/heads/main") {
+      return s.empty ? json(409, { message: "Git Repository is empty." }) : json(200, { object: { sha: s.tip } });
+    }
+    if (route === "PUT /contents/README.md") {
+      if (!s.empty) return json(422, { message: "Invalid request. \"sha\" wasn't supplied." });
+      const body = JSON.parse(Buffer.from(request.body ?? "{}").toString("utf8"));
+      assert.equal(body.branch, undefined, "the first commit goes to the default branch GitHub creates");
+      this.files.clear();
+      this.files.set("README.md", Buffer.from(body.content, "base64"));
+      s.empty = false;
+      s.tip = "seed-tip";
+      return json(201, { commit: { sha: s.tip } });
+    }
     if (route === `GET /git/commits/${s.tip}`) {
       this.treeFiles.set(`tree-of-${s.tip}`, new Map(this.files));
       return json(200, { tree: { sha: `tree-of-${s.tip}` } });

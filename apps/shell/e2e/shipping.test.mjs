@@ -41,6 +41,9 @@ async function fixture(t, { browserReadyTimeoutMs } = {}) {
   } });
   t.after(() => rm(repoRoot, { force: true, recursive: true }));
   const id = (await fx.call('apps.create', { name: 'Ship fixture', platform: 'react' })).id;
+  // Ship reads the GitHub token from the Secrets page, so every Ship test starts with one saved there.
+  const githubToken = 'github_pat_' + randomBytes(28).toString('hex');
+  await fx.call('secrets.save', { name: 'GITHUB_TOKEN', value: githubToken });
   async function request(tool, input = {}) {
     return fx.request(tool, { id, ...input });
   }
@@ -51,7 +54,7 @@ async function fixture(t, { browserReadyTimeoutMs } = {}) {
     return response;
   }
   const page = () => fx.page('/ship?app=' + id, browserReadyTimeoutMs ? { waitUntil: 'domcontentloaded', timeout: browserReadyTimeoutMs } : undefined);
-  return { fx, id, github, request, available, page };
+  return { fx, id, github, request, available, page, githubToken };
 }
 
 const entry = label => ({ 'web/src/main.jsx': `import {createRoot} from 'react-dom/client'; createRoot(document.getElementById('root')).render(<h1>${label}</h1>);` });
@@ -123,34 +126,29 @@ test('downloads the selected app revision', { timeout: 120_000 }, async t => {
 });
 
 test('connects and reloads a verified GitHub credential without exposing it', { timeout: 120_000 }, async t => {
-  const { fx, id, github, page, available } = await fixture(t);
+  const { fx, id, github, page, available, githubToken } = await fixture(t);
   const response = await available('shipping.connect');
   assert.equal(response.status, 200);
   const tab = await page();
   await tab.getByRole('heading', { name: 'Connect GitHub source' }).waitFor({ timeout: 10_000 }).catch(async error => {
     // This check runs before entering any credential.
     throw new Error('GitHub connection form did not load. Visible status: ' +
-      await tab.locator('.source-control-tab').innerText({ timeout: 1000 }).catch(() => '(not rendered)'), { cause: error });
+      await tab.locator('.source-control-rows').innerText({ timeout: 1000 }).catch(() => '(not rendered)'), { cause: error });
   });
-  const credentials = [];
-  for (const [provider, repository, tokenLabel, screen] of [
-    ['GitHub source', repo, 'Access token', 'github-source-connection'],
-    ['GitHub Pages', 'octo/site', 'Personal access token', 'github-pages-connection'],
+  assert.equal(await tab.getByLabel('Access token', { exact: true }).count(), 0, 'Ship must not ask for a second GitHub token');
+  for (const [provider, repository, screen] of [
+    ['GitHub source', repo, 'github-source-connection'],
+    ['GitHub Pages', 'octo/site', 'github-pages-connection'],
   ]) {
-    const row = tab.locator('details.source-control-row').filter({ has: tab.getByText(provider, { exact: true }) });
-    const tokenField = row.getByLabel(tokenLabel, { exact: true });
-    if (!await tokenField.isVisible()) await row.locator('summary').first().click();
+    const row = tab.getByRole('group', { name: provider, exact: true });
     await shot(tab, screen);
-    const secret = 'github_pat_' + randomBytes(28).toString('hex');
-    credentials.push(secret);
     await row.getByLabel('Repository (owner/name)', { exact: true }).fill(repository);
-    await tokenField.fill(secret).catch(() => { throw new Error('Cannot fill the private token field.'); });
     const verified = tab.waitForResponse(r => r.request().method() === 'POST'
       && r.request().postDataJSON()?.tool === 'shipping.credential_save', { timeout: 10_000 });
     void verified.catch(() => {});
-    await row.getByRole('button', { name: 'Save', exact: true }).click();
+    await row.getByRole('button', { name: 'Verify and save', exact: true }).click();
     assert.equal((await verified).status(), 200, provider + ' failed verification through the injected guarded HTTP port');
-    await row.getByText('Replace token', { exact: true }).waitFor();
+    await row.getByText('Uses your GitHub token from Secrets.').waitFor();
   }
   assert.equal(github.calls.filter(({ method, url }) => method === 'GET' && new URL(url).pathname === '/user').length, 2,
     'Save skipped fake provider verification');
@@ -161,15 +159,15 @@ test('connects and reloads a verified GitHub credential without exposing it', { 
   await tab.context().close();
   await fx.restartShell();
   const reloaded = await page();
-  const replacements = reloaded.getByText('Replace token', { exact: true });
+  const replacements = reloaded.getByText('Uses your GitHub token from Secrets.');
   await replacements.nth(1).waitFor();
   assert.equal(await replacements.count(), 2);
   const list = await available('shipping.connections');
   assert.equal(list.status, 200);
   const sealed = await readFile(join(fx.profile, 'secrets.json'), 'utf8');
-  assert.ok(credentials.every(secret => !sealed.includes(secret)), 'The persisted vault contains a plaintext token');
+  assert.ok(!sealed.includes(githubToken), 'The persisted vault contains a plaintext token');
   const serialized = await list.text();
-  assert.ok(credentials.every(secret => !serialized.includes(secret)), 'Credential listing exposed an entered secret');
+  assert.ok(!serialized.includes(githubToken), 'Credential listing exposed the token');
   const { credentials: rows } = JSON.parse(serialized);
   assert.deepEqual(rows.map(({ providerId, repository, account }) => ({ providerId, repository, account })), [
     { providerId: 'github', repository: repo, account: 'octo' },
@@ -182,7 +180,7 @@ test('connects and reloads a verified GitHub credential without exposing it', { 
     { toolId: 'shipping.connections', input: {}, read: true },
     { toolId: 'shipping.verify', input: { providerId: 'github-pages' }, read: true },
   ], id);
-  assert.ok(credentials.every(secret => !JSON.stringify([listed, rechecked]).includes(secret)), 'Agent output exposed a secret');
+  assert.ok(!JSON.stringify([listed, rechecked]).includes(githubToken), 'Agent output exposed a secret');
   assert.deepEqual(toolOutput(listed, 'shipping.connections'), JSON.parse(serialized));
   assert.deepEqual(toolOutput(rechecked, 'shipping.verify'), { verified: true, providerId: 'github-pages', repository: 'octo/site', account: 'octo' });
   proveTool(t, 'shipping.connections', 'workspace');
@@ -191,33 +189,31 @@ test('connects and reloads a verified GitHub credential without exposing it', { 
   assert.deepEqual(github.unexpected, []);
 });
 
-test('keeps the token reveal control inside the Tovu credential field', { timeout: 90_000 }, async t => {
-  const { page } = await fixture(t);
+test('Ship asks for the GitHub token on the Secrets page when none is saved, then uses the saved one', { timeout: 120_000 }, async t => {
+  const { fx, page, request } = await fixture(t);
+  const [{ id: tokenRow }] = (await fx.call('secrets.list', {})).filter(row => row.name === 'GITHUB_TOKEN');
+  await fx.call('secrets.delete', { id: tokenRow });
   const tab = await page();
-  const toggle = tab.getByRole('button', { name: 'Show Access token', exact: true });
-  await toggle.waitFor({ timeout: 10_000 });
-  const position = await toggle.evaluate(el => getComputedStyle(el).position);
-  assert.equal(position, 'absolute', 'Tovu’s reveal control must sit inside the token input');
+  await tab.getByText('Add your GitHub token on the Secrets page first.').first().waitFor({ timeout: 10_000 });
+  assert.equal(await tab.getByRole('link', { name: 'Open Secrets', exact: true }).getAttribute('href'), '/secrets');
+  const refused = await request('shipping.credential_save', { providerId: 'github', repository: repo });
+  assert.equal(refused.status, 400);
+  assert.match(await refused.text(), /Add your GitHub token on the Secrets page first\./);
 });
 
 test('replaces a saved GitHub slot twice without reloading', { timeout: 90_000 }, async t => {
   const { page, github } = await fixture(t);
   const tab = await page();
-  const row = tab.locator('details.source-control-row').filter({ has: tab.getByText('GitHub source', { exact: true }) });
-  const field = row.getByLabel('Access token', { exact: true });
+  const row = tab.getByRole('group', { name: 'GitHub source', exact: true });
   await row.waitFor({ timeout: 10_000 });
   for (let pass = 0; pass < 3; pass++) {
-    if (!await field.isVisible()) await row.locator('summary').first().click();
     await row.getByLabel('Repository (owner/name)', { exact: true }).fill(repo);
-    const token = 'github_pat_' + randomBytes(28).toString('hex');
-    await field.fill(token).catch(() => { throw new Error('Cannot fill the private token field.'); });
     const saved = tab.waitForResponse(r => r.request().method() === 'POST'
       && r.request().postDataJSON()?.tool === 'shipping.credential_save', { timeout: 10_000 });
     void saved.catch(() => {});
-    await row.getByRole('button', { name: 'Save', exact: true }).click();
+    await row.getByRole('button', { name: pass ? 'Verify and replace' : 'Verify and save', exact: true }).click();
     assert.equal((await saved).status(), 200, 'GitHub credential save ' + (pass + 1) + ' used a stale slot ID');
-    await row.getByText('Replace token').waitFor();
-    await row.getByRole('button', { name: 'Save', exact: true }).waitFor({ state: 'hidden', timeout: 1000 }).catch(() => {});
+    await row.getByText('Uses your GitHub token from Secrets.').waitFor();
   }
   assert.equal(github.writes().length, 0);
 });
@@ -227,7 +223,7 @@ test('Ship source push review keeps the folder ID under Details', { timeout: 120
   const folder = github.folder = 'jenzi-' + id;
   github.state.tip = 'a'.repeat(40);
   assert.equal((await request('shipping.credential_save', {
-    providerId: 'github', repository: repo, token: 'github_pat_' + randomBytes(28).toString('hex'),
+    providerId: 'github', repository: repo,
   })).status, 200);
   const { revision } = await fx.call('workspace.read_source', { id });
   await fx.call('workspace.write_files', { id, revision, files: entry('Folder disclosure fixture') });
@@ -269,7 +265,7 @@ test('push approval is one unclipped card with a plain summary and optional tech
   github.folder = 'jenzi-' + id;
   github.state.tip = 'a'.repeat(40);
   const saved = await request('shipping.credential_save', {
-    providerId: 'github', repository: repo, token: 'github_pat_' + randomBytes(28).toString('hex'),
+    providerId: 'github', repository: repo,
   });
   assert.equal(saved.status, 200);
   const { revision } = await fx.call('workspace.read_source', { id });
@@ -331,7 +327,7 @@ test('push requires its own approval and pins the source and tip', { timeout: 36
   noWrites('missing credential');
   github.folder = 'jenzi-' + id;
   const save = await request('shipping.credential_save', {
-    providerId: 'github', repository: repo, token: 'github_pat_' + randomBytes(28).toString('hex'),
+    providerId: 'github', repository: repo,
   });
   assert.equal(save.status, 200);
   async function setSource(label) {
@@ -518,12 +514,11 @@ test('push requires its own approval and pins the source and tip', { timeout: 36
 });
 
 test('publishes the approved static revision and reports only verified live', { timeout: 120_000 }, async t => {
-  const { github, available, request, fx, id, page } = await fixture(t);
+  const { github, available, request, fx, id, page, githubToken: token } = await fixture(t);
   const response = await available('shipping.publish_plan');
   assert.equal(response.status, 400, 'Pages planning without a verified Pages slot must fail closed');
   assert.equal(github.writes().length, 0);
-  const token = 'github_pat_' + randomBytes(28).toString('hex');
-  assert.equal((await request('shipping.credential_save', { providerId: 'github-pages', repository: 'octo/site', token })).status, 200);
+  assert.equal((await request('shipping.credential_save', { providerId: 'github-pages', repository: 'octo/site' })).status, 200);
   async function save(label) {
     const { revision } = await fx.call('workspace.read_source', { id });
     return fx.call('workspace.write_files', { id, revision,

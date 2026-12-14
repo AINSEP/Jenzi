@@ -79,7 +79,7 @@ export const parity = {
   'shipping.providers': { exempt: 'transport', reason: 'Loads the fixed, bundled provider form descriptors.' },
   'shipping.cloudflare_connection': { exempt: 'transport', reason: 'Load the bundled target and saved owner form metadata.' },
   'shipping.cloudflare_save': { exempt: 'owner-input', reason: 'Only the owner can seal the Cloudflare token for this app.' },
-  'shipping.credential_save': { exempt: 'owner-input', reason: 'Only the owner may submit the token in the secure form.' },
+  'shipping.credential_save': { exempt: 'owner-input', reason: 'Only the owner names the repository to connect. The GitHub token comes from the Secrets page, never from chat.' },
   'shipping.download': { tool: 'shipping.download' },
   'shipping.push_plan': { tool: 'shipping.push_plan' },
   'shipping.publish_plan': { tool: 'shipping.publish_plan' },

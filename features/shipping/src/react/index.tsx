@@ -1,13 +1,6 @@
 import type { ReactNode } from 'react';
 import { Button, Notice, SecretInput as KitSecretInput } from '@jini-ai/ui-kit/react';
 import { AdminKitProvider, type AdminKit } from '@jini-ai/admin/react/kit';
-import { ProvidersTab } from '@jini-ai/devops/source-control/react/ProvidersTab';
-import { fieldHelpText, fieldNameHandleSegment } from '@jini-ai/devops/deploy/react/rules';
-import { SecretInput } from '@jini-ai/admin/shell/components/SecretInput/SecretInput';
-import { LINE_ICON } from '@jini-ai/admin/shell/components/line-icon';
-import { asciiSlug } from '@jini-ai/admin/shell/lib/ascii-slug';
-import { VIEWER_TIME_ZONE } from '@jini-ai/admin/shell/lib/viewer-time-zone';
-import { Icon } from '@jini-ai/ui';
 import { FetchQueryProvider, useFetchQuery } from '@jini-ai/ui/fetch-query';
 import { PublishRunResult } from '@jini-ai/devops/deploy/react';
 import { GitBackupCard } from '@jini-ai/admin/screens/import-export/GitBackupCard';
@@ -16,13 +9,13 @@ import { CloudflarePages, type CloudflarePort } from './cloudflare';
 export type { CloudflarePort } from './cloudflare';
 export type { CloudflareConnection, CloudflarePlan, CloudflareStatus } from '../receipt';
 import type { CloudflareStatus, SourcePushReceipt } from '../receipt';
-import { usePages, type PagesPort, sourceText, useShippingBackup, useSourceDownload, useShippingConnections, type ShippingBackupPort, type ShippingConnectionsPort } from './hooks';
+import { usePages, type PagesPort, sourceText, useShippingBackup, useSourceDownload, useShippingConnections, githubSlots, type ShippingBackupPort, type ShippingConnectionsPort } from './hooks';
 export type { ShippingBackupPort, ShippingConnectionsPort } from './hooks';
 export { watchSourcePushReceipt, type SourcePushReceipt } from '../receipt';
 import './tovu.css';
 
-export function ShippingView({ id, appName, header, download, port, backup, pages, cloudflare, pagesReceipt, confirmation, receipt }: {
-  id: string; appName: string; header: ReactNode; download: Parameters<typeof SourceDownload>[0]['download'];
+export function ShippingView({ id, appName, secretsHref, header, download, port, backup, pages, cloudflare, pagesReceipt, confirmation, receipt }: {
+  id: string; appName: string; secretsHref: string; header: ReactNode; download: Parameters<typeof SourceDownload>[0]['download'];
   port: ShippingConnectionsPort; backup: ShippingBackupPort; pages: PagesPort; cloudflare: CloudflarePort; pagesReceipt?: CloudflareStatus; confirmation?: ReactNode; receipt?: SourcePushReceipt;
 }) {
   return <section className="jini-page jenzi-ship">
@@ -33,7 +26,7 @@ export function ShippingView({ id, appName, header, download, port, backup, page
       <p>Source revision <code>{receipt.revision}</code></p>
       <a href={receipt.commitUrl} target="_blank" rel="noreferrer">View commit {receipt.commitSha}</a>
     </Notice></div>}
-    <ShippingConnections key={id + ':connections'} port={port} backup={backup} appName={appName} />
+    <ShippingConnections key={id + ':connections'} port={port} backup={backup} appName={appName} secretsHref={secretsHref} />
     <Pages key={id + ':pages'} port={pages} />
     <AdminKitProvider kit={credentialKit}><CloudflarePages key={id + ':cloudflare'} port={cloudflare} receipt={pagesReceipt} /></AdminKitProvider>
     {confirmation}
@@ -54,27 +47,47 @@ export function SourceDownload({ download }: { download: () => Promise<{ url: st
   </section>;
 }
 
-const noTokenPreview = () => null;
 // Host the slots used by this panel. The package facades carry separate React CSS type pins.
 const credentialKit = { components: { SecretInput: KitSecretInput }, query: { useFetchQuery } } as unknown as AdminKit;
 
-export function ShippingConnections(props: { port: ShippingConnectionsPort; backup: ShippingBackupPort; appName: string }) {
+export function ShippingConnections(props: { port: ShippingConnectionsPort; backup: ShippingBackupPort; appName: string; secretsHref: string }) {
   return <AdminKitProvider kit={credentialKit}><FetchQueryProvider>
     <ConnectedShip {...props} />
   </FetchQueryProvider></AdminKitProvider>;
 }
 
-function ConnectedShip({ port, backup, appName }: Parameters<typeof ShippingConnections>[0]) {
-  const credentials = useShippingConnections(port);
-  const source = credentials.rows?.find(row => row.providerId === 'github')?.saved;
+function ConnectedShip({ port, backup, appName, secretsHref }: Parameters<typeof ShippingConnections>[0]) {
+  const connections = useShippingConnections(port);
+  const source = connections.saved('github');
   return <><section className="site-transfer" aria-labelledby="ship-connections">
     <h2 className="site-transfer-subtitle" id="ship-connections">GitHub connections</h2>
-    <p className="site-transfer-lead">Use a separate fine-grained access token for each repository. Saving verifies access without writing to GitHub.</p>
-      <ProvidersTab useAdminLocaleHook={() => 'en'} useSourceControlCredentialsHook={() => credentials}
-        navigate={() => document.getElementById('ship-connections')?.scrollIntoView()}
-        viewerTimeZone={VIEWER_TIME_ZONE} CredentialHint={noTokenPreview} kit={{ SecretInput, Icon }} lineIcon={LINE_ICON}
-        fieldHelpText={fieldHelpText} fieldNameHandleSegment={({ fieldName }) => fieldNameHandleSegment({ fieldName, asciiSlug })}
-        copy={{ providersRegionLabel: 'Connect GitHub for this app', storedTokenHint: 'Stored encrypted. Jenzi never displays the saved token.' }} />
+    <p className="site-transfer-lead">Name the repository for each. Ship checks access with your GitHub token from the Secrets page and never writes to GitHub while checking.</p>
+    {connections.tokenSaved === false && <div role="status"><Notice tone="warning">
+      <p>Add your GitHub token on the Secrets page first. It has step-by-step help.</p>
+      <a className="text-link" href={secretsHref}>Open Secrets</a>
+    </Notice></div>}
+    {connections.errors.load && <div role="alert"><Notice tone="danger">{connections.errors.load}</Notice></div>}
+    <div className="source-control-rows">{connections.rows && githubSlots.map(slot => {
+      const connected = connections.saved(slot.providerId);
+      const inputId = 'ship-repository-' + slot.providerId;
+      return <div className="source-control-row" key={slot.providerId} role="group" aria-label={slot.title}>
+        {connected
+          ? <p><strong>{slot.title}</strong> connected to <code>{connected.repository}</code> as {connected.account}. Uses your GitHub token from Secrets.</p>
+          : <h3 className="source-control-row-title">Connect {slot.title}</h3>}
+        <div className="jini-field">
+          <label className="jini-field-label" htmlFor={inputId}>Repository (owner/name)</label>
+          <input id={inputId} className="jini-input" autoComplete="off" maxLength={140} disabled={Boolean(connections.busy)}
+            value={connections.drafts[slot.providerId] ?? ''} onChange={event => connections.setDraft(slot.providerId, event.target.value)} />
+          <p className="field-hint">{slot.hint}</p>
+        </div>
+        <div className="site-export-actions">
+          <Button variant="primary" pending={connections.busy === slot.providerId}
+            disabled={Boolean(connections.busy) || !(connections.drafts[slot.providerId] ?? '').trim() || connections.tokenSaved === false}
+            onPress={() => void connections.save(slot.providerId)}>{connected ? 'Verify and replace' : 'Verify and save'}</Button>
+        </div>
+        {connections.errors[slot.providerId] && <div role="alert"><Notice tone="danger">{connections.errors[slot.providerId]}</Notice></div>}
+      </div>;
+    })}</div>
   </section>
     {source && <ShippingBackup port={backup} saved={source} appName={appName} />}
   </>;

@@ -50,6 +50,8 @@ export type ShippingPorts = {
   connectionPath(appId: string): string;
   downloadPath(appId: string, planId: string): string;
   secrets: CloudflareSecrets & {
+    /** The owner's GitHub token from the Secrets page, read fresh on every use. */
+    githubToken(): Promise<string | undefined>;
     shippingRows(appId: string): Promise<SavedConnection[]>;
     openShipping(appId: string, id: string, providerId: ProviderId): Promise<{ connection: SavedConnection; token: string } | undefined>;
     saveShipping(appId: string, id: string | undefined, token: string, credential: CredentialDetails, signal: AbortSignal): Promise<SavedConnection>;
@@ -66,9 +68,18 @@ type ReviewedPush = {
   remote: Awaited<ReturnType<OpenedBackup['inspect']>>;
 };
 const refuse = (message: string): never => { throw new ToolInputError({ message }); };
+const missingToken = 'Add your GitHub token on the Secrets page first.';
+// A saved Ship connection keeps the repository and account. The token is only ever the live Secrets one.
+const tokenInSecrets = 'stored-on-the-secrets-page';
 
 export function createShippingOperations(ports: ShippingPorts) {
-  const { ownerId, transport, resolveApp, readSource, windowBinding, isId, connectionPath, downloadPath, secrets } = ports;
+  const { ownerId, transport, resolveApp, readSource, windowBinding, isId, connectionPath, downloadPath } = ports;
+  const secrets: ShippingPorts['secrets'] = { ...ports.secrets,
+    async openShipping(appId, id, providerId) {
+      const opened = await ports.secrets.openShipping(appId, id, providerId);
+      if (!opened) return undefined;
+      return { connection: opened.connection, token: await ports.secrets.githubToken() ?? refuse(missingToken) };
+    } };
   const github = createShippingGitHub(transport);
   const files = new SiteBackupPlanStore<{ archive: File }>({}, { ttlMs: 5 * 60_000 });
   const pushes = new SiteBackupPlanStore<ReviewedPush>({}, { ttlMs: 5 * 60_000 });
@@ -110,7 +121,7 @@ export function createShippingOperations(ports: ShippingPorts) {
       folder, remote: Object.freeze(remote),
     }) });
     return { planned: true as const, planId: plan.planId, repository: plan.repository, folder, branch: remote.branch,
-      tip: remote.parentCommitSha, revision: source.revision, digest: source.digest,
+      tip: remote.parentCommitSha, empty: remote.empty, revision: source.revision, digest: source.digest,
       folderExists: remote.folderExists, fileCount: source.files.length + 1,
       totalSize: formatByteSize({ bytes: source.bytesTotal + Buffer.byteLength(source.manifest) }), skipped: [] };
   }
@@ -132,7 +143,9 @@ export function createShippingOperations(ports: ShippingPorts) {
     const decision = await scope.onConfirm({ title: 'Push this app source to GitHub?',
       description: plan.remote.folderExists
         ? 'Replace the app’s source folder in the private repository. This will not publish to Pages.'
-        : 'Commit the reviewed files to the existing private repository. This will not publish to Pages.',
+        : plan.remote.empty
+          ? 'The private repository is empty. Jenzi will first add a small README as its first commit, then commit the reviewed files. This will not publish to Pages.'
+          : 'Commit the reviewed files to the existing private repository. This will not publish to Pages.',
       binding, details: [
         { label: 'App', value: name }, { label: 'Repository and branch', value: binding.repository + ' · ' + binding.branch },
         { label: 'Files', value: String(plan.inventory.files.length + 1) },
@@ -154,9 +167,12 @@ export function createShippingOperations(ports: ShippingPorts) {
         return refuse('The GitHub source connection changed. Plan again.');
       }
       const backup = await github.backup({ repository: plan.repository, token: credential.token, appId: id, folder: plan.folder, signal: active });
-      const remote = await backup.inspect();
-      if (remote.branch !== plan.remote.branch || remote.parentCommitSha !== plan.remote.parentCommitSha ||
-          remote.baseTreeSha !== plan.remote.baseTreeSha) {
+      let remote = await backup.inspect();
+      // An empty repository gets its first commit now, after approval, then the app goes in as the second.
+      const initialize = plan.remote.empty && remote.empty;
+      if (initialize) { await backup.seed(remote); remote = await backup.inspect(); }
+      if (remote.empty || remote.branch !== plan.remote.branch || (!initialize && (remote.parentCommitSha !== plan.remote.parentCommitSha ||
+          remote.baseTreeSha !== plan.remote.baseTreeSha))) {
         return refuse('The GitHub branch changed since you reviewed this push. Review a new plan before pushing.');
       }
       if (remote.folderExists !== plan.remote.folderExists) {
@@ -170,7 +186,7 @@ export function createShippingOperations(ports: ShippingPorts) {
       const slot = (await secrets.shippingRows(id)).find(row => row.id === plan.credentialId);
       if (!slot || slot.savedAt !== plan.savedAt) return refuse('The GitHub source connection changed. Plan again.');
       active.throwIfAborted();
-      const result = await backup.commit(plan.remote, plan.inventory, progress);
+      const result = await backup.commit(remote, plan.inventory, progress);
       const { repository, branch, commitSha, commitUrl } = result;
       const receipt = { repository, branch, commitSha, commitUrl, revision: plan.inventory.revision };
       const receiptId = receiptKey(id, principalId);
@@ -308,9 +324,9 @@ export function createShippingOperations(ports: ShippingPorts) {
     const expectedId = isId(input.credentialId) ? input.credentialId : undefined;
     const current = (await secrets.shippingRows(id)).find(row => row.providerId === providerId);
     if (current?.id !== expectedId) throw new ToolInputError({ message: 'The saved connection changed. Reopen Ship and try again.' });
-    const { token, ...verified } = await github.verify(providerId, input.repository, input.token);
+    const { token: _token, ...verified } = await github.verify(providerId, input.repository, await ports.secrets.githubToken() ?? refuse(missingToken));
     signal.throwIfAborted();
-    return summary(await secrets.saveShipping(id, expectedId, token, { ...verified, savedAt: new Date().toISOString() }, signal));
+    return summary(await secrets.saveShipping(id, expectedId, tokenInSecrets, { ...verified, savedAt: new Date().toISOString() }, signal));
   }
   return {
     dispatch,

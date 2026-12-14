@@ -323,30 +323,29 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
     }
     return route.fallback();
   });
+  // Ship reads the GitHub token from the Secrets page, so it is saved there, not typed into Ship.
+  const synthetic = 'github_pat_' + randomBytes(28).toString('hex');
+  await call('secrets.save', { name: 'GITHUB_TOKEN', value: synthetic });
   const readSecrets = await turn('Read only secret metadata, then open the source connection form.',
     { route: secrets, page: 'secrets', appId: id }, [tools('secrets.list', {}, true), tools('shipping.connect')], () => ship);
   const metadata = toolOutput(readSecrets.results[1], 'secrets.list');
-  assert.deepEqual(metadata.map(row => [row.appId, row.name]), [[id, secretName]]);
+  assert.deepEqual(metadata.filter(row => row.appId).map(row => [row.appId, row.name]), [[id, secretName]]);
   assert.ok(!JSON.stringify(readSecrets).includes(secretValue));
   assert.deepEqual(toolOutput(readSecrets.results[2], 'shipping.connect'), { href: ship, queued: true });
   proveTool(t, 'secrets.list', 'workspace');
   proveTool(t, 'shipping.connect', 'workspace');
 
-  // Owner input only, using the real credential UI and the fake's guarded HTTP port.
+  // Owner input only: the repository name, checked with the Secrets token through the fake's guarded HTTP port.
   github.folder = 'jenzi-' + id;
-  const row = caller.locator('details.source-control-row').filter({ has: caller.getByText('GitHub source', { exact: true }) });
+  const row = caller.getByRole('group', { name: 'GitHub source', exact: true });
   await row.waitFor(wait);
-  const accessToken = row.getByLabel('Access token', { exact: true });
-  if (!await accessToken.isVisible()) await row.locator('summary').first().click();
   await row.getByLabel('Repository (owner/name)', { exact: true }).fill(repo);
-  const synthetic = 'github_pat_' + randomBytes(28).toString('hex');
-  await accessToken.fill(synthetic);
   const verified = caller.waitForResponse(r => r.request().method() === 'POST'
     && r.request().postDataJSON()?.tool === 'shipping.credential_save', wait);
   void verified.catch(() => {});
-  await row.getByRole('button', { name: 'Save', exact: true }).click();
+  await row.getByRole('button', { name: 'Verify and save', exact: true }).click();
   assert.equal((await verified).status(), 200);
-  await row.getByText('Replace token', { exact: true }).waitFor(wait);
+  await row.getByText('Uses your GitHub token from Secrets.').waitFor(wait);
   assert.ok(github.calls.some(({ method, url }) => method === 'GET' && new URL(url).pathname === '/user'));
   assert.deepEqual(github.writeRoutes(), []);
 

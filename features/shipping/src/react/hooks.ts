@@ -1,10 +1,4 @@
-import { useState } from 'react';
-import { useSourceControlCredentials } from '@jini-ai/devops/source-control/react/hooks/use-source-control-credentials.hooks';
-import { useFetchQuery } from '@jini-ai/ui/fetch-query';
-import { localizeSourceControlProviders } from '@jini-ai/admin/shell/lib/descriptor-i18n';
-import { credentialDraftError as jiniCredentialDraftError } from '@jini-ai/admin/security';
-import { sourceControlCredentialsLoadErrorMessage, sourceControlCredentialSaveErrorMessage } from '@jini-ai/admin/source-control/source-control-i18n';
-import { assertCredentialToken, CredentialInputError } from '@jini-ai/platform/secrets/credential-token';
+import { useEffect, useState } from 'react';
 import { useGitBackup } from '@jini-ai/admin/screens/import-export/hooks/use-git-backup.hooks';
 import type { GitBackupPort } from '@jini-ai/admin/screens/import-export/hooks/git-backup-port.hooks';
 
@@ -27,23 +21,54 @@ export function useSourceDownload(download: () => Promise<{ url: string; filenam
   return { busy, error, start };
 }
 
-type CredentialHookInput = Parameters<typeof useSourceControlCredentials>[0];
-export type ShippingConnectionsPort = CredentialHookInput['port'];
+type CredentialHookInput = Parameters<typeof import('@jini-ai/devops/source-control/react/hooks/use-source-control-credentials.hooks').useSourceControlCredentials>[0];
+type JiniConnectionsPort = CredentialHookInput['port'];
+/** The GitHub connections only keep a repository. The token lives on the Secrets page and `tokenSaved` says whether it is there. */
+export type ShippingConnectionsPort = JiniConnectionsPort & { tokenSaved(): Promise<boolean> };
+export type ShippingConnection = Awaited<ReturnType<ShippingConnectionsPort['createCredential']>> & { repository?: string; account?: string };
+export const githubSlots = [
+  { providerId: 'github', title: 'GitHub source', hint: 'The private repository that holds your app’s source.' },
+  { providerId: 'github-pages', title: 'GitHub Pages', hint: 'The public repository that serves your published site.' },
+] as const;
+type SlotId = typeof githubSlots[number]['providerId'];
 export type ShippingBackupPort = Pick<GitBackupPort, 'plan' | 'push'>;
 export const english = (key: string) => key;
 const describeApiError: CredentialHookInput['describeApiError'] = ({ e, fallback }) => e instanceof Error ? e.message : fallback;
-const credentialDraftError: CredentialHookInput['credentialDraftError'] = ({ value }, options) =>
-  jiniCredentialDraftError({ value, assertToken: ({ value: draft }) => assertCredentialToken({ value: draft, hosted: true }),
-    describeInputError: ({ error }) => error instanceof CredentialInputError ? error.message : undefined }, { required: options?.required });
 
+/** Two repository slots, verified against GitHub with the token from Secrets. No token is typed or held here. */
 export function useShippingConnections(port: ShippingConnectionsPort) {
-  return useSourceControlCredentials({
-    port, locale: 'en', t: english, useFetchQueryHook: useFetchQuery, localizeSourceControlProviders,
-    credentialDraftError, translateCredentialMessage: ({ message }) => message, describeApiError,
-    sourceControlCredentialsLoadErrorMessage, sourceControlCredentialSaveErrorMessage,
-    classifyCredentialSubmitError: ({ error }) => error instanceof Error
-      ? { kind: 'validation', detail: error.message } : { kind: 'generic' },
-  }, {});
+  const [rows, setRows] = useState<ShippingConnection[]>();
+  const [tokenSaved, setTokenSaved] = useState<boolean>();
+  const [drafts, setDrafts] = useState<Partial<Record<SlotId, string>>>({});
+  const [busy, setBusy] = useState<SlotId>();
+  const [errors, setErrors] = useState<Partial<Record<SlotId | 'load', string>>>({});
+  useEffect(() => {
+    let current = true;
+    Promise.all([port.listCredentials(), port.tokenSaved()]).then(([list, saved]) => {
+      if (current) { setRows(list.credentials); setTokenSaved(saved); }
+    }).catch(cause => { if (current) setErrors({ load: describeApiError({ e: cause, fallback: 'Could not load the GitHub connections.' }) }); });
+    return () => { current = false; };
+  }, [port]);
+  const saved = (providerId: SlotId) => rows?.find(row => row.providerId === providerId);
+  async function save(providerId: SlotId) {
+    const repository = (drafts[providerId] ?? '').trim();
+    if (!repository || busy) return;
+    const existing = saved(providerId);
+    setBusy(providerId);
+    setErrors({});
+    try {
+      const connection = { providerId, repository, token: '' };
+      const next = existing ? await port.updateCredential({ id: existing.id, input: { connection } })
+        : await port.createCredential({ label: providerId, connection });
+      setRows(list => [...(list ?? []).filter(row => row.providerId !== providerId), next]);
+      setDrafts(current => ({ ...current, [providerId]: '' }));
+      setTokenSaved(true);
+    } catch (cause) {
+      setErrors({ [providerId]: describeApiError({ e: cause, fallback: 'GitHub could not verify the repository.' }) });
+    } finally { setBusy(undefined); }
+  }
+  return { rows, saved, tokenSaved, drafts, setDraft: (providerId: SlotId, value: string) => setDrafts(current => ({ ...current, [providerId]: value })),
+    busy, errors, save };
 }
 
 const sourceCopy: Record<string, string> = {

@@ -94,7 +94,7 @@ export type Operations = DesignOperations & ChatOperations & {
   'shipping.verify': { input: { id: string; providerId: string }; output: { verified: true; providerId: string; account: string; repository: string } };
   'shipping.connections': { input: { id: string }; output: Awaited<ReturnType<ShippingPort['listCredentials']>> };
   'shipping.providers': { input: { id: string }; output: Awaited<ReturnType<ShippingPort['listProviders']>> };
-  'shipping.credential_save': { input: { id: string; credentialId?: string; providerId?: string; token?: string; repository?: string };
+  'shipping.credential_save': { input: { id: string; credentialId?: string; providerId?: string; repository?: string };
     output: Awaited<ReturnType<ShippingPort['createCredential']>> };
   'shipping.cloudflare_connection': { input: { id: string }; output: { targets: { id: string; label: string }[];
     connection?: CloudflareConnection; writable: boolean } };

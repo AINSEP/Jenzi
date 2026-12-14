@@ -25,7 +25,7 @@ export interface ShippingSlice {
 }
 
 export function bindShipping({ projects, appBackend, origin, ownerId, secrets, transport }: {
-  secrets: Pick<ReturnType<typeof bindSecrets>, 'shippingRows' | 'openShipping' | 'saveShipping' | 'cloudflareConnection' | 'saveCloudflare' | 'openCloudflare'>; transport?: ShippingTransport;
+  secrets: Pick<ReturnType<typeof bindSecrets>, 'shippingRows' | 'openWellKnown' | 'openShipping' | 'saveShipping' | 'cloudflareConnection' | 'saveCloudflare' | 'openCloudflare'>; transport?: ShippingTransport;
   projects: Pick<ReturnType<typeof createProjects>, 'readShippingSource'> & { location(id: string): string; summary: (id: string) => Promise<AppSummary> };
   appBackend: ReturnType<typeof bindAppBackend>; origin: string; ownerId: string;
 }): ShippingSlice {
@@ -44,7 +44,7 @@ export function bindShipping({ projects, appBackend, origin, ownerId, secrets, t
   const shipping = createShippingOperations({ location: projects.location, ownerId, transport, resolveApp: app, readSource: projects.readShippingSource,
     windowBinding, isId: (value): value is string => typeof value === 'string' && appIdPattern.test(value),
     connectionPath: shippingPath, downloadPath: (id, planId) => '/api/ship/' + id + '/download/' + planId,
-    secrets,
+    secrets: { ...secrets, githubToken: () => secrets.openWellKnown('github') },
   });
 
   async function download(request: IncomingMessage, response: ServerResponse, path: string) {
