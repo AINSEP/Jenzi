@@ -324,8 +324,10 @@ export function rememberAppChat({ appId, threadId }: { appId: string; threadId: 
   try { createLastConversationStore({ scope: 'jenzi:' + appId }).write(threadId); } catch { /* storage unavailable */ }
 }
 
+/** Poll the other apps' chats only while a chat surface (docked or full page) is on screen. */
 function useRecentAppChats(invoke: ChatInvoke, enabled: boolean) {
   const [recent, setRecent] = useState<RecentChat[]>([]);
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     if (!enabled) return;
     let alive = true;
@@ -333,8 +335,9 @@ function useRecentAppChats(invoke: ChatInvoke, enabled: boolean) {
     load();
     const timer = setInterval(load, 8000);
     return () => { alive = false; clearInterval(timer); };
-  }, [enabled, invoke]);
-  return recent;
+  }, [enabled, invoke, tick]);
+  const reload = useCallback(() => setTick(count => count + 1), []);
+  return { recent, reload };
 }
 
 /** Bind scoped storage and the one-time legacy import to Jini's history controller. */
@@ -346,7 +349,7 @@ export function bindScopedThread({ invoke, isAppId, statusOf }: HistoryPorts & P
       console.error('Jenzi could not save a chat message', { conversationId, messageId, error }),
     requestRunPrefixes: [],
   } });
-  return function useScopedThread(appId?: string, links?: AppChatLinks): UseAssistantChats & { opening: string | undefined } {
+  return function useScopedThread(appId?: string, links?: AppChatLinks, visible = true): UseAssistantChats & { opening: string | undefined } {
     const scope = appId ?? 'agent';
     const [restored, setRestored] = useState(false);
     const [creating, setCreating] = useState(false);
@@ -364,7 +367,7 @@ export function bindScopedThread({ invoke, isAppId, statusOf }: HistoryPorts & P
       finally { setCreating(false); }
     }, [chats.create]);
     const restoring = rememberedId !== null && !restored && chats.activeId === null;
-    const recent = useRecentAppChats(invoke, appId === undefined && links !== undefined);
+    const { recent, reload } = useRecentAppChats(invoke, visible && appId === undefined && links !== undefined);
     const merged = useMemo(() => appId === undefined && links ? mergeAppChats({ own: chats.conversations, recent,
       names: new Map(links.apps.map(app => [app.id, app.name])) }) : undefined, [appId, links, chats.conversations, recent]);
     const opening = restoring ? 'Restoring chat…' : creating ? 'Opening new chat…' : undefined;
@@ -373,10 +376,20 @@ export function bindScopedThread({ invoke, isAppId, statusOf }: HistoryPorts & P
       const owner = merged.foreign.get(id);
       if (owner) { rememberAppChat({ appId: owner, threadId: id }); links.open(owner, id); } else chats.select({ id });
     };
-    const own = <A extends { id: string }, R>(run: (input: A) => Promise<R>, input: A) =>
-      merged.foreign.has(input.id) ? Promise.resolve() : run(input);
-    return { ...chats, conversations: merged.conversations, create, opening, select,
-      remove: input => own(chats.remove, input) as Promise<void>, rename: input => own(chats.rename, input) as Promise<void> };
+    // A chat listed from another app is renamed or deleted in that app's own chat list.
+    const remove: UseAssistantChats['remove'] = async input => {
+      const owner = merged.foreign.get(input.id);
+      if (!owner) return chats.remove(input);
+      await invoke('chat.delete', { appId: owner, id: input.id });
+      reload();
+    };
+    const rename: UseAssistantChats['rename'] = async input => {
+      const owner = merged.foreign.get(input.id);
+      if (!owner) return chats.rename(input);
+      await invoke('chat.rename', { appId: owner, id: input.id, title: input.title });
+      reload();
+    };
+    return { ...chats, conversations: merged.conversations, create, opening, select, remove, rename };
   };
 }
 
