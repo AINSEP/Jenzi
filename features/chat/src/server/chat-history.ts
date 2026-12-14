@@ -151,19 +151,18 @@ export function createChatHistory(dataDir: string, readApp: (id: string) => Prom
       });
     },
   };
-  /** Newest chats across the Dashboard and every app, so the Dashboard can show work started inside an app. */
+  /** Newest chats across the Dashboard and every app, running ones first so they never drop off the limit. */
   function recentChats(limit: number) {
     const rows = database().prepare(`SELECT c.id, c.scope_id, c.title, c.updated_at,
         EXISTS (SELECT 1 FROM jenzi_chat_runs r WHERE r.thread = c.id AND r.status IN ('queued', 'running')) AS running
       FROM ai_chats c WHERE c.owner_kind = 'user' AND c.owner_id = 'jenzi-operator'
-      ORDER BY c.updated_at DESC LIMIT ?`).all(limit);
+      ORDER BY running DESC, c.updated_at DESC LIMIT ?`).all(limit);
     return rows.map(row => ({ id: String(row.id), appId: row.scope_id === 'agent' ? null : String(row.scope_id),
       title: typeof row.title === 'string' ? row.title : null, updatedAt: Number(row.updated_at), running: Number(row.running) === 1 }));
   }
   async function dispatch(tool: string, input: Record<string, unknown>) {
     if (tool === 'chat.recent') {
       const limit = typeof input.limit === 'number' && Number.isInteger(input.limit) ? Math.min(Math.max(input.limit, 1), 50) : 20;
-      void (connection ??= openDatabase(dataDir));
       return recentChats(limit);
     }
     const appId = input.appId === undefined ? undefined : chatId(input.appId);
