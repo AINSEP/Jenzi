@@ -14,10 +14,27 @@ export function assertQrPort(qr) {
 export async function readQr(page, timeout = 65_000) {
   const canvas = page.getByRole('img', { name: 'Phone preview QR code' });
   const failure = page.getByRole('region', { name: 'Real phone preview' }).getByRole('alert');
-  await Promise.race([
-    canvas.waitFor({ timeout }),
-    failure.waitFor({ timeout }).then(async () => assert.fail(await failure.textContent())),
-  ]);
+  // A panel can retain an alert from an earlier Start/Restart. Only new alert
+  // text fails this wait; an old one is reported if the QR itself times out.
+  const previous = await failure.allInnerTexts().catch(() => []);
+  const counts = previous.reduce((m, t) => (m[t] = (m[t] ?? 0) + 1, m), {});
+  let watching = true;
+  const currentFailure = (async () => {
+    while (watching) {
+      const texts = await failure.allInnerTexts().catch(() => []);
+      const appeared = texts.find(text => texts.filter(x => x === text).length > (counts[text] ?? 0));
+      if (appeared) assert.fail(appeared);
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  })();
+  try {
+    await Promise.race([canvas.waitFor({ timeout }), currentFailure]).catch(error => {
+      if (previous.length && /Timeout .* exceeded/.test(error.message)) {
+        error.message += ' · alert (pre-existing): ' + previous.join(' ');
+      }
+      throw error;
+    });
+  } finally { watching = false; }
   const { width, height, data } = await canvas.evaluate((node) => ({
     width: node.width, height: node.height, data: Array.from(node.getContext('2d').getImageData(0, 0, node.width, node.height).data),
   }));
