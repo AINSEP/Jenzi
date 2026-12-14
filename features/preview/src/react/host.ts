@@ -22,6 +22,7 @@ export type PreviewHost = {
   bindStorage: (id: string, frames: () => (HTMLIFrameElement | null)[], onFailure: () => void) => () => void;
   isAppId: (id: string) => boolean;
   appKind: (app: PreviewApp) => PreviewKind;
+  expoFiles: (id: string, signal: AbortSignal) => Promise<Readonly<Record<string, string>>>;
   listApps: (signal: AbortSignal) => Promise<PreviewApp[]>;
   workspacePath: (id: string) => string;
   desktop: () => DesktopPreview | undefined;

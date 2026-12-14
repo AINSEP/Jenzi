@@ -17,18 +17,18 @@
   display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg);
 }
-.workbench .jini-ui-tab-bar {
+:is(.workbench, .expo-page) .jini-ui-tab-bar {
   display: flex; flex-wrap: wrap; align-items: stretch; padding-inline: var(--space-3);
   gap: var(--space-1); margin: 0; border-bottom: 1px solid var(--border);
 }
-.workbench .jini-ui-tab-bar-item {
+:is(.workbench, .expo-page) .jini-ui-tab-bar-item {
   display: flex; align-items: center; gap: 6px; padding: 10px var(--space-2);
   border: 0; border-bottom: 2px solid transparent; background: none;
   font: var(--weight-strong) var(--text-sm)/1.2 var(--font-ui); color: var(--muted); cursor: pointer;
 }
-.workbench .jini-ui-tab-bar-item:hover { color: var(--fg); }
-.workbench .jini-ui-tab-bar-item[aria-selected="true"] { color: var(--selected-text); border-bottom-color: var(--selected-ring); }
-.workbench .jini-ui-tab-bar-item:focus-visible { outline-offset: -2px; }
+:is(.workbench, .expo-page) .jini-ui-tab-bar-item:hover { color: var(--fg); }
+:is(.workbench, .expo-page) .jini-ui-tab-bar-item[aria-selected="true"] { color: var(--selected-text); border-bottom-color: var(--selected-ring); }
+:is(.workbench, .expo-page) .jini-ui-tab-bar-item:focus-visible { outline-offset: -2px; }
 .workbench-body { flex: 1; min-width: 0; min-height: 0; }
 .preview-pane:not([hidden]), .live-preview-window { display: flex; flex-direction: column; }
 .preview-toolbar {
@@ -152,3 +152,14 @@
 .phone-share-body strong { color: var(--fg); }
 
 [data-jenzi-wrap-tabs="false"] .workbench .jini-ui-tab-bar { flex-wrap: nowrap; overflow-x: auto; }
+
+.expo-section { max-width: 680px; margin-top: var(--space-4); overflow-wrap: anywhere; }
+.expo-section .jini-page-actions { margin-bottom: var(--space-4); }
+.expo-section p, .expo-section li { line-height: 1.55; }
+.expo-profile {
+  background: var(--surface-2); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--r-md);
+}
+.expo-profile h3 { margin-top: 0; }
+.expo-profile p:last-child { margin-bottom: 0; }
+.expo-profile label, .expo-profile input, .expo-profile details { display: block; margin-block: var(--space-2); max-width: 100%; }
+.expo-profile pre { white-space: pre-wrap; }

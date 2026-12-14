@@ -1,7 +1,10 @@
+import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button, Dialog } from '@jini-ai/ui-kit/react';
+import { buildProfiles, type ExpoProfile } from '../expo-readiness.ts';
+import { useExpoChecks, useProfileReview } from './expo-readiness.hooks';
 import { ExpoDownloadApproval } from './expo-approval';
 import type { PreviewApp, PreviewHost } from './host.ts';
-import { useExpoPhonePage, useWhatIsExpo } from './hooks.ts';
+import { useExpoPhonePage, useExpoSection, useWhatIsExpo } from './hooks.ts';
 import { PhonePreview } from './phone-preview';
 import { PreviewError } from './preview';
 
@@ -18,17 +21,130 @@ export function WhatIsExpo() {
   </>;
 }
 
-/** The Expo page body for one app: how to open it with Expo Go, then the phone QR panel and its link status. */
-export function ExpoPhonePanel({ app, host }: { app: PreviewApp; host: PreviewHost }) {
+const tabs = [
+  { id: 'account', label: 'Account' },
+  { id: 'development', label: 'Development builds' },
+  { id: 'preview', label: 'Test builds' },
+  { id: 'production', label: 'Store release' },
+  { id: 'updates', label: 'Updates' },
+  { id: 'notifications', label: 'Notifications' },
+];
+
+type ExpoProps = { app: PreviewApp; host: PreviewHost; storePath?: string; draft: (text: string) => void };
+const questions: Record<string, string> = {
+  development: 'Read expo-dev-client and check the requirements for an Android development build.',
+  preview: 'Read eas-workflows and plan internal Android APK distribution for testers.',
+  production: 'Read eas-app-stores and check Android signing and Google Play release readiness.',
+  updates: 'Read eas-update and eas-update-insights and check Android runtime and channel compatibility.',
+  notifications: 'Read expo-dev-client and check Android push notification setup, device permissions and Firebase requirements.',
+};
+
+export function ExpoPhonePanel({ app, host, storePath, draft }: ExpoProps) {
   if (host.appKind(app) === 'web') {
     return <p className="expo-page-none">{`${app.name} is a web app, so it has no Expo part to open on a phone.`}</p>;
   }
-  return <ExpoPhoneBody app={app} host={host} />;
+  return <ExpoSections key={app.id} app={app} host={host} storePath={storePath} draft={draft} />;
+}
+
+function ExpoSections({ app, host, storePath, draft }: ExpoProps) {
+  const { section, select } = useExpoSection();
+  return <>
+    <TabBar tabs={tabs} activeId={section} ariaLabel="Expo tools" onChange={select} />
+    <section className="expo-section" role="tabpanel" aria-label={tabs.find(tab => tab.id === section)?.label}>
+      {section === 'account' && <ExpoPhoneBody app={app} host={host} />}
+      {section !== 'account' && <AppChecks key={section} app={app} host={host} section={section} draft={draft} />}
+      {section === 'development' && <>
+        <h2>Build an Android development client</h2>
+        <p>Use a development build for custom native modules or remote push notifications. Install <code>expo-dev-client</code> in your mobile project first.</p>
+        <BuildProfile profile="development" />
+        <p>Install the APK on your phone. Start Expo with <code>npx expo start --dev-client</code> and scan its QR code. The Account tab uses Expo Go.</p>
+      </>}
+      {section === 'preview' && <>
+        <h2>Share a test build</h2>
+        <p>Internal distribution gives your testers an Android APK that runs without your computer.</p>
+        <BuildProfile profile="preview" />
+        <p>Review access to the build link in Expo before you share it. Install the APK and check the main tasks on a phone.</p>
+      </>}
+      {section === 'production' && <>
+        <h2>Release on Google Play</h2>
+        <p>Check the Android package name, signing key and version code. Build an Android App Bundle for the store.</p>
+        <BuildProfile profile="production" />
+        <p>Upload the bundle to an internal track in <a href="https://play.google.com/console/" target="_blank" rel="noopener noreferrer">Google Play Console</a>. Review the listing and tester feedback before a public release.</p>
+        <h3>Then prepare for the App Store</h3>
+        <p>For iPhone, arrange Apple Developer membership and signing, then test in <a href="https://appstoreconnect.apple.com/" target="_blank" rel="noopener noreferrer">TestFlight</a> before App Review.</p>
+        {storePath && <a className="text-link" href={storePath}>Open the store rehearsal in Ship</a>}
+      </>}
+      {section === 'updates' && <>
+        <h2>Deliver compatible changes with EAS Update</h2>
+        <ol className="expo-page-steps">
+          <li>Configure expo-updates and make a build that includes your update channel and runtime version.</li>
+          <li>Match the Android build’s runtime version and check the changes on the preview channel.</li>
+          <li>Review the audience and rollback plan before publishing. Native changes need a new build.</li>
+        </ol>
+        <a className="text-link" href="https://docs.expo.dev/eas-update/getting-started/" target="_blank" rel="noopener noreferrer">Set up EAS Update</a>
+      </>}
+      {section === 'notifications' && <>
+        <h2>Set up push notifications</h2>
+        <ol className="expo-page-steps">
+          <li>Use expo-notifications and an Android development build on a real phone. Expo Go cannot receive remote Android pushes.</li>
+          <li>Match the Firebase project to your package name. Configure FCM credentials in Expo and keep private keys out of chat and source control.</li>
+          <li>Request permission, register the device and send a test only to that device. For iPhone, configure Apple push credentials separately.</li>
+        </ol>
+        <a className="text-link" href="https://docs.expo.dev/push-notifications/push-notifications-setup/" target="_blank" rel="noopener noreferrer">Set up Expo push notifications</a>
+      </>}
+    </section>
+  </>;
+}
+
+function AppChecks({ app, host, section, draft }: ExpoProps & { section: string }) {
+  const { state, message, refresh } = useExpoChecks(app.id, host);
+  const prompt = `Review this app’s saved mobile files using the Expo plugin. ${questions[section]} Give me a checklist only. Do not edit files, run commands, sign in, upload, send, publish or spend. Never request secret values.`;
+  return <div className="expo-checks">
+    <h2>Saved settings for {app.name}</h2>
+    {message && <p role="status">{message}</p>}
+    {state && <ul>
+      <li>Expo project folder: {state.root}</li>
+      <li>Android package name: {state.androidPackage ? 'present' : 'missing from app.json'}</li>
+      <li>EAS project ID: {state.projectId ? 'present' : 'missing from app.json'}</li>
+      {section === 'development' && <li>expo-dev-client: {state.development ? 'declared' : 'missing from dependencies'}</li>}
+      {section === 'updates' && <li>expo-updates: {state.updates ? 'declared' : 'missing from dependencies'}</li>}
+      {section === 'notifications' && <li>expo-notifications: {state.notifications ? 'declared' : 'missing from dependencies'}</li>}
+    </ul>}
+    <div className="jini-page-actions">
+      <Button variant="secondary" onPress={refresh}>Check again</Button>
+      <Button variant="secondary" onPress={() => draft(prompt)}>Draft a review in chat</Button>
+    </div>
+  </div>;
+}
+
+const profiles = JSON.stringify({ build: buildProfiles }, null, 2);
+
+function BuildProfile({ profile }: { profile: ExpoProfile }) {
+  const { message, review } = useProfileReview(profile);
+  return <div className="expo-profile">
+    <h3>Prepare the EAS Build profile</h3>
+    <p>Review and merge the sample into your mobile project’s eas.json. Keep your existing profiles and exclude private files from the upload.</p>
+    <label>Check your existing eas.json locally
+      <input type="file" accept=".json" onChange={event => void review(event.currentTarget.files?.[0])} />
+    </label>
+    {message && <p role="status">{message}</p>}
+    <details><summary>Example for build.{profile}</summary><pre>{JSON.stringify(buildProfiles[profile], null, 2)}</pre></details>
+    <a className="text-link" download="eas.json" href={'data:application/json;charset=utf-8,' + encodeURIComponent(profiles)}>Download sample eas.json</a>
+    <p>Check <a href="https://expo.dev/pricing" target="_blank" rel="noopener noreferrer">Expo plan limits</a> before you run this in a configured project. EAS Build uploads source and may use paid credits.</p>
+    <code>eas build --platform android --profile {profile}</code>
+    <p>If Expo cannot accept the build, review the Mac setup and any required downloads before choosing a local build.</p>
+  </div>;
 }
 
 function ExpoPhoneBody({ app, host }: { app: PreviewApp; host: PreviewHost }) {
   const { preview } = useExpoPhonePage({ app, host });
   return <>
+    <h2>Use your Expo account</h2>
+    <p>Enter your details only on Expo’s website. Then use <code>eas login</code> and <code>eas whoami</code> in your configured project to confirm the account before building.</p>
+    <div className="jini-page-actions">
+      <a className="text-link" href="https://expo.dev/login" target="_blank" rel="noopener noreferrer">Sign in to Expo</a>
+      <a className="text-link" href="https://expo.dev/signup" target="_blank" rel="noopener noreferrer">Create an Expo account</a>
+    </div>
     <PreviewError error={preview.error} />
     {preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id} />}
     <ol className="expo-page-steps">

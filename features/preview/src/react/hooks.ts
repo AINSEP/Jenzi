@@ -185,7 +185,11 @@ export function useLivePreviewWindow({ app, host }: { app: PreviewApp; host: Pre
   return { face, preview, closeError, returnToJenzi };
 }
 
-/** The Expo page shows no frame; it renders only to learn whether the Expo download still needs approval. */
+export function useExpoSection() {
+  const [section, select] = useState('account');
+  return { section, select };
+}
+
 /** Whether the Expo page's "What is Expo?" modal is open. */
 export function useWhatIsExpo() {
   const [open, setOpen] = useState(false);

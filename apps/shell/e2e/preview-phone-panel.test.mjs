@@ -1,6 +1,6 @@
 import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -170,6 +170,8 @@ test('Preview by kind: Web shows the page, Mobile the phone QR by itself, Both a
   await phone.getByRole('button', { name: 'Stop phone preview' }).click();
   await qr.waitFor({ state: 'hidden' });
   assert.equal(await link.innerText(), 'Phone link: off');
+  await checkExpoTools(page);
+  assert.equal(await link.innerText(), 'Phone link: off', 'Returning from build instructions must respect Stop');
 
   // Codex verify (slice 1): an agent landing (Preview with phone=1) opens the Phone face but never starts
   // sharing on the Wi-Fi network. The owner clicks Start.
@@ -202,3 +204,62 @@ test('Preview by kind: Web shows the page, Mobile the phone QR by itself, Both a
   assert.equal(await page.getByRole('tablist', { name: 'Preview face' }).count(), 0);
   assert.equal(await phone.count(), 0);
 });
+
+async function checkExpoTools(page) {
+  const tabs = page.getByRole('tablist', { name: 'Expo tools' });
+  const names = ['Account', 'Development builds', 'Test builds', 'Store release', 'Updates', 'Notifications'];
+  assert.deepEqual(await tabs.getByRole('tab').allTextContents(), names);
+  const choose = async name => {
+    const tab = tabs.getByRole('tab', { name, exact: true });
+    await tab.click();
+    assert.equal(await tab.getAttribute('aria-selected'), 'true');
+    const panel = page.getByRole('tabpanel', { name, exact: true });
+    await panel.waitFor();
+    return panel;
+  };
+  const account = page.getByRole('tabpanel', { name: 'Account' });
+  assert.equal(await account.getByRole('link', { name: 'Sign in to Expo' }).getAttribute('href'), 'https://expo.dev/login');
+  assert.equal(await account.getByRole('link', { name: 'Create an Expo account' }).getAttribute('href'), 'https://expo.dev/signup');
+  assert.equal(await account.locator('input[type=password]').count(), 0);
+  const starts = await page.evaluate(() => window.phoneStarts);
+  const development = await choose('Development builds');
+  await development.getByText(/expo-dev-client/).first().waitFor();
+  await development.getByText('eas build --platform android --profile development', { exact: true }).waitFor();
+  const file = development.getByLabel('Check your existing eas.json locally');
+  await file.setInputFiles({ name: 'eas.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
+    build: { development: { distribution: 'internal', developmentClient: true, env: { MARKER: 'PRIVATE_FILE_CONTENT' } } },
+  })) });
+  await development.getByText(/Android packaging fields match/).waitFor();
+  assert.doesNotMatch(await development.innerText(), /PRIVATE_FILE_CONTENT/);
+  const [sample] = await Promise.all([page.waitForEvent('download'),
+    development.getByRole('link', { name: 'Download sample eas.json' }).click()]);
+  assert.equal(sample.suggestedFilename(), 'eas.json');
+  const { build } = JSON.parse(await readFile(await sample.path(), 'utf8'));
+  assert.deepEqual(build.development, { developmentClient: true, distribution: 'internal', android: { buildType: 'apk' } });
+  const preview = await choose('Test builds');
+  assert.equal(build.preview.distribution, 'internal');
+  await preview.getByText('eas build --platform android --profile preview', { exact: true }).waitFor();
+  const store = await choose('Store release');
+  assert.equal(build.production.android.buildType, 'app-bundle');
+  await store.getByText('eas build --platform android --profile production', { exact: true }).waitFor();
+  assert.equal(await store.getByRole('link', { name: 'Open the store rehearsal in Ship' }).count(), 0);
+  const updates = await choose('Updates');
+  await updates.getByText(/Native changes need a new build/).waitFor();
+  const notifications = await choose('Notifications');
+  await notifications.getByText(/FCM credentials/).waitFor();
+  await notifications.getByRole('heading', { name: 'Saved settings for Expo Only' }).waitFor();
+  const replies = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && request.url().endsWith('/api/tools/call') && request.postDataJSON()?.tool?.startsWith('agent.reply')) replies.push(request);
+  });
+  await notifications.getByRole('button', { name: 'Draft a review in chat' }).click();
+  const draft = page.getByRole('complementary', { name: 'Assistant' }).getByPlaceholder('Message Jenzi…');
+  await draft.waitFor();
+  await page.waitForFunction(() => document.querySelector('[placeholder="Message Jenzi…"]')?.value?.includes('Android push notification setup'));
+  assert.match(await draft.inputValue(), /expo-dev-client/);
+  assert.doesNotMatch(await draft.inputValue(), /PRIVATE_FILE_CONTENT/);
+  assert.equal(replies.length, 0);
+  await page.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
+  await choose('Account');
+  assert.equal(await page.evaluate(() => window.phoneStarts), starts);
+}

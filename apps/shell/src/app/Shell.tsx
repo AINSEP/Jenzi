@@ -117,7 +117,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   const { apps, activeApp, pathname, route } = useShellHook();
   const query = new URLSearchParams(route.split('?')[1]);
   const workspaceApp = ['/workspace', '/design'].includes(pathname) ||
-    (['/app-admin', '/ship', '/secrets'].includes(pathname) && query.get('app') === activeApp?.id) ? activeApp : undefined;
+    (['/app-admin', '/ship', '/secrets', '/expo'].includes(pathname) && query.get('app') === activeApp?.id) ? activeApp : undefined;
   const previewWindow = useShellPreviewWindow();
   const { dockApp, chatOpen, openChat, closeChat, expanded, toggleExpanded, workspaceReply, dockRef, fabRef, onReply, onSettled, openDesignDraft } =
     useShellDock(pathname, workspaceApp, apps.refresh);
@@ -159,7 +159,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
         </section> },
     // Reached from the app tab's "Expo" row, so it has no Jenzi-tab link of its own (owner 12-10).
     { id: 'expo', description: 'Open the selected app on your phone with Expo Go',
-      render: () => unavailable ? <AppUnavailable title="Expo" /> : activeApp ? <ExpoPage key={activeApp.id} app={activeApp} />
+      render: () => unavailable ? <AppUnavailable title="Expo" /> : activeApp ? <ExpoPage key={activeApp.id} app={activeApp} openChat={openChat} />
         : <section className="jini-page"><PageHeader title="Expo" />
             <p role={apps.loading ? 'status' : undefined}>{apps.loading ? t('Loading…') : 'Choose an app to open it on your phone.'}</p>
             {!apps.loading && <a className="text-link" href="/apps">Go to Apps <RemixIcon name="arrow-right-line" size={16} /></a>}

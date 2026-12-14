@@ -1,4 +1,7 @@
 import { ExpoPhonePanel, LivePreviewEntry, WhatIsExpo, usePreviewWindow, type DesktopPreview, type PreviewHost, type PreviewWindowControls } from '@jenzi/preview/react';
+import { requestAssistantPrompt } from '@jini-ai/admin/shell/lib/assistant-prompt-bus';
+import { mobileStoreFixture } from '../app-nav/hooks';
+import { shippingPath } from '../../shared/shell-pages';
 import { invoke, shellWindowId } from '../../shared/api';
 import { PageHeader } from '../../shared/PageHeader';
 import { appIdPattern, appKind, phonePreviewOperation, platformFaces, type AppSummary } from '../../shared/contracts';
@@ -26,6 +29,7 @@ export const previewHost: PreviewHost = {
   runtimeEvent: previewRuntimeEvent, maxErrorLength: maxPreviewErrorLength, bindStorage: bindPreviewStorage,
   isAppId: id => appIdPattern.test(id),
   appKind: app => appKind(app.faces ?? platformFaces(app.platform)),
+  expoFiles: async (id, signal) => (await invoke('workspace.read_source', { id }, signal)).files,
   listApps: signal => invoke('apps.list', {}, signal),
   workspacePath,
   desktop: () => window.jenziPreview,
@@ -45,13 +49,16 @@ export const previewHost: PreviewHost = {
 };
 
 /** The left-menu Expo page (owner 12-10): the selected app's phone QR, Expo Go steps and link status. */
-export function ExpoPage({ app }: { app: AppSummary }) {
+export function ExpoPage({ app, openChat }: { app: AppSummary; openChat: () => void }) {
   return <section className="jini-page expo-page">
     <PageHeader title="Expo" description={app.name} actions={<div className="jini-page-actions">
       <WhatIsExpo />
       <a className="text-link" href={workspacePath(app.id)}>Open workspace</a>
     </div>} />
-    <ExpoPhonePanel app={app} host={previewHost} />
+    <ExpoPhonePanel app={app} host={previewHost} draft={text => {
+      openChat();
+      requestAssistantPrompt({ text });
+    }} storePath={mobileStoreFixture(app) ? shippingPath(app.id) : undefined} />
   </section>;
 }
 
