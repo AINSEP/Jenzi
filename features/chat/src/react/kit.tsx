@@ -5,11 +5,16 @@ import { InfoTip, infoTipBubbleStyle, useInfoTip } from '@jini-ai/ui/admin-widge
 import { useFocusTrap, useSerialWrites, useSettlementGeneration } from '@jini-ai/ui/panel-kit';
 import { Button, Dialog, IconButton, useConfirmController } from '@jini-ai/ui-kit/react';
 import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
-import type { ReactNode } from 'react';
+import { createElement, type ReactNode } from 'react';
 
 function hasListHooks(hooks: KitConversationListProps['hooks']): hooks is typeof defaultConversationListHooks {
-  return !!hooks && 'useT' in hooks && typeof hooks.useT === 'function'
+  return !!hooks && typeof hooks === 'object' && 'useT' in hooks && typeof hooks.useT === 'function'
     && 'useConversationListView' in hooks && typeof hooks.useConversationListView === 'function';
+}
+
+// The admin kit deliberately keeps these hooks opaque. Forward the complete Chat pair by identity.
+export function DockConversationList({ hooks, ...props }: KitConversationListProps) {
+  return createElement(ConversationList, { ...props, hooks: hasListHooks(hooks) ? hooks : defaultConversationListHooks });
 }
 
 const dockKit = {
@@ -17,8 +22,7 @@ const dockKit = {
   hooks: { useInfoTip, useConfirmController, useNativeDialog, useFocusTrap, useSerialWrites, useSettlementGeneration },
   chat: {
     ChatSettingsSegmented, useFabPosition, useT,
-    ConversationList: ({ hooks, ...props }: KitConversationListProps) =>
-      <ConversationList {...props} hooks={hasListHooks(hooks) ? hooks : defaultConversationListHooks} />,
+    ConversationList: DockConversationList,
   },
   values: { infoTipBubbleStyle },
 } satisfies { [Key in keyof AdminKit]?: Partial<AdminKit[Key]> };
