@@ -12,6 +12,7 @@ import { createBrowserSessionStore } from '@jini-ai/chat/browser/session-store';
 import { buildTranscript, type AgentEvent, type ChatMessage, type ChatRunStatus, type ChatTransport, type RunHandlers, type StartRunInput, type TurnTerminalEvent } from '@jini-ai/chat/core';
 import { createAssistantChatsClient, createLastConversationStore, resolveChatPaneSelection, type ChatPaneAgentSelection } from '@jini-ai/chat/react';
 import { useChatPane, type UseChatPaneOptions } from '@jini-ai/chat/react/chat-pane';
+import { withFailureNotice } from './terminal-notice.ts';
 import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/transports/fetch-sse';
 
 const newChatDrafts = new Map<string, string>();
@@ -409,7 +410,7 @@ async function followReply(input: FollowReply, { signal, windowId, onResult, onS
   const settle = (end: SavedTerminal) => {
     if (terminal || signal?.aborted) return;
     terminal = true;
-    handlers.onTerminal?.({ runId, status: end.status, events: end.events ?? [],
+    handlers.onTerminal?.({ runId, status: end.status, events: withFailureNotice(end),
       ...(end.error ? { error: new Error(end.error) } : {}) });
     if (!appId) onSettled?.();
   };

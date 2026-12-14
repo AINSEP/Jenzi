@@ -25,6 +25,7 @@ import { createDurableJsonFile, createNodeDurableJsonPorts } from '@jini-ai/plat
 import { listProcessSnapshots, stopProcesses, waitForProcessExit } from '@jini-ai/platform/process';
 import { buildToolCatalogQuery, createMemoryCatalogStoreFactory } from '@jini-ai/registry/tool-catalog-builder';
 import { createTurnTrace } from './turn-trace.ts';
+import { watchEngineLiveness } from './engine-liveness.ts';
 import { withStreamLiveness } from './stream-liveness.ts';
 import { createAgentSessions, sessionKey } from './agent-sessions.ts';
 import { agyBridgeServer, createAgySetup } from './agy-setup.ts';
@@ -237,6 +238,13 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
             // can prove this child stopped instead of trusting a reused PID.
             if (timing?.agentId === opencodeEngineId) timing.nativeChild = trackNativeChild(child, 'opencode');
             if (timing) child.once('spawn', () => { timing.spawnAt ??= Date.now(); timing.onProgress(); });
+            // An engine can sit silent for minutes writing one large tool call; CPU use shows it is alive.
+            if (timing) {
+              const stopLiveness = watchEngineLiveness({ pid: child.pid, onProgress: timing.onProgress });
+              child.once('exit', stopLiveness);
+              child.once('close', stopLiveness);
+              child.once('error', stopLiveness);
+            }
             return child;
           },
           commandShell: nodeCommandShell({ env: runtime.hostEnv }),
