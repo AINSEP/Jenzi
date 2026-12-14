@@ -106,8 +106,8 @@ const capabilities = {
     properties: { items: trashTargets }, required: ['items'] },
   'trash.purge': { description: 'Ask the owner to approve permanently deleting items from Trash. Pass the Trash row IDs from trash.list.', risk: 'write',
     properties: { ids: trashIds }, required: ['ids'], inputExample: { ids: ['trash-example'] } },
-  'apps.add_face': { description: 'Add the missing web or mobile face to this app in one revision. Keeps core/ and the existing face. Use only for a saved React or Expo app with the faces layout and shared rules already in core/; without core/ it refuses and tells you to move the logic into core/ first, then write real screens for the new face.',
-    risk: 'write', properties: { id: { type: 'string' }, face: { type: 'string', enum: ['web', 'mobile'] } }, required: ['face'] },
+  'apps.add_face': { description: 'Add the missing web or mobile face to this app in one revision. Keeps core/ and the existing face. Use only for a saved React or Expo app with the faces layout and shared rules already in core/; without core/ it refuses and tells you to move the logic into core/ first. Send the new face\'s real screens as files (an array of {path, content}): the entry mobile/src/App.tsx or web/src/App.jsx plus its other files, all under that face\'s src/, built on core/ (import from ../../core/). A placeholder screen is never saved. Save the screens in this call; the same call limits as workspace.write_files apply.',
+    risk: 'write', properties: { id: { type: 'string' }, face: { type: 'string', enum: ['web', 'mobile'] }, files: filesInput }, required: ['face', 'files'] },
   'apps.create': { description: 'Create a Jenzi project and bind workspace tools to it for the rest of this turn. Use react or vue for browser, expo for mobile, or linked for the paired Web + Expo task template.', risk: 'write', properties: { name: { type: 'string' }, platform: platformInput }, required: ['name'] },
   'workspace.rename_app': { description: 'Rename the current Jenzi app. This updates its displayed name without moving or rebuilding the project.', risk: 'write', properties: { name: { type: 'string' } }, required: ['name'] },
   'workspace.read': { description: 'List the current project files. Pass a path to read that file.', risk: 'read', properties: { path: { type: 'string' } } },
@@ -557,9 +557,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     signal.throwIfAborted();
     const workspace = scope.workspace;
     if ((scope.previewRepair && !repairTools.has(tool)) || !availableIn(tool, Boolean(workspace))) throw new BadRequest('Tool unavailable in this chat.');
-    const input = tool === 'workspace.write_files' && args.files !== undefined
+    const input = (tool === 'workspace.write_files' || tool === 'apps.add_face') && args.files !== undefined
       ? { ...args, files: fileEntries(args.files) } : args;
-    if (tool === 'workspace.write_files' && Array.isArray(input.files)) {
+    if ((tool === 'workspace.write_files' || tool === 'apps.add_face') && Array.isArray(input.files)) {
       const oversized = agentWriteBatchError(input.files);
       if (oversized) throw new BadRequest(oversized);
     }
@@ -704,7 +704,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (tool === 'apps.add_face') {
       if (args.id !== undefined && args.id !== workspace.id) throw new BadRequest('Open this app before adding a face.');
       if (args.face !== 'mobile' && args.face !== 'web') throw new BadRequest('Choose web or mobile.');
-      const output = await projects.changeFace(workspace.id, args.face, signal, workspace.snapshot.revision, workspace.turnId);
+      if (!Array.isArray(input.files)) throw new BadRequest(`Send the new ${args.face} face's real screens as files; no placeholder screen is saved. Build them on core/.`);
+      const output = await projects.changeFace(workspace.id, args.face, signal, workspace.snapshot.revision, workspace.turnId, sourceFiles(input.files));
       workspace.snapshot = workspace.updated = output;
       return { platform: output.platform, faces: appFaces(output.platform, output.files), changed: output.changes.map(change => change.path) };
     }

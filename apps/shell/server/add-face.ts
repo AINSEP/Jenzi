@@ -3,6 +3,10 @@ import { appFacesFiles, corePorts, expoFacesFiles } from './starter.ts';
 
 type Files = typeof appFacesFiles;
 type Face = 'web' | 'mobile';
+const coreSource = /^core\/(?:[\w.-]+\/)*[\w.-]+\.[jt]sx?$/;
+const notImportable = /\.(?:test|spec|d)\.[jt]sx?$/;
+const importsCore = /(?:from\s+|import\s+)['"](?:\.\.?\/)+core\//;
+const faceEntry: Record<Face, string> = { mobile: 'mobile/src/App.tsx', web: 'web/src/App.jsx' };
 const webScreen = `import React from 'react';
 
 export default function App() {
@@ -12,7 +16,7 @@ export default function App() {
 
 function phoneScreen(files: Files) {
   // Load shared code through Metro, without assuming a particular app API or calling an arbitrary hook.
-  const shared = Object.keys(files).sort().find(path => /^core\/(?:[\w-]+\/)*[\w-]+\.[jt]sx?$/.test(path) && /\bexport\s/.test(files[path]!));
+  const shared = Object.keys(files).sort().find(path => coreSource.test(path) && !notImportable.test(path) && /\bexport\s/.test(files[path]!));
   const link = shared ? `import '../../${shared.replace(/\.[^.]+$/, '')}';\n` : '';
   return `import { Host, Text } from '@expo/ui';
 ${link}
@@ -29,6 +33,18 @@ function mergePackages(base: string, addition: string) {
     if (other[key]) current[key] = { ...current[key], ...other[key] };
   }
   return JSON.stringify(current, null, 2) + '\n';
+}
+
+/** The agent hands over the new face's real screens, so no placeholder is saved over shared logic it never uses. */
+function faceScreens(face: Face, screens: Files): Files {
+  const entry = faceEntry[face];
+  const stray = Object.keys(screens).find(path => !path.startsWith(face + '/src/'));
+  if (stray) throw new ToolInputError({ message: `${stray} is outside ${face}/src. A new ${face} face takes only files under ${face}/src; shared code stays in core/.` });
+  if (!Object.hasOwn(screens, entry)) throw new ToolInputError({ message: `Send ${entry} too: it is the new ${face} face's entry screen.` });
+  if (!Object.values(screens).some(content => importsCore.test(content))) {
+    throw new ToolInputError({ message: `None of these screens imports from core/. Build the ${face} face on the shared rules in core/ (for example import from '../../core/...'), not on logic copied into ${face}/src.` });
+  }
+  return screens;
 }
 
 export function createFacePlanner<Platform extends string>({ appFaces, facesManifestPath, sourceLayout }: {
@@ -48,7 +64,7 @@ export function createFacePlanner<Platform extends string>({ appFaces, facesMani
   }
 
   /** Compute the inverse from the actual bytes before the write, including absent pre-manifest files. */
-  function planFaceAddition(platform: Platform, previous: Files, face: Face) {
+  function planFaceAddition(platform: Platform, previous: Files, face: Face, screens?: Files) {
     if (platform === 'linked' || platform === 'vue') throw new ToolInputError({ message: 'This app cannot add another face.' });
     if (sourceLayout(Object.keys(previous)) === 'src') {
       throw new ToolInputError({ message: "This app uses the older src/ layout and has no core/, so it cannot take another face. Moving it onto the faces layout needs the owner's OK: see Moving an older src/ app in the how-jenzi-works guide. Do not try to create core/, web/ or mobile/ in it." });
@@ -61,13 +77,14 @@ export function createFacePlanner<Platform extends string>({ appFaces, facesMani
     }
     const starter = face === 'mobile' ? expoFacesFiles : appFacesFiles;
     const patch: Files = Object.fromEntries(Object.entries(starter).filter(([path]) => path.startsWith(face + '/')));
-    if (face === 'mobile') patch['mobile/src/App.tsx'] = phoneScreen(previous);
+    if (screens) Object.assign(patch, faceScreens(face, screens));
+    else if (face === 'mobile') patch['mobile/src/App.tsx'] = phoneScreen(previous);
     else patch['web/src/App.jsx'] = webScreen;
     for (const path of Object.keys(patch)) {
       if (Object.hasOwn(previous, path)) throw new ToolInputError({ message: path + ' already exists. Keep it safe before adding this face.' });
     }
     // A face with nothing shared to import is a placeholder over duplicated logic, and a phone build that cannot resolve core/.
-    if (!Object.keys(previous).some(path => /^core\/(?:[\w-]+\/)*[\w-]+\.[jt]sx?$/.test(path))) {
+    if (!Object.keys(previous).some(path => coreSource.test(path))) {
       const name = face === 'mobile' ? 'phone' : 'web';
       throw new ToolInputError({ message: `This app has no core/ folder, so its rules and logic live inside the existing face. A ${name} face cannot share them yet. `
         + `Do this first: move the app's rules, data and logic into core/ (plain TypeScript that must never import react-dom, react-native or expo), `

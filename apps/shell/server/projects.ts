@@ -318,15 +318,15 @@ export function createProjects({ location, summary, root, setPlatform }: {
     };
   }
 
-  async function changeFace(id: string, face: 'web' | 'mobile' | 'undo', signal: AbortSignal, revision?: RevisionToken, turnId?: string) {
+  async function changeFace(id: string, face: 'web' | 'mobile' | 'undo', signal: AbortSignal, revision?: RevisionToken, turnId?: string, screens?: Files) {
     const expectedRevision = revision ?? (await readSource(id, signal)).revision;
-    const output = await update({ id, expectedRevision, face, signal, turnId });
+    const output = await update({ id, expectedRevision, face, signal, turnId, screens });
     onChanged(id);
     return output;
   }
 
-  async function update({ id, expectedRevision, patch = {}, deletePaths = [], requestedPlatform, signal, editorSave, turnId, restoring, face }: {
-    face?: 'web' | 'mobile' | 'undo';
+  async function update({ id, expectedRevision, patch = {}, deletePaths = [], requestedPlatform, signal, editorSave, turnId, restoring, face, screens }: {
+    face?: 'web' | 'mobile' | 'undo'; screens?: Files;
     id: string; expectedRevision: RevisionToken; patch?: Files; deletePaths?: string[]; requestedPlatform?: AppPlatform;
     signal: AbortSignal; editorSave?: boolean; turnId?: string; restoring?: boolean;
   }): Promise<WorkspaceSnapshot> {
@@ -353,7 +353,7 @@ export function createProjects({ location, summary, root, setPlatform }: {
         const platform = requestedPlatform ?? current.platform;
         const layout = sourceLayout(Object.keys(previous));
         const present = appFaces(platform, previous);
-        const addition = face && face !== 'undo' ? planFaceAddition(platform, previous, face) : undefined;
+        const addition = face && face !== 'undo' ? planFaceAddition(platform, previous, face, screens) : undefined;
         if (face === 'undo') {
           const saved = additionAt(id, currentRevision);
           if (!saved) throw new ToolInputError({ message: 'The added face has changed and cannot be removed safely.' });

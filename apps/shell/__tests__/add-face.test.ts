@@ -60,3 +60,35 @@ it.each(['expo', 'react'] as const)('gives new %s projects the shared compiler, 
   // Deleting or replacing an editable adapter file remains a durable owner choice.
   expect(facesScaffold(platform, scaffold)).not.toHaveProperty(['core/ports.ts']);
 });
+
+const withCore = { ...appFacesFiles, 'core/greeting.ts': "export const greeting = 'Hello';" };
+const phoneEntry = "import { greeting } from '../../core/greeting';\nexport default function App() { return null; }\n";
+
+it('counts core test and declaration files as core/ files', () => {
+  for (const name of ['core/x.test.ts', 'core/types.d.ts', 'core/a/b.spec.tsx']) {
+    expect(() => planFaceAddition('react', { ...appFacesFiles, [name]: 'export {};' }, 'mobile')).not.toThrow();
+  }
+});
+
+it('never links the placeholder phone screen to a test or declaration file', () => {
+  const { patch } = planFaceAddition('react', { ...appFacesFiles, 'core/a.test.ts': 'export {};', 'core/types.d.ts': 'export type A = 1;', 'core/rules.ts': 'export const r = 1;' }, 'mobile');
+  expect(patch['mobile/src/App.tsx']).toContain('../../core/rules');
+  expect(patch['mobile/src/App.tsx']).not.toMatch(/a\.test|types\.d/);
+});
+
+it('saves the real screens it is given instead of the placeholder', () => {
+  const screens = { 'mobile/src/App.tsx': phoneEntry, 'mobile/src/features/home/HomeView.tsx': 'export const HomeView = () => null;' };
+  const { patch, rollback } = planFaceAddition('react', withCore, 'mobile', screens);
+  expect(patch['mobile/src/App.tsx']).toBe(phoneEntry);
+  expect(patch['mobile/src/features/home/HomeView.tsx']).toBe(screens['mobile/src/features/home/HomeView.tsx']);
+  expect(Object.values(patch).join('\n')).not.toContain('ready to build');
+  expect(rollback.deletePaths).toEqual(expect.arrayContaining(['mobile/src/App.tsx', 'mobile/src/features/home/HomeView.tsx']));
+});
+
+it.each([
+  ['a screen outside the new face', { 'mobile/src/App.tsx': phoneEntry, 'web/src/App.jsx': 'x' }, /mobile\/src/],
+  ['no entry screen', { 'mobile/src/features/a.tsx': phoneEntry }, /mobile\/src\/App\.tsx/],
+  ['screens that never use core/', { 'mobile/src/App.tsx': 'export default function App() { return null; }' }, /core\//],
+])('refuses %s', (_name, screens, message) => {
+  expect(() => planFaceAddition('react', withCore, 'mobile', screens)).toThrow(message);
+});
