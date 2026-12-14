@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { formatIncidentCopy, isIncidentId } from '@jini-ai/core/errors/reporter';
 import { formatUserFacingError } from '@jini-ai/core';
 import type { AdminUser } from '@jini-ai/core/contracts/site/user-management-react';
 import { useLogin } from '@jini-ai/user-management/react';
@@ -15,17 +16,29 @@ async function send<T>(request: AdminRequest, part: string, body?: object, signa
   });
   if (response.status === 401) throw new OwnerSignInRequired();
   if (!response.ok) {
-    const refusal = await response.json().catch(() => null);
-    throw new AdminRequestError(typeof refusal?.error === 'string' ? refusal.error : 'App Admin could not finish the request.',
-      response.status, typeof refusal?.code === 'string' ? refusal.code : undefined,
-      typeof refusal?.errorId === 'string' ? refusal.errorId : undefined);
+    const failure = adminFailure(await response.json().catch(() => null), 'App Admin could not finish the request.');
+    throw new AdminRequestError(failure.message, response.status, failure.code, failure.errorId);
   }
   return response.json() as Promise<T>;
+}
+
+// Owner routes return flat refusals. The Jini route dispatcher nests its safe message and requestId.
+export function adminFailure(body: unknown, fallback: string) {
+  const envelope = body && typeof body === 'object' ? body as Record<string, unknown> : {};
+  const detail = envelope.error && typeof envelope.error === 'object' ? envelope.error as Record<string, unknown> : envelope;
+  const message = typeof envelope.error === 'string' ? envelope.error : detail.message;
+  const copy = typeof message === 'string' && message.trim() ? message : fallback;
+  const reference = isIncidentId(detail.errorId) ? detail.errorId : detail.requestId;
+  const errorId = isIncidentId(reference) ? reference : undefined;
+  return { message: errorId && !copy.includes(errorId) ? formatIncidentCopy({ message: copy, reference: errorId }) : copy,
+    code: typeof detail.code === 'string' ? detail.code : undefined, errorId };
 }
 
 class AdminRequestError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string, readonly errorId?: string) { super(message); }
 }
+
+const failureCopy = (error: unknown, fallback: string) => error instanceof AdminRequestError ? error.message : fallback;
 
 class OwnerSignInRequired extends Error {
   constructor() { super('Invalid username or password.'); }
@@ -48,11 +61,16 @@ export function useOwnerAdmin(id: string, request: AdminRequest) {
   useEffect(() => {
     const abort = new AbortController();
     const update = (next: OwnerView) => { if (!abort.signal.aborted) setView(next); };
+    const unavailable = (error: unknown) => {
+      if (abort.signal.aborted) return;
+      setError(failureCopy(error, 'App Admin is unavailable. Start the local data store first.'));
+      setView('unavailable');
+    };
     void send<{ configured: boolean }>(request, 'status', undefined, abort.signal).then(async ({ configured }) => {
       if (!configured) { update('setup'); return; }
       try { await me(abort.signal); update('owner'); }
-      catch (error) { update(error instanceof OwnerSignInRequired ? 'login' : 'unavailable'); }
-    }, () => update('unavailable'));
+      catch (error) { if (error instanceof OwnerSignInRequired) update('login'); else unavailable(error); }
+    }, unavailable);
     return () => abort.abort();
   }, [id]);
 
@@ -65,7 +83,7 @@ export function useOwnerAdmin(id: string, request: AdminRequest) {
     setBusy(true);
     setError('');
     try { await send(request, 'setup', { password }); setView('login'); }
-    catch (error) { setError((error as Error).message); }
+    catch (error) { setError(failureCopy(error, 'App Admin could not finish the request.')); }
     finally { setBusy(false); }
   }
   async function signOut() {
@@ -73,11 +91,14 @@ export function useOwnerAdmin(id: string, request: AdminRequest) {
     setBusy(true);
     setError('');
     try { await send(request, 'logout', {}); setView('login'); }
-    catch (error) { setError((error as Error).message); }
+    catch (error) { setError(failureCopy(error, 'App Admin could not finish the request.')); }
     finally { setBusy(false); }
   }
   return { view, busy, error, setup, signOut, me,
-    signedIn: () => { void me().then(() => setView('owner'), () => setView('unavailable')); } };
+    signedIn: () => { void me().then(() => setView('owner'), error => {
+      setError(failureCopy(error, 'App Admin is unavailable. Try signing in again.'));
+      setView('unavailable');
+    }); } };
 }
 
 export function useMembers(request: AdminRequest) {
@@ -89,7 +110,7 @@ export function useMembers(request: AdminRequest) {
     const abort = new AbortController();
     void send<{ emails: string[] }>(request, 'members', undefined, abort.signal).then(result => {
       if (!abort.signal.aborted) setEmails(result.emails);
-    }).catch(() => { if (!abort.signal.aborted) setError('Could not load members.'); })
+    }).catch(error => { if (!abort.signal.aborted) setError(failureCopy(error, 'Could not load members.')); })
       .finally(() => { if (!abort.signal.aborted) setBusy(false); });
     return () => abort.abort();
   }, []);

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AdminRequest } from './hooks';
+import { adminFailure, type AdminRequest } from './hooks';
 import { createCollectionsApi } from '@jini-ai/admin/screens/collections/api/collections-api';
 import { createCollectionEntriesPort } from '@jini-ai/admin/screens/collections/hooks/collection-entries-dependencies.hooks';
 import { createCollectionEntryEditorPort } from '@jini-ai/admin/screens/collections/hooks/collection-entry-editor-dependencies.hooks';
@@ -43,8 +43,10 @@ export function useRecordPorts(request: AdminRequest): RecordPorts {
       response = await send({ ...options.init, body: JSON.stringify(body) });
       json = await response.json();
     }
-    if (!response.ok) throw new RecordRequestError(response.status, json?.code,
-      typeof json?.error === 'string' ? json.error : 'Could not finish the record request.');
+    if (!response.ok) {
+      const failure = adminFailure(json, 'Could not finish the record request.');
+      throw new RecordRequestError(response.status, failure.code, failure.message);
+    }
     return json as T;
   } });
   return { list: createCollectionEntriesPort({ api }), editor: createCollectionEntryEditorPort({ api }), question, answer };

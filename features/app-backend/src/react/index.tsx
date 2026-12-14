@@ -51,7 +51,7 @@ function OwnerSession({ app, section, sectionTitle, entry, records, request, Hea
   const owner = useOwnerAdmin(app.id, request);
   const { locale } = useI18n();
   if (owner.view === 'loading') return <p role="status">Loading App Admin…</p>;
-  if (owner.view === 'unavailable') return <Notice tone="danger">App Admin is unavailable. Start the local data store first.</Notice>;
+  if (owner.view === 'unavailable') return <Notice tone="danger">{owner.error}</Notice>;
   if (owner.view === 'setup') return <div className="jini-login-screen"><form className="jini-login-card" onSubmit={owner.setup}>
     <h1>{app.name}</h1><p>Set a private password for the owner account.</p>
     <label htmlFor="app-owner-password">Owner password</label>

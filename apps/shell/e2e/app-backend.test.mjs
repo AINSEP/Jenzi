@@ -542,3 +542,26 @@ test('moving an app to Trash releases its member listener', { timeout: 120_000 }
   await fx.call('workspace.backend_enable', { id });
   await recordsEndpoint(fx, id);
 });
+
+test('App Admin preserves a setup conflict and the original status incident', { timeout: 90_000 }, async t => {
+  const fx = await fixture(t);
+  const id = await makeApp(fx.call, 'Owner conflict');
+  await fx.call('workspace.backend_enable', { id });
+  const first = await openAdmin(fx, id);
+  const second = await openAdmin(fx, id);
+  await second.getByLabel('Owner password', { exact: true }).waitFor();
+  await setOwnerPassword(first, newPassword());
+  await second.getByLabel('Owner password', { exact: true }).fill(newPassword());
+  const refusal = second.waitForResponse(response => response.url().endsWith('/admin/setup'));
+  await second.getByRole('button', { name: 'Set owner password', exact: true }).click();
+  assert.equal((await refusal).status(), 409);
+  await second.getByText('This app already has an owner.', { exact: true }).waitFor();
+  const reference = 'ERR-0001-ABCD-0234-CDEF';
+  await second.route('**/admin/status', route => route.fulfill({ status: 500, json: { error: {
+    code: 'INTERNAL_ERROR', message: 'The route could not complete this step.', requestId: reference,
+  } } }));
+  await second.reload();
+  const failure = second.getByText(/The route could not complete this step/);
+  await failure.waitFor();
+  assert.equal((await failure.innerText()).split(reference).length, 2);
+});
