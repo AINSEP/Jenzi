@@ -3,7 +3,7 @@ import type { StoreFixtureHost } from './composition/slices/store-publishing.ts'
 import { jsonErrorResponse, readJsonBody, sameOriginRefusal, type ServerRoute } from '@jini-ai/core/contracts/server';
 import type { AssistantBridgeAppPort } from '@jini-ai/daemon/host';
 import { toolCatalogRoutes, type DaemonRouteHost, type ToolCatalogSearchHit } from '@jini-ai/daemon/http';
-import { browserGate, browserNamespace, browserObject, isBrowserGate, ainsepRun } from './ainsep-tools.ts';
+import { browserGate, browserNamespace, browserObject, isBrowserGate, releaseRead, ainsepRun } from './ainsep-tools.ts';
 
 type Authenticate = Parameters<AssistantBridgeAppPort['prepare']>[0]['authenticate'];
 type ScopeFor = (input: { runId: string }) => { ainsep?: ReturnType<typeof ainsepRun> } | null | undefined;
@@ -55,8 +55,8 @@ export function withAinsepCatalog(route: ServerRoute, host: DaemonRouteHost, aut
     const refused = sameOriginRefusal({ request, origin: host.context });
     if (refused) return refused;
     // Release runs have no generic browser, shell or delegated mutation path.
-    if (session(request)?.protectedRelease) return unknownBrowserTool();
     let body = parsed.value;
+    if (session(request)?.protectedRelease && (!browserObject(body) || !releaseRead(body.toolId))) return unknownBrowserTool();
     if (browserObject(body)) {
       const id = body.toolId;
       if (isBrowserGate(id)) return unknownBrowserTool();

@@ -117,7 +117,12 @@ test('Mobile Ship pins independent skills and protects keys, approvals and both 
   assert.equal(wrong.status, 400);
   assert.ok(!(await wrong.text()).includes(key));
   const toolId = 'store.fixture_status';
-  const { results } = await fx.turn([{ toolId, input: { store: play }, read: true }, { toolId: 'secrets.list', input: {}, read: true }], id);
+  const denied = ['ainsep.browser_click', 'ainsep.browser_press_key', 'ainsep.browser_gesture', 'ainsep.browser_batch',
+    'ainsep.browser_upload', 'workspace.terminal', 'store.fixture', 'jenzi.bridge_action'];
+  const { results } = await fx.turn([{ toolId, input: { store: play }, read: true }, { toolId: 'secrets.list', input: {}, read: true },
+    ...denied.map(toolId => ({ toolId, input: { key: 'Enter' } }))], id);
+  for (const [index, name] of denied.entries()) assert.equal(results[index + 2].isError, true, name);
+  assert.deepEqual(consoles.writes, []);
   assert.deepEqual(toolOutput(results[0], toolId), google.credential);
   assert.deepEqual(toolOutput(results[1], 'secrets.list'), []);
   assert.ok(!JSON.stringify([results, await fx.log()]).includes(key));

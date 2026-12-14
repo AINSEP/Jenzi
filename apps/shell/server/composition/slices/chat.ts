@@ -9,7 +9,7 @@ import type { ProviderTurnAdapters } from '@jini-ai/agent-runtime/providers/tool
 import { appFaces, appIdPattern, type WorkspaceSource } from '../../../src/shared/contracts.ts';
 import { launchOptions } from '../../../src/shared/engine-policy.ts';
 import { guideInstruction, ownerApprovalInstruction } from '../../agent-guidance.ts';
-import { ainsepRegistrations, ainsepRun, browserGate, loadAinsepTools } from '../../ainsep-tools.ts';
+import { ainsepRegistrations, ainsepRun, browserGate, loadAinsepTools, releaseRead } from '../../ainsep-tools.ts';
 import { bindCommands } from '../../commands.ts';
 import { createAssistantBridge, routeHost } from '../../daemon-http.ts';
 import type { PortPlan } from '../../port-plan.ts';
@@ -30,8 +30,8 @@ type ChatAttachments = Omit<ReturnType<typeof createChatAttachments>, 'transport
   handle(incoming: import('node:http').IncomingMessage, out: import('node:http').ServerResponse): Promise<void>;
 };
 
-export function bindChat({ dataDir, repoRoot, origin, projects, portPlan, observability, agyConfigHome, providerAdapters, installedSkills, engineCredentials }: {
-  dataDir: string; repoRoot: string; origin: string; projects: ReturnType<typeof createProjectTools>;
+export function bindChat({ protectedRelease = false, dataDir, repoRoot, origin, projects, portPlan, observability, agyConfigHome, providerAdapters, installedSkills, engineCredentials }: {
+  protectedRelease?: boolean; dataDir: string; repoRoot: string; origin: string; projects: ReturnType<typeof createProjectTools>;
   portPlan: PortPlan; observability: ShellObservability; agyConfigHome?: string; providerAdapters?: ProviderTurnAdapters;
   installedSkills?: ReturnType<typeof attachInstalledSkills>; engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>>;
 }): { agents: ChatRuntime; history: ChatHistory; attachments: ChatAttachments } {
@@ -39,22 +39,34 @@ export function bindChat({ dataDir, repoRoot, origin, projects, portPlan, observ
   const history = createChatHistory(dataDir, projects.readApp, { isAppId: value => appIdPattern.test(value), invalidInput, object, string });
   const runtime = createAgentRuntime<WorkspaceSource, ReturnType<typeof ainsepRun>, ChatScope>(dataDir, repoRoot, {
     tracing: sqlite && { ...sqlite.ai, observability: outbound },
-    operator, reporter, versions, invalidInput, launchOptions,
-    installedSkills: installedSkills && {
+    operator, reporter, versions, invalidInput,
+    launchOptions: protectedRelease ? (_, agentId) => launchOptions(false, agentId, false, true) : launchOptions,
+    installedSkills: !protectedRelease && installedSkills ? {
       prepare: installedSkills.prepare,
       guidancePrompt(platform, snapshot) {
         // Adding a face keeps the original platform. Select the brief from the saved layout.
         const faces = snapshot && appFaces(snapshot.platform, snapshot.files);
         return installedSkills.guidancePrompt(faces?.web && faces.mobile ? 'linked' : platform);
       },
-    },
+    } : undefined,
     guidance: { ownerApprovalInstruction, guideInstruction },
     connectors: { bridge: connector(new URL('../../mcp-observer.mjs', import.meta.url)),
       legacyAgy: connector(new URL('../../ainsep-agy.mjs', import.meta.url)) },
     bridge: scopeOf => createAssistantBridge(portPlan, scopeOf, observability,
       { opencodeAdmitted: opencodeProfileAdmitted({ profile: dataDir }) }),
-    browser: { load: loadAinsepTools, openRun: ainsepRun, gateIds: Object.values(browserGate), registrations: ainsepRegistrations },
-    tools: { catalogForScope: projects.engineToolCatalog, registrations: projects.registrations, confirmation: projects.confirmation },
+    // The fixture's watched tabs belong to the owner flow. A chat turn cannot discover an
+    // installed extension, open an unrestricted session or inherit any installed tools.
+    browser: protectedRelease ? {
+      load: async () => ({ tools: [], guidance: 'Only the owner can act on the local store fixtures in Ship.' }),
+      openRun: (_, onError) => ainsepRun([], onError, 'protected-release'), gateIds: [], registrations: () => [],
+    } : { load: loadAinsepTools, openRun: ainsepRun, gateIds: Object.values(browserGate), registrations: ainsepRegistrations },
+    tools: {
+      catalogForScope: protectedRelease ? (...args) => projects.engineToolCatalog(...args).filter(({ tool }) => releaseRead(tool))
+        : projects.engineToolCatalog,
+      registrations: protectedRelease ? (...args) => projects.registrations(...args).filter(({ descriptor }) => releaseRead(descriptor.id))
+        : projects.registrations,
+      confirmation: projects.confirmation,
+    },
     workspace: { root: projects.root, readSource: projects.readSource, beginTurn: projects.beginTurn,
       finishTurn: projects.finishTurn, appEntriesAvailable: projects.appEntriesAvailable },
     runHostedTurn: ({ descriptors, admit, execute, ...turn }) => {

@@ -161,7 +161,7 @@ export async function createApi({ storeFixture, scopedWorkspace, dataDir, repoRo
     skills.bindManagementTools(), appBackend, integrations, operator.id, access, installedSkills.structureFor, shippingTransport, readMemorySnapshot, stores?.registration);
   await projects.reconcilePreview();
   const { designId } = projects.design;
-  const { agents, history, attachments } = bindChat({ dataDir, repoRoot, origin, projects, portPlan, observability,
+  const { agents, history, attachments } = bindChat({ protectedRelease: Boolean(stores), dataDir, repoRoot, origin, projects, portPlan, observability,
     agyConfigHome, providerAdapters, installedSkills, engineCredentials });
   const folders = bindFolders(folderPicker);
   const observabilityRoutes = createObservabilityRoutes(origin, observability, operator.id, agents.listToolGaps);

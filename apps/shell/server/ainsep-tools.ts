@@ -9,6 +9,7 @@ type Companion = NonNullable<Awaited<ReturnType<typeof discoverAinsep>>>;
 const discoveryTimeoutMs = 5_000;
 const toolTimeoutMs = 150_000;
 const handoffWaitMs = 120_000; // Leave headroom for Jenzi's three-minute turn inactivity watchdog.
+export const releaseRead = (id: unknown) => id === 'store.fixture_status' || id === 'secrets.list';
 export const browserNamespace = 'ainsep.';
 export const browserGate = { read: 'jenzi.bridge_read', action: 'jenzi.bridge_action' } as const;
 export const isBrowserGate = (id: unknown) => id === browserGate.read || id === browserGate.action;
