@@ -1,3 +1,5 @@
+> Historical draft. Use the [revised starter design](app-factory-starter-v2.md) for the approved Ledger default, adapter boundaries and acceptance checks.
+
 **Skills loaded.** `AI-Dev-Shop/agents/software-architect/skills.md` v2.3.2 loaded and applied. I used its design and implementation-outline guidance: architecture decisions, system design, design patterns, coding foundations, implementation guardrails, feature-slice design, hexagonal architecture, package extensibility, API design, security review, Expo/React Native, function-quality assessment, and critical-internal-constraints evaluation. No files were written and no tools were called. A constitution check cannot be completed here because `governance/constitution.md` was not supplied; no compliance claim is made.
 
 ## Decision

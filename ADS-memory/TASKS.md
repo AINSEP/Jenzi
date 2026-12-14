@@ -38,14 +38,14 @@ Spec: `ADS-memory/specs/web-mobile-both/spec.md`. The owner approved it on 2026-
   - [x] Savant request 2: the 4 open Jenzi bugs in Jini bugs.md (lines 30, 70, 486, 502) are already fixed in code. Mark them in bugs.md with file:lines.
   - [ ] Jini owner requests (bugs.md lines 11, 16: held-back work + Savant audit): add Jenzi to their Applied lines with SHAs.
   - [ ] Codex Cloud verify of steps 1/2/2b NOT sent (allowance floor); brief codex-jobs/cloud-verify-web-mobile-both.md is pushed.
-  - [ ] Owner decisions open: Codex spend under the floor; phone builds in Expo's cloud or on the Mac (step 5); default starter look.
+  - [x] Owner decisions on Dec 14. Ledger is the starter default, Expo cloud comes first for builds, and the weekly 55% floor is soft.
   - [ ] Warn the owner: the first phone preview re-downloads the phone tools (now include Expo UI).
   - [ ] Restart the 5410 dev server once the old peer session (PID 1239) has ended. Never touch 5410-5419/9420 otherwise.
   - [ ] Adopt from Jini when jini-release-queue.md lists them published: typed error text with ids, tool-catalog cache, trace parentTrace, @jini-ai/ui browser tracing, plugin-skill alwaysLoaded; and the replayed agent plugins 0.3.0 (steward sends the npm version; then drop the ignored-errors.md:40 pin).
 - 2026-12-11 evening (branch `jenzi/real-ai-evals-1211`): real-AI evals; Codex fixed bugs 0-3 and is doing gap-audit steps 1-2 (`codex-jobs/full-app-steps-1-2-1211.md`). Designs done, not built: app modules incl. /ai (`reports/plans/app-modules-design.md`), Google Play + App Store plugins (`reports/plans/app-store-plugins-design.md`), gap audit (`reports/plans/full-app-gap-audit.md`).
   - [x] Owner 12-11: Savant designs the eleven modules and four starter capabilities. Gemini 4 Neon (High) and an independent subagent review the designs before Savant writes approved code through OpenCode. The eleven-module design and both reviews are complete. The first approved slice is notifications. See `reports/plans/app-modules-savant-implementation-design.md` and `reports/plans/app-modules-notifications-slice-1.md`.
   - [ ] Savant implementation running for the first Jini slice on `feat/rn-app-modules-notifications`. Deliver a synthetic inbox and preferences with the React Native view, packed-install checks, and Metro CI. Jenzi's module installer follows as a separate slice.
-  - [ ] The four starter designs are written. Gemini 4 Neon (High) and an independent reviewer requested revisions before implementation. See `reports/plans/app-factory-starter-savant-design.md` and `reports/plans/app-factory-starter-review.md`.
+  - [x] Revised all four starter designs, including host boundaries, interchangeable adapters and acceptance checks. See [revision 2](reports/plans/app-factory-starter-v2.md).
   - [ ] Owner 12-11 TODO (later, low priority): add **Desktop** as a third face next to Web and Phone (UI pattern + Preview + build). Owner notes their desktop apps are complex; design first (likely wrap the web face in Tauri/Electron vs React Native macOS/Windows).
   - [x] Owner 12-11 DECIDED: phone builds run in **Expo's cloud (EAS Build) first**; fall back to the Mac only when the cloud can't do it.
   - [x] Owner 12-11 DECIDED: web publishing to Cloudflare **pages.dev** is ON (off hold), and store-plugin step 1 (fake stores) is ON. Subquadratic Savant plans both first (free until Sun 12-13 night), Codex judges the plan, then build. Move jobs to Savant while it is free.
@@ -471,7 +471,7 @@ apps/desktop Electron shell (finds or starts the daemon) · daemon auth gate wir
 - [x] Design section + its cross-check fixes, dummy-app fixes, Job 1 cross-check fixes, agy approval card (caeb197)
 - [ ] Antigravity: card + scripted turn-1 tool call pass (caeb197); live subscription turn waits on owner approving the card (writes ~/.gemini)
 - [-] Owner yes/no: move all @jini-ai packages 0.7.5 -> 0.7.7 (published, per Tovu) and install @jini-ai/agentic 0.7.7 with it; after running jobs finish; delete old apps/admin, server, desktop, vibecoding (audit 2026-12-08: overtaken)
-- [ ] Owner to pick the default starter design: Original, Ledger (recommended), Console, Pinboard (533fecc)
+- [x] Owner chose Ledger for the Linked web starter. Keep Original, Console and Pinboard selectable.
 - [x] Fix dummy-app gaps: lost data, 3-min cutoff, dead form buttons, engine leak, tiny inputs (caeb197)
 - [x] Agent actions (Job 1) a49b52f. Cross-check: fix job jenzi-fix-job1-findings queued (token in error text, wrong-window errors, rejected write shows last success, Start not in parity map, port-tied test). Findings 1-2 (native agent can start share / read phone token) accepted: agents have full access by owner policy.
 - [x] Undo + packages (Job 2) 339796b; cross-check jenzi-verify-job2 running
@@ -637,7 +637,7 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
   - [ ] Design canvas: individual screens draggable plus editing controls back. BoardCanvas still sets viewModeEnabled (asked twice).
   - [x] Full-access CLI guidance and the Codex session-index slowdown: already in Tovu ai-app-template.md (~544, ~561). Verified; the audit had missed them.
   - [ ] Chrome microphone input not working: diagnose.
-  - [ ] Default starter design: dark glass with swappable looks (choices built, default never set).
+  - [x] Ledger is the default web design. The shared Board theme remains independent.
   - [ ] Jini agent-plugin publish: tovu-86 is merging software-engineering-plugin-0.3.0, then publishing; re-pin after.
   - (Obsolete: one-off browser and display actions from 12-08.)
 - [ ] (2026-12-08) Jini 0.7.9 is on npm (createHistoryToolRegistrations; @jini-ai/voice still 0.7.8). AFTER the scrub: a cloud task to bump Jenzi to ^0.7.9 (also fixes the linked starter's 0.7.5 lock vs 0.7.8 manifest), then build the queued items that were waiting on 0.7.9.
