@@ -1,4 +1,4 @@
-import { engineNames, type ChatInvoke, type PreviewRepairIntent, type WindowEvent } from '../contract.ts';
+import { engineNames, type ChatInvoke, type PreviewRepairIntent, type RecentChat, type WindowEvent } from '../contract.ts';
 import type { ChatDockPorts, ConfirmationTransport, Landing } from './ports';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -300,6 +300,43 @@ function bindThreadScope(input: HistoryScope & { chatClient: ChatsClient; markRe
   } };
 }
 
+export type AppChatLinks = { apps: { id: string; name: string }[]; open: (appId: string, threadId: string) => void };
+type DockChat = UseAssistantChats['conversations'][number];
+
+/** Dashboard list: its own chats plus the newest from every app, so work started inside an app is not hidden. */
+export function mergeAppChats({ own, recent, names }: {
+  own: DockChat[]; recent: RecentChat[]; names: ReadonlyMap<string, string>;
+}): { conversations: DockChat[]; foreign: ReadonlyMap<string, string> } {
+  const foreign = new Map<string, string>();
+  const shown: DockChat[] = [];
+  for (const chat of recent) {
+    if (chat.appId === null || !names.has(chat.appId) || own.some(({ id }) => id === chat.id)) continue;
+    if (shown.length >= 8) break;
+    foreign.set(chat.id, chat.appId);
+    shown.push({ id: chat.id, title: `${names.get(chat.appId)} · ${chat.title ?? 'New chat'}${chat.running ? ' (running)' : ''}`,
+      titleSource: 'fallback', messageCount: 1, createdAt: chat.updatedAt, updatedAt: chat.updatedAt });
+  }
+  return { conversations: [...own, ...shown].sort((a, b) => b.updatedAt - a.updatedAt), foreign };
+}
+
+/** Open an app on a chat: remember it as that app's last chat, so the app's own dock lands on it. */
+export function rememberAppChat({ appId, threadId }: { appId: string; threadId: string }) {
+  try { createLastConversationStore({ scope: 'jenzi:' + appId }).write(threadId); } catch { /* storage unavailable */ }
+}
+
+function useRecentAppChats(invoke: ChatInvoke, enabled: boolean) {
+  const [recent, setRecent] = useState<RecentChat[]>([]);
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    const load = () => { invoke('chat.recent', { limit: 20 }).then(rows => { if (alive) setRecent(rows); }, () => {}); };
+    load();
+    const timer = setInterval(load, 8000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [enabled, invoke]);
+  return recent;
+}
+
 /** Bind scoped storage and the one-time legacy import to Jini's history controller. */
 export function bindScopedThread({ invoke, isAppId, statusOf }: HistoryPorts & Pick<ChatDockPorts, 'statusOf'>) {
   const chatClient = createAssistantChatsClient({ ports: {
@@ -309,7 +346,7 @@ export function bindScopedThread({ invoke, isAppId, statusOf }: HistoryPorts & P
       console.error('Jenzi could not save a chat message', { conversationId, messageId, error }),
     requestRunPrefixes: [],
   } });
-  return function useScopedThread(appId?: string): UseAssistantChats & { opening: string | undefined } {
+  return function useScopedThread(appId?: string, links?: AppChatLinks): UseAssistantChats & { opening: string | undefined } {
     const scope = appId ?? 'agent';
     const [restored, setRestored] = useState(false);
     const [creating, setCreating] = useState(false);
@@ -327,7 +364,19 @@ export function bindScopedThread({ invoke, isAppId, statusOf }: HistoryPorts & P
       finally { setCreating(false); }
     }, [chats.create]);
     const restoring = rememberedId !== null && !restored && chats.activeId === null;
-    return { ...chats, create, opening: restoring ? 'Restoring chat…' : creating ? 'Opening new chat…' : undefined };
+    const recent = useRecentAppChats(invoke, appId === undefined && links !== undefined);
+    const merged = useMemo(() => appId === undefined && links ? mergeAppChats({ own: chats.conversations, recent,
+      names: new Map(links.apps.map(app => [app.id, app.name])) }) : undefined, [appId, links, chats.conversations, recent]);
+    const opening = restoring ? 'Restoring chat…' : creating ? 'Opening new chat…' : undefined;
+    if (!merged || !links) return { ...chats, create, opening };
+    const select: UseAssistantChats['select'] = ({ id }) => {
+      const owner = merged.foreign.get(id);
+      if (owner) { rememberAppChat({ appId: owner, threadId: id }); links.open(owner, id); } else chats.select({ id });
+    };
+    const own = <A extends { id: string }, R>(run: (input: A) => Promise<R>, input: A) =>
+      merged.foreign.has(input.id) ? Promise.resolve() : run(input);
+    return { ...chats, conversations: merged.conversations, create, opening, select,
+      remove: input => own(chats.remove, input) as Promise<void>, rename: input => own(chats.rename, input) as Promise<void> };
   };
 }
 

@@ -21,7 +21,7 @@ import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import '@jini-ai/chat/react/styles/chat-settings.css';
 import { AgyApprovalCard } from './agy-approval';
 import { ToolConfirmationCard } from './tool-confirmation';
-import { bindScopedThread, createRuntimeAccess, useAgyApproval, useConfirmationOffer, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
+import { bindScopedThread, type AppChatLinks, createRuntimeAccess, useAgyApproval, useConfirmationOffer, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
 import { isDesktop, createNativeFolderPickerDeps, useScopedFolderDrop } from './folders';
 
 export type AssistantDockProps = {
@@ -29,6 +29,8 @@ export type AssistantDockProps = {
   onTerminalAction: (event: Extract<WindowEvent, { type: 'terminal' }>) => void;
   onResult?: (kind: 'app' | 'workspace', data: string) => void; onSettled?: () => void;
   repairSender?: { current: SendPreviewRepair | null };
+  /** Dashboard only: the apps whose recent chats it lists, and how to open one. */
+  appChats?: AppChatLinks;
 };
 
 const noop = () => {};
@@ -264,8 +266,8 @@ export function bindChatDock(ports: ChatDockPorts) {
   const BoundAssistantDock = bindAssistantDockShell(binding);
 
   /** Supply the active workspace's thread and transport to the same shared dock as Tovu. */
-  return function AssistantDock({ app, open, close, expand, expanded, onResult, onSettled, onTerminalAction, repairSender }: AssistantDockProps) {
-    const chats = useScopedThread(app?.id);
+  return function AssistantDock({ app, open, close, expand, expanded, onResult, onSettled, onTerminalAction, repairSender, appChats }: AssistantDockProps) {
+    const chats = useScopedThread(app?.id, appChats);
     const preferences = useDockPreferences();
     const engine = useEngineSelection(ports.execution);
     const byokConnected = ports.execution.useCredentialConnected(engine.executionConfig, engine.setExecutionConfig);

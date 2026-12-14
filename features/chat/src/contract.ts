@@ -23,8 +23,11 @@ export type AgentInventory = {
   needsSetup?: true;
   models?: { id: string; label: string }[];
 };
+/** One chat from the Dashboard or any app, newest first; appId is null for the Dashboard's own chats. */
+export type RecentChat = { id: string; appId: string | null; title: string | null; updatedAt: number; running: boolean };
 export type ChatOperations = {
   'chat.list': { input: { appId?: string }; output: ChatConversation[] };
+  'chat.recent': { input: { limit?: number }; output: RecentChat[] };
   'chat.create': { input: { appId?: string }; output: ChatConversation };
   'chat.messages': { input: { appId?: string; id: string }; output: ChatMessage[] };
   'chat.rename': { input: { appId?: string; id: string; title: string }; output: object };

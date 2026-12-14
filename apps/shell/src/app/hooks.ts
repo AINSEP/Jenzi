@@ -136,6 +136,14 @@ export function subscribePluginRefresh(listener: () => void) {
   return () => window.removeEventListener(pluginRefreshEvent, listener);
 }
 
+/** What the Dashboard chat list needs to show recent chats from every app and open one in its app. */
+export function useAppChatLinks(apps: readonly AppSummary[], openRoute: (route: string) => void) {
+  return useMemo(() => ({
+    apps: apps.map(({ id, name }) => ({ id, name })),
+    open: (appId: string) => openRoute(workspacePath(appId)),
+  }), [apps, openRoute]);
+}
+
 export function useShellDock(pathname: string, workspaceApp: AppSummary | undefined, refresh: () => void) {
   // Settings, Secrets, Trash and the Add-ons pages are interruptions, not a switch to another project's chat.
   const [lastProject, setLastProject] = useState(workspaceApp);
