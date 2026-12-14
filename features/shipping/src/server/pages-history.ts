@@ -1,4 +1,4 @@
-import { lstat, readFile } from 'node:fs/promises';
+import { lstat, readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withFileLock, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import type { CloudflarePlan } from '../receipt.ts';
@@ -30,6 +30,13 @@ export function pagesHistory(directory: string, appId: string) {
   return {
     read,
     lock: <T>(run: () => Promise<T>) => withFileLock({ lockPath: filePath + '.lock', run }),
+    async restore(planId: string, prior?: PagesRecord) {
+      // Called while holding this app's lock, only for a simulator-confirmed non-deployment.
+      const row = await read();
+      if (!row?.pending || row.planId !== planId) return invalid();
+      if (prior) await writeJsonFileAtomicAsync({ filePath, data: prior }, { mode: 0o600 });
+      else await unlink(filePath);
+    },
     async write(data: PagesRecord) {
       if (data.appId !== appId) return invalid();
       await writeJsonFileAtomicAsync({ filePath, data }, { mode: 0o600 });

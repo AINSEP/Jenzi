@@ -3,6 +3,7 @@ import type { StaticPublishOutcome } from '@jini-ai/devops/deploy/site/static-pu
 import type { CloudflarePlan, CloudflareStatus } from '../receipt.ts';
 import { cloudflareTarget as target, inspectPages, pagesUrl, refusePages, stale, unavailable, validAccount, validProject,
   type CloudflareFixture, type Remote } from './cloudflare.ts';
+import { sourceInventory } from './artifacts.ts';
 import { pagesArtifact } from './pages-artifact.ts';
 import { deployPages } from './pages-adapter.ts';
 import { pagesHistory, type PagesRecord } from './pages-history.ts';
@@ -86,7 +87,7 @@ export function createPagesPublisher(ports: ShippingPorts, emit: (id: string, re
     const content: Review = { credentialId: connection.id, plan: Object.freeze({
       target, accountId, project, url: pagesUrl(project), revision, digest, sourceDigest, dependencyDigest, credentialRevision,
       branch: 'main', projectId: remote?.projectId ?? null, production: remote?.production ?? null,
-      effect: remote ? 'update' : 'create', writable: Boolean(fixture),
+      latestDeployment: remote?.deploymentId ?? null, effect: remote ? 'update' : 'create', writable: Boolean(fixture),
     }) };
     const { planId } = plans.save({ workspaceId: id, principalId, content });
     return { ...content.plan, planId };
@@ -108,7 +109,7 @@ export function createPagesPublisher(ports: ShippingPorts, emit: (id: string, re
       detailDisclosure: { label: 'Details', details: [{ label: 'Branch', value: branch }, { label: 'Revision', value: revision },
         { label: 'Artifact digest', value: digest }, { label: 'Request', value: planId }] },
       binding: { action: target, app: id, planId, accountId, project, url, effect, branch, projectId: projectId ?? 'absent',
-        production: production ?? 'none', credentialId, credentialRevision, revision, digest,
+        production: production ?? 'none', latestDeployment: approved.latestDeployment ?? 'none', credentialId, credentialRevision, revision, digest,
         sourceDigest: approved.sourceDigest, dependencyDigest: approved.dependencyDigest },
     });
     signal.throwIfAborted();
@@ -121,7 +122,7 @@ export function createPagesPublisher(ports: ShippingPorts, emit: (id: string, re
       const result = await store.lock(async () => {
         const prior = await reconcile(id, store);
         if (prior?.pending) return stale();
-        const revalidate = async () => {
+        const checkCredential = async () => {
           signal.throwIfAborted();
           await ports.resolveApp(id);
           const current = await secrets.cloudflareConnection(id);
@@ -129,7 +130,7 @@ export function createPagesPublisher(ports: ShippingPorts, emit: (id: string, re
               current.project !== project || Date.now() >= expiresAtMs) return stale();
         };
         const rebuild = async () => {
-          await revalidate();
+          await checkCredential();
           const opened = await secrets.openCloudflare(id, credentialId, credentialRevision);
           if (!opened || opened.accountId !== accountId || opened.project !== project) return stale();
           const artifact = pagesArtifact(id, await ports.readSource(id, signal, 'assets'), opened.token);
@@ -140,11 +141,32 @@ export function createPagesPublisher(ports: ShippingPorts, emit: (id: string, re
         await rebuild();
         const remote = fixture.inspect(accountId, project);
         if (projectId === null ? remote !== undefined : remote?.appId !== id || remote.projectId !== projectId ||
-          remote.branch !== branch || remote.production !== production || prior?.projectId !== projectId) return stale();
+          remote.branch !== branch || remote.production !== production || remote.deploymentId !== approved.latestDeployment
+          || prior?.projectId !== projectId || prior.accountId !== accountId || prior.project !== project) return stale();
+        const revalidate = async () => {
+          // The adapter holds immutable bytes. Reject even a later source or pin change before it
+          // asks for an upload session or performs any simulated write.
+          const current = await ports.readSource(id, signal);
+          if (current.revision !== revision || sourceInventory(current.files, id, revision).digest !== approved.sourceDigest) return stale();
+          await checkCredential();
+          const next = fixture.inspect(accountId, project);
+          if (projectId === null && !next) return;
+          if (next?.appId !== id || next.branch !== branch || next.production !== production
+            || next.deploymentId !== approved.latestDeployment || (projectId ? next.projectId !== projectId : next.requestId !== planId)) return stale();
+        };
         const pending: PagesRecord = { appId: id, accountId, project, planId, projectId, revision, digest, deploymentId: null, pending: true };
         await store.write(pending);
         const deploymentId = await deployPages({ appId: id, plan: approved, credentialId, secrets, transport, signal, jobs,
-          rebuild, revalidate });
+          rebuild, revalidate }).catch(async error => {
+          // Only the in-process simulator can prove the absence of an uncertain write. A request
+          // that created its own project keeps the intent for exact-ID recovery, never an auto-retry.
+          const observed = fixture.inspect(accountId, project);
+          if (observed?.requestId === planId) await reconcile(id, store);
+          else if (!observed || observed.appId !== id || observed.requestId === remote?.requestId) {
+            await store.restore(planId, prior);
+          }
+          throw error;
+        });
         const current = fixture.inspect(accountId, project);
         if (!current || !matches(pending, current) || current.deploymentId !== deploymentId) return stale();
         const saved = { ...pending, pending: false, projectId: current.projectId, deploymentId };

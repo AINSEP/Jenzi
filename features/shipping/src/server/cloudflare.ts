@@ -30,7 +30,7 @@ export type CloudflareFixture = {
 };
 
 export const validAccount = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{32}$/.test(value);
-export const validProject = (value: unknown): value is string => typeof value === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,56}[a-z0-9])?$/.test(value);
+export const validProject = (value: unknown): value is string => typeof value === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(value);
 export const pagesUrl = (project: string) => 'https://' + project + '.pages.dev';
 
 /** Load only this pinned built-in asset. No path or module ID is supplied by the app. */
@@ -65,6 +65,11 @@ export function cloudflareHost(transport: ShippingTransport | undefined, signal:
       const active = init.signal ? AbortSignal.any([signal, init.signal]) : signal;
       active.throwIfAborted();
       const fake = transport?.cloudflareFixture;
+      if (url.pathname.endsWith('/upload-token')) {
+        if (!fake || !approval) return refusePages(unavailable);
+        await approval.revalidate();
+        active.throwIfAborted();
+      }
       if (init.method !== 'GET') {
         if (!fake || !approval || init.method !== 'POST') return refusePages(unavailable);
         await approval.revalidate();
@@ -86,7 +91,7 @@ export async function saveCloudflareCredential(appId: string, input: Record<stri
   secrets: CloudflareSecrets, transport?: ShippingTransport) {
   const { accountId, project, revision } = input;
   if (!validAccount(accountId) || !validProject(project) || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) {
-    return refusePages('Enter a Cloudflare account ID and a lowercase project name of up to 58 letters, digits or hyphens.');
+    return refusePages('Enter a Cloudflare account ID and a lowercase project name of up to 63 letters, digits or hyphens.');
   }
   let token: string;
   try { token = normalizeCredentialToken({ value: input.token, hosted: true }); }

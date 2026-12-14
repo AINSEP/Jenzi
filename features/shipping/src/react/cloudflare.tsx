@@ -60,7 +60,7 @@ export function CloudflarePages({ port, receipt }: { port: CloudflarePort; recei
         <fieldset disabled={busy} className="site-export-actions">
           <legend>{saved ? 'Replace Cloudflare connection' : 'Connect Cloudflare'}</legend>
           <label>Account ID<input className="jini-input" name="accountId" required maxLength={32} defaultValue={saved?.accountId} /></label>
-          <label>Pages project<input className="jini-input" name="project" required maxLength={58} defaultValue={saved?.project} /></label>
+          <label>Pages project<input className="jini-input" name="project" required maxLength={63} defaultValue={saved?.project} /></label>
           <div><label htmlFor="cloudflare-token">Cloudflare API token</label>
             <SecretInput id="cloudflare-token" label="Cloudflare API token" name="token" required autoComplete="new-password" /></div>
           <button type="submit" className="jini-btn jini-btn-secondary">Save Cloudflare connection</button>

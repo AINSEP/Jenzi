@@ -43,7 +43,7 @@ export class FakeCloudflare implements Fixture {
   private allowed({ appId, plan }: Approved) {
     const remote = this.remote;
     return remote && remote.appId === appId && remote.branch === plan.branch && remote.production === plan.production
-      && (plan.effect === 'create' ? remote.requestId === plan.planId : remote.projectId === plan.projectId);
+      && remote.deploymentId === plan.latestDeployment && (plan.effect === 'create' ? remote.requestId === plan.planId : remote.projectId === plan.projectId);
   }
   async fetch(input: string, init: RequestInit, approved?: Approved) {
     const url = new URL(input);

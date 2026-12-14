@@ -222,3 +222,29 @@ test('an Expo web face reconciles a lost create and an unavailable journal witho
   assert.equal(fake.deployments, 1);
   assert.ok(![...fake.files.keys()].some(path => /mobile|package\.json|\.jsx$/.test(path)));
 });
+
+test('an outstanding review cannot overtake a deployment or send bytes changed during provisioning', timeout, async t => {
+  const { fake, change, plan, publish, save, journal } = await fixture(t);
+  await save();
+  fake.beforeUpload = () => change('Changed while provisioning');
+  const stale = await publish((await plan()).planId);
+  assert.equal(stale.error.code, 'SHIP_PLAN_STALE');
+  assert.equal(fake.creates, 1);
+  assert.equal(fake.uploads, 0);
+  assert.equal(fake.deployments, 0);
+  fake.beforeUpload = undefined;
+  const first = await plan();
+  const late = await plan();
+  assert.equal(first.latestDeployment, null);
+  assert.equal((await publish(first.planId)).result.phase, 'uploaded');
+  assert.equal(fake.remote.production, null, 'The new deployment is still awaiting promotion');
+  assert.equal((await publish(late.planId)).error.code, 'SHIP_PLAN_STALE');
+  assert.equal(fake.deployments, 1);
+  assert.equal((await journal()).planId, first.planId);
+  const update = await plan();
+  assert.equal(update.latestDeployment, fake.remote.deploymentId);
+  fake.beforeUpload = () => save(1);
+  assert.equal((await publish(update.planId)).error.code, 'SHIP_PLAN_STALE');
+  assert.equal((await journal()).planId, first.planId, 'A failed update preserved the last proven deployment');
+  assert.equal(fake.deployments, 1);
+});

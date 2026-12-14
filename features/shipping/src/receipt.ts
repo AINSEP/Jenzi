@@ -14,7 +14,7 @@ export type CloudflareConnection = {
 export type CloudflarePlan = {
   target: 'cloudflare-pages'; planId: string; accountId: string; project: string; url: string; revision: string;
   sourceDigest: string; dependencyDigest: string; digest: string; credentialRevision: number; branch: 'main';
-  projectId: string | null; production: string | null; effect: 'create' | 'update'; writable: boolean;
+  projectId: string | null; production: string | null; latestDeployment: string | null; effect: 'create' | 'update'; writable: boolean;
 };
 export type CloudflareStatus = {
   target: 'cloudflare-pages'; published: boolean; live: boolean; requestId?: string; revision?: string;
