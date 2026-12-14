@@ -255,7 +255,9 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
   }
   const faceControls = { faces: faces ?? undefined, missingFace, changeFace, canUndo: !!snapshot?.canRemoveAddedFace,
     disabled: saving || busy || undoing || drafts.size > 0 };
-  return { snapshot, faceControls, tab, setTab, path, select, draft: draft?.content ?? null, setDraft, saving, save, error: error || currentBuildError || '',
+  // Until the first read lands there is no snapshot, and an empty file list would be a claim, not a fact.
+  const loading = snapshot === null && !error;
+  return { snapshot, loading, faceControls, tab, setTab, path, select, draft: draft?.content ?? null, setDraft, saving, save, error: error || currentBuildError || '',
     buildStatus, runPreviewAction, loadStarter, busy, phonePrompted, onReply, turns, undoTurn, undoing, turnStatus,
     undoOffer, cancelUndo };
 }

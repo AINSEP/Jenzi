@@ -43,6 +43,7 @@ function Code({ model, EmptyPane }: { model: Model; EmptyPane: EmptyPane }) {
   const sourcePaths = paths.filter(isEditableSourcePath);
   const content = files[model.path];
   const readOnly = !isEditableSourcePath(model.path);
+  const { loading } = model;
   return (
     <div className="code-pane">
       <section className="file-tree" aria-label="Project files">
@@ -50,9 +51,9 @@ function Code({ model, EmptyPane }: { model: Model; EmptyPane: EmptyPane }) {
         {sourcePaths.length > 0 && <details open><summary><RemixIcon name="folder-3-line" size={15} /> Source</summary>
           {sourcePaths.map((path) => <FileButton key={path} path={path} model={model} />)}</details>}
         {paths.filter((path) => !isEditableSourcePath(path)).map((path) => <FileButton key={path} path={path} model={model} />)}
-        {!paths.length && <p>No files yet</p>}
+        {!paths.length && (loading ? <p role="status">Loading files…</p> : <p>No files yet</p>)}
       </section>
-      {content === undefined ? <EmptyPane icon="file-code-line">Generated files appear here.</EmptyPane> : <div className="editor">
+      {content === undefined ? <EmptyPane icon="file-code-line">{loading ? 'Opening your files…' : 'Generated files appear here.'}</EmptyPane> : <div className="editor">
         <header>
           <span className="editor-path" title={model.path}>{model.path}</span>
           {readOnly ? <span className="editor-status">Read only</span> : <div className="editor-actions">
