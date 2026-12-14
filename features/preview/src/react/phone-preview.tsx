@@ -1,5 +1,5 @@
 import { RemixIcon } from '@jini-ai/ui';
-import { Button } from '@jini-ai/ui-kit/react';
+import { Button, Spinner } from '@jini-ai/ui-kit/react';
 import { QRCodeCanvas } from 'qrcode.react';
 import type { PreviewHost } from './host.ts';
 import { usePhonePreview } from './phone-preview.hooks';
@@ -18,7 +18,8 @@ export function PhonePreview({ id, sourceRevision, setupPending, needsExpoSdk, p
   startPhone: PreviewHost['startPhone']; surface?: 'preview' | 'expo';
 }) {
   const { preview, open, close, restart, link } = usePhonePreview(id, startPhone, Boolean(autoStart && !setupPending && !needsExpoSdk), surface);
-  const showing = preview.state === 'starting' || preview.state === 'ready';
+  const starting = preview.state === 'starting';
+  const showing = starting || preview.state === 'ready';
   const ready = preview.state === 'ready';
   const stale = ready && sourceRevision && preview.revision && preview.revision !== sourceRevision;
   return <section data-checked-revision={ready ? preview.revision : undefined} className="phone-share phone-share-main" aria-label="Real phone preview">
@@ -27,7 +28,7 @@ export function PhonePreview({ id, sourceRevision, setupPending, needsExpoSdk, p
     <div className="phone-share-actions">
       <Button variant="secondary" disabled={Boolean((setupPending || needsExpoSdk) && !showing)} onPress={showing ? close : () => void open()}>
         <RemixIcon name={showing ? 'close-line' : 'qr-code-line'} size={16} />
-        {showing ? 'Stop phone preview' : prompted ? 'Start phone preview' : 'Show phone preview'}
+        {starting ? 'Cancel starting' : showing ? 'Stop phone preview' : prompted ? 'Start phone preview' : 'Show phone preview'}
       </Button>
       {stale && <Button variant="secondary" onPress={restart}>Restart phone preview</Button>}
       {preview.state === 'error' && preview.lastGood && !needsExpoSdk &&
@@ -35,11 +36,17 @@ export function PhonePreview({ id, sourceRevision, setupPending, needsExpoSdk, p
       {needsExpoSdk && !showing && <span>Approve the Expo download first.</span>}
     </div>
     {stale && !preview.previous && <p role="status">This QR opens an earlier revision. Restart to check your latest edits.</p>}
-    {preview.state === 'starting' && <p role="status">Starting Expo on your local network and checking the phone bundle…</p>}
+    {starting && <div role="status" className="phone-share-starting">
+      <Spinner label="Starting phone preview" />
+      <div>
+        <p><strong>Starting… compiling Android and iPhone bundles</strong></p>
+        <p>This can take a minute or two. The QR code appears here when both are ready.</p>
+      </div>
+    </div>}
     <div className={`phone-share-body${ready ? ' phone-share-with-qr' : ''}`}>
       {ready && <QRCodeCanvas value={preview.url} size={164} marginSize={4} level="M" role="img" aria-label="Phone preview QR code" />}
       <div>
-        <p><strong>{stale ? 'Earlier version in Expo Go' : ready ? 'Scan to open this app in Expo Go' : 'The QR code appears here when the phone bundle compiles'}</strong></p>
+        {!starting && <p><strong>{stale ? 'Earlier version in Expo Go' : ready ? 'Scan to open this app in Expo Go' : 'The QR code appears here when the phone bundle compiles'}</strong></p>}
         {ready && preview.previous && <p role="status">Showing the last checked phone version ({preview.previous.slice(0, 10)}). Your latest edits are still saved.</p>}
         {ready && <p>Bundle checked: the Android and iPhone bundles compiled.</p>}
         <p>Install Expo Go first: {expoGoStores.map(({ name, href }, index) => <span key={name}>{index ? ' · ' : ''}

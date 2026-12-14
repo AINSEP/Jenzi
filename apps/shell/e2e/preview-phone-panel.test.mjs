@@ -9,7 +9,7 @@ import { startShell } from '../server/start.mjs';
 import { unseal } from './action-fixture.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';
 
-test('Preview by kind: Web shows the page, Mobile the phone QR by itself, Both a Web | Phone switch, with no Expo web export', { timeout: 60_000 }, async (t) => {
+test('Preview by kind: Web shows the page, Mobile the phone QR by itself, Both a Web | Phone switch, with no Expo web export', { timeout: 120_000 }, async (t) => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-phone-panel-'));
   const repoLocal = process.env.JENZI_E2E_REPO_LOCAL === '1';
   const isolated = repoLocal ? await sandboxShell(data) : undefined;
@@ -64,9 +64,13 @@ test('Preview by kind: Web shows the page, Mobile the phone QR by itself, Both a
         return fetch(target, options);
       }
       window.phoneStarts = (window.phoneStarts ?? 0) + 1;
-      return Promise.resolve(new Response(new ReadableStream({ start(controller) {
-        controller.enqueue(new TextEncoder().encode(JSON.stringify({ url }) + '\n'));
-        options.signal.addEventListener('abort', () => controller.close(), { once: true });
+      // A real start takes a minute or two while Metro compiles both bundles. phoneHold keeps the QR back until releasePhone().
+      const held = window.phoneHold ? new Promise(resolve => { window.releasePhone = resolve; }) : Promise.resolve();
+      window.phoneHold = false;
+      return Promise.resolve(new Response(new ReadableStream({ async start(controller) {
+        options.signal.addEventListener('abort', () => { try { controller.close(); } catch {} }, { once: true });
+        await held;
+        if (!options.signal.aborted) controller.enqueue(new TextEncoder().encode(JSON.stringify({ url }) + '\n'));
       } })));
     };
   }, 'exp://192.0.2.10:5418');
@@ -187,8 +191,16 @@ test('Preview by kind: Web shows the page, Mobile the phone QR by itself, Both a
     await page.waitForTimeout(1500); // the auto-start would have fired by now
     assert.equal(await page.evaluate(() => window.phoneStarts ?? 0), 0, `${title}: an agent landing must not start the phone preview`);
     assert.equal(await qr.count(), 0);
+    // Owner 12-14: the compile takes minutes, and the button looked dead. The click must show progress at once and keep it until the QR.
+    await page.evaluate(() => { window.phoneHold = true; });
     await start.click();
+    await phone.getByRole('status').filter({ hasText: 'Starting… compiling Android and iPhone bundles' }).waitFor();
+    await phone.getByRole('button', { name: 'Cancel starting', exact: true }).waitFor();
+    assert.equal(await phone.getByText('The QR code appears here when the phone bundle compiles').count(), 0, 'The idle hint must give way to the progress state');
+    assert.equal(await qr.count(), 0);
+    await page.evaluate(() => window.releasePhone());
     await qr.waitFor();
+    assert.equal(await phone.getByText('Starting… compiling Android and iPhone bundles').count(), 0, 'The progress state must end when the QR shows');
     await phone.getByRole('button', { name: 'Stop phone preview' }).click();
     await qr.waitFor({ state: 'hidden' });
   }

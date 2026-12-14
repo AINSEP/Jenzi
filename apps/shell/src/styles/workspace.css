@@ -145,6 +145,7 @@
 .phone-share canvas { display: block; width: clamp(108px, 28vw, 164px) !important; height: auto !important; border-radius: var(--r-sm); }
 .phone-share p { margin: 0; }
 .phone-share-body p + p { margin-top: var(--space-1); }
+.phone-share-starting { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-2); color: var(--fg); }
 .phone-share-status { color: var(--fg-muted); font-size: var(--text-sm); }
 .expo-page-steps { margin: 0 0 var(--space-3); padding-left: var(--space-5); max-width: 650px; color: var(--fg); }
 .expo-page-steps li + li { margin-top: var(--space-1); }
