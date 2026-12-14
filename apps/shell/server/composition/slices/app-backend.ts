@@ -1,6 +1,6 @@
 import { backup, DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { formatIncidentCopy, NOOP_OPERATION_TRACKER, type ErrorReporter } from '@jini-ai/core/errors/reporter';
+import { formatIncidentCopy, isIncidentId, NOOP_OPERATION_TRACKER, type ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { ToolInputError } from '@jini-ai/core';
 import { jsonResponse } from '@jini-ai/core/contracts/server';
 import type { SqliteOpener } from '@jini-ai/core/contracts/storage';
@@ -114,7 +114,9 @@ export function bindAppBackend(dataDir: string, origin: string, reporter: ErrorR
         const failed = reporter.describe({ error, step: 'Handle private app Admin', scope: 'shell',
           operation: 'jenzi.app-backend', tracker: NOOP_OPERATION_TRACKER,
           fallback: { message, action: 'Try the request again.' } }, { audience: 'signed-in' });
-        const errorId = failed.receipt?.errorId;
+        // The request ingress deduplicates this error. A transport-only description may omit its private receipt.
+        const reference = failed.receipt?.errorId ?? failed.error.requestId;
+        const errorId = isIncidentId(reference) ? reference : undefined;
         if (out.headersSent) out.destroy();
         else await sendWebResponse({ res: out, response: jsonResponse({ status: 500,
           body: { error: formatIncidentCopy({ message, reference: errorId }), errorId } }) });

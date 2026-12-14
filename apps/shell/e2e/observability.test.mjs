@@ -7,6 +7,8 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { bindAppBackend } from '../server/composition/slices/app-backend.ts';
+import { createObservability } from '../server/composition/observability.ts';
 import { createApi } from '../server/api.ts';
 import { createPortPlan, listenTcp } from '../server/port-plan.ts';
 import { sandboxShell } from './sandbox-shell.mjs';
@@ -463,4 +465,37 @@ test('Overview preserves the server reference exactly once across both route env
     await text.waitFor();
     assert.equal((await text.innerText()).split(reference).length, 2);
   }
+});
+
+test('App Admin reuses each recorded route failure without exposing diagnostics or recording twice', async t => {
+  await mkdir(scratch, { recursive: true });
+  const dataDir = await mkdtemp(join(scratch, 'app-admin-'));
+  const portPlan = createPortPlan(Number(process.env.JENZI_PORT ?? 5478), process.env.JENZI_PORT_RANGE ?? '5470-5479');
+  const origin = 'http://127.0.0.1:' + portPlan.shellPort;
+  const { ingress, reporter } = await createObservability(dataDir);
+  const ids = [];
+  // Spreading drops Jini's non-enumerable receipt but keeps the trusted wire requestId.
+  const backend = bindAppBackend(dataDir, origin, { ...reporter, describe: (...args) => ({ ...reporter.describe(...args) }) }, portPlan);
+  const server = createServer((request, response) => ingress(() => backend.handle(request, response, async () => {
+    const error = new Error(fault);
+    ids.push(reporter.record({ error, step: 'Read selected app', operation: 'jenzi.app-backend' }).errorId);
+    throw error;
+  })));
+  t.after(async () => {
+    server.closeAllConnections();
+    await Promise.all([new Promise(resolve => server.close(resolve)), backend.close()]);
+  });
+  await listenTcp(server, portPlan.shellPort, '127.0.0.1');
+  for (let index = 0; index < 2; index++) {
+    const response = await fetch(origin + '/api/app-backend/12345678-abcd-1234-abcd-123456789012/admin/status',
+      { headers: { origin, ...ownerHeaders } });
+    assert.equal(response.status, 500);
+    const body = await response.json();
+    assert.match(body.errorId, incidentId);
+    assert.equal(body.errorId, ids[index]);
+    assert.equal(body.error.split(body.errorId).length, 2);
+    assert.doesNotMatch(JSON.stringify(body), /fixture-observability-token|incident-owner/);
+  }
+  assert.notEqual(ids[0], ids[1]);
+  assert.deepEqual((await incidentRows(dataDir)).map(row => row.errorId), ids);
 });
