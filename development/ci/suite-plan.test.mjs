@@ -12,7 +12,7 @@ test('CI suite ignores evals on every shard', () => {
   assert.deepEqual(files.filter(file => file.startsWith('evals/')), []);
 });
 
-test('dry-run plans every JSON file and accepts only one scenario with Codex', async () => {
+test('dry-run plans every JSON file and admits OpenCode only with its exact model', async () => {
   const { execFileSync } = await import('node:child_process');
   const { readdirSync } = await import('node:fs');
   const dry = (...args) => execFileSync(process.execPath, ['evals/run.mjs', '--dry-run', ...args],
@@ -26,8 +26,18 @@ test('dry-run plans every JSON file and accepts only one scenario with Codex', a
   }
   const web = ['--scenario', 'evals/scenarios/web-react.json'];
   assert.match(dry(...web, '--engine', 'codex'), /add-item/);
+  const savant = dry(...web, '--engine', 'opencode', '--model', 'subq/subq-savant-1.4');
+  assert.match(savant, /opencode CLI · headed · 420s per turn/);
+  assert.match(savant, /subq\/subq-savant-1\.4 \(exact; no default fallback\)/);
+  assert.match(savant, /isolated eval profile only/);
+  assert.throws(() => dry(...web, '--engine', 'opencode'), /requires --model subq\/subq-savant-1\.4/);
+  assert.throws(() => dry(...web, '--engine', 'opencode', '--model', 'subq/other'), /requires --model/);
+  assert.throws(() => dry(...web, '--engine', 'opencode', '--model', 'subq/subq-savant-1.4', '--headless'), /headed/);
+  assert.throws(() => dry('--scenario', 'evals/scenarios/picker.json', '--engine', 'opencode',
+    '--model', 'subq/subq-savant-1.4'), /budget\.opencode/);
+  assert.throws(() => dry(...web, '--engine', 'codex', '--model', 'subq/subq-savant-1.4'), /only used for OpenCode/);
   assert.throws(() => dry(...web, ...web), /exactly one/);
   for (const other of ['claude', 'antigravity']) {
-    assert.throws(() => dry(...web, '--engine', other), /Only --engine codex/);
+    assert.throws(() => dry(...web, '--engine', other), /Only --engine codex or opencode/);
   }
 });

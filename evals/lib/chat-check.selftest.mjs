@@ -1,18 +1,24 @@
 import { createRequire } from 'node:module';
-import { prepare } from './checks.mjs';
+import { checkedPanel, prepare, sanitizePhoneDiagnostic } from './checks.mjs';
 import { clickRepair } from '../../apps/shell/e2e/fixtures/preview-repair.mjs';
 import { bindShellSession } from '../../apps/shell/server/browser-session.mjs';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { actionFixture } from '../../apps/shell/e2e/action-fixture.mjs';
 import { useFixturePorts } from '../../apps/shell/e2e/sandbox-shell.mjs';
-import { bounded, pendingPickerRepair, pick, sendTurn, startCheck, watchApprovals } from './chat-check.mjs';
+import { bounded, pendingPickerRepair, pick, selectionPersisted, sendTurn, startCheck, watchApprovals } from './chat-check.mjs';
 import { exercise } from './run-suite.mjs';
 import { edit } from './guidance.mjs';
 import { failureStatus } from './report.mjs';
+import { boundSessionId, containedReceiptDatabase, findReceiptDatabase, projectReceiptRows, readOpenCodeReceipt,
+  sessionIdFromEvents, verifyReceiptRows } from './opencode-receipt.mjs';
+import { canonicalLeaseApp, parseLockInfo, verifyCanonicalLease } from './subq-lock.mjs';
+import { nativeJoinOutcome, watchdogDisposition } from '../../features/chat/src/server/native-cleanup.ts';
 import { openTrace, verifyTrace } from './trace.mjs';
 
 test('the second picker choice reaches the scripted CLI and its own SQLite trace', { timeout: 110_000 }, async t => {
@@ -294,6 +300,365 @@ test('phone repair seed keeps the checked snapshot, repairs once and restarts fr
   const checks = ['repair-once', 'files-changed', 'phone-recovered'];
   await checkCase({ ...context, item: { turns: [{ repair: true }], checks }, before, turns: [{ input, runs }] });
   assert.deepEqual(context.result.checked, checks);
+});
+
+test('OpenCode admission is isolated to the exact eval profile and exact model', async t => {
+  const { admittedEngineIds, assertEngineSelectionAdmitted, configuredEnvForAgent, opencodeChildEnv } =
+    await import('../../features/chat/src/server/engine-admission.ts');
+  const ids = ['claude', 'codex', 'antigravity', 'opencode'];
+  const profile = await mkdtemp(join(tmpdir(), 'jenzi-eval-'));
+  const normal = await mkdtemp(join(tmpdir(), 'jenzi-normal-'));
+  t.after(() => Promise.all([rm(profile, { recursive: true, force: true }), rm(normal, { recursive: true, force: true })]));
+  for (const root of [profile, normal]) {
+    await mkdir(join(root, 'opencode-data'));
+    await mkdir(join(root, 'opencode-config'));
+  }
+  const envFor = root => ({ JENZI_EVAL_PROFILE_ROOT: root, JENZI_EVAL_OPENCODE_DATA: join(root, 'opencode-data'),
+    JENZI_EVAL_OPENCODE_CONFIG: join(root, 'opencode-config') });
+  const env = envFor(profile);
+  const admission = { profile, env };
+  assert.deepEqual(admittedEngineIds(ids, admission), ids);
+  // Matching roots inside a normal (non-disposable) profile are still refused.
+  assert.deepEqual(admittedEngineIds(ids, { profile: normal, env: envFor(normal) }), ['claude', 'codex', 'antigravity']);
+  assert.deepEqual(admittedEngineIds(ids, { profile, env: { ...env, JENZI_EVAL_OPENCODE_DATA: join(normal, 'opencode-data') } }),
+    ['claude', 'codex', 'antigravity']);
+  assert.deepEqual(admittedEngineIds(ids, { profile: join(profile, 'missing'), env }), ['claude', 'codex', 'antigravity']);
+  assert.deepEqual(admittedEngineIds(ids, { profile, env: {} }), ['claude', 'codex', 'antigravity']);
+  assert.throws(() => assertEngineSelectionAdmitted({ agentId: 'opencode', model: 'subq/subq-savant-1.4' },
+    { profile, env: {} }), /isolated eval profile/);
+  assert.throws(() => assertEngineSelectionAdmitted({ agentId: 'opencode' }, admission), /exact model/);
+  assert.doesNotThrow(() => assertEngineSelectionAdmitted({ agentId: 'opencode' }, { ...admission, requireModel: false }));
+  // A draft may carry another default; a run never may.
+  assert.doesNotThrow(() => assertEngineSelectionAdmitted({ agentId: 'opencode', model: 'subq/other' },
+    { ...admission, requireModel: false }));
+  assert.throws(() => assertEngineSelectionAdmitted({ agentId: 'opencode', model: 'subq/other' }, admission), /exact model/);
+  assert.throws(() => assertEngineSelectionAdmitted({ agentId: 'opencode', model: 'subq/subq-savant-1.4', reasoning: 'high' },
+    admission), /effort switching/);
+  assert.doesNotThrow(() => assertEngineSelectionAdmitted({ agentId: 'opencode', model: 'subq/subq-savant-1.4' }, admission));
+  assert.doesNotThrow(() => assertEngineSelectionAdmitted({ agentId: 'codex', model: 'gpt-6.2-sol' }, admission));
+  // Isolated discovery env goes only to OpenCode, and carries no credential.
+  assert.equal(configuredEnvForAgent('opencode', env).XDG_DATA_HOME, join(profile, 'opencode-data'));
+  assert.deepEqual(configuredEnvForAgent('codex', env), {});
+  // The SubQ key is merged only into the OpenCode child, and the base env is untouched.
+  const generated = JSON.stringify({ mcp: { jini: { type: 'remote' } }, instructions: ['generated'] });
+  const base = { PATH: '/bin', SUBQ_API_KEY: 'base-value', OPENCODE_CONFIG_CONTENT: generated };
+  const child = opencodeChildEnv(base, 'child-value', env);
+  assert.equal(child.SUBQ_API_KEY, 'child-value');
+  assert.equal(child.XDG_CONFIG_HOME, join(profile, 'opencode-config'));
+  assert.equal(child.PATH, '/bin');
+  // The host's generated bridge/instruction config is preserved, not replaced.
+  assert.equal(child.OPENCODE_CONFIG_CONTENT, generated);
+  assert.equal(base.SUBQ_API_KEY, 'base-value');
+  assert.equal('SUBQ_API_KEY' in opencodeChildEnv({ PATH: '/bin' }, undefined, env), false);
+});
+
+test('OpenCode plan binding accepts only the checked-in one-turn react-todo case', async () => {
+  const { assertOpenCodePlan } = await import('./opencode-plan.js');
+  const turns = [{}];
+  assert.doesNotThrow(() => assertOpenCodePlan({ scenario: 'web-react', cases: [{ id: 'react-todo', turns }] }));
+  assert.throws(() => assertOpenCodePlan({ scenario: 'other', cases: [{ id: 'react-todo', turns }] }), /web-react/);
+  assert.throws(() => assertOpenCodePlan({ scenario: 'web-react', cases: [{ id: 'react-todo', turns }, { id: 'x', turns }] }),
+    /exactly/);
+  assert.throws(() => assertOpenCodePlan({ scenario: 'web-react', cases: [{ id: 'other', turns }] }), /react-todo/);
+  assert.throws(() => assertOpenCodePlan({ scenario: 'web-react', cases: [{ id: 'react-todo', turns: [{}, {}] }] }),
+    /one turn/);
+});
+
+test('OpenCode never falls back to another inventory default', async () => {
+  const { preferredOption } = await import('./run-suite.mjs');
+  assert.equal(preferredOption('opencode', [{ id: 'subq/other' }, { id: 'subq/subq-savant-1.4' }]).id,
+    'subq/subq-savant-1.4');
+  assert.equal(preferredOption('opencode', [{ id: 'subq/other' }]), undefined);
+  assert.equal(preferredOption('codex', [{ id: 'x' }, { id: 'gpt-6.2-sol' }]).id, 'gpt-6.2-sol');
+  assert.equal(preferredOption('codex', [{ id: 'x' }]).id, 'x');
+});
+
+test('the native OpenCode receipt binds one session, one user parent, interval and exact model', () => {
+  const interval = { start: 5_000, end: 10_000 };
+  const session = 'ses_one';
+  const user = { sessionId: session, id: 'u1', role: 'user', parentId: null, providerId: null, modelId: null,
+    createdAt: 6_000, completedAt: null, outputTokens: null, finish: null, hasError: 0 };
+  const assistant = (over = {}) => ({ sessionId: session, id: 'a1', role: 'assistant', parentId: 'u1',
+    providerId: 'subq', modelId: 'subq-savant-1.4', createdAt: 6_100, completedAt: 6_200, outputTokens: 12,
+    finish: 'stop', hasError: 0, ...over });
+  const tool = (over = {}) => assistant({ id: 'a0', createdAt: 6_000, completedAt: 6_050, outputTokens: 0,
+    finish: 'tool-calls', ...over });
+  const base = { nativeSessionId: session, runInterval: interval, shutdownConfirmed: true };
+  assert.deepEqual(verifyReceiptRows({ rows: [user, assistant()], ...base }),
+    { assistants: 1, linkedUserMessages: 1, userParents: 1, observedOutput: 1, provider: 'subq', model: 'subq-savant-1.4', pass: true });
+  assert.throws(() => verifyReceiptRows({ rows: [user, assistant()], ...base, shutdownConfirmed: false }),
+    /unproven_shutdown/);
+  assert.throws(() => verifyReceiptRows({ rows: [user, assistant()], ...base, nativeSessionId: '' }),
+    /missing_native_session_id/);
+  // A loose or suffix-derived ID is not an exact isolated session.
+  assert.throws(() => verifyReceiptRows({ rows: [user, assistant()], ...base, nativeSessionId: 'loose-id' }),
+    /missing_native_session_id/);
+  assert.throws(() => verifyReceiptRows({ rows: [assistant()], ...base }), /unlinked_parent/);
+  // Two different user parents are ambiguous even when each assistant is linked.
+  assert.throws(() => verifyReceiptRows({ rows: [user, { ...user, id: 'u2' }, assistant(), assistant({ id: 'a2', parentId: 'u2' })],
+    ...base }), /ambiguous_user_parent/);
+  assert.throws(() => verifyReceiptRows({ rows: [user, assistant({ modelId: 'other' })], ...base }),
+    /model_identity_mismatch/);
+  assert.throws(() => verifyReceiptRows({ rows: [user, assistant({ providerId: null })], ...base }),
+    /model_identity_mismatch/);
+  assert.throws(() => verifyReceiptRows({ rows: [user, assistant({ outputTokens: 0 })], ...base }), /zero_positive_output/);
+  assert.throws(() => verifyReceiptRows({ rows: [{ ...user, createdAt: 200_000 }, assistant()], ...base }),
+    /parent_outside_run_interval/);
+  assert.throws(() => verifyReceiptRows({ rows: [user, assistant()], ...base, nativeSessionId: 'ses_other' }),
+    /zero_assistant_rows/);
+  assert.throws(() => verifyReceiptRows({ rows: [user, assistant()], ...base, runInterval: {} }), /missing_run_interval/);
+  // A stored seconds timestamp is normalized, not rejected.
+  const epoch = 1_700_000_000_000;
+  assert.doesNotThrow(() => verifyReceiptRows({ rows: [{ ...user, createdAt: epoch / 1000 + 5 },
+    assistant({ createdAt: epoch / 1000 + 6, completedAt: epoch / 1000 + 7 })],
+  nativeSessionId: session, shutdownConfirmed: true, runInterval: { start: epoch, end: epoch + 10_000 } }));
+  // The chain is order-independent but needs exactly one completed stop.
+  assert.deepEqual(verifyReceiptRows({ rows: [assistant(), user, tool()], ...base }),
+    { assistants: 2, linkedUserMessages: 2, userParents: 1, observedOutput: 1, provider: 'subq', model: 'subq-savant-1.4', pass: true });
+  const validControls = [
+    ['seconds resolution chain', [{ ...user, createdAt: epoch / 1000 + 5 },
+      tool({ createdAt: epoch / 1000 + 6, completedAt: epoch / 1000 + 6.5 }),
+      assistant({ createdAt: epoch / 1000 + 7, completedAt: epoch / 1000 + 8 })],
+    { start: epoch, end: epoch + 10_000 }],
+    ['fractional completion', [user, assistant({ completedAt: 6_200.5 })], interval],
+  ];
+  for (const [name, rows, runInterval] of validControls) {
+    assert.doesNotThrow(() => verifyReceiptRows({ rows, nativeSessionId: session, runInterval, shutdownConfirmed: true }), name);
+  }
+  const invalidChains = [
+    ['tool only', [user, tool()], /missing_terminal_stop/],
+    ['incomplete stop', [user, assistant({ completedAt: undefined })], /incomplete_message/],
+    ['unknown finish', [user, assistant({ finish: 'unknown' })], /incomplete_message/],
+    ['error flag', [user, assistant({ hasError: 1 })], /message_error/],
+    ['duplicate distinct stop', [user, assistant(), assistant({ id: 'a2', createdAt: 6_050, completedAt: 6_060 })],
+      /ambiguous_terminal_stop/],
+    ['out of interval', [user, assistant({ createdAt: 200_000, completedAt: 200_100 })], /message_outside_run_interval/],
+    ['reversed times', [user, assistant({ completedAt: 6_000 })], /invalid_message_time/],
+    ['tool creation tie', [user, assistant(), tool({ createdAt: 6_100, completedAt: 6_150 })], /work_after_terminal/],
+    ['tool completion tie', [user, assistant(), tool({ createdAt: 6_000, completedAt: 6_100 })], /work_after_terminal/],
+    ['malformed tool metric', [user, tool({ completedAt: 'malformed' }), assistant()], /invalid_message_time/],
+    ['malformed stop metric', [user, assistant({ outputTokens: 'malformed' })], /invalid_output_tokens/],
+    ['positive tool then zero stop', [user, tool({ outputTokens: 5 }), assistant({ outputTokens: 0 })],
+      /zero_positive_output/],
+    ['duplicate message id', [user, assistant(), assistant()], /duplicate_message_id/],
+    ['extra user', [user, { ...user, id: 'u2' }, assistant()], /ambiguous_user_parent/],
+    ['invalid creation time', [user, assistant({ createdAt: 'not-a-time' })], /invalid_message_time/],
+  ];
+  for (const [name, rows, error] of invalidChains) {
+    assert.throws(() => verifyReceiptRows({ rows, ...base }), error, name);
+  }
+  // Another session's mismatched rows neither satisfy nor poison the exact session.
+  assert.doesNotThrow(() => verifyReceiptRows({ rows: [user, assistant(),
+    { ...user, sessionId: 'ses_two', id: 'u2' }, assistant({ sessionId: 'ses_two', id: 'a2', parentId: 'u2', modelId: 'other' })],
+    ...base }));
+  assert.equal(sessionIdFromEvents([{ kind: 'text', data: { kind: 'text', text: 'sessionId fake' } }]), undefined);
+  assert.equal(sessionIdFromEvents([{ kind: 'end', data: { sessionId: 'loose-id' } }]), undefined);
+  assert.equal(sessionIdFromEvents([{ kind: 'end', data: { sessionId: 'ses_native' } }]), 'ses_native');
+});
+
+test('the OpenCode receipt projects only allowlisted JSON metadata and fails closed on schema drift', async t => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  db.exec('CREATE TABLE message (id TEXT, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT)');
+  const insert = db.prepare('INSERT INTO message VALUES (?,?,?,?,?)');
+  insert.run('u1', 'ses_one', 5_000, 5_000, JSON.stringify({ role: 'user' }));
+  insert.run('a1', 'ses_one', 5_100, 5_100, JSON.stringify({ role: 'assistant', parentID: 'u1', providerID: 'subq',
+    modelID: 'subq-savant-1.4', time: { created: 5_100, completed: 5_200 }, tokens: { output: 12 }, finish: 'stop',
+    content: 'SECRET TRANSCRIPT' }));
+  const rows = projectReceiptRows(db, 'ses_one');
+  assert.equal(rows.length, 2);
+  assert.deepEqual(Object.keys(rows[0]).sort(),
+    ['completedAt', 'createdAt', 'finish', 'hasError', 'id', 'modelId', 'outputTokens', 'parentId', 'providerId', 'role', 'sessionId']);
+  assert.equal(JSON.stringify(rows).includes('SECRET TRANSCRIPT'), false);
+  // Missing paths stay absent; nothing is invented for them.
+  const userRow = rows.find(row => row.id === 'u1');
+  assert.deepEqual([userRow.completedAt, userRow.outputTokens, userRow.finish, userRow.hasError], [null, null, null, 0]);
+  // Errors, arbitrary finish values and malformed metadata become fixed tags.
+  insert.run('a2', 'ses_one', 5_300, 5_300, JSON.stringify({ role: 'assistant', parentID: 'u1', providerID: 'subq',
+    modelID: 'subq-savant-1.4', time: { completed: 'SECRET TIME' }, tokens: { output: 'SECRET TOKENS' },
+    finish: 'SECRET FINISH', error: { name: 'SecretError', data: 'SECRET ERROR' } }));
+  insert.run('a3', 'ses_one', 5_400, 5_400, JSON.stringify({ role: 'assistant', parentID: 'u1', providerID: 'subq',
+    modelID: 'subq-savant-1.4', time: { completed: 5_500.5 }, tokens: { output: 3 }, finish: 'stop', error: null }));
+  const projected = projectReceiptRows(db, 'ses_one');
+  const hostile = projected.find(row => row.id === 'a2');
+  assert.deepEqual({ ...hostile }, { id: 'a2', sessionId: 'ses_one', createdAt: 5_300, role: 'assistant', parentId: 'u1',
+    providerId: 'subq', modelId: 'subq-savant-1.4', completedAt: 'malformed', outputTokens: 'malformed', finish: 'unknown', hasError: 1 });
+  assert.equal(JSON.stringify(hostile).includes('SECRET'), false);
+  // An explicit null error is still present, and a fractional completion is numeric.
+  const nullError = projected.find(row => row.id === 'a3');
+  assert.deepEqual({ ...nullError }, { id: 'a3', sessionId: 'ses_one', createdAt: 5_400, role: 'assistant', parentId: 'u1',
+    providerId: 'subq', modelId: 'subq-savant-1.4', completedAt: 5_500.5, outputTokens: 3, finish: 'stop', hasError: 1 });
+  const drift = new DatabaseSync(':memory:');
+  t.after(() => drift.close());
+  // A flattened fake table cannot certify the installed JSON-backed schema.
+  drift.exec('CREATE TABLE message (id TEXT, session_id TEXT, role TEXT, parentID TEXT, providerID TEXT, modelID TEXT, time_created INTEGER, tokens_output INTEGER)');
+  assert.throws(() => projectReceiptRows(drift, 'ses_one'), /schema_mismatch/);
+  const malformed = new DatabaseSync(':memory:');
+  t.after(() => malformed.close());
+  malformed.exec('CREATE TABLE message (id TEXT, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT)');
+  malformed.prepare('INSERT INTO message VALUES (?,?,?,?,?)').run('x', 'ses_x', 1, 1, 'not json');
+  assert.throws(() => projectReceiptRows(malformed, 'ses_x'), /schema_mismatch/);
+});
+
+test('the native receipt reads the exact JSON schema from the single isolated DB', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'opencode-data-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const db = new DatabaseSync(join(root, 'opencode.db'));
+  db.exec('CREATE TABLE message (id TEXT, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT)');
+  const insert = db.prepare('INSERT INTO message VALUES (?,?,?,?,?)');
+  insert.run('u1', 'ses_one', 5_000, 5_000, JSON.stringify({ role: 'user' }));
+  insert.run('a1', 'ses_one', 5_100, 5_100, JSON.stringify({ role: 'assistant', parentID: 'u1', providerID: 'subq',
+    modelID: 'subq-savant-1.4', time: { created: 5_100, completed: 5_200.5 }, tokens: { output: 9 }, finish: 'stop',
+    content: 'SECRET TRANSCRIPT' }));
+  db.close();
+  assert.deepEqual(readOpenCodeReceipt({ dataRoot: root, nativeSessionId: 'ses_one',
+    runInterval: { start: 5_000, end: 10_000 }, shutdownConfirmed: true }),
+  { assistants: 1, linkedUserMessages: 1, userParents: 1, observedOutput: 1, provider: 'subq', model: 'subq-savant-1.4', pass: true });
+  assert.throws(() => readOpenCodeReceipt({ dataRoot: root, nativeSessionId: 'ses_one',
+    runInterval: { start: 5_000, end: 10_000 }, shutdownConfirmed: false }), /unproven_shutdown/);
+});
+
+test('the native receipt fails closed end to end through readOpenCodeReceipt', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'opencode-receipt-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const db = new DatabaseSync(join(root, 'opencode.db'));
+  db.exec('CREATE TABLE message (id TEXT, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT)');
+  const insert = db.prepare('INSERT INTO message VALUES (?,?,?,?,?)');
+  const epoch = 1_700_000_000_000;
+  const at = offset => (epoch + offset) / 1000;
+  const user = (session, createdAt = 1_000) => insert.run(session + '_u', session, at(createdAt), at(createdAt),
+    JSON.stringify({ role: 'user' }));
+  const assistant = (session, over = {}) => {
+    const { id = session + '_a', createdAt = 2_000, completedAt = 3_000, output = 7, finish = 'stop', error } = over;
+    insert.run(id, session, at(createdAt), at(createdAt), JSON.stringify({ role: 'assistant', parentID: session + '_u',
+      providerID: 'subq', modelID: 'subq-savant-1.4', time: { created: at(createdAt), completed: at(completedAt) },
+      tokens: { output }, finish, ...(error === undefined ? {} : { error }) }));
+  };
+  user('ses_valid'); assistant('ses_valid');
+  user('ses_bad_tool_output');
+  assistant('ses_bad_tool_output', { id: 'ses_bad_tool_output_t', createdAt: 1_500, completedAt: 1_800,
+    output: 'malformed', finish: 'tool-calls' });
+  assistant('ses_bad_tool_output');
+  user('ses_two_stops'); assistant('ses_two_stops');
+  assistant('ses_two_stops', { id: 'ses_two_stops_a2', createdAt: 2_100, completedAt: 2_600 });
+  user('ses_tie');
+  assistant('ses_tie', { id: 'ses_tie_t', createdAt: 2_000, completedAt: 2_100, output: 0, finish: 'tool-calls' });
+  assistant('ses_tie');
+  user('ses_reversed'); assistant('ses_reversed', { createdAt: 3_000, completedAt: 2_000 });
+  user('ses_outside'); assistant('ses_outside', { createdAt: 500_000, completedAt: 500_100 });
+  user('ses_null_error'); assistant('ses_null_error', { error: null });
+  user('ses_unknown_finish'); assistant('ses_unknown_finish', { finish: 'length' });
+  db.close();
+  const cases = [
+    ['valid seconds chain', 'ses_valid',
+      { assistants: 1, linkedUserMessages: 1, userParents: 1, observedOutput: 1, provider: 'subq', model: 'subq-savant-1.4', pass: true }],
+    ['malformed tool output', 'ses_bad_tool_output', /invalid_output_tokens/],
+    ['two distinct stops', 'ses_two_stops', /ambiguous_terminal_stop/],
+    ['time tie', 'ses_tie', /work_after_terminal/],
+    ['reversed times', 'ses_reversed', /invalid_message_time/],
+    ['outside interval', 'ses_outside', /message_outside_run_interval/],
+    ['explicit null error', 'ses_null_error', /message_error/],
+    ['unknown finish', 'ses_unknown_finish', /incomplete_message/],
+  ];
+  for (const [name, nativeSessionId, expected] of cases) {
+    const read = () => readOpenCodeReceipt({ dataRoot: root, nativeSessionId,
+      runInterval: { start: epoch, end: epoch + 10_000 }, shutdownConfirmed: true });
+    if (expected instanceof RegExp) assert.throws(read, expected, name);
+    else assert.deepEqual(read(), expected, name);
+  }
+});
+
+test('the receipt database must be the single database inside the isolated data root', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'opencode-data-'));
+  const outsideRoot = await mkdtemp(join(tmpdir(), 'opencode-outside-'));
+  t.after(() => Promise.all([rm(root, { recursive: true, force: true }), rm(outsideRoot, { recursive: true, force: true })]));
+  assert.throws(() => findReceiptDatabase(root), /missing_isolated_db/);
+  const first = new DatabaseSync(join(root, 'opencode.db')); first.close();
+  assert.equal(findReceiptDatabase(root), realpathSync(join(root, 'opencode.db')));
+  const second = new DatabaseSync(join(root, 'other.sqlite')); second.close();
+  assert.throws(() => findReceiptDatabase(root), /schema_mismatch/);
+  const outside = join(outsideRoot, 'outside.db');
+  new DatabaseSync(outside).close();
+  assert.throws(() => containedReceiptDatabase({ dataRoot: root, dbPath: outside }), /db_path_outside_profile/);
+});
+
+test('a bound native session is read only from the exact chat thread', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'opencode-sessions-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, 'agent'), { recursive: true });
+  const store = rows => writeFile(join(root, 'agent', 'agent-sessions.json'), JSON.stringify(rows));
+  await store([{ conversationId: 'jenzi/thread-1', sessionId: 'ses_one' },
+    { conversationId: 'app/thread-1', sessionId: 'ses_two' }]);
+  // Exact conversation ID only: no suffix-derived match.
+  assert.equal(await boundSessionId({ profile: root, conversationId: 'thread-1' }), undefined);
+  assert.equal(await boundSessionId({ profile: root, conversationId: 'jenzi/thread-1' }), 'ses_one');
+  await store([{ conversationId: 'jenzi/thread-1', sessionId: 'loose-id' }]);
+  assert.equal(await boundSessionId({ profile: root, conversationId: 'jenzi/thread-1' }), undefined);
+});
+
+test('canonical SubQ lease verifies the helper info owner, parent, freshness and case binding', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'subq-lock-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const lockDir = join(dir, '.subq-lock');
+  await mkdir(lockDir);
+  const app = canonicalLeaseApp({ scenario: 'web-react', id: 'react-todo', model: 'subq/subq-savant-1.4' });
+  const now = Date.now();
+  const write = text => writeFile(join(lockDir, 'info'), text);
+  const env = { SUBQ_LOCK_DIR: lockDir };
+  await write('123 ' + app + ' ' + Math.floor(now / 1000) + '\n');
+  const lease = verifyCanonicalLease({ env, ppid: 123, now, expectedApp: app, alive: () => true });
+  assert.equal(lease.pid, 123);
+  lease.revalidate();
+  assert.throws(() => verifyCanonicalLease({ env, ppid: 124, now, expectedApp: app, alive: () => true }), /owner/);
+  assert.throws(() => verifyCanonicalLease({ env, ppid: 123, now, expectedApp: 'other', alive: () => true }), /bound/);
+  assert.throws(() => verifyCanonicalLease({ env, ppid: 123, now: now + 400_000, expectedApp: app, alive: () => true }),
+    /stale/);
+  assert.throws(() => verifyCanonicalLease({ env, ppid: 123, now, expectedApp: app, alive: () => false }),
+    /no longer running/);
+  await write('123 ' + app + ' 1600000000\n');
+  assert.throws(() => lease.revalidate(), /stale/);
+  assert.deepEqual(parseLockInfo('7 app 10\n'), { pid: 7, app: 'app', startedAt: 10 });
+  assert.throws(() => parseLockInfo('7 app'), /pid app start_epoch/);
+  // A resolved but empty census is stopped; a missing census or error is not.
+  assert.deepEqual(nativeJoinOutcome({ exited: true, remainingPids: [7] }), { status: 'stopped' });
+  assert.deepEqual(nativeJoinOutcome({ exited: false, remainingPids: [7] }), { status: 'survived', remainingPids: [7] });
+  assert.equal(nativeJoinOutcome({ exited: false }).status, 'unknown');
+  assert.equal(nativeJoinOutcome({ exited: false, censusError: 'process list failed' }).status, 'unknown');
+  assert.deepEqual(watchdogDisposition([]), { exit: 2 });
+  assert.equal(watchdogDisposition(['Shell shutdown exceeded 20s']).hold, true);
+});
+
+test('phone diagnostics report the checked revision and only a current alert', async t => {
+  const check = await startCheck({ headless: true, onWatchdog: () => {} });
+  t.after(() => check.close());
+  const page = await check.page();
+  await page.setContent(`<section aria-label="Real phone preview">
+    <p role="alert">Earlier Metro failure</p>
+    <button onclick="this.parentElement.dataset.checkedRevision='one';this.remove()">Start phone preview</button>
+    <button onclick="this.parentElement.querySelector('[role=alert]').textContent='Current failure'">Restart phone preview</button>
+    </section>`);
+  await checkedPanel(page, 'one', { prompted: true });
+  await assert.rejects(checkedPanel(page, 'two', { restart: true, timeoutMs: 400 }), error => {
+    assert.match(error.message, /checked revision wait: expected revision two, actual one/);
+    assert.match(error.message, /alert now: Current failure/);
+    assert.doesNotMatch(error.message, /Earlier Metro failure/);
+    return true;
+  });
+  assert.equal(sanitizePhoneDiagnostic('Metro http://192.168.1.5:8081 sk-abcdefgh1234'),
+    'Metro [redacted URL] [redacted]');
+});
+
+test('readQr reports a pre-existing alert on timeout but still fails on a new one', async t => {
+  const { readQr } = await import('../../apps/shell/e2e/phone-preview.mjs');
+  const check = await startCheck({ headless: true, onWatchdog: () => {} });
+  t.after(() => check.close());
+  const page = await check.page();
+  await page.setContent('<section aria-label="Real phone preview"><p role="alert">Old failure</p></section>');
+  await assert.rejects(readQr(page, 300), /alert \(pre-existing\): Old failure/);
+  const pending = readQr(page, 5000);
+  await new Promise(resolve => setTimeout(resolve, 150));
+  await page.locator('p').evaluate(node => { node.textContent = 'New failure'; });
+  await assert.rejects(pending, /New failure/);
 });
 
 test('history verification leaves a cold SDK download and first phone session uninterrupted', async () => {

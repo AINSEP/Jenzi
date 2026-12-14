@@ -1,7 +1,12 @@
 import { bindShellSession } from '../../apps/shell/server/browser-session.mjs';
+import { evalProfilePrefix, opencodeEvalCase, opencodeEvalModel } from '../../features/chat/src/contract.ts';
+import { watchdogDisposition } from '../../features/chat/src/server/native-cleanup.ts';
+import { canonicalLeaseApp, verifyCanonicalLease } from './subq-lock.mjs';
+import { assertOpenCodePlan } from './opencode-plan.js';
+import { boundSessionId, readOpenCodeReceipt, sessionIdFromEvents } from './opencode-receipt.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { homedir, loadavg, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -35,26 +40,70 @@ async function inventory(call, engine) {
   assert.ok(agent?.available, `${engine} is unavailable in Jenzi`);
   const models = concreteModelOptions(agent);
   assert.ok(models.length, `No concrete models for ${engine} in the UI picker`);
+  // OpenCode has no default fallback: the picker must offer Savant's exact ID.
+  if (engine === 'opencode') assert.ok(models.some(({ id }) => id === opencodeEvalModel),
+    `The OpenCode picker does not offer the exact eval model ${opencodeEvalModel}`);
   return models;
 }
 
+/**
+ * Choose the turn's model without a fallback for OpenCode: if the exact model
+ * is absent, the caller fails instead of using another inventory default.
+ */
+export function preferredOption(engine, models) {
+  if (engine === 'opencode') return models.find(option => option.id === opencodeEvalModel);
+  return models.find(option => option.id === 'gpt-6.2-sol') ?? models[0];
+}
+
 export async function exercise(context) {
-  const { item, page, engine, models, seconds, trace } = context;
+  const { item, page, engine, models, seconds, trace, result } = context;
   const before = await prepare(context, item.seed);
   const turns = [];
   const snapshots = [];
   const guidance = item.checks.includes('pinned-guidance');
   const prompts = guidance ? await guidanceTurns(item.turns, context.scratch) : item.turns;
   for (const turn of prompts) {
-    const preferred = models.find(option => option.id === 'gpt-6.2-sol') ?? models[0];
+    const preferred = preferredOption(engine, models);
     const option = turn.model === 'second' ? models[1] : turn.model === 'first' ? models[0] : preferred;
     assert.ok(option, 'The picker did not offer a second concrete model');
     const selection = { engine, model: option.id, models, reasoning: item.reasoning };
     const delay = item.checks.includes('repair-picker-committed');
-    if (!delay && (!turns.length || turn.model || snapshots.length)) await pick(page, selection);
+    if (!delay && (!turns.length || turn.model || snapshots.length)) {
+      const persisted = await pick(page, selection);
+      if (engine === 'opencode' && persisted) {
+        result.evidence.push('Admission · ' + engine + '/' + persisted.localCli?.modelByAgentId?.[engine]
+          + ' persisted in the isolated profile');
+      }
+    }
     const send = () => sendTurn({ page, turn, selection, seconds, trace });
     turns.push(delay ? await pendingPickerRepair(page, selection, send)
       : guidance ? await observeGuidance(send) : await send());
+    if (engine === 'opencode') {
+      // The CLI stream carries no model receipt. Bind the captured native
+      // session to this run and read the trusted disposable database instead.
+      const last = turns.at(-1);
+      result.evidence.push('Spawn · OpenCode turn settled with its native child joined');
+      const conversationId = (last.input?.id ?? 'jenzi') + '/' + last.input?.threadId;
+      const nativeSessionId = sessionIdFromEvents(last.events)
+        ?? await boundSessionId({ profile: context.profile, conversationId });
+      assert.ok(nativeSessionId, 'missing_native_session_id: the run did not expose an exact OpenCode session ID');
+      assert.ok(Number.isFinite(last.startedAt) && Number.isFinite(last.endedAt),
+        'missing_run_interval: the run start and end were not captured');
+      try {
+        // sendTurn resolved only after the attempt joined its child, so the DB
+        // is read after confirmed native exit.
+        const receipt = readOpenCodeReceipt({ dataRoot: join(context.profile, 'opencode-data'),
+          dbPath: process.env.JENZI_EVAL_OPENCODE_DB, nativeSessionId, shutdownConfirmed: true,
+          runInterval: { start: last.startedAt, end: last.endedAt } });
+        result.evidence.push('Model receipt · ' + receipt.assistants + ' assistant rows · '
+          + receipt.userParents + ' user parent · ' + receipt.observedOutput + ' with output · '
+          + receipt.provider + '/' + receipt.model);
+      } catch (error) {
+        // Keep the independent app behavior observable even when the receipt is not.
+        result.receiptError = error.message;
+        result.evidence.push('Model receipt · ' + (error.code ?? 'failed'));
+      }
+    }
     if (item.checks.includes('created-filled-landed')) {
       const current = await checkpoint(context, turns.at(-1), snapshots.at(-1));
       snapshots.push(current);
@@ -66,6 +115,8 @@ export async function exercise(context) {
     }
   }
   await checkCase({ ...context, before, turns, snapshots });
+  // App behavior is reported first; an unproven model receipt still fails the case.
+  if (result.receiptError) assert.fail(result.receiptError);
 }
 
 export async function teardownCase({ check, shell, removeScratch }) {
@@ -77,20 +128,29 @@ export async function teardownCase({ check, shell, removeScratch }) {
   // Closing the page cancels its streaming phone lease. Let the shell drain
   // before removing its files, even if Playwright failed to close cleanly.
   try {
-    await step('Browser', () => check?.close({ keepWatchdog: true }));
+    // Every step is bounded so a timeout becomes explicit evidence instead of
+    // an open-ended hold with the canonical lock still owned.
+    await step('Browser', () => bounded(async () => check?.close({ keepWatchdog: true }), 20_000, 'Browser shutdown'));
     await step('Shell', () => bounded(async () => shell?.close(), 20_000, 'Shell shutdown'));
     await step('Scratch', () => bounded(removeScratch, 20_000, 'Scratch cleanup'));
   } finally { check?.disarm?.(); }
   return errors;
 }
 
-async function runCase(dir, run, item, { headless, seconds, engine }) {
+async function runCase(dir, run, item, { headless, seconds, engine, admission, engineCredentials, subqKeySet }) {
   const started = Date.now();
   const scenario = run.scenario + '/' + item.id;
   const trace = openTrace(run.trace, scenario);
   const result = { id: item.id, status: 'fail', checked: [], evidence: [], warnings: [], approvals: [], runs: [], incidents: [] };
+  if (engine === 'opencode') {
+    result.evidence.push('CLI · OpenCode ' + (run.cliVersion || 'unknown'));
+    result.evidence.push('SubQ credential · ' + (subqKeySet ? 'set' : 'missing'));
+  }
   run.cases.push(result);
+  let finished = false;
   function finish(error) {
+    if (finished) return;
+    finished = true;
     result.ms = Date.now() - started;
     let runs = [], errors = [];
     try { ({ runs, errors } = trace.since({ run: 0, error: 0 })); }
@@ -109,55 +169,126 @@ async function runCase(dir, run, item, { headless, seconds, engine }) {
     report(dir, run, result);
     trace.close();
   }
-  let check, shell, scratch, failure;
+  let check, shell, scratch, failure, teardown;
+  // The coordinator's canonical wrapper owns the SubQ lock. This process only
+  // verifies that boundary and never releases it, on any exit path.
+  const ownedEnv = ['JENZI_EVAL_PROFILE_ROOT', 'JENZI_EVAL_OPENCODE_DATA', 'JENZI_EVAL_OPENCODE_CONFIG'];
+  const previousEnv = new Map(ownedEnv.map(key => [key, process.env[key]]));
+  // One teardown owns the browser, shell and scratch files. It also records
+  // whether native termination was confirmed for the wrapper.
+  async function shutdown({ browser } = {}) {
+    if (!teardown) teardown = (async () => {
+      const fallback = !check && browser && { close: async () => { await browser.close().catch(() => {}); } };
+      const errors = await teardownCase({ check: check ?? fallback, shell, async removeScratch() {
+        if (!scratch) return;
+        const profile = join(scratch, 'profile');
+        const hash = createHash('sha256').update(profile).digest('hex').slice(0, 24);
+        await rm(join(homedir(), '.jenzi-agent-' + hash), { recursive: true, force: true });
+        await unsealDirs({ root: profileGuidance({ profile }) });
+        await rm(scratch, { recursive: true, force: true });
+      } });
+      // The wrapper reads this before releasing the canonical lock.
+      try {
+        await writeFile(join(dir, 'termination.json'),
+          JSON.stringify({ case: item.id, confirmed: errors.length === 0, errors }, null, 2) + '\n');
+      } catch (error) {
+        errors.push('Termination record · ' + String(error?.message ?? error).slice(0, 300));
+      }
+      return errors;
+    })();
+    return teardown;
+  }
   try {
     check = await startCheck({ headless, onWarning(message) {
       result.warnings.push(message);
       console.warn(item.id, message);
-    }, onWatchdog: () => finish(new Error('Hard watchdog expired')) });
+    }, onWatchdog: async ({ browser } = {}) => {
+      failure ??= new Error('Hard watchdog expired');
+      result.cleanupErrors = await shutdown({ browser });
+      finish(failure);
+      const disposition = watchdogDisposition(result.cleanupErrors);
+      if (disposition.hold) console.error(disposition.reason);
+      return disposition;
+    } });
     check.arm(seconds * item.turns.length + 480);
-    scratch = await mkdtemp(join(tmpdir(), 'jenzi-eval-'));
+    scratch = await mkdtemp(join(tmpdir(), evalProfilePrefix));
     const profile = join(scratch, 'profile');
+    if (engine === 'opencode') {
+      // Exact disposable roots for the app and the OpenCode data/config.
+      // XDG is applied only at discovery/probe/launch, never to the host env.
+      const data = join(profile, 'opencode-data');
+      const config = join(profile, 'opencode-config');
+      await Promise.all([mkdir(data, { recursive: true }), mkdir(config, { recursive: true })]);
+      Object.assign(process.env, { JENZI_EVAL_PROFILE_ROOT: profile, JENZI_EVAL_OPENCODE_DATA: data,
+        JENZI_EVAL_OPENCODE_CONFIG: config });
+    }
     Object.assign(process.env, { JENZI_PORT: '5820', JENZI_PORT_RANGE: '5820-5829', JENZI_CDP_PORT: 'off',
       JENZI_SHELL_DATA_DIR: profile, JENZI_TRACE_SQLITE: run.trace, JENZI_TRACE_SCENARIO: scenario });
-    shell = await startShell();
+    shell = await startShell({ engineCredentials });
     const { call, request } = shellTools(shell);
     const models = await inventory(call, engine);
     const page = await check.page();
     await bindShellSession(page.context(), shell);
     const allowDownloads = item.checks.includes('ios-bundle') || item.checks.includes('add-item');
+    // Inventory and page setup are waits too: the canonical boundary must hold
+    // immediately before the one live case.
+    admission?.revalidate();
     await Promise.race([
       watchApprovals(page, result.approvals, { allowDownloads }),
       exercise({ item, result, engine, models, page, call, request, url: shell.url, trace, profile, scratch, seconds }),
     ]);
   } catch (error) { failure = error; }
   finally {
-    result.cleanupErrors = await teardownCase({ check, shell, async removeScratch() {
-      if (!scratch) return;
-      const profile = join(scratch, 'profile');
-      const hash = createHash('sha256').update(profile).digest('hex').slice(0, 24);
-      await rm(join(homedir(), '.jenzi-agent-' + hash), { recursive: true, force: true });
-      await unsealDirs({ root: profileGuidance({ profile }) });
-      await rm(scratch, { recursive: true, force: true });
-    } });
+    result.cleanupErrors = await shutdown();
+    for (const [key, value] of previousEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
     finish(failure);
   }
 }
 
 export async function run(options) {
-  assert.ok(options.engine === 'codex' && process.platform === 'darwin' && !process.env.CI && !process.env.GITHUB_ACTIONS,
-    'Only the owner’s Mac can run Codex evals');
-  const status = await execFileBuffered(process.env.CODEX_BIN || 'codex', ['login', 'status'], { timeout: 10_000 });
-  assert.ok(status.ok && /logged in using ChatGPT/i.test(status.stdout + status.stderr),
-    'Sign in to the Codex CLI with ChatGPT on the owner’s Mac. API key logins are unsupported.');
+  const opencode = options.engine === 'opencode';
+  assert.ok((options.engine === 'codex' || opencode) && process.platform === 'darwin' && !process.env.CI && !process.env.GITHUB_ACTIONS,
+    'Only the owner’s Mac can run these evals');
+  if (opencode) {
+    assert.equal(options.model, opencodeEvalModel, `OpenCode evals require the exact model ${opencodeEvalModel}`);
+    assert.equal(options.headless, false, 'OpenCode evals run headed only');
+    assertOpenCodePlan({ scenario: options.scenario, cases: options.cases });
+  } else {
+    const status = await execFileBuffered(process.env.CODEX_BIN || 'codex', ['login', 'status'], { timeout: 10_000 });
+    assert.ok(status.ok && /logged in using ChatGPT/i.test(status.stdout + status.stderr),
+      'Sign in to the Codex CLI with ChatGPT on the owner’s Mac. API key logins are unsupported.');
+  }
+  // The coordinator's wrapper sources the canonical subq-lock.sh helper and
+  // owns the steward slot. Node verifies the helper's own info record and case
+  // binding, and never acquires or releases the lock itself.
+  const admission = opencode ? verifyCanonicalLease({ expectedApp: canonicalLeaseApp({
+    scenario: opencodeEvalCase.scenario, id: opencodeEvalCase.id, model: opencodeEvalModel }) }) : undefined;
+  const engineCredentials = opencode && options.subqCredential ? { SUBQ_API_KEY: options.subqCredential } : undefined;
+  let cliVersion = '';
+  if (opencode) {
+    // Availability is checked only under the live admission, never in dry-run.
+    const version = await execFileBuffered(process.env.OPENCODE_BIN || 'opencode', ['--version'], { timeout: 10_000 });
+    assert.ok(version.ok, 'Install the OpenCode CLI on the owner’s Mac before a live OpenCode eval.');
+    // The version check is a wait like any other: the boundary must still hold.
+    admission.revalidate();
+    cliVersion = version.stdout.trim().slice(0, 120);
+  }
   const root = resolve(import.meta.dirname, '../../ADS-memory/.local-artifacts/evals');
   await mkdir(root, { recursive: true });
   const dir = await mkdtemp(join(root, new Date().toISOString().replaceAll(':', '-') + '-'));
-  const run = { scenario: options.scenario, engine: options.engine, trace: join(dir, 'trace.sqlite'), cases: [] };
+  const run = { scenario: options.scenario, engine: options.engine, trace: join(dir, 'trace.sqlite'),
+    cliVersion, cases: [] };
   console.log('Results:', dir);
   for (const item of options.cases) {
-    if (run.cases.length) await waitForCapacity();
-    await runCase(dir, run, item, options);
+    if (run.cases.length) {
+      await waitForCapacity();
+      // The grant can change while this run waits behind another holder.
+      admission?.revalidate();
+    }
+    await runCase(dir, run, item, { ...options, admission, engineCredentials });
   }
   return run.cases.some(c => c.status === 'fail') ? 1 : run.cases.some(c => c.status !== 'pass') ? 2 : 0;
 }
