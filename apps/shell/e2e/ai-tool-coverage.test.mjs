@@ -75,7 +75,17 @@ test('Advertised tool has no scripted execution; listed tool is denied in its in
     'workspace.read': [read('workspace.read', { path: sampleFile }), result => assert.deepEqual(result, { path: sampleFile, content: source })],
     'workspace.rename_app': [{ toolId: 'workspace.rename_app', input: { name: '' } }, result => assert.equal(result.name, renamed)],
     'diagnostics.memory.get': [read('diagnostics.memory.get'), result => assert.deepEqual(result, snapshot)],
-    'tool_gaps_list': [read('tool_gaps_list'), result => assert.ok(typeof result === 'object')],
+    'tool_gaps_list': [read('tool_gaps_list'), result => {
+      assert.ok(Array.isArray(result.entries));
+      assert.ok(!JSON.stringify(result).includes(value));
+    }],
+    'observability.status': [read('observability.status'), result => {
+      assert.equal(result.enabled, false);
+      assert.equal(result.exportEnabled, false);
+      assert.equal(result.canSendTestError, false);
+      assert.equal(result.serviceName, null);
+      assert.equal(typeof result.capturing, 'boolean');
+    }],
     'secrets.list': [read('secrets.list'), result => {
       assert.deepEqual([...result].sort(byId), [...expectedSecrets].sort(byId));
       assert.ok(!JSON.stringify(result).includes(value));
@@ -91,7 +101,13 @@ test('Advertised tool has no scripted execution; listed tool is denied in its in
     renamed = samples['workspace.rename_app'][0].input.name = 'Renamed by coverage in ' + name;
     if (name === 'opted-in entries') assert.equal((await f.request('workspace.backend_enable', { id })).ok, true);
     const start = assembled.length;
-    await f.turn([query('apps')], app, { message: 'Use only the local app and do not browse.' });
+    const { results: [search, pause] } = await f.turn([query('diagnostics.memory.get'), direct('wait_for', { seconds: 0 })],
+      app, { message: 'Use only the local app and do not browse.' });
+    assert.ok(!search.isError && data(search).some(row => row.id === 'diagnostics.memory.get'));
+    assert.ok(!pause.isError);
+    assert.deepEqual(data(pause), { waitedSeconds: 0 });
+    proveTool(t, 'search_tools', name);
+    proveTool(t, 'wait_for', name);
     const descriptors = assembled.at(-1);
     assert.ok(assembled.length > start && descriptors?.length, 'No live run-scoped registry was observed');
     const hidden = descriptors.map(row => row.id).filter(isBrowserGate);
@@ -131,6 +147,7 @@ test('Advertised tool has no scripted execution; listed tool is denied in its in
     for (const [index, id] of hidden.entries()) {
       assert.equal(results[ids.length + index].isError, true, 'Internal bridge gate must not be model-visible: ' + id);
     }
+    proveTool(t, 'describe_tool', name);
     for (const [index, id] of have.entries()) {
       const result = results[describe.length + index];
       if (!app && id.startsWith('workspace.')) {
@@ -138,9 +155,10 @@ test('Advertised tool has no scripted execution; listed tool is denied in its in
         continue;
       }
       assert.ok(!result.isError, 'Listed tool is denied in its intended scope: ' + name + '/' + id + ' ' + JSON.stringify(result));
-      samples[id][1](id === 'tool_gaps_list' ? data(result) : toolOutput(result, id));
+      const payload = data(result);
+      samples[id][1](id === 'tool_gaps_list' && payload.status === undefined ? payload : toolOutput(result, id));
       sampled.add(id);
-      if (!['tool_gaps_list', 'workspace.rename_app', 'skills.list'].includes(id)) proveTool(t, id, name);
+      if (!['workspace.rename_app', 'skills.list'].includes(id)) proveTool(t, id, name);
     }
     assert.equal((await f.call('apps.list', {})).find(app => app.id === id).name,
       app ? renamed : 'Tool proof');
@@ -156,7 +174,7 @@ test('Advertised tool has no scripted execution; listed tool is denied in its in
       proveTool(t, 'read_tool_result', name);
     }
     t.diagnostic(name + ' unexecuted registry IDs: ' + ids.filter(id => !have.includes(id)).join(', '));
-    t.diagnostic(name + ' unexecuted MCP IDs: ' + mcp.filter(id => !['search_tools', 'describe_tool', 'list_agents', 'execute_readonly_delegated_tool', ...(app ? ['execute_delegated_tool', 'read_tool_result'] : [])].includes(id)).join(', '));
+    t.diagnostic(name + ' unexecuted MCP IDs: ' + mcp.filter(id => !['search_tools', 'describe_tool', 'wait_for', 'list_agents', 'execute_readonly_delegated_tool', ...(app ? ['execute_delegated_tool', 'read_tool_result'] : [])].includes(id)).join(', '));
   }
   assert.deepEqual([...sampled].sort(), Object.keys(samples).sort(), 'Stale sample override');
   const beforeBrowser = assembled.length;
@@ -294,4 +312,28 @@ test('Hosted results mask PII-like numbers unless the read keeps numeric diagnos
     } },
   });
   assert.deepEqual(seen, [{ phone: '[REDACTED:phone]', count: 42 }, payload], 'A PII-like number reached the provider');
+});
+
+test('lobby reads execution definitions and the independently selected mode without reading credentials', timeout, async t => {
+  const f = await profile(t);
+  const headers = { ...f.sessionHeaders(), origin: f.url };
+  const settings = await fetch(f.url + '/api/ai-providers/settings', { headers });
+  assert.ok(settings.ok);
+  const { mode } = await settings.json();
+  assert.equal(mode, 'local-cli');
+  const input = { namespace: 'core.execution' };
+  const { results } = await f.turn([read('settings_list_definitions', input), read('settings_get_effective', input)]);
+  const [definitions, effective] = results.map(result => {
+    assert.ok(!result.isError);
+    const payload = data(result);
+    const { data: rows } = payload.status === 'completed' ? payload.output : payload;
+    assert.ok(Array.isArray(rows));
+    assert.ok(!rows.some(({ key }) => key === 'byok.apiKey'));
+    return rows;
+  });
+  assert.ok(definitions.every(row => row.namespace === input.namespace && !Object.hasOwn(row, 'value')));
+  assert.equal(definitions.find(row => row.key === 'mode').agentWritable, true);
+  assert.equal(effective.find(row => row.key === 'mode').value, mode);
+  proveTool(t, 'settings_list_definitions', 'lobby');
+  proveTool(t, 'settings_get_effective', 'lobby');
 });

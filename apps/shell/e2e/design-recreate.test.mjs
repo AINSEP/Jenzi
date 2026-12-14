@@ -1,3 +1,4 @@
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
@@ -59,6 +60,14 @@ test('a dropped PNG or JPEG becomes an editable screen the agent can capture', {
   const revised = toolOutput(updated, update.toolId);
   assert.equal(revised.revision, screen.revision + 1);
   assert.notEqual(captureOutput(after, revised.revision)[0].data, first[0].data);
+  const { results: [read] } = await turn([{ toolId: 'design.screen.read', input: { boardId, screenId: screen.id }, read: true }], id);
+  assert.ok(!read.isError);
+  assert.equal(read.structuredContent?.html, revised.html);
+  assert.equal(read.structuredContent?.revision, revised.revision);
+  assert.ok(read.content.some(block => block.type === 'image' && block.mimeType === 'image/png'));
+  proveTool(t, 'design.image.read', 'workspace');
+  proveTool(t, 'design.screen.capture', 'workspace');
+  proveTool(t, 'design.screen.read', 'workspace');
   await tab.reload();
   const rebuilt = tab.frameLocator('iframe[title="Editable recreation"]');
   await rebuilt.getByRole('heading', { name: 'Go a little further' }).waitFor({ timeout: 15_000 });

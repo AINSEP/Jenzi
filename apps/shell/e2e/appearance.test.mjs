@@ -1,3 +1,4 @@
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -131,6 +132,7 @@ test('Appearance switches design system, mode and font on Jini components and sh
     { toolId: 'appearance.get', input: {}, read: true },
     { toolId: 'shell.open_page', input: { page: 'appearance' } },
   ]);
+  assert.equal(toolOutput(results[0], 'appearance.set').theme, 'classic');
   const state = toolOutput(results[1], 'appearance.get');
   assert.deepEqual({ theme: state.theme, mode: state.mode, font: state.font, accent: state.accent },
     { theme: 'classic', mode: 'dark', font: 'geist', accent: '#99bb55' });
@@ -145,6 +147,8 @@ test('Appearance switches design system, mode and font on Jini components and sh
   assert.equal(await checked(fresh, 'Color mode'), 'Dark');
   assert.equal(await checked(fresh, 'Font'), 'Geist');
   assert.equal(await fresh.getByLabel('Accent colour').inputValue(), '#99bb55');
+  proveTool(t, 'appearance.set', 'lobby');
+  proveTool(t, 'appearance.get', 'lobby');
   assert.match(await fresh.locator('body').evaluate(el => getComputedStyle(el).fontFamily), /Geist/);
 });
 

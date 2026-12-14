@@ -1,3 +1,4 @@
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -147,6 +148,7 @@ test('Design adds an editable sample board with twelve rendered mobile screens i
   await inspector.getByRole('button', { name: 'Save screen', exact: true }).click();
   await tab.frameLocator('iframe[title="Onboarding edited"]').getByRole('heading', { level: 1 }).waitFor();
   assert.equal((await call('design.board.open', { id, boardId })).screens[0].title, 'Onboarding');
+  proveTool(t, 'design.board.add_sample', 'workspace');
 
   // At a phone-width viewport, controls can wrap without clipping the title or the menu.
   await tab.setViewportSize({ width: 390, height: 844 });

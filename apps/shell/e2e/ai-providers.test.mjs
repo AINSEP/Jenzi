@@ -1,3 +1,4 @@
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import assert from 'node:assert/strict';
 import { promises as dns } from 'node:dns';
 import { mkdir } from 'node:fs/promises';
@@ -508,6 +509,7 @@ test('An agent changes execution settings only after owner approval', { timeout:
   await allow.click();
   await tab.waitForURL('**/settings?tab=agents', visible);
   assert.equal((await read()).byok.model, proposedModel);
+  proveTool(t, 'settings_set_value', 'lobby');
   assert.equal((await read()).byok.apiKey, '');
   await tab.getByRole('tab', { name: 'AI agent', selected: true }).waitFor(visible);
 });

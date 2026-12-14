@@ -1,3 +1,4 @@
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
@@ -86,6 +87,7 @@ test('agent finds the reference without approval or cross-app disclosure', { tim
   const { entries, matched } = toolOutput(calls[0].result, toolId);
   assert.deepEqual(entries.map(row => [row.errorId, row.revision]), [[reference, baseline.revision.revisionId]]);
   assert.equal(matched, 1);
+  proveTool(t, toolId, 'workspace');
   assert.doesNotMatch(stream, /approval_request|event: error/);
   assert.doesNotMatch(JSON.stringify(calls[0].result), /ERR-BBBB/);
   assert.deepEqual((await call('workspace.read_source', { id: active.id })).revision, baseline.revision);

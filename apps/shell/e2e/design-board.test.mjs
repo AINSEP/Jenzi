@@ -1,3 +1,4 @@
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
@@ -25,6 +26,8 @@ test('board layout and partial screen updates persist', { timeout: 230_000 }, as
   const [opened] = await tool('design.board.open', { boardId }, true);
   const designRoute = '/design?app=' + id + '&board=' + boardId;
   assert.equal(opened.route, designRoute);
+  assert.equal(opened.title, 'Launch designs');
+  assert.equal(opened.screens.find(screen => screen.id === phone.id).revision, renamed.revision);
   const [, events] = await tool('apps.open', { appId: id, tab: 'Design', boardId });
   assert.deepEqual(events.filter(row => row.kind === 'window').map(row => row.data), [{ type: 'navigate', route: designRoute, actor: 'agent' }]);
   await caller.waitForURL(url + designRoute);
@@ -42,4 +45,48 @@ test('board layout and partial screen updates persist', { timeout: 230_000 }, as
     { id: phone.id, x: 80, y: 125, title: 'Phone revised', html },
     { id: desktop.id, x: 500, y: 60, title: 'Desktop', html: '<h1>Desktop original</h1>' },
   ]);
+  for (const name of ['design.board.create', 'design.screen.add', 'design.screen.update', 'design.board.open']) {
+    proveTool(t, name, 'workspace');
+  }
+});
+
+test('agent arranges a note, duplicates, removes and restores a screen, then trashes its board', { timeout: 120_000 }, async t => {
+  const { call, turn } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true, selectFixtureModel: true });
+  const { id } = await call('apps.create', { name: 'Design operations', platform: 'react' });
+  const { id: boardId } = await call('design.board.create', { id, title: 'Mood board' });
+  const source = await call('design.screen.add', { id, boardId, title: 'Hero', frame: 'phone', html: '<main>Hero</main>' });
+  const open = () => call('design.board.open', { id, boardId });
+  const invoke = async (toolId, input, read = false) => toolOutput((await turn([{ toolId, input, read }], id)).results[0], toolId);
+  const boards = await invoke('design.board.list', {}, true);
+  assert.deepEqual(boards.map(board => [board.id, board.title]), [[boardId, 'Mood board']]);
+  proveTool(t, 'design.board.list', 'workspace');
+
+  const mark = await invoke('design.sketch.add', { boardId, kind: 'note', text: 'More contrast', x: 10, y: 20 });
+  assert.equal((await open()).sketch.find(item => item.id === mark.id).text, 'More contrast');
+  proveTool(t, 'design.sketch.add', 'workspace');
+  const moved = await invoke('design.board.arrange', { boardId, items: [{ id: mark.id, x: 125, y: 345 }] });
+  assert.deepEqual(moved.moved, [mark.id]);
+  assert.deepEqual((await open()).sketch.map(({ id, x, y }) => [id, x, y]), [[mark.id, 125, 345]]);
+  proveTool(t, 'design.board.arrange', 'workspace');
+
+  const target = screen => ({ boardId, screenId: screen.id, revision: screen.revision });
+  const copy = await invoke('design.screen.duplicate', target(source));
+  assert.notEqual(copy.id, source.id);
+  assert.equal(copy.title, 'Hero (copy)');
+  assert.equal((await open()).screens.find(screen => screen.id === copy.id).html, source.html);
+  proveTool(t, 'design.screen.duplicate', 'workspace');
+  assert.equal((await invoke('design.screen.remove', target(copy))).id, copy.id);
+  const removed = await open();
+  assert.deepEqual(removed.screens.map(screen => screen.id), [source.id]);
+  proveTool(t, 'design.screen.remove', 'workspace');
+  const undo = await invoke('design.undo_turn', { boardId, turnId: removed.turns[0].turnId });
+  assert.deepEqual(undo.conflicts, []);
+  const restored = await open();
+  assert.equal(undo.revision, restored.revision);
+  assert.deepEqual(restored.screens.map(screen => screen.id), [source.id, copy.id]);
+  proveTool(t, 'design.undo_turn', 'workspace');
+  await invoke('design.board.remove', { boardId });
+  assert.deepEqual(await call('design.board.list', { id }), []);
+  assert.ok((await call('trash.list', {})).items.some(item => item.entityType === 'Design board' && item.entityId === boardId));
+  proveTool(t, 'design.board.remove', 'workspace');
 });
