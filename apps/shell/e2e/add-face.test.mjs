@@ -70,7 +70,9 @@ test('workspace chat adds a face, sees the SDK gate and edits both roots on the 
   const { revision } = await f.call('workspace.read_source', { id });
   await f.call('workspace.write_files', { id, revision, files: { 'web/src/main.jsx': "document.title = 'Greeting';", 'core/greeting.ts': "export const greeting = 'Hello';" } });
   const { results } = await f.turn([
-    { toolId: 'apps.add_face', input: { id, face: 'mobile' } },
+    // The tool takes the new face's real screens (built on core/); it no longer saves a placeholder.
+    { toolId: 'apps.add_face', input: { id, face: 'mobile', files: [{ path: 'mobile/src/App.tsx',
+      content: "import { greeting } from '../../core/greeting';\nexport default function App() { return greeting; }" }] } },
     { toolId: 'workspace.phone_qr', input: { action: 'status' } },
     { toolId: 'apps.open', input: { appId: id, tab: 'Phone' } },
   ], id);
