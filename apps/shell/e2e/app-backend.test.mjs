@@ -1,3 +1,4 @@
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -26,6 +27,34 @@ async function fixture(t, { selectFixtureModel = false } = {}) {
 async function makeApp(call, name) {
   return (await call('apps.create', { name, platform: 'react' })).id;
 }
+
+test('workspace agent controls the selected app’s local store and opens its Admin route', { timeout: 90_000 }, async t => {
+  const fx = await fixture(t, { selectFixtureModel: true });
+  const id = await makeApp(fx.call, 'Managed store');
+  const other = await makeApp(fx.call, 'Untouched sibling');
+  const status = 'workspace.backend_status', enable = 'workspace.backend_enable';
+  const admin = 'workspace.backend_admin', stop = 'workspace.backend_stop';
+  const inspect = { toolId: status, input: {}, read: true };
+  const { results: [before, enabled, active, opened] } = await fx.turn([
+    inspect, { toolId: enable, input: {} }, inspect, { toolId: admin, input: { section: 'content' } },
+  ], id);
+  assert.deepEqual(toolOutput(before, status), { id, state: 'disabled' });
+  assert.deepEqual(toolOutput(enabled, enable), { id, state: 'ready' });
+  const ready = toolOutput(active, status);
+  assert.equal(ready.state, 'ready');
+  assert.deepEqual(ready, await fx.call(status, { id }));
+  assert.ok((await stat(join(fx.profile, 'private', 'app-backend', id, 'app.sqlite'))).isFile());
+  const route = new URL(toolOutput(opened, admin).href, fx.url);
+  assert.equal(route.origin, fx.url);
+  assert.equal(route.pathname, '/app-admin');
+  assert.equal(route.searchParams.get('app'), id);
+  assert.equal(route.searchParams.get('section'), 'content');
+  const { results: [stopped] } = await fx.turn([{ toolId: stop, input: {} }], id);
+  assert.deepEqual(toolOutput(stopped, stop), { id, state: 'stopped' });
+  assert.deepEqual(await fx.call(status, { id }), { id, state: 'stopped' });
+  assert.deepEqual(await fx.call(status, { id: other }), { id: other, state: 'disabled' });
+  for (const toolId of [status, enable, admin, stop]) proveTool(t, toolId, 'workspace');
+});
 
 test('enable isolates two app stores', { timeout: 120_000 }, async t => {
   const { call, request, profile, page, restartShell } = await fixture(t);
@@ -472,6 +501,33 @@ test('publish one record from the right app', { timeout: 150_000 }, async t => {
   const response = await visitor.request.get(aRecords);
   assert.equal(response.status(), 200);
   assert.deepEqual((await response.json()).records, [{ title: 'Agent keyboard', quantity: 7 }]);
+  const unpublish = 'collections_entry_unpublish', update = 'collections_entry_update';
+  const published = toolOutput(approved, publish).entry;
+  const withdrawal = fx.send(aAdmin, [{ toolId: unpublish, input: { id: entry.id, expectedVersion: published.version } }],
+    'Unpublish the keyboard record.');
+  const allow = aAdmin.frameLocator('iframe[title="Confirm action"]').getByRole('button', { name: 'Allow once', exact: true });
+  await Promise.race([allow.waitFor(), withdrawal.then(() => assert.fail('Unpublish finished without approval'))]);
+  assert.deepEqual(await ownerRecords(aAdmin), [['published', 'Agent keyboard', 7]]);
+  await allow.click();
+  const withdrawn = toolOutput((await withdrawal).results[0], unpublish).entry;
+  assert.equal(withdrawn.status, 'unpublished');
+  assert.equal(withdrawn.id, entry.id);
+  const hidden = await visitor.request.get(aRecords);
+  assert.equal(hidden.status(), 200);
+  assert.deepEqual((await hidden.json()).records, []);
+
+  const { results: [changed, inspected] } = await fx.send(aAdmin, [
+    { toolId: update, input: { id: entry.id, expectedVersion: withdrawn.version, title: 'Edited keyboard' } },
+    { toolId: list, input: { type: 'records' }, read: true },
+  ], 'Rename the unpublished keyboard record and list records.');
+  const edited = toolOutput(changed, update).entry;
+  assert.equal(edited.id, entry.id);
+  assert.ok(edited.version > withdrawn.version);
+  assert.equal(edited.title, 'Edited keyboard');
+  assert.deepEqual(toolOutput(inspected, list).items, [edited]);
+  assert.deepEqual(await ownerRecords(aAdmin), [['unpublished', 'Edited keyboard', 7]]);
+  assert.deepEqual(await ownerRecords(bAdmin), []);
+  for (const toolId of [create, list, publish, unpublish, update]) proveTool(t, toolId, 'opted-in entries');
 });
 
 test('moving an app to Trash releases its member listener', { timeout: 120_000 }, async t => {
