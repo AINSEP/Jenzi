@@ -19,7 +19,7 @@ declare const __JENZI_STORE_FIXTURE__: boolean;
 export const mobileStoreFixture = (app: AppSummary) => typeof __JENZI_STORE_FIXTURE__ !== 'undefined' && __JENZI_STORE_FIXTURE__ &&
   !app.facesError && (app.faces ?? platformFaces(app.platform)).mobile;
 
-function appSections(app: AppSummary, pathname: string, query: URLSearchParams): AppSection[] {
+export function appSections(app: AppSummary, pathname: string, query: URLSearchParams): AppSection[] {
   const workspace = pathname === pagePaths.workspace;
   const preview = workspace && query.get('tab') === 'preview';
   const sections: AppSection[] = [
@@ -39,12 +39,12 @@ function appSections(app: AppSummary, pathname: string, query: URLSearchParams):
   const localAdmin = pathname === pagePaths['app-admin'] && query.get('local') === '1';
   for (const [section, label, icon] of adminRows) {
     sections.push({ id: 'app-admin-' + section, label, href: appAdminPath(app.id, section, localAdmin), icon,
-      active: adminSection === section, admin: true, soon: !hasReactWeb(app) || section === 'settings' });
+      active: adminSection === section, admin: true, soon: true });
   }
   return sections;
 }
 
-/** The app's own Admin, in the plan's order: who can sign in, what they publish, where it is kept. */
+/** The app's own Admin, in the plan's order: who can sign in, what they publish, where it is kept. None is ready, so every row is Soon. */
 const adminRows: readonly (readonly [AppAdminSection, string, string])[] = [
   ['people', 'People', 'team-line'], ['content', 'Content', 'article-line'],
   ['database', 'Database', 'database-2-line'], ['settings', 'App settings', 'settings-3-line'],

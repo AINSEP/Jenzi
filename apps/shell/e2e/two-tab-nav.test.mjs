@@ -188,7 +188,7 @@ test('two-tab sidebar: the App admin rows retain their section across React and 
   ];
   for (const [label, id] of sections) {
     const row = sectionRow(panel, label);
-    assert.equal(await row.getAttribute('data-soon'), id === 'settings' ? 'Soon' : null);
+    assert.equal(await row.getAttribute('data-soon'), 'Soon');
     await row.click();
     await tab.waitForURL(url + '/app-admin?app=' + apps.react.id + '&section=' + id);
     await main.getByRole('heading', { name: label, exact: true }).waitFor(visible);
