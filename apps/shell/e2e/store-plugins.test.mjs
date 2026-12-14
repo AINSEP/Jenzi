@@ -116,8 +116,8 @@ test('Mobile Ship pins independent skills and protects keys, approvals and both 
     await assert.rejects(release.run.call(toolId, {}, false, new AbortController().signal), /release card/);
   }
   assert.equal(await tab.evaluate(async () => (await fetch('/draft', { method: 'POST' })).status), 403);
-  await tab.getByRole('button').press('Enter');
-  await tab.getByText('Refused').waitFor();
+  await tab.getByRole('button', { name: 'Upload draft', exact: true }).press('Enter');
+  await tab.getByText('Refused', { exact: true }).waitFor();
   await release.run.close();
 
   t.diagnostic('Store fixture: verify credential isolation');
@@ -178,15 +178,21 @@ test('Mobile Ship pins independent skills and protects keys, approvals and both 
   assert.equal((await group.answer('approve')).status, 400);
 
   t.diagnostic('Store fixture: verify initial and repeat Play drafts');
-  const refreshed = page.waitForResponse(response => response.url().endsWith('/api/tools/call') &&
-    response.request().postDataJSON()?.tool === tool && response.request().postDataJSON()?.input?.store === play);
+  const refreshed = page.waitForResponse(response => {
+    const request = response.request();
+    if (request.method() !== 'POST' || !response.url().endsWith('/api/tools/call')) return false;
+    const body = request.postDataJSON();
+    return body?.tool === tool && body.input?.id === id && body.input.store === play && body.input.action === 'status';
+  });
   await button('Refresh status').click();
-  await refreshed;
+  const refresh = await refreshed;
+  assert.equal(refresh.status(), 200);
+  assert.equal((await refresh.json()).next, 'manual');
   await button('Upload first AAB to Play internal draft').click();
   const frame = page.getByRole('dialog', { name: 'Confirm action' }).frameLocator('iframe');
-  await frame.getByRole('button', { name: 'Allow once' }).click();
+  await frame.getByRole('button', { name: 'Allow once', exact: true }).click();
   await panel.getByText('0.1.0 · draft').waitFor();
-  assert.equal(await tab.getByLabel('Signed AAB').evaluate(input => input.files[0].name), 'signed.aab');
+  assert.equal(await tab.getByLabel('Signed AAB', { exact: true }).evaluate(input => input.files[0].name), 'signed.aab');
   worker.advance(googleScope);
   const repeat = await review(play);
   assert.match(repeat.card.html, /repeat AAB/);
