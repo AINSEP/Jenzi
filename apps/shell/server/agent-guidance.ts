@@ -30,7 +30,7 @@ const design = {
   // Only the manifest, licenses and Markdown skills: no MCP or host entry points.
   allowPaths: ['plugin.json', 'skills', 'LICENSE', 'NOTICE'],
 } as const;
-const guide = { pluginId: 'how-jenzi-works', version: '1.12.4' } as const;
+const guide = { pluginId: 'how-jenzi-works', version: '1.12.5' } as const;
 export const bundledGuidanceIds = [guide, ...jiniPins, design].map(({ pluginId }) => pluginId);
 const require = createRequire(import.meta.url);
 

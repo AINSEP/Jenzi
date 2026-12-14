@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import type { Readable } from 'node:stream';
+import { readFile, stat } from 'node:fs/promises';
+import { basename } from 'node:path';
+import { Readable } from 'node:stream';
 import { hasJpegSignature, hasPngSignature } from '@jini-ai/core/primitives';
 import { writeFileAtomicAsync } from '@jini-ai/platform/fs';
 import { maxReferenceBytes, maxReferenceSide, referenceSize, type ImageMime, type ReferenceImage } from '../contract.ts';
@@ -69,6 +70,20 @@ export function designAssets(store: ReturnType<typeof createBoardStore>) {
         assets.push(asset);
         return asset;
       });
+    },
+    /** Adds a reference image from one of the app's own files: a PNG or JPEG, or a source module exporting a base64 image data URI. */
+    async addFromAppFile(id: string, boardId: string, path: string, name: string | undefined, signal: AbortSignal) {
+      const file = await store.resolveAppFile(id, path);
+      const info = await stat(file).catch(() => undefined);
+      if (!info?.isFile()) invalid('No file at ' + path + ' in this app.');
+      if (info.size > maxReferenceBytes * 1.4 + 4096) invalid('That file is too large for a board image.');
+      let bytes = await readFile(file);
+      if (!hasPngSignature({ body: bytes }) && !hasJpegSignature({ body: bytes })) {
+        const uri = /data:image\/(?:png|jpe?g);base64,([A-Za-z0-9+/=\s]+)/.exec(bytes.toString('utf8'));
+        if (!uri) invalid(path + ' is not a PNG or JPEG, and holds no base64 image data URI.');
+        bytes = Buffer.from(uri[1].replace(/\s/g, ''), 'base64');
+      }
+      return this.add(id, boardId, name ?? basename(path), Readable.from([bytes]), signal);
     },
     async read(id: string, boardId: string | undefined, assetId: unknown) {
       const assetKey = store.designId(assetId, 'asset');
