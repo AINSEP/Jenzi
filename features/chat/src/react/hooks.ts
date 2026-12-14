@@ -1,7 +1,7 @@
 import { engineNames, type ChatInvoke, type PreviewRepairIntent, type RecentChat, type WindowEvent } from '../contract.ts';
 import type { ChatDockPorts, ConfirmationTransport, Landing } from './ports';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CHAT_DISPLAY_KEYS, readChatDisplayPreferences } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
 import { PREFER_SUBAGENTS_KEY, REPLY_LENGTH_KEY, readAssistantRuntimePreferences } from '@jini-ai/admin/shell/components/AssistantDock/assistant-runtime-preferences';
 import { CHAT_AGENT_PLUGINS_KEY, readChatAgentPlugins } from '@jini-ai/admin/shell/components/AssistantDock/chat-agent-plugin-preferences';
@@ -194,9 +194,7 @@ export function useEngineSelection({ useSettings, defaultConfig }: ChatDockPorts
 }
 
 async function pickerInventory({ invoke }: Pick<ChatDockPorts, 'invoke'>, { rescan = false }: { rescan?: boolean } = {}) {
-  const agents = await invoke('agent.inventory', { rescan });
-  // Jini's selectable rows use the version slot as their status text.
-  return agents.map(agent => agent.needsSetup ? { ...agent, version: 'Needs setup' } : agent);
+  return invoke('agent.inventory', { rescan });
 }
 
 export const createRuntimeAccess = (invoke: ChatDockPorts['invoke']) => ({
@@ -451,7 +449,7 @@ type ScopedTransportSettings = {
   onConfirmation: (event: Extract<WindowEvent, { type: 'confirmation' }>) => void;
   onTerminalAction: (event: Extract<WindowEvent, { type: 'terminal' }>) => void;
   executionMode: ExecutionConfig['mode']; configLoaded: boolean;
-  onResult?: (kind: 'app' | 'workspace', data: string) => void; onSettled?: () => void; requestAgyApproval: (signal: AbortSignal) => Promise<void>;
+  onResult?: (kind: 'app' | 'workspace', data: string) => void; onSettled?: () => void;
 };
 type WindowFrame = { event: string | null; data: string };
 type DecodeWindow = <Frame extends WindowFrame>(frames: AsyncIterable<Frame>) => AsyncIterable<Frame>;
@@ -607,11 +605,10 @@ function assertScopedStart({ user, conversationId, replyId }: {
 function bindStartRun({ config, transport, replyInput, follow }: {
   config: ScopedTransportSettings; transport: ChatTransport; replyInput: ReplyInputFactory; follow: ScopedTransport['follow'];
 }): ChatTransport['startRun'] {
-  const { appId, chats, executionMode, configLoaded, requestAgyApproval } = config;
+  const { appId, chats, configLoaded } = config;
   const { ensureConversationId, persistUserTurn } = chats;
   return async (input, handlers) => {
     if (!configLoaded) throw new Error('Wait for AI agent settings to load.');
-    if (executionMode === 'local-cli' && input.agentId === 'antigravity') await requestAgyApproval(input.signal);
     const thread = input.conversationId ?? await ensureConversationId();
     input.signal.throwIfAborted();
     const user = await persistAcceptedTurn({ input, conversationId: thread, persistUserTurn });
@@ -668,60 +665,12 @@ function bindScopedTransport({ ports, config, activeThread }: {
 /** Bind scoped turns and workspace refreshes to Jini's fetch SSE transport. */
 export function useScopedTransport({ ports, config }: { ports: ChatDockPorts; config: ScopedTransportSettings }) {
   const { appId, chats, executionMode, configLoaded, replyLength, preferSubagents, onResult, onSettled,
-    requestAgyApproval, onConfirmation, onTerminalAction } = config;
+    onConfirmation, onTerminalAction } = config;
   const { ensureConversationId, persistUserTurn } = chats;
   const activeThread = useRef(chats.activeId);
   activeThread.current = chats.activeId;
   return useMemo(() => bindScopedTransport({ ports, config, activeThread }),
-    [ports, appId, ensureConversationId, persistUserTurn, executionMode, configLoaded, replyLength, preferSubagents, onResult, onSettled, requestAgyApproval, onConfirmation, onTerminalAction]);
-}
-
-export type AgyApprovalOffer = { answer: (decision: 'approve' | 'cancel') => Promise<void> };
-
-/** Pause the original send until the owner answers in the shell. No agent receives the token. */
-export function useAgyApproval(invoke: ChatInvoke) {
-  const [offer, setOffer] = useState<AgyApprovalOffer | null>(null);
-  const request = useCallback(async (signal: AbortSignal) => {
-    const { token } = await invoke('agent.agy_setup_offer', {}, signal);
-    if (!token) return;
-    signal.throwIfAborted();
-    await new Promise<void>((resolve, reject) => {
-      const finish = (error?: unknown) => {
-        signal.removeEventListener('abort', abort);
-        setOffer(null);
-        if (error === undefined) resolve();
-        else reject(error);
-      };
-      const abort = () => finish(signal.reason);
-      signal.addEventListener('abort', abort, { once: true });
-      setOffer({ async answer(decision) {
-        try {
-          await invoke('agent.agy_setup_answer', { token, decision }, signal);
-          finish(decision === 'cancel' ? new Error('Antigravity setup canceled. Send again when you’re ready.') : undefined);
-        } catch (error) { finish(error); }
-      } });
-    });
-  }, [invoke]);
-  return { offer, request };
-}
-
-export function useAgyApprovalCard(offer: AgyApprovalOffer) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const busy = useRef(false);
-  const [answering, setAnswering] = useState(false);
-  const title = useId();
-  useEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
-  function answer(decision: 'approve' | 'cancel') {
-    if (busy.current) return;
-    busy.current = true;
-    setAnswering(true);
-    void offer.answer(decision);
-  }
-  return { dialog, answer, answering, title };
+    [ports, appId, ensureConversationId, persistUserTurn, executionMode, configLoaded, replyLength, preferSubagents, onResult, onSettled, onConfirmation, onTerminalAction]);
 }
 
 function confirmationSender({ frame, event }: { frame: { current: HTMLIFrameElement | null }; event: MessageEvent }) {

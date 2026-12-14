@@ -180,7 +180,7 @@ test('MCP AI routes a granted tool through the Codex bridge', timeout, async t =
 
 test('MCP AI routes a granted tool through the Antigravity bridge', timeout, async t => {
   const agyConfigHome = await mkdtemp(join(scratchRoot, 'agy-config-'));
-  const { save, call, request, calls, profile } = await fixture(t, { agyConfigHome });
+  const { save, request, calls, profile } = await fixture(t, { agyConfigHome });
   const source = await readFile(new URL('./fixtures/agy.mjs', import.meta.url), 'utf8');
   const launchLog = join(dirname(profile), 'agy-launch.jsonl');
   await writeFile(join(dirname(profile), 'bin', 'agy'), source
@@ -190,8 +190,6 @@ test('MCP AI routes a granted tool through the Antigravity bridge', timeout, asy
     .replace("'__LAUNCH_LOG__'", JSON.stringify(launchLog))
     .replace("'execute_readonly_delegated_tool'", "'execute_delegated_tool'")
     .replace("toolId: 'apps.list', input: {}", `toolId: '${toolId(lookup)}', input: { item: 'agy' }`), { mode: 0o700 });
-  const { token } = await call('agent.agy_setup_offer', {});
-  await call('agent.agy_setup_answer', { token, decision: 'approve' });
   await save({ allowedToolNames: lookup });
   const response = await request('agent.reply', { selection: { agentId: 'antigravity' }, preferSubagents: false,
     prompt: 'Look up the Round B fixture.' }, 'text/event-stream');

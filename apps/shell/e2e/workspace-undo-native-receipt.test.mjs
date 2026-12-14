@@ -12,7 +12,7 @@ const parse = raw => raw.split('\n\n').flatMap(block => {
   return data ? [{ kind, data: JSON.parse(data) }] : [];
 });
 test('native edit receipts drive Undo without taking ownership of later saves', { timeout: 90_000 }, async t => {
-  const { sessionHeaders, url, call, page, profile, isolated, turn } = await actionFixture(t, {
+  const { sessionHeaders, url, call, page, profile, turn } = await actionFixture(t, {
     scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true, probeCodex: true,
   });
   const scratch = dirname(profile);
@@ -117,13 +117,6 @@ test('native edit receipts drive Undo without taking ownership of later saves', 
       await call('workspace.write_files',{id, revision:(await read()).revision, files:{'web/src/main.jsx':'export {};',[file]:initial}});
       const before = await read();
       assert.deepEqual(await history(), []);
-      if (engine === 'antigravity') {
-        const refused = await reply(id, engine);
-        assert.ok(refused.some(e => e.kind === 'error' && /approve antigravity/i.test(e.data.message)), JSON.stringify(refused));
-        assert.deepEqual(await isolated.agyCalls(), []);
-        const {token} = await call('agent.agy_setup_offer',{});
-        await call('agent.agy_setup_answer',{token,decision:'approve'});
-      }
       const events = await reply(id, engine, engine === 'claude' ? 'Claude ' + nativeTool : '');
       assert.equal(events.at(-1)?.kind, 'end', JSON.stringify(events));
       const uses = events.filter(e => e.kind === 'agent' && e.data.kind === 'tool_use').map(e => e.data);

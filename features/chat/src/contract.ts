@@ -20,7 +20,6 @@ export type WindowEvent = { type: 'terminal'; appId: string; action: 'open' | 'c
   | { type: 'confirmation'; token: string; html?: string };
 export type AgentInventory = {
   id: EngineId; name: string; available: boolean; authStatus?: 'ok' | 'missing' | 'unknown';
-  needsSetup?: true;
   models?: { id: string; label: string }[];
 };
 /** One chat from the Dashboard or any app, newest first; appId is null for the Dashboard's own chats. */
@@ -38,8 +37,6 @@ export type ChatOperations = {
   'folders.pick': { input: Record<string, never>; output: { path: string | null } };
   'folders.validate': { input: { path: string }; output: { path: string } };
   'workspace.confirmation_answer': { input: { windowId: string; token: string; decision: 'approve' | 'deny' }; output: object };
-  'agent.agy_setup_offer': { input: object; output: { token?: string } };
-  'agent.agy_setup_answer': { input: { token: string; decision: 'approve' | 'cancel' }; output: object };
   'agent.inventory': { input: { rescan?: boolean }; output: AgentInventory[] };
 };
 export type ChatInvoke = <K extends keyof ChatOperations>(

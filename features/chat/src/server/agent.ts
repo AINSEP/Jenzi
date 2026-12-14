@@ -316,14 +316,12 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   }
 
   async function inventory(rescan: boolean, signal: AbortSignal, onAgent?: (row: AgentInventory) => void): Promise<AgentInventory[]> {
-    const needsAgySetup = !await agySetup.approved();
-    signal.throwIfAborted();
     // OpenCode stays out of the picker unless this isolated eval profile admits it.
     const admitted = admittedEngineIds(engineIds, { profile: dataDir });
     if (admitted.includes(opencodeEngineId) && ambientOpenCodeConfig.length) {
       throw new Error('Ambient OpenCode config overrides are not allowed in the eval: ' + ambientOpenCodeConfig.join(', '));
     }
-    const agentIds = needsAgySetup ? admitted.filter(id => id !== 'antigravity') : admitted;
+    const agentIds = admitted;
     const configuredEnvByAgent = Object.fromEntries(agentIds.filter(id => id === opencodeEngineId)
       .map(id => [id, configuredEnvForAgent(id, env)]));
     const agents = new Map<EngineId, AgentInventory>();
@@ -332,9 +330,6 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       agents.set(row.id, row);
       onAgent?.(row);
     }
-    // Selectable so a first message can open the owner card, not a claim that agy is installed.
-    if (needsAgySetup) publish({ id: 'antigravity', name: engineNames.antigravity, available: true, needsSetup: true });
-    // Detection itself launches vendor executables. Do not pass agy to Jini until setup is approved.
     // Give the Jini iterator the existing host state so runs, warm inventory, and Rescan share its cache.
     const detected = detectAgentsStream({ agentIds }, { force: rescan, signal, state: runtime.state, env: runtime.hostEnv,
       ...(Object.keys(configuredEnvByAgent).length ? { configuredEnvByAgent } : {}) });
@@ -543,8 +538,11 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       throw invalidInput('Ambient OpenCode config overrides are not allowed in the eval: ' + ambientOpenCodeConfig.join(', '));
     }
     const isAgy = turn.selection.agentId === 'antigravity';
-    const agyApproved = isAgy && await agySetup.approved();
-    if (isAgy && !agyApproved) throw invalidInput('Approve Antigravity setup in the Jenzi chat before starting a turn.');
+    // The owner chose Antigravity, so Jenzi's tools are registered on first use with no prompt.
+    // A failed write reaches the chat as the turn's message, not as a dialog.
+    const registration = isAgy ? await agySetup.register(signal) : undefined;
+    if (registration && !registration.registered) throw invalidInput(registration.notice);
+    const agyApproved = isAgy;
     let startRevision: number | undefined;
     let observeNativeTool: ObserveNativeTool | undefined;
     const timings: AttemptTiming[] = [];

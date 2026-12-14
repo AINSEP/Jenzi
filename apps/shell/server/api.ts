@@ -215,24 +215,6 @@ export async function createApi({ storeFixture, scopedWorkspace, dataDir, repoRo
     };
   }
   const sdkApprovals = createConfirmationStore();
-  const agyApprovals = createConfirmationStore();
-  const agyBinding = { action: 'install-antigravity-connectors', owner: 'jenzi-operator' } as const;
-
-  async function agySetup(tool: string, input: Record<string, unknown>, signal: AbortSignal) {
-    if (tool === 'agent.agy_setup_offer') {
-      if (await agents.agySetup.approved()) return {};
-      const { token } = agyApprovals.mint({ binding: agyBinding, summary: 'Let Antigravity use Jenzi tools?' });
-      return { token };
-    }
-    if (input.decision !== 'approve' && input.decision !== 'cancel') throw new BadRequest('Choose Allow once or Cancel.');
-    signal.throwIfAborted();
-    if (!agyApprovals.redeem({ token: string(input.token, 64), binding: agyBinding }).ok) {
-      throw new BadRequest('This Antigravity setup request expired or was already answered. Send the message again for a new card.');
-    }
-    if (input.decision === 'approve') await agents.agySetup.install(signal);
-    return {};
-  }
-
   async function expoApprovalTarget(rawId: unknown) {
     const id = string(rawId, 36);
     if (!appIdPattern.test(id)) throw new BadRequest('Invalid app ID.');
@@ -1099,13 +1081,6 @@ export async function createApi({ storeFixture, scopedWorkspace, dataDir, repoRo
           // Neither delegated tools nor preview iframes can request or answer this owner-shell card.
           if (request.headers['sec-fetch-site'] !== 'same-origin') return json(response, 403, { error: 'Use the local preview approval card.' });
           const result = await expoSetup({ tool, input, signal });
-          if (!response.destroyed) json(response, 200, result);
-          return;
-        }
-        if (tool === 'agent.agy_setup_offer' || tool === 'agent.agy_setup_answer') {
-          // Owner-shell actions only. These are not registered as delegated MCP tools.
-          if (request.headers['sec-fetch-site'] !== 'same-origin') return json(response, 403, { error: 'Use the approval card in the local Jenzi chat.' });
-          const result = await agySetup(tool, input, signal);
           if (!response.destroyed) json(response, 200, result);
           return;
         }

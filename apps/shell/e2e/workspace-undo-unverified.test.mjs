@@ -10,8 +10,6 @@ async function lane(t) {
   const fx = await actionFixture(t, { sandbox: true, probeCodex: true });
   await installNativeEdges(fx);
   const { url, call, profile } = fx;
-  const { token } = await call('agent.agy_setup_offer', {});
-  await call('agent.agy_setup_answer', { token, decision: 'approve' });
 
   async function create(engine, scenario, toolName, onToolUse) {
     const { id } = await call('apps.create', { name: engine + ' ' + scenario, platform: 'react' });

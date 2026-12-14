@@ -147,8 +147,6 @@ export const parity = {
   'workspace.refresh_preview': { tool: 'workspace.refresh_preview' },
   'workspace.offline_todo': { tool: 'workspace.apply_starter' },
   'agent.inventory': { exempt: 'owner-setting', reason: 'The owner selects the chat engine.' },
-  'agent.agy_setup_offer': { exempt: 'owner-approval', reason: 'Displays the global Antigravity setup approval.' },
-  'agent.agy_setup_answer': { exempt: 'owner-approval', reason: 'Records the owner’s global Antigravity setup decision.' },
   'agent.reply': chat,
   'chat.record_voice': { exempt: 'owner-input', reason: 'Only a pointer gesture from the owner starts the microphone; the transcript is an unsent draft.' },
   'shell.theme': { tool: 'appearance.set' },

@@ -19,9 +19,8 @@ import { ChatPane, type ChatPaneProps, type UseChatPaneOptions } from '@jini-ai/
 import { RemixIcon } from '@jini-ai/ui';
 import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import '@jini-ai/chat/react/styles/chat-settings.css';
-import { AgyApprovalCard } from './agy-approval';
 import { ToolConfirmationCard } from './tool-confirmation';
-import { bindScopedThread, type AppChatLinks, createRuntimeAccess, useAgyApproval, useConfirmationOffer, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
+import { bindScopedThread, type AppChatLinks, createRuntimeAccess, useConfirmationOffer, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
 import { isDesktop, createNativeFolderPickerDeps, useScopedFolderDrop } from './folders';
 
 export type AssistantDockProps = {
@@ -271,17 +270,15 @@ export function bindChatDock(ports: ChatDockPorts) {
     const preferences = useDockPreferences();
     const engine = useEngineSelection(ports.execution);
     const byokConnected = ports.execution.useCredentialConnected(engine.executionConfig, engine.setExecutionConfig);
-    const agyApproval = useAgyApproval(ports.invoke);
     const { confirmation, onConfirmation } = useConfirmationOffer();
     const transport = useScopedTransport({ ports, config: { appId: app?.id, chats, executionMode: engine.executionConfig.mode, configLoaded: engine.configLoaded,
       replyLength: preferences.runtime.preferences.replyLength, preferSubagents: preferences.runtime.preferences.preferSubagents,
-      onResult, onSettled, onConfirmation, onTerminalAction, requestAgyApproval: agyApproval.request } });
+      onResult, onSettled, onConfirmation, onTerminalAction } });
     return <DockHost.Provider value={{ title: app?.name ?? 'Assistant', appId: app?.id, open, close, page, chats, preferences, engine, transport, byokConnected, repairSender }}>
       <ChatSurfacesProvider surfaces={surfaces}>
         <BoundAssistantDock principalId="jenzi-operator" query={null} useConversationDeepLink={noop} />
         {confirmation && <ToolConfirmationCard key={confirmation.token} {...confirmation} transport={ports} onClose={() =>
           onConfirmation({ type: 'confirmation', token: confirmation.token })} />}
-        {agyApproval.offer && <AgyApprovalCard offer={agyApproval.offer} />}
       </ChatSurfacesProvider>
     </DockHost.Provider>;
   };

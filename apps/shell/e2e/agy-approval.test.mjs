@@ -6,12 +6,11 @@ import { homedir } from 'node:os';
 import { delimiter, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import * as mcp from '@jini-ai/mcp';
 import * as filePorts from '@jini-ai/node-adapters/fs';
 import { chromium } from 'playwright';
 import { sandboxShell } from './sandbox-shell.mjs';
 
-test('the first Antigravity chat waits for owner approval and then calls apps.list', { timeout: 90_000 }, async (t) => {
+test('the first Antigravity chat registers Jenzi tools by itself, with no approval card, and calls apps.list', { timeout: 90_000 }, async (t) => {
   const base = process.env.JENZI_TEST_SCRATCH_ROOT ?? fileURLToPath(new URL('../../../ADS-memory/.local-artifacts/agy-approval/', import.meta.url));
   await mkdir(base, { recursive: true, mode: 0o700 });
   const scratch = await mkdtemp(join(base, 'run-'));
@@ -30,15 +29,6 @@ test('the first Antigravity chat waits for owner approval and then calls apps.li
   await Promise.all([mkdir(join(registry, '..'), { recursive: true }), mkdir(join(settings, '..'), { recursive: true }), mkdir(fixtureBin)]);
   await Promise.all([writeFile(registry, registryBefore), writeFile(settings, settingsBefore)]);
 
-  // Safety net for running against the broken revision. Its unapproved call is
-  // reproduced against the fake registry, then stopped before Jini can spawn.
-  const legacyAttempts = [];
-  t.mock.module('@jini-ai/mcp', { namedExports: { ...mcp, async installOwnedJsonAgent(input) {
-    if (input.ctx.home === agyConfigHome) return mcp.installOwnedJsonAgent(input);
-    legacyAttempts.push(input.ctx.serverName);
-    await mcp.installOwnedJsonAgent({ ...input, ctx: { ...input.ctx, home: agyConfigHome } });
-    throw new Error('Fixture stopped the unapproved global registration before spawn');
-  } } });
   t.mock.module('@jini-ai/node-adapters/fs', { namedExports: { ...filePorts, createFileLockPort(deps) {
     const port = filePorts.createFileLockPort(deps);
     return { withFileLock(input, options) {
@@ -89,19 +79,6 @@ test('the first Antigravity chat waits for owner approval and then calls apps.li
   assert.equal(created.status, 200);
   const app = await created.json();
 
-  const direct = await call('agent.reply', { selection: { agentId: 'antigravity' }, prompt: 'Do not launch yet' });
-  await direct.text();
-  assert.deepEqual(legacyAttempts, [], 'Antigravity attempted to register an MCP server without an owner card');
-  const unchanged = async () => {
-    assert.equal(await readFile(registry, 'utf8'), registryBefore);
-    assert.equal(await readFile(settings, 'utf8'), settingsBefore);
-    await assert.rejects(readFile(launchLog), { code: 'ENOENT' });
-  };
-  await unchanged();
-  const forged = await call('agent.agy_setup_answer', { token: 'not-an-offer', decision: 'approve' });
-  assert.equal(forged.status, 400);
-  await unchanged();
-
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
   const page = await browser.newPage();
   await bindShellSession(page.context(), shell);
@@ -118,21 +95,12 @@ test('the first Antigravity chat waits for owner approval and then calls apps.li
     await chat.getByPlaceholder('Message Jenzi…').fill('List my Jenzi apps');
     await chat.getByRole('button', { name: 'Send', exact: true }).click();
   };
-  const card = page.getByTestId('agy-setup-approval');
-  await send();
-  await card.waitFor({ state: 'visible', timeout: 8_000 });
-  await unchanged();
-  await card.getByRole('button', { name: 'Cancel' }).click();
-  await card.waitFor({ state: 'hidden' });
-  await unchanged();
-
-  await page.reload();
-  await send();
-  await card.waitFor({ state: 'visible', timeout: 8_000 });
-  await unchanged();
+  assert.equal(await readFile(registry, 'utf8'), registryBefore, 'Nothing is written before the first Antigravity turn');
   const reply = page.waitForRequest(req => req.postDataJSON()?.tool === 'agent.reply.start');
-  await card.getByRole('button', { name: 'Allow once' }).click();
+  await send();
   assert.equal((await reply).postDataJSON().input.message, 'List my Jenzi apps');
+  assert.equal(await page.getByTestId('agy-setup-approval').count(), 0, 'No approval card appears');
+  assert.equal(await page.getByRole('button', { name: 'Allow once' }).count(), 0);
   await chat.locator('[data-run-status="succeeded"]').waitFor({ timeout: 25_000 });
 
   const launches = (await readFile(launchLog, 'utf8')).trim().split('\n').map(JSON.parse);
@@ -150,12 +118,4 @@ test('the first Antigravity chat waits for owner approval and then calls apps.li
   assert.deepEqual(Object.keys(mcpServers.jenzi.env ?? {}), []);
   const { permissions } = JSON.parse(await readFile(settings, 'utf8'));
   assert.deepEqual(permissions.allow, ['mcp(jini/*)', 'command(git)', 'mcp(jenzi/*)']);
-
-  await browser.close();
-  browser = undefined;
-  await shell.close();
-  shell = await start();
-  const reread = await call('agent.agy_setup_offer', {});
-  assert.equal(reread.status, 200);
-  assert.deepEqual(await reread.json(), {}, 'The server remembers approval after a restart');
 });

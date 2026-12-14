@@ -151,9 +151,9 @@ test('unexpected engine failure is one safe chat incident', async t => {
 
 test('known refusal has no incident', async t => {
   const { dataDir, client } = await fixture(t);
-  const refused = await client('agent.reply', { prompt: 'Test missing setup', selection: { agentId: 'antigravity' } });
-  assert.match(JSON.stringify(await refused.json()), /Approve Antigravity setup/);
-  assert.deepEqual(await incidentRows(dataDir), [], 'A setup refusal was recorded as an unexpected incident.');
+  const refused = await client('agent.reply', { prompt: 'Test unknown engine', selection: { agentId: 'not-an-engine' } });
+  assert.equal(refused.status, 400);
+  assert.deepEqual(await incidentRows(dataDir), [], 'A known refusal was recorded as an unexpected incident.');
   const typed = await client('folders.validate', {});
   assert.equal(typed.status, 400);
   assert.deepEqual(await incidentRows(dataDir), []);
