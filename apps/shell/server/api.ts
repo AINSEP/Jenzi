@@ -97,11 +97,12 @@ function json(response: ServerResponse, status: number, value: unknown) {
 }
 
 /** Host browser actions and the PTY routes on the same loopback origin. */
-export async function createApi({ storeFixture, scopedWorkspace, dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials }: {
+export async function createApi({ storeFixture, scopedWorkspace, dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials, warmCliInventory }: {
   dataDir: string; repoRoot: string; origin: string; folderPicker: NativeFolderPicker; portPlan: PortPlan;
   linkedPreview?: LinkedPreviewListeners; agyConfigHome?: string; pluginSurfaceHandlers?: PluginSurfaceHandlers; skillFetch?: typeof fetch;
   providerAdapters?: import('@jini-ai/agent-runtime/providers/tool-turn').ProviderTurnAdapters; externalMcpTestOrigin?: string; shippingTransport?: ShippingTransport; readMemorySnapshot?: ReadMemorySnapshot;
   storeFixture?: StoreFixtureHost; scopedWorkspace?: boolean; engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>>;
+  /** Scan the local CLIs now, so the first Dashboard chat finds them already known. */ warmCliInventory?: boolean;
 }) {
   const access = await localAccessPolicy(dataDir, origin, operator.id, {
     scopedWorkspace: Boolean(storeFixture) || scopedWorkspace || opencodeProfileAdmitted({ profile: dataDir }),
@@ -169,6 +170,8 @@ export async function createApi({ storeFixture, scopedWorkspace, dataDir, repoRo
   const terminals = bindWorkspaceTerminal({ origin, projectRoot: projects.root, reporter });
   const shutdown = new AbortController();
   const pending = new Set<Promise<void>>();
+  // Jini caches each CLI's probe. Without this the first browser to open the chat pays for every probe in turn.
+  if (warmCliInventory) void agents.inventory(false, shutdown.signal).catch(() => {});
   const providerHost = routeHost(() => Number(new URL(origin).port), reporter);
   const { scheduler } = providerHost;
 

@@ -191,7 +191,7 @@ export async function startDesktop({ speechPort } = {}) {
   let readPreviews = () => ({ sharedAppIds: [], owned: [] });
   const readMemorySnapshot = bindDesktopMemory(() => readPreviews());
   const shell = await startShell({
-    portPlan, readMemorySnapshot,
+    portPlan, readMemorySnapshot, warmCliInventory: true,
     defaultDataDir: join(app.getPath('userData'), 'workspace'),
     folderPicker: { available: true, async pick() {
       const owner = BrowserWindow.getAllWindows().find((window) => URL.parse(window.webContents.getURL())?.pathname !== livePreviewRoute);

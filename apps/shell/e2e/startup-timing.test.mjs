@@ -41,6 +41,7 @@ async function fixture(t, options = {}) {
   const offline = () => assert.fail('Unexpected provider call');
   return actionFixture(t, { scratchRoot, sandbox: true, ...options, shellOptions: {
     providerAdapters: { anthropic: offline, openai: offline, azure: offline, google: offline }, skillFetch: offline,
+    ...options.shellOptions,
   } });
 }
 const last = rows => rows.at(-1);
@@ -260,6 +261,21 @@ test('Settings stays usable during slow inventory / model discovery; inventory n
   const model = page.getByTestId('jini-byok-model-select');
   await model.getByRole('combobox').click();
   await page.getByRole('option', { name: 'fixture-model-after-wait' }).waitFor();
+});
+
+test('The desktop scans the local CLIs at start, so the Dashboard chat never waits on a cold scan', timeout, async t => {
+  // Owner 12-14: "Loading available CLIs" sat on the Dashboard chat. Nothing scanned until the browser asked, so the first
+  // paint paid for every CLI probe, one after another. The desktop opts in to scanning while the shell boots.
+  const events = listen(t, cliChannel);
+  const f = await fixture(t, { shellOptions: { warmCliInventory: true } });
+  const deadline = Date.now() + 20_000;
+  const scanned = () => events.some(({ agent, phase, state }) => agent === 'claude' && phase === 'inventory' && state === 'end');
+  while (!scanned() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.ok(scanned(), 'No browser asked for the CLI inventory, yet nothing scanned Claude while the shell was starting');
+  const warm = performance.now();
+  const rows = await f.call('agent.inventory', { rescan: false });
+  assert.ok(rows.some(row => row.id === 'claude' && row.available));
+  timed(t, 'first inventory request after a boot scan', performance.now() - warm, 300);
 });
 
 test('Settings reads and saves with thirty enabled add-ons; toggling updates the open list and next run', timeout, async t => {
