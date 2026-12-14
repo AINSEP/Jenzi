@@ -19,6 +19,7 @@ test('the Jenzi guide tells the agent to use apps.trash and the version moved wi
   const guide = new URL('../server/guides/how-jenzi-works/', import.meta.url);
   const skill = await readFile(new URL('skills/how-jenzi-works/SKILL.md', guide), 'utf8');
   assert.match(skill, /`apps\.trash`[^\n]*approval/);
-  assert.equal(JSON.parse(await readFile(new URL('plugin.json', guide), 'utf8')).version, '1.12.2');
-  assert.match(await readFile(new URL('../server/agent-guidance.ts', import.meta.url), 'utf8'), /version: '1\.12\.2'/);
+  // Later guide edits bump the version again, so check the pin matches the plugin rather than naming one version.
+  const { version } = JSON.parse(await readFile(new URL('plugin.json', guide), 'utf8'));
+  assert.match(await readFile(new URL('../server/agent-guidance.ts', import.meta.url), 'utf8'), new RegExp(`version: '${version.replaceAll('.', '\\.')}'`));
 });
