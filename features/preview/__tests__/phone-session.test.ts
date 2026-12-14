@@ -58,7 +58,6 @@ describe('one phone preview at a time', () => {
     const runPhone: PreviewPhoneRunner = async ({ signal, send }) => {
       starting();
       await new Promise(resolve => signal.aborted ? resolve(undefined) : signal.addEventListener('abort', resolve, { once: true }));
-      signal.throwIfAborted();
       send('exp://192.0.2.10:8081');
     };
     const phone = createPhonePreview({ dataDir: '/nonexistent', expoModules: '', metroConfig: '', runPhone, expoAppFiles: {} });
