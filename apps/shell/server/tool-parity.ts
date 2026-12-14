@@ -144,6 +144,8 @@ export const parity = {
   'workspace.expo_answer': { exempt: 'owner-approval', reason: 'Records the owner’s SDK decision.' },
   'workspace.write_files': { tool: 'workspace.write_files' },
   'workspace.build': { tool: 'workspace.build' },
+  'expo.dev_build': { tool: 'expo.dev_build' },
+  'expo.dev_build_status': { tool: 'expo.dev_build_status' },
   'workspace.refresh_preview': { tool: 'workspace.refresh_preview' },
   'workspace.offline_todo': { tool: 'workspace.apply_starter' },
   'agent.inventory': { exempt: 'owner-setting', reason: 'The owner selects the chat engine.' },

@@ -58,6 +58,7 @@ export const phonePreviewOperation = 'workspace.phone_preview';
 export type PhonePreviewStatus = 'pending' | 'ready' | 'stopped' | 'sdk-required';
 export type AgentReply = { text: string; workspace?: WorkspaceSource; app?: AppSummary; error?: string; errorId?: string };
 export type LocalAccessSession = { mode: 'open' } | { mode: 'locked'; mcpToken: string };
+type ExpoBuildStarted = { buildId: string; url: string; startedAt: string; platform: 'android'; profile: 'development' };
 export type Operations = DesignOperations & ChatOperations & {
   'settings.local_access.get': { input: Record<string, never>; output: { mode: 'open' | 'locked' } };
   'settings.local_access.session': { input: Record<string, never>; output: LocalAccessSession };
@@ -129,6 +130,8 @@ export type Operations = DesignOperations & ChatOperations & {
   'workspace.expo_answer': { input: { id: string; token: string; decision: 'download' | 'cancel' }; output: object };
   'workspace.write_files': { input: { id: string; files: Files | FileWrite[]; revision: RevisionToken; platform?: AppPlatform }; output: WorkspaceSnapshot };
   'workspace.build': { input: { id: string }; output: PreviewView };
+  'expo.dev_build': { input: { id: string }; output: ExpoBuildStarted };
+  'expo.dev_build_status': { input: { id: string }; output: { started: false } | (ExpoBuildStarted & { started: true; status: string; installUrl?: string }) };
   'workspace.refresh_preview': { input: { id: string }; output: PreviewView };
   'workspace.offline_todo': { input: { id: string }; output: WorkspaceSnapshot };
   'agent.reply': { input: { id?: string; selection: EngineSelection; prompt: string; threadId?: string; message?: string; previousReplyId?: string; replyId?: string; preferSubagents?: boolean; folders?: string[]; windowId?: string; windowEvents?: true; pageContext?: PageContext; previewRepair?: PreviewRepairIntent }; output: AgentReply };

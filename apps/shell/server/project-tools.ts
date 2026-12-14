@@ -9,6 +9,7 @@ import { executionToolCatalog, type ExecutionSettings } from './composition/slic
 import { isSkillsTool, skillsCapabilities, skillsEffects, type SkillsManagementTools } from './composition/slices/skills.ts';
 import { isPluginsTool, pluginsCapabilities, pluginsEffects, type bindPlugins } from './composition/slices/plugins.ts';
 import { agentPluginCapabilities, agentPluginEffects, isAgentPluginTool, type bindAgentPlugins } from './composition/slices/agent-plugins.ts';
+import { bindExpoBuild } from './composition/slices/expo-build.ts';
 import { bindShipping, isShippingTool, shippingCapabilities, type ShippingTransport } from './composition/slices/shipping.ts';
 import { appEntryRegistrations, appEntryToolCatalog, type bindAppBackend } from './composition/slices/app-backend.ts';
 import { integrationToolCatalog, type bindIntegrations } from './composition/slices/integrations.ts';
@@ -136,6 +137,8 @@ const capabilities = {
     } } },
   'workspace.build': { description: 'Compile the current project and return the build result.', risk: 'write', properties: {} },
   'workspace.refresh_preview': { description: 'Rebuild Preview from the current files and notify open previews.', risk: 'write', properties: {} },
+  'expo.dev_build': { description: 'Start an Expo cloud development build (an Android APK) of this app’s mobile face, using the Expo access token saved on the Secrets page. It spends the owner’s Expo build quota, so the owner approves a card first. The mobile face needs expo.android.package in app.json and expo-dev-client in its dependencies; if either is missing the call refuses and names the fix. If the token is missing, tell the owner to add it on the Secrets page (Expo access token: expo.dev, Account settings, Access tokens, create one). Never ask for a token in chat. Returns buildId and the expo.dev link; read the progress with expo.dev_build_status.', risk: 'write', properties: {} },
+  'expo.dev_build_status': { description: 'Read the status and expo.dev link of the last Expo cloud build started for this app, and the install link once it has finished. Starts nothing and spends nothing.', risk: 'read', properties: {} },
 } satisfies Record<string, { description: string; risk: CapabilityDef['risk']; inputExample?: CapabilityDef['inputExample'] } & Omit<CapabilityInputSchema, 'type'>>;
 
 type ProjectTool = keyof typeof capabilities;
@@ -152,12 +155,12 @@ const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffect[]> =
   'workspace.terminal': ['write'], 'workspace.add_package': ['download'], 'workspace.turns': ['read'], 'workspace.undo_turn': ['write'], 'workspace.delete_files': ['delete'],
   'settings.local_access.get': ['read'], 'settings.local_access.set': ['write'],
   'observability.status': ['read'], 'apps.list': ['read'], 'apps.open': ['write'], 'shell.page_context': ['read'], 'apps.create': ['write'], 'apps.add_face': ['write'], 'workspace.apply_starter': ['write'], 'workspace.rename_app': ['write'], 'workspace.read': ['read'], 'workspace.write_files': ['write'],
-  'workspace.board': ['write'], 'workspace.phone_qr': ['write'], 'workspace.preview_status': ['read'], 'workspace.build': ['write'], 'workspace.refresh_preview': ['write'],
+  'workspace.board': ['write'], 'workspace.phone_qr': ['write'], 'workspace.preview_status': ['read'], 'workspace.build': ['write'], 'workspace.refresh_preview': ['write'], 'expo.dev_build': ['spend'], 'expo.dev_build_status': ['read'],
   'workspace.backend_status': ['read'], 'workspace.backend_enable': ['write'], 'workspace.backend_stop': ['write'], 'workspace.backend_admin': ['write'],
 };
 
 const isDesignTool = (tool: string): tool is DesignTool => Object.hasOwn(designCapabilities, tool);
-const workspaceTool = (tool: string) => tool === 'apps.add_face' || tool.startsWith('workspace.') || isShippingTool(tool) || isDesignTool(tool);
+const workspaceTool = (tool: string) => tool === 'apps.add_face' || tool.startsWith('workspace.') || tool.startsWith('expo.') || isShippingTool(tool) || isDesignTool(tool);
 const availableIn = (tool: string, workspace: boolean) => tool.startsWith('settings.local_access.') || tool === 'apps.open' || tool === 'apps.trash' || tool === 'observability.status' || tool.startsWith('shell.') || tool.startsWith('appearance.') || tool.startsWith('secrets.') || tool.startsWith('trash.') || isPluginsTool(tool) || isAgentPluginTool(tool) || isSkillsTool(tool) || workspace === workspaceTool(tool);
 const toolIds = Object.keys(capabilities) as ProjectTool[];
 
@@ -268,6 +271,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   const { designId } = design;
   const secrets = bindSecrets(dataDir, apps.list);
   const shipping = bindShipping({ projects: { location: apps.location, summary: apps.summary, readShippingSource: projects.readShippingSource }, appBackend, origin: shellOrigin, ownerId, secrets, transport: shippingTransport });
+  const expoBuild = bindExpoBuild({ dataDir, secrets });
   const appearance = createAppearance(dataDir);
   const trash = bindTrash(dataDir, { listApps: apps.list, readApp: apps.summary, design, clearProjectSecrets: secrets.clearProject,
     withAppRemoval: (target, move) => projects.withAppRemoval(target, async () => {
@@ -465,6 +469,11 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         return { ...result, confirmationToken: offerUndo(id, turnId, result.confirmationRequired) };
       }
       case 'workspace.read_source': return projects.readSource(string(input.id, 36), signal);
+      case 'expo.dev_build': {
+        const id = string(input.id, 36);
+        return expoBuild.start({ id, files: (await projects.readSource(id, signal)).files, signal });
+      }
+      case 'expo.dev_build_status': return expoBuild.status({ id: string(input.id, 36), signal });
       case 'workspace.backend_admin': {
         const app = await apps.find(input.id);
         const section = input.section === undefined ? 'people' : appAdminSection(input.section);
@@ -700,6 +709,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       }
       return { ...output, revision: restored?.revision };
     }
+    if (tool === 'expo.dev_build') return expoBuild.start({ id: workspace.id, files: workspace.snapshot.files, signal });
+    if (tool === 'expo.dev_build_status') return expoBuild.status({ id: workspace.id, signal });
     if (tool === 'workspace.add_package') return projects.addPackage(workspace.id, packagePin(args), packageRegistry(registry), signal);
     if (tool === 'apps.add_face') {
       if (args.id !== undefined && args.id !== workspace.id) throw new BadRequest('Open this app before adding a face.');
@@ -780,6 +791,11 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const action = string(object(args).action, 12);
       return { title: 'Allow this terminal action?', description: 'This acts on the open Workbench only.',
         details: [{ label: 'Action', value: action }] };
+    }
+    if (tool === 'expo.dev_build') {
+      return { title: 'Start an Expo cloud build?',
+        description: 'Expo builds this app’s mobile face in the cloud with your Expo access token. It uses your Expo build quota, and Expo may charge for it. Nothing is published to a store.',
+        details: [{ label: 'Platform', value: 'Android' }, { label: 'Build', value: 'Development build (APK)' }, { label: 'Account', value: 'Your Expo account, token from Secrets' }] };
     }
     if (tool === 'workspace.add_package') {
       const { name, version } = packagePin(object(args));

@@ -7,3 +7,4 @@ export { ExpoSetupRequired, expoRegistry } from './expo-cache.ts';
 export { InvalidBoardCommand, linkedStarterFiles, linkedLayout, isLinkedScaffold, isLinkedSourcePath, type LinkedPreviewListeners } from './linked.ts';
 export { runPhonePreview } from './expo-phone-lan.ts';
 export type { PreviewPhoneRunner } from './expo-host.ts';
+export { createEasBuilds, EasBuildInputError, missingExpoToken, type EasBuildStarted, type EasBuildStatus } from './eas-build.ts';

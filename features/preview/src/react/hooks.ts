@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { buildSrcDoc } from '@jini-ai/ui/renderers';
-import type { PreviewApp, PreviewHost, PreviewKind } from './host.ts';
+import type { CloudBuild, PreviewApp, PreviewHost, PreviewKind } from './host.ts';
 import { type FaceControls, useAddFace, useLivePreview, usePreviewChanges, usePreviewErrors, usePreviewRepair } from './preview.hooks';
 import type { usePreviewWindow } from './preview-window.hooks';
 
@@ -216,4 +216,47 @@ export function usePreviewEntry({ id, host }: { id: string; host: PreviewHost })
     return () => controller.abort();
   }, [host, id]);
   return { app, error };
+}
+
+/** Starts an Expo cloud development build after the owner confirms, and shows its status and link. */
+export function useCloudBuild({ app, host }: { app: PreviewApp; host: PreviewHost }) {
+  const [build, setBuild] = useState<CloudBuild>();
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const failure = (reason: unknown) => reason instanceof DOMException && reason.name === 'AbortError'
+    ? '' : reason instanceof Error ? reason.message : 'The build did not start.';
+  useEffect(() => {
+    const abort = new AbortController();
+    host.cloudBuildStatus(app.id, abort.signal)
+      .then(reply => setBuild(reply.started ? reply : undefined))
+      .catch(reason => setError(failure(reason)));
+    return () => abort.abort();
+  }, [app.id, host]);
+  async function start() {
+    setBusy(true);
+    setError('');
+    try {
+      setBuild(await host.startCloudBuild(app.id, new AbortController().signal));
+      setConfirming(false);
+    } catch (reason) {
+      setConfirming(false);
+      setError(failure(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function refresh() {
+    setBusy(true);
+    setError('');
+    try {
+      const reply = await host.cloudBuildStatus(app.id, new AbortController().signal);
+      setBuild(reply.started ? reply : undefined);
+    } catch (reason) {
+      setError(failure(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { build, confirming, busy, error, ask: () => setConfirming(true), cancel: () => setConfirming(false), start, refresh };
 }

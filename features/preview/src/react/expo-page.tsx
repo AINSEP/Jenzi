@@ -4,7 +4,7 @@ import { buildProfiles, type ExpoProfile } from '../expo-readiness.ts';
 import { useExpoChecks, useProfileReview } from './expo-readiness.hooks';
 import { ExpoDownloadApproval } from './expo-approval';
 import type { PreviewApp, PreviewHost } from './host.ts';
-import { useExpoPhonePage, useExpoSection, useWhatIsExpo } from './hooks.ts';
+import { useCloudBuild, useExpoPhonePage, useExpoSection, useWhatIsExpo } from './hooks.ts';
 import { PhonePreview } from './phone-preview';
 import { PreviewError } from './preview';
 
@@ -56,6 +56,7 @@ function ExpoSections({ app, host, storePath, draft }: ExpoProps) {
       {section === 'development' && <>
         <h2>Build an Android development client</h2>
         <p>Use a development build for custom native modules or remote push notifications. Install <code>expo-dev-client</code> in your mobile project first.</p>
+        <CloudBuild app={app} host={host} />
         <BuildProfile profile="development" />
         <p>Install the APK on your phone. Start Expo with <code>npx expo start --dev-client</code> and scan its QR code. The Account tab uses Expo Go.</p>
       </>}
@@ -118,6 +119,32 @@ function AppChecks({ app, host, section, draft }: ExpoProps & { section: string 
 }
 
 const profiles = JSON.stringify({ build: buildProfiles }, null, 2);
+
+/** One button starts the Expo cloud development build with the Expo token saved on the Secrets page. */
+function CloudBuild({ app, host }: { app: PreviewApp; host: PreviewHost }) {
+  const { build, confirming, busy, error, ask, cancel, start, refresh } = useCloudBuild({ app, host });
+  return <div className="expo-cloud-build">
+    <h3>Start a cloud build</h3>
+    <p>Expo builds an Android development app in the cloud using the Expo access token saved on the Secrets page. No terminal needed.</p>
+    <div className="jini-page-actions">
+      <Button variant="primary" onPress={ask} disabled={busy}>Start cloud build</Button>
+      {build && <Button variant="secondary" onPress={() => void refresh()} disabled={busy}>Check status</Button>}
+    </div>
+    {error && <p role="alert">{error}</p>}
+    {build && <p role="status">{`Build ${build.status ?? 'started'}. `}
+      <a className="text-link" href={build.url} target="_blank" rel="noopener noreferrer">Open the build on Expo</a>
+      {build.installUrl && <> · <a className="text-link" href={build.installUrl} target="_blank" rel="noopener noreferrer">Install on your phone</a></>}
+    </p>}
+    <Dialog open={confirming} title="Start an Expo cloud build?" closeLabel="Cancel" onClose={cancel}>
+      <p>Expo will build the Android development app for {app.name} in the cloud.</p>
+      <p>This uses your Expo build quota, and Expo may charge for it. Nothing is published to a store.</p>
+      <div className="jini-page-actions">
+        <Button variant="primary" onPress={() => void start()} disabled={busy}>Start build</Button>
+        <Button variant="secondary" onPress={cancel}>Cancel</Button>
+      </div>
+    </Dialog>
+  </div>;
+}
 
 function BuildProfile({ profile }: { profile: ExpoProfile }) {
   const { message, review } = useProfileReview(profile);
