@@ -24,11 +24,17 @@ const invalidInput = (message: string) => new BadRequest(message);
 const connector = (script: URL) => ({ command: process.execPath, args: [fileURLToPath(script)],
   env: process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {} as Record<string, string> });
 
+type ChatRuntime = ReturnType<typeof createAgentRuntime<WorkspaceSource, ReturnType<typeof ainsepRun>, ChatScope>>;
+type ChatHistory = ReturnType<typeof createChatHistory>;
+type ChatAttachments = Omit<ReturnType<typeof createChatAttachments>, 'transport'> & {
+  handle(incoming: import('node:http').IncomingMessage, out: import('node:http').ServerResponse): Promise<void>;
+};
+
 export function bindChat({ dataDir, repoRoot, origin, projects, portPlan, observability, agyConfigHome, providerAdapters, installedSkills, engineCredentials }: {
   dataDir: string; repoRoot: string; origin: string; projects: ReturnType<typeof createProjectTools>;
   portPlan: PortPlan; observability: ShellObservability; agyConfigHome?: string; providerAdapters?: ProviderTurnAdapters;
   installedSkills?: ReturnType<typeof attachInstalledSkills>; engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>>;
-}) {
+}): { agents: ChatRuntime; history: ChatHistory; attachments: ChatAttachments } {
   const { reporter, sqlite, outbound } = observability;
   const history = createChatHistory(dataDir, projects.readApp, { isAppId: value => appIdPattern.test(value), invalidInput, object, string });
   const runtime = createAgentRuntime<WorkspaceSource, ReturnType<typeof ainsepRun>, ChatScope>(dataDir, repoRoot, {
