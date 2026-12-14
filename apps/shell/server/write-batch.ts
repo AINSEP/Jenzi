@@ -13,8 +13,8 @@ export function agentWriteBatchError(entries: readonly unknown[]): string | unde
     if (typeof content === 'string') bytes += Buffer.byteLength(content);
   }
   if (bytes <= maxAgentBatchBytes && entries.length <= maxAgentBatchFiles) return undefined;
-  return `This save has ${entries.length} files and ${Math.ceil(bytes / 1000)} KB, over the limit of ${maxAgentBatchFiles} files and ` +
-    `${Math.round(maxAgentBatchBytes / 1000)} KB for one workspace.write_files call. Nothing was saved. Save in steps instead: first core/ ` +
-    'and the smallest screen that builds, then add more files in further calls (each call keeps the files already saved). Small calls ' +
-    'also show progress, while one huge call can run out the engine inactivity limit.';
+  return `This call has ${entries.length} files (${Math.ceil(bytes / 1000)} KB of text). One workspace.write_files call takes at most ` +
+    `${maxAgentBatchFiles} files and ${Math.round(maxAgentBatchBytes / 1000)} KB of text, so nothing was saved. Save in several batches: ` +
+    'first core/ and the smallest screen that builds, then more files in further calls (each call keeps the files already saved). ' +
+    'Keep one component per file: never merge screens into one file to fit, add another batch instead.';
 }
