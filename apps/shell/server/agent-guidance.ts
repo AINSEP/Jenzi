@@ -13,21 +13,21 @@ import { readBootIdentity, withFileLock } from '@jini-ai/platform/fs/file-lock';
 export const guidanceWorkspaceId = 'jenzi-guidance';
 export const guidanceRoot = (dataDir: string) => join(dataDir, 'agent', 'guidance');
 const workspaceId = guidanceWorkspaceId;
-// canonical-files-v1 digests of the reviewed Jini payloads at AINSEP/Jini 445510f91 (branch software-engineering-plugin-0.3.0).
-// CI checks out the same commit (.github/workflows/ci.yml). Move both together after reviewing the payload diff.
+// The guide versions Jenzi was written against. There are no digests: a different version still loads (it is logged),
+// and the lockfile already covers a tampered @jini-ai/agent-plugins. Owner 12-14: hand-rolled digest pins broke on every Jini update.
+// CI checks out the sibling Jini guides at the commit named in .github/workflows/ci.yml.
 const jiniPins = [
-  { pluginId: 'software-engineering', version: '0.4.2', digest: '42c4ada3a4bc1622e1e62d87d24e510e9dee7b475f93a32f91c4c55ad3b9f360' },
-  { pluginId: 'react', version: '0.1.1', digest: 'be73eef5d7ca0f8eb8e4ba1cebbc7938046f8d606572f33140f5a6d942be5dfd' },
-  { pluginId: 'expo-rn', version: '0.1.0', digest: 'ec4c7c096164b9ac75d828e212d27f9a16e2ce4be98da3d967c88a734f1e58d5' },
-  { pluginId: 'design-taste', version: '0.3.0', digest: '2c6d07ab436af48e0d5bc4b169a7ec2207c3651fdf017eb5f0bd4802738214a2' },
-  { pluginId: 'database', version: '0.1.0', digest: '3a8cab80cf9233bdc58efa9e59eae53ed7e11d4f075979e97e268e9b9879c734' },
-  { pluginId: 'operations', version: '0.1.0', digest: '82fcf1c13164e4857e5728f1009533b4c891e5b40c36dbd13bbfc329e9b4b1d3' },
-  { pluginId: 'ai-engineering', version: '0.1.0', digest: 'ab1d0a413d78172acd92421ae052d4933d936427e910381f298d36118c41b899' },
+  { pluginId: 'software-engineering', version: '0.4.2' },
+  { pluginId: 'react', version: '0.1.1' },
+  { pluginId: 'expo-rn', version: '0.1.0' },
+  { pluginId: 'design-taste', version: '0.3.0' },
+  { pluginId: 'database', version: '0.1.0' },
+  { pluginId: 'operations', version: '0.1.0' },
+  { pluginId: 'ai-engineering', version: '0.1.0' },
 ] as const;
 const design = {
   pluginId: 'ui-ux-design', version: '0.7.2',
-  // Canonical digest of the manifest, licenses and Markdown skills, without MCP or host entry points.
-  digest: 'b893c5fcc1a21e039dfcaa00422519e573cae9aa20d2bf637dffc48676544328',
+  // Only the manifest, licenses and Markdown skills: no MCP or host entry points.
   allowPaths: ['plugin.json', 'skills', 'LICENSE', 'NOTICE'],
 } as const;
 const guide = { pluginId: 'how-jenzi-works', version: '1.12.4' } as const;
@@ -69,7 +69,7 @@ export function platformGuidancePrompt({ platform, toolIds, expoSkills = [] }: {
 }
 
 /**
- * The Expo skills a phone app may read on demand. The active, digest-checked plugin supplies the whole menu; only the
+ * The Expo skills a phone app may read on demand. The installed plugin supplies the whole menu; only the
  * skills a task needs are loaded. An app turn already carries the required guides, so it adds only this menu.
  */
 export function expoSkillMenu({ platform, toolIds, expoSkills = [] }: { platform?: string; toolIds: readonly string[]; expoSkills?: readonly string[] }) {
@@ -131,6 +131,27 @@ export type GuidanceSeed = {
   pinned: Map<string, { version: string; digest: string }>;
 };
 
+/** The folder in the published @jini-ai/agent-plugins package, if that package ships this guide. */
+function packagedGuide(pluginId: string) {
+  try { return dirname(require.resolve(`@jini-ai/agent-plugins/${pluginId}`)); } catch { return undefined; }
+}
+
+/**
+ * Where to load a guide from: the published package first, then the sibling Jini checkout. The first folder at the version Jenzi
+ * expects wins; if none match, the first one that exists is used and the version found is logged by install().
+ * TODO: remove the checkout fallback once @jini-ai/agent-plugins publishes every guide (Jini was asked to).
+ */
+async function guideSource({ pluginId, version, checkout }: { pluginId: string; version: string; checkout?: string }) {
+  const found: { dir: string; version: unknown }[] = [];
+  for (const dir of [packagedGuide(pluginId), checkout && join(checkout, pluginId)]) {
+    if (!dir) continue;
+    try { found.push({ dir, version: JSON.parse(await readFile(join(dir, 'plugin.json'), 'utf8')).version }); } catch { /* not there */ }
+  }
+  const chosen = found.find(row => row.version === version) ?? found[0];
+  if (!chosen) throw new Error('no folder with this guide');
+  return chosen.dir;
+}
+
 /** Seed reviewed skills before the management screen or assistant can read this store. */
 export async function seedJenziGuidance({ dataDir, repoRoot }: { dataDir: string; repoRoot: string }): Promise<GuidanceSeed> {
   const layout = createAgentPluginLayout({ root: guidanceRoot(dataDir) });
@@ -146,37 +167,40 @@ export async function seedJenziGuidance({ dataDir, repoRoot }: { dataDir: string
   });
   const pinned = new Map<string, { version: string; digest: string }>();
 
-  async function install(sourceDir: string, pin: { pluginId: string; version: string; digest?: string; enabled?: boolean; allowPaths?: readonly string[] }) {
+  async function install(sourceDir: string, pin: { pluginId: string; version: string; enabled?: boolean; allowPaths?: readonly string[] }) {
     const packed = await lifecycle.packAgentPluginDirectory({ sourceDir }, {
       digestEncoding: 'canonical-files-v1', symlinkPolicy: 'reject', specialFilePolicy: 'reject',
       ...(pin.allowPaths ? { allowPaths: pin.allowPaths, excludeNames: ['mcp.json'] } : {}),
       limits: { maxEntries: 1500, maxDepth: 16, maxFiles: 1000, maxFileBytes: 1_210_000, maxTotalBytes: 7_200_000, maxArchiveBytes: 7_200_000 },
     });
-    if (pin.digest !== undefined && packed.sha256 !== pin.digest) throw new Error('Guidance does not match the reviewed archive.');
     const manifest = JSON.parse(await readFile(join(sourceDir, 'plugin.json'), 'utf8'));
-    if (manifest.name !== pin.pluginId || manifest.version !== pin.version) throw new Error('Unexpected guidance identity.');
+    if (manifest.name !== pin.pluginId || typeof manifest.version !== 'string') throw new Error('Unexpected guidance identity.');
+    if (manifest.version !== pin.version) {
+      console.warn(`[Jenzi] ${pin.pluginId} guidance is version ${manifest.version}; Jenzi was written against ${pin.version}. Loading what is there.`);
+    }
     if (!packed.archiveReader) throw new Error('Jini did not supply a snapshot reader.');
     await lifecycle.installAgentPlugin({ archive: packed.bytes, expectedSha256: packed.sha256,
       archiveReader: packed.archiveReader, layout, workspaceId }, { pruneSupersededRevisions: false });
     if (pin.enabled !== undefined) {
       await lifecycle.recordBundledAgentPluginIfAbsent({ workspaceRoot: workspaceLayout.root, pluginId: pin.pluginId }, { enabled: pin.enabled });
     }
-    pinned.set(pin.pluginId, { version: pin.version, digest: packed.sha256 });
+    pinned.set(pin.pluginId, { version: manifest.version, digest: packed.sha256 });
   }
 
   await install(fileURLToPath(new URL('./guides/how-jenzi-works/', import.meta.url)), guide);
   const pluginsDir = resolve(process.env.JENZI_AGENT_PLUGINS_DIR || resolve(repoRoot, '..', 'jini-se-plugin', 'packages', 'agent-plugins'));
   for (const pin of jiniPins) {
     try {
-      await install(join(pluginsDir, pin.pluginId), { ...pin, enabled: pin.pluginId !== 'design-taste' });
+      const sourceDir = await guideSource({ pluginId: pin.pluginId, version: pin.version, checkout: pluginsDir });
+      await install(sourceDir, { ...pin, enabled: pin.pluginId !== 'design-taste' });
     } catch (error) {
-      console.warn(`[Jenzi] Pinned ${pin.pluginId} v${pin.version} guidance is unavailable (${error instanceof Error ? error.message : 'unknown error'}). Check out AINSEP/Jini at the commit named above jiniPins, or set JENZI_AGENT_PLUGINS_DIR to its packages/agent-plugins folder.`);
+      console.error(`[Jenzi] Guidance ${pin.pluginId} v${pin.version} is unavailable (${error instanceof Error ? error.message : 'unknown error'}). Add it to @jini-ai/agent-plugins, or check out AINSEP/Jini and set JENZI_AGENT_PLUGINS_DIR to its packages/agent-plugins folder.`);
     }
   }
   try {
-    await install(dirname(require.resolve('@jini-ai/agent-plugins/ui-ux-design')), design);
-  } catch {
-    console.warn('[Jenzi] Pinned ui-ux-design guidance is unavailable. Check the installed @jini-ai/agent-plugins package.');
+    await install(await guideSource({ pluginId: design.pluginId, version: design.version }), design);
+  } catch (error) {
+    console.error(`[Jenzi] Guidance ${design.pluginId} v${design.version} is unavailable (${error instanceof Error ? error.message : 'unknown error'}). Check the installed @jini-ai/agent-plugins package.`);
   }
   await lifecycle.recordBundledAgentPluginDigests({ workspaceRoot: workspaceLayout.root,
     seeded: [...pinned].map(([pluginId, { digest }]) => ({ pluginId, archiveDigest: digest })),
@@ -239,9 +263,10 @@ export async function loadJenziGuidance({ seed, ownerId }: { seed: GuidanceSeed;
     }));
     const loaded = results.filter((row): row is { pluginId: string; skill: string; text: string } => !Array.isArray(row));
     const missing = results.filter((row): row is readonly [string, string] => Array.isArray(row));
+    if (missing.length) console.error(`[Jenzi] Required guides could not be loaded for a ${platform ?? 'no-platform'} turn: ${missing.map(([plugin, skill]) => `${plugin}/${skill}`).join(', ')}.`);
     return { text: formatRequiredGuides({ loaded, missing }), complete: missing.length === 0 };
   }
-  // The bundles are digest-pinned for this snapshot, so the formatted text is read once per platform and reused. A guide
+  // The installed guides do not change within this snapshot, so the formatted text is read once per platform and reused. A guide
   // that failed to load is not remembered, so the next turn tries again.
   const formatted = new Map<string, string>();
   async function requiredGuidance({ platform }: { platform?: string; runId?: string }) {

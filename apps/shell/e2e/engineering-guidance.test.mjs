@@ -46,7 +46,7 @@ async function startFixture(t, { badPayload } = {}) {
       if (id === 'react' && badPayload === 'missing') continue;
       await cp(join(jiniPluginSource, id), join(source, id), { recursive: true });
     }
-    if (badPayload === 'digest') await writeFile(join(source, 'react', 'unreviewed.txt'), 'Change the canonical digest.');
+    if (badPayload === 'edited') await writeFile(join(source, 'react', 'unreviewed.txt'), 'Change the canonical digest.');
   } else {
     await symlink(jiniPluginSource, source, 'dir');
   }
@@ -87,7 +87,7 @@ test('scripted in-app task loads a pinned skill and classifies all five conseque
 
 for (const [name, badPayload] of [
   ['six pinned tools register by default and Design Taste is installed but off', undefined],
-  ['a wrong digest refuses only the affected pinned plugin', 'digest'],
+  ['an edited guide payload still loads, since guides are matched by name and version, not digest', 'edited'],
   ['a missing payload refuses only the affected pinned plugin', 'missing'],
 ]) {
   test(name, async t => {
@@ -100,7 +100,7 @@ for (const [name, badPayload] of [
     const installed = new Map((await call('agent_plugins.list', {})).map(row => [row.id, row]));
     for (const id of defaultPlugins) {
       const result = results.get(id);
-      if (id === 'react' && badPayload) {
+      if (id === 'react' && badPayload === 'missing') {
         assert.match(JSON.stringify(result), /UNKNOWN_TOOL/, 'The refused plugin must not register a tool');
         assert.equal(installed.has(id), false, 'The refused payload must not be installed');
         continue;

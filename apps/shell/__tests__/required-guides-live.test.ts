@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -9,13 +9,10 @@ const repoRoot = join(import.meta.dirname, '..', '..', '..');
 const pluginsDir = resolve(process.env.JENZI_AGENT_PLUGINS_DIR || resolve(repoRoot, '..', 'jini-se-plugin', 'packages', 'agent-plugins'));
 
 const present = existsSync(join(pluginsDir, 'react'));
+// A skipped test proves nothing: in CI the guides must be there (checkout or published package), so these never skip.
+const live = it.skipIf(!present && !process.env.CI);
 
-// A skipped test proves nothing: in CI a missing checkout (its checkout step may fail softly) must fail here.
-it.runIf(Boolean(process.env.CI))('has the pinned Jini guide checkout in CI', () => {
-  expect(present, `Missing ${pluginsDir}: the reviewed Jini guidance checkout is required in CI.`).toBe(true);
-});
-
-it.skipIf(!present)('puts the real guide text into an app turn for react and expo', async () => {
+live('puts the real guide text into an app turn for react and expo', async () => {
   const seed = await seedJenziGuidance({ dataDir: mkdtempSync(join(tmpdir(), 'jenzi-guides-')), repoRoot });
   const guidance = await loadJenziGuidance({ seed, ownerId: 'jenzi-operator' });
   for (const platform of ['react', 'expo']) {
@@ -27,7 +24,7 @@ it.skipIf(!present)('puts the real guide text into an app turn for react and exp
   expect(await guidance.requiredGuidance({ platform: 'expo', runId: 'test-run' })).toContain('### expo-rn / expo-project-structure');
 }, 60_000);
 
-it.skipIf(!present)('reads the guides once per platform and keeps the how-jenzi-works excerpt, not the whole guide', async () => {
+live('reads the guides once per platform and keeps the how-jenzi-works excerpt, not the whole guide', async () => {
   const seed = await seedJenziGuidance({ dataDir: mkdtempSync(join(tmpdir(), 'jenzi-guides-')), repoRoot });
   const guidance = await loadJenziGuidance({ seed, ownerId: 'jenzi-operator' });
   const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
@@ -45,4 +42,27 @@ it.skipIf(!present)('reads the guides once per platform and keeps the how-jenzi-
     expect(guidance.skillMenu('expo')).toContain('Available Expo skills:');
     expect(guidance.skillMenu('react')).toBe('');
   } finally { info.mockRestore(); }
+}, 60_000);
+
+live('loads a guide whose content and version differ from the version Jenzi was written against', async () => {
+  const copy = mkdtempSync(join(tmpdir(), 'jenzi-guides-copy-'));
+  for (const id of ['software-engineering', 'react', 'expo-rn']) cpSync(join(pluginsDir, id), join(copy, id), { recursive: true });
+  const skillFile = join(copy, 'react', 'skills', 'react', 'SKILL.md');
+  writeFileSync(skillFile, `${readFileSync(skillFile, 'utf8')}\n\nLOCAL-EDIT-MARKER\n`);
+  const manifestFile = join(copy, 'react', 'plugin.json');
+  writeFileSync(manifestFile, JSON.stringify({ ...JSON.parse(readFileSync(manifestFile, 'utf8')), version: '9.9.9' }));
+  const previous = process.env.JENZI_AGENT_PLUGINS_DIR;
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  process.env.JENZI_AGENT_PLUGINS_DIR = copy;
+  try {
+    const seed = await seedJenziGuidance({ dataDir: mkdtempSync(join(tmpdir(), 'jenzi-guides-')), repoRoot });
+    const guidance = await loadJenziGuidance({ seed, ownerId: 'jenzi-operator' });
+    const prompt = await guidance.requiredGuidance({ platform: 'react', runId: 'test-run' });
+    expect(prompt).toContain('LOCAL-EDIT-MARKER');
+    expect(prompt).not.toContain('could not be loaded');
+    expect(warn.mock.calls.flat().join(' ')).toMatch(/react guidance is version 9\.9\.9/);
+  } finally {
+    warn.mockRestore();
+    if (previous === undefined) delete process.env.JENZI_AGENT_PLUGINS_DIR; else process.env.JENZI_AGENT_PLUGINS_DIR = previous;
+  }
 }, 60_000);
