@@ -15,7 +15,8 @@ const directions = [
 test('Design adds an editable sample board with twelve rendered mobile screens in three directions', { timeout: 150_000 }, async t => {
   const { call, page, turn } = await actionFixture(t, { scratchRoot, sandbox: true });
   const { id } = await call('apps.create', { name: 'Sample design fixture', platform: 'react' });
-  const tab = await page('/design?app=' + id);
+  // The board and the isolated captures share the fixture's origin-bound launcher session.
+  const tab = await page('/design?app=' + id, { waitUntil: 'commit' });
   const errors = [];
   function watch(page) {
     page.on('pageerror', error => errors.push(error.message));
@@ -29,6 +30,10 @@ test('Design adds an editable sample board with twelve rendered mobile screens i
     });
   }
   watch(tab);
+  // Keep the optional stylesheet offline. Other failures, including every shell 400, still fail the case.
+  await tab.context().route(url => url.origin === 'https://fonts.googleapis.com' && url.pathname === '/css2',
+    route => route.request().resourceType() === 'stylesheet'
+      ? route.fulfill({ contentType: 'text/css', body: '' }) : route.fallback());
   await tab.setViewportSize({ width: 1840, height: 2180 });
   await tab.getByRole('heading', { name: 'Design', exact: true }).waitFor();
   // Excalidraw renders sketch labels to a canvas, not the DOM.
@@ -42,7 +47,7 @@ test('Design adds an editable sample board with twelve rendered mobile screens i
   });
 
   await tab.getByRole('button', { name: 'Add sample designs', exact: true }).click({ timeout: 8000 });
-  await tab.getByRole('heading', { name: 'Samples: black and white', exact: true }).waitFor();
+  await tab.getByRole('button', { name: 'Board: Samples: black and white', exact: true }).waitFor();
   const boardId = new URL(tab.url()).searchParams.get('board');
   assert.ok(boardId, 'The new board is opened');
   const board = await call('design.board.open', { id, boardId });

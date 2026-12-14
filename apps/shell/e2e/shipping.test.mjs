@@ -155,10 +155,14 @@ test('connects and reloads a verified GitHub credential without exposing it', { 
     'Save skipped fake provider verification');
   assert.equal(github.writes().length, 0);
   await shot(tab, 'github-connected');
+  // Close the receipt stream and Vite reconnect client before stopping the old shell. Open
+  // a clean launcher-bound context so the two rows must come from the restarted profile.
+  await tab.context().close();
   await fx.restartShell();
-  await tab.reload();
-  await tab.getByText('Replace token', { exact: true }).last().waitFor();
-  assert.equal(await tab.getByText('Replace token', { exact: true }).count(), 2);
+  const reloaded = await page();
+  const replacements = reloaded.getByText('Replace token', { exact: true });
+  await replacements.nth(1).waitFor();
+  assert.equal(await replacements.count(), 2);
   const list = await available('shipping.connections');
   assert.equal(list.status, 200);
   const sealed = await readFile(join(fx.profile, 'secrets.json'), 'utf8');
