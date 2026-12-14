@@ -203,8 +203,6 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
       </Suspense> },
     { id: 'trash', description: 'Restore or permanently delete removed work', nav: { label: 'Trash', group: administration, order: 30 },
       render: () => <Trash /> },
-    { id: 'templates', description: 'Templates',
-      render: () => <section className="jini-page"><PageHeader title="Templates" /></section> },
     { id: 'dashboard', description: 'Dashboard', nav: { label: 'Dashboard', order: 0 }, render: dashboard },
     { id: 'agent-chat', description: 'Chat with the Jenzi agent', render: dashboard },
   ];

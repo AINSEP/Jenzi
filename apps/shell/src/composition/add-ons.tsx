@@ -24,7 +24,7 @@ export function buildAddOnPanels({ focusedPlugin, onRefresh, loadingLabel }: {
       nav: { label: 'Skills', group, order: 42 },
       render: () => <Suspense fallback={<p role="status">{loadingLabel}</p>}><Skills /></Suspense> },
     { id: 'integrations', description: 'Manage remote MCP servers and their tool access',
-      nav: { label: 'Integrations', group, order: 43, soon: true, soonPreviewable: true },
+      nav: { label: 'Integrations', group, order: 43 },
       render: () => <Suspense fallback={<p role="status">{loadingLabel}</p>}><Integrations /></Suspense> },
   ];
 }

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture } from './action-fixture.mjs';
@@ -46,7 +47,9 @@ test('Settings switches the language and theme, persists them and shows agent in
   assert.equal(await tab.getByRole('radio', { name: /^English/ }).count(), 0, 'The Language body stays hidden on another tab');
   await tab.getByRole('tab', { name: 'About' }).click();
   await tab.waitForURL(/\/settings\?tab=about$/);
-  await tab.getByText('0.0.0', { exact: true }).waitFor();
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.notEqual(version, '0.0.0', 'About shows a real version, not the placeholder');
+  await tab.getByText(version, { exact: true }).waitFor();
   assert.equal(await tab.getByRole('button', { name: 'Rescan local agents' }).count(), 0, 'The AI agent body stays hidden on About');
   // A deep link opens that tab directly.
   const deep = await page('/settings?tab=interface');

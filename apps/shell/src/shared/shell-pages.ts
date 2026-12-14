@@ -8,7 +8,7 @@ export const addonsPaths = { skills: '/addons/skills', integrations: '/addons/in
 
 export const pagePaths = {
   dashboard: '/', apps: '/apps', 'agent-chat': '/agent-chat', chat: '/chat', workspace: '/workspace',
-  design: '/design', templates: '/templates', settings: '/settings', appearance: '/appearance', secrets: '/secrets', trash: '/trash', 'app-admin': '/app-admin',
+  design: '/design', settings: '/settings', appearance: '/appearance', secrets: '/secrets', trash: '/trash', 'app-admin': '/app-admin',
   ship: '/ship', expo: '/expo', observability: '/observability', plugins: '/plugins', 'agent-plugins': '/agent-plugins', ...addonsPaths,
 } as const;
 export type PageId = keyof typeof pagePaths;

@@ -205,7 +205,7 @@ test('two-tab sidebar: the App admin rows retain their section across React and 
   assert.equal(await sectionRow(panel, 'App settings').getAttribute('aria-current'), 'page');
 });
 
-test('two-tab sidebar: the Jenzi tab opens the live Add-ons pages and only Integrations shows Soon', { timeout: 120_000 }, async t => {
+test('two-tab sidebar: the Jenzi tab opens the live Add-ons pages and none shows Soon', { timeout: 120_000 }, async t => {
   const { tab, tabs, panel, url } = await sidebarPage(t, () => '/');
   await tabs.waitFor(visible);
   await panel.getByText('Add-ons', { exact: true }).waitFor(visible);
@@ -219,9 +219,7 @@ test('two-tab sidebar: the Jenzi tab opens the live Add-ons pages and only Integ
   ];
   for (const [label, path, control] of pages) {
     const row = sectionRow(panel, label);
-    const soon = label === 'Integrations';
-    assert.equal(await row.getAttribute('data-soon'), soon ? 'Soon' : null);
-    if (soon) assert.notEqual(await row.evaluate(el => getComputedStyle(el, '::after').content), 'none');
+    assert.equal(await row.getAttribute('data-soon'), null, label + ' works, so it has no Soon tag');
     await row.click();
     await tab.waitForURL(url + path);
     await main.getByRole('heading', { name: label, exact: true }).waitFor(visible);

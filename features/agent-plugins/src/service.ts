@@ -14,6 +14,25 @@ function assertManifest(text: string | undefined) {
   if (!result.ok) throw new AgentPluginError('AGENT_PLUGIN_INVALID_MANIFEST', result.errors.join(' '));
 }
 
+const versionParts = (version: string | null) => (version ?? '').split(/[.+-]/).map(part => Number.parseInt(part, 10) || 0);
+function newer(a: AgentPluginRow, b: AgentPluginRow) {
+  // The copy that ships with Jenzi is the one the app loads; otherwise the higher version wins.
+  if ((a.origin === 'bundled') !== (b.origin === 'bundled')) return a.origin === 'bundled';
+  const [x, y] = [versionParts(a.version), versionParts(b.version)];
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+  return false;
+}
+
+/** The store keeps every installed copy of a plugin; the page and the agent see one row per plugin. */
+export function onePerPlugin(rows: readonly AgentPluginRow[]): AgentPluginRow[] {
+  const chosen = new Map<string, AgentPluginRow>();
+  for (const row of rows) {
+    const current = chosen.get(row.pluginId);
+    if (!current || newer(row, current)) chosen.set(row.pluginId, row);
+  }
+  return [...chosen.values()].sort((a, b) => a.pluginId.localeCompare(b.pluginId));
+}
+
 /**
  * The rules, over any store. A linked plugin is a face: the regular plugin's switch is the only switch,
  * the face mirrors it, and an attempt to flip the face is refused with AGENT_PLUGIN_LINKED.
@@ -24,12 +43,12 @@ export function createAgentPluginsService({ store, providers, readFolderManifest
   readFolderManifest?: (folder: string) => Promise<string | undefined>;
 }): AgentPluginsService {
   async function find(pluginId: string): Promise<AgentPluginRow> {
-    const row = (await store.list()).find(item => item.pluginId === pluginId);
+    const row = onePerPlugin(await store.list()).find(item => item.pluginId === pluginId);
     if (!row) throw new AgentPluginError('AGENT_PLUGIN_NOT_INSTALLED', `No agent plugin named "${pluginId}" is installed.`);
     return row;
   }
   const service: AgentPluginsService = {
-    list: () => store.list(),
+    list: async () => onePerPlugin(await store.list()),
     async installFolder(path) {
       const { readFile } = await import('node:fs/promises');
       const { join } = await import('node:path');
@@ -57,7 +76,7 @@ export function createAgentPluginsService({ store, providers, readFolderManifest
       await store.remove(pluginId);
     },
     async isLinked(pluginId) {
-      return Boolean((await store.list()).find(item => item.pluginId === pluginId)?.providerPlugin);
+      return Boolean(onePerPlugin(await store.list()).find(item => item.pluginId === pluginId)?.providerPlugin);
     },
     async syncLinked() {
       const rows = await store.list();
