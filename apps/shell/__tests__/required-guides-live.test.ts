@@ -8,7 +8,14 @@ import { loadJenziGuidance, seedJenziGuidance } from '../server/agent-guidance.t
 const repoRoot = join(import.meta.dirname, '..', '..', '..');
 const pluginsDir = resolve(process.env.JENZI_AGENT_PLUGINS_DIR || resolve(repoRoot, '..', 'jini-se-plugin', 'packages', 'agent-plugins'));
 
-it.skipIf(!existsSync(join(pluginsDir, 'react')))('puts the real guide text into an app turn for react and expo', async () => {
+const present = existsSync(join(pluginsDir, 'react'));
+
+// A skipped test proves nothing: in CI a missing checkout (its checkout step may fail softly) must fail here.
+it.runIf(Boolean(process.env.CI))('has the pinned Jini guide checkout in CI', () => {
+  expect(present, `Missing ${pluginsDir}: the reviewed Jini guidance checkout is required in CI.`).toBe(true);
+});
+
+it.skipIf(!present)('puts the real guide text into an app turn for react and expo', async () => {
   const seed = await seedJenziGuidance({ dataDir: mkdtempSync(join(tmpdir(), 'jenzi-guides-')), repoRoot });
   const guidance = await loadJenziGuidance({ seed, ownerId: 'jenzi-operator' });
   for (const platform of ['react', 'expo']) {
