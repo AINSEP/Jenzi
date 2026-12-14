@@ -14,6 +14,15 @@ describe('agent write_files batch size', () => {
   });
   it('refuses too many files', () => {
     const files = Array.from({ length: maxAgentBatchFiles + 1 }, (_, i) => ({ path: `core/f${i}.ts`, content: '' }));
-    expect(agentWriteBatchError(files)).toMatch(/at most 10 files/);
+    expect(agentWriteBatchError(files)).toMatch(/at most 25 files/);
+  });
+  it('lets a whole feature of 25 small files go in one call, so screens are not merged into one file', () => {
+    expect(maxAgentBatchFiles).toBe(25);
+    const files = Array.from({ length: 25 }, (_, i) => ({ path: `mobile/src/features/f${i}/View.tsx`, content: 'x'.repeat(1_500) }));
+    expect(agentWriteBatchError(files)).toBeUndefined();
+  });
+  it('keeps the byte limit even with few files', () => {
+    expect(maxAgentBatchBytes).toBe(48_000);
+    expect(agentWriteBatchError([{ path: 'core/a.ts', content: 'x'.repeat(maxAgentBatchBytes + 1) }])).toMatch(/nothing was saved/);
   });
 });

@@ -4,7 +4,7 @@
  * ended the first Stillwave build). A limit with a clear message teaches the assistant to save in steps.
  */
 export const maxAgentBatchBytes = 48_000;
-export const maxAgentBatchFiles = 10;
+export const maxAgentBatchFiles = 25;
 
 export function agentWriteBatchError(entries: readonly unknown[]): string | undefined {
   let bytes = 0;

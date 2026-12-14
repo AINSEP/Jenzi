@@ -25,6 +25,7 @@ import { createDurableJsonFile, createNodeDurableJsonPorts } from '@jini-ai/plat
 import { listProcessSnapshots, stopProcesses, waitForProcessExit } from '@jini-ai/platform/process';
 import { buildToolCatalogQuery, createMemoryCatalogStoreFactory } from '@jini-ai/registry/tool-catalog-builder';
 import { createTurnTrace } from './turn-trace.ts';
+import { withStreamLiveness } from './stream-liveness.ts';
 import { createAgentSessions, sessionKey } from './agent-sessions.ts';
 import { agyBridgeServer, createAgySetup } from './agy-setup.ts';
 
@@ -403,7 +404,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       ? `${currentScope} ${scope.replyLength ? replyGuidance[scope.replyLength] : ''}\n\n${runPrompt}` : runPrompt;
   }
 
-  function collectNativeOutput({ timing, turn: { onEvent, onProgress, scope }, onToolActivity }: {
+  function collectNativeOutput({ timing, turn: { onEvent, scope }, onToolActivity }: {
     timing: AttemptTiming; turn: Turn; onToolActivity: () => void;
   }, { observeNativeTool }: { observeNativeTool?: ObserveNativeTool } = {}) {
     let text = '';
@@ -424,7 +425,6 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         afterTool = true;
         onToolActivity();
       }
-      if ((payload.type === 'text_delta' || payload.type === 'thinking_delta') && payload.delta) onProgress();
       if (payload.type === 'text_delta' && payload.delta) recordText({ chunk: payload.delta, ts });
       else if (['tool_use', 'tool_result', 'thinking_delta', 'usage'].includes(payload.type)) {
         const translated = translateRunAgentPayload({ payload });
@@ -509,7 +509,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     if (signal.aborted) cancel();
     const output = collectNativeOutput({ timing, turn, onToolActivity }, { observeNativeTool });
     try {
-      const stream = await daemon.lifecycle.stream({ runId, onEvent: output.record });
+      const stream = await daemon.lifecycle.stream({ runId, onEvent: withStreamLiveness(onProgress, output.record) });
       try {
         return await concludeAttempt({ daemon, runId, signal, resumeSessionId, output, didWork: () => activity, agentId });
       } finally {

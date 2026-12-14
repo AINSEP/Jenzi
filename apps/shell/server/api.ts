@@ -17,6 +17,7 @@ import type { AgentEvent } from '@jini-ai/chat/core';
 import { formatIncidentCopy, NOOP_OPERATION_TRACKER } from '@jini-ai/core/errors/reporter';
 import { createSseStream } from '@jini-ai/core/contracts/server';
 import { createInactivityWatchdog } from '@jini-ai/daemon';
+import { turnLimitMs } from './turn-limit.ts';
 import { sendWebResponse } from '@jini-ai/http-kit/node-bridge';
 import { createConfirmationStore, renderConfirmationDocument } from '@jini-ai/ui/mcp-ui/surfaces';
 import { appFaces, FacesManifestError, summaryFaces, appIdPattern, engineNames, phonePreviewOperation, type AgentReply, type EngineId, type EngineSelection, type PreviewArtifact, type PreviewRuntimeReport, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
@@ -569,6 +570,8 @@ export async function createApi({ storeFixture, scopedWorkspace, dataDir, repoRo
     const idle = new AbortController();
     const watchdog = createInactivityWatchdog({ timeoutMs: 180_000,
       onTimeout: () => idle.abort(new Error('The engine made no progress for three minutes.')) });
+    const turnLimit = turnLimitMs(process.env);
+    const turnTimer = setTimeout(() => idle.abort(new Error(`This turn ran longer than ${Math.round(turnLimit / 60_000)} minutes and was stopped.`)), turnLimit);
     const signal = AbortSignal.any([requestSignal, idle.signal]);
     const onProgress = () => { if (!signal.aborted) watchdog.noteActivity({}); };
     const scope: ChatScope = { replyLength, onLanding: onWindowEvent, onTerminal: onWindowEvent, windowId, userMessage: message ?? prompt,
@@ -611,6 +614,7 @@ export async function createApi({ storeFixture, scopedWorkspace, dataDir, repoRo
       result = { text: '', ...failure, workspace: scope.workspace?.updated, app: scope.workspace?.renamedApp };
     } finally {
       watchdog.cancel({});
+      clearTimeout(turnTimer);
       if (id && scope.designTurn?.edits.size && !shutdown.signal.aborted) {
         try {
           await projects.design.finishTurn(id, scope.designTurn, AbortSignal.any([shutdown.signal, AbortSignal.timeout(5_000)]));
