@@ -42,7 +42,7 @@ jobs:
       - id: bundles
         continue-on-error: true
         uses: actions/checkout@v4
-        with: {repository: AINSEP/Jini, path: jini-se-plugin, ref: 2f25bd81137e02c3a5fd4dcb3b1c139bcdaf45ac, persist-credentials: false}
+        with: {repository: AINSEP/Jini, path: jini-se-plugin, ref: 445510f911681f764dea21c0b885ee941a85bfb1, persist-credentials: false}
       - name: Engine-free eval harness and discovery
         if: matrix.shard == 0
         run: node --test development/ci/suite-plan.test.mjs evals/lib/chat-check.selftest.mjs

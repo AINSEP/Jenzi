@@ -13,16 +13,16 @@ import { readBootIdentity, withFileLock } from '@jini-ai/platform/fs/file-lock';
 export const guidanceWorkspaceId = 'jenzi-guidance';
 export const guidanceRoot = (dataDir: string) => join(dataDir, 'agent', 'guidance');
 const workspaceId = guidanceWorkspaceId;
-// canonical-files-v1 digests of the reviewed Jini payloads at AINSEP/Jini 2f25bd811 (branch software-engineering-plugin-0.3.0).
+// canonical-files-v1 digests of the reviewed Jini payloads at AINSEP/Jini 445510f91 (branch software-engineering-plugin-0.3.0).
 // CI checks out the same commit (.github/workflows/ci.yml). Move both together after reviewing the payload diff.
 const jiniPins = [
-  { pluginId: 'software-engineering', version: '0.4.1', digest: '34613df3c98dac205e168418d18d57738bace92694f0068ed9681095bcf748d4' },
-  { pluginId: 'react', version: '0.1.0', digest: 'bdfa5a708b5758418de1c86d5de021e598c735a3c836c80664edb1352a84f543' },
-  { pluginId: 'expo-rn', version: '0.1.0', digest: '5cf0513a404cc2092c43a98e5e9da6e2f3e9e4643de187edd6e41844d4ad7081' },
-  { pluginId: 'design-taste', version: '0.2.0', digest: 'fc81bb5006417ef50d73c151d7e8546830424be0036d2c5ed9377792bb90b95e' },
-  { pluginId: 'database', version: '0.1.0', digest: '483f370304c5c7833dd76d38fbceb35b75d08a48d7881876f3e93919eaba6170' },
-  { pluginId: 'operations', version: '0.1.0', digest: '37dfa3fcba78f2301edbdf4045b500158250191f4984fe1ebd683d3b3258c59d' },
-  { pluginId: 'ai-engineering', version: '0.1.0', digest: '537ca77e6b885ec0a58c2548ec101dc9fd00487508f4b4008cfe561146f191bb' },
+  { pluginId: 'software-engineering', version: '0.4.2', digest: '42c4ada3a4bc1622e1e62d87d24e510e9dee7b475f93a32f91c4c55ad3b9f360' },
+  { pluginId: 'react', version: '0.1.1', digest: 'be73eef5d7ca0f8eb8e4ba1cebbc7938046f8d606572f33140f5a6d942be5dfd' },
+  { pluginId: 'expo-rn', version: '0.1.0', digest: 'ec4c7c096164b9ac75d828e212d27f9a16e2ce4be98da3d967c88a734f1e58d5' },
+  { pluginId: 'design-taste', version: '0.3.0', digest: '2c6d07ab436af48e0d5bc4b169a7ec2207c3651fdf017eb5f0bd4802738214a2' },
+  { pluginId: 'database', version: '0.1.0', digest: '3a8cab80cf9233bdc58efa9e59eae53ed7e11d4f075979e97e268e9b9879c734' },
+  { pluginId: 'operations', version: '0.1.0', digest: '82fcf1c13164e4857e5728f1009533b4c891e5b40c36dbd13bbfc329e9b4b1d3' },
+  { pluginId: 'ai-engineering', version: '0.1.0', digest: 'ab1d0a413d78172acd92421ae052d4933d936427e910381f298d36118c41b899' },
 ] as const;
 const design = {
   pluginId: 'ui-ux-design', version: '0.7.2',
@@ -53,11 +53,13 @@ const platformSkills: Partial<Record<string, readonly (readonly [string, string]
   vue: [['software-engineering', 'coding-foundations']],
 };
 
+const toolIdOf = (pluginId: string) => `agent_plugin_${pluginId.replaceAll('-', '_')}`;
+
 /** The per-platform structure brief for a workspace turn, limited to guidance tools registered this boot. */
 export function platformGuidancePrompt({ platform, toolIds, expoSkills = [] }: { platform?: string; toolIds: readonly string[]; expoSkills?: readonly string[] }) {
   const registered = new Set(toolIds);
   const reads = (platformSkills[platform ?? ''] ?? [])
-    .filter(([pluginId]) => registered.has(`agent_plugin_${pluginId.replaceAll('-', '_')}`))
+    .filter(([pluginId]) => registered.has(toolIdOf(pluginId)))
     .map(([pluginId, skill]) => pointer(pluginId, skill));
   // The active, digest-checked plugin supplies the whole menu. Load Markdown only for the skills a task needs.
   const mobile = (platform === 'expo' || platform === 'linked') && registered.has('agent_plugin_expo_rn');
@@ -65,6 +67,29 @@ export function platformGuidancePrompt({ platform, toolIds, expoSkills = [] }: {
   return reads.length
     ? `Before you create or restructure code in this ${platform} app, read its structure guidance: ${reads.join(', ')}. Follow it over generic habits.${menu}`
     : '';
+}
+
+// Owner 12-14 ("Why would opening those be optional?"): the Stillwave build read only ui-ux-design and never saw the
+// core/ and faces layout. Every app turn now gets the Jenzi guide, the software-engineering router and the platform's
+// structure skills in its system prompt, so reading them is not something the model can skip.
+const requiredEverywhere = [['how-jenzi-works', 'how-jenzi-works'], ['software-engineering', 'software-engineering']] as const;
+
+/** The [plugin, skill] guides an app turn must carry: the Jenzi guide, the engineering router, then the platform's structure skills. */
+export function requiredGuideReads({ platform }: { platform?: string }): (readonly [string, string])[] {
+  const all = [...requiredEverywhere, ...(platformSkills[platform ?? ''] ?? [])];
+  return all.filter(([plugin, skill], index) => all.findIndex(([otherPlugin, otherSkill]) => otherPlugin === plugin && otherSkill === skill) === index);
+}
+
+/** The system-prompt block holding the guides' text. A guide that could not load is named, so the model must say so instead of guessing. */
+export function formatRequiredGuides({ loaded, missing }: {
+  loaded: readonly { pluginId: string; skill: string; text: string }[]; missing: readonly (readonly [string, string])[];
+}) {
+  const blocks = loaded.map(({ pluginId, skill, text }) => `### ${pluginId} / ${skill}\n${text.trim()}`);
+  const gaps = missing.map(([pluginId, skill]) => `${pluginId} / ${skill}`);
+  return [
+    blocks.length ? `REQUIRED GUIDES, already loaded for this turn. Follow them over generic habits and do not skip them. Shared rules and logic go in core/, never in a face.\n\n${blocks.join('\n\n')}` : '',
+    gaps.length ? `These required guides could not be loaded in this Jenzi install: ${gaps.join(', ')}. Tell the owner this in your first reply, and do not guess the app layout they would have described.` : '',
+  ].filter(Boolean).join('\n\n');
 }
 
 export const ownerApprovalInstruction = 'Ask the owner before you download, publish, send, spend, or delete, including with native tools. State the exact action, source or destination, scope, and expected cost if relevant. Wait for explicit approval of those details. If denied, unanswered, or the details change, do not act. Ordinary local edits and builds that do not need downloads may proceed.';
@@ -178,8 +203,26 @@ export async function loadJenziGuidance({ seed, ownerId }: { seed: GuidanceSeed;
   const toolIds = registrations.map(({ descriptor }) => descriptor.id);
   const expoSkills = sources.find(source => source.pluginId === 'expo-rn')?.skills.map(skill => skill.name).sort() ?? [];
   const refs = await lifecycle.resolveAgentPluginRefs({ workspaceLayout, pluginRefIds: sources.map(({ pluginId }) => pluginId) });
+  const byToolId = new Map(registrations.map(registration => [registration.descriptor.id, registration]));
+  /** Read the required guides through the same gate and handler the model's own read would use, so a disabled plugin stays off. */
+  async function requiredGuidance({ platform, runId }: { platform?: string; runId: string }) {
+    const loaded: { pluginId: string; skill: string; text: string }[] = [];
+    const missing: (readonly [string, string])[] = [];
+    const principal = { id: ownerId, roles: ['owner'] };
+    for (const [pluginId, skill] of requiredGuideReads({ platform })) {
+      const registration = byToolId.get(toolIdOf(pluginId));
+      const context = { executionId: `guidance-${pluginId}-${skill}`, principal, run: { id: runId }, input: { skill }, signal: AbortSignal.timeout(5_000) };
+      try {
+        if (!registration || await registration.policy.authorize({ principal, run: context.run, tool: registration.descriptor, input: context.input }) !== 'allow') throw new Error('unavailable');
+        const result = await registration.handler(context, {}) as { guidance?: unknown; skillName?: unknown };
+        if (result.skillName !== skill || typeof result.guidance !== 'string' || !result.guidance.length) throw new Error('empty');
+        loaded.push({ pluginId, skill, text: result.guidance });
+      } catch { missing.push([pluginId, skill]); }
+    }
+    return formatRequiredGuides({ loaded, missing });
+  }
   const navigationHint = refs.ok && refs.promptPrefix ? refs.promptPrefix : `Available guidance tool IDs: ${toolIds.join(', ')}.`;
-  return { registrations, toolIds, platformPrompt: (platform?: string) => platformGuidancePrompt({ platform, toolIds, expoSkills }), prompt: toolIds.length
+  return { registrations, toolIds, requiredGuidance, platformPrompt: (platform?: string) => platformGuidancePrompt({ platform, toolIds, expoSkills }), prompt: toolIds.length
     ? `Use execute_readonly_delegated_tool to load guidance when it applies. Before building or restyling any screen, read ui-ux-design and the relevant skills from agent_plugin_ui_ux_design. For a software engineering task, use the engineering router or a relevant named skill. For work inside Jenzi, use the Jenzi guide. ${navigationHint}`
     : '' };
 }

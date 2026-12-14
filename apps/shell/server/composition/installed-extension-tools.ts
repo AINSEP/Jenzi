@@ -26,6 +26,7 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
   let guidanceIds = '';
   let guidancePrompt = '';
   let platformPrompt: (platform?: string) => string = () => '';
+  let requiredGuidance: (input: { platform?: string; runId: string }) => Promise<string> = async () => '';
   const guidance = createSkillRefresher({
     load: async () => guidanceSeed ? [await loadJenziGuidance({ seed: guidanceSeed, ownerId })] : [],
     replace: ({ tools: [snapshot] }) => {
@@ -39,6 +40,7 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
       guidanceIds = ids;
       guidancePrompt = snapshot?.prompt ?? '';
       platformPrompt = snapshot?.platformPrompt ?? (() => '');
+      requiredGuidance = snapshot?.requiredGuidance ?? (async () => '');
       return changed;
     },
   });
@@ -96,11 +98,12 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
   return {
     federation,
     structureFor: (platform: string) => platformPrompt(platform),
-    /** General guidance navigation, plus the structure skills for the workspace's platform when one is given. */
+    /** General guidance navigation. For an app turn (a platform is given) it also carries the required guides' text, so reading them is not optional. */
     async guidancePrompt(platform?: string) {
       await refreshGuidance();
-      const structure = platformPrompt(platform);
-      return structure ? `${guidancePrompt} ${structure}` : guidancePrompt;
+      if (!platform) return guidancePrompt;
+      const required = await requiredGuidance({ platform, runId: 'turn-guidance' });
+      return required ? `${guidancePrompt} ${required}` : guidancePrompt;
     },
     async prepare({ onConfirm }: Pick<AgentToolScope, 'onConfirm'> = {}) {
       await Promise.all([refreshSkills(), refreshGuidance()]);

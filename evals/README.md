@@ -6,7 +6,7 @@ Run **one file at a time on the owner's Mac** from the Jenzi checkout. Every rea
 
 - Use Node 24, the workspace's pinned pnpm and an installed Jenzi checkout. Install Chromium with `corepack pnpm -C apps/shell exec playwright install chromium` if needed.
 - Check that `codex login status` reports a ChatGPT login. The runner checks this too. It removes API key and token overrides from its process.
-- For the reviewed guidance bundles, use a sibling `../jini-se-plugin` checkout of AINSEP/Jini at `2f25bd81137e02c3a5fd4dcb3b1c139bcdaf45ac`, or point `JENZI_AGENT_PLUGINS_DIR` at that revision's `packages/agent-plugins`.
+- For the reviewed guidance bundles, use a sibling `../jini-se-plugin` checkout of AINSEP/Jini at `445510f911681f764dea21c0b885ee941a85bfb1`, or point `JENZI_AGENT_PLUGINS_DIR` at that revision's `packages/agent-plugins`.
 - Start below a one-minute load of 40. Above 40 the runner refuses to start and pauses between cases. Each case starts a disposable Jenzi profile outside the checkout with its own port range (5820–5829). Leave those ports free.
 - Chromium opens headed by default. The optional `--headless` flag keeps the same Mac-only restrictions. The driver chooses the local CLI and model in the chat UI, preferring `gpt-6.2-sol` when offered, otherwise the first concrete model. A dropped selection fails the case. There is no provider fallback.
 - The creation checks can approve the standard Preview package or Expo download. Phone preview uses the local network. Use a trusted LAN and allow time for a cold SDK install.
