@@ -34,9 +34,9 @@ export function renderVuePreview(host: WebRenderHost, files: Record<string, stri
   return renderWebPreview(host, files, { platform: 'vue', runtimeAsset });
 }
 
-/** Bundle virtual source and the platform's allowed runtime imports. */
-async function renderWebPreview({ root, resolveRuntime, dependencyNames, packageNameForImport, errorScript, storageScript }: WebRenderHost,
-  files: Record<string, string>, entry: WebEntry): Promise<string | null> {
+// Compile once through the same virtual filesystem and pinned import policy for all web outputs.
+async function compileWebBundle({ root, resolveRuntime, dependencyNames, packageNameForImport }: WebRenderHost,
+  files: Record<string, string>, entry: WebEntry) {
   if (!Object.keys(files).length) return null;
   const deps = entry.platform === 'react' ? entry.deps : undefined;
   const names = deps ? await dependencyNames(deps) : new Set<string>();
@@ -111,6 +111,21 @@ async function renderWebPreview({ root, resolveRuntime, dependencyNames, package
   });
   const script = bundle.outputFiles.find(({ path }) => path.endsWith('.js'))?.text ?? '';
   const style = bundle.outputFiles.find(({ path }) => path.endsWith('.css'))?.text ?? '';
+  return { script, style };
+}
+
+/** Public assets use the production entry, without Preview's storage, diagnostics or script wrapper. */
+export function compileReactAssets(host: WebRenderHost, files: Record<string, string>, deps: string, layout: WebLayout) {
+  return compileWebBundle(host, files, { platform: 'react', deps, layout, standalone: true });
+}
+
+/** Bundle virtual source and the platform's allowed runtime imports. */
+async function renderWebPreview(host: WebRenderHost,
+  files: Record<string, string>, entry: WebEntry): Promise<string | null> {
+  const result = await compileWebBundle(host, files, entry);
+  if (!result) return null;
+  const { script, style } = result;
+  const { errorScript, storageScript } = host;
   if (entry.platform === 'react' && entry.standalone) {
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Web app</title><style>${style.replace(/<\/style/gi, '<\\/style')}</style></head><body><div id="root"></div><script>${script.replace(/<\/script/gi, '<\\/script')}</script></body></html>`;
   }

@@ -15,6 +15,9 @@ export const allAppsValue = '__all';
 export const routeAppId = (pathname: string, query: URLSearchParams) =>
   carriesAppId(shellPage(pathname)) ? query.get('app') ?? undefined : undefined;
 
+export const mobileStoreFixture = (app: AppSummary) => import.meta.env?.JENZI_STORE_FIXTURE === true &&
+  !app.facesError && (app.faces ?? platformFaces(app.platform)).mobile;
+
 function appSections(app: AppSummary, pathname: string, query: URLSearchParams): AppSection[] {
   const workspace = pathname === pagePaths.workspace;
   const preview = workspace && query.get('tab') === 'preview';
@@ -29,7 +32,7 @@ function appSections(app: AppSummary, pathname: string, query: URLSearchParams):
   }
   sections.push({ id: 'app-secrets', label: 'Secrets', href: pagePaths.secrets + '?app=' + encodeURIComponent(app.id),
     icon: 'key-2-line', active: pathname === pagePaths.secrets });
-  if (hasReactWeb(app)) sections.push({ id: 'app-ship', label: 'Ship', href: shippingPath(app.id),
+  if (hasReactWeb(app) || mobileStoreFixture(app)) sections.push({ id: 'app-ship', label: 'Ship', href: shippingPath(app.id),
     icon: 'rocket-line', active: pathname === pagePaths.ship });
   const adminSection = pathname === pagePaths['app-admin'] ? appAdminSection(query.get('section')) : undefined;
   const localAdmin = pathname === pagePaths['app-admin'] && query.get('local') === '1';

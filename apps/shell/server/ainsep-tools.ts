@@ -137,7 +137,10 @@ export async function loadAinsepTools() {
   } finally { await catalog.close(); }
 }
 
-export function ainsepRun(initial: ToolDescriptor[], reportRefreshError: (error: unknown) => void) {
+export function ainsepRun(initial: ToolDescriptor[], reportRefreshError: (error: unknown) => void,
+  mode: 'general' | 'protected-release' = 'general') {
+  const protectedRelease = mode === 'protected-release';
+  if (protectedRelease) initial = [];
   let session: ReturnType<typeof connect> | undefined;
   let closed = false;
   let dirty = false;
@@ -167,6 +170,7 @@ export function ainsepRun(initial: ToolDescriptor[], reportRefreshError: (error:
   }
 
   return {
+    protectedRelease,
     async catalog() {
       await refreshWork;
       const { search, describe } = catalog;
@@ -180,6 +184,8 @@ export function ainsepRun(initial: ToolDescriptor[], reportRefreshError: (error:
     },
     async descriptor(id: string) { await refreshWork; return current.get(id); },
     async call(id: string, input: unknown, readOnly: boolean, signal: AbortSignal) {
+      // Even purportedly read-only tools may wrap clicks or form submission.
+      if (protectedRelease) throw new ToolInputError({ message: 'Use the owner’s release card.' });
       if (closed) throw new ToolInputError({ message: 'This browser session has ended.' });
       if (!browserObject(input)) throw new ToolInputError({ message: 'Browser tool arguments must be an object.' });
       signal.throwIfAborted();

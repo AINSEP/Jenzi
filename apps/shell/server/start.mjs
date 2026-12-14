@@ -36,11 +36,12 @@ export async function startupPhase(phase, work) {
  * linkedPreview?: import('./composition/slices/preview.ts').LinkedPreviewListeners, agyConfigHome?: string, repoRoot?: string,
  * pluginSurfaceHandlers?: import('./composition/slices/plugins.ts').PluginSurfaceHandlers, skillFetch?: typeof fetch, externalMcpTestOrigin?: string,
  * readMemorySnapshot?: import('./composition/observability.ts').ReadMemorySnapshot,
+ * storeFixture?: import('./composition/slices/store-publishing.ts').StoreFixtureHost,
  * shippingTransport?: import('./composition/slices/shipping.ts').ShippingTransport,
  * providerAdapters?: import('@jini-ai/agent-runtime/providers/tool-turn').ProviderTurnAdapters,
  * engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>> }} options */
 export async function startShell({
-  scopedWorkspace = false, defaultDataDir = join(homedir(), '.jenzi', 'workspace'),
+  storeFixture, scopedWorkspace = false, defaultDataDir = join(homedir(), '.jenzi', 'workspace'),
   folderPicker = createNativeFolderPicker({ platform: process.platform, env: process.env }),
   host = '127.0.0.1', port, portPlan = createPortPlan(port), linkedPreview, agyConfigHome, repoRoot = checkoutRoot, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials,
 } = {}) {
@@ -48,10 +49,11 @@ export async function startShell({
   const shellPort = portPlan.shellPort;
   const url = `http://${host === '::1' ? '[::1]' : host}:${shellPort}`;
   const dataDir = resolve(process.env.JENZI_SHELL_DATA_DIR || defaultDataDir);
-  const api = await startupPhase('api', () => createApi({ scopedWorkspace, dataDir, repoRoot, origin: url, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials }));
+  const api = await startupPhase('api', () => createApi({ storeFixture, scopedWorkspace, dataDir, repoRoot, origin: url, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials }));
   markStartup('vite', 'start');
   const server = await startEmbeddedVite(() => createServer({
     configFile: false,
+    define: { 'import.meta.env.JENZI_STORE_FIXTURE': JSON.stringify(Boolean(storeFixture)) },
     root,
     cacheDir: resolve(dataDir, '.vite'),
     esbuild: { jsx: 'automatic' },
@@ -129,11 +131,12 @@ export async function startShell({
         resolve(checkoutRoot, 'features/chat/src/attachment-policy.ts'),
         resolve(checkoutRoot, 'features/design/src/react'), resolve(checkoutRoot, 'features/design/src/contract.ts'),
         resolve(checkoutRoot, 'features/integrations/src/react'), resolve(checkoutRoot, 'features/integrations/src/scope.ts'),
+        resolve(checkoutRoot, 'features/store-publishing/src/react'), resolve(checkoutRoot, 'features/store-publishing/src/index.ts'),
         resolve(checkoutRoot, 'features/shipping/src/react'), resolve(checkoutRoot, 'features/shipping/node_modules'),
         resolve(checkoutRoot, 'features/sidebar-links/src/react'), resolve(checkoutRoot, 'features/settings/src/react'),
         resolve(checkoutRoot, 'features/secrets/src/react'), resolve(checkoutRoot, 'features/trash/src/react')],
         deny: ['**/apps/shell/composition/desktop/**', '**/react-previews/**',
-          '**/.env*', '**/secrets.json*', '**/.jenzi-secrets-key*', '**/.jenzi-integrations-key*', '**/integrations.sqlite*', '**/.trash-apps/**', '*.{crt,pem}', '**/.git/**', '**/ADS-memory/**', '**/.claude/**', '**/features/app-backend/src/server/**', '**/features/appearance/src/server/**', '**/features/apps/src/server/**', '**/features/chat/src/server/**', '**/features/design/src/server/**', '**/features/preview/src/server/**', '**/features/observability/src/server/**', '**/features/secrets/src/server/**', '**/features/shipping/src/server/**', '**/features/terminal/src/server/**', '**/features/trash/src/server/**'] } },
+          '**/.env*', '**/secrets.json*', '**/.jenzi-secrets-key*', '**/.jenzi-integrations-key*', '**/integrations.sqlite*', '**/.trash-apps/**', '*.{crt,pem}', '**/.git/**', '**/ADS-memory/**', '**/.claude/**', '**/features/app-backend/src/server/**', '**/features/appearance/src/server/**', '**/features/apps/src/server/**', '**/features/chat/src/server/**', '**/features/design/src/server/**', '**/features/preview/src/server/**', '**/features/observability/src/server/**', '**/features/secrets/src/server/**', '**/features/store-publishing/src/server/**', '**/features/shipping/src/server/**', '**/features/terminal/src/server/**', '**/features/trash/src/server/**'] } },
     plugins: [{ name: 'jenzi-local-tools', configureServer(vite) { vite.middlewares.use(api.handle); } }],
   })).catch(async error => {
     markStartup('vite', 'error');

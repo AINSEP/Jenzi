@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { preview as serveStatic } from 'vite';
 import {
   createExpoPreview, createPreviewBuildCache, ExpoSetupRequired, isLinkedScaffold, isLinkedSourcePath, linkedLayout, linkedStarterFiles,
-  renderReactPreview, renderVuePreview, type ExpoPreviewRuntime, type LinkedPreviewListeners,
+  compileReactAssets, renderReactPreview, renderVuePreview, type ExpoPreviewRuntime, type LinkedPreviewListeners,
 } from '@jenzi/preview/server';
 import { listenTcp, type PortPlan } from '../../port-plan.ts';
 import { bindExpoPhoneRuntime } from '../phone-runtime.ts';
@@ -70,7 +70,9 @@ export function bindWorkspacePreview(location: (id: string) => string, expo: Exp
   };
   const cache = createPreviewBuildCache(host, compiler);
   return {
-    ...cache, staticWeb: (id, files) =>
+    ...cache,
+    publicAssets: (id, files) => compileReactAssets(webRenderHost, files, join(location(id), 'deps'), sourceLayout(Object.keys(files))),
+    staticWeb: (id, files) =>
       renderReactPreview(webRenderHost, files, join(location(id), 'deps'), sourceLayout(Object.keys(files)), true),
     async reconcile(isLinkedApp, isLiveReact) {
       for (const [id, seed] of await expo.linked.reconcile(isLinkedApp)) cache.seedLinked(id, seed);

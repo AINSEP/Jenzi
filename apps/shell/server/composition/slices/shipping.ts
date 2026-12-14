@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { ToolInputError } from '@jini-ai/core';
-import { createShippingOperations, shippingCapabilities, ShippingInputError, type BackupPushResult, type ShippingTransport, type SourcePushReceipt } from '@jenzi/shipping/server';
+import { createShippingOperations, shippingCapabilities, ShippingInputError, type BackupPushResult, type ShippingTransport, type CloudflareStatus, type SourcePushReceipt } from '@jenzi/shipping/server';
 import type { bindSecrets } from './secrets.ts';
 import { hasReactWeb, appIdPattern, type AppSummary, type Operations } from '../../../src/shared/contracts.ts';
 import { shippingPath } from '../../../src/shared/shell-pages.ts';
@@ -8,10 +8,10 @@ import type { createProjects } from '../../projects.ts';
 import type { bindAppBackend } from './app-backend.ts';
 import type { AgentToolScope } from '../../project-tools.ts';
 
-export { isShippingTool, shippingCapabilities, watchSourcePushReceipt, type ShippingTransport } from '@jenzi/shipping/server';
+export { staleCode, isShippingTool, shippingCapabilities, watchSourcePushReceipt, type ShippingTransport } from '@jenzi/shipping/server';
 
 type ShippingTool = keyof typeof shippingCapabilities;
-type OwnerShippingTool = 'shipping.credential_save' | 'shipping.providers';
+type OwnerShippingTool = 'shipping.cloudflare_connection' | 'shipping.cloudflare_save' | 'shipping.credential_save' | 'shipping.providers';
 export type ShippingDispatchOutput = Operations[Exclude<ShippingTool, 'shipping.push' | 'shipping.publish'>]['output']
   | BackupPushResult | { pushed: false; message: string };
 export type OwnerShippingOutput = Operations[OwnerShippingTool]['output'];
@@ -20,13 +20,13 @@ type ApprovalScope = Pick<AgentToolScope, 'windowId' | 'onConfirm'>;
 export interface ShippingSlice {
   dispatch(tool: ShippingTool, input: Record<string, unknown>, signal: AbortSignal, scope?: ApprovalScope): Promise<ShippingDispatchOutput>;
   ownerDispatch(tool: OwnerShippingTool, input: Record<string, unknown>, signal: AbortSignal): Promise<OwnerShippingOutput>;
-  watchReceipt(input: Record<string, unknown>): Promise<(receive: (receipt: SourcePushReceipt | null) => void) => () => void>;
+  watchReceipt(input: Record<string, unknown>): Promise<(receive: (receipt: SourcePushReceipt | null) => void, receivePages: (receipt: CloudflareStatus) => void) => () => void>;
   download(request: IncomingMessage, response: ServerResponse, path: string): Promise<void>;
 }
 
 export function bindShipping({ projects, appBackend, origin, ownerId, secrets, transport }: {
-  secrets: Pick<ReturnType<typeof bindSecrets>, 'shippingRows' | 'openShipping' | 'saveShipping'>; transport?: ShippingTransport;
-  projects: Pick<ReturnType<typeof createProjects>, 'readShippingSource'> & { summary: (id: string) => Promise<AppSummary> };
+  secrets: Pick<ReturnType<typeof bindSecrets>, 'shippingRows' | 'openShipping' | 'saveShipping' | 'cloudflareConnection' | 'saveCloudflare' | 'openCloudflare'>; transport?: ShippingTransport;
+  projects: Pick<ReturnType<typeof createProjects>, 'readShippingSource'> & { location(id: string): string; summary: (id: string) => Promise<AppSummary> };
   appBackend: ReturnType<typeof bindAppBackend>; origin: string; ownerId: string;
 }): ShippingSlice {
   async function app(value: unknown) {
@@ -41,10 +41,10 @@ export function bindShipping({ projects, appBackend, origin, ownerId, secrets, t
     if (typeof windowId !== 'string' || !appIdPattern.test(windowId)) throw new ToolInputError({ message: 'Open this app in the owning Jenzi window.' });
     return JSON.stringify([ownerId, windowId]);
   }
-  const shipping = createShippingOperations({ ownerId, transport, resolveApp: app, readSource: projects.readShippingSource,
+  const shipping = createShippingOperations({ location: projects.location, ownerId, transport, resolveApp: app, readSource: projects.readShippingSource,
     windowBinding, isId: (value): value is string => typeof value === 'string' && appIdPattern.test(value),
     connectionPath: shippingPath, downloadPath: (id, planId) => '/api/ship/' + id + '/download/' + planId,
-    secrets: { shippingRows: secrets.shippingRows, openShipping: secrets.openShipping, saveShipping: secrets.saveShipping },
+    secrets,
   });
 
   async function download(request: IncomingMessage, response: ServerResponse, path: string) {
@@ -87,7 +87,7 @@ export function bindShipping({ projects, appBackend, origin, ownerId, secrets, t
     async watchReceipt(input) {
       const principalId = windowBinding(input.windowId);
       const { id } = await app(input.id);
-      return receive => shipping.watchReceipt(id, principalId, receive);
+      return (receive, receivePages) => shipping.watchReceipt(id, principalId, receive, receivePages);
     },
     download,
   };

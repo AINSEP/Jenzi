@@ -8,6 +8,7 @@ import { bindLocalIntegrations, describePluginRefusal } from './composition/add-
 import { followPluginActivation, providerActivations } from './composition/bridges/plugins-agent-plugins.ts';
 import { seedJenziGuidance } from './agent-guidance.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { bindStorePublishing, type StoreFixtureHost } from './composition/slices/store-publishing.ts';
 import { localAccessPolicy } from './local-access.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { redactSecrets, resolveApproval, ToolInputError } from '@jini-ai/core';
@@ -25,7 +26,7 @@ import { attachedFolders, bindFolders, FolderPickerBusy } from './composition/sl
 import { routeHost } from './daemon-http.ts';
 import { createObservability, type MemoryPreviews, type ReadMemorySnapshot } from './composition/observability.ts';
 import { createObservabilityRoutes } from './composition/observability-routes.ts';
-import { isShippingTool, watchSourcePushReceipt, type ShippingTransport } from './composition/slices/shipping.ts';
+import { staleCode, isShippingTool, watchSourcePushReceipt, type ShippingTransport } from './composition/slices/shipping.ts';
 import { BadRequest, createProjectTools, object, string, type AgentToolScope } from './project-tools.ts';
 import { turnPageContext } from './page-context.ts';
 import type { PortPlan } from './port-plan.ts';
@@ -95,18 +96,22 @@ function json(response: ServerResponse, status: number, value: unknown) {
 }
 
 /** Host browser actions and the PTY routes on the same loopback origin. */
-export async function createApi({ scopedWorkspace, dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials }: {
+export async function createApi({ storeFixture, scopedWorkspace, dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials }: {
   dataDir: string; repoRoot: string; origin: string; folderPicker: NativeFolderPicker; portPlan: PortPlan;
   linkedPreview?: LinkedPreviewListeners; agyConfigHome?: string; pluginSurfaceHandlers?: PluginSurfaceHandlers; skillFetch?: typeof fetch;
   providerAdapters?: import('@jini-ai/agent-runtime/providers/tool-turn').ProviderTurnAdapters; externalMcpTestOrigin?: string; shippingTransport?: ShippingTransport; readMemorySnapshot?: ReadMemorySnapshot;
-  scopedWorkspace?: boolean; engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>>;
+  storeFixture?: StoreFixtureHost; scopedWorkspace?: boolean; engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>>;
 }) {
   const access = await localAccessPolicy(dataDir, origin, operator.id, {
-    scopedWorkspace: scopedWorkspace || opencodeProfileAdmitted({ profile: dataDir }),
+    scopedWorkspace: Boolean(storeFixture) || scopedWorkspace || opencodeProfileAdmitted({ profile: dataDir }),
   });
+  const stores = storeFixture && bindStorePublishing(dataDir, operator.id, storeFixture);
   const observability = await createObservability(dataDir);
   const { reporter, ingress } = observability;
   function refusal(error: unknown): { status: number; body: { error: string; code?: string } } | undefined {
+    if (error instanceof ToolInputError && error.message.startsWith(staleCode + ':')) {
+      return { status: 409, body: { error: error.message, code: staleCode } };
+    }
     if (error instanceof FacesManifestError) return { status: 400, body: { error: error.message, code: error.code } };
     const pluginRefusal = describePluginRefusal(error);
     if (pluginRefusal) return { status: 422, body: pluginRefusal };
@@ -769,8 +774,8 @@ export async function createApi({ scopedWorkspace, dataDir, repoRoot, origin, fo
       stream.send('result', result);
     } catch (error) {
       if (!signal.aborted) stream.send('error', refusal(error)?.body ??
-        incident(error, 'Push approved source', 'jenzi.shipping', 'Jenzi could not finish the push.',
-          'Check the GitHub branch before planning again.'));
+        incident(error, 'Finish approved Ship action', 'jenzi.shipping', 'Jenzi could not finish the Ship action.',
+          'Check the destination before planning again.'));
     } finally {
       await stream.close();
     }
@@ -780,7 +785,8 @@ export async function createApi({ scopedWorkspace, dataDir, repoRoot, origin, fo
     const watch = await projects.shipping.watchReceipt(input);
     signal.throwIfAborted();
     const stream = openToolStream(response, signal);
-    const unwatch = watch(receipt => { if (!signal.aborted) stream.send('receipt', receipt); });
+    const unwatch = watch(receipt => { if (!signal.aborted) stream.send('receipt', receipt); },
+      pages => { if (!signal.aborted) stream.send('pages', pages); });
     try {
       if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
     } finally {
@@ -978,6 +984,27 @@ export async function createApi({ scopedWorkspace, dataDir, repoRoot, origin, fo
         const input = object(value);
         if (typeof tool === 'string' && /^(workspace|design)\./.test(tool)
           && typeof input.id === 'string' && appIdPattern.test(input.id)) failedApp = input.id;
+        if (tool === 'store.fixture' && stores) {
+          // No delegated registration. Only the launched shell's own frame can submit keys and answer a release card.
+          if (!launcher || request.headers.origin !== origin || request.headers.authorization !== undefined ||
+              request.headers['sec-fetch-site'] !== 'same-origin' || typeof input.windowId !== 'string' || !appIdPattern.test(input.windowId)) {
+            return json(response, 403, { error: 'Use Ship in the owner window.' });
+          }
+          response.setHeader('Cache-Control', 'no-store');
+          const error = { error: 'The store action was declined or changed. Refresh the fixture status.' };
+          if (input.action !== 'review') {
+            try { return json(response, 200, await stores(input, signal, async () => 'deny')); }
+            catch { return json(response, 400, error); }
+          }
+          if (request.headers.accept !== 'text/event-stream') return json(response, 400, error);
+          const stream = openToolStream(response, signal);
+          try {
+            const ask = workspaceConfirmation(input.windowId, signal, event => stream.send('window', event));
+            stream.send('result', await stores(input, signal, ask));
+          } catch { if (!signal.aborted) stream.send('error', error); }
+          finally { await stream.close(); }
+          return;
+        }
         if (tool === 'settings.local_access.get') return json(response, 200, access.get());
         if (tool === 'settings.local_access.session' || tool === 'settings.local_access.set') {
           // Only the launcher can exchange its private proof for visible credentials.
@@ -1002,7 +1029,8 @@ export async function createApi({ scopedWorkspace, dataDir, repoRoot, origin, fo
           if (tool === 'settings.local_access.set') await access.set(input.mode, signal);
           return json(response, 200, access.ownerSession(response));
         }
-        const shipRequest = isShippingTool(tool) || tool === 'shipping.credential_save' || tool === 'shipping.providers' || tool === watchSourcePushReceipt;
+        const cloudflareOwner = tool === 'shipping.cloudflare_save' || tool === 'shipping.cloudflare_connection';
+        const shipRequest = cloudflareOwner || isShippingTool(tool) || tool === 'shipping.credential_save' || tool === 'shipping.providers' || tool === watchSourcePushReceipt;
         if (shipRequest) response.setHeader('Cache-Control', 'no-store');
         if (shipRequest &&
             (request.headers['sec-fetch-site'] !== 'same-origin' || request.headers.authorization !== undefined)) {
@@ -1016,7 +1044,10 @@ export async function createApi({ scopedWorkspace, dataDir, repoRoot, origin, fo
           await streamShipping(tool, input, response, signal);
           return;
         }
-        if (tool === 'shipping.credential_save' || tool === 'shipping.providers') {
+        if (cloudflareOwner && (!launcher || request.headers.origin !== origin)) {
+          return json(response, 403, { error: 'Use the secure Ship form in the owner window.' });
+        }
+        if (cloudflareOwner || tool === 'shipping.credential_save' || tool === 'shipping.providers') {
           try {
             const result = await projects.shipping.ownerDispatch(tool, input, signal);
             if (!response.destroyed) json(response, 200, result);
@@ -1043,6 +1074,7 @@ export async function createApi({ scopedWorkspace, dataDir, repoRoot, origin, fo
           return;
         }
         if (tool === 'workspace.confirmation_answer') {
+          if (stores && !launcher) return json(response, 403, { error: 'Use the owner window.' });
           if (request.headers['sec-fetch-site'] !== 'same-origin' || request.headers.authorization !== undefined)
             return json(response, 403, { error: 'Use the approval card in the local Jenzi shell.' });
           const token = string(input.token, 36);

@@ -1,7 +1,9 @@
+import { isDeepStrictEqual } from 'node:util';
+import type { StoreFixtureHost } from './composition/slices/store-publishing.ts';
 import { jsonErrorResponse, readJsonBody, sameOriginRefusal, type ServerRoute } from '@jini-ai/core/contracts/server';
 import type { AssistantBridgeAppPort } from '@jini-ai/daemon/host';
 import { toolCatalogRoutes, type DaemonRouteHost, type ToolCatalogSearchHit } from '@jini-ai/daemon/http';
-import { browserGate, browserNamespace, browserObject, isBrowserGate, type ainsepRun } from './ainsep-tools.ts';
+import { browserGate, browserNamespace, browserObject, isBrowserGate, ainsepRun } from './ainsep-tools.ts';
 
 type Authenticate = Parameters<AssistantBridgeAppPort['prepare']>[0]['authenticate'];
 type ScopeFor = (input: { runId: string }) => { ainsep?: ReturnType<typeof ainsepRun> } | null | undefined;
@@ -52,6 +54,8 @@ export function withAinsepCatalog(route: ServerRoute, host: DaemonRouteHost, aut
     if (!parsed.ok) return jsonErrorResponse({ error: parsed.error });
     const refused = sameOriginRefusal({ request, origin: host.context });
     if (refused) return refused;
+    // Release runs have no generic browser, shell or delegated mutation path.
+    if (session(request)?.protectedRelease) return unknownBrowserTool();
     let body = parsed.value;
     if (browserObject(body)) {
       const id = body.toolId;
@@ -75,4 +79,29 @@ export function withAinsepCatalog(route: ServerRoute, host: DaemonRouteHost, aut
     const forwarded = new Request(request.url, { method: request.method, headers, signal: request.signal, body: JSON.stringify(body) });
     return route.handler({ ...args, request: forwarded });
   } };
+}
+
+/** A dedicated fixture session. Only the host's post-claim callback can reach the watched tab. */
+export function protectedStoreBrowser(fixture: StoreFixtureHost) {
+  const origin = new URL(fixture.origin);
+  if (origin.protocol !== 'http:' || origin.hostname !== '127.0.0.1' || !origin.port || origin.origin !== fixture.origin) {
+    throw new Error('Expected isolated fixture origin.');
+  }
+  const run = ainsepRun([], () => {}, 'protected-release');
+  const inspect: StoreFixtureHost['inspect'] = async (scope, effect) => {
+    const tab = await fixture.inspect(scope, effect);
+    if (tab.origin !== origin.origin || !tab.tabId || !tab.pageRevision || tab.handoff || tab.appId !== scope.appId) {
+      throw new Error('Release tab changed.');
+    }
+    return tab;
+  };
+  const browser: StoreFixtureHost['browser'] = async (plan, receipt) => {
+    const { effect, state, build, tab } = plan;
+    const scope = { appId: state.appId, store: state.store };
+    if ((effect !== 'manual' && effect !== 'group') || effect !== receipt.effect ||
+        !isDeepStrictEqual(tab, await inspect(scope, effect)) ||
+        !isDeepStrictEqual(build, await fixture.build(scope))) throw new Error('Release preflight changed.');
+    await fixture.browser(plan, receipt);
+  };
+  return { ...fixture, run, inspect, browser };
 }

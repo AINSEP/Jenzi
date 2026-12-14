@@ -97,3 +97,7 @@ For general engineering, load the appropriate `agent_plugin_software_engineering
 - Never ask the owner to paste a secret value into chat; ask them to save or replace it in Secrets. Why: owner 12-06 (5c19656), secret values are never shown to the AI.
 - Never use native tools to get around an approval card (`secrets.delete`, `trash.purge`, `plugins.remove`, `agent_plugins.uninstall`, `settings_set_value`). Why: owner 12-06 (5c19656), deletes and other one-way changes need the owner's card.
 - An empty `system_read_server_logs` result does not mean there were no incidents when capture is unavailable. Why: Jenzi records incidents only while capture is on; check `observability.status` first.
+
+### Mobile Ship fixtures
+
+Only an isolated store fixture host offers Google Play and Apple App Store in Ship for an app with a mobile face. The owner selects a pinned skill version and enters a synthetic key in the protected Ship form. Never ask for a key in chat. Each action needs its own owner card. Play starts with a manual draft upload before a repeat EAS draft. Apple processing must finish before an internal TestFlight group can be assigned. Refresh an unknown result and verify the exact build before any retry. These fixtures have no rollout, public release, or delegated browser write tool.

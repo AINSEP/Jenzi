@@ -2,21 +2,25 @@ import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { ToolInputError } from '@jini-ai/core';
 import type { ConfirmationSurfaceSpec } from '@jini-ai/ui/mcp-ui/surfaces';
-import type { SourcePushReceipt } from '../receipt.ts';
+import { cloudflareTarget, pagesRegistry, saveCloudflareCredential, type CloudflareSecrets } from './cloudflare.ts';
+import type { SavedWeb } from './pages-artifact.ts';
+import { createPagesPublisher } from './publish.ts';
+import type { CloudflareStatus, SourcePushReceipt } from '../receipt.ts';
 import { createShippingGitHub, shippingProviders, slot, type ProviderId, type ShippingTransport } from './github.ts';
 import { packageSource, sourceInventory } from './artifacts.ts';
 import { SiteBackupPlanStore, SiteBackupPushJobs, formatByteSize, type BackupPushResult } from './store.ts';
 
+const targetField = { type: 'string', enum: ['cloudflare-pages'], description: 'Set for Cloudflare Pages. Omit for GitHub Pages.' } as const;
 export const shippingCapabilities = {
-  'shipping.connect': { description: 'Open this app’s secure GitHub connection form. Only the owner can enter credentials there. Never request a token in chat.', risk: 'write', properties: {} },
+  'shipping.connect': { description: 'Open this app’s secure GitHub or Cloudflare connection form. Only the owner can enter credentials there. Never request a token in chat.', risk: 'write', properties: {} },
   'shipping.connections': { description: 'List the selected app’s GitHub connections without secret values.', risk: 'read', properties: {} },
   'shipping.verify': { description: 'Verify a saved connection and its selected repository without changing it.', risk: 'read',
     properties: { providerId: { type: 'string', enum: ['github', 'github-pages'] } }, required: ['providerId'] },
   'shipping.download': { description: 'Make an owner-only link to download this app’s saved runnable React source ZIP.', risk: 'read', properties: {} },
-  'shipping.publish_plan': { description: 'Review the saved web build for the existing public gh-pages branch without writing.', risk: 'read', properties: {} },
-  'shipping.publish': { description: 'Ask for separate owner approval and publish the exact reviewed build to GitHub Pages once.', risk: 'write',
-    properties: { planId: { type: 'string' } }, required: ['planId'], inputExample: { planId: 'plan-example' } },
-  'shipping.publish_status': { description: 'Verify the latest Pages commit and public HTML before reporting live.', risk: 'read', properties: {} },
+  'shipping.publish_plan': { description: 'Review the saved web build and destination without writing. Cloudflare Pages requires a saved account and project.', risk: 'read', properties: { target: targetField } },
+  'shipping.publish': { description: 'Ask for separate owner approval and publish the exact reviewed Pages build once. Real Cloudflare deployments are disabled pending ownership checks.', risk: 'write',
+    properties: { target: targetField, planId: { type: 'string' } }, required: ['planId'], inputExample: { planId: 'plan-example' } },
+  'shipping.publish_status': { description: 'Check Pages deployment proof. Only live=true verifies a live site.', risk: 'read', properties: { target: targetField, requestId: { type: 'string' } } },
   'shipping.push_plan': { description: 'Review a source push to the saved private GitHub repository and its existing default branch. Never writes to GitHub.', risk: 'read',
     properties: { repo: { type: 'string', description: 'Optional saved repository in owner/name form.' }, branch: { type: 'string' } } },
   'shipping.push': { description: 'Ask the owner to approve this exact plan in the current Jenzi window, then push it once. Never takes credentials or an approval flag.', risk: 'write',
@@ -27,24 +31,25 @@ export const isShippingTool = (tool: unknown): tool is keyof typeof shippingCapa
   typeof tool === 'string' && Object.hasOwn(shippingCapabilities, tool);
 
 type ShippingTool = keyof typeof shippingCapabilities;
-type OwnerShippingTool = 'shipping.credential_save' | 'shipping.providers';
+type OwnerShippingTool = 'shipping.cloudflare_connection' | 'shipping.cloudflare_save' | 'shipping.credential_save' | 'shipping.providers';
 
 type Approval = Pick<ConfirmationSurfaceSpec, 'title' | 'description' | 'details' | 'detailDisclosure'> & {
   binding?: Readonly<Record<string, string | number>>;
 };
-type ApprovalScope = { windowId?: string; onConfirm?: (card: Approval) => Promise<'confirm' | 'deny'> };
+export type ApprovalScope = { windowId?: string; onConfirm?: (card: Approval) => Promise<'confirm' | 'deny'> };
 type CredentialDetails = { providerId: ProviderId; repository: string; account: string; savedAt: string };
 type SavedConnection = CredentialDetails & { id: string };
-type ShippingPorts = {
+export type ShippingPorts = {
+  location(id: string): string;
   ownerId: string;
   transport?: ShippingTransport;
   resolveApp(value: unknown): Promise<{ id: string; name: string }>;
-  readSource(id: string, signal: AbortSignal, publish?: boolean): Promise<{ html?: string | null; files: Record<string, string>; revision: string }>;
+  readSource(id: string, signal: AbortSignal, publish?: boolean | 'assets'): Promise<SavedWeb>;
   windowBinding(windowId: unknown): string;
   isId(value: unknown): value is string;
   connectionPath(appId: string): string;
   downloadPath(appId: string, planId: string): string;
-  secrets: {
+  secrets: CloudflareSecrets & {
     shippingRows(appId: string): Promise<SavedConnection[]>;
     openShipping(appId: string, id: string, providerId: ProviderId): Promise<{ connection: SavedConnection; token: string } | undefined>;
     saveShipping(appId: string, id: string | undefined, token: string, credential: CredentialDetails, signal: AbortSignal): Promise<SavedConnection>;
@@ -62,21 +67,23 @@ type ReviewedPush = {
 };
 const refuse = (message: string): never => { throw new ToolInputError({ message }); };
 
-export function createShippingOperations({
-  ownerId, transport, resolveApp, readSource, windowBinding, isId, connectionPath, downloadPath, secrets,
-}: ShippingPorts) {
+export function createShippingOperations(ports: ShippingPorts) {
+  const { ownerId, transport, resolveApp, readSource, windowBinding, isId, connectionPath, downloadPath, secrets } = ports;
   const github = createShippingGitHub(transport);
   const files = new SiteBackupPlanStore<{ archive: File }>({}, { ttlMs: 5 * 60_000 });
   const pushes = new SiteBackupPlanStore<ReviewedPush>({}, { ttlMs: 5 * 60_000 });
   const jobs = new SiteBackupPushJobs<BackupPushResult>({});
   const receipts = new Map<string, SourcePushReceipt>();
   const receiptEvents = new EventEmitter();
+  const pages = createPagesPublisher(ports, (id, result) => receiptEvents.emit('pages-' + id, result));
   const receiptKey = (appId: string, principalId: string) => JSON.stringify([appId, principalId]);
-  function watchReceipt(appId: string, principalId: string, receive: (receipt: SourcePushReceipt | null) => void) {
+  function watchReceipt(appId: string, principalId: string, receive: (receipt: SourcePushReceipt | null) => void,
+    receivePages: (receipt: CloudflareStatus) => void) {
     const key = receiptKey(appId, principalId);
     receive(receipts.get(key) ?? null);
     receiptEvents.on(key, receive);
-    return () => { receiptEvents.off(key, receive); };
+    receiptEvents.on('pages-' + appId, receivePages);
+    return () => { receiptEvents.off(key, receive); receiptEvents.off('pages-' + appId, receivePages); };
   }
   async function inventory(id: string, signal: AbortSignal) {
     const saved = await readSource(id, signal);
@@ -243,6 +250,13 @@ export function createShippingOperations({
 
   async function dispatch(tool: ShippingTool, input: Record<string, unknown>, signal: AbortSignal, scope?: ApprovalScope) {
     const { id, name } = await resolveApp(input.id);
+    if (input.target !== undefined) {
+      if (input.target !== cloudflareTarget) return refuse('Choose a supported Pages target.');
+      if (tool === 'shipping.publish_plan') return pages.plan(id, windowBinding(scope ? scope.windowId : input.windowId), signal);
+      if (tool === 'shipping.publish') return pages.publish(id, name, input, signal, scope);
+      if (tool === 'shipping.publish_status') return pages.status(id, signal, input.requestId);
+      return refuse('This operation does not accept a Pages target.');
+    }
     if (tool === 'shipping.publish_plan') {
       const { content } = await review(id, signal);
       const principalId = windowBinding(scope ? scope.windowId : input.windowId);
@@ -283,6 +297,12 @@ export function createShippingOperations({
   }
   async function ownerDispatch(tool: OwnerShippingTool, input: Record<string, unknown>, signal: AbortSignal) {
     const { id } = await resolveApp(input.id);
+    if (tool === 'shipping.cloudflare_connection') {
+      const registry = await pagesRegistry(id);
+      return { targets: registry.list().map(({ descriptor }) => ({ id: descriptor.id, label: descriptor.label })),
+        connection: await secrets.cloudflareConnection(id), writable: Boolean(transport?.cloudflareFixture) };
+    }
+    if (tool === 'shipping.cloudflare_save') return saveCloudflareCredential(id, input, signal, secrets, transport);
     if (tool === 'shipping.providers') return { providers: shippingProviders, switchedOff: [], refusals: [] };
     const providerId = slot(input.providerId);
     const expectedId = isId(input.credentialId) ? input.credentialId : undefined;

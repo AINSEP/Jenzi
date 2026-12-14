@@ -262,7 +262,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   const design: DesignTools = bindDesignTools(dataDir);
   const { designId } = design;
   const secrets = bindSecrets(dataDir, apps.list);
-  const shipping = bindShipping({ projects: { summary: apps.summary, readShippingSource: projects.readShippingSource }, appBackend, origin: shellOrigin, ownerId, secrets, transport: shippingTransport });
+  const shipping = bindShipping({ projects: { location: apps.location, summary: apps.summary, readShippingSource: projects.readShippingSource }, appBackend, origin: shellOrigin, ownerId, secrets, transport: shippingTransport });
   const appearance = createAppearance(dataDir);
   const trash = bindTrash(dataDir, { listApps: apps.list, readApp: apps.summary, design, clearProjectSecrets: secrets.clearProject,
     withAppRemoval: (target, move) => projects.withAppRemoval(target, async () => {
@@ -871,7 +871,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
           // Ship uses the same window delegate inside its handler, after taking the exact reviewed plan.
           requiresConfirmation: tool !== 'shipping.push' && tool !== 'shipping.publish' &&
             (tool === 'workspace.terminal' || needsApproval(isDesignTool(tool) ? [designCapabilities[tool].risk] : effects[tool])),
-          timeoutMs: tool === 'shipping.push' || tool === 'shipping.publish' ? 275_000 : tool.startsWith('workspace.') ? 150_000 : 30_000 },
+          timeoutMs: tool === 'shipping.push' || tool === 'shipping.publish' ? 275_000 : tool === 'shipping.publish_plan' || tool.startsWith('workspace.') ? 150_000 : 30_000 },
         policy: { async authorize({ principal, run, input }) {
           const scope = scoped(run.id);
           if (principal.id !== principalId || !scope) return 'deny';

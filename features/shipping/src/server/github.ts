@@ -18,7 +18,7 @@ import type { BackupRepositoryState } from '@jini-ai/devops/source-control';
 import { sourceManifestPath, type sourceInventory } from './artifacts.ts';
 
 export type ProviderId = 'github' | 'github-pages';
-export type ShippingTransport = { http: HttpClientPort };
+export type ShippingTransport = { http: HttpClientPort; cloudflareFixture?: import('./cloudflare.ts').CloudflareFixture };
 const [git] = gitManifest.providers;
 const [pages] = pagesManifest.targets;
 const repoField = { name: 'repository', label: 'Repository (owner/name)', required: true };

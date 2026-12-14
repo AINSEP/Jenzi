@@ -31,6 +31,7 @@
     "@jenzi/shipping": "workspace:*",
     "@jenzi/sidebar-links": "workspace:*",
     "@jenzi/skills": "workspace:^",
+    "@jenzi/store-publishing": "workspace:*",
     "@jenzi/terminal": "workspace:^",
     "@jenzi/trash": "workspace:*",
     "@jenzi/voice-input": "workspace:^",

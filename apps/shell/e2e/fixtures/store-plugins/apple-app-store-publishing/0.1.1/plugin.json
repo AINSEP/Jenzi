@@ -1,0 +1,15 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "apple-app-store-publishing",
+  "version": "0.1.1",
+  "description": "Apple App Store Publishing with synthetic credentials and fixture-only EAS submit.",
+  "extensions": {
+    "jini": {
+      "id": "jini/apple-app-store-publishing",
+      "displayName": "Apple App Store Publishing",
+      "provides": [
+        "publish:apple-app-store-publishing"
+      ]
+    }
+  }
+}

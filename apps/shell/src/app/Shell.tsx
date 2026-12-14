@@ -11,6 +11,8 @@ import { SettingsPage, useInterfaceSettings } from '../composition/slices/settin
 import { Secrets } from '../composition/slices/secrets';
 import { Trash } from '../composition/slices/trash';
 import { Appearance, useColorMode, useColorModeToggle } from '../composition/slices/appearance';
+import { mobileStoreFixture } from '../composition/app-nav/hooks';
+import { StorePublishingPage } from '../composition/slices/store-publishing';
 import { ShippingPage } from '../composition/slices/shipping';
 import { AppAdminPage } from '../composition/slices/app-backend';
 import { Design } from '../composition/slices/design';
@@ -175,7 +177,10 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
       render: () => unavailable ? <AppUnavailable title="Secrets" />
         : <Secrets appId={appNav.status === 'ready' ? routeAppId(pathname, query) : undefined} /> },
     { id: 'ship', description: 'Ship the saved React app',
-      render: () => appNav.app && hasReactWeb(appNav.app) ? <ShippingPage id={appNav.app.id} appName={appNav.app.name} />
+      render: () => appNav.app && (hasReactWeb(appNav.app) || mobileStoreFixture(appNav.app)) ? <>
+        {mobileStoreFixture(appNav.app) && <StorePublishingPage key={appNav.app.id} id={appNav.app.id} />}
+        {hasReactWeb(appNav.app) && <ShippingPage id={appNav.app.id} appName={appNav.app.name} />}
+      </>
         : appNav.status === 'loading' ? <p role="status">{t('Loading…')}</p> : <AppUnavailable title="Ship" /> },
     { id: 'app-admin', description: 'The app’s own local Admin',
       render: () => appNav.app ? <AppAdminPage app={appNav.app} section={appAdminSection(query.get('section'))}

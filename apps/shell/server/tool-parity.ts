@@ -75,6 +75,8 @@ export const parity = {
   'shipping.connections': { tool: 'shipping.connections' },
   'shipping.verify': { tool: 'shipping.verify' },
   'shipping.providers': { exempt: 'transport', reason: 'Loads the fixed, bundled provider form descriptors.' },
+  'shipping.cloudflare_connection': { exempt: 'transport', reason: 'Load the bundled target and saved owner form metadata.' },
+  'shipping.cloudflare_save': { exempt: 'owner-input', reason: 'Only the owner can seal the Cloudflare token for this app.' },
   'shipping.credential_save': { exempt: 'owner-input', reason: 'Only the owner may submit the token in the secure form.' },
   'shipping.download': { tool: 'shipping.download' },
   'shipping.push_plan': { tool: 'shipping.push_plan' },

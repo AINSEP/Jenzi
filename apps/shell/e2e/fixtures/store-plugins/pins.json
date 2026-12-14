@@ -1,0 +1,10 @@
+{
+  "google-play-publishing": {
+    "0.1.0": "2a3b7acca0d968e8c0271d68e9bbc21194e7069b2afff82959fffd8e6bfec44d",
+    "0.1.1": "5dc4c3bfaed64eb1541915997ee91034dc393d041f1d935694e85bee70d08e20"
+  },
+  "apple-app-store-publishing": {
+    "0.1.0": "520f79eda4800b22fcfa36245e3d4826139ab5b7e89faf34dc4e8f45fc9bdc88",
+    "0.1.1": "b730f1b5c9298b768818f91e9caa194fa304fcadbb8c402cb6fc81174c63cb03"
+  }
+}

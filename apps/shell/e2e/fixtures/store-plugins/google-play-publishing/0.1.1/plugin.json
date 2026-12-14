@@ -1,0 +1,15 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "google-play-publishing",
+  "version": "0.1.1",
+  "description": "Google Play Publishing with synthetic credentials and fixture-only EAS submit.",
+  "extensions": {
+    "jini": {
+      "id": "jini/google-play-publishing",
+      "displayName": "Google Play Publishing",
+      "provides": [
+        "publish:google-play-publishing"
+      ]
+    }
+  }
+}

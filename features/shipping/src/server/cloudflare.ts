@@ -1,0 +1,121 @@
+import manifest from '@jini-ai/agent-plugins/cloudflare/jini-deploy-targets.json' with { type: 'json' };
+import { ToolInputError } from '@jini-ai/core';
+import { createDeployHostKit } from '@jini-ai/devops/deploy/site/deploy-targets/host-kit';
+import { loadDeployTargetRegistry } from '@jini-ai/devops/deploy/site/deploy-targets/registry';
+import { planStaticPublish } from '@jini-ai/devops/deploy/site/static-publish/adapter';
+import { createHttpClient, createNodeGuardedHttpPorts, guardedFetch } from '@jini-ai/platform/http/guarded';
+import { normalizeCredentialToken } from '@jini-ai/platform/secrets/credential-token';
+import type { CloudflareConnection, CloudflarePlan } from '../receipt.ts';
+import type { ShippingTransport } from './github.ts';
+
+export const cloudflareTarget = 'cloudflare-pages';
+export const unavailable = 'Publishing is disabled until Jini can verify Cloudflare project ownership at creation and upload.';
+export function refusePages(message: string): never { throw new ToolInputError({ message }); }
+export const staleCode = 'SHIP_PLAN_STALE';
+export const stale = (): never => refusePages(staleCode + ': The Pages review changed or expired. Plan again in the original window.');
+
+export type CloudflareSecrets = {
+  saveCloudflare(appId: string, value: string, input: { accountId: string; project: string; revision: number }, signal: AbortSignal): Promise<CloudflareConnection>;
+  cloudflareConnection(appId: string): Promise<CloudflareConnection | undefined>;
+  openCloudflare(appId: string, id: string, revision: number): Promise<{ token: string; accountId: string; project: string } | undefined>;
+};
+export type Remote = { appId: string; projectId: string; branch: string; deploymentId: string | null; requestId: string; production: string | null };
+/** Server-injected hermetic simulator only. No JSON field or environment setting grants write access.
+ * Its transport owns the expected-absence/ownership check inside each simulated mutation. */
+export type CloudflareFixture = {
+  inspect(accountId: string, project: string): Remote | undefined;
+  fetch(url: string, init: RequestInit, approved?: { appId: string; plan: CloudflarePlan }): Promise<Response>;
+  readProof(url: string, signal: AbortSignal): Promise<string>;
+  verifyAction(url: string, signal: AbortSignal): Promise<boolean>;
+};
+
+export const validAccount = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{32}$/.test(value);
+export const validProject = (value: unknown): value is string => typeof value === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,56}[a-z0-9])?$/.test(value);
+export const pagesUrl = (project: string) => 'https://' + project + '.pages.dev';
+
+/** Load only this pinned built-in asset. No path or module ID is supplied by the app. */
+export async function pagesRegistry(workspaceId: string) {
+  return loadDeployTargetRegistry({ workspaceId, async loadContributions({ definition }) {
+    const parsed = definition.parse({ raw: JSON.stringify(manifest) });
+    const descriptor = parsed.ok && parsed.descriptors.find(item => item.id === cloudflareTarget);
+    if (!descriptor || descriptor.module !== 'targets/cloudflare-pages.mjs') return refusePages('Cloudflare Pages is unavailable.');
+    // @ts-expect-error The published Cloudflare plugin is a JavaScript asset without declarations.
+    const bundle = await import('@jini-ai/agent-plugins/cloudflare/targets/cloudflare-pages.mjs');
+    const module = definition.validate({ exported: bundle.default });
+    if (typeof module === 'string') return refusePages('Cloudflare Pages could not be loaded.');
+    return { items: [{ pluginId: 'cloudflare', descriptor, module }], refusals: [] };
+  } });
+}
+
+/** Production is GET-only, even if a future plugin attempts a write during verification or preview.
+ * A bounded, redirect-free client is separate from credential-free public proof requests. */
+export function cloudflareHost(transport: ShippingTransport | undefined, signal: AbortSignal,
+  approval?: { appId: string; plan: CloudflarePlan; revalidate(): Promise<void> }) {
+  const http = transport?.http ?? createHttpClient({ ...createNodeGuardedHttpPorts({}), userAgent: 'Jenzi/Ship',
+    policy: { allowedSchemes: ['https'], denyPrivateAddresses: true, devHostAllowlist: [], maxRedirects: 0,
+      connectTimeoutMs: 10_000, maxResponseBytes: 512 * 1024, maxDecompressedBytes: 512 * 1024 } });
+  const kit = createDeployHostKit({
+    now: Date.now, sleep: async () => {},
+    createSigV4Client: () => { throw new Error('Pages does not use SigV4.'); },
+    createReachability: () => { throw new Error('Pages requires an independent production proof.'); },
+    async fetchFn(input, init = {}) {
+      const url = new URL(String(input));
+      if (url.origin !== 'https://api.cloudflare.com' || !url.pathname.startsWith('/client/v4/') ||
+          url.username || url.password || init.redirect !== 'error') return refusePages('Unexpected Cloudflare destination.');
+      const active = init.signal ? AbortSignal.any([signal, init.signal]) : signal;
+      active.throwIfAborted();
+      const fake = transport?.cloudflareFixture;
+      if (init.method !== 'GET') {
+        if (!fake || !approval || init.method !== 'POST') return refusePages(unavailable);
+        await approval.revalidate();
+        active.throwIfAborted();
+        return fake.fetch(url.href, { ...init, signal: active }, { appId: approval.appId, plan: approval.plan });
+      }
+      if (fake) return fake.fetch(url.href, { ...init, signal: active }, approval && { appId: approval.appId, plan: approval.plan });
+      return guardedFetch({ client: http, url: url.href, timeoutMs: 10_000 },
+        { method: 'GET', headers: init.headers, redirect: 'error', signal: active });
+    },
+  });
+  // A successful upload is not a production proof, even if an old deployment answers a GET.
+  return { ...kit, waitForReachableDeploymentUrl: async () => ({
+    status: 'link-delayed' as const, url: '', statusMessage: 'Uploaded, not verified live.',
+  }) };
+}
+
+export async function saveCloudflareCredential(appId: string, input: Record<string, unknown>, signal: AbortSignal,
+  secrets: CloudflareSecrets, transport?: ShippingTransport) {
+  const { accountId, project, revision } = input;
+  if (!validAccount(accountId) || !validProject(project) || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) {
+    return refusePages('Enter a Cloudflare account ID and a lowercase project name of up to 58 letters, digits or hyphens.');
+  }
+  let token: string;
+  try { token = normalizeCredentialToken({ value: input.token, hosted: true }); }
+  catch { return refusePages('Enter a Cloudflare API token.'); }
+  const module = (await pagesRegistry(appId)).get(cloudflareTarget)?.module;
+  const kit = cloudflareHost(transport, signal);
+  const verified = await module?.verifyCredential?.({ credential: { token, accountId }, kit }).catch(() => undefined);
+  if (!verified?.ok) return refusePages('Could not verify the Cloudflare token. Check account access in Ship.');
+  signal.throwIfAborted();
+  return secrets.saveCloudflare(appId, token, { accountId, project, revision }, signal);
+}
+
+/** The plugin's capped, paginated inventory is advisory. A name match never transfers ownership. */
+export async function inspectPages(appId: string, connection: CloudflareConnection, token: string,
+  signal: AbortSignal, transport?: ShippingTransport) {
+  const { accountId, project } = connection;
+  const registry = await pagesRegistry(appId);
+  const config = { target: cloudflareTarget, resourceName: project };
+  const checked = planStaticPublish({ registry, config });
+  if (!checked.ok) return refusePages('Cloudflare Pages is unavailable.');
+  const preview = await checked.target.module.preview?.({ config, credential: { accountId, token },
+    kit: cloudflareHost(transport, signal), projectName: project }).catch(() => undefined);
+  if (!preview || preview.resourceName !== project || preview.targetId !== cloudflareTarget || preview.hostingChanges.length !== 1) {
+    return refusePages('Could not verify the Cloudflare project inventory.');
+  }
+  const remote = transport?.cloudflareFixture?.inspect(accountId, project);
+  if (preview.hostingChanges[0]?.action === 'create' && !remote) return undefined;
+  if (preview.hostingChanges[0]?.action !== 'update' || remote?.appId !== appId || remote.branch !== 'main') {
+    return refusePages('This project is not verified as owned by this app. Choose a new project.');
+  }
+  return remote;
+}

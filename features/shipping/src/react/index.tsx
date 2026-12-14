@@ -12,15 +12,18 @@ import { FetchQueryProvider, useFetchQuery } from '@jini-ai/ui/fetch-query';
 import { PublishRunResult } from '@jini-ai/devops/deploy/react';
 import { GitBackupCard } from '@jini-ai/admin/screens/import-export/GitBackupCard';
 import { agentHandle } from '@jini-ai/core/agent-handles';
-import type { SourcePushReceipt } from '../receipt';
+import { CloudflarePages, type CloudflarePort } from './cloudflare';
+export type { CloudflarePort } from './cloudflare';
+export type { CloudflareConnection, CloudflarePlan, CloudflareStatus } from '../receipt';
+import type { CloudflareStatus, SourcePushReceipt } from '../receipt';
 import { usePages, type PagesPort, sourceText, useShippingBackup, useSourceDownload, useShippingConnections, type ShippingBackupPort, type ShippingConnectionsPort } from './hooks';
 export type { ShippingBackupPort, ShippingConnectionsPort } from './hooks';
 export { watchSourcePushReceipt, type SourcePushReceipt } from '../receipt';
 import './tovu.css';
 
-export function ShippingView({ id, appName, header, download, port, backup, pages, confirmation, receipt }: {
+export function ShippingView({ id, appName, header, download, port, backup, pages, cloudflare, pagesReceipt, confirmation, receipt }: {
   id: string; appName: string; header: ReactNode; download: Parameters<typeof SourceDownload>[0]['download'];
-  port: ShippingConnectionsPort; backup: ShippingBackupPort; pages: PagesPort; confirmation?: ReactNode; receipt?: SourcePushReceipt;
+  port: ShippingConnectionsPort; backup: ShippingBackupPort; pages: PagesPort; cloudflare: CloudflarePort; pagesReceipt?: CloudflareStatus; confirmation?: ReactNode; receipt?: SourcePushReceipt;
 }) {
   return <section className="jini-page jenzi-ship">
     {header}
@@ -32,6 +35,7 @@ export function ShippingView({ id, appName, header, download, port, backup, page
     </Notice></div>}
     <ShippingConnections key={id + ':connections'} port={port} backup={backup} appName={appName} />
     <Pages key={id + ':pages'} port={pages} />
+    <AdminKitProvider kit={credentialKit}><CloudflarePages key={id + ':cloudflare'} port={cloudflare} receipt={pagesReceipt} /></AdminKitProvider>
     {confirmation}
   </section>;
 }
