@@ -82,7 +82,7 @@ export function withAinsepCatalog(route: ServerRoute, host: DaemonRouteHost, aut
 }
 
 /** A dedicated fixture session. Only the host's post-claim callback can reach the watched tab. */
-export function protectedStoreBrowser(fixture: StoreFixtureHost) {
+export function protectedStoreBrowser(fixture: StoreFixtureHost): StoreFixtureHost & { run: ReturnType<typeof ainsepRun> } {
   const origin = new URL(fixture.origin);
   if (origin.protocol !== 'http:' || origin.hostname !== '127.0.0.1' || !origin.port || origin.origin !== fixture.origin) {
     throw new Error('Expected isolated fixture origin.');

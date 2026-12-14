@@ -8,7 +8,7 @@ import { protectedStoreBrowser, withAinsepCatalog } from '../server/ainsep-bridg
 import { routeHost } from '../server/daemon-http.ts';
 import { createPortPlan } from '../server/port-plan.ts';
 import { bindSecrets } from '../server/composition/slices/secrets.ts';
-import { actionFixture, toolOutput } from './action-fixture.mjs';
+import { actionFixture, toolOutput, unseal } from './action-fixture.mjs';
 import { installBundles, pins } from './fixtures/store-plugins/catalog.mjs';
 import { fakeConsoles } from './fixtures/store-console/server.mjs';
 import { fakeWorker, hash } from './fixtures/store-eas-worker.mjs';
@@ -17,14 +17,23 @@ const play = 'google-play-publishing';
 const apple = 'apple-app-store-publishing';
 const tool = 'store.fixture';
 
-async function fixture(t) {
+async function fixture(context) {
+  // Jini seals installed guidance. Close the clients and listeners before deleting
+  // their roots, and run every disposer even if another resource fails to close.
+  const resources = new AsyncDisposableStack();
+  context.after(() => resources.disposeAsync());
+  const t = { after: dispose => resources.defer(dispose), diagnostic: message => context.diagnostic(message) };
   const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
   assert.ok(scratchRoot);
   const root = await mkdtemp(join(scratchRoot, 'store-fixture-'));
-  t.after(() => rm(root, { force: true, recursive: true }));
+  t.after(async () => {
+    await unseal(root);
+    await rm(root, { force: true, recursive: true });
+  });
   const repoRoot = join(root, 'repo');
   await mkdir(repoRoot);
   const portPlan = createPortPlan(Number(process.env.JENZI_PORT ?? 5880), process.env.JENZI_PORT_RANGE ?? '5880-5889');
+  t.diagnostic('Store fixture: install pinned bundles');
   const catalog = await installBundles(join(root, 'pins'));
   const consoles = await fakeConsoles(t, portPlan);
   const key = 'synthetic-' + randomUUID();
@@ -32,10 +41,13 @@ async function fixture(t) {
   const host = { origin: consoles.origin, browser: consoles.browser, inspect: consoles.inspect, load: catalog.load,
     submit: worker.submit, read: worker.read, build: worker.build };
   const noProvider = () => assert.fail('Unexpected provider request.');
+  t.diagnostic('Store fixture: start scoped shell');
   const fx = await actionFixture(t, { scratchRoot, sandbox: true, selectFixtureModel: true, shellOptions: {
     repoRoot, portPlan, storeFixture: host, skillFetch: noProvider,
     providerAdapters: { anthropic: noProvider, openai: noProvider, azure: noProvider, google: noProvider },
   } });
+  const pending = new AbortController();
+  t.after(() => pending.abort());
   const id = (await fx.call('apps.create', { name: 'Pocket fixture', platform: 'expo' })).id;
   const windowId = randomUUID();
   const status = store => fx.call(tool, { id, store, windowId, action: 'status' });
@@ -44,7 +56,8 @@ async function fixture(t) {
   }
   async function review(store) {
     const { challenge } = await status(store);
-    const res = await fx.request(tool, { id, store, windowId, action: 'review', challenge }, 'text/event-stream', AbortSignal.timeout(30_000));
+    const res = await fx.request(tool, { id, store, windowId, action: 'review', challenge }, 'text/event-stream',
+      AbortSignal.any([pending.signal, AbortSignal.timeout(30_000)]));
     assert.equal(res.status, 200);
     const stream = decodeSseStream({ source: res.body })[Symbol.asyncIterator]();
     const first = await stream.next();
@@ -66,16 +79,18 @@ async function fixture(t) {
       return JSON.parse(last.data);
     } };
   }
-  return { fx, id, windowId, key, catalog, consoles, worker, status, change, review, host };
+  return { fx, id, key, catalog, consoles, worker, status, change, review, host };
 }
 
 test('Mobile Ship pins independent skills and protects keys, approvals and both local store journeys', { timeout: 180_000 }, async t => {
-  const { fx, id, windowId, key, catalog, consoles, worker, status, change, review, host } = await fixture(t);
+  const { fx, id, key, catalog, consoles, worker, status, change, review, host } = await fixture(t);
   assert.equal(catalog.inventory.length, 4);
   assert.ok(catalog.inventory.every(row => !row.enabled && !row.mcpServerIds.length));
+  t.diagnostic('Store fixture: open mobile Ship');
   const page = await fx.page('/ship?app=' + id);
   const panel = page.getByRole('region', { name: 'Google Play' });
   const button = name => panel.getByRole('button', { name, exact: true });
+  t.diagnostic('Store fixture: select Play plugin and save synthetic key');
   await button('Use 0.1.0').click();
   await panel.getByLabel('Synthetic store key', { exact: true }).fill(key);
   await button('Save key').click();
@@ -88,6 +103,7 @@ test('Mobile Ship pins independent skills and protects keys, approvals and both 
   assert.match(google.guidance, /Google Play Publishing 0\.1\.0/);
   const googleScope = { appId: id, store: play };
   const { page: tab } = await consoles.tabFor(googleScope);
+  t.diagnostic('Store fixture: verify guarded release browser');
   const release = protectedStoreBrowser(host);
   const bridge = withAinsepCatalog({ path: '/api/delegated-tool-calls', handler: () => assert.fail('Generic release dispatch') },
     routeHost(() => 5880, {}), () => ({ allowed: true, caller: { runId: 'release' } }), () => ({ ainsep: release.run }));
@@ -104,6 +120,7 @@ test('Mobile Ship pins independent skills and protects keys, approvals and both 
   await tab.getByText('Refused').waitFor();
   await release.run.close();
 
+  t.diagnostic('Store fixture: verify credential isolation');
   const name = 'jenzi.store.' + play + '.fixture-play.fixture-eas-submit';
   const secretId = google.credential.revision;
   const secrets = bindSecrets(fx.profile, async () => [{ id }]);
@@ -119,6 +136,7 @@ test('Mobile Ship pins independent skills and protects keys, approvals and both 
   const toolId = 'store.fixture_status';
   const denied = ['ainsep.browser_click', 'ainsep.browser_press_key', 'ainsep.browser_gesture', 'ainsep.browser_batch',
     'ainsep.browser_upload', 'workspace.terminal', 'store.fixture', 'jenzi.bridge_action'];
+  t.diagnostic('Store fixture: exercise run-scoped bridge');
   const { results } = await fx.turn([{ toolId, input: { store: play }, read: true }, { toolId: 'secrets.list', input: {}, read: true },
     ...denied.map(toolId => ({ toolId, input: { key: 'Enter' } }))], id);
   for (const [index, name] of denied.entries()) assert.equal(results[index + 2].isError, true, name);
@@ -127,6 +145,7 @@ test('Mobile Ship pins independent skills and protects keys, approvals and both 
   assert.deepEqual(toolOutput(results[1], 'secrets.list'), []);
   assert.ok(!JSON.stringify([results, await fx.log()]).includes(key));
 
+  t.diagnostic('Store fixture: check approvals and stale cards');
   await change(apple, 'select', { version: '0.1.0' });
   await change(apple, 'save', { value: key });
   const ios = await review(apple);
@@ -144,6 +163,7 @@ test('Mobile Ship pins independent skills and protects keys, approvals and both 
   assert.deepEqual(consoles.writes, []);
   assert.deepEqual(worker.calls, []);
 
+  t.diagnostic('Store fixture: verify Apple reconciliation and group assignment');
   worker.interrupt();
   assert.equal((await ios.finish()).status, 'unknown');
   assert.equal((await status(apple)).status, 'processing');
@@ -157,6 +177,7 @@ test('Mobile Ship pins independent skills and protects keys, approvals and both 
   assert.equal((await group.finish()).status, 'assigned');
   assert.equal((await group.answer('approve')).status, 400);
 
+  t.diagnostic('Store fixture: verify initial and repeat Play drafts');
   const refreshed = page.waitForResponse(response => response.url().endsWith('/api/tools/call') &&
     response.request().postDataJSON()?.tool === tool && response.request().postDataJSON()?.input?.store === play);
   await button('Refresh status').click();
@@ -175,6 +196,7 @@ test('Mobile Ship pins independent skills and protects keys, approvals and both 
   assert.deepEqual(worker.calls.map(row => row.effect), ['upload', 'draft']);
   assert.equal((await status(play)).next, null);
   assert.equal((await status(apple)).next, null);
+  t.diagnostic('Store fixture: rotate, revoke and verify persistence');
   const rotated = await change(play, 'save', { value: 'synthetic-' + randomUUID() });
   assert.notEqual(rotated.credential.revision, secretId);
   assert.equal((await change(play, 'revoke')).credential.ready, false);

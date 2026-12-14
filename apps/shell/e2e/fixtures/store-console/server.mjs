@@ -34,7 +34,14 @@ export async function fakeConsoles(t, portPlan) {
   });
   const lease = await portPlan.bind('agent bridge', port => listenTcp(server, port, '127.0.0.1'));
   const origin = 'http://127.0.0.1:' + lease.port;
-  t.after(async () => { await new Promise(resolve => server.close(resolve)); lease.release(); });
+  t.after(async () => {
+    try {
+      await new Promise((resolve, reject) => {
+        server.close(error => error ? reject(error) : resolve());
+        server.closeAllConnections();
+      });
+    } finally { lease.release(); }
+  });
   const browser = await launchChromium();
   t.after(() => browser.close());
   const context = await browser.newContext({ serviceWorkers: 'block' });
