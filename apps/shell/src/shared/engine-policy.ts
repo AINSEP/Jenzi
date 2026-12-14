@@ -32,8 +32,8 @@ export function launchOptions(preferSubagents: boolean | undefined, agentId: str
 }
 
 /** The policy the dock shows in its permissions menu and runtime warning. Antigravity's MCP switch
- * is on here: the server decides approval per run and asks the owner then, so a warning before
- * the first message would only tell the owner to flip a switch that Jenzi controls. */
+ * is on here: Jenzi registers its tools with agy itself on the first run, so a warning before the
+ * first message would only tell the owner to flip a switch that Jenzi controls. */
 export function displayedLaunchOptions(preferSubagents: boolean | undefined, agentId: string | null | undefined) {
   return launchOptions(preferSubagents, agentId, agentId === 'antigravity');
 }
