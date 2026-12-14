@@ -29,6 +29,8 @@ import { createAgentSessions, sessionKey } from './agent-sessions.ts';
 import { agyBridgeServer, createAgySetup } from './agy-setup.ts';
 
 import { engineNames, type AgentInventory, type EngineId, type EngineSelection } from '../contract.ts';
+import { admittedEngineIds, assertEngineSelectionAdmitted, configuredEnvForAgent, opencodeChildEnv, opencodeEngineId } from './engine-admission.ts';
+import { nativeJoinOutcome, type NativeJoin } from './native-cleanup.ts';
 import type { BrowserSession, ChatRuntimePorts, RunScope, Snapshot } from './ports.ts';
 
 const engineIds = Object.keys(engineNames) as EngineId[];
@@ -64,8 +66,9 @@ function toolCatalog(registry: Pick<ToolRegistry, 'list'>) {
   }, { includeSearchKeywords: false, includeDoc2query: false });
 }
 
-type AttemptTiming = { mode: 'fresh' | 'resume'; runId?: string; spawnAt?: number; mcpReadyAt?: number; firstTextAt?: number;
-  completionAt?: number; agyApproved: boolean; onProgress: () => void };
+type AttemptTiming = { mode: 'fresh' | 'resume'; agentId: EngineId; runId?: string; spawnAt?: number; mcpReadyAt?: number; firstTextAt?: number;
+  completionAt?: number; agyApproved: boolean; onProgress: () => void; nativeChild?: NativeChild };
+type NativeChild = { pid?: number; label: string; exited: () => boolean; join: (timeoutMs: number) => Promise<NativeJoin> };
 
 function isInsideRepo(repo: string, target: string) {
   return pathContains({ root: repo.normalize('NFC'), target: target.normalize('NFC') },
@@ -96,6 +99,7 @@ export async function ensureAgentWorkDir(dataDir: string, repoRoot: string) {
 /** Use the same native-runtime and assistant host composition as Tovu desktop. */
 export function createAgentRuntime<S extends Snapshot, B extends BrowserSession, Scope extends RunScope<S, B>>(
   dataDir: string, repoRoot: string, ports: ChatRuntimePorts<S, B, Scope>, agyConfigHome = homedir(),
+  engineCredentials: Partial<Record<'SUBQ_API_KEY', string>> = {},
 ) {
   type Host = AssistantHost<Scope>;
   type HostBindings = AssistantHostRequired<Scope, undefined, ChatMessage>;
@@ -109,6 +113,20 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   const env = { ...process.env };
   delete env.CLAUDECODE;
   delete env.CLAUDE_CODE_ENTRYPOINT;
+  // Keep the one allowlisted SubQ credential out of the shell-wide child
+  // environment. It is added back only to a trusted OpenCode launch below and
+  // is never logged or persisted.
+  const opencodeCredential = engineCredentials.SUBQ_API_KEY ?? env.SUBQ_API_KEY;
+  delete env.SUBQ_API_KEY;
+  // Ambient OpenCode config would compete with the bridge's generated config.
+  // Remove it from every child and refuse an admitted OpenCode run if present.
+  const ambientOpenCodeConfig = ['OPENCODE_CONFIG', 'OPENCODE_CONFIG_CONTENT'].filter(key => env[key] !== undefined);
+  for (const key of ['OPENCODE_CONFIG', 'OPENCODE_CONFIG_CONTENT']) {
+    delete env[key];
+    // Also remove it from the process env Jini reads when it builds its own
+    // scoped bridge/instruction config at launch.
+    delete process.env[key];
+  }
   const runtime = createNativeAgentRuntime({ env }, { appDataDir: dataDir });
   const stateDir = join(dataDir, 'agent');
   const file = createDurableJsonFile({ ...createNodeDurableJsonPorts({}), filePath: join(stateDir, 'conversations.json'),
@@ -120,6 +138,53 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   const agySetup = createAgySetup({ stateDir, configHome: agyConfigHome,
     connectors: { [agyBridgeServer]: bridge }, legacyConnector: legacyAgy });
   const attemptTiming = new AsyncLocalStorage<AttemptTiming>();
+  const nativeChildren = new Set<NativeChild>();
+  const delay = (ms: number) => new Promise(resolve => { setTimeout(resolve, ms).unref?.(); });
+  /**
+   * Keep the actual child handle, not just a reusable PID, so joining proves
+   * this child exited even after it is reparented.
+   */
+  function trackNativeChild(child: ReturnType<typeof nodeSpawnPort>, label: string): NativeChild {
+    let exited = false;
+    let settle: () => void = () => {};
+    const settled = new Promise<void>(resolve => { settle = resolve; });
+    const done = () => { exited = true; settle(); };
+    child.once('exit', done);
+    // 'error' does not prove exit (failed kill or IPC send); only a spawn failure is terminal.
+    child.once('error', () => { if (child.pid === undefined) done(); });
+    child.once('close', done);
+    // A very fast failure can settle before the listeners attach.
+    if (child.exitCode !== null || child.signalCode !== null) done();
+    const pid = child.pid;
+    const record: NativeChild = { pid, label, exited: () => exited, async join(timeoutMs) {
+      if (pid === undefined) return nativeJoinOutcome({ exited: true });
+      if (exited) return nativeJoinOutcome({ exited: true });
+      const timeout = Symbol('timeout');
+      const outcome = await Promise.race([settled.then(() => 'exit'), delay(timeoutMs).then(() => timeout)]);
+      if (outcome === 'exit') return nativeJoinOutcome({ exited: true });
+      // Recheck the owned handle before signalling: never target a reused PID.
+      if (child.exitCode !== null || child.signalCode !== null) return nativeJoinOutcome({ exited: true });
+      try {
+        // Inspect this call's census directly; the daemon may discard it.
+        const stopped = await stopProcesses([pid]);
+        return nativeJoinOutcome({ exited: false, remainingPids: stopped?.remainingPids });
+      } catch (error) {
+        return nativeJoinOutcome({ exited: false, censusError: error instanceof Error ? error.message : String(error) });
+      }
+    } };
+    nativeChildren.add(record);
+    // Keep only unresolved children; a settled handle needs no later join.
+    void settled.then(() => nativeChildren.delete(record));
+    return record;
+  }
+  /** Join every owned OpenCode child before reporting success or releasing a lease. */
+  async function joinNativeChildren({ timeoutMs = 10_000 } = {}) {
+    const pending = [...nativeChildren].filter(record => !record.exited());
+    const results = await Promise.all(pending.map(record => record.join(timeoutMs)));
+    const status = results.some(row => row.status === 'survived') ? 'survived'
+      : results.some(row => row.status === 'unknown') ? 'unknown' : 'stopped';
+    return { status, results };
+  }
   const bindingsWithCodex = createAgentRuntimeBindings({ runtime });
   const agentRuntime: typeof bindingsWithCodex = {
     ...bindingsWithCodex,
@@ -158,8 +223,18 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         runtime: {
           spawn: (input, options) => {
             const timing = attemptTiming.getStore();
-            const child = nodeSpawnPort(input, timing?.agyApproved
-              ? { ...options, env: { ...options?.env, JENZI_MCP_RECEIPTS: receipts } } : options);
+            let spawnOptions = options;
+            if (timing?.agyApproved) spawnOptions = { ...options, env: { ...options?.env, JENZI_MCP_RECEIPTS: receipts } };
+            // The SubQ key and the OpenCode permission config reach only the
+            // admitted OpenCode subprocess, not the shell-wide environment
+            // every other CLI inherits.
+            if (timing?.agentId === opencodeEngineId) {
+              spawnOptions = { ...spawnOptions, env: opencodeChildEnv(spawnOptions?.env ?? runtime.hostEnv, opencodeCredential, env) };
+            }
+            const child = nodeSpawnPort(input, spawnOptions);
+            // Record the actual handle before exit or reparenting so cleanup
+            // can prove this child stopped instead of trusting a reused PID.
+            if (timing?.agentId === opencodeEngineId) timing.nativeChild = trackNativeChild(child, 'opencode');
             if (timing) child.once('spawn', () => { timing.spawnAt ??= Date.now(); timing.onProgress(); });
             return child;
           },
@@ -242,7 +317,14 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   async function inventory(rescan: boolean, signal: AbortSignal, onAgent?: (row: AgentInventory) => void): Promise<AgentInventory[]> {
     const needsAgySetup = !await agySetup.approved();
     signal.throwIfAborted();
-    const agentIds = needsAgySetup ? engineIds.filter(id => id !== 'antigravity') : engineIds;
+    // OpenCode stays out of the picker unless this isolated eval profile admits it.
+    const admitted = admittedEngineIds(engineIds, { profile: dataDir });
+    if (admitted.includes(opencodeEngineId) && ambientOpenCodeConfig.length) {
+      throw new Error('Ambient OpenCode config overrides are not allowed in the eval: ' + ambientOpenCodeConfig.join(', '));
+    }
+    const agentIds = needsAgySetup ? admitted.filter(id => id !== 'antigravity') : admitted;
+    const configuredEnvByAgent = Object.fromEntries(agentIds.filter(id => id === opencodeEngineId)
+      .map(id => [id, configuredEnvForAgent(id, env)]));
     const agents = new Map<EngineId, AgentInventory>();
     function publish(row: AgentInventory) {
       signal.throwIfAborted();
@@ -253,7 +335,8 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     if (needsAgySetup) publish({ id: 'antigravity', name: engineNames.antigravity, available: true, needsSetup: true });
     // Detection itself launches vendor executables. Do not pass agy to Jini until setup is approved.
     // Give the Jini iterator the existing host state so runs, warm inventory, and Rescan share its cache.
-    const detected = detectAgentsStream({ agentIds }, { force: rescan, signal, state: runtime.state, env: runtime.hostEnv });
+    const detected = detectAgentsStream({ agentIds }, { force: rescan, signal, state: runtime.state, env: runtime.hostEnv,
+      ...(Object.keys(configuredEnvByAgent).length ? { configuredEnvByAgent } : {}) });
     const scanId = randomUUID();
     const admittedAt = performance.now();
     const outstanding = new Set(agentIds);
@@ -285,7 +368,8 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     if (agentId === 'antigravity') return selection;
     const def = runtime.getAgentDef({ id: agentId });
     if (!def) return selection;
-    const { catalog, defaultModelResolution } = await runtime.probeAgentModels({ def });
+    const { catalog, defaultModelResolution } = await runtime.probeAgentModels({ def },
+      agentId === opencodeEngineId ? { configuredEnv: configuredEnvForAgent(agentId, env) } : {});
     if (defaultModelResolution?.status === 'resolved') return { ...selection, model: defaultModelResolution.id };
     if (agentId !== 'claude') return selection;
     const choices = catalog?.models.filter(({ identityKind }) => identityKind === 'concrete') ?? [];
@@ -367,7 +451,10 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
 
   function nativeRunError({ failure, stderr }: { failure: string; stderr: string }) {
     const cliError = stderr.split('\n').reverse().find((line) => /^Error:|Operation not permitted|Not logged in/i.test(line.trim()));
-    return redactSecrets({ input: cliError && (!failure || /^Agent exited/.test(failure)) ? cliError : failure || stderr.trim() })
+    const input = cliError && (!failure || /^Agent exited/.test(failure)) ? cliError : failure || stderr.trim();
+    // The SubQ key is scoped to this launch, so make it an exact redaction
+    // secret too: a CLI error must never echo it into a report or trace.
+    return redactSecrets({ input }, opencodeCredential ? { exactSecrets: [opencodeCredential] } : undefined)
       .replace(/https?:\/\/[^\s"'<>]+/g, '[redacted URL]').trim().slice(0, 700);
   }
 
@@ -435,11 +522,26 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         await daemon.lifecycle.waitForTerminal({ runId }, { signal: AbortSignal.timeout(5_000) }).catch(() => {});
       }
       await closeAttempt({ ainsep, runId, timing });
+      // A successful reply is not a successful shutdown. Join this exact
+      // child (kept by handle, not reused PID) before returning.
+      if (timing.agentId === opencodeEngineId && timing.nativeChild) {
+        const joined = await timing.nativeChild.join(10_000);
+        if (joined.status !== 'stopped') {
+          throw new Error('OpenCode native child cleanup is ' + joined.status
+            + (joined.status === 'survived' ? ' (remaining ' + joined.remainingPids.join(', ') + ')' : ' (' + joined.reason + ')'));
+        }
+      }
     }
   }
 
   async function run(turn: Turn) {
     const { conversationId, previousReplyId, replyId, workspaceId, scope, signal, receivedAt } = turn;
+    // Revalidate here too: a direct run request must not bypass the picker gate.
+    try { assertEngineSelectionAdmitted(turn.selection, { profile: dataDir }); }
+    catch (error) { throw invalidInput((error as Error).message); }
+    if (turn.selection.agentId === opencodeEngineId && ambientOpenCodeConfig.length) {
+      throw invalidInput('Ambient OpenCode config overrides are not allowed in the eval: ' + ambientOpenCodeConfig.join(', '));
+    }
     const isAgy = turn.selection.agentId === 'antigravity';
     const agyApproved = isAgy && await agySetup.approved();
     if (isAgy && !agyApproved) throw invalidInput('Approve Antigravity setup in the Jenzi chat before starting a turn.');
@@ -472,7 +574,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         previousReplyId: turn.message && replyId ? previousReplyId : undefined }) : undefined;
       binding = session?.binding;
       const runAttempt = (resume: string | null) => {
-        const timing: AttemptTiming = { mode: resume ? 'resume' : 'fresh', agyApproved, onProgress: turn.onProgress };
+        const timing: AttemptTiming = { mode: resume ? 'resume' : 'fresh', agentId: selection.agentId, agyApproved, onProgress: turn.onProgress };
         timings.push(timing);
         const execute = () => attempt({ turn: { ...turn, selection }, daemon, timing, resumeSessionId: resume }, { observeNativeTool });
         if (!tracing) return execute();
@@ -620,7 +722,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     }
   }
 
-  return { inventory, run, runProvider, agySetup, listToolGaps: () => conversations.listToolGaps({}), async dispose() {
+  return { inventory, run, runProvider, agySetup, joinNativeChildren, listToolGaps: () => conversations.listToolGaps({}), async dispose() {
     try { if (host) await (await host).close({}); }
     finally { await runtime.dispose({}); }
   } };

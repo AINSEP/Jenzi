@@ -1,8 +1,15 @@
 import type { ChatMessage } from '@jini-ai/chat/core';
 import type { ChatConversation } from '@jini-ai/chat/store';
 
-export const engineNames = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' } as const;
+export const engineNames = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' } as const;
 export type EngineId = keyof typeof engineNames;
+/** OpenCode is admitted only by the isolated eval profile, with this exact model and no fallback. */
+export const opencodeEngineId = 'opencode' satisfies EngineId;
+export const opencodeEvalModel = 'subq/subq-savant-1.4';
+/** The one checked-in OpenCode case. Arbitrary or multi-turn files are refused. */
+export const opencodeEvalCase = { scenario: 'web-react', id: 'react-todo' } as const;
+/** The launcher's disposable profile prefix; keep `mkdtemp` and admission in sync. */
+export const evalProfilePrefix = 'jenzi-eval-';
 export type EngineSelection = { agentId: EngineId; model?: string; reasoning?: string };
 export type PreviewRepairIntent = { viewId: string; offer: string };
 export type WindowEvent = { type: 'terminal'; appId: string; action: 'open' | 'close' | 'interrupt' }

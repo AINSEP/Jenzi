@@ -20,7 +20,7 @@ import { sendWebResponse } from '@jini-ai/http-kit/node-bridge';
 import { createConfirmationStore, renderConfirmationDocument } from '@jini-ai/ui/mcp-ui/surfaces';
 import { appFaces, FacesManifestError, summaryFaces, appIdPattern, engineNames, phonePreviewOperation, type AgentReply, type EngineId, type EngineSelection, type PreviewArtifact, type PreviewRuntimeReport, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
 import { maxPreviewErrorLength, previewRenderFailureMessage, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
-import { bindChat, operator, type ChatScope } from './composition/slices/chat.ts';
+import { assertEngineSelectionAdmitted, bindChat, operator, type ChatScope } from './composition/slices/chat.ts';
 import { attachedFolders, bindFolders, FolderPickerBusy } from './composition/slices/chat-folders.ts';
 import { routeHost } from './daemon-http.ts';
 import { createObservability, type MemoryPreviews, type ReadMemorySnapshot } from './composition/observability.ts';
@@ -95,10 +95,11 @@ function json(response: ServerResponse, status: number, value: unknown) {
 }
 
 /** Host browser actions and the PTY routes on the same loopback origin. */
-export async function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot }: {
+export async function createApi({ dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials }: {
   dataDir: string; repoRoot: string; origin: string; folderPicker: NativeFolderPicker; portPlan: PortPlan;
   linkedPreview?: LinkedPreviewListeners; agyConfigHome?: string; pluginSurfaceHandlers?: PluginSurfaceHandlers; skillFetch?: typeof fetch;
   providerAdapters?: import('@jini-ai/agent-runtime/providers/tool-turn').ProviderTurnAdapters; externalMcpTestOrigin?: string; shippingTransport?: ShippingTransport; readMemorySnapshot?: ReadMemorySnapshot;
+  engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>>;
 }) {
   const access = await localAccessPolicy(dataDir, origin, operator.id);
   const observability = await createObservability(dataDir);
@@ -154,7 +155,7 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
   await projects.reconcilePreview();
   const { designId } = projects.design;
   const { agents, history, attachments } = bindChat({ dataDir, repoRoot, origin, projects, portPlan, observability,
-    agyConfigHome, providerAdapters, installedSkills });
+    agyConfigHome, providerAdapters, installedSkills, engineCredentials });
   const folders = bindFolders(folderPicker);
   const observabilityRoutes = createObservabilityRoutes(origin, observability, operator.id, agents.listToolGaps);
   const terminals = bindWorkspaceTerminal({ origin, projectRoot: projects.root, reporter });
@@ -162,6 +163,16 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
   const pending = new Set<Promise<void>>();
   const providerHost = routeHost(() => Number(new URL(origin).port), reporter);
   const { scheduler } = providerHost;
+
+  /** Admit a local CLI selection against the actual disposable profile. */
+  function admitLocalExecution(config: ExecutionConfig, { requireModel = true } = {}) {
+    const { agentId, modelByAgentId, reasoningByAgentId } = config.localCli;
+    if (!agentId) return;
+    try {
+      assertEngineSelectionAdmitted({ agentId, model: modelByAgentId?.[agentId], reasoning: reasoningByAgentId?.[agentId] },
+        { profile: dataDir, requireModel });
+    } catch (error) { throw new BadRequest((error as Error).message); }
+  }
   const providerHttp = mountProviderRoutes({ execution, operator, host: providerHost, reporter });
   const activeRuns = new Map<string, string | undefined>();
   const chatRuns = createChatRuns(history.runs, shutdown.signal, error =>
@@ -522,6 +533,9 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
       throw new BadRequest('The execution mode changed. Wait for Settings to refresh and try again.');
     }
     const selection = committed.mode === 'local-cli' ? engineSelection(input.selection) : undefined;
+    if (selection) admitLocalExecution({ ...committed, localCli: { agentId: selection.agentId,
+      modelByAgentId: selection.model ? { [selection.agentId]: selection.model } : {},
+      reasoningByAgentId: selection.reasoning ? { [selection.agentId]: selection.reasoning } : {} } });
     const credential = committed.mode === 'byok' ? await resolveTurnCredential(committed, operator.id, execution.credentials) : null;
     if (!selection && !credential) throw new BadRequest('Connect a provider and choose its model in AI agent Settings.');
     return { selection, credential };
@@ -918,7 +932,11 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
             return json(response, 405, { error: 'Expected a JSON POST request.' });
           }
           const { next, previous } = object(await readJson(request));
-          json(response, 200, await execution.save(executionSelection(next), executionSelection(previous)));
+          const nextConfig = executionSelection(next);
+          // A picker save is a draft and may carry the inventory default, but
+          // the profile admission is checked before anything persists.
+          admitLocalExecution(nextConfig, { requireModel: false });
+          json(response, 200, await execution.save(nextConfig, executionSelection(previous)));
         } catch (error) {
           if (!response.destroyed) json(response, error instanceof BadRequest ? 400 : 500,
             { error: error instanceof BadRequest ? error.message : 'Could not save execution settings.' });
@@ -1124,10 +1142,18 @@ export async function createApi({ dataDir, repoRoot, origin, folderPicker, portP
     shutdown.abort();
     for (const view of previewViews.values()) clearTimeout(view.expiry);
     await Promise.allSettled([terminals.close(), agents.dispose(), ...pending]);
+    // Disposal resolving is not proof that the native children exited. Join
+    // them explicitly and fail closed on a surviving or unknown census.
+    const nativeCleanup = await agents.joinNativeChildren({ timeoutMs: 10_000 }).catch(error => ({
+      status: 'unknown', results: [{ status: 'unknown', reason: String(error?.message ?? error) }],
+    }));
     try { await Promise.all([projects.close(), appBackend.close(), installedSkills.federation.close()]); }
     finally {
       try { closeIntegrationsStore(); previewViews.clear(); plugins.close(); history.close(); execution.close(); await attachments.close(); }
       finally { await observability.sqlite?.dispose(); }
+    }
+    if (nativeCleanup.status !== 'stopped') {
+      throw new Error('Native child cleanup is ' + nativeCleanup.status + ': ' + JSON.stringify(nativeCleanup.results).slice(0, 600));
     }
   } };
 }

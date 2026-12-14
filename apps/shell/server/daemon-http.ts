@@ -32,7 +32,7 @@ type BridgeScope = NonNullable<ReturnType<Parameters<typeof withAinsepCatalog>[3
 
 /** Bind the Jini run-scoped MCP routes to an authenticated IPv4 loopback listener. */
 export function createAssistantBridge(portPlan: PortPlan, scopeOf: (input: { runId: string }) => BridgeScope | null | undefined,
-  { reporter, ingress, sqlite }: ShellObservability): AssistantBridgeAppPort {
+  { reporter, ingress, sqlite }: ShellObservability, { opencodeAdmitted = false } = {}): AssistantBridgeAppPort {
   return {
     prepare({ authenticate }) {
       const dispatcher = createNodeDispatcher({}, { reporter });
@@ -41,7 +41,8 @@ export function createAssistantBridge(portPlan: PortPlan, scopeOf: (input: { run
       // RUN_TOOLS advertises list_agents against this bridge. Serve the static, host-supported
       // registration only; CLI discovery and rescan are not part of the MCP contract.
       dispatcher.server.route(hostedJsonRoute({ spec: agentListRoute, host: hostRoutes, deps: {
-        listAgents: () => AGENT_DEFS.filter(({ id }) => Object.hasOwn(engineNames, id)).map(({ id, name }) => ({ id, name })),
+        listAgents: () => AGENT_DEFS.filter(({ id }) => Object.hasOwn(engineNames, id)
+          && (id !== 'opencode' || opencodeAdmitted)).map(({ id, name }) => ({ id, name })),
       } }));
       return {
         routeHost: hostRoutes,
