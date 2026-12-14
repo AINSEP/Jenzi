@@ -20,3 +20,13 @@ test('a progress callback that throws never loses the event', () => {
   expect(() => record(1)).not.toThrow();
   expect(seen).toEqual([1]);
 });
+
+test('the daemon\'s own slow-run notice is not engine liveness, or a silent engine would never time out', () => {
+  let beats = 0;
+  const record = withStreamLiveness(() => { beats += 1; }, () => {});
+  record({ kind: 'agent', payload: { type: 'slow_running' } });
+  record({ kind: 'agent', payload: { type: 'slow_running' } });
+  expect(beats).toBe(0);
+  record({ kind: 'agent', payload: { type: 'text_delta', delta: 'hi' } });
+  expect(beats).toBe(1);
+});
