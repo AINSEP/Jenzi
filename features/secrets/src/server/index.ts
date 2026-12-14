@@ -5,9 +5,10 @@ import { ToolInputError } from '@jini-ai/core';
 import type { SealedSecret } from '@jini-ai/core/contracts/vault';
 import { withFileLock, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { AesGcmSecretSealer, EnvOrFileKeyring } from '@jini-ai/platform/secrets';
-import type { SecretMetadata } from '../shared.ts';
+import { wellKnownSecrets, type SecretMetadata, type WellKnownKey } from '../shared.ts';
 
-export type { SecretMetadata } from '../shared.ts';
+export type { SecretMetadata, WellKnownKey } from '../shared.ts';
+export { wellKnownSecrets } from '../shared.ts';
 
 export type ShippingCredential = {
   providerId: 'github' | 'github-pages'; repository: string; account: string; savedAt: string;
@@ -170,6 +171,8 @@ export function createSecrets(dataDir: string, { listProjectIds, isId }: {
       return await sealer.open({ sealed: row.sealed }, { aad: aad(row) });
     } catch { return fail('Jenzi could not decrypt the requested credential.'); }
   }
+  /** The Jenzi-wide GitHub or Expo token, for server code only. An app-scoped secret of the same name never counts. */
+  const openWellKnown = (key: WellKnownKey) => openForTool({ name: wellKnownSecrets.find(entry => entry.key === key)!.name });
   async function findForRemoval(value: unknown) {
     const id = requireId(value, 'secret');
     return (await list()).find(row => row.id === id);
@@ -217,6 +220,6 @@ export function createSecrets(dataDir: string, { listProjectIds, isId }: {
       } catch { return fail('Jenzi could not unlock this store connection.'); }
     },
   };
-  return { list, save, remove, findForRemoval, clearProject, openForTool, shippingRows, saveShipping, openShipping, storeVault,
+  return { list, save, remove, findForRemoval, clearProject, openForTool, openWellKnown, shippingRows, saveShipping, openShipping, storeVault,
     saveCloudflare, openCloudflare, cloudflareConnection };
 }

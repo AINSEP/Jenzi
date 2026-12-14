@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type FormEvent } from 'react';
 import { useI18n } from '@jini-ai/ui';
 import { subscribeToContentRefresh } from '@jini-ai/admin/shell/lib/content-refresh-bus';
-import type { SecretMetadata } from '../shared';
+import { wellKnownSecrets, type SecretMetadata, type WellKnownKey } from '../shared';
 
 type Project = { id: string; name: string };
 export interface SecretsPort {
@@ -71,6 +71,24 @@ export function useSecrets() {
     } catch (error) { setError((error as Error).message); }
     finally { setBusy(false); }
   }
+  /** Saving or replacing a well-known token: Jenzi-wide, fixed name. The value is read from the form and never kept. */
+  async function saveWellKnown(key: WellKnownKey, event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const form = event.currentTarget;
+    const value = String(new FormData(form).get('value') ?? '');
+    form.reset();
+    const entry = wellKnownSecrets.find(item => item.key === key)!;
+    const saved = rows.find(row => row.name === entry.name && !row.appId);
+    setBusy(true);
+    setError('');
+    try {
+      await port.save(saved ? { id: saved.id, value } : { name: entry.name, value });
+      await refresh();
+    } catch (error) { setError((error as Error).message); }
+    finally { setBusy(false); }
+  }
+  const tokens = wellKnownSecrets.map(entry => ({ ...entry, saved: rows.some(row => row.name === entry.name && !row.appId) }));
   const shown = scope ? rows.filter(row => row.appId === scope) : rows;
-  return { rows: shown, apps, scope, busy, error, editing, setEditing, save, remove };
+  return { rows: shown, tokens, apps, scope, busy, error, editing, setEditing, save, saveWellKnown, remove };
 }

@@ -13,6 +13,22 @@ function Vault() {
   const t = useT();
   const s = useSecrets();
   return <>
+    <div className="jenzi-secret-tokens">{s.tokens.map(token => <section className="jini-settings-section-card jini-field-block" key={token.key}>
+      <h3 className="jini-field-label">{t(token.title)}</h3>
+      <p>{t(token.lead)} <span role="status">{token.saved ? t('Saved') : t('Not saved yet')}</span></p>
+      <details><summary>{t('How to get it')}</summary>
+        <ol>{token.steps.map(step => <li key={step}>{t(step)}</li>)}</ol>
+        <p><a className="text-link" href={token.link.href} target="_blank" rel="noopener noreferrer">{t(token.link.label)}</a></p>
+      </details>
+      <form onSubmit={event => void s.saveWellKnown(token.key, event)}>
+        <div className="jini-field" data-agent-ignore="">
+          <label className="jini-field-label" htmlFor={'jenzi-token-value-' + token.key}>{t(token.saved ? 'Replace ' + token.title : token.title)}</label>
+          <SecretInput className="jini-input" id={'jenzi-token-value-' + token.key} label={t(token.title)} name="value" required
+            autoComplete="new-password" maxLength={16_384} disabled={s.busy} />
+        </div>
+        <div className="jini-toolbar"><Button type="submit" variant="primary" disabled={s.busy}>{t(token.saved ? 'Replace token' : 'Save token')}</Button></div>
+      </form>
+    </section>)}</div>
     <form className="jini-settings-section-card jini-field-block" key={s.editing?.id ?? 'add'} onSubmit={s.save}>
       {s.editing ? <p>{t('Replace')} <strong>{s.editing.name}</strong></p> : <>
         <div className="jini-field">

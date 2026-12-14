@@ -26,6 +26,25 @@ test('Secrets uses white cards and unfilled-looking fields with hairline borders
     [label, 'rgb(255, 255, 255)', '1px', 'solid', true]), 'Secrets card and all form fields must use white fills and visible hairlines');
 });
 
+test('Secrets offers the GitHub and Expo tokens with how-to-get-it help, saved once for Jenzi', { timeout: 120_000 }, async t => {
+  const { page, profile } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
+  const tab = await page('/secrets');
+  for (const [title, href] of [['GitHub token', 'https://github.com/settings/personal-access-tokens/new'],
+    ['Expo access token', 'https://expo.dev/settings/access-tokens']]) {
+    const card = tab.locator('.jenzi-secret-tokens section').filter({ has: tab.getByRole('heading', { name: title, exact: true }) });
+    await card.waitFor();
+    await card.locator('summary').click();
+    assert.equal(await card.locator('a[target="_blank"]').getAttribute('href'), href);
+    assert.match(await card.innerText(), /Not saved yet/);
+  }
+  const value = 'github_pat_fixture_value_5c2e';
+  await tab.getByLabel('GitHub token', { exact: true }).fill(value);
+  await tab.getByRole('button', { name: 'Save token', exact: true }).first().click();
+  await tab.getByRole('button', { name: 'Replace token', exact: true }).waitFor();
+  assert.ok(!(await tab.content()).includes(value), 'The saved token must never be shown again');
+  assert.ok(!(await readFile(join(profile, 'secrets.json'), 'utf8')).includes(value), 'The token must be stored sealed');
+});
+
 test('Secrets are write-only in the UI, scoped to app or project and require agent approval to delete', { timeout: 120_000 }, async t => {
   const { page, call, profile, send } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
   const { id } = await call('apps.create', { name: 'Secret fixture', platform: 'react' });
