@@ -28,6 +28,34 @@ export function checkCoverage({ catalog, evidence, allowlist, base }) {
   const result = toolCoverage({ catalog: [...union].map(([name, available]) => ({ name, available })), tested, allowlist, base, capabilities: [] });
   return { ...result, perScope, total: [...union.values()].filter(Boolean).length };
 }
+// An unbootstrapped repository has zero exemptions. A lost file or unreadable base is a gate failure.
+export function coverageAllowances({ git, readText, baseSha }) {
+  const path = 'development/ci/allowlist.json';
+  const pin = 'development/ci/bootstrap-allowlist.ref';
+  assert(/^[a-f0-9]{40}$/.test(baseSha), 'Expected a full CI base SHA');
+  const baseline = git('ls-tree', '--name-only', baseSha, '--', path, pin).split('\n');
+  function readOptional(file) {
+    try { return readText(file); }
+    catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      return undefined;
+    }
+  }
+  const current = readOptional(path);
+  const bootstrap = readOptional(pin);
+  if (baseline.includes(pin)) assert(bootstrap !== undefined, 'Missing bootstrap allowlist reference');
+  if (current === undefined) {
+    assert(!baseline.includes(path) && bootstrap === undefined, 'Missing current allowlist');
+    assert.equal(git('rev-parse', '--is-shallow-repository'), 'false', 'Full Git history required to verify zero exemptions');
+    assert.equal(git('log', '--full-history', '-1', '--format=%H', 'HEAD', baseSha, '--', path, pin), '',
+      'A previous allowance file disappeared');
+    return { allowlist: {}, base: {} };
+  }
+  const revision = baseline.includes(path) ? baseSha : bootstrap?.trim();
+  assert(/^[a-f0-9]{40}$/.test(revision ?? ''), 'Pin the commit containing the reviewed bootstrap allowlist');
+  return { allowlist: JSON.parse(current), base: JSON.parse(git('show', revision + ':' + path)) };
+}
+
 if (import.meta.main) {
   const [root, count = '1'] = process.argv.slice(2);
   assert(root && Number.isInteger(+count) && +count > 0, 'Pass the fixture artifact directory and shard count');
@@ -44,15 +72,9 @@ if (import.meta.main) {
   const missing = new Set(Object.values(catalog).flatMap(scope => scope.unavailable.filter(row => row.missingReviewedPayload).map(row => row.id)));
   assert(!missing.size, 'Missing digest-verified bundled payloads: ' + [...missing].sort().join(', '));
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  const path = 'development/ci/allowlist.json', baseSha = process.env.BASE_SHA || git('merge-base', 'HEAD', 'origin/main');
-  let base; try { base = JSON.parse(git('show', `${baseSha}:${path}`)); }
-  catch (error) {
-    if (!(error.status > 0)) throw error;
-    const bootstrap = readFileSync('development/ci/bootstrap-allowlist.ref', 'utf8').trim();
-    assert(/^[a-f0-9]{40}$/.test(bootstrap), 'Pin the commit containing the reviewed bootstrap allowlist');
-    base = JSON.parse(git('show', `${bootstrap}:${path}`));
-  }
-  const result = checkCoverage({ catalog, evidence, allowlist: read(path), base });
+  const baseSha = process.env.BASE_SHA || git('merge-base', 'HEAD', 'origin/main');
+  const allowances = coverageAllowances({ git, readText: path => readFileSync(path, 'utf8'), baseSha });
+  const result = checkCoverage({ catalog, evidence, ...allowances });
   for (const [scope, { proven, total, unavailable }] of Object.entries(result.perScope)) console.log(`${scope}: ${proven}/${total}` +
     unavailable.map(({ id, reason }) => `\n  Unavailable ${id}: ${reason}`).join(''));
   console.log(`Union: ${result.covered.length}/${result.total}`); result.failures.forEach(failure => console.error(failure));

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkCoverage, scopes } from './check-tool-coverage.mjs';
+import { checkCoverage, coverageAllowances, scopes } from './check-tool-coverage.mjs';
 
 function fixture() {
   return {
@@ -45,4 +45,47 @@ test('missing scopes and out-of-scope evidence fail closed', () => {
   assert.throws(() => checkCoverage(input), /Proof for an unavailable or unknown tool/);
   delete input.catalog['hosted workspace'];
   assert.throws(() => checkCoverage(input), /Missing or unexpected fixture catalog scope/);
+});
+
+const path = 'development/ci/allowlist.json';
+const pin = 'development/ci/bootstrap-allowlist.ref';
+const baseSha = 'a'.repeat(40);
+function allowances({ files = {}, tracked = [], history = '', shallow = false, fail = '' } = {}) {
+  return coverageAllowances({ baseSha, readText(name) {
+    if (Object.hasOwn(files, name)) return files[name];
+    throw Object.assign(new Error('absent'), { code: 'ENOENT' });
+  }, git(command, ...args) {
+    if (fail === command) throw new Error('Git unavailable');
+    if (command === 'ls-tree') { assert.equal(args[1], baseSha); return tracked.join('\n'); }
+    if (command === 'rev-parse') return String(shallow);
+    if (command === 'log') { assert.ok(args.includes(path) && args.includes(pin)); return history; }
+    if (command === 'show') { assert.equal(args[0], baseSha + ':' + path); return '{"debt":"known"}'; }
+    assert.fail('Unexpected Git operation');
+  } });
+}
+
+test('never bootstrapped means every tool needs passing evidence', () => {
+  const input = { ...fixture(), ...allowances() };
+  assert.deepEqual(checkCoverage(input).failures, ['Uncovered tool: debt']);
+  input.evidence.push({ scope: 'workspace', id: 'debt' });
+  assert.deepEqual(checkCoverage(input).failures, []);
+});
+
+test('zero exemptions cannot hide removed files, shallow clones or inaccessible Git objects', () => {
+  assert.throws(() => allowances({ tracked: [path] }), /Missing current/);
+  assert.throws(() => allowances({ tracked: [pin] }), /Missing bootstrap/);
+  assert.throws(() => allowances({ history: baseSha }), /disappeared/);
+  assert.throws(() => allowances({ shallow: true }), /Full Git history/);
+  assert.throws(() => allowances({ fail: 'ls-tree' }), /Git unavailable/);
+  assert.throws(() => allowances({ fail: 'log' }), /Git unavailable/);
+  assert.throws(() => allowances({ files: { [path]: '{}' } }), /Pin the commit/);
+});
+
+test('the existing baseline and first reviewed bootstrap still enforce shrink-only exemptions', () => {
+  for (const config of [{ tracked: [path] }, { files: { [pin]: baseSha } }]) {
+    const result = allowances({ ...config, files: { ...config.files, [path]: '{"other":"new"}' } });
+    assert.deepEqual(result.base, { debt: 'known' });
+    assert.ok(checkCoverage({ ...fixture(), ...result }).failures.includes('Allowlist grew: other'));
+  }
+  assert.throws(() => allowances({ tracked: [path], files: { [path]: '{' } }), SyntaxError);
 });
