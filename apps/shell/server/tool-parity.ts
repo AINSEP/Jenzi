@@ -3,6 +3,7 @@ import { phonePreviewOperation, type Operations } from '../src/shared/contracts.
 export type ExemptKind = 'owner-approval' | 'owner-chat' | 'owner-setting' | 'owner-input' | 'ui-layout' | 'transport';
 export type UiOnlyControl =
   | 'workspace.terminal' | 'terminal.stdin' | 'terminal.scrollback' | 'terminal.resize' | 'terminal.events'
+  | 'store.fixture'
   | 'chat.record_voice'
   | 'execution.selection' | 'execution.credential'
   | 'shell.theme' | 'shell.pop_out' | 'shell.sidebar' | 'apps.open' | 'shell.page_context'
@@ -26,6 +27,7 @@ const chat = { exempt: 'owner-chat', reason: 'Manages the owner’s conversation
 const transport = { exempt: 'transport', reason: 'Internal shell transport.' } as const;
 
 export const parity = {
+  'store.fixture': { exempt: 'owner-input', reason: 'Only the owner can select fixtures, enter synthetic keys or approve a store effect.' },
   'settings.local_access.get': { tool: 'settings.local_access.get' },
   'settings.local_access.set': { tool: 'settings.local_access.set' },
   'settings.local_access.session': { exempt: 'owner-setting', reason: 'Only the launched shell displays the MCP token.' },

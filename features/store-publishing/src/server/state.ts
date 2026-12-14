@@ -4,7 +4,7 @@ import type { Store } from '../index.ts';
 import { migrate, stateSchema, type State } from './migrations.ts';
 import { storePaths } from './paths.ts';
 
-export const accountFor = (store: Store) => store === 'google-play-publishing' ? 'fixture-play' : 'fixture-apple';
+export const accountFor = (store: Store): State['credential']['accountRef'] => store === 'google-play-publishing' ? 'fixture-play' : 'fixture-apple';
 export type Scope = { store: Store; appId: string };
 export function storeState(location: string, scope: Scope) {
   const { store, appId } = scope;

@@ -15,7 +15,8 @@ export const allAppsValue = '__all';
 export const routeAppId = (pathname: string, query: URLSearchParams) =>
   carriesAppId(shellPage(pathname)) ? query.get('app') ?? undefined : undefined;
 
-export const mobileStoreFixture = (app: AppSummary) => import.meta.env?.JENZI_STORE_FIXTURE === true &&
+declare const __JENZI_STORE_FIXTURE__: boolean;
+export const mobileStoreFixture = (app: AppSummary) => typeof __JENZI_STORE_FIXTURE__ !== 'undefined' && __JENZI_STORE_FIXTURE__ &&
   !app.facesError && (app.faces ?? platformFaces(app.platform)).mobile;
 
 function appSections(app: AppSummary, pathname: string, query: URLSearchParams): AppSection[] {

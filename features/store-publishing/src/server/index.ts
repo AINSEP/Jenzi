@@ -9,6 +9,7 @@ import { versionSchema, type State } from './migrations.ts';
 import { storeState, type Scope } from './state.ts';
 import { nextStep, observed } from './status.ts';
 
+export { credentials } from './credentials.ts';
 export type { Build, Plan, Tab } from './approval.ts';
 export type { Receipt } from './status.ts';
 export type { Scope } from './state.ts';

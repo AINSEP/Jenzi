@@ -158,7 +158,7 @@ export async function createApi({ storeFixture, scopedWorkspace, dataDir, repoRo
   const { integrations, installedSkills, closeIntegrationsStore } = bindLocalIntegrations({ dataDir, origin,
     ownerId: operator.id, observability, skills: skills.service, guidance: guidanceSeed, testOrigin: externalMcpTestOrigin });
   const projects = createProjectTools(dataDir, origin, notifyWorkspace, portPlan, linkedPreview, previewObservation, plugins, agentPlugins, observability, execution,
-    skills.bindManagementTools(), appBackend, integrations, operator.id, access, installedSkills.structureFor, shippingTransport, readMemorySnapshot);
+    skills.bindManagementTools(), appBackend, integrations, operator.id, access, installedSkills.structureFor, shippingTransport, readMemorySnapshot, stores?.registration);
   await projects.reconcilePreview();
   const { designId } = projects.design;
   const { agents, history, attachments } = bindChat({ dataDir, repoRoot, origin, projects, portPlan, observability,
@@ -993,14 +993,14 @@ export async function createApi({ storeFixture, scopedWorkspace, dataDir, repoRo
           response.setHeader('Cache-Control', 'no-store');
           const error = { error: 'The store action was declined or changed. Refresh the fixture status.' };
           if (input.action !== 'review') {
-            try { return json(response, 200, await stores(input, signal, async () => 'deny')); }
+            try { return json(response, 200, await stores.run(input, signal, async () => 'deny')); }
             catch { return json(response, 400, error); }
           }
           if (request.headers.accept !== 'text/event-stream') return json(response, 400, error);
           const stream = openToolStream(response, signal);
           try {
             const ask = workspaceConfirmation(input.windowId, signal, event => stream.send('window', event));
-            stream.send('result', await stores(input, signal, ask));
+            stream.send('result', await stores.run(input, signal, ask));
           } catch { if (!signal.aborted) stream.send('error', error); }
           finally { await stream.close(); }
           return;

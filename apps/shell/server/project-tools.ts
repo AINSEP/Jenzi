@@ -1,3 +1,4 @@
+import { storeReadiness, type bindStorePublishing } from './composition/slices/store-publishing.ts';
 import { bindMemoryReadTool, memoryToolDefinition, type ReadMemorySnapshot, type ShellObservability } from './composition/observability.ts';
 import type { PreviewViewLease } from '../composition/preview-contract.ts';
 import { observabilityWorkspaceId } from './composition/observability-routes.ts';
@@ -253,7 +254,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   linkedPreview: LinkedPreviewListeners | undefined, previewObservation: (id: string, windowId?: string) => PreviewObservation,
   plugins: Awaited<ReturnType<typeof bindPlugins>>, agentPlugins: Awaited<ReturnType<typeof bindAgentPlugins>>, observability: ShellObservability,
   execution: ExecutionSettings, skillsTools: SkillsManagementTools, appBackend: ReturnType<typeof bindAppBackend>,
-  integrations: ReturnType<typeof bindIntegrations> | undefined, ownerId: string, access: LocalAccessPolicy, structureFor: (platform: string) => string, shippingTransport?: ShippingTransport, readMemorySnapshot?: ReadMemorySnapshot) {
+  integrations: ReturnType<typeof bindIntegrations> | undefined, ownerId: string, access: LocalAccessPolicy, structureFor: (platform: string) => string, shippingTransport?: ShippingTransport,
+  readMemorySnapshot?: ReadMemorySnapshot, fixtureStatus?: ReturnType<typeof bindStorePublishing>['registration']) {
   const expo = bindExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview);
   const apps = bindAppDirectory(dataDir, message => { throw new BadRequest(message); });
   const projects = createProjects(apps, host => bindWorkspacePreview(apps.location, expo, host), onChanged, observability.reporter);
@@ -853,7 +855,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       return { entries: scope.ownerEntries, onConfirm: scope.onConfirm, onToolActivity: scope.onToolActivity };
     }, principalId);
     const memory = readMemorySnapshot ? [bindMemoryReadTool(readMemorySnapshot, scopeOf, principalId)] : [];
-    return [logs, ...memory, ...settings, ...integrationTools, ...entryTools, ...toolIds.map(catalogEntry).map<ToolRegistration>(({ tool, capability }) => {
+    const storeTools = fixtureStatus ? [fixtureStatus(scopeOf, principalId)] : [];
+    return [logs, ...storeTools, ...memory, ...settings, ...integrationTools, ...entryTools, ...toolIds.map(catalogEntry).map<ToolRegistration>(({ tool, capability }) => {
       const scoped = (runId: string) => {
         const scope = scopeOf({ runId });
         return scope && availableIn(tool, Boolean(scope.workspace)) ? scope : null;
@@ -944,7 +947,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     checkedPhoneRevision: expo.phone.checkedRevision, liveMetro: expo.phone.liveMetro,
     stopPhonePreview: (id: string) => stopLivePhonePreview(expo.phone, id),
     engineToolCatalog: (workspace: boolean, appEntries?: boolean, repair?: boolean) =>
-      engineToolCatalog(workspace, appEntries, !!readMemorySnapshot).filter(({ tool }) => !repair || repairTools.has(tool)),
+      [...engineToolCatalog(workspace, appEntries, !!readMemorySnapshot),
+        ...(workspace && fixtureStatus ? [domainCatalogEntry(storeReadiness)] : [])].filter(({ tool }) => !repair || repairTools.has(tool)),
     appEntriesAvailable: async (id: string) => hasReactWeb(await apps.summary(id)) && await appBackend.available(id),
     expoInstalled: (platform: 'expo' | 'linked') => platform === 'linked' ? expo.linked.installed() : expo.installed(),
     installApprovedExpo: (platform: 'expo' | 'linked', signal: AbortSignal) =>

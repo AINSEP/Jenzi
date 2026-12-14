@@ -53,7 +53,7 @@ export async function startShell({
   markStartup('vite', 'start');
   const server = await startEmbeddedVite(() => createServer({
     configFile: false,
-    define: { 'import.meta.env.JENZI_STORE_FIXTURE': JSON.stringify(Boolean(storeFixture)) },
+    define: { '__JENZI_STORE_FIXTURE__': JSON.stringify(Boolean(storeFixture)) },
     root,
     cacheDir: resolve(dataDir, '.vite'),
     esbuild: { jsx: 'automatic' },

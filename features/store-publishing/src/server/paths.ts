@@ -17,6 +17,9 @@ export async function storePaths(location: string, pluginId: Store) {
   const options = { filesystem, contain, workspaceRoot, pluginId, withLock: withFileLock };
   const { data } = pluginStatePaths(options);
   const filePath = await assertPluginStatePath({ ...options, entryPath: join(pluginId, 'data', 'store-state.json') });
+  // Jini's memory lock lives in workspace staging, outside the per-plugin data directory.
+  const staging = await assertPluginStatePath({ ...options, entryPath: 'staging' });
+  await filesystem.mkdir(staging, { recursive: true, mode: 0o700 });
   await filesystem.mkdir(data, { recursive: true, mode: 0o700 });
   return { filePath, memory: createPluginMemory(options) };
 }
