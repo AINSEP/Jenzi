@@ -313,6 +313,7 @@ test('Agent plugins installs a ZIP, rejects unsafe archives and requires approva
   assert.equal(toolOutput((await pending).results[0], toolId).removed, id);
   assert.ok(!(await app.call('agent_plugins.list', {})).some(row => row.id === id));
   await row.waitFor({ state: 'detached' });
+  proveTool(t, toolId, 'lobby');
 });
 
 test('boot-seeded guidance is bundled and cannot be uninstalled', { timeout: 120_000 }, async t => {
@@ -321,4 +322,55 @@ test('boot-seeded guidance is bundled and cannot be uninstalled', { timeout: 120
   assert.equal(bundled?.origin, 'bundled', 'The management list must recognize the reviewed guidance digest');
   const response = await app.request('agent_plugins.uninstall', { id: bundled.id });
   assert.equal((await response.json()).code, 'AGENT_PLUGIN_NOT_UNINSTALLABLE');
+});
+
+test('the lobby agent installs and toggles a local skills-only plugin through the bridge', { timeout: 120_000 }, async t => {
+  const app = await openPluginsApp(t);
+  const id = 'agent-switch';
+  const zipBase64 = (await pluginArchive(id)).toString('base64');
+  const steps = [
+    { toolId: 'agent_plugins.install', input: { zipBase64 } },
+    { toolId: 'agent_plugins.enable', input: { id } },
+    { toolId: 'agent_plugins.disable', input: { id } },
+  ];
+  const { results } = await app.turn(steps);
+  const [installed, enabled, disabled] = results.map((result, index) => toolOutput(result, steps[index].toolId));
+  const row = installed.find(plugin => plugin.id === id);
+  assert.equal(row.enabled, false);
+  assert.deepEqual(row.skills, [id]);
+  assert.deepEqual(enabled, { ...row, enabled: true });
+  assert.deepEqual(disabled, row);
+  assert.deepEqual((await app.call('agent_plugins.list', {})).find(plugin => plugin.id === id), row);
+  for (const { toolId } of steps) proveTool(t, toolId, 'lobby');
+});
+
+test('the lobby agent can manage a regular plugin and needs approval to remove it', { timeout: 120_000 }, async t => {
+  const app = await openPluginsApp(t);
+  const id = 'probe-widget';
+  const steps = [
+    { toolId: 'plugins.install', input: { path: app.folder } },
+    { toolId: 'plugins.enable', input: { id } },
+    { toolId: 'plugins.list', input: {}, read: true },
+    { toolId: 'plugins.disable', input: { id } },
+  ];
+  const { results } = await app.turn(steps);
+  const [installed, enabled, list, disabled] = results.map((result, index) => toolOutput(result, steps[index].toolId));
+  assert.equal(installed.id, id);
+  assert.equal(installed.enabled, false);
+  assert.deepEqual(enabled, { ...installed, enabled: true });
+  assert.deepEqual(list.plugins.find(plugin => plugin.id === id), enabled);
+  assert.deepEqual(disabled, installed);
+  const saved = async () => (await app.call('plugins.list', {})).plugins.find(plugin => plugin.id === id);
+  assert.deepEqual(await saved(), disabled);
+  for (const { toolId } of steps) proveTool(t, toolId, 'lobby');
+  const toolId = 'plugins.remove';
+  for (const decision of ['deny', 'approve']) {
+    const outcome = await app.turn([{ toolId, input: { id } }], undefined, {
+      onApproval: async () => { assert.deepEqual(await saved(), disabled); return decision; },
+    });
+    assert.equal(outcome.approvals, 1);
+    assert.deepEqual(await saved(), decision === 'deny' ? disabled : undefined);
+    if (decision === 'approve') assert.deepEqual(toolOutput(outcome.results[0], toolId), { id, removed: true });
+  }
+  proveTool(t, toolId, 'lobby');
 });

@@ -206,6 +206,7 @@ test('Skills AI install waits for owner approval before fetching', { timeout: 12
   assert.equal(approvals, 1, 'The skill install must request owner approval');
   toolOutput(results[0], 'skills_install');
   assert.deepEqual((await list())[0].source, { githubUrl, commit });
+  proveTool(t, 'skills_install', 'lobby');
 });
 
 test('Skills AI toggles persisted activation', { timeout: 120_000 }, async t => {
@@ -217,6 +218,7 @@ test('Skills AI toggles persisted activation', { timeout: 120_000 }, async t => 
     toolOutput(results[0], id);
     assert.equal((await list())[0].enabled, enabled);
   }
+  proveTool(t, 'skills.set_enabled', 'lobby');
 });
 
 test('Skills AI removal waits for the owner and honors denial', { timeout: 120_000 }, async t => {
@@ -237,6 +239,7 @@ test('Skills AI removal waits for the owner and honors denial', { timeout: 120_0
       assert.deepEqual(await list(), []);
     } else assert.deepEqual(await list(), [installed]);
   }
+  proveTool(t, id, 'lobby');
 });
 
 test('Skills chat refreshes discovery and guidance on fresh and resumed turns', { timeout: 120_000 }, async t => {

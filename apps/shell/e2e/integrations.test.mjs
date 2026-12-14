@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -327,6 +328,7 @@ test('MCP AI lists the same roster as the owner screen', timeout, async t => {
   });
   assert.equal(roster.length, 1);
   assert.deepEqual(toolOutput(results[0], 'external_mcp_list').servers, roster);
+  proveTool(t, 'external_mcp_list', 'lobby');
 });
 
 test('MCP AI probes and reads live admissions without calling remote tools', timeout, async t => {
@@ -338,6 +340,8 @@ test('MCP AI probes and reads live admissions without calling remote tools', tim
   assert.deepEqual(toolOutput(results[0], steps[0].toolId).tools.map(tool => tool.remoteName), [lookup, remove]);
   assert.ok(toolOutput(results[1], steps[1].toolId).connections.some(row => row.connectionId === serverId));
   assert.deepEqual(calls, []);
+  proveTool(t, 'external_mcp_probe_connection', 'lobby');
+  proveTool(t, 'external_mcp_get_admissions', 'lobby');
 });
 
 test('MCP AI proposes an anonymous connection and grants only after approval', timeout, async t => {
@@ -372,6 +376,7 @@ test('MCP AI proposes an anonymous connection and grants only after approval', t
   assert.deepEqual((await list())[0].allowedToolNames, [lookup, remove]);
   assert.deepEqual((await list())[0].writeAllowedToolNames, [remove]);
   assert.deepEqual(calls, []);
+  proveTool(t, toolId, 'lobby');
 });
 
 test('MCP AI removes an integration only after the owner confirms', timeout, async t => {
@@ -387,4 +392,5 @@ test('MCP AI removes an integration only after the owner confirms', timeout, asy
     assert.equal((await list()).length, decision === 'approve' ? 0 : 1);
     if (decision === 'approve') assert.equal(toolOutput(outcome.results[0], toolId).removed, true);
   }
+  proveTool(t, toolId, 'lobby');
 });
