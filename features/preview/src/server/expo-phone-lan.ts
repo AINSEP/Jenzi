@@ -52,11 +52,11 @@ function metroError(body: string) {
 }
 
 /**
- * A phone screen that imports core/ in an app that has none fails Metro with "Unable to resolve module ../../core/...".
+ * A phone screen that imports core/ in an app that has none fails Metro with "Unable to resolve module ../../core/..." (Expo also prints Unable to resolve "../../core/..." from "...").
  * Say plainly that a missing core/ was never created, so the assistant moves the logic there instead of "restoring" it.
  */
 export function missingCoreHint(line: string) {
-  if (!/Unable to resolve module\s+(?:\.{1,2}\/)+(?:[\w.-]+\/)*core(?:\/|\s|:|$)/.test(line)) return '';
+  if (!/Unable to resolve\s+(?:module\s+)?["']?(?:\.{1,2}\/)+(?:[\w.-]+\/)*core(?:\/|["'\s:]|$)/.test(line)) return '';
   return ' If core/ does not exist in this app, it was never created and nothing was deleted, so do not try to restore it: '
     + 'move the shared rules and logic into core/ (plain TypeScript, no react-dom, react-native or expo imports) and write real React Native screens in mobile/src that import from it.';
 }

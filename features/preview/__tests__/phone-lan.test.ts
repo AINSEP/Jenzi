@@ -175,6 +175,14 @@ describe('missing core/ in a phone bundle error', () => {
     expect(missingCoreHint('Unable to resolve module ../../core from /w/mobile/src/App.tsx')).toMatch(/never created/);
   });
 
+  it('also recognises the quoted form Expo prints', async () => {
+    const { missingCoreHint } = await import('../src/server/expo-phone-lan.ts');
+    expect(missingCoreHint('Unable to resolve "../../core/hooks" from "mobile/src/App.tsx"')).toMatch(/never created/);
+    expect(missingCoreHint("Unable to resolve '../../core' from 'mobile/src/App.tsx'")).toMatch(/never created/);
+    expect(missingCoreHint('Unable to resolve "lodash" from "mobile/src/App.tsx"')).toBe('');
+    expect(missingCoreHint('Unable to resolve "./core.tsx" from "mobile/src/App.tsx"')).toBe('');
+  });
+
   it('leaves other Metro errors alone', async () => {
     const { missingCoreHint } = await import('../src/server/expo-phone-lan.ts');
     expect(missingCoreHint('Unable to resolve module lodash from /w/mobile/src/App.tsx')).toBe('');
