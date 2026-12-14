@@ -15,7 +15,15 @@ async function fixture(t, platform = 'react') {
   const fx = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, selectFixtureModel: true, sandbox: true,
     shellOptions: { shippingTransport: { cloudflareFixture: fake, http: { send: () => assert.fail('Unexpected network request') } } } });
   const { id } = await fx.call('apps.create', { platform, name: 'Cloudflare fixture' });
-  if (platform === 'expo') await fx.call('apps.add_face', { id, face: 'web' });
+  if (platform === 'expo') {
+    // Jenzi creates mobile/index.js and the face manifest on the first saved Expo revision.
+    const { revision } = await fx.call('workspace.read_source', { id });
+    await fx.call('workspace.write_files', { id, revision, files: {
+      'mobile/src/App.tsx': "import { Text } from 'react-native'; export default function App() { return <Text>Mobile-only marker</Text>; }",
+      'core/hooks.ts': 'export {};',
+    } });
+    await fx.call('apps.add_face', { id, face: 'web' });
+  }
   const windowId = randomUUID();
   const scope = { id, target, windowId };
   const history = join(fx.profile, id, 'publish.json');
@@ -218,10 +226,15 @@ test('a foreign project and a concurrent name conflict never reach asset upload'
 });
 
 test('an Expo web face reconciles a lost create and an unavailable journal without adopting or re-creating the project', timeout, async t => {
-  const { fake, plan, publish, save, status, history, journal } = await fixture(t, 'expo');
+  const { fx, id, fake, plan, publish, save, status, history, journal } = await fixture(t, 'expo');
+  const saved = await fx.call('workspace.read_source', { id });
+  assert.equal(saved.platform, 'expo');
+  assert.match(saved.files['mobile/src/App.tsx'], /Mobile-only marker/);
+  assert.ok(saved.files['web/src/main.jsx']);
   await save();
   const first = await plan();
   const duplicate = await plan();
+  assert.equal(first.revision, saved.revision.revisionId);
   assert.equal(first.digest, duplicate.digest);
   fake.loseCreate = true;
   fake.afterCreate = async () => {
@@ -245,6 +258,8 @@ test('an Expo web face reconciles a lost create and an unavailable journal witho
   assert.equal(fake.creates, 1);
   assert.equal(fake.deployments, 1);
   assert.ok(![...fake.files.keys()].some(path => /mobile|package\.json|\.jsx$/.test(path)));
+  assert.ok([...fake.files.values()].every(bytes => !bytes.includes('Mobile-only marker')));
+  assert.equal(fake.files.get('/jenzi-proof.txt').toString(), next.digest);
 });
 
 test('an outstanding review cannot overtake a deployment or send bytes changed during provisioning', timeout, async t => {
