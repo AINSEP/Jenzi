@@ -36,6 +36,18 @@ it('refuses migration, duplicate faces, and clobbering a native file', () => {
   expect(() => planFaceAddition('react', { ...appFacesFiles, 'mobile/src/App.tsx': 'mine' }, 'mobile')).toThrow(/already/);
 });
 
+it.each([['react', 'mobile', appFacesFiles], ['expo', 'web', expoFacesFiles]] as const)('refuses to add a %s app a %s face when it has no core/, and says what to do', (platform, face, starter) => {
+  const message = (() => { try { planFaceAddition(platform, { ...starter }, face); return ''; } catch (error) { return (error as Error).message; } })();
+  expect(message).toMatch(/no core\/ folder/);
+  expect(message).toMatch(/move .*into core\//i);
+  expect(message).toMatch(/real .*screens/i);
+  expect(message).toMatch(/never import react-dom, react-native or expo/);
+});
+
+it('accepts any core source file as the shared layer, so a starter app still adds a face', () => {
+  expect(() => planFaceAddition('react', { ...appFacesFiles, 'core/ports.ts': 'export interface P {}' }, 'mobile')).not.toThrow();
+});
+
 it.each(['expo', 'react'] as const)('gives new %s projects the shared compiler, lint and adapter boundaries', platform => {
   const scaffold = facesScaffold(platform, {});
   expect(JSON.parse(scaffold['tsconfig.json']!)).toMatchObject({

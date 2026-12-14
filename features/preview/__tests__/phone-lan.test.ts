@@ -164,3 +164,20 @@ describe('phone preview on the LAN', () => {
     await expect(fetch(url.replace(/^exp:/, 'http:') + '/status', { signal: AbortSignal.timeout(2_000) })).rejects.toThrow();
   }, 30_000);
 });
+
+describe('missing core/ in a phone bundle error', () => {
+  it('tells the assistant a missing core/ was never created', async () => {
+    const { missingCoreHint } = await import('../src/server/expo-phone-lan.ts');
+    const hint = missingCoreHint('Unable to resolve module ../../core/hooks from /w/mobile/src/App.tsx: ../../core/hooks could not be found');
+    expect(hint).toMatch(/never created/);
+    expect(hint).toMatch(/do not try to restore/);
+    expect(hint).toMatch(/real React Native screens/);
+    expect(missingCoreHint('Unable to resolve module ../../core from /w/mobile/src/App.tsx')).toMatch(/never created/);
+  });
+
+  it('leaves other Metro errors alone', async () => {
+    const { missingCoreHint } = await import('../src/server/expo-phone-lan.ts');
+    expect(missingCoreHint('Unable to resolve module lodash from /w/mobile/src/App.tsx')).toBe('');
+    expect(missingCoreHint('SyntaxError: Unexpected token in /w/mobile/src/core.tsx')).toBe('');
+  });
+});

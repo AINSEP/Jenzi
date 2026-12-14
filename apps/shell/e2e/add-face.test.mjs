@@ -68,7 +68,7 @@ test('workspace chat adds a face, sees the SDK gate and edits both roots on the 
   const f = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
   const { id } = await f.call('apps.create', { name: 'Greeting', platform: 'react' });
   const { revision } = await f.call('workspace.read_source', { id });
-  await f.call('workspace.write_files', { id, revision, files: { 'web/src/main.jsx': "document.title = 'Greeting';" } });
+  await f.call('workspace.write_files', { id, revision, files: { 'web/src/main.jsx': "document.title = 'Greeting';", 'core/greeting.ts': "export const greeting = 'Hello';" } });
   const { results } = await f.turn([
     { toolId: 'apps.add_face', input: { id, face: 'mobile' } },
     { toolId: 'workspace.phone_qr', input: { action: 'status' } },

@@ -51,7 +51,7 @@ export function createFacePlanner<Platform extends string>({ appFaces, facesMani
   function planFaceAddition(platform: Platform, previous: Files, face: Face) {
     if (platform === 'linked' || platform === 'vue') throw new ToolInputError({ message: 'This app cannot add another face.' });
     if (sourceLayout(Object.keys(previous)) === 'src') {
-      throw new ToolInputError({ message: "This app uses the older src/ layout. Moving it needs the owner's OK." });
+      throw new ToolInputError({ message: "This app uses the older src/ layout and has no core/, so it cannot take another face. Moving it onto the faces layout needs the owner's OK: see Moving an older src/ app in the how-jenzi-works guide. Do not try to create core/, web/ or mobile/ in it." });
     }
     const faces = appFaces(platform, previous);
     if (faces[face]) throw new ToolInputError({ message: 'This app already has that face.' });
@@ -65,6 +65,14 @@ export function createFacePlanner<Platform extends string>({ appFaces, facesMani
     else patch['web/src/App.jsx'] = webScreen;
     for (const path of Object.keys(patch)) {
       if (Object.hasOwn(previous, path)) throw new ToolInputError({ message: path + ' already exists. Keep it safe before adding this face.' });
+    }
+    // A face with nothing shared to import is a placeholder over duplicated logic, and a phone build that cannot resolve core/.
+    if (!Object.keys(previous).some(path => /^core\/(?:[\w-]+\/)*[\w-]+\.[jt]sx?$/.test(path))) {
+      const name = face === 'mobile' ? 'phone' : 'web';
+      throw new ToolInputError({ message: `This app has no core/ folder, so its rules and logic live inside the existing face. A ${name} face cannot share them yet. `
+        + `Do this first: move the app's rules, data and logic into core/ (plain TypeScript that must never import react-dom, react-native or expo), `
+        + `make the existing screens import from core/, save it, then call apps.add_face again. After that, write real ${face === 'mobile' ? 'React Native' : 'React'} screens in ${face}/src that use core/. `
+        + 'core/ was never created for this app; do not try to restore it.' });
     }
     patch['package.json'] = mergePackages(previous['package.json'] ?? base['package.json']!, starter['package.json']!);
     patch[facesManifestPath] = '{"version":1,"faces":["web","mobile"]}\n';
