@@ -20,6 +20,7 @@ import { dictionaries, initialLocale, localePersistence } from '../composition/s
 import { themeEnvironment } from './hooks';
 import { bootAppearance, getAppearance } from '../composition/slices/appearance';
 import { LivePreview } from '../composition/slices/preview';
+import { usePreviewShots } from '../composition/slices/preview-shots';
 import { livePreviewRoute } from '../shared/paths';
 import { installRendererTelemetry, rendererReporter } from './browser-telemetry';
 
@@ -40,6 +41,8 @@ const isPreview = location.pathname === livePreviewRoute;
 // The preview window only needs the cached look; the shell also follows later changes.
 bootAppearance({ live: !isPreview });
 document.documentElement.dataset.colorScheme = resolveColorScheme({ preference: getAppearance().mode }, themeEnvironment);
+function PreviewShots() { usePreviewShots(); return null; }
+
 mountRecoveringRenderer({
   document, createRoot, reporter: rendererReporter,
   title: 'Jenzi could not open. Try again, or reload the window.',
@@ -49,6 +52,7 @@ mountRecoveringRenderer({
     {isPreview ? <LivePreview id={location.searchParams.get('app') ?? ''} /> : <I18nProvider dictionaries={dictionaries} initialLocale={initialLocale()} persistence={localePersistence}>
       <Shell />
     </I18nProvider>}
+    <PreviewShots />
     <TooltipLayer />
   </UiKitProvider></KitProvider>,
 });

@@ -67,6 +67,7 @@ Both modes listen on loopback, check the destination host and reject foreign ori
 | Phone controls | `apps.open` with tab Phone |
 | A Design change | `apps.open` with tab Design, board and screen selected |
 | "Put the designs / pictures in the Design tab" | `design.board.create` if needed, then `design.image.add` once per picture with its path inside the app (never inline base64), then `apps.open` with tab Design |
+| "Show the app's real screens in the Design tab" | `apps.open` with tab Preview, wait for it to load, then `design.preview.capture` once per screen with a name, then `apps.open` with tab Design |
 | One app's Secrets | `apps.open` with tab Secrets |
 | Settings, Appearance, Jenzi-wide Secrets, Trash, Plugins, Agent plugins, Skills, Integrations or Observability | `shell.open_page` |
 | Back or forward, when the owner asks | `shell.back` or `shell.forward` |

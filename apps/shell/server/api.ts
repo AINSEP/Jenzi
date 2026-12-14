@@ -872,7 +872,7 @@ export async function createApi({ storeFixture, scopedWorkspace, dataDir, repoRo
     const isExecution = kind === 'execution';
     const isProvider = kind === 'provider';
     const isAttachment = /^\/api\/attachments(?:\?|$)/.test(request.url ?? '');
-    const isDesign = /^\/api\/design\/(?:asset|capture)(?:\?|$)/.test(request.url ?? '');
+    const isDesign = /^\/api\/design\/(?:asset|capture|preview-shot)(?:\?|$)/.test(request.url ?? '');
     if (!isTool && !isPreview && !isTerminal && !isAttachment && !isDesign && !isExecution && !isProvider) return next();
     if (isDesign) {
       const controller = new AbortController();
@@ -883,6 +883,13 @@ export async function createApi({ storeFixture, scopedWorkspace, dataDir, repoRo
         try {
           if (pathname === '/api/design/capture' && request.method === 'POST') {
             await projects.design.captures.complete(params.get('request') ?? '', params.get('view') ?? '', request);
+            if (!response.destroyed) json(response, 200, {});
+            return;
+          }
+          if (pathname === '/api/design/preview-shot' && request.method === 'POST') {
+            const [requestId, viewId] = [params.get('request') ?? '', params.get('view') ?? ''];
+            if (params.has('failed')) await projects.design.previewShots.fail(requestId, viewId, params.get('failed') ?? '');
+            else await projects.design.previewShots.complete(requestId, viewId, request, signal);
             if (!response.destroyed) json(response, 200, {});
             return;
           }

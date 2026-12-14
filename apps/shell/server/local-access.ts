@@ -28,7 +28,7 @@ function jsonRequired(request: IncomingMessage, path: string) {
   if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method ?? '')) return false;
   // Attachments and design uploads stream binary data. Bodyless operations
   // (e.g. deleting a credential) have no JSON document to decode.
-  if (path === '/api/attachments' || path === '/api/design/asset' || path === '/api/design/capture') return false;
+  if (path === '/api/attachments' || path === '/api/design/asset' || path === '/api/design/capture' || path === '/api/design/preview-shot') return false;
   return path === '/api/tools/call' || !!request.headers['transfer-encoding'] || Number(request.headers['content-length']) > 0;
 }
 

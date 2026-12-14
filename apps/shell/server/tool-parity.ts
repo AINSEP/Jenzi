@@ -9,7 +9,7 @@ export type UiOnlyControl =
   | 'shell.theme' | 'shell.pop_out' | 'shell.sidebar' | 'apps.open' | 'shell.page_context'
   | 'shell.open_page' | 'shell.back' | 'shell.forward' | 'shell.sidebar_tab' | 'shell.app_switcher'
   | 'workspace.select_tab' | 'workspace.select_file' | 'design.screen.select' | 'workspace.phone_panel'
-  | 'design.screen.build' | 'design.canvas.view' | 'design.image.upload' | 'design.image.read' | 'design.image.add' | 'design.screen.capture'
+  | 'design.screen.build' | 'design.canvas.view' | 'design.image.upload' | 'design.image.read' | 'design.image.add' | 'design.preview.capture' | 'design.screen.capture'
   | 'workspace.preview_status' | 'workspace.undo'
   | 'shipping.push' | 'shipping.publish'
   | 'observability.memory' | 'observability.open' | 'observability.logs' | 'observability.copy' | 'observability.gaps'
@@ -182,6 +182,8 @@ export const parity = {
   'design.board.layout': { exempt: 'owner-input', reason: 'Saves what the owner drags and draws on the board editor. Agents move items with design.board.arrange and add marks with design.sketch.add.' },
   'design.capture.poll': transport,
   'design.screen.measure': transport,
+  'design.preview.poll': transport,
+  'design.preview.capture': { tool: 'design.preview.capture' },
   'design.image.upload': { exempt: 'owner-input', reason: 'The owner drops or picks a local PNG or JPEG.' },
   'design.image.read': { tool: 'design.image.read' },
   'design.image.add': { tool: 'design.image.add' },

@@ -123,9 +123,9 @@ export function PreviewFrame({ artifact, updating, reportScope, loaded, empty, h
   const { errorFrame, storageFailure, srcDoc } = usePreviewFrame({ artifact, reportScope, host, onReport });
   const storageStatus = artifact && storageFailure === artifact.key
     ? <PreviewError error="Preview couldn’t save app data in this browser profile." /> : null;
-  if (artifact && 'webUrl' in artifact) return <LinkedPreviewSurface artifact={artifact} webUrl={artifact.webUrl}
+  if (artifact && 'webUrl' in artifact) return <LinkedPreviewSurface appId={reportScope.id} artifact={artifact} webUrl={artifact.webUrl}
     errorFrame={errorFrame} storageStatus={storageStatus} onLoad={() => onLoad?.(artifact.key)} />;
-  return <div className="preview-render" data-revision={artifact?.revision}>
+  return <div className="preview-render" data-revision={artifact?.revision} data-app={reportScope.id}>
     {storageStatus}
     {artifact && srcDoc ? <iframe ref={errorFrame} key={artifact.key} title={platform === 'vue' ? 'Vue app preview' : 'React app preview'} srcDoc={srcDoc} onLoad={() => {
       loaded(artifact.key);
@@ -136,12 +136,12 @@ export function PreviewFrame({ artifact, updating, reportScope, loaded, empty, h
   </div>;
 }
 
-function LinkedPreviewSurface({ artifact, webUrl, errorFrame, storageStatus, onLoad }: {
-  onLoad: () => void;
+function LinkedPreviewSurface({ appId, artifact, webUrl, errorFrame, storageStatus, onLoad }: {
+  appId: string; onLoad: () => void;
   artifact: Extract<NonNullable<Model['artifact']>, { webUrl: string }>; webUrl: string;
   errorFrame: { current: HTMLIFrameElement | null }; storageStatus: ReactNode;
 }) {
-  return <div className="preview-render linked-preview" data-revision={artifact.revision}>
+  return <div className="preview-render linked-preview" data-revision={artifact.revision} data-app={appId}>
       {storageStatus}
       <div className="linked-preview-info">
         <span>Shared revision <code title={artifact.revision}>{artifact.revision?.slice(0, 10)}</code></span>
