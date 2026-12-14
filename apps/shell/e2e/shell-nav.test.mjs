@@ -1,3 +1,4 @@
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -98,6 +99,8 @@ test('page history stays in Jenzi and is shared by chrome, shortcuts and agent t
   };
   await step('shell.back', {}, '/apps');
   await step('shell.forward', {}, '/settings');
+  proveTool(t, 'shell.back', 'lobby');
+  proveTool(t, 'shell.forward', 'lobby');
   await step('shell.open_page', { page: 'secrets' }, '/secrets');
   await step('shell.open_page', { page: 'trash' }, '/trash');
   await step('shell.open_page', { page: 'plugins' }, '/plugins');

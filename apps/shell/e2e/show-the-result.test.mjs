@@ -125,7 +125,7 @@ test('scripted agent finishes on its saved result, once and only in the caller',
     assert.equal(caller.url(), here);
   });
 
-  await t.test('checks the real linked Expo export', async () => {
+  await t.test('checks the real linked Expo export', async t => {
     const linked = await call('apps.create', { name: 'Linked task result', platform: 'linked' });
     const linkedCaller = await page('/workspace?app=' + linked.id);
     const task = { toolId: 'workspace.board', input: { command: { type: 'add', title: 'Write the handoff' } } };
@@ -140,6 +140,7 @@ test('scripted agent finishes on its saved result, once and only in the caller',
     assert.ok(build.artifact?.webUrl, build.error ?? 'The linked workspace did not build a web Preview');
     await linkedCaller.getByRole('tabpanel', { name: 'Preview' }).frameLocator('iframe[title="React web preview"]')
       .getByRole('checkbox', { name: 'Write the handoff', exact: true }).waitFor({ timeout: 10_000 });
+    proveTool(t, task.toolId, 'workspace');
   });
 
   // Codex verify (slice 1): a Mobile app's Preview is its phone panel, so an agent landing there uses the

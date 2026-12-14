@@ -118,11 +118,12 @@ test('downloads the selected app revision', { timeout: 120_000 }, async t => {
   assert.equal(allowed.status, 200);
   assert.equal(allowed.type, 'application/zip');
   assert.match(allowed.disposition, /^attachment;/);
+  proveTool(t, toolId, 'workspace');
   assert.equal(github.calls.length, 0);
 });
 
 test('connects and reloads a verified GitHub credential without exposing it', { timeout: 120_000 }, async t => {
-  const { fx, github, page, available } = await fixture(t);
+  const { fx, id, github, page, available } = await fixture(t);
   const response = await available('shipping.connect');
   assert.equal(response.status, 200);
   const tab = await page();
@@ -177,6 +178,15 @@ test('connects and reloads a verified GitHub credential without exposing it', { 
   const verification = await available('shipping.verify', { providerId: 'github-pages' });
   assert.equal(verification.status, 200);
   assert.deepEqual(await verification.json(), { verified: true, providerId: 'github-pages', repository: 'octo/site', account: 'octo' });
+  const { results: [listed, rechecked] } = await fx.turn([
+    { toolId: 'shipping.connections', input: {}, read: true },
+    { toolId: 'shipping.verify', input: { providerId: 'github-pages' }, read: true },
+  ], id);
+  assert.ok(credentials.every(secret => !JSON.stringify([listed, rechecked]).includes(secret)), 'Agent output exposed a secret');
+  assert.deepEqual(toolOutput(listed, 'shipping.connections'), JSON.parse(serialized));
+  assert.deepEqual(toolOutput(rechecked, 'shipping.verify'), { verified: true, providerId: 'github-pages', repository: 'octo/site', account: 'octo' });
+  proveTool(t, 'shipping.connections', 'workspace');
+  proveTool(t, 'shipping.verify', 'workspace');
   assert.equal(github.writes().length, 0);
   assert.deepEqual(github.unexpected, []);
 });

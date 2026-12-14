@@ -190,6 +190,7 @@ test('Known tool is buried in search; user request has no tool', timeout, async 
     ['workspace.read', 'read the project source code'],
     ['workspace.rename_app', 'rename this app'],
     ['shipping.connect', 'connect GitHub source control'],
+    ['shipping.publish_plan', 'Publish this app at a public URL'],
   ];
   const { results } = await f.turn(requests.map(([, prompt]) => query(prompt)), id);
   for (const [i, [expected, prompt]] of requests.entries()) {
@@ -200,7 +201,6 @@ test('Known tool is buried in search; user request has no tool', timeout, async 
     }
   }
   for (const [prompt, reason] of [
-    ['Publish this app at a public URL', 'shipping.push only backs up approved source'],
     ['Open a PR with these changes', 'shipping.push only updates the saved default branch'],
     ['Add a Preview dependency to this Linked app', 'workspace.add_package is React-only'],
   ]) {

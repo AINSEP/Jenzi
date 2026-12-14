@@ -1,3 +1,4 @@
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -49,7 +50,7 @@ mock.module(new URL('../server/composition/phone-runtime.ts', import.meta.url).h
 const { actionFixture, toolOutput } = await import('./action-fixture.mjs');
 
 test('Trash restores apps, boards and screens and gates an agent’s permanent deletion', { timeout: 120_000 }, async t => {
-  const { page, call, send, url } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
+  const { page, call, send, turn: agent, url } = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true });
   const { id } = await call('apps.create', { name: 'Trash fixture', platform: 'react' });
   const { id: boardId } = await call('design.board.create', { id, title: 'Deleted board' });
   const screen = await call('design.screen.add', { id, boardId, title: 'Deleted screen', frame: 'phone', html: '<h1>Restore me</h1>' });
@@ -88,6 +89,22 @@ test('Trash restores apps, boards and screens and gates an agent’s permanent d
   await tab.goto(url + '/trash');
   await restore('Trash fixture');
   assert.equal((await call('apps.list', {}))[0].id, id);
+  const { results: [moved, listed] } = await agent([
+    { toolId: 'apps.delete', input: { id } },
+    { toolId: 'trash.list', input: {}, read: true },
+  ]);
+  toolOutput(moved, 'apps.delete');
+  assert.ok(!(await call('apps.list', {})).some(app => app.id === id));
+  const listing = toolOutput(listed, 'trash.list');
+  assert.deepEqual(listing, await call('trash.list', {}));
+  assert.equal(listing.items.length, 1);
+  const [{ entityType, entityId }] = listing.items;
+  assert.deepEqual({ entityType, entityId }, { entityType: 'App', entityId: id });
+  const { results: [restored] } = await agent([{ toolId: 'trash.restore', input: { items: [{ entityType, entityId }] } }]);
+  assert.equal(toolOutput(restored, 'trash.restore').restored, 1);
+  assert.ok((await call('apps.list', {})).some(app => app.id === id));
+  assert.deepEqual((await call('trash.list', {})).items, []);
+  for (const toolId of ['apps.delete', 'trash.list', 'trash.restore']) proveTool(t, toolId, 'lobby');
   await call('apps.delete', { id });
   await tab.reload();
   const { items: [{ id: trashId }] } = await call('trash.list', {});
@@ -97,9 +114,10 @@ test('Trash restores apps, boards and screens and gates an agent’s permanent d
   await card.waitFor();
   assert.equal((await call('trash.list', {})).items.length, 1);
   await tab.frameLocator('iframe[title="Confirm action"]').getByRole('button', { name: 'Allow once' }).click();
-  toolOutput((await turn).results[0], 'trash.purge');
+  assert.equal(toolOutput((await turn).results[0], 'trash.purge').purged, 1);
   await tab.reload();
   assert.deepEqual((await call('trash.list', {})).items, []);
+  proveTool(t, 'trash.purge', 'lobby');
   const another = await call('apps.create', { name: 'Purge by owner', platform: 'react' });
   await call('apps.delete', { id: another.id });
   await tab.reload();

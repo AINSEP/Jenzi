@@ -1,3 +1,4 @@
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -129,6 +130,7 @@ test('approved exact package renders in React Preview', { timeout: 200_000 }, as
   const edit = path => ({ toolId: 'workspace.write_files', input: { files: { 'web/src/main.jsx': main(path) } } });
   toolOutput((await turn([edit(name)], id)).results[0], 'workspace.write_files');
   await preview.getByRole('heading', { name: 'Rendered from the local npm fixture' }).waitFor();
+  proveTool(t, 'workspace.add_package', 'workspace');
   const built = await read();
   const unlisted = (await turn([edit('react-dom')], id)).results[0];
   assert.match(JSON.stringify(unlisted), /Unsupported import: react-dom/);

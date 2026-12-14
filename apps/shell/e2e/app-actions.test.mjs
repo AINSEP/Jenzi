@@ -1,3 +1,4 @@
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
@@ -41,6 +42,15 @@ test('lobby lists, opens the right app and applies the named starter', { timeout
   const unchanged = await call('workspace.read_source', { id: react.id });
   assert.deepEqual(unchanged.files, filled.files);
   assert.deepEqual(unchanged.revision, filled.revision);
+  proveTool(t, apply.toolId, 'workspace');
+  for (const toolId of ['workspace.refresh_preview', 'workspace.build']) {
+    const { results: [result] } = await turn([{ toolId, input: {} }], react.id);
+    const output = toolOutput(result, toolId);
+    assert.equal(output.built, true);
+    assert.equal(output.revision, filled.revision.revisionId);
+    assert.equal((await call('workspace.preview', { id: react.id })).artifact.revision, output.revision);
+    proveTool(t, toolId, 'workspace');
+  }
 });
 
 test('a lobby turn discovers, writes and reads only its newly created workspace', { timeout: 75_000 }, async t => {

@@ -1,16 +1,17 @@
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import assert from 'node:assert/strict';
 import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { actionFixture } from './action-fixture.mjs';
+import { actionFixture, toolOutput } from './action-fixture.mjs';
 
 const visible = { timeout: 8_000 };
 
 test('Workbench closes a real shell rooted in the selected app', { timeout: 120_000 }, async t => {
   const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
   assert.ok(scratchRoot, 'Set JENZI_TEST_SCRATCH_ROOT to an isolated checkout directory');
-  const { call, url, page, profile, restartShell, sessionHeaders } = await actionFixture(t, { scratchRoot, sandbox: true });
+  const { call, url, page, profile, restartShell, sessionHeaders, send: sendTurn } = await actionFixture(t, { scratchRoot, sandbox: true, selectFixtureModel: true });
   const fixturePids = new Set();
   t.after(() => {
     // Clean up only interactive children whose PID this isolated fixture read from its own PTY.
@@ -86,8 +87,19 @@ test('Workbench closes a real shell rooted in the selected app', { timeout: 120_
     return response.ok && !(await response.json()).terminals.some(row => row.status === 'running');
   }, id, visible);
   await closed(app.id);
-  await open.click(visible);
+  const toolId = 'workspace.terminal';
+  const opening = sendTurn(tab, [{ toolId, input: { action: 'open' } }], 'Open the terminal for this app.');
+  const allow = tab.frameLocator('iframe[title="Confirm action"]').getByRole('button', { name: 'Allow once', exact: true });
+  await Promise.race([allow.waitFor(), opening.then(() => assert.fail('Terminal request finished without approval'))]);
+  assert.equal((await list(app.id)).filter(row => row.status === 'running').length, 0);
+  await allow.click();
+  const { events, results } = await opening;
+  assert.deepEqual(toolOutput(results[0], toolId), { requested: true, action: 'open' });
+  assert.deepEqual(events.filter(({ kind, data }) => kind === 'window' && data.type === 'terminal').map(row => row.data),
+    [{ type: 'terminal', action: 'open', appId: app.id }]);
   const secondPid = await identify();
+  assert.equal((await list(app.id)).filter(row => row.status === 'running').length, 1);
+  proveTool(t, toolId, 'workspace');
   const tabJenzi = tab.getByRole('tab', { name: 'Jenzi', exact: true });
   if (await tabJenzi.isVisible()) await tabJenzi.click(visible);
   await tab.getByRole('link', { name: 'Apps', exact: true }).first().click(visible);

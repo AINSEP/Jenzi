@@ -84,4 +84,5 @@ test('workspace chat adds a face, sees the SDK gate and edits both roots on the 
   for (const [path, text] of Object.entries(files)) assert.equal(saved.files[path], text);
   assert.equal((await f.request('apps.remove_added_face', { id, revision: grown.revision })).status, 400);
   proveTool(t, 'apps.add_face', 'workspace');
+  proveTool(t, 'workspace.phone_qr', 'workspace');
 });
