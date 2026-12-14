@@ -88,7 +88,7 @@ export function useLivePreview(id: string, { viewId, revision }: ReturnType<type
   const reportScope = { id, viewId, leaseVersion, revision: view.artifact?.revision };
   const checkpointError = saveError?.version === leaseVersion ? saveError?.message : undefined;
   return { ...view, reportScope, shown: shown?.phone === phone ? shown : undefined, loaded, error: preview.loading ? undefined : preview.error ?? view.error ?? checkpointError,
-    updating: !revision || preview.loading };
+    setupPending: !preview.document, updating: !revision || preview.loading };
 }
 
 /** Only the mounted React iframe can report errors for its offered revision. */

@@ -92,7 +92,7 @@ test('the second picker choice reaches the scripted CLI and its own SQLite trace
 
     const approvals = [];
     const failure = watchApprovals(page, approvals, { allowDownloads: true });
-    await page.setContent(`<iframe title="Expo download approval" srcdoc="<button onclick='this.parentNode.textContent=123'>Download once</button>"></iframe>`);
+    await page.setContent(`<iframe title="Confirm action" srcdoc="<p>Download this React Preview package?</p><button onclick='this.parentNode.textContent=123'>Download once</button>"></iframe>`);
     await Promise.race([failure, page.frameLocator('iframe').getByText('123').waitFor()]);
     assert.deepEqual(approvals, ['Download once']);
   } finally {
@@ -272,8 +272,7 @@ test('phone checkpoint waits for owner Start and the requested revision, includi
 });
 
 test('phone repair seed keeps the checked snapshot, repairs once and restarts from saved source', { timeout: 100000 }, async t => {
-  const { fakeExpoInstall } = await import('../../apps/shell/e2e/fake-expo-install.mjs');
-  const { expoDependencies } = await import('../../apps/shell/server/starter.ts');
+  const installer = new URL('../../apps/shell/e2e/fake-expo-install.mjs', import.meta.url);
   const { scriptReactRepair } = await import('../../apps/shell/e2e/fixtures/preview-repair.mjs');
   const { mobileSource } = await import('./repair-checks.mjs');
   const { checkCase } = await import('./checks.mjs');
@@ -290,10 +289,16 @@ test('phone repair seed keeps the checked snapshot, repairs once and restarts fr
       }
       res.end('packager-status:running');
     }).listen(port, '127.0.0.1', () => console.log('Waiting on http'));`;
-  await fakeExpoInstall(join(fixture.profile, 'expo', 'sdk-' + expoDependencies.expo), { cli });
+  // Exercise the actual cold SDK card and response without ever contacting npm.
+  await writeFile(join(fixture.scratch, 'bin', 'npm'), `#!${process.execPath}
+    import { fakeExpoInstall } from '${installer.href}';
+    await fakeExpoInstall(process.cwd(), { cli: ${JSON.stringify(cli)} });
+  `, { mode: 0o700 });
   const page = await fixture.page();
-  const context = { ...fixture, page, result: { checked: [], evidence: [], approvals: [] } };
+  const context = { ...fixture, page, item: { checks: ['ios-bundle'] }, result: { checked: [], evidence: [], approvals: [] } };
   const before = await prepare(context, 'broken-expo-mobile');
+  assert.deepEqual(context.result.approvals, ['Download once']);
+  assert.ok(context.result.evidence.includes('Expo SDK · workspace.expo_answer HTTP 200'));
   await scriptReactRepair(fixture, before.id, 'mobile/src/App.tsx', mobileSource + '\n// repaired');
   const input = await clickRepair(page);
   const runs = [{ tools: [{ name: 'workspace.write_files', is_error: 0 }] }];

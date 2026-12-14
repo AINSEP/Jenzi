@@ -6,6 +6,7 @@ import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { assertPlainExpoUrl, assertQrPort, nativeHeaders, openManifest, readQr } from '../../apps/shell/e2e/phone-preview.mjs';
 import { checkGuidance } from './guidance.mjs';
+import { approvePhoneSdk } from './phone-setup.mjs';
 import { repairAction } from '../../apps/shell/e2e/fixtures/preview-repair.mjs';
 
 const entry = 'web/src/main.jsx';
@@ -43,12 +44,12 @@ export async function prepare(context, seed) {
     await save('web/src/App.tsx', 'export function App(){ return <h1>Morning Notes</h1>; }}');
   } else if (seed === 'broken-expo-mobile') {
     const healthy = await read();
-    await currentPhone(context, healthy);
+    await currentPhone(context, { ...healthy, id });
     lastGoodPhoneRevision = healthy.revision.revisionId;
     await save(mobile, mobileSource + '}');
     const panel = phonePanel(page);
     await panel.getByRole('button', { name: 'Restart phone preview' }).click();
-    await panel.getByRole('button', { name: 'Open last checked version' }).waitFor({ timeout: 180000 });
+    await panel.getByRole('button', { name: 'Open last checked version' }).waitFor({ timeout: phoneTimeoutMs });
     assert.equal(await panel.getByRole('img').count(), 0);
     assert.equal((await call('workspace.preview', { id })).lastGoodPhoneRevision, lastGoodPhoneRevision);
   }
@@ -63,7 +64,8 @@ export async function prepare(context, seed) {
 }
 
 const phonePanel = page => page.getByRole('region', { name: 'Real phone preview' });
-const phoneTimeoutMs = 180_000;
+// Metro has a 55s startup budget followed by 180s for the two real bundles.
+const phoneTimeoutMs = 55_000 + 180_000 + 5_000;
 
 /**
  * Keep phone failure text short, local and free of QR, URL or credential material.
@@ -121,7 +123,7 @@ async function withPhoneDiagnostics({ panel, expected, before, label, work }) {
 
 /**
  * Wait for the owner's Start/Restart and the requested checked revision.
- * `timeoutMs` exists for engine-free tests; live callers use the 180s default.
+ * `timeoutMs` exists for engine-free tests; live callers wait for both server phases.
  */
 export async function checkedPanel(page, revision, { prompted, restart, recovered, timeoutMs = phoneTimeoutMs } = {}) {
   const timeout = { timeout: timeoutMs };
@@ -140,15 +142,28 @@ export async function checkedPanel(page, revision, { prompted, restart, recovere
       await button('Restart phone preview').or(button('Start phone preview')).click(timeout);
     }
   } });
-  await withPhoneDiagnostics({ panel, expected: revision, before, label: 'checked revision wait', work: () =>
-    page.locator('[data-checked-revision="' + revision + '"]').waitFor(timeout) });
+  const checked = panel.and(page.locator('[data-checked-revision="' + revision + '"]'));
+  const alert = panel.getByRole('alert');
+  // Restart can begin with an earlier alert. A new failure ends this wait immediately.
+  const priorAlert = before.alert && (prompted || recovered || restart);
+  await withPhoneDiagnostics({ panel, expected: revision, before, label: 'checked revision wait', work: async () => {
+    if (!priorAlert) return checked.or(alert).first().waitFor(timeout);
+    await page.waitForFunction(({ expected, previous }) => {
+      const region = document.querySelector('[aria-label="Real phone preview"]');
+      const failure = region?.querySelector('[role="alert"]')?.textContent?.trim();
+      return region?.getAttribute('data-checked-revision') === expected || (failure && failure !== previous);
+    }, { expected: revision, previous: before.alert }, timeout);
+  } });
   const after = await phonePanelState(panel);
-  assert.equal(after.checkedRevision, revision, phonePanelEvidence({ expected: revision, before, after, label: 'checked revision' }));
+  assert.equal(after.checkedRevision, revision, phonePanelEvidence({ expected: revision, before, after, label: 'checked revision wait' }));
 }
 
-async function currentPhone({ page, result }, source, options) {
+async function currentPhone({ page, result, item, url }, source, options) {
   const revision = source.revision.revisionId;
   if (source.platform === 'linked') await page.getByRole('tab', { name: 'Phone', exact: true }).click();
+  if (item?.checks.includes('ios-bundle') && result.sdkApprovedFor !== source.id) {
+    await approvePhoneSdk({ page, result, id: source.id, url });
+  }
   await checkedPanel(page, revision, options);
   const qr = await readQr(page);
   assertPlainExpoUrl(qr);
@@ -324,7 +339,8 @@ export async function checkCase(context) {
         break;
       case 'ios-bundle':
       case 'android-bundle':
-        if (!snapshots.length) qr ??= await currentPhone(context, after, { prompted: app.platform === 'expo' });
+        if (!snapshots.length) qr ??= await currentPhone(context, { ...after, id }, { prompted: app.platform === 'expo' });
+        assert.equal(result.sdkApprovedFor, id, 'Missing accepted Expo SDK answer for this app');
         assert.ok(result.approvals.includes('Download once'), 'Missing cold Expo download approval');
         if (snapshots.length) {
           assert.equal(snapshots.at(-1).checkedPhone, after.revision.revisionId);

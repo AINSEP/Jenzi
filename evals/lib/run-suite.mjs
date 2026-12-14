@@ -15,6 +15,7 @@ import { shellTools } from '../../apps/shell/e2e/shell-tools.mjs';
 import { profileGuidance, unsealDirs } from '../../apps/shell/e2e/sealed-guidance.mjs';
 import { bounded, pendingPickerRepair, pick, sendTurn, startCheck, watchApprovals } from './chat-check.mjs';
 import { guidanceTurns, observeGuidance } from './guidance.mjs';
+import { observePhoneSetup } from './phone-setup.mjs';
 import { checkpoint, verifyHistory } from './journey.mjs';
 import { checkCase, phoneCheckpoint, prepare } from './checks.mjs';
 import { failureStatus, report } from './report.mjs';
@@ -57,6 +58,7 @@ export function preferredOption(engine, models) {
 
 export async function exercise(context) {
   const { item, page, engine, models, seconds, trace, result } = context;
+  if (item.checks.includes('ios-bundle')) observePhoneSetup(context);
   const before = await prepare(context, item.seed);
   const turns = [];
   const snapshots = [];
@@ -229,7 +231,7 @@ async function runCase(dir, run, item, { headless, seconds, engine, admission, e
     const models = await inventory(call, engine);
     const page = await check.page();
     await bindShellSession(page.context(), shell);
-    const allowDownloads = item.checks.includes('ios-bundle') || item.checks.includes('add-item');
+    const allowDownloads = item.checks.includes('add-item');
     // Inventory and page setup are waits too: the canonical boundary must hold
     // immediately before the one live case.
     admission?.revalidate();

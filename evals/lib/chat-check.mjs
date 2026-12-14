@@ -80,16 +80,15 @@ export function watchApprovals(page, approvals, { allowDownloads = false } = {})
   const seen = new WeakSet();
   async function inspect(frame) {
     if (frame.parentFrame() !== page.mainFrame() || seen.has(frame)) return;
-    seen.add(frame);
     const title = await (await frame.frameElement()).getAttribute('title');
-    if (!['Confirm action', 'Expo download approval'].includes(title)) return;
-    // Both also displays an optional SDK offer when only its web face is under test.
-    if (title === 'Expo download approval' && !allowDownloads) return;
+    // Phone owns its own cold SDK handshake after the correct face is visible.
+    if (title !== 'Confirm action' || seen.has(frame)) return;
+    seen.add(frame);
     if (!allowDownloads) throw new Error(`Unexpected approval: ${title}`);
     const button = frame.getByRole('button', { name: /^(Allow once|Download once|Approve|Confirm)$/ });
     const label = await button.innerText({ timeout: 10_000 });
     // The only consequential action the app-building cases need is a package download.
-    if (title === 'Confirm action' && !await frame.getByText('Download this React Preview package?', { exact: true }).isVisible()) {
+    if (!await frame.getByText('Download this React Preview package?', { exact: true }).isVisible()) {
       throw new Error('Unexpected non-download action');
     }
     await button.click({ timeout: 10_000 });

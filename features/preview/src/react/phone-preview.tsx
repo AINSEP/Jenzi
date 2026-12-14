@@ -13,11 +13,11 @@ const expoGoStores = [
  * The phone QR panel. With `autoStart`, it starts the phone preview on its own once the Expo download is approved.
  * `prompted` marks an agent landing: the panel offers Start and the owner decides whether to share on the network.
  */
-export function PhonePreview({ id, sourceRevision, needsExpoSdk, prompted, showStatus, autoStart, startPhone, surface }: {
-  id: string; sourceRevision?: string; needsExpoSdk?: boolean; prompted?: boolean; showStatus?: boolean; autoStart?: boolean;
+export function PhonePreview({ id, sourceRevision, setupPending, needsExpoSdk, prompted, showStatus, autoStart, startPhone, surface }: {
+  id: string; sourceRevision?: string; setupPending?: boolean; needsExpoSdk?: boolean; prompted?: boolean; showStatus?: boolean; autoStart?: boolean;
   startPhone: PreviewHost['startPhone']; surface?: 'preview' | 'expo';
 }) {
-  const { preview, open, close, restart, link } = usePhonePreview(id, startPhone, Boolean(autoStart && !needsExpoSdk), surface);
+  const { preview, open, close, restart, link } = usePhonePreview(id, startPhone, Boolean(autoStart && !setupPending && !needsExpoSdk), surface);
   const showing = preview.state === 'starting' || preview.state === 'ready';
   const ready = preview.state === 'ready';
   const stale = ready && sourceRevision && preview.revision && preview.revision !== sourceRevision;
@@ -25,7 +25,7 @@ export function PhonePreview({ id, sourceRevision, needsExpoSdk, prompted, showS
     <h2>Preview on your phone</h2>
     {showStatus && <p className="phone-share-status" aria-live="polite">{`Phone link: ${stale ? 'earlier revision' : link}`}</p>}
     <div className="phone-share-actions">
-      <Button variant="secondary" disabled={Boolean(needsExpoSdk && !showing)} onPress={showing ? close : () => void open()}>
+      <Button variant="secondary" disabled={Boolean((setupPending || needsExpoSdk) && !showing)} onPress={showing ? close : () => void open()}>
         <RemixIcon name={showing ? 'close-line' : 'qr-code-line'} size={16} />
         {showing ? 'Stop phone preview' : prompted ? 'Start phone preview' : 'Show phone preview'}
       </Button>
