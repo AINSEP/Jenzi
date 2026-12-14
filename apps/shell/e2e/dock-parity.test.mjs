@@ -633,19 +633,37 @@ test('Jini jump arrows switch direction in a long transcript', async (t) => {
   await visible(up);
 });
 
-test('dock can expand and collapse in the desktop-sized app', async (t) => {
+test('the dock has no expand button; the full-screen chat is its own page', async (t) => {
   const { page } = await workspace(t);
-  const before = await dock(page).boundingBox();
-  const expand = dock(page).getByRole('button', { name: 'Expand assistant panel' });
-  await visible(expand);
-  await expand.click();
-  const collapse = dock(page).getByRole('button', { name: 'Collapse assistant panel' });
-  await visible(collapse);
-  await until(() => dock(page).boundingBox(), ({ width }) => width > before.width, 'Desktop dock did not grow');
-  await screenshot(page, '07-expanded-desktop');
-  await collapse.click();
-  await visible(expand);
-  assert.equal((await dock(page).boundingBox()).width, before.width);
+  assert.equal(await dock(page).getByRole('button', { name: /(Expand|Collapse) assistant panel/ }).count(), 0);
+  const nav = page.getByRole('navigation', { name: 'Jenzi navigation' });
+  await nav.getByRole('tab', { name: 'Jenzi', exact: true }).click();
+  await nav.getByRole('link', { name: 'Chat', exact: true }).click();
+  const chat = page.getByRole('region', { name: 'Chat', exact: true });
+  await visible(chat);
+  assert.match(new URL(page.url()).pathname, /^\/chat$/);
+  assert.equal(await dock(page).count(), 0, 'the full page replaces the docked panel instead of showing two');
+  await visible(chat.getByPlaceholder('Message Jenzi…'));
+  const [box, view] = [await chat.boundingBox(), page.viewportSize()];
+  assert.ok(box.width > view.width * 0.6, 'The page chat fills the main area, not a 380px column');
+  await screenshot(page, '07-full-page-chat');
+  await visible(chat.getByRole('button', { name: 'Chats', exact: true }));
+  await chat.getByRole('button', { name: 'Back to side panel', exact: true }).click();
+  await visible(dock(page).getByPlaceholder('Message Jenzi…'));
+  assert.equal(await page.getByRole('region', { name: 'Chat', exact: true }).count(), 0);
+  assert.doesNotMatch(new URL(page.url()).pathname, /^\/chat$/);
+});
+
+test('the full-screen chat lists chats from every app', async (t) => {
+  const { page, id } = await workspace(t, { name: 'Chat page app' });
+  const created = await (await call('chat.create', { appId: id })).json();
+  assert.ok(created.id);
+  await call('chat.save', { appId: id, id: created.id, message: { id: randomUUID(), role: 'user', content: 'Plan the garden planner' } });
+  await page.goto(shell.url + '/chat');
+  const chat = page.getByRole('region', { name: 'Chat', exact: true });
+  await visible(chat);
+  await chat.getByRole('button', { name: 'Chats', exact: true }).click({ timeout: 3500 });
+  await visible(page.getByTestId('conversation-menu').getByText(/Chat page app · /));
 });
 
 test('workspace breadcrumb renames the app and persists the name', async (t) => {

@@ -25,7 +25,7 @@ import { panelNavigation, stepPageHistory, useHistoryNav } from './history.hooks
 import { PageHeader } from '../shared/PageHeader';
 import { hasReactWeb } from '../shared/contracts';
 import { appAdminSection } from '../shared/shell-pages';
-import { navigation, themeEnvironment, useAppChatLinks, useLocalSession, useShell, useShellDock, useShellTheme, useSkipLinkFocus, useTranslatedNav, subscribePluginRefresh } from './hooks';
+import { navigation, themeEnvironment, useAppChatLinks, useLocalSession, useShell, useChatPage, useShellDock, useShellTheme, useSkipLinkFocus, useTranslatedNav, subscribePluginRefresh } from './hooks';
 
 const shellLabels: AdminShellLabels = {
   navigation: 'Jenzi navigation', openNavigation: 'Open navigation', closeNavigation: 'Close navigation',
@@ -119,8 +119,9 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   const workspaceApp = ['/workspace', '/design'].includes(pathname) ||
     (['/app-admin', '/ship', '/secrets', '/expo'].includes(pathname) && query.get('app') === activeApp?.id) ? activeApp : undefined;
   const previewWindow = useShellPreviewWindow();
-  const { dockApp, chatOpen, openChat, closeChat, expanded, toggleExpanded, workspaceReply, dockRef, fabRef, onReply, onSettled, openDesignDraft } =
+  const { dockApp, chatOpen, openChat, closeChat, workspaceReply, dockRef, fabRef, onReply, onSettled, openDesignDraft } =
     useShellDock(pathname, workspaceApp, apps.refresh);
+  const chatPage = useChatPage(pathname, route, openRoute, openChat);
   const appChats = useAppChatLinks(apps.apps, openRoute);
   const repairSender = useRef<((viewId: string, offer: string) => Promise<void>) | null>(null);
   async function repairPreview(viewId: string, offer: string) {
@@ -144,6 +145,14 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   const panels: AdminShellPanel[] = [
     { id: 'apps', description: 'List apps', nav: { label: 'Apps', order: 2 },
       render: () => <AppsPage useAppsHook={() => apps} /> },
+    // The full-screen chat: the same assistant as the side panel, listing chats from every app.
+    { id: 'chat', description: 'Chat with the Jenzi agent full screen', nav: { label: 'Chat', order: 3 },
+      render: () => <DockKit>
+        <section className="admin-chat-dock is-page" aria-label="Chat" data-jini-tip-bounds="">
+          <AssistantDock key="agent-page" open page close={chatPage.leave} onReply={onReply} onSettled={onSettled}
+            onTerminalAction={onTerminalAction} repairSender={repairSender} appChats={appChats} />
+        </section>
+      </DockKit> },
     { id: 'workspace', description: 'Build apps', render: () => unavailable ? <AppUnavailable title="Workspace" /> : activeApp
       ? <WorkspaceWithPreview key={activeApp.id} app={activeApp} refreshApps={apps.refresh} previewWindow={previewWindow} renameApp={apps.rename}
           onRepair={repairPreview}
@@ -204,13 +213,13 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
     useHostSession={useLocalSession} useThemeHook={useShellTheme}
     themeEnvironment={themeEnvironment}
     slots={{ login: () => null, sidebar: (args) => <ShellSidebar {...args} appNav={appNav} colorMode={colorMode} railLabels={shellLabels} />,
-      topbar: <PageBar chatOpen={chatOpen} toggleChat={chatOpen ? closeChat : openChat}
+      topbar: <PageBar chatOpen={chatOpen && !chatPage.page} toggleChat={chatPage.page ? chatPage.leave : chatOpen ? closeChat : openChat}
         memory={<ObservabilityMemorySlot apps={apps.apps} />} />,
-      assistantAside: <DockKit>
-        <aside ref={dockRef} className={`admin-chat-dock${expanded ? ' is-expanded' : ''}`}
+      assistantAside: chatPage.page ? undefined : <DockKit>
+        <aside ref={dockRef} className="admin-chat-dock"
           hidden={!chatOpen} inert={!chatOpen} tabIndex={-1} aria-label="Assistant" data-jini-tip-bounds="">
           <AssistantDock key={dockApp?.id ?? 'agent'} app={dockApp} open={chatOpen} close={closeChat}
-            expand={toggleExpanded} expanded={expanded} onReply={onReply} onSettled={onSettled} onTerminalAction={onTerminalAction} repairSender={repairSender}
+            onReply={onReply} onSettled={onSettled} onTerminalAction={onTerminalAction} repairSender={repairSender}
             appChats={dockApp ? undefined : appChats} />
         </aside>
         {(!chatOpen || !interfaceSettings.hideChatFabWhileOpen) && <ChatFab ref={fabRef} open={chatOpen} onToggle={chatOpen ? closeChat : openChat} positionStorageKey="jenzi-chat-fab" avoidBottomPx={0} avoidRightPx={0} />}

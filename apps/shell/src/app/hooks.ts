@@ -144,6 +144,23 @@ export function useAppChatLinks(apps: readonly AppSummary[], openRoute: (route: 
   }), [apps, openRoute]);
 }
 
+/**
+ * The full-screen Chat page (`/chat`) replaces the docked panel. "Back to side panel" returns to the
+ * last page that was not Chat, with the dock open, so the two views never run side by side.
+ */
+export function useChatPage(pathname: string, route: string, openRoute: (route: string) => void, openChat: () => void) {
+  const page = pathname === pagePaths.chat;
+  const [returnTo, setReturnTo] = useState<string>(pagePaths['agent-chat']);
+  useEffect(() => {
+    if (!page) setReturnTo(route);
+  }, [page, route]);
+  const leave = useCallback(() => {
+    openChat();
+    openRoute(returnTo);
+  }, [openChat, openRoute, returnTo]);
+  return { page, leave };
+}
+
 export function useShellDock(pathname: string, workspaceApp: AppSummary | undefined, refresh: () => void) {
   // Settings, Secrets, Trash and the Add-ons pages are interruptions, not a switch to another project's chat.
   const [lastProject, setLastProject] = useState(workspaceApp);
@@ -154,7 +171,6 @@ export function useShellDock(pathname: string, workspaceApp: AppSummary | undefi
     if (workspaceApp || !administration) setLastProject(workspaceApp);
   }, [workspaceApp, administration]);
   const [chatOpen, setChatOpen] = useDockOpen(pathname === '/agent-chat');
-  const [expanded, setExpanded] = useState(false);
   const [workspaceReply, setWorkspaceReply] = useState<{ id: string; reply?: AgentReply }>();
   const dockRef = useRef<HTMLElement>(null);
   const fabRef = useRef<HTMLButtonElement>(null);
@@ -169,8 +185,9 @@ export function useShellDock(pathname: string, workspaceApp: AppSummary | undefi
   useEffect(() => {
     if (pathname === '/agent-chat') openChat();
   }, [openChat, pathname]);
+  const chatPage = pathname === pagePaths.chat;
   useEffect(() => {
-    if (!chatOpen) return;
+    if (!chatOpen || chatPage) return;
     dockRef.current?.focus();
     // Record ownership before a document-level picker listener closes its non-modal portal.
     const owned = new WeakSet<KeyboardEvent>();
@@ -189,7 +206,7 @@ export function useShellDock(pathname: string, workspaceApp: AppSummary | undefi
       document.removeEventListener('keydown', recordOwner, true);
       document.removeEventListener('keydown', escape);
     };
-  }, [chatOpen, closeChat]);
+  }, [chatOpen, chatPage, closeChat]);
   const onReply = useCallback((reply: AgentReply) => {
     if (reply.app) refresh();
     if (workspaceId && reply.workspace) setWorkspaceReply({ id: workspaceId, reply });
@@ -204,6 +221,6 @@ export function useShellDock(pathname: string, workspaceApp: AppSummary | undefi
     openChat();
     requestAssistantPrompt({ text });
   }, [openChat]);
-  return { dockApp, chatOpen, openChat, closeChat, expanded, toggleExpanded: () => setExpanded(current => !current),
+  return { dockApp, chatOpen, openChat, closeChat,
     workspaceReply, dockRef, fabRef, onReply, onSettled, openDesignDraft };
 }

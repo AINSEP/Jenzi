@@ -25,7 +25,9 @@ import { bindScopedThread, type AppChatLinks, createRuntimeAccess, useAgyApprova
 import { isDesktop, createNativeFolderPickerDeps, useScopedFolderDrop } from './folders';
 
 export type AssistantDockProps = {
-  app?: { id: string; name: string }; open: boolean; close: () => void; expand: () => void; expanded: boolean;
+  app?: { id: string; name: string }; open: boolean; close: () => void;
+  /** The full-screen Chat page: `close` then means "back to the side panel" and there is no X. */
+  page?: boolean;
   onTerminalAction: (event: Extract<WindowEvent, { type: 'terminal' }>) => void;
   onResult?: (kind: 'app' | 'workspace', data: string) => void; onSettled?: () => void;
   repairSender?: { current: SendPreviewRepair | null };
@@ -51,7 +53,7 @@ const permissionLabels = {
   workflows: ['Workflows', 'Use the CLI’s native workflows.'], loginEnvironment: ['Login environment', 'Use the local CLI environment.'],
 } satisfies Record<keyof ChatDockPorts['execution']['nativeLaunchOptions']['nativeCapabilities'], [string, string]>;
 const DockHost = createContext<{
-  title: string; appId?: string; open: boolean; close: () => void; expand: () => void; expanded: boolean;
+  title: string; appId?: string; open: boolean; close: () => void; page: boolean;
   chats: ReturnType<ReturnType<typeof bindScopedThread>>;
   preferences: ReturnType<typeof useDockPreferences>;
   engine: ReturnType<typeof useEngineSelection>; byokConnected: boolean;
@@ -222,13 +224,11 @@ export function bindChatDock(ports: ChatDockPorts) {
                 visible: { ...header.runtime.visible, preferSubagents: header.mode === 'local-cli' && supportsMultiAgent(header.agentId) } }}
                 conversationTools={null} />}
             <div className="jenzi-dock-actions">
-              <button type="button" className="jini-assistant-dock-icon-button jenzi-dock-expand"
-                aria-label={host.expanded ? 'Collapse assistant panel' : 'Expand assistant panel'}
-                aria-expanded={host.expanded} onClick={host.expand}>
-                <RemixIcon name={host.expanded ? 'contract-left-right-line' : 'expand-left-right-line'} size={18} />
-              </button>
-              <DockHeaderTip label="Close assistant"><button type="button" className="jini-assistant-dock-icon-button"
-                aria-label="Close assistant" onClick={host.close}><RemixIcon name="close-line" size={18} /></button></DockHeaderTip>
+              {host.page
+                ? <DockHeaderTip label="Back to side panel"><button type="button" className="jini-assistant-dock-icon-button"
+                    aria-label="Back to side panel" onClick={host.close}><RemixIcon name="layout-right-line" size={18} /></button></DockHeaderTip>
+                : <DockHeaderTip label="Close assistant"><button type="button" className="jini-assistant-dock-icon-button"
+                    aria-label="Close assistant" onClick={host.close}><RemixIcon name="close-line" size={18} /></button></DockHeaderTip>}
             </div>
           </>;
         },
@@ -266,7 +266,7 @@ export function bindChatDock(ports: ChatDockPorts) {
   const BoundAssistantDock = bindAssistantDockShell(binding);
 
   /** Supply the active workspace's thread and transport to the same shared dock as Tovu. */
-  return function AssistantDock({ app, open, close, expand, expanded, onResult, onSettled, onTerminalAction, repairSender, appChats }: AssistantDockProps) {
+  return function AssistantDock({ app, open, close, page = false, onResult, onSettled, onTerminalAction, repairSender, appChats }: AssistantDockProps) {
     const chats = useScopedThread(app?.id, appChats);
     const preferences = useDockPreferences();
     const engine = useEngineSelection(ports.execution);
@@ -276,7 +276,7 @@ export function bindChatDock(ports: ChatDockPorts) {
     const transport = useScopedTransport({ ports, config: { appId: app?.id, chats, executionMode: engine.executionConfig.mode, configLoaded: engine.configLoaded,
       replyLength: preferences.runtime.preferences.replyLength, preferSubagents: preferences.runtime.preferences.preferSubagents,
       onResult, onSettled, onConfirmation, onTerminalAction, requestAgyApproval: agyApproval.request } });
-    return <DockHost.Provider value={{ title: app?.name ?? 'Assistant', appId: app?.id, open, close, expand, expanded, chats, preferences, engine, transport, byokConnected, repairSender }}>
+    return <DockHost.Provider value={{ title: app?.name ?? 'Assistant', appId: app?.id, open, close, page, chats, preferences, engine, transport, byokConnected, repairSender }}>
       <ChatSurfacesProvider surfaces={surfaces}>
         <BoundAssistantDock principalId="jenzi-operator" query={null} useConversationDeepLink={noop} />
         {confirmation && <ToolConfirmationCard key={confirmation.token} {...confirmation} transport={ports} onClose={() =>
