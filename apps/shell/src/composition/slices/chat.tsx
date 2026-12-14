@@ -12,7 +12,7 @@ import { stepPageHistory } from '../../app/history.hooks';
 import { readPageContext } from '../../app/page-context';
 import { ApiError, invoke, shellWindowId } from '../../shared/api';
 import { appIdPattern, type AgentReply, type AppSummary, type WorkspaceSnapshot } from '../../shared/contracts';
-import { launchOptions, nativeLaunchOptions, supportsMultiAgent } from '../../shared/engine-policy';
+import { displayedLaunchOptions, nativeLaunchOptions, supportsMultiAgent } from '../../shared/engine-policy';
 import { appAdminPath } from '../../shared/shell-pages';
 
 export { DockKit } from '@jenzi/chat/react';
@@ -35,7 +35,7 @@ const ports: ChatDockPorts = {
     useSettings: useExecutionSettings,
     useCredentialConnected: (config, change) => useSettingsCredential(config, change).connected,
     providerLabel: id => presets.find(candidate => candidate.id === id)?.title,
-    launchOptions, nativeLaunchOptions, supportsMultiAgent,
+    launchOptions: displayedLaunchOptions, nativeLaunchOptions, supportsMultiAgent,
   },
   voice: { MicButton: JenziMicButton, useComposerVoiceInput: () => useComposerVoiceInput<ChatPaneComposerHandle>() },
 };

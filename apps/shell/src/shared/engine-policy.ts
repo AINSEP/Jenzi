@@ -31,6 +31,13 @@ export function launchOptions(preferSubagents: boolean | undefined, agentId: str
   return { ...nativeLaunchOptions, nativeCapabilities: { ...nativeLaunchOptions.nativeCapabilities, userMcp, subagents } };
 }
 
+/** The policy the dock shows in its permissions menu and runtime warning. Antigravity's MCP switch
+ * is on here: the server decides approval per run and asks the owner then, so a warning before
+ * the first message would only tell the owner to flip a switch that Jenzi controls. */
+export function displayedLaunchOptions(preferSubagents: boolean | undefined, agentId: string | null | undefined) {
+  return launchOptions(preferSubagents, agentId, agentId === 'antigravity');
+}
+
 // Keep existing aliases for callers that use the older effect vocabulary.
 export const approvalEffects = ['download', 'publish', 'send', 'spend', 'delete', 'ad_spend', 'post', 'destructive'] as const;
 export type ToolEffect = 'read' | 'write' | typeof approvalEffects[number];
