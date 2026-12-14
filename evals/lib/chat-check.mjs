@@ -75,7 +75,7 @@ export async function startCheck({ headless, onWatchdog, onWarning = console.war
 }
 
 // Listen only to the shell's approval surfaces. Never click a button inside generated app content.
-export function watchApprovals(page, approvals, { allowDownloads = false } = {}) {
+export function watchApprovals(page, approvals, { allowDownloads = false, humanRelease = false } = {}) {
   const failure = Promise.withResolvers();
   const seen = new WeakSet();
   async function inspect(frame) {
@@ -84,6 +84,17 @@ export function watchApprovals(page, approvals, { allowDownloads = false } = {})
     // Phone owns its own cold SDK handshake after the correct face is visible.
     if (title !== 'Confirm action' || seen.has(frame)) return;
     seen.add(frame);
+    if (humanRelease) {
+      await frame.getByText('Publish this web app on Cloudflare Pages?', { exact: true }).waitFor({ timeout: 10_000 });
+      console.log('Inspect the account, disposable project and release in the approval card. Only you can allow this action.');
+      // Observe an accepted owner response. Never click or submit approval from the driver.
+      const reply = await page.waitForResponse(response => response.url().endsWith('/api/tools/call')
+        && response.request().method() === 'POST' && response.request().postDataJSON()?.tool === 'workspace.confirmation_answer',
+      { timeout: 90_000 });
+      assert.ok(reply.ok() && reply.request().postDataJSON().input.decision === 'approve', 'Owner did not approve the release');
+      approvals.push('Owner approved Cloudflare Pages');
+      return;
+    }
     if (!allowDownloads) throw new Error(`Unexpected approval: ${title}`);
     const button = frame.getByRole('button', { name: /^(Allow once|Download once|Approve|Confirm)$/ });
     const label = await button.innerText({ timeout: 10_000 });

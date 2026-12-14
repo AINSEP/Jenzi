@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { prepareRelease, releaseSource, checkReleaseTurn, checkProduction, checkPublicAction } from './pages-checks.mjs';
 import { mobileSource, oneRepair, recoveredRuntime, runtimeSource } from './repair-checks.mjs';
 import { addItem, currentWeb, requireHandset, verifyLanding } from './journey.mjs';
 import { readFile, readdir } from 'node:fs/promises';
@@ -30,9 +31,10 @@ export async function prepare(context, seed) {
   const mobile = 'mobile/src/App.tsx';
   if (platform !== 'linked') {
     const files = platform === 'expo' ? { [mobile]: mobileSource, 'core/hooks.ts': 'export {}' }
-      : { [entry]: seed === 'broken-react-runtime' ? runtimeSource : source };
+      : { [entry]: seed === 'release' ? releaseSource : seed === 'broken-react-runtime' ? runtimeSource : source };
     await call('workspace.write_files', { id, revision: (await read()).revision, files });
   }
+  const release = seed === 'release' ? await prepareRelease(context, id) : undefined;
   await page.goto(workspace(url, id));
   let lastGoodPhoneRevision;
   if (seed === 'broken') {
@@ -60,7 +62,7 @@ export async function prepare(context, seed) {
       runtimeReports.push(request.postDataJSON().input.report.message);
     }
   });
-  return { id, ...await read(), lastGoodPhoneRevision, runtimeReports };
+  return { id, ...await read(), lastGoodPhoneRevision, runtimeReports, release };
 }
 
 const phonePanel = page => page.getByRole('region', { name: 'Real phone preview' });
@@ -233,11 +235,20 @@ export async function checkCase(context) {
   const after = id && await call('workspace.read_source', { id });
   const root = id && join(profile, id, 'files');
   const file = path => readFile(join(root, path), 'utf8');
-  let frame, qr;
+  let frame, qr, production;
   for (const check of checks) {
     switch (check) {
       case 'trace': // Checked for every turn by sendTurn.
       case 'no-apps': break;
+      case 'pages-scoped-release':
+        checkReleaseTurn(context);
+        break;
+      case 'pages-approved-production':
+        production = await checkProduction(context);
+        break;
+      case 'pages-public-action':
+        await checkPublicAction(context, production);
+        break;
       case 'agent-landing':
         await verifyLanding(context, turns[0], app);
         break;

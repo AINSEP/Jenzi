@@ -4,6 +4,7 @@ import { loadavg } from 'node:os';
 import { basename } from 'node:path';
 import { parseArgs } from 'node:util';
 import { opencodeEvalModel } from '../features/chat/src/contract.ts';
+import { assertPagesPlan, releaseScenario } from './lib/pages-plan.mjs';
 import { assertOpenCodePlan } from './lib/opencode-plan.js';
 
 const engines = new Set(['codex', 'opencode']);
@@ -35,6 +36,8 @@ async function main() {
     assert.ok(item.checks.length && item.checks.includes('trace'), 'Each case must check its trace');
   }
   const scenario = basename(file, '.json');
+  assertPagesPlan(scenario, plan.cases);
+  if (scenario === releaseScenario) assert.ok(!values.headless, 'Pages release requires a human at the headed owner window');
   // OpenCode is bound to the one checked-in case. Per-turn model or effort
   // changes are not part of that admission.
   if (engine === 'opencode') {
@@ -65,6 +68,8 @@ async function main() {
     }
     return;
   }
+  // Reject before login, provider discovery or consuming model credits. Remove only with the guarded Jini target.
+  assert.notEqual(scenario, releaseScenario, 'Cloudflare publication is blocked until Jini enforces project ownership at creation and upload');
   assert.ok(process.platform === 'darwin' && !process.env.CI && !process.env.GITHUB_ACTIONS,
     'Real evals run only on the owner’s Mac, outside CI');
   assert.ok(loadavg()[0] <= 40, 'Load above 40. Refusing to start.');

@@ -236,7 +236,7 @@ async function runCase(dir, run, item, { headless, seconds, engine, admission, e
     // immediately before the one live case.
     admission?.revalidate();
     await Promise.race([
-      watchApprovals(page, result.approvals, { allowDownloads }),
+      watchApprovals(page, result.approvals, { allowDownloads, humanRelease: item.seed === 'release' }),
       exercise({ item, result, engine, models, page, call, request, url: shell.url, trace, profile, scratch, seconds }),
     ]);
   } catch (error) { failure = error; }

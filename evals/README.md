@@ -66,3 +66,9 @@ node --test development/ci/suite-plan.test.mjs
 ```
 
 Add scenarios as JSON with a positive `budget.codex` in seconds per turn, unique case IDs, one to three `turns[].say` prompts and deterministic `checks` including `trace`. Use the shared driver in `lib/chat-check.mjs`. CI explicitly runs the fixture self-test and checks discovery without executing any live scenario.
+
+## Cloudflare Pages release discovery
+
+Only discovery is available for this case. Run `node evals/run.mjs --dry-run --scenario evals/scenarios/ship-web-pages.json` to inspect the release seed and checks. CI verifies discovery and the offline simulator. The live runner refuses this scenario before login or model dispatch until the Jini target verifies project ownership both at creation and at upload.
+
+Once that prerequisite is met, a release requires an isolated owner profile, a disposable Cloudflare project, a token entered only in the Ship form and a human decision on the exact release card. The harness does not approve publication. It checks the scoped tool trace and unchanged source, matches the reviewed request to the app journal and production deployment, then uses a fresh unauthenticated browser to verify the compiled proof and add a note. Discovery and a simulated upload cannot establish live production behavior.

@@ -41,3 +41,25 @@ test('dry-run plans every JSON file and admits OpenCode only with its exact mode
     assert.throws(() => dry(...web, '--engine', other), /Only --engine codex or opencode/);
   }
 });
+
+test('Pages discovery rejects a missing release seed, missing check or unknown check before a live turn', async () => {
+  const { readFile, mkdtemp, writeFile, rm } = await import('node:fs/promises');
+  const { execFileSync } = await import('node:child_process');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dry = file => execFileSync(process.execPath, ['evals/run.mjs', '--dry-run', '--scenario', file], { encoding: 'utf8', stdio: 'pipe' });
+  const scenario = 'evals/scenarios/ship-web-pages.json';
+  const summary = dry(scenario);
+  assert.match(summary, /seed release/);
+  assert.match(summary, /trace, files-unchanged, pages-scoped-release, pages-approved-production, pages-public-action/);
+  const plan = JSON.parse(await readFile(scenario, 'utf8'));
+  const [item] = plan.cases;
+  const dir = await mkdtemp(join(tmpdir(), 'jenzi-pages-discovery-'));
+  const file = join(dir, 'ship-web-pages.json');
+  try {
+    for (const change of [{ seed: undefined }, { checks: item.checks.slice(0, -1) }, { checks: [...item.checks, 'imaginary-check'] }]) {
+      await writeFile(file, JSON.stringify({ ...plan, cases: [{ ...item, ...change }] }));
+      assert.throws(() => dry(file), /Missing release seed|implemented Pages checks/);
+    }
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
