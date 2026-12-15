@@ -16,6 +16,11 @@ test('only the failed newest reply is retryable', () => {
   expect(retryTurnText([user('Build the app'), reply('failed'), reply('succeeded')])).toBeUndefined();
 });
 
+test('a trailing status-less notice does not hide the failed reply', () => {
+  const notice = { id: 'notice', role: 'assistant', content: 'The shell restarted.' } as unknown as ChatMessage;
+  expect(retryTurnText([user('Build the app'), reply('failed'), notice])).toBe('Build the app');
+});
+
 test('a blank or missing user message is not offered', () => {
   expect(retryTurnText([user('   '), reply('failed')])).toBeUndefined();
   expect(retryTurnText([reply('failed')])).toBeUndefined();

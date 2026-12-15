@@ -19,7 +19,9 @@ function lastIndex(messages: readonly ChatMessage[], match: (message: ChatMessag
 
 /** The user message to resend when the newest reply failed, else undefined. */
 export function retryTurnText(messages: readonly ChatMessage[]): string | undefined {
-  const reply = lastIndex(messages, ({ role }) => role === 'assistant');
+  // A trailing notice without a run status is not a newer reply; only a status-bearing
+  // assistant message can supersede the failed one.
+  const reply = lastIndex(messages, ({ role, runStatus }) => role === 'assistant' && runStatus !== undefined);
   if (reply < 0 || messages[reply].runStatus !== 'failed') return undefined;
   const user = lastIndex(messages, ({ role }) => role === 'user');
   if (user < 0 || user > reply) return undefined;

@@ -9,15 +9,10 @@ test('a turn interrupted by a shell restart offers Retry and resends the same me
   const { call, page, profile, restartShell } = await actionFixture(t, {
     scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, selectFixtureModel: true,
   });
-  const created = await call('apps.create', { name: 'Restart retry' });
-  assert.equal(created.status, 200);
-  const { id } = await created.json();
-  const chat = await call('chat.create', { appId: id });
-  assert.equal(chat.status, 200);
-  const { id: thread } = await chat.json();
+  const { id } = await call('apps.create', { name: 'Restart retry' });
+  const { id: thread } = await call('chat.create', { appId: id });
   const original = 'No redo the whole app with Expo UI now';
-  const saved = await call('chat.save', { appId: id, id: thread, message: { id: randomUUID(), role: 'user', content: original } });
-  assert.equal(saved.status, 200);
+  await call('chat.save', { appId: id, id: thread, message: { id: randomUUID(), role: 'user', content: original } });
 
   // A turn still running when its process dies. The next shell startup ends it as failed.
   const runId = randomUUID();
@@ -51,7 +46,7 @@ test('a turn interrupted by a shell restart offers Retry and resends the same me
   await dock.getByRole('button', { name: 'Chats', exact: true }).click();
   await tab.getByTestId('conversation-menu').waitFor();
   await tab.getByTestId('conversation-select-' + thread).click();
-  await dock.getByText(/Working on the app/).waitFor({ timeout: 15_000 });
+  await dock.locator('[data-run-status="failed"]').waitFor({ timeout: 15_000 });
   const retry = dock.locator('.jenzi-chat-retry').getByRole('button', { name: 'Retry', exact: true });
   await retry.waitFor({ timeout: 15_000 });
   assert.deepEqual(starts, [], 'A restarted turn must not resend itself without a click');
