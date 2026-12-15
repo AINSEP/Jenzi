@@ -63,6 +63,9 @@ jobs:
         with:
           name: fixture-tools-${{ matrix.shard }}
           path: .ci/fixture-tools-${{ matrix.shard }}/*.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
   # Keep the native owner window outside the browser shards. Electron uses its normal Linux sandbox.
   desktop-walk:
     runs-on: ubuntu-22.04
@@ -128,6 +131,8 @@ jobs:
         run: npx expo export --platform android --platform ios --output-dir "$RUNNER_TEMP/phone-export"
   tool-coverage:
     needs: test
+    # A failed fixture can leave partial evidence. Run the checker so omissions are visible and fatal.
+    if: "!cancelled()"
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:

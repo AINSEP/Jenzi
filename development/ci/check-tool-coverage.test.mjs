@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { checkCoverage, coverageAllowances, scopes } from './check-tool-coverage.mjs';
 
@@ -88,4 +89,21 @@ test('the existing baseline and first reviewed bootstrap still enforce shrink-on
     assert.ok(checkCoverage({ ...fixture(), ...result }).failures.includes('Allowlist grew: other'));
   }
   assert.throws(() => allowances({ tracked: [path], files: { [path]: '{' } }), SyntaxError);
+});
+
+test('a failed shard still uploads mandatory fixture evidence and runs the strict coverage gate', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const matrix = workflow.slice(workflow.indexOf('  test:'), workflow.indexOf('  desktop-walk:'));
+  assert.match(matrix, /fail-fast: false/);
+  const upload = matrix.split(/^      - /m).find(step => step.includes('name: fixture-tools-'));
+  assert.match(upload, /if: always\(\)/);
+  assert.match(upload, /path: \.ci\/fixture-tools-\$\{\{ matrix.shard \}\}\/\*\.json/);
+  assert.match(upload, /include-hidden-files: true/);
+  assert.match(upload, /if-no-files-found: error/);
+  const gate = workflow.slice(workflow.indexOf('  tool-coverage:'));
+  assert.match(gate, /needs: test/);
+  assert.match(gate, /if: "!cancelled\(\)"/);
+  assert.match(gate, /pattern: 'fixture-tools-\*', path: \.ci/);
+  assert.match(gate, /run: node development\/ci\/check-tool-coverage\.mjs \.ci 3/);
+  assert.doesNotMatch(gate, /continue-on-error/);
 });

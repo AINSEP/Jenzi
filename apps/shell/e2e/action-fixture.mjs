@@ -130,9 +130,11 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
   }
   async function send(tab, steps, message) {
     const target = randomUUID();
-    const dock = tab.getByRole('complementary', { name: 'Assistant' });
-    // The top bar's toggle is on every page.
-    if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
+    const fullPage = new URL(tab.url()).pathname === '/chat';
+    const dock = fullPage ? tab.getByRole('region', { name: 'Chat', exact: true })
+      : tab.getByRole('complementary', { name: 'Assistant' });
+    // On /chat the toggle returns to the previous page. Never navigate away before testing the full-page composer.
+    if (!fullPage && !await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
     await dock.getByPlaceholder('Message Jenzi…').fill(prompt(steps, target, message));
     await observeReply(tab);
     const turnResponse = tab.waitForResponse(response => {
