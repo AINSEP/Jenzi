@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
 import { chromium } from 'playwright';
+import { AGENT_DEFS } from '@jini-ai/agent-runtime';
 import { decodeSseFrames } from '@jini-ai/agent-runtime/providers/sse-decode';
 import { pluginArchive } from './fixtures/agent-plugins/archive.mjs';
 
@@ -161,13 +162,15 @@ const execution = page => page.getByRole('tablist', { name: 'Execution mode' });
 
 test('Settings stays usable during slow inventory / model discovery; inventory names a stalled CLI phase', timeout, async t => {
   const f = await fixture(t);
+  const codexName = AGENT_DEFS.find(row => row.id === 'codex').name;
+  const claudeName = AGENT_DEFS.find(row => row.id === 'claude').name;
   // Jini has one subprocess slot. Cache Codex through the real inventory before the cold
   // Settings mount, so it is genuinely ready while the newly selected Claude binary holds that slot.
   const claude = join(f.scratch, 'bin/claude');
   await rename(claude, claude + '.parked');
   try {
     const cached = await f.call('agent.inventory', { rescan: false });
-    assert.ok(cached.some(row => row.id === 'codex' && row.available));
+    assert.ok(cached.some(row => row.id === 'codex' && row.available && row.name === codexName));
   } finally { await rename(claude + '.parked', claude); }
   const events = listen(t, cliChannel);
   const version = await stalledVersion(t, f);
@@ -190,9 +193,12 @@ test('Settings stays usable during slow inventory / model discovery; inventory n
         'A real Claude --version subprocess is blocked but inventory does not name that phase');
     });
     await t.test('Cold inventory renders ready agents before the stalled agent', async () => {
-      await page.getByText('Codex', { exact: true }).first().waitFor({ timeout: 1400 }).catch(() =>
+      const ready = page.getByTestId('jini-agent-select-codex');
+      await ready.getByText(codexName, { exact: true }).waitFor({ timeout: 1400 }).catch(() =>
         assert.fail('The ready Codex row is not visible while the real Claude version probe is in flight'));
-      assert.equal(await page.getByText('Claude Code', { exact: true }).first().isVisible(), false);
+      assert.equal(await ready.isEnabled(), true);
+      assert.equal(await page.getByText(claudeName, { exact: true }).first().isVisible(), false);
+      assert.equal(await page.getByTestId('jini-agent-select-claude').count(), 0);
     });
     await t.test('Inventory traces ready and outstanding engines separately', () => {
       const codex = events.find(({ agent, phase, state }) => agent === 'codex' && phase === 'inventory' && state === 'end');
@@ -205,12 +211,12 @@ test('Settings stays usable during slow inventory / model discovery; inventory n
     });
   } finally { version.release(); }
   assert.ok((await cold).ok());
-  await page.getByText('Claude Code', { exact: true }).first().waitFor();
+  await page.getByTestId('jini-agent-select-claude').getByText(claudeName, { exact: true }).waitFor();
   timed(t, 'cold inventory response and rendered rows', performance.now() - started, 2000);
   const warmStart = performance.now();
   const probes = version.calls;
   const warm = await f.call('agent.inventory', { rescan: false });
-  assert.ok(warm.some(row => row.id === 'claude' && row.available));
+  assert.ok(warm.some(row => row.id === 'claude' && row.available && row.name === claudeName));
   timed(t, 'warm inventory response', performance.now() - warmStart, 300);
   assert.equal(version.calls, probes, 'Warm inventory must reuse the version probe');
   version.arm();
@@ -231,12 +237,12 @@ test('Settings stays usable during slow inventory / model discovery; inventory n
     assert.ok((await rescan).ok());
     await version.wait('Settings Rescan');
     await page.getByText('Still scanning for local CLIs…', { exact: true }).waitFor({ timeout: 1400 });
-    await page.getByText('Claude Code', { exact: true }).first().waitFor({ state: 'hidden', timeout: 3000 });
+    await page.getByText(claudeName, { exact: true }).first().waitFor({ state: 'hidden', timeout: 3000 });
     assert.equal(await page.getByTestId('jini-agent-select-claude').count(), 0,
       'A stale Claude card cannot be selected while the new probe is blocked');
   } finally { version.release(); }
   assert.ok(version.calls > beforeRescan, 'Rescan uses a new CLI probe without a reload');
-  await page.getByText('Claude Code', { exact: true }).first().waitFor();
+  await page.getByText(claudeName, { exact: true }).first().waitFor();
   await page.getByTestId('jini-agent-select-claude').waitFor();
   await modes.getByRole('tab', { name: /BYOK/ }).click();
   const save = page.getByRole('button', { name: 'Save key' });
