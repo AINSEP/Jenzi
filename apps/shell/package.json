@@ -78,8 +78,13 @@
     "@types/node": "22.20.1",
     "@types/react": "19.2.2",
     "@types/react-dom": "19.2.2",
+    "@typescript-eslint/parser": "8.65.0",
+    "dependency-cruiser": "18.1.0",
     "electron": "43.8.13",
+    "eslint": "10.8.0",
+    "eslint-plugin-sonarjs": "4.2.0",
     "jsqr": "1.4.0",
+    "oxlint": "1.95.0",
     "playwright": "1.61.1",
     "typescript": "5.9.3"
   }

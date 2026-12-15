@@ -7,7 +7,9 @@
     "build:web": "vite build web --outDir ../dist-web",
     "ios": "cd mobile && expo run:ios --port 5413",
     "lint": "oxlint -c oxlint.json",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p web && tsc --noEmit -p mobile"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p web && tsc --noEmit -p mobile",
+    "check": "node jenzi-check.mjs",
+    "test": "node --test"
   },
   "dependencies": {
     "expo": "58.1.1",
@@ -22,9 +24,14 @@
     "lucide-react": "0.468.0"
   },
   "devDependencies": {
-    "vite": "7.2.4",
-    "typescript": "5.9.3",
     "@types/react": "19.2.2",
-    "@types/react-dom": "19.2.2"
+    "@types/react-dom": "19.2.2",
+    "@typescript-eslint/parser": "8.65.0",
+    "dependency-cruiser": "18.1.0",
+    "eslint": "10.8.0",
+    "eslint-plugin-sonarjs": "4.2.0",
+    "oxlint": "1.95.0",
+    "typescript": "5.9.3",
+    "vite": "7.2.4"
   }
 }

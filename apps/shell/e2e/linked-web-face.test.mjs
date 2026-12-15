@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { isLinkedScaffold, isLinkedSourcePath } from '@jenzi/preview/server';
+import { createProjects } from '../server/projects.ts';
 import { appFiles, expoDependencies } from '../server/starter.ts';
 import { useFixturePorts } from './sandbox-shell.mjs';
 
@@ -11,6 +14,46 @@ const { actionFixture } = await import('./action-fixture.mjs');
 // under the repo, the way actionFixture requires.
 const fixtureOptions = { previewListeners: true, ...process.env.JENZI_TEST_SCRATCH_ROOT && { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT } };
 const json = async path => JSON.parse(await readFile(new URL(path, import.meta.url), 'utf8'));
+
+test('the linked starter locks the same development-only code checks as the shell', async () => {
+  const shell = await json('../package.json');
+  const linked = await json('../../../examples/linked-task-list/package.json');
+  const lock = await json('../../../examples/linked-task-list/package-lock.json');
+  assert.equal(linked.scripts.check, 'node jenzi-check.mjs');
+  assert.equal(linked.scripts.test, 'node --test');
+  for (const name of ['eslint', 'eslint-plugin-sonarjs', '@typescript-eslint/parser', 'typescript', 'dependency-cruiser', 'oxlint']) {
+    const pin = shell.devDependencies[name];
+    assert.match(pin, /^\d+\.\d+\.\d+$/, name);
+    assert.equal(linked.devDependencies[name], pin, name);
+    assert.equal(lock.packages[''].devDependencies[name], pin, name);
+    assert.equal(lock.packages['node_modules/' + name].version, pin, name);
+    assert.equal(linked.dependencies[name], undefined, name);
+    assert.equal(shell.dependencies[name], undefined, name);
+  }
+});
+
+test('only the generated root lock has a larger workspace read budget', async t => {
+  const app = await mkdtemp(join(tmpdir(), 'jenzi-linked-budget-'));
+  const files = join(app, 'files');
+  const projects = createProjects({ location: () => app, root: async () => files, summary: async () => ({ platform: 'linked' }) },
+    () => ({ isLinkedScaffold, isLinkedSourcePath, pendingBuilds: () => [], close: async () => {} }), () => {});
+  t.after(async () => {
+    try { await projects.close(); }
+    finally { await rm(app, { recursive: true, force: true }); }
+  });
+  await mkdir(join(files, 'core'), { recursive: true });
+  const lock = await readFile(new URL('../../../examples/linked-task-list/package-lock.json', import.meta.url), 'utf8');
+  const path = join(files, 'package-lock.json');
+  const read = () => projects.readWorkspace('fixture', new AbortController().signal);
+  await writeFile(path, lock);
+  assert.equal((await read()).files['package-lock.json'], lock);
+  assert.equal((await projects.readSource('fixture')).files['package-lock.json'], lock);
+  await writeFile(path, ' '.repeat(416_001));
+  await assert.rejects(read(), { code: 'too_large', message: /package-lock\.json.*416000-byte/ });
+  await writeFile(path, lock);
+  await writeFile(join(files, 'core/logic.ts'), ' '.repeat(64_001));
+  await assert.rejects(read(), { code: 'too_large', message: /core\/logic\.ts.*64000-byte/ });
+});
 
 // Owner 12-10 (option b): one React for Jenzi, its React apps and the phone, pinned to Expo's.
 test('Jenzi, its React starter and the Both starter run the React that Expo pins', async () => {
@@ -66,7 +109,7 @@ function earlierPins(commit) {
 test('A Both app made with earlier pinned starter files still builds its Web face', { timeout: 180_000 }, async t => {
   useFixturePorts(t, '5760-5769');
   const f = await actionFixture(t, fixtureOptions);
-  for (const commit of ['7fc3d8f', 'c4cc14e', '1bf12ba', 'e467e8f', '5b13100']) {
+  for (const commit of ['7fc3d8f', 'c4cc14e', '1bf12ba', 'e467e8f', '5b13100', '2966482']) {
     const pins = earlierPins(commit);
     const { id } = await f.call('apps.create', { name: 'Both from ' + commit, platform: 'linked' });
     for (const [path, content] of Object.entries(pins)) await writeFile(join(f.profile, id, 'files', path), content);
