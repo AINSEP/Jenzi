@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { isLinkedScaffold, isLinkedSourcePath } from '@jenzi/preview/server';
 import { createProjects } from '../server/projects.ts';
+import { workspaceScaffold } from '../server/composition/slices/apps.ts';
 import { appFiles, expoDependencies } from '../server/starter.ts';
 import { useFixturePorts } from './sandbox-shell.mjs';
 
@@ -35,7 +36,7 @@ test('the linked starter locks the same development-only code checks as the shel
 test('only the generated root lock has a larger workspace read budget', async t => {
   const app = await mkdtemp(join(tmpdir(), 'jenzi-linked-budget-'));
   const files = join(app, 'files');
-  const projects = createProjects({ location: () => app, root: async () => files, summary: async () => ({ platform: 'linked' }) },
+  const projects = createProjects({ scaffold: workspaceScaffold, location: () => app, root: async () => files, summary: async () => ({ platform: 'linked' }) },
     () => ({ isLinkedScaffold, isLinkedSourcePath, pendingBuilds: () => [], close: async () => {} }), () => {});
   t.after(async () => {
     try { await projects.close(); }

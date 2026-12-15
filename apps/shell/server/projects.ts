@@ -10,8 +10,6 @@ import { appFaces, facesManifestPath, hasReactWeb, summaryFaces, inSourceRoots, 
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { dependencyPins, installPackage, type packagePin } from './dependencies.ts';
 import { createFacePlanner } from './add-face.ts';
-import { checkEntry, codeCheckPatch, withCodeChecks } from './app-code-checks.ts';
-import { addAppTestLayout, isAppTestPath } from './app-test-layout.ts';
 import { createTurnChanges } from './turn-changes.ts';
 import { appFacesFiles, appFiles, expoAppFiles, expoFacesFiles, vueAppFiles } from './starter.ts';
 
@@ -48,6 +46,15 @@ async function readFiles(project: FileTreeProject): Promise<Files> {
   const parts = await project.target.listParts();
   return Object.fromEntries(await Promise.all(parts.map(async ({ id }) => [id, await project.target.readPart({ id })])));
 }
+
+/** Host-owned tooling files are readable, but only provisioning or an owner opt-in may create them. */
+export type WorkspaceScaffoldPort = {
+  checkEntry: string;
+  isAppTestPath: (path: string) => boolean;
+  prepareStarter: (files: Files) => Files;
+  withCodeChecks: (files: Files) => Files;
+  codeCheckPatch: (files: Files) => Files;
+};
 
 export type WorkspacePreviewHost = {
   signal: AbortSignal;
@@ -97,10 +104,12 @@ async function waitForWork<T>(work: Promise<T>, signal: AbortSignal): Promise<T>
 }
 
 /** Compose Jini's project API with the host-bound app directory and preview compilers. */
-export function createProjects({ location, summary, root, setPlatform }: {
+export function createProjects({ location, summary, root, setPlatform, scaffold: tooling }: {
+  scaffold: WorkspaceScaffoldPort;
   setPlatform: (id: string, platform: AppPlatform, signal: AbortSignal) => Promise<AppSummary>;
   location: (id: string) => string; summary: (id: string) => Promise<AppSummary>; root: (id: string) => Promise<string>;
 }, bindPreview: (host: WorkspacePreviewHost) => WorkspacePreviewPort, onChanged: (id: string) => void, reporter: ErrorReporter) {
+  const { checkEntry, isAppTestPath, prepareStarter, withCodeChecks, codeCheckPatch } = tooling;
   // Only an unchanged addition can be removed. Clients never supply a patch or a scaffold deletion list.
   const additions = new Map<string, { revision: RevisionToken; rollback: ReturnType<typeof planFaceAddition>['rollback'] }>();
   function additionAt(id: string, revision: RevisionToken) {
@@ -167,7 +176,7 @@ export function createProjects({ location, summary, root, setPlatform }: {
 
   /** Build and commit a new feature's bounded file set in the unpublished app directory. */
   async function initializeFeature(id: string, stagingRoot: string, source: Files, signal: AbortSignal) {
-    const files = addAppTestLayout(withCodeChecks(source));
+    const files = prepareStarter(source);
     return withProject(id, async project => {
       signal.throwIfAborted();
       const expectedRevision = await project.getRevision();
@@ -433,7 +442,7 @@ export function createProjects({ location, summary, root, setPlatform }: {
             : hasFiles ? {} : platform === 'expo' ? expoAppFiles : appFiles;
         // Keep empty planning workspaces empty until the first actual starter save.
         const firstSave = !hasFiles && !face && !restoring;
-        const missing = Object.fromEntries(Object.entries(firstSave ? addAppTestLayout(withCodeChecks(scaffold)) : scaffold)
+        const missing = Object.fromEntries(Object.entries(firstSave ? prepareStarter(scaffold) : scaffold)
           .filter(([path]) => !Object.hasOwn(previous, path)));
         const updates: Files = { ...missing, ...patch };
         const files = { ...previous, ...updates };

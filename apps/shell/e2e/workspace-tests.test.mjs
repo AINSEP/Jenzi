@@ -12,6 +12,8 @@ test('saved app tests require one owner decision per revision in Workbench and c
   assert.deepEqual((await read()).files, {}, 'Planning a React app leaves the workspace empty');
   await f.call('workspace.offline_todo', { id });
   const { files } = await read();
+  assert.equal(JSON.parse(files['package.json']).scripts.check, 'node jenzi-check.mjs');
+  assert.ok(files['jenzi-check.mjs']);
   assert.equal(JSON.parse(files['package.json']).scripts.test, 'node --test');
   assert.deepEqual(Object.keys(files).filter(path => path.startsWith('__tests__/')).sort(),
     ['__tests__/e2e/README.md', '__tests__/integration/README.md', '__tests__/unit/README.md']);
@@ -47,10 +49,21 @@ test('saved app tests require one owner decision per revision in Workbench and c
   const denied = await f.turn([step], id, { onApproval: () => 'deny' });
   assert.equal(denied.approvals, 1);
   assert.equal(toolOutput(denied.results[0], step.toolId).status, 'declined');
+  const nextTestRequest = () => page.waitForRequest(request =>
+    request.method() === 'POST' && request.url() === f.url + '/api/tools/call' && request.postDataJSON()?.tool === step.toolId);
+  const review = nextTestRequest();
   await run.click();
   const dialog = page.getByRole('dialog', { name: 'Run this app’s tests?' });
   await dialog.getByText(path, { exact: true }).waitFor();
+  await dialog.getByText(/Only run code you trust.*can use the network.*not a security sandbox/).waitFor();
+  const { windowId } = (await review).postDataJSON().input;
+  assert.ok(windowId && windowId !== id);
+  const cancellation = nextTestRequest();
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  const cancelled = (await cancellation).postDataJSON().input;
+  assert.ok(cancelled.token && cancelled.cancel === true);
+  assert.equal(cancelled.id, id);
+  assert.equal(cancelled.windowId, windowId);
   const response = await f.turn([step], id, { onApproval: ({ html }) => {
     assert.match(html, /one\.test\.mjs/);
     assert.match(html, /node --test/);

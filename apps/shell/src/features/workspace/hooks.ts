@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { usePageDetails } from '../../app/page-context';
-import { shellWindowId } from '../../shared/api';
-import type { AppTestReview } from '../../shared/contracts';
+import type { AppTestReview, WorkspaceTestPort } from './ports';
 import { appKind, buildCheck, changedFiles, isEditableSourcePath, appFaces, sourceLayout, sourceLayouts, type AgentReply, type AppSummary, type Invoke, type WorkspaceSource, type WorkspaceTurn } from '../../shared/contracts';
 import { lineSelection, workspaceLandingPath, workbenchTab, workbenchTabId, workbenchTabs } from '../../shared/shell-pages';
 
@@ -54,7 +53,8 @@ export function useAppNameEditor(app: AppSummary, renameApp: (id: string, name: 
     start: () => setDraft(app.name), change: (value: string) => setDraft(value.slice(0, 80)) };
 }
 
-export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace, previewRevision }: {
+export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWorkspace, previewRevision }: {
+  tests: WorkspaceTestPort;
   id: string; invoke: Invoke; route?: string; replaceRoute?: (path: string) => void; initialWorkspace?: WorkspaceSource; previewRevision: number;
 }) {
   const query = new URLSearchParams(route?.split('?')[1]);
@@ -287,7 +287,7 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
     setError('');
     setBuildStatus(cancel ? '' : token ? 'Running tests…' : 'Finding tests…');
     try {
-      const result = await invoke('workspace.run_tests', { id, token, cancel, windowId: shellWindowId() });
+      const result = await tests.request({ id, token, cancel });
       setBuildStatus('');
       if (result.status === 'approval') setTestReview(result);
       else if (result.status === 'failed' || result.status === 'unsupported' || result.status === 'declined') {
@@ -320,7 +320,7 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
     checkCode, checkStatus, hasChecks,
     draft: draft?.content ?? null, setDraft, saving, save, error: error || currentBuildError || '',
     buildStatus, runPreviewAction, loadStarter, busy, phonePrompted, onReply, turns, undoTurn, undoing, turnStatus,
-    undoOffer, cancelUndo, testReview, runTests };
+    undoOffer, cancelUndo, testReview, testWarning: tests.warning, runTests };
 }
 
 export function useUndoDialog() {

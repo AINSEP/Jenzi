@@ -21,7 +21,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { LocalAccessPolicy } from './local-access.ts';
 import { randomBytes } from 'node:crypto';
 import { bindExpoPreview, bindWorkspacePreview, buildCheck, ExpoSetupRequired, InvalidBoardCommand, phoneCaptureHtml, stopLivePhonePreview, type LinkedPreviewListeners } from './composition/slices/preview.ts';
-import { bindAppDirectory, newPhoneStarter } from './composition/slices/apps.ts';
+import { bindAppDirectory, newPhoneStarter, workspaceScaffold } from './composition/slices/apps.ts';
 import { bindSecrets } from './composition/slices/secrets.ts';
 import { createAppearance } from './composition/slices/appearance.ts';
 import { bindDesignTools, bindTrash, designCapabilities, type DesignTools, type DesignTurn } from './composition/slices/trash.ts';
@@ -275,7 +275,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   readMemorySnapshot?: ReadMemorySnapshot, fixtureStatus?: ReturnType<typeof bindStorePublishing>['registration'], easRunner?: EasRunner) {
   const expo = bindExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview);
   const apps = bindAppDirectory(dataDir, message => { throw new BadRequest(message); });
-  const projects = createProjects(apps, host => bindWorkspacePreview(apps.location, expo, host), onChanged, observability.reporter);
+  const projects = createProjects({ ...apps, scaffold: workspaceScaffold },
+    host => bindWorkspacePreview(apps.location, expo, host), onChanged, observability.reporter);
   const openPreviewView = (id: string): PreviewViewLease => expo.openView(id, projects.isLiveReact);
   const undoOffers = new Map<string, { id: string; turnId: string; paths: string[]; expiresAt: number }>();
   const design: DesignTools = bindDesignTools(dataDir);

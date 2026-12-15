@@ -18,11 +18,10 @@ import type { PageContext } from './shell-pages.ts';
 import type { AppearanceSettings, AppearanceState, PackageManifest, ThemePackageUpload } from '../../server/composition/slices/appearance.ts';
 import type { SecretMetadata } from '../../server/composition/slices/secrets.ts';
 
+import type { AppTestReview, AppTestOutcome } from '../features/workspace/ports.ts';
+export type { AppTestReview, AppTestOutcome };
+
 export type Files = Record<string, string>;
-export type AppTestReview = {
-  status: 'approval'; token: string; app: string; revision: string; script: string; tests: string[];
-};
-export type AppTestOutcome = { status: 'empty' | 'unsupported' | 'declined' | 'passed' | 'failed'; message: string };
 export const appTestWarning = 'Only run code you trust. Tests and dependencies run locally in a temporary copy and can use the network. This is not a security sandbox.';
 export type FileWrite = { path: string; content: string };
 const sourcePath = /^(?:src\/|(?:apps\/)?(?:web|mobile)\/src\/|(?:packages\/)?core\/)(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:jsx?|tsx?|css|json)$/;

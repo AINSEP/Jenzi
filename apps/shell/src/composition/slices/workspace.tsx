@@ -1,11 +1,17 @@
 import type { ComponentProps } from 'react';
 import { Workspace } from '../../features/workspace';
 import { useWorkspace } from '../../features/workspace/hooks';
+import type { WorkspaceTestPort } from '../../features/workspace/ports';
 import { PaneEmpty, usePreviewChanges, useWorkspacePreview } from '@jenzi/preview/react';
 import { previewHost } from './preview';
 import { WorkspacePublication } from './shipping';
-import { hasReactWeb } from '../../shared/contracts';
-import { invoke } from '../../shared/api';
+import { appTestWarning, hasReactWeb } from '../../shared/contracts';
+import { invoke, shellWindowId } from '../../shared/api';
+
+const tests: WorkspaceTestPort = {
+  warning: appTestWarning,
+  request: input => invoke('workspace.run_tests', { ...input, windowId: shellWindowId() }),
+};
 
 type WorkspaceProps = Omit<ComponentProps<typeof Workspace>, 'publication' | 'useWorkspaceHook' | 'usePreview' | 'EmptyPane'> &
   Pick<Parameters<typeof useWorkspace>[0], 'route' | 'replaceRoute' | 'initialWorkspace'> & {
@@ -20,7 +26,7 @@ export function WorkspaceWithPreview({ refreshApps, previewWindow, route, replac
   const connection = usePreviewChanges(app.id, previewHost);
   return <Workspace {...props} EmptyPane={PaneEmpty}
     publication={hasReactWeb(app) && <WorkspacePublication key={app.id} id={app.id} />}
-    useWorkspaceHook={() => useWorkspace({ id: app.id, invoke, route, replaceRoute, initialWorkspace, previewRevision: connection.revision })}
+    useWorkspaceHook={() => useWorkspace({ id: app.id, invoke, tests, route, replaceRoute, initialWorkspace, previewRevision: connection.revision })}
     usePreview={input => useWorkspacePreview({ ...input,
       app: { ...app, platform: input.platform, faces: input.faceControls.faces ?? app.faces },
       connection, previewWindow, host: previewHost, onRepair, refreshApps })} />;

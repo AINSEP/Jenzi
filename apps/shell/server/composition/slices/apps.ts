@@ -1,11 +1,20 @@
 import { createAppDirectory } from '@jenzi/apps/server';
 import { phoneStarter, vueAppFiles } from '../../starter.ts';
-import { withCodeChecks } from '../../app-code-checks.ts';
-import { addAppTestLayout } from '../../app-test-layout.ts';
+import { checkEntry, codeCheckPatch, withCodeChecks } from '../../app-code-checks.ts';
+import { addAppTestLayout, isAppTestPath } from '../../app-test-layout.ts';
+import type { WorkspaceScaffoldPort } from '../../projects.ts';
 import { provisionLinkedStarter } from './preview.ts';
 
-export const newPhoneStarter = () => ({ starter: addAppTestLayout(withCodeChecks(phoneStarter)) });
+export const workspaceScaffold: WorkspaceScaffoldPort = {
+  checkEntry, codeCheckPatch, isAppTestPath, withCodeChecks,
+  prepareStarter: files => addAppTestLayout(withCodeChecks(files)),
+};
+
+export const newPhoneStarter = () => ({ starter: workspaceScaffold.prepareStarter(phoneStarter) });
 
 export const bindAppDirectory = (dataDir: string, invalid: (message: string) => never) => createAppDirectory(dataDir, {
-  starters: { linked: async () => addAppTestLayout(withCodeChecks(await provisionLinkedStarter())), vue: () => addAppTestLayout(withCodeChecks(vueAppFiles)) }, invalid,
+  starters: {
+    linked: async () => workspaceScaffold.prepareStarter(await provisionLinkedStarter()),
+    vue: () => workspaceScaffold.prepareStarter(vueAppFiles),
+  }, invalid,
 });

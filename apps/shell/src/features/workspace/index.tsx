@@ -3,7 +3,6 @@ import { formatRevisionTimestamp, RemixIcon } from '@jini-ai/ui';
 import { fileDiff, type DiffRow } from './file-diff';
 import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button, Dialog, TextField } from '@jini-ai/ui-kit/react';
-import { appTestWarning } from '../../shared/contracts';
 import { isEditableSourcePath, unverifiedUndoTitle, unverifiedUndoDescription, type AppSummary } from '../../shared/contracts';
 import { tabs, useAgentWorkspaceUpdate, useAppNameEditor, useCitedLines, useUndoDialog, type AgentWorkspaceUpdate, type useWorkspace } from './hooks';
 
@@ -202,7 +201,7 @@ export function Workspace({ app, agentUpdate, renameApp, useWorkspaceHook, usePr
         </div>
         {model.testReview && <Dialog open title="Run this app’s tests?" closeLabel="Cancel"
           onClose={() => void model.runTests(model.testReview?.token, true)}>
-          <p>{appTestWarning}</p>
+          <p>{model.testWarning}</p>
           <p>{model.testReview.app} · Saved revision <code>{model.testReview.revision}</code></p>
           <p>Test script <code>{model.testReview.script}</code></p>
           <ul>{model.testReview.tests.map(path => <li key={path}>{path}</li>)}</ul>
