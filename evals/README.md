@@ -10,6 +10,7 @@ Run **one file at a time on the owner's Mac** from the Jenzi checkout. Every rea
 - Start below a one-minute load of 40. Above 40 the runner refuses to start and pauses between cases. Each case starts a disposable Jenzi profile outside the checkout with its own port range (5820–5829). Leave those ports free.
 - Chromium opens headed by default. The optional `--headless` flag keeps the same Mac-only restrictions. The driver chooses the local CLI and model in the chat UI and reads the saved choice back before sending. For Codex it prefers `gpt-6.2-sol`, otherwise the first concrete model. A dropped selection fails the case. There is no provider fallback.
 - The creation checks can approve the standard Preview package or Expo download. Phone preview uses the local network. Use a trusted LAN and allow time for a cold SDK install.
+- Pocket Notes also requires the pinned dependencies in `examples/linked-task-list` before the turn. It checks the saved Expo UI switch and filters notes in an isolated offline Expo Web view. The iOS and Android checks verify bundles. Handset interaction remains unverified.
 
 ## Test App
 

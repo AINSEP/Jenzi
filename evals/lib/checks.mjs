@@ -20,6 +20,7 @@ const workspace = (url, id) => url + '/workspace?app=' + id;
 
 export async function prepare(context, seed) {
   const { page, call, url } = context;
+  if (context.item?.checks?.includes('expo-native-control')) await (await import('./notes-switch.mjs')).requirePhoneRenderer();
   if (!seed) {
     await page.goto(url + '/agent-chat');
     return;
@@ -357,6 +358,9 @@ export async function checkCase(context) {
         if (check === 'twin-tasks') await frame.getByRole('heading', { name: title, exact: true }).waitFor();
         break;
       }
+      case 'expo-native-control':
+        await (await import('./notes-switch.mjs')).checkNotesSwitch(context, id, after);
+        break;
       case 'phone-start-and-revision':
         assert.equal(snapshots.length, 2);
         for (const snapshot of snapshots) assert.equal(snapshot.checkedPhone, snapshot.revision.revisionId);

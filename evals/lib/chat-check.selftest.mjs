@@ -718,6 +718,37 @@ test('phone creation requires saved screen content in this app, not just metadat
   await assert.rejects(verify({ 'mobile/app.json': 'Pocket Notes', 'mobile/src/App.tsx': 'export default () => null' }), /Pocket Notes/);
 });
 
+test('Pocket Notes requires the imported Expo switch and reversible filtering in the rendered screen', { timeout: 30_000 }, async t => {
+  const { verifyNotesSwitch } = await import('./notes-switch.mjs');
+  const { phoneStarter } = await import('../../apps/shell/server/starter.ts');
+  const check = await startCheck({ headless: true, onWatchdog: () => {} });
+  t.after(() => check.close());
+  const phone = await check.page();
+  const code = `import { Host, Switch as Toggle } from '@expo/ui';
+    import { useState } from 'react';
+    export default function App() {
+      const [hide, setHide] = useState(false);
+      return <Host><Toggle value={hide} label="Hide archived" onValueChange={setHide} /></Host>;
+    }`;
+  const verify = source => verifyNotesSwitch({ 'mobile/src/App.tsx': source }, phone);
+  const render = handler => phone.setContent(`<label><input type="checkbox" role="switch"
+    onchange="${handler}">Hide archived</label><p>Packing list</p><p id="receipt">Archived receipt</p>`);
+  await render('document.getElementById(&quot;receipt&quot;).hidden = this.checked');
+  await verify(code);
+  for (const source of [
+    phoneStarter['mobile/src/App.tsx'], '/* ' + code + ' */',
+    code.replace('@expo/ui', 'react-native'), code.replace('import { Host', 'import type { Host'),
+    code.replace('Switch as Toggle', 'Switch'), code.replace(' onValueChange={setHide}', ''),
+    code.replace('Hide archived', 'Quiet mode'), code.replace('<Toggle', '<OtherSwitch'),
+  ]) await assert.rejects(verify(source), /@expo\/ui Switch/);
+  await render('');
+  await assert.rejects(verify(code), /Archived receipt/);
+  await render('document.getElementById(&quot;receipt&quot;).hidden = true');
+  await assert.rejects(verify(code), /Archived receipt/);
+  await render('document.querySelectorAll(&quot;p&quot;).forEach(p => p.hidden = this.checked)');
+  await assert.rejects(verify(code), /Packing list/);
+});
+
 test('adding a face requires the same app, a successful tool call, a real phone entry and unchanged web and core', async () => {
   const { verifyAddedPhone } = await import('./journey.mjs');
   const before = { id: 'notes', platform: 'react', revision: { revisionId: 'one' },
