@@ -197,3 +197,10 @@ Work through these in order. Commit as you go with `Root:` lines. Verify in clou
     - Add a "Check code" button and a `workspace.check_code` agent tool that run them, plus a `check` script in the app's package.json.
     - The how-jenzi-works guide tells the agent to run check_code before saying it's done, and to fix what it reports.
     - Ask the Jini steward, via the shared-lessons inbox, to drop "where the repository follows that convention" for new code. Do NOT rewrite Stillwave now. Existing apps get the tooling when they are opened, with an "Add code checks" prompt.
+13. Expo UI is never used (owner 12-14). Stillwave's mobile face imports only `react-native`: 0 imports of `@expo/ui`, even though the starter's package.json lists `@expo/ui ~58.1.0`. No guide in @jini-ai/agent-plugins mentions @expo/ui.
+    Root: neither the guide nor the starter shows it, so agents default to plain RN.
+    Fix:
+    - Add an Expo UI section to the expo-rn guide, through the Jini steward's inbox. It covers when to use `@expo/ui` native SwiftUI/Jetpack Compose components (switches, pickers, sliders, sheets, context menus) versus plain RN views, and the import paths per platform.
+    - The Expo starter shows one example.
+    - Add a real-AI check that a new phone app imports @expo/ui where a native control fits.
+    - Do NOT rewrite Stillwave.
