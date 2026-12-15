@@ -35,6 +35,14 @@ const builds = (run: EasRunner, ...saved: [] | [undefined]) =>
 const signal = new AbortController().signal;
 
 describe('Expo cloud development build', () => {
+  it('selects the app credential on both start and status', async () => {
+    const calls: string[] = [];
+    const service = createEasBuilds({ dataDir: dir, run: fake(), openToken: async id => { calls.push(id); return token; } });
+    await service.start({ id: 'a1', files: mobile, signal });
+    await service.status({ id: 'a1', signal });
+    expect(calls).toEqual(['a1', 'a1']);
+  });
+
   it('refuses with the exact fix, and never runs EAS, when the app is not ready', async () => {
     const run = fake();
     const refuse = (files: Record<string, string>) => builds(run).start({ id: 'a1', files, signal }).catch((error: unknown) => error);

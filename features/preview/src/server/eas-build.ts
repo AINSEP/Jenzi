@@ -42,7 +42,7 @@ function json(raw: string): unknown {
  * so nothing is written back to the app, and only the Expo token from Secrets reaches EAS, as EXPO_TOKEN.
  */
 export function createEasBuilds({ dataDir, openToken, run = runEas }: {
-  dataDir: string; openToken: () => Promise<string | undefined>; run?: EasRunner;
+  dataDir: string; openToken: (appId: string) => Promise<string | undefined>; run?: EasRunner;
 }) {
   const file = join(dataDir, 'expo', 'eas-builds.json');
   const read = async (): Promise<Record<string, Saved>> => {
@@ -58,7 +58,7 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
     ...(process.env.PATH ? { PATH: process.env.PATH } : {}), ...(process.env.HOME ? { HOME: process.env.HOME } : {}),
     EXPO_TOKEN: token, CI: '1', EAS_NO_VCS: '1', EXPO_NO_TELEMETRY: '1',
   });
-  const tokenOrRefuse = async () => (await openToken()) ?? ((): never => { throw new EasBuildInputError(missingExpoToken); })();
+  const tokenOrRefuse = async (id: string) => (await openToken(id)) ?? ((): never => { throw new EasBuildInputError(missingExpoToken); })();
   const buildLink = (build: Record<string, unknown>) => {
     const given = text(build.buildDetailsPageUrl, 400);
     if (given && expoUrl.test(given)) return given;
@@ -85,7 +85,7 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
     if (!readiness) throw new EasBuildInputError('This app has no mobile app yet. Add the Expo face first (apps.add_face, face mobile), then start the build.');
     if (!readiness.androidPackage) throw new EasBuildInputError(`Set expo.android.package in ${readiness.root === 'project root' ? 'app.json' : readiness.root + 'app.json'} (for example com.yourname.yourapp), save it, then start the build.`);
     if (!readiness.development) throw new EasBuildInputError('Add expo-dev-client to the mobile app’s package.json dependencies, save it, then start the build. A development build needs it.');
-    const token = await tokenOrRefuse();
+    const token = await tokenOrRefuse(id);
     const prefix = readiness.root === 'project root' ? '' : readiness.root;
     const saved = (await read())[id] ?? {};
     const stage = await mkdtemp(join(tmpdir(), 'jenzi-eas-'));
@@ -134,7 +134,7 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
   async function status({ id, signal }: { id: string; signal: AbortSignal }): Promise<EasBuildStatus> {
     const last = (await read())[id]?.last;
     if (!last) return { started: false };
-    const token = await tokenOrRefuse();
+    const token = await tokenOrRefuse(id);
     const cwd = await mkdtemp(join(tmpdir(), 'jenzi-eas-status-'));
     try {
       const parsed = json(await succeed(token, ['build:view', last.buildId, '--json'], { cwd, signal }, 'Expo could not read the build status.'));
