@@ -12,7 +12,7 @@ import { createBrowserSessionStore } from '@jini-ai/chat/browser/session-store';
 import { buildTranscript, type AgentEvent, type ChatMessage, type ChatRunStatus, type ChatTransport, type RunHandlers, type StartRunInput, type TurnTerminalEvent } from '@jini-ai/chat/core';
 import { createAssistantChatsClient, createLastConversationStore, resolveChatPaneSelection, type ChatPaneAgentSelection } from '@jini-ai/chat/react';
 import { useChatPane, type UseChatPaneOptions } from '@jini-ai/chat/react/chat-pane';
-import { withFailureNotice } from './terminal-notice.ts';
+import { failureForDisplay, withFailureNotice } from '../terminal-notice.ts';
 import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/transports/fetch-sse';
 
 const newChatDrafts = new Map<string, string>();
@@ -114,7 +114,8 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
     if (repair.current || current.messages.at(-1)?.runId?.startsWith(legacyRunPrefix)) current.cancel();
     else void current.cancelAndWait().catch(error => console.error('Jenzi Stop was not confirmed', error));
   }, []);
-  return { ...pane, conversation: { ...pane.conversation, cancel } };
+  const messages = useMemo(() => pane.conversation.messages.map(failureForDisplay), [pane.conversation.messages]);
+  return { ...pane, conversation: { ...pane.conversation, messages, cancel } };
 }
 
 export function readLocal<T>({ key, fallback }: { key: string; fallback: T }): T {

@@ -7,6 +7,7 @@ import { assistantContentFromEvents, deriveConversationTitle, type AgentEvent, t
 import { createSqliteChatStore, type ChatDatabase } from '@jini-ai/chat/store/sqlite';
 import { sqliteKernel } from '@jini-ai/db/kernel/sqlite';
 import { migrateChatHistory } from './chat-history-migrations.ts';
+import { withFailureNotice } from '../terminal-notice.ts';
 
 // Bind Jini's SQLite port to the Node/Electron runtime's built-in driver.
 function openDatabase(dataDir: string) {
@@ -180,7 +181,9 @@ export function createChatHistory(dataDir: string, readApp: (id: string) => Prom
         return messages.map(message => {
           const row = message.runId && message.id === message.runId ? byId(owner, message.runId, scopeId, conversationId) : undefined;
           if (!row) return message;
-          const savedEvents = events(row.runId);
+          const receipt = row.status === 'failed' ? frames(row.runId, row.seq - 1)[0] : undefined;
+          const error = receipt?.kind === 'end' ? (receipt.data as { error?: string })?.error : undefined;
+          const savedEvents = withFailureNotice({ status: row.status, events: events(row.runId), error });
           return { ...message, id: row.replyId, events: savedEvents, runStatus: row.status, lastRunEventId: String(row.seq),
             content: assistantContentFromEvents({ events: savedEvents }) };
         });

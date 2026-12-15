@@ -1,5 +1,14 @@
 import { expect, test } from 'vitest';
-import { withFailureNotice } from '../src/react/terminal-notice.ts';
+import { failureForDisplay, withFailureNotice } from '../src/terminal-notice.ts';
+
+test('the rendered failure retains a provider reason and adds one retry hint without changing its receipt', () => {
+  const reason = { kind: 'status', code: 'run_terminal', label: 'Sign in first.', detail: 'Session expired.' } as const;
+  const reply = { id: 'a', role: 'assistant', content: '', runStatus: 'failed', events: [reason] } as const;
+  const visible = failureForDisplay({ ...reply, events: [reason] });
+  expect(visible.events).toEqual([{ ...reason, detail: expect.stringMatching(/Session expired\. Try again/) }]);
+  expect(reason.detail).toBe('Session expired.');
+  expect(failureForDisplay(visible)).toBe(visible);
+});
 
 test('a failed turn shows the engine reason and a retry hint in the chat', () => {
   const events = withFailureNotice({ status: 'failed', error: 'The engine made no progress for three minutes.', events: [{ kind: 'text', text: 'hi' }] as never });
