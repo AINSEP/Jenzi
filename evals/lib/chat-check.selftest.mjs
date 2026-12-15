@@ -70,26 +70,24 @@ test('the second picker choice reaches the scripted CLI and its own SQLite trace
     assert.throws(() => verifyTrace(trace.since(trace.mark()).runs, selection), /No AI run/);
     t.diagnostic(JSON.stringify(runs));
 
-    if (process.env.JENZI_AGENT_PLUGINS_DIR) {
-      const scripted = steps => ({ say: 'Fixture tool calls ' + Buffer.from(JSON.stringify(steps)).toString('base64url') });
-      const item = { seed: 'react', reasoning: 'low', turns: [
-        scripted([{ toolId: 'agent_plugin_expo_rn', read: true, input: { skill: 'expo-router' } }]),
-        scripted([
-          { toolId: 'agent_plugin_how_jenzi_works', read: true, input: {} },
-          { toolId: 'agent_plugin_operations', read: true, input: { skill: 'jini-observability-boundaries' } },
-          { toolId: 'workspace.write_files', input: { files: [edit] } },
-          { toolId: 'workspace.build', input: {} },
-        ]),
-      ], checks: ['trace', 'react', 'files-changed', 'pinned-guidance', 'preview'] };
-      const result = { checked: [], evidence: [], approvals: [] };
-      const agents = [{ id: 'codex', available: true, reasoningOptions: [{ id: 'low', label: 'Low' }], models }];
-      await exercise({ ...fixture, page, item, trace, agents, engine: 'codex', seconds: 40, result }).catch(async error => {
-        t.diagnostic(JSON.stringify((await fixture.log()).map(row => row.rosterError)));
-        throw error;
-      });
-      assert.deepEqual(result.checked, item.checks);
-      t.diagnostic(result.evidence.join(', '));
-    }
+    const scripted = steps => ({ say: 'Fixture tool calls ' + Buffer.from(JSON.stringify(steps)).toString('base64url') });
+    const item = { seed: 'react', reasoning: 'low', turns: [
+      scripted([{ toolId: 'agent_plugin_expo_rn', read: true, input: { skill: 'expo-router' } }]),
+      scripted([
+        { toolId: 'agent_plugin_how_jenzi_works', read: true, input: {} },
+        { toolId: 'agent_plugin_operations', read: true, input: { skill: 'jini-observability-boundaries' } },
+        { toolId: 'workspace.write_files', input: { files: [edit] } },
+        { toolId: 'workspace.build', input: {} },
+      ]),
+    ], checks: ['trace', 'react', 'files-changed', 'pinned-guidance', 'preview'] };
+    const result = { checked: [], evidence: [], approvals: [] };
+    const agents = [{ id: 'codex', available: true, reasoningOptions: [{ id: 'low', label: 'Low' }], models }];
+    await exercise({ ...fixture, page, item, trace, agents, engine: 'codex', seconds: 40, result }).catch(async error => {
+      t.diagnostic(JSON.stringify((await fixture.log()).map(row => row.rosterError)));
+      throw error;
+    });
+    assert.deepEqual(result.checked, item.checks);
+    t.diagnostic(result.evidence.join(', '));
 
     const approvals = [];
     const failure = watchApprovals(page, approvals, { allowDownloads: true });

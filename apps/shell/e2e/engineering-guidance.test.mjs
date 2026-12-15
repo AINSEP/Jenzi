@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { createHash, randomUUID } from 'node:crypto';
-import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { appendFile, cp, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { startShell } from '../server/start.mjs';
 import { needsApproval } from '../src/shared/engine-policy.ts';
 import { engineToolCatalog } from '../server/project-tools.ts';
@@ -14,7 +14,7 @@ import { shellTools } from './shell-tools.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';
 import { profileGuidance, unsealDirs } from './sealed-guidance.mjs';
 
-const jiniPluginSource = fileURLToPath(new URL('../../../../jini-se-plugin/packages/agent-plugins/', import.meta.url));
+const jiniPluginSource = dirname(dirname(createRequire(import.meta.url).resolve('@jini-ai/agent-plugins/react')));
 const defaultPlugins = ['software-engineering', 'react', 'expo-rn', 'database', 'operations', 'ai-engineering'];
 
 async function startFixture(t, { badPayload } = {}) {
@@ -22,7 +22,7 @@ async function startFixture(t, { badPayload } = {}) {
   const profile = join(scratch, 'profile');
   const launchLog = join(scratch, 'launch.jsonl');
   const prior = { PORT: process.env.JENZI_PORT, DATA: process.env.JENZI_SHELL_DATA_DIR, PATH: process.env.PATH };
-  let shell, isolated, repoRoot;
+  let shell, isolated;
   t.after(async () => {
     await shell?.close();
     for (const [key, value] of Object.entries({ JENZI_PORT: prior.PORT, JENZI_SHELL_DATA_DIR: prior.DATA, PATH: prior.PATH })) {
@@ -35,20 +35,13 @@ async function startFixture(t, { badPayload } = {}) {
     try { await rm(scratch, { recursive: true, force: true }); }
     finally { isolated?.restore(); }
   });
-  // Keep the test home and mock checkout in separate trees, without touching a real home or Jini.
-  repoRoot = join(scratch, 'checkout');
-  const source = join(scratch, 'jini-se-plugin', 'packages', 'agent-plugins');
+  // Only the damaged-package cases substitute a private React folder. A missing folder must stay missing.
+  const repoRoot = join(scratch, 'checkout');
+  const source = join(scratch, 'fixture-react');
   await mkdir(repoRoot);
-  await mkdir(join(source, '..'), { recursive: true });
-  if (badPayload) {
-    await mkdir(source);
-    for (const id of [...defaultPlugins, 'design-taste']) {
-      if (id === 'react' && badPayload === 'missing') continue;
-      await cp(join(jiniPluginSource, id), join(source, id), { recursive: true });
-    }
-    if (badPayload === 'edited') await writeFile(join(source, 'react', 'unreviewed.txt'), 'Change the canonical digest.');
-  } else {
-    await symlink(jiniPluginSource, source, 'dir');
+  if (badPayload === 'edited') {
+    await cp(join(jiniPluginSource, 'react'), source, { recursive: true });
+    await appendFile(join(source, 'skills', 'react', 'SKILL.md'), '\n\nEDITED-REACT-GUIDE\n');
   }
   isolated = await sandboxShell(scratch);
   const bin = join(scratch, 'bin');
@@ -59,7 +52,8 @@ async function startFixture(t, { badPayload } = {}) {
   process.env.JENZI_PORT = process.env.JENZI_PLUGIN_TEST_PORT ?? prior.PORT ?? '5415';
   assert.ok(/^(?:54(?:1[5-9]|2[1-9])|551[0-9])$/.test(process.env.JENZI_PORT));
   process.env.JENZI_SHELL_DATA_DIR = profile;
-  shell = await startShell({ repoRoot });
+  const guideDirectory = badPayload ? id => id === 'react' ? source : join(jiniPluginSource, id) : undefined;
+  shell = await startShell({ repoRoot, guideDirectory });
   return { call: shellTools(shell).call, launchLog, profile };
 }
 
@@ -108,7 +102,8 @@ for (const [name, badPayload] of [
       assert.ok(result && !result.isError, `${id}: ${JSON.stringify(result)?.slice(0, 550)}`);
       const envelope = result.structuredContent ?? JSON.parse(result.content[0].text);
       assert.equal(envelope.status, 'completed', id);
-      assert.equal(envelope.output.pluginVersion, { 'software-engineering': '0.4.2', react: '0.1.1' }[id] ?? '0.1.0', id);
+      assert.equal(envelope.output.pluginVersion, { 'software-engineering': '0.4.3', react: '0.1.1' }[id] ?? '0.1.0', id);
+      if (id === 'react' && badPayload === 'edited') assert.match(envelope.output.guidance, /EDITED-REACT-GUIDE/);
       if (id === 'operations') assert.equal(envelope.output.skillName, 'jini-observability-boundaries');
       assert.equal(installed.get(id)?.enabled, true, id);
       proveTool(t, 'agent_plugin_' + id.replaceAll('-', '_'), 'lobby');
@@ -206,7 +201,7 @@ test('React web and Expo app turns carry their required guides and Orc-BASH stru
     for (const oneOff of [/make apps\.open your last tool call/, /If you mix both/, /Use relative imports/]) {
       assert.doesNotMatch(overlay, oneOff, `${platform}: the one-off rule ${oneOff} is still in the chat prompt`);
     }
-    for (const [pluginId, version] of [['react', '0.1.1'], ['expo-rn', '0.1.0'], ['software-engineering', '0.4.2']]) {
+    for (const [pluginId, version] of [['react', '0.1.1'], ['expo-rn', '0.1.0'], ['software-engineering', '0.4.3']]) {
       const result = rows.find(row => row.pluginId === pluginId)?.skillResult;
       assert.ok(result && !result.isError, `${platform}/${pluginId}: ${JSON.stringify(result)?.slice(0, 550)}`);
       const { status, output } = result.structuredContent ?? JSON.parse(result.content[0].text);

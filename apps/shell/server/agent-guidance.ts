@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ToolRegistration } from '@jini-ai/core';
 import { createAgentPluginLayout, createAgentPluginLifecycle } from '@jini-ai/agent-plugins/lifecycle';
@@ -15,9 +15,9 @@ export const guidanceRoot = (dataDir: string) => join(dataDir, 'agent', 'guidanc
 const workspaceId = guidanceWorkspaceId;
 // The guide versions Jenzi was written against. There are no digests: a different version still loads (it is logged),
 // and the lockfile already covers a tampered @jini-ai/agent-plugins. Owner 12-14: hand-rolled digest pins broke on every Jini update.
-// CI checks out the sibling Jini guides at the commit named in .github/workflows/ci.yml.
+// CI verifies the installed payload against the matching published @jini-ai/plugin-catalog.
 const jiniPins = [
-  { pluginId: 'software-engineering', version: '0.4.2' },
+  { pluginId: 'software-engineering', version: '0.4.3' },
   { pluginId: 'react', version: '0.1.1' },
   { pluginId: 'expo-rn', version: '0.1.0' },
   { pluginId: 'design-taste', version: '0.3.0' },
@@ -145,8 +145,7 @@ export type GuidanceSeed = {
   pinned: Map<string, { version: string; digest: string }>;
 };
 
-// Keep every package edge visible to the boundary checker. Resolve lazily so one absent
-// export can fall back to the checkout without preventing other guides from loading.
+// Resolve each published entry independently so an absent export affects only that guide.
 const guideExports = {
   'software-engineering': () => require.resolve('@jini-ai/agent-plugins/software-engineering'),
   react: () => require.resolve('@jini-ai/agent-plugins/react'),
@@ -158,29 +157,13 @@ const guideExports = {
   'ui-ux-design': () => require.resolve('@jini-ai/agent-plugins/ui-ux-design'),
 };
 
-/** The folder in the published @jini-ai/agent-plugins package, if that package ships this guide. */
-function packagedGuide(pluginId: keyof typeof guideExports) {
-  try { return dirname(guideExports[pluginId]()); } catch { return undefined; }
-}
-
-/**
- * Where to load a guide from: the published package first, then the sibling Jini checkout. The first folder at the version Jenzi
- * expects wins; if none match, the first one that exists is used and the version found is logged by install().
- * TODO: remove the checkout fallback once @jini-ai/agent-plugins publishes every guide (Jini was asked to).
- */
-async function guideSource({ pluginId, version, checkout }: { pluginId: keyof typeof guideExports; version: string; checkout?: string }) {
-  const found: { dir: string; version: unknown }[] = [];
-  for (const dir of [packagedGuide(pluginId), checkout && join(checkout, pluginId)]) {
-    if (!dir) continue;
-    try { found.push({ dir, version: JSON.parse(await readFile(join(dir, 'plugin.json'), 'utf8')).version }); } catch { /* not there */ }
-  }
-  const chosen = found.find(row => row.version === version) ?? found[0];
-  if (!chosen) throw new Error('no folder with this guide');
-  return chosen.dir;
-}
+export type GuideDirectory = (pluginId: keyof typeof guideExports) => string;
+const packagedGuide: GuideDirectory = pluginId => dirname(guideExports[pluginId]());
 
 /** Seed reviewed skills before the management screen or assistant can read this store. */
-export async function seedJenziGuidance({ dataDir, repoRoot }: { dataDir: string; repoRoot: string }): Promise<GuidanceSeed> {
+export async function seedJenziGuidance({ dataDir, guideDirectory = packagedGuide }: {
+  dataDir: string; guideDirectory?: GuideDirectory;
+}): Promise<GuidanceSeed> {
   const layout = createAgentPluginLayout({ root: guidanceRoot(dataDir) });
   const workspaceLayout = layout.forWorkspace({ workspaceId });
   const effects = createNodeAgentPluginEffects({ withFileLock, writeJsonFileAtomicAsync, readBootIdentity });
@@ -215,17 +198,15 @@ export async function seedJenziGuidance({ dataDir, repoRoot }: { dataDir: string
   }
 
   await install(fileURLToPath(new URL('./guides/how-jenzi-works/', import.meta.url)), guide);
-  const pluginsDir = resolve(process.env.JENZI_AGENT_PLUGINS_DIR || resolve(repoRoot, '..', 'jini-se-plugin', 'packages', 'agent-plugins'));
   for (const pin of jiniPins) {
     try {
-      const sourceDir = await guideSource({ pluginId: pin.pluginId, version: pin.version, checkout: pluginsDir });
-      await install(sourceDir, { ...pin, enabled: pin.pluginId !== 'design-taste' });
+      await install(guideDirectory(pin.pluginId), { ...pin, enabled: pin.pluginId !== 'design-taste' });
     } catch (error) {
-      console.error(`[Jenzi] Guidance ${pin.pluginId} v${pin.version} is unavailable (${error instanceof Error ? error.message : 'unknown error'}). Add it to @jini-ai/agent-plugins, or check out AINSEP/Jini and set JENZI_AGENT_PLUGINS_DIR to its packages/agent-plugins folder.`);
+      console.error(`[Jenzi] Guidance ${pin.pluginId} v${pin.version} is unavailable (${error instanceof Error ? error.message : 'unknown error'}). Check the installed @jini-ai/agent-plugins package.`);
     }
   }
   try {
-    await install(await guideSource({ pluginId: design.pluginId, version: design.version }), design);
+    await install(guideDirectory(design.pluginId), design);
   } catch (error) {
     console.error(`[Jenzi] Guidance ${design.pluginId} v${design.version} is unavailable (${error instanceof Error ? error.message : 'unknown error'}). Check the installed @jini-ai/agent-plugins package.`);
   }

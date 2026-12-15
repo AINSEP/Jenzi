@@ -45,12 +45,14 @@ const faces: LinkedLayout = {
       'd571a8d6c6f37650617c9838687b4f4b2705191e2bd72bd005d9b8cb2de9a055',
       'ad3149b6799265941bd1703f24570e3c7a12c67f901a8332f2392b9cb58adcf2',
       '467c5e35bce88fdb5bdde5ba52d87932d7229b36369649d36583927341e028e1', // e467e8f, before Jini UI 0.7.20
+      '578e7e0c78dee3ca195b8c17b3ddab517ce2936509c46086719ecaffb5cdb76d', // 5b13100, before Jini UI 0.7.21
     ],
     'package-lock.json': [
       '89a4ed5a8b1a494122e629a726c9ef56c2a0b8b702aa7629ce92d3ad7e92bd73',
       '8552dcd86e76d37fcc7f6f9bfac5f76940198f5d010f016c1d0c84d9a867beae',
       '1e2918c3ed9ed42e1f98885436ea81acf3cecd383ebbfab7e304711c8eec0bde', // 1bf12ba, before Jini 0.7.16
       '911f2deaf09fb877ba1b84eccc0ae0f13bd3f2cd60d91f00557e8055f725a116', // e467e8f, before Jini UI 0.7.20
+      'c8d28695912b2fd811f7571ab24308dbccb106aecadad5752b0abef3e76974f0', // 5b13100, before Jini UI 0.7.21
     ],
     'mobile/tsconfig.json': ['ebb8bb87d59e749d6d48a41715332d93d85ac35fefd9554f8d051a8bd23b9d90'],
   },

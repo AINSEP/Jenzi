@@ -39,9 +39,9 @@ test('Electron owner window navigates Jenzi and saves a real Preview capture alo
   await mkdir(join(scratch, 'profile'));
   const electron = createRequire(import.meta.url)('electron');
   isolated = await sandboxShell(scratch);
-  // Only the display, fixture home, fake discovery CLIs and reviewed guide checkout reach the child.
+  // Only the display, fixture home and fake discovery CLIs reach the child.
   const keys = ['DISPLAY', 'XAUTHORITY', 'HOME', 'PATH', 'TMPDIR', 'SHELL', 'AGENT_RUNTIME_HOME',
-    'AGENT_RUNTIME_RESOURCE_ROOT', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'JENZI_AGENT_PLUGINS_DIR'];
+    'AGENT_RUNTIME_RESOURCE_ROOT', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME'];
   const env = Object.fromEntries(keys.filter(key => process.env[key]).map(key => [key, process.env[key]]));
   desktop = launchDesktop(scratch, { command: electron, args: [fileURLToPath(new URL('../desktop.mjs', import.meta.url)), '--force-device-scale-factor=1'],
     env: { ...env, JENZI_PORT_RANGE: '5740-5749' }, port, cdp });

@@ -6,7 +6,7 @@ import { ExpoSetupRequired, expoRegistry, observePreview, type LinkedPreviewList
 import { bindAppBackend } from './composition/slices/app-backend.ts';
 import { bindLocalIntegrations, describePluginRefusal } from './composition/add-ons.ts';
 import { followPluginActivation, providerActivations } from './composition/bridges/plugins-agent-plugins.ts';
-import { seedJenziGuidance } from './agent-guidance.ts';
+import { seedJenziGuidance, type GuideDirectory } from './agent-guidance.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { bindStorePublishing, type StoreFixtureHost } from './composition/slices/store-publishing.ts';
 import { localAccessPolicy } from './local-access.ts';
@@ -96,11 +96,13 @@ function json(response: ServerResponse, status: number, value: unknown) {
 }
 
 /** Host browser actions and the PTY routes on the same loopback origin. */
-export async function createApi({ storeFixture, scopedWorkspace, dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials, warmCliInventory }: {
+export async function createApi({ storeFixture, guideDirectory, scopedWorkspace, dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials, warmCliInventory }: {
   dataDir: string; repoRoot: string; origin: string; folderPicker: NativeFolderPicker; portPlan: PortPlan;
   linkedPreview?: LinkedPreviewListeners; agyConfigHome?: string; pluginSurfaceHandlers?: PluginSurfaceHandlers; skillFetch?: typeof fetch;
   providerAdapters?: import('@jini-ai/agent-runtime/providers/tool-turn').ProviderTurnAdapters; externalMcpTestOrigin?: string; shippingTransport?: ShippingTransport; readMemorySnapshot?: ReadMemorySnapshot;
   storeFixture?: StoreFixtureHost; scopedWorkspace?: boolean; engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>>;
+  /** Only the in-process damaged-package fixture overrides the installed package resolver. */
+  guideDirectory?: GuideDirectory;
   /** Scan the local CLIs now, so the first Dashboard chat finds them already known. */ warmCliInventory?: boolean;
 }) {
   const access = await localAccessPolicy(dataDir, origin, operator.id, {
@@ -147,7 +149,7 @@ export async function createApi({ storeFixture, scopedWorkspace, dataDir, repoRo
   const notifyWorkspace = (id: string) => {
     for (const view of previewViews.values()) if (view.id === id) view.notify?.();
   };
-  const [plugins, guidanceSeed] = await Promise.all([bindPlugins(dataDir, pluginSurfaceHandlers), seedJenziGuidance({ dataDir, repoRoot }).catch(() => {
+  const [plugins, guidanceSeed] = await Promise.all([bindPlugins(dataDir, pluginSurfaceHandlers), seedJenziGuidance({ dataDir, guideDirectory }).catch(() => {
     console.warn('[Jenzi] Local guidance is unavailable. Chat and workspace tools are still available.');
     return undefined;
   })]);

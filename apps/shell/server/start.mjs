@@ -36,12 +36,13 @@ export async function startupPhase(phase, work) {
  * linkedPreview?: import('./composition/slices/preview.ts').LinkedPreviewListeners, agyConfigHome?: string, repoRoot?: string,
  * pluginSurfaceHandlers?: import('./composition/slices/plugins.ts').PluginSurfaceHandlers, skillFetch?: typeof fetch, externalMcpTestOrigin?: string,
  * readMemorySnapshot?: import('./composition/observability.ts').ReadMemorySnapshot,
+ * guideDirectory?: import('./agent-guidance.ts').GuideDirectory,
  * storeFixture?: import('./composition/slices/store-publishing.ts').StoreFixtureHost,
  * shippingTransport?: import('./composition/slices/shipping.ts').ShippingTransport,
  * providerAdapters?: import('@jini-ai/agent-runtime/providers/tool-turn').ProviderTurnAdapters,
  * engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>>, warmCliInventory?: boolean }} options */
 export async function startShell({
-  storeFixture, scopedWorkspace = false, defaultDataDir = join(homedir(), '.jenzi', 'workspace'),
+  storeFixture, guideDirectory, scopedWorkspace = false, defaultDataDir = join(homedir(), '.jenzi', 'workspace'),
   folderPicker = createNativeFolderPicker({ platform: process.platform, env: process.env }),
   host = '127.0.0.1', port, portPlan = createPortPlan(port), linkedPreview, agyConfigHome, repoRoot = checkoutRoot, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials, warmCliInventory = false,
 } = {}) {
@@ -49,7 +50,7 @@ export async function startShell({
   const shellPort = portPlan.shellPort;
   const url = `http://${host === '::1' ? '[::1]' : host}:${shellPort}`;
   const dataDir = resolve(process.env.JENZI_SHELL_DATA_DIR || defaultDataDir);
-  const api = await startupPhase('api', () => createApi({ storeFixture, scopedWorkspace, dataDir, repoRoot, origin: url, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials, warmCliInventory }));
+  const api = await startupPhase('api', () => createApi({ storeFixture, guideDirectory, scopedWorkspace, dataDir, repoRoot, origin: url, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials, warmCliInventory }));
   markStartup('vite', 'start');
   const server = await startEmbeddedVite(() => createServer({
     configFile: false,

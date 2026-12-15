@@ -6,7 +6,7 @@ Run **one file at a time on the owner's Mac** from the Jenzi checkout. Every rea
 
 - Use Node 24, the workspace's pinned pnpm and an installed Jenzi checkout. Install Chromium with `corepack pnpm -C apps/shell exec playwright install chromium` if needed.
 - For Codex, check that `codex login status` reports a ChatGPT login. For Claude Code, Jenzi's inventory must report a successful local sign-in. Sign in to Antigravity with `agy` before its run. Its first turn may register Jenzi's MCP tools in the owner's `~/.gemini` configuration. The runner removes API key and token overrides from its process.
-- For the reviewed guidance bundles, use a sibling `../jini-se-plugin` checkout of AINSEP/Jini at `445510f911681f764dea21c0b885ee941a85bfb1`, or point `JENZI_AGENT_PLUGINS_DIR` at that revision's `packages/agent-plugins`.
+- The frozen workspace install supplies the reviewed guides through `@jini-ai/agent-plugins`. CI checks their contents against `@jini-ai/plugin-catalog`.
 - Start below a one-minute load of 40. Above 40 the runner refuses to start and pauses between cases. Each case starts a disposable Jenzi profile outside the checkout with its own port range (5820–5829). Leave those ports free.
 - Chromium opens headed by default. The optional `--headless` flag keeps the same Mac-only restrictions. The driver chooses the local CLI and model in the chat UI and reads the saved choice back before sending. For Codex it prefers `gpt-6.2-sol`, otherwise the first concrete model. A dropped selection fails the case. There is no provider fallback.
 - The creation checks can approve the standard Preview package or Expo download. Phone preview uses the local network. Use a trusted LAN and allow time for a cold SDK install.
@@ -57,7 +57,7 @@ Tracing is always on. Each run writes `trace.sqlite` via `JENZI_TRACE_SQLITE`, `
 
 ## Engine-free verification
 
-These commands are safe without sign-ins. Dry runs read JSON only. The self-test runs the scripted Codex executable in a sandbox and also tests the guidance bridge when `JENZI_AGENT_PLUGINS_DIR` is set, as in CI.
+These commands are safe without sign-ins. Dry runs read JSON only. The self-test runs the scripted Codex executable in a sandbox and always checks the guidance bridge.
 
 ```sh
 node evals/lib/chat-check.selftest.mjs

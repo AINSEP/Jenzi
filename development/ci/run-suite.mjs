@@ -40,7 +40,6 @@ for (const file of shard.files) {
     CLAUDE_BIN: '', CODEX_BIN: '', AGENT_RUNTIME_HOME: home, AGENT_RUNTIME_RESOURCE_ROOT: home,
     TMPDIR: temp, TMP: temp, TEMP: temp, JENZI_TEST_SCRATCH_ROOT: scratch,
     COREPACK_HOME: process.env.COREPACK_HOME ?? join(root, 'corepack'), JENZI_CDP_PORT: 'off',
-    JENZI_AGENT_PLUGINS_DIR: join(workspace, 'jini-se-plugin/packages/agent-plugins'),
     JENZI_TOOL_EVIDENCE: join(temp, 'covered-tools.json'), JENZI_TOOL_CATALOG: join(artifacts, 'tool-catalog.json'),
     PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH ?? join(root, 'chromium') };
   for (const key of ['JENZI_E2E_REPO_LOCAL', 'JENZI_PORT', 'JENZI_PORT_RANGE', 'JENZI_SHELL_DATA_DIR']) delete env[key];
@@ -54,7 +53,6 @@ for (const file of shard.files) {
     delete env.JENZI_TRACE_SQLITE;
     delete env.JENZI_TRACE_SCENARIO;
   }
-  if (name === 'engineering-guidance') delete env.JENZI_AGENT_PLUGINS_DIR; // This file substitutes its own missing and bad digests.
   if (local.has(name)) env.JENZI_E2E_REPO_LOCAL = '1';
   if (port) Object.assign(env, { JENZI_PORT: String(port), JENZI_PORT_RANGE: `${port}-${Math.floor(port / 10) * 10 + 9}` });
   for (const dir of [home, env.TMPDIR, scratch]) mkdirSync(dir, { recursive: true });
