@@ -37,8 +37,9 @@ test('Settings keeps partial CLI discovery visible and saves the late Antigravit
       models: [{ id: 'native-neon-low', label: 'Gemini 4 Neon (Low)' }, { id: 'native-neon-high', label: 'Gemini 4 Neon (High)' }] },
   ];
   // Settings streams rows. The reloaded dock requests a JSON snapshot and must see the same catalog.
-  await page.route('**/api/tools/call', route => route.request().postDataJSON()?.tool === 'agent.inventory'
+  const catalog = tab => tab.route('**/api/tools/call', route => route.request().postDataJSON()?.tool === 'agent.inventory'
     ? route.fulfill({ json: agents }) : route.fallback());
+  await catalog(page);
   await page.addInitScript(agents => {
     const original = window.fetch;
     window.fetch = async (url, init) => {
@@ -64,24 +65,41 @@ test('Settings keeps partial CLI discovery visible and saves the late Antigravit
   await page.evaluate(() => window.finishInventory());
   await page.getByTestId('jini-agent-select-antigravity').click();
   await pending.waitFor({ state: 'hidden' });
-  await page.getByTestId('jini-agent-reasoning-antigravity').selectOption('high');
-  await page.waitForFunction(async () => {
-    const response = await fetch('/api/ai-providers/settings');
-    const { mode, localCli } = await response.json();
-    return response.ok && mode === 'local-cli' && localCli.agentId === 'antigravity'
-      && localCli.modelByAgentId?.antigravity === 'native-neon-high' && !localCli.reasoningByAgentId?.antigravity;
+  const endpoint = fixture.url + '/api/ai-providers/settings';
+  // An async waitForFunction predicate returns a truthy Promise before the debounced save.
+  // Observe the actual model write and then read the ledger independently of either page.
+  const saved = page.waitForResponse(response => {
+    const request = response.request();
+    if (response.url() !== endpoint || request.method() !== 'POST') return false;
+    const { next } = request.postDataJSON();
+    return next?.localCli?.agentId === 'antigravity' && next.localCli.modelByAgentId?.antigravity === 'native-neon-high';
   });
-  const restored = page.waitForResponse(response => response.url().endsWith('/api/ai-providers/settings')
-    && response.request().method() === 'GET');
-  await page.goto(fixture.url + '/agent-chat');
-  const config = await (await restored).json();
-  assert.equal(config.localCli.agentId, 'antigravity');
-  assert.equal(config.localCli.modelByAgentId.antigravity, 'native-neon-high');
-  const dock = page.getByRole('complementary', { name: 'Assistant' });
+  await page.getByTestId('jini-agent-reasoning-antigravity').selectOption('high');
+  const receipt = await saved;
+  assert.equal(receipt.status(), 200);
+  assert.ok((await receipt.json()).includes('localCli.model'));
+  const exactSelection = ({ mode, localCli }) => {
+    assert.equal(mode, 'local-cli');
+    assert.equal(localCli.agentId, 'antigravity');
+    assert.equal(localCli.modelByAgentId?.antigravity, 'native-neon-high');
+    assert.equal(localCli.reasoningByAgentId?.antigravity, undefined);
+  };
+  const persisted = await fetch(endpoint, { headers: { ...fixture.sessionHeaders(), origin: fixture.url } });
+  assert.equal(persisted.status, 200);
+  exactSelection(await persisted.json());
+  const fresh = await page.context().newPage();
+  await catalog(fresh);
+  const restored = fresh.waitForResponse(response => response.url() === endpoint && response.request().method() === 'GET');
+  await fresh.goto(fixture.url + '/agent-chat');
+  const hydration = await restored;
+  assert.equal(hydration.status(), 200);
+  exactSelection(await hydration.json());
+  const dock = fresh.getByRole('complementary', { name: 'Assistant' });
   const picker = dock.getByRole('button', { name: 'Choose AI runtime' });
   await picker.and(dock.getByTitle(/Antigravity · Gemini 4 Neon \(High\)$/)).waitFor();
   await dock.getByRole('button', { name: /^Model: Gemini 4 Neon \(High\)$/ }).waitFor();
   assert.equal(await dock.getByRole('button', { name: /^Reasoning:/ }).count(), 0);
+  await fresh.close();
   await page.goto(fixture.url + '/settings?tab=agents');
   await pending.waitFor();
   await page.evaluate(() => window.finishInventory(false));
