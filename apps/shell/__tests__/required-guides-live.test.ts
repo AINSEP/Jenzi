@@ -29,10 +29,14 @@ live('reads the guides once per platform and keeps the how-jenzi-works excerpt, 
   const guidance = await loadJenziGuidance({ seed, ownerId: 'jenzi-operator' });
   const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
   try {
-    const first = await guidance.requiredGuidance({ platform: 'expo', runId: 'test-run' });
+    const onLoaded = vi.fn();
+    const first = await guidance.requiredGuidance({ platform: 'expo', runId: 'test-run', onLoaded });
+    expect(onLoaded).toHaveBeenCalledWith(expect.arrayContaining(['how-jenzi-works', 'expo-rn']));
     const reads = info.mock.calls.length;
     expect(reads).toBeGreaterThan(0);
-    expect(await guidance.requiredGuidance({ platform: 'expo', runId: 'test-run' })).toBe(first);
+    expect(await guidance.requiredGuidance({ platform: 'expo', runId: 'next-run', onLoaded })).toBe(first);
+    expect(onLoaded).toHaveBeenCalledTimes(2);
+    expect(onLoaded.mock.calls[1]).toEqual(onLoaded.mock.calls[0]);
     expect(info.mock.calls.length, 'a second turn must not re-read the guides').toBe(reads);
     expect(first).toContain('Shared rules and logic go in core/, never in a face.');
     expect(first).toContain('Excerpt of the Jenzi guide');

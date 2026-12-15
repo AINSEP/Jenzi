@@ -22,6 +22,7 @@ import '@jini-ai/chat/react/styles/chat-settings.css';
 import { ToolConfirmationCard } from './tool-confirmation';
 import { bindScopedThread, type AppChatLinks, createRuntimeAccess, useConfirmationOffer, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
 import { isDesktop, createNativeFolderPickerDeps, useScopedFolderDrop } from './folders';
+import { useElapsedTime, useTurnProgress } from './turn-progress';
 
 export type AssistantDockProps = {
   app?: { id: string; name: string }; open: boolean; close: () => void;
@@ -71,9 +72,25 @@ function useDockChatPane(options: UseChatPaneOptions) {
   return useScopedChatPane(appId, options, engine.waitForSave, repairSender, chats.opening);
 }
 
+function TurnClock({ startedAt }: { startedAt: number }) {
+  return <span aria-live="off"> · {useElapsedTime(startedAt)} total</span>;
+}
+
 function ScopedChatPane(props: ChatPaneProps) {
   const { chats } = useDockHost();
-  return <ChatPane {...props} disabled={props.disabled || !!chats.opening} useChatPaneHook={useDockChatPane} />;
+  const { update, progress } = useTurnProgress(props);
+  const { guides, step, startedAt, recent } = progress;
+  const header = <>{props.header}
+    {!chats.opening && (guides || step) && <div className="jenzi-turn-progress">
+      {guides && <div className="jenzi-turn-guides">Guides · {guides}</div>}
+      {step && <div className="jenzi-turn-live"><strong role="status">{step}</strong>
+        {startedAt !== undefined && <TurnClock key={startedAt} startedAt={startedAt} />}</div>}
+      {!!recent.length && <ol aria-label="Completed steps">{recent.map((label, index) =>
+        <li key={index}>✓ {label}</li>)}</ol>}
+    </div>}
+  </>;
+  return <ChatPane {...props} header={header} onMessagesChange={update}
+    disabled={props.disabled || !!chats.opening} useChatPaneHook={useDockChatPane} />;
 }
 
 function DockTitle({ displayTitle, ...props }: Parameters<typeof ConversationTitle>[0]) {

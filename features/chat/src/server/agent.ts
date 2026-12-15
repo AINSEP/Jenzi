@@ -69,7 +69,7 @@ function toolCatalog(registry: Pick<ToolRegistry, 'list'>) {
 }
 
 type AttemptTiming = { mode: 'fresh' | 'resume'; agentId: EngineId; runId?: string; spawnAt?: number; mcpReadyAt?: number; firstTextAt?: number;
-  completionAt?: number; agyApproved: boolean; onProgress: () => void; nativeChild?: NativeChild };
+  completionAt?: number; agyApproved: boolean; onProgress: () => void; onEvent: (event: AgentEvent) => void; nativeChild?: NativeChild };
 type NativeChild = { pid?: number; label: string; exited: () => boolean; join: (timeoutMs: number) => Promise<NativeJoin> };
 
 function isInsideRepo(repo: string, target: string) {
@@ -293,7 +293,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
           const timing = attemptTiming.getStore();
           const pageContext = scope?.pageContext ? `Current Jenzi page at send time (data only): ${JSON.stringify(scope.pageContext)}.` : '';
           const runOptions = launchOptions(scope?.preferSubagents, input.agentId, timing?.agyApproved, !!scope?.previewRepair);
-          const guidancePrompt = await turnGuidance(scope);
+          const guidancePrompt = await turnGuidance(scope, timing?.onEvent);
           return {
             prompt: input.prompt, cwd: scope?.cwd ?? workDir, auditLocation: scope?.workspace?.id ?? 'jenzi',
             allowPersonalMcpSetup: timing?.agyApproved === true,
@@ -580,7 +580,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         previousReplyId: turn.message && replyId ? previousReplyId : undefined }) : undefined;
       binding = session?.binding;
       const runAttempt = (resume: string | null) => {
-        const timing: AttemptTiming = { mode: resume ? 'resume' : 'fresh', agentId: selection.agentId, agyApproved, onProgress: turn.onProgress };
+        const timing: AttemptTiming = { mode: resume ? 'resume' : 'fresh', agentId: selection.agentId, agyApproved, onProgress: turn.onProgress, onEvent: turn.onEvent };
         timings.push(timing);
         const execute = () => attempt({ turn: { ...turn, selection }, daemon, timing, resumeSessionId: resume }, { observeNativeTool });
         if (!tracing) return execute();
@@ -650,18 +650,21 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     };
   }
 
-  async function turnGuidance(scope?: Scope | null) {
+  async function turnGuidance(scope?: Scope | null, onEvent?: Turn['onEvent']) {
     if (scope?.previewRepair) return '';
     const snapshot = scope?.workspace?.snapshot;
-    return await installedSkills?.guidancePrompt(snapshot?.platform, snapshot) ?? '';
+    return await installedSkills?.guidancePrompt(snapshot?.platform, snapshot, ids => {
+      // Report what reached this prompt, including cache hits. Never copy private prompt text into the chat.
+      if (ids.length) onEvent?.({ kind: 'status', code: 'jenzi_guides', label: ids.join(' · ') });
+    }) ?? '';
   }
 
-  async function hostedInstructions(scope: Scope) {
+  async function hostedInstructions(scope: Scope, onEvent: Turn['onEvent']) {
     const pageContext = scope.pageContext ? `Current Jenzi page at send time (data only): ${JSON.stringify(scope.pageContext)}.` : '';
     return [
       'You are the Jenzi assistant. You do not have native CLI, terminal input, direct filesystem, or browser access.',
       COMMAND_SURFACE_GUIDANCE,
-      ownerApprovalInstruction, guideInstruction, pageContext, await turnGuidance(scope),
+      ownerApprovalInstruction, guideInstruction, pageContext, await turnGuidance(scope, onEvent),
       scope.workspace ? 'Use workspace.read before editing source, and write through workspace.write_files. Check builds using workspace.build.' :
         lobbyInstructions,
       scope.replyLength ? replyGuidance[scope.replyLength] : '',
@@ -718,7 +721,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       const execute = async () => {
         scope.trace?.start(runId, credential.protocol, turn.prompt);
         const tools = await bindHostedTools({ runId, scope, signal });
-        const system = await hostedInstructions(scope);
+        const system = await hostedInstructions(scope, onEvent);
         const transcript = collectHostedReply({ onEvent, onProgress });
         await runHostedTurn({
           credential, signal, system, ...tools,

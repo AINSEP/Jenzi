@@ -43,10 +43,10 @@ export function bindChat({ protectedRelease = false, dataDir, repoRoot, origin, 
     launchOptions: protectedRelease ? (_, agentId) => launchOptions(false, agentId, false, true) : launchOptions,
     installedSkills: !protectedRelease && installedSkills ? {
       prepare: installedSkills.prepare,
-      guidancePrompt(platform, snapshot) {
+      guidancePrompt(platform, snapshot, onLoaded) {
         // Adding a face keeps the original platform. Select the brief from the saved layout.
         const faces = snapshot && appFaces(snapshot.platform, snapshot.files);
-        return installedSkills.guidancePrompt(faces?.web && faces.mobile ? 'linked' : platform);
+        return installedSkills.guidancePrompt(faces?.web && faces.mobile ? 'linked' : platform, onLoaded);
       },
     } : undefined,
     guidance: { ownerApprovalInstruction, guideInstruction },

@@ -32,7 +32,7 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
   let guidancePrompt = '';
   let platformPrompt = missingPlatform;
   let skillMenu: (platform?: string) => string = () => '';
-  let requiredGuidance = missingGuidance;
+  let requiredGuidance: Awaited<ReturnType<typeof loadJenziGuidance>>['requiredGuidance'] = missingGuidance;
   let guidanceBound = false;
   const guidance = createSkillRefresher({
     load: async () => guidanceSeed ? [await loadJenziGuidance({ seed: guidanceSeed, ownerId })] : [],
@@ -110,9 +110,9 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
     federation,
     structureFor: (platform: string) => platformPrompt(platform),
     /** Every turn carries the common guides. An existing app also gets its platform guides before launch. */
-    async guidancePrompt(platform?: string) {
+    async guidancePrompt(platform?: string, onLoaded?: (ids: readonly string[]) => void) {
       await refreshGuidance();
-      const required = await requiredGuidance({ platform });
+      const required = await requiredGuidance({ platform, onLoaded });
       // The required guides carry the structure text; the Expo skill menu still tells the model which others exist.
       return [guidancePrompt, required, skillMenu(platform).trim()].filter(Boolean).join(' ');
     },

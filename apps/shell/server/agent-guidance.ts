@@ -293,18 +293,18 @@ export async function loadJenziGuidance({ seed, ownerId }: { seed: GuidanceSeed;
     const loaded = results.filter((row): row is { pluginId: string; skill: string; text: string } => !Array.isArray(row));
     const missing = results.filter((row): row is readonly [string, string] => Array.isArray(row));
     if (missing.length) console.error(`[Jenzi] Required guides could not be loaded for a ${platform ?? 'no-platform'} turn: ${missing.map(([plugin, skill]) => `${plugin}/${skill}`).join(', ')}.`);
-    return { text: formatRequiredGuides({ loaded, missing, creating }), complete: missing.length === 0 };
+    return { text: formatRequiredGuides({ loaded, missing, creating }), complete: missing.length === 0,
+      plugins: [...new Set(loaded.map(row => row.pluginId))] };
   }
   // The installed guides do not change within this snapshot, so the formatted text is read once per platform and reused. A guide
   // that failed to load is not remembered, so the next turn tries again.
-  const formatted = new Map<string, string>();
-  async function requiredGuidance({ platform }: { platform?: string; runId?: string }) {
+  const formatted = new Map<string, Awaited<ReturnType<typeof readRequiredGuides>>>();
+  async function requiredGuidance({ platform, onLoaded }: { platform?: string; runId?: string; onLoaded?: (ids: readonly string[]) => void }) {
     const key = platform ?? '';
-    const cached = formatted.get(key);
-    if (cached !== undefined) return cached;
-    const { text, complete } = await readRequiredGuides({ platform });
-    if (complete) formatted.set(key, text);
-    return text;
+    const guides = formatted.get(key) ?? await readRequiredGuides({ platform });
+    if (guides.complete) formatted.set(key, guides);
+    onLoaded?.(guides.plugins);
+    return guides.text;
   }
   const navigationHint = refs.ok && refs.promptPrefix ? refs.promptPrefix : `Available guidance tool IDs: ${toolIds.join(', ')}.`;
   return { registrations, toolIds, requiredGuidance, skillMenu: (platform?: string) => expoSkillMenu({ platform, toolIds, expoSkills }),
