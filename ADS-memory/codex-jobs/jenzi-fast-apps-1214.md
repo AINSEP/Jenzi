@@ -205,3 +205,6 @@ Work through these in order. Commit as you go with `Root:` lines. Verify in clou
     - The Expo starter shows one @expo/ui control.
     - Add a real-AI check that a new phone app imports @expo/ui for a native control: a switch, picker, slider or sheet.
     - Do NOT rewrite Stillwave. No Jini guide change is needed.
+
+## Owner confirmation 12-14 (late, to the new Jenzi Coordinator)
+14. Code tab layout: the file tree sits in a panel on the LEFT, like VS Code's Explorer. The open file's contents are shown on the right. The tree lists every app file, including the `__tests__/unit`, `__tests__/integration` and `__tests__/e2e` folders from item 11. Build the left/right layout now with today's list. Swap in @jini-ai/ui FileTree when 0.7.23 is on npm.
