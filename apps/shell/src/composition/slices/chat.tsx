@@ -13,13 +13,14 @@ import { readPageContext } from '../../app/page-context';
 import { ApiError, invoke, shellWindowId } from '../../shared/api';
 import { appIdPattern, type AgentReply, type AppSummary, type WorkspaceSnapshot } from '../../shared/contracts';
 import { displayedLaunchOptions, nativeLaunchOptions, supportsMultiAgent } from '../../shared/engine-policy';
-import { appAdminPath } from '../../shared/shell-pages';
+import { appAdminPath, codeCitationPath } from '../../shared/shell-pages';
 
 export { DockKit } from '@jenzi/chat/react';
 
 const transport = { invoke, shellWindowId };
 const ports: ChatDockPorts = {
   ...transport,
+  openCode: (id, citation) => navigation.navigate({ base: '', routePath: codeCitationPath(id, citation) }),
   statusOf: error => error instanceof ApiError ? error.status : undefined,
   isAppId: id => appIdPattern.test(id),
   readPageContext,

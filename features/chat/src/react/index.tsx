@@ -4,13 +4,15 @@ import type { ChatDockPorts } from './ports';
 export type { ChatDockPorts } from './ports';
 export { DockKit } from './kit';
 export { ToolConfirmationCard } from './tool-confirmation';
-import { createContext, useContext, useRef } from 'react';
+import { createContext, useCallback, useContext, useRef } from 'react';
 import { bindAssistantDockShell, type AssistantDockBinding } from '@jini-ai/admin/shell/components/AssistantDock/AssistantDock.binding';
 import { DockHeader } from '@jini-ai/admin/shell/components/AssistantDock/DockHeader';
 import { DockHeaderTip } from '@jini-ai/admin/shell/components/AssistantDock/DockHeaderTip';
 import { emptyComposerCapabilityProjection } from '@jini-ai/admin/screens/plugins/composer-capabilities';
 import { interpolate } from '@jini-ai/core/text';
-import { conversationTitleForDisplay, isTerminalRunStatus } from '@jini-ai/chat/core';
+import { conversationTitleForDisplay, isTerminalRunStatus, type ChatMessage } from '@jini-ai/chat/core';
+import { citationLabel } from '../workspace-citations.ts';
+import { useCitationChips } from './citation-hooks';
 import {
   ChatSettingsDialog, ConversationTitle, JiniChatProvider, ChatSurfacesProvider, createDaemonAttachmentUploader,
   createExtEventRendererRegistry, useChatSettingsDialog, useT, type ChatSurfaces,
@@ -53,6 +55,7 @@ const permissionLabels = {
   workflows: ['Workflows', 'Use the CLI’s native workflows.'], loginEnvironment: ['Login environment', 'Use the local CLI environment.'],
 } satisfies Record<keyof ChatDockPorts['execution']['nativeLaunchOptions']['nativeCapabilities'], [string, string]>;
 const DockHost = createContext<{
+  ports: ChatDockPorts;
   title: string; appId?: string; open: boolean; close: () => void; page: boolean;
   chats: ReturnType<ReturnType<typeof bindScopedThread>>;
   preferences: ReturnType<typeof useDockPreferences>;
@@ -76,9 +79,20 @@ function TurnClock({ startedAt }: { startedAt: number }) {
   return <span aria-live="off"> · {useElapsedTime(startedAt)} total</span>;
 }
 
+function CitationChips({ message }: { message: ChatMessage }) {
+  const { appId, ports } = useDockHost();
+  const links = useCitationChips(message, appId, ports.invoke);
+  if (!appId || !links.length) return null;
+  return <div className="jenzi-code-chips">{links.map((link, index) =>
+    <button type="button" key={index} title={link.path} onClick={() => ports.openCode(appId, link)}>{citationLabel(link)}</button>)}</div>;
+}
+
 function ScopedChatPane(props: ChatPaneProps) {
   const { chats } = useDockHost();
   const { update, progress } = useTurnProgress(props);
+  const actions = useCallback((message: ChatMessage) => <>
+    {props.renderMessageActions?.(message)}<CitationChips message={message} />
+  </>, [props.renderMessageActions]);
   const { guides, step, startedAt, recent } = progress;
   const header = <>{props.header}
     {!chats.opening && (guides || step) && <div className="jenzi-turn-progress">
@@ -90,6 +104,7 @@ function ScopedChatPane(props: ChatPaneProps) {
     </div>}
   </>;
   return <ChatPane {...props} header={header} onMessagesChange={update}
+    renderMessageActions={actions}
     disabled={props.disabled || !!chats.opening} useChatPaneHook={useDockChatPane} />;
 }
 
@@ -291,7 +306,7 @@ export function bindChatDock(ports: ChatDockPorts) {
     const transport = useScopedTransport({ ports, config: { appId: app?.id, chats, executionMode: engine.executionConfig.mode, configLoaded: engine.configLoaded,
       replyLength: preferences.runtime.preferences.replyLength, preferSubagents: preferences.runtime.preferences.preferSubagents,
       onResult, onSettled, onConfirmation, onTerminalAction } });
-    return <DockHost.Provider value={{ title: app?.name ?? 'Assistant', appId: app?.id, open, close, page, chats, preferences, engine, transport, byokConnected, repairSender }}>
+    return <DockHost.Provider value={{ ports, title: app?.name ?? 'Assistant', appId: app?.id, open, close, page, chats, preferences, engine, transport, byokConnected, repairSender }}>
       <ChatSurfacesProvider surfaces={surfaces}>
         <BoundAssistantDock principalId="jenzi-operator" query={null} useConversationDeepLink={noop} />
         {confirmation && <ToolConfirmationCard key={confirmation.token} {...confirmation} transport={ports} onClose={() =>

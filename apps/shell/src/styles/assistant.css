@@ -37,6 +37,13 @@
 }
 .jenzi-turn-live { color: var(--jini-chat-text); font-variant-numeric: tabular-nums; }
 .jenzi-turn-progress ol { display: flex; flex-wrap: wrap; gap: 0 10px; margin: 0; padding: 0; list-style: none; }
+.jenzi-code-chips { display: flex; gap: 4px; flex-wrap: wrap; min-width: 0; }
+.jenzi-code-chips button {
+  color: var(--jini-chat-accent); border: 1px solid var(--jini-chat-border);
+  background: var(--jini-chat-subtle); border-radius: 1rem; padding: 3px 8px;
+  font-size: 12px; cursor: pointer; overflow-wrap: anywhere;
+}
+.jenzi-code-chips button:hover { border-color: currentColor; }
 .admin-chat-dock .jini-chat-pane .jini-message-list { flex: 1 1 0; height: auto; min-height: 0; overflow-y: auto; padding-bottom: 8px; }
 .admin-chat-dock .jini-chat-pane :is(.jini-chat-pane__header, .jini-chat-pane__controls) { flex: 0 0 auto; }
 .admin-chat-dock .jini-chat-pane .jini-chat-pane__header {

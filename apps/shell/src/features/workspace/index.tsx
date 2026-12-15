@@ -3,7 +3,7 @@ import { RemixIcon } from '@jini-ai/ui';
 import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button, TextField } from '@jini-ai/ui-kit/react';
 import { isEditableSourcePath, unverifiedUndoTitle, unverifiedUndoDescription, type AppSummary } from '../../shared/contracts';
-import { tabs, useAgentWorkspaceUpdate, useAppNameEditor, useUndoDialog, type AgentWorkspaceUpdate, type useWorkspace } from './hooks';
+import { tabs, useAgentWorkspaceUpdate, useAppNameEditor, useCitedLines, useUndoDialog, type AgentWorkspaceUpdate, type useWorkspace } from './hooks';
 
 type Model = ReturnType<typeof useWorkspace>;
 type View = typeof tabs[number];
@@ -27,10 +27,11 @@ function FileButton({ path, model }: { path: string; model: Model }) {
 /** Keep the gutter in sync with the native editor's vertical scroll. */
 function SourceEditor({ model, source, readOnly }: { model: Model; source: string; readOnly: boolean }) {
   const gutter = useRef<HTMLPreElement>(null);
+  const editor = useCitedLines(model.lines);
   const lineNumbers = source.split('\n').map((_, index) => index + 1).join('\n');
   return <div className="source-editor">
     <pre ref={gutter} aria-hidden="true">{lineNumbers}</pre>
-    <textarea aria-label={`Editor for ${model.path}`} spellCheck={false} wrap="off"
+    <textarea ref={editor} aria-label={`Editor for ${model.path}`} spellCheck={false} wrap="off"
       readOnly={readOnly || model.saving} value={source}
       onScroll={(event) => { if (gutter.current) gutter.current.scrollTop = event.currentTarget.scrollTop; }}
       onChange={(event) => model.setDraft(event.target.value)} />

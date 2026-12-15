@@ -1,5 +1,6 @@
 import { backup, DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
+import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import type { SqliteClient } from '@jini-ai/core/contracts/storage';
@@ -8,6 +9,7 @@ import { createSqliteChatStore, type ChatDatabase } from '@jini-ai/chat/store/sq
 import { sqliteKernel } from '@jini-ai/db/kernel/sqlite';
 import { migrateChatHistory } from './chat-history-migrations.ts';
 import { withFailureNotice } from '../terminal-notice.ts';
+import { resolveCitation } from '../workspace-citations.ts';
 
 // Bind Jini's SQLite port to the Node/Electron runtime's built-in driver.
 function openDatabase(dataDir: string) {
@@ -68,12 +70,13 @@ function openDatabase(dataDir: string) {
 
 
 export function createChatHistory(dataDir: string, readApp: (id: string) => Promise<unknown>, {
-  isAppId, invalidInput, object, string,
+  isAppId, invalidInput, object, string, workspace,
 }: {
   isAppId: (value: string) => boolean;
   invalidInput: (message: string) => Error;
   object: (value: unknown) => Record<string, unknown>;
   string: (value: unknown, max: number) => string;
+  workspace?: { root: (id: string) => Promise<string>; readSource: (id: string) => Promise<{ files: object }> };
 }) {
   function chatId(value: unknown) {
     if (typeof value !== 'string' || !isAppId(value)) throw invalidInput('Invalid chat thread.');
@@ -168,6 +171,14 @@ export function createChatHistory(dataDir: string, readApp: (id: string) => Prom
     }
     const appId = input.appId === undefined ? undefined : chatId(input.appId);
     if (appId) await readApp(appId);
+    if (tool === 'chat.file_links') {
+      if (!appId || !workspace || !Array.isArray(input.targets) || input.targets.length > 32) throw invalidInput('Invalid workspace citations.');
+      const targets = input.targets.map(target => string(target, 2048));
+      const root = await workspace.root(appId);
+      const roots = [root, await realpath(root)];
+      const { files } = await workspace.readSource(appId);
+      return targets.flatMap(target => resolveCitation(target, roots, files) ?? []);
+    }
     const scopeId = appId ?? 'agent';
     const { db, kernel } = connection ??= openDatabase(dataDir);
     const owner = 'jenzi-operator';

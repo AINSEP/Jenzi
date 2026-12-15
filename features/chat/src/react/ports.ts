@@ -2,7 +2,7 @@ import type { ComponentType } from 'react';
 import type { AssistantDockBinding } from '@jini-ai/admin/shell/components/AssistantDock/AssistantDock.binding';
 import type { NativeCapabilities, NativeToolPolicyInput } from '@jini-ai/core/contracts/agents';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
-import type { ChatInvoke, WindowEvent } from '../contract.ts';
+import type { ChatInvoke, CodeCitation, WindowEvent } from '../contract.ts';
 
 export type Landing = Extract<WindowEvent, { type: 'navigate' | 'history' }>;
 export type ChangeExecution = (change: ExecutionConfig | ((previous: ExecutionConfig) => ExecutionConfig)) => void;
@@ -13,6 +13,7 @@ export type ConfirmationTransport = {
 type LaunchPolicy = NativeToolPolicyInput & { nativeCapabilities: NativeCapabilities };
 
 export interface ChatDockPorts extends ConfirmationTransport {
+  openCode: (appId: string, citation: CodeCitation) => void;
   statusOf: (error: unknown) => number | undefined;
   isAppId: (id: string) => boolean;
   readPageContext: () => unknown;

@@ -36,7 +36,8 @@ export function bindChat({ protectedRelease = false, dataDir, repoRoot, origin, 
   installedSkills?: ReturnType<typeof attachInstalledSkills>; engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>>;
 }): { agents: ChatRuntime; history: ChatHistory; attachments: ChatAttachments } {
   const { reporter, sqlite, outbound } = observability;
-  const history = createChatHistory(dataDir, projects.readApp, { isAppId: value => appIdPattern.test(value), invalidInput, object, string });
+  const history = createChatHistory(dataDir, projects.readApp, { isAppId: value => appIdPattern.test(value), invalidInput, object, string,
+    workspace: { root: projects.root, readSource: projects.readSource } });
   const runtime = createAgentRuntime<WorkspaceSource, ReturnType<typeof ainsepRun>, ChatScope>(dataDir, repoRoot, {
     tracing: sqlite && { ...sqlite.ai, observability: outbound },
     operator, reporter, versions, invalidInput,

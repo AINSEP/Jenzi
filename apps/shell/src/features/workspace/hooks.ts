@@ -1,11 +1,24 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { usePageDetails } from '../../app/page-context';
 import { appKind, buildCheck, changedFiles, isEditableSourcePath, appFaces, sourceLayout, sourceLayouts, type AgentReply, type AppSummary, type Invoke, type WorkspaceSource, type WorkspaceTurn } from '../../shared/contracts';
-import { workspaceLandingPath, workbenchTab, workbenchTabId, workbenchTabs } from '../../shared/shell-pages';
+import { lineSelection, workspaceLandingPath, workbenchTab, workbenchTabId, workbenchTabs } from '../../shared/shell-pages';
 
 export { workbenchTabs as tabs };
 type Tab = typeof workbenchTabs[number];
 type Draft = { content: string; revision: WorkspaceSource['revision'] };
+
+export function useCitedLines(lines?: string | null) {
+  const editor = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const field = editor.current;
+    const selection = field && lines && lineSelection(field.value, lines);
+    if (!field || !selection) return;
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(selection.from, selection.to);
+    field.scrollTop = Math.max(0, selection.first - 3) * parseFloat(getComputedStyle(field).lineHeight);
+  }, [lines]);
+  return editor;
+}
 
 export function useAppNameEditor(app: AppSummary, renameApp: (id: string, name: string) => Promise<void>) {
   const [draft, setDraft] = useState<string | null>(null);
@@ -257,7 +270,8 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
     disabled: saving || busy || undoing || drafts.size > 0 };
   // Until the first read lands there is no snapshot, and an empty file list would be a claim, not a fact.
   const loading = snapshot === null && !error;
-  return { snapshot, loading, faceControls, tab, setTab, path, select, draft: draft?.content ?? null, setDraft, saving, save, error: error || currentBuildError || '',
+  return { snapshot, loading, faceControls, tab, setTab, path, select, lines: landingFile === path ? query.get('lines') : null,
+    draft: draft?.content ?? null, setDraft, saving, save, error: error || currentBuildError || '',
     buildStatus, runPreviewAction, loadStarter, busy, phonePrompted, onReply, turns, undoTurn, undoing, turnStatus,
     undoOffer, cancelUndo };
 }

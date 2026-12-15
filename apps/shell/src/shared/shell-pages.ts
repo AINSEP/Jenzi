@@ -48,6 +48,21 @@ export function workspaceLandingPath(id: string, tab?: WorkbenchTab, file?: stri
 
 export const workspacePhonePath = (id: string) => workspaceLandingPath(id, 'Preview') + '&phone=1';
 
+export function codeCitationPath(id: string, { path, start, end }: { path: string; start?: number; end?: number }) {
+  return workspaceLandingPath(id, 'Code', path) + (start ? `&lines=${start}-${end ?? start}` : '');
+}
+
+export function lineSelection(source: string, lines: string) {
+  const match = /^([1-9]\d{0,7})-([1-9]\d{0,7})$/.exec(lines);
+  if (!match) return;
+  const first = Number(match[1]);
+  const last = Number(match[2]);
+  const rows = source.split('\n');
+  if (last < first || last > rows.length) return;
+  const from = first === 1 ? 0 : rows.slice(0, first - 1).join('\n').length + 1;
+  return { first, from, to: from + rows.slice(first - 1, last).join('\n').length };
+}
+
 export function shellPage(path: string): PageId {
   if (path === '/integrations') return 'integrations';
   return (Object.keys(pagePaths) as PageId[]).find(page => pagePaths[page] === path) ?? 'dashboard';

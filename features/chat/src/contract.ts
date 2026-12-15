@@ -24,7 +24,9 @@ export type AgentInventory = {
 };
 /** One chat from the Dashboard or any app, newest first; appId is null for the Dashboard's own chats. */
 export type RecentChat = { id: string; appId: string | null; title: string | null; updatedAt: number; running: boolean };
+export type CodeCitation = { path: string; start?: number; end?: number };
 export type ChatOperations = {
+  'chat.file_links': { input: { appId: string; targets: string[] }; output: CodeCitation[] };
   'chat.list': { input: { appId?: string }; output: ChatConversation[] };
   'chat.recent': { input: { limit?: number }; output: RecentChat[] };
   'chat.create': { input: { appId?: string }; output: ChatConversation };
