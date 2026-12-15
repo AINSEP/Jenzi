@@ -153,8 +153,8 @@ function AppName({ app, renameApp }: { app: AppSummary; renameApp: (id: string, 
   </form>;
 }
 
-export function Workspace({ app, agentUpdate, renameApp, useWorkspaceHook, usePreview, EmptyPane, terminal }: {
-  app: AppSummary; terminal: ReactNode; agentUpdate?: AgentWorkspaceUpdate;
+export function Workspace({ app, agentUpdate, renameApp, useWorkspaceHook, usePreview, EmptyPane, terminal, publication }: {
+  app: AppSummary; terminal: ReactNode; publication?: ReactNode; agentUpdate?: AgentWorkspaceUpdate;
   renameApp: (id: string, name: string) => Promise<void>; useWorkspaceHook: () => Model;
   usePreview: UsePreview; EmptyPane: EmptyPane;
 }) {
@@ -169,6 +169,7 @@ export function Workspace({ app, agentUpdate, renameApp, useWorkspaceHook, usePr
       <header className="workspace-heading">
         <a className="text-link" href="/apps">Apps</a>
         <RemixIcon name="arrow-right-s-line" size={15} /><AppName app={app} renameApp={renameApp} />
+        {publication}
       </header>
       <section className="workbench" aria-label="Workbench">
         <TabBar tabs={workbenchTabs} activeId={model.tab} ariaLabel="Workbench views"

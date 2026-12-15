@@ -2,7 +2,8 @@
    Jenzi composes the existing project editor and sandbox preview in the main column. */
 .jini-admin-content:has(> .workspace-page) { padding: var(--space-4); }
 .workspace-page { display: flex; flex-direction: column; gap: var(--space-3); height: 100%; min-height: 480px; }
-.workspace-heading { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1); color: var(--muted); }
+.workspace-publication { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-inline-start: auto; overflow-wrap: anywhere; font-size: var(--text-sm); }
+.workspace-heading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-1); color: var(--muted); }
 .workspace-heading h1 {
   margin: 0; min-width: 0; overflow-wrap: anywhere;
   color: var(--fg); font: var(--weight-heading) var(--text-lg)/1.35 var(--font-display);

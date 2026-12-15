@@ -53,7 +53,7 @@ async function fixture(t, { browserReadyTimeoutMs } = {}) {
     assert.notEqual(body.error, 'Unknown tool.', `${tool} is not available`);
     return response;
   }
-  const page = () => fx.page('/ship?app=' + id, browserReadyTimeoutMs ? { waitUntil: 'domcontentloaded', timeout: browserReadyTimeoutMs } : undefined);
+  const page = () => fx.page('/secrets?app=' + id, browserReadyTimeoutMs ? { waitUntil: 'domcontentloaded', timeout: browserReadyTimeoutMs } : undefined);
   return { fx, id, github, request, available, page, githubToken };
 }
 
@@ -61,7 +61,7 @@ const entry = label => ({ 'web/src/main.jsx': `import {createRoot} from 'react-d
 const repo = 'octo/backups';
 
 test('downloads the selected app revision', { timeout: 120_000 }, async t => {
-  const { fx, id, github, page } = await fixture(t);
+  const { fx, id, github } = await fixture(t);
   const other = (await fx.call('apps.create', { name: 'Other fixture', platform: 'react' })).id;
   for (const [app, label] of [[other, 'Sibling app marker'], [id, 'Selected app marker']]) {
     const { revision } = await fx.call('workspace.read_source', { id: app });
@@ -73,11 +73,10 @@ test('downloads the selected app revision', { timeout: 120_000 }, async t => {
   await mkdir(join(appFiles, '.git'), { recursive: true });
   await writeFile(join(appFiles, '.git', 'config'), 'excluded git state');
   await writeFile(join(appFiles, '.env'), 'excluded local config');
-  const tab = await page();
-  const download = tab.getByRole('button', { name: 'Download ZIP', exact: true });
-  assert.ok(await download.isVisible(), 'Ship has no Download ZIP action');
-  await tab.getByRole('link', { name: 'Ship', exact: true }).waitFor();
-  await tab.getByRole('heading', { name: 'Connect GitHub source' }).waitFor();
+  const tab = await fx.page('/workspace?app=' + id);
+  const download = tab.getByRole('button', { name: 'Download web ZIP', exact: true });
+  await download.waitFor();
+  assert.equal(await tab.getByRole('link', { name: 'Ship', exact: true }).count(), 0);
   await shot(tab, 'source-zip');
   const attached = tab.waitForEvent('download', { timeout: 10_000 });
   void attached.catch(() => {});
@@ -129,12 +128,20 @@ test('connects and reloads a verified GitHub credential without exposing it', { 
   const { fx, id, github, page, available, githubToken } = await fixture(t);
   const response = await available('shipping.connect');
   assert.equal(response.status, 200);
+  assert.equal((await response.json()).href, '/secrets?app=' + id);
+  for (const repository of ['https://github.com@evil.test/octo/site', 'https://github.com/octo/site/issues', 'http://github.com/octo/site']) {
+    assert.equal((await available('shipping.credential_save', { providerId: 'github', repository })).status, 400);
+  }
+  assert.equal(github.calls.length, 0);
   const tab = await page();
   await tab.getByRole('heading', { name: 'Connect GitHub source' }).waitFor({ timeout: 10_000 }).catch(async error => {
     // This check runs before entering any credential.
     throw new Error('GitHub connection form did not load. Visible status: ' +
       await tab.locator('.source-control-rows').innerText({ timeout: 1000 }).catch(() => '(not rendered)'), { cause: error });
   });
+  assert.equal(await tab.getByRole('link', { name: 'Create a fine-grained GitHub token' }).getAttribute('href'),
+    'https://github.com/settings/personal-access-tokens/new');
+  assert.equal(await tab.getByRole('button', { name: /Review source push|Publish to Pages|Review Cloudflare publish/ }).count(), 0);
   assert.equal(await tab.getByLabel('Access token', { exact: true }).count(), 0, 'Ship must not ask for a second GitHub token');
   for (const [provider, repository, screen] of [
     ['GitHub source', repo, 'github-source-connection'],
@@ -142,7 +149,8 @@ test('connects and reloads a verified GitHub credential without exposing it', { 
   ]) {
     const row = tab.getByRole('group', { name: provider, exact: true });
     await shot(tab, screen);
-    await row.getByLabel('Repository (owner/name)', { exact: true }).fill(repository);
+    await row.getByText('EX: octocat/my-app', { exact: true }).waitFor();
+    await row.getByLabel('Repository (owner/name)', { exact: true }).fill('https://github.com/' + repository + '/');
     const verified = tab.waitForResponse(r => r.request().method() === 'POST'
       && r.request().postDataJSON()?.tool === 'shipping.credential_save', { timeout: 10_000 });
     void verified.catch(() => {});
@@ -195,7 +203,7 @@ test('Ship asks for the GitHub token on the Secrets page when none is saved, the
   await fx.call('secrets.delete', { id: tokenRow });
   const tab = await page();
   await tab.getByText('Add your GitHub token on the Secrets page first.').first().waitFor({ timeout: 10_000 });
-  assert.equal(await tab.getByRole('link', { name: 'Open Secrets', exact: true }).getAttribute('href'), '/secrets');
+  assert.equal(await tab.getByRole('heading', { name: 'Secrets', exact: true }).count(), 1);
   const refused = await request('shipping.credential_save', { providerId: 'github', repository: repo });
   assert.equal(refused.status, 400);
   assert.match(await refused.text(), /Add your GitHub token on the Secrets page first\./);
@@ -218,7 +226,15 @@ test('replaces a saved GitHub slot twice without reloading', { timeout: 90_000 }
   assert.equal(github.writes().length, 0);
 });
 
-test('Ship source push review keeps the folder ID under Details', { timeout: 120_000 }, async t => {
+async function reviewSource(fx, tab) {
+  const { results } = await fx.send(tab, [{ toolId: 'shipping.push_plan', input: { repo }, read: true }], 'Review the saved source push.');
+  const plan = toolOutput(results[0], 'shipping.push_plan');
+  const pending = fx.send(tab, [{ toolId: 'shipping.push', input: { planId: plan.planId } }], 'Ask for approval before pushing this plan.');
+  void pending.catch(() => {});
+  return { plan, pending };
+}
+
+test('Chat source push review keeps the folder ID under Details', { timeout: 120_000 }, async t => {
   const { fx, id, github, page, request } = await fixture(t);
   const folder = github.folder = 'jenzi-' + id;
   github.state.tip = 'a'.repeat(40);
@@ -228,15 +244,14 @@ test('Ship source push review keeps the folder ID under Details', { timeout: 120
   const { revision } = await fx.call('workspace.read_source', { id });
   await fx.call('workspace.write_files', { id, revision, files: entry('Folder disclosure fixture') });
   const tab = await page();
-  await tab.getByLabel('Owner', { exact: true }).fill('octo');
-  await tab.getByLabel('Repository', { exact: true }).fill('backups');
-  await tab.getByRole('button', { name: 'Review source push', exact: true }).click();
-  await tab.getByRole('button', { name: 'Push source', exact: true }).waitFor();
-  const card = tab.getByRole('heading', { name: 'Push source to GitHub', exact: true }).locator('..');
-  const collapsed = await card.innerText();
-  assert.ok(!collapsed.includes(folder), `The collapsed Ship review exposes the raw folder ID:\n${collapsed}`);
-  assert.match(collapsed, /Creates a folder for Ship fixture\./);
-  const details = card.locator('details:has(> summary:text-is("Details"))');
+  const { pending } = await reviewSource(fx, tab);
+  const frame = tab.frameLocator('iframe[title="Confirm action"]');
+  const deny = frame.getByRole('button', { name: 'Deny', exact: true });
+  await deny.waitFor();
+  const details = frame.locator('details:has(> summary:text-is("Details"))');
+  const collapsed = await frame.locator('body').innerText();
+  assert.ok(!collapsed.includes(folder));
+  assert.match(collapsed, /Ship fixture/);
   assert.equal(await details.count(), 1);
   assert.equal(await details.getAttribute('open'), null);
   await shot(tab, 'push-plan-summary');
@@ -244,19 +259,10 @@ test('Ship source push review keeps the folder ID under Details', { timeout: 120
   assert.ok((await details.innerText()).includes(folder));
   await shot(tab, 'push-plan-details');
   assert.deepEqual(github.writeRoutes(), [], 'Review and Details must not push anything');
-
-  await card.getByRole('button', { name: 'Push source', exact: true }).click();
-  const approval = tab.getByRole('dialog', { name: 'Confirm action' });
-  const frame = approval.frameLocator('iframe');
-  const deny = frame.getByRole('button', { name: 'Deny', exact: true });
-  await deny.waitFor();
-  const approvalDetails = frame.locator('details:has(> summary:text-is("Details"))');
-  assert.ok(!(await frame.locator('body').innerText()).includes(folder));
-  await approvalDetails.locator('summary').click();
-  assert.ok((await approvalDetails.innerText()).includes(folder));
   await deny.click();
-  await approval.waitFor({ state: 'hidden' });
-  await card.getByRole('alert').filter({ hasText: /did not approve/ }).waitFor();
+  const denied = toolOutput((await pending).results[0], 'shipping.push');
+  assert.equal(denied.pushed, false);
+  assert.match(denied.message, /did not approve/);
   assert.deepEqual(github.writeRoutes(), [], 'Denying the approval must not push anything');
 });
 
@@ -272,15 +278,7 @@ test('push approval is one unclipped card with a plain summary and optional tech
   await fx.call('workspace.write_files', { id, revision, files: entry('Approval fixture') });
   const tab = await page();
   await tab.setViewportSize({ width: 800, height: 500 });
-  await tab.getByLabel('Owner', { exact: true }).fill('octo');
-  await tab.getByLabel('Repository', { exact: true }).fill('backups');
-  const planned = tab.waitForResponse(response => response.request().method() === 'POST'
-    && response.request().postDataJSON()?.tool === 'shipping.push_plan');
-  void planned.catch(() => {});
-  await tab.getByRole('button', { name: 'Review source push', exact: true }).click();
-  const plan = await (await planned).json();
-  await tab.getByRole('button', { name: 'Push source', exact: true }).click();
-
+  const { plan, pending } = await reviewSource(fx, tab);
   const dialog = tab.getByRole('dialog', { name: 'Confirm action' });
   const frame = dialog.frameLocator('iframe');
   const allow = frame.getByRole('button', { name: 'Allow once', exact: true });
@@ -305,8 +303,8 @@ test('push approval is one unclipped card with a plain summary and optional tech
 
   github.state.tip = 'b'.repeat(40);
   await allow.click();
-  const alert = tab.getByRole('alert').filter({ hasText: /branch.+changed/i });
-  await alert.waitFor();
+  const refusal = (await pending).results[0];
+  assert.ok(refusal.isError);
   assert.deepEqual(github.writeRoutes(), [], 'A changed branch must not receive a push');
   assert.deepEqual({
     singleCard,
@@ -314,7 +312,7 @@ test('push approval is one unclipped card with a plain summary and optional tech
     technicalHidden: technical.every(value => !summary.includes(value)),
     technicalAvailable: hasDetails && technical.every(value => expanded.includes(value)),
     fits,
-    plainStaleMessage: /The GitHub branch changed since you reviewed this push\. Review a new plan before pushing\./.test(await alert.innerText()),
+    plainStaleMessage: /The GitHub branch changed since you reviewed this push\. Review a new plan before pushing\./.test(JSON.stringify(refusal)),
   }, { singleCard: true, summary: true, technicalHidden: true, technicalAvailable: true, fits: true, plainStaleMessage: true },
   'Push approval needs one unclipped Jini card, a readable summary, and a closed technical disclosure');
 });
@@ -337,7 +335,7 @@ test('push requires its own approval and pins the source and tip', { timeout: 36
   }
   await setSource('Source at plan time');
   async function waitForPushForm(tab) {
-    return tab.getByLabel('Owner', { exact: true }).waitFor({ timeout: 12_000 }).catch(async cause => {
+    return tab.getByRole('group', { name: 'GitHub source', exact: true }).waitFor({ timeout: 12_000 }).catch(async cause => {
       await shot(tab, 'push-form-diagnostic');
       const detail = (await tab.locator('body').innerText()).slice(0, 1500);
       if (await tab.getByTestId('kit-error-boundary').count()) {
@@ -396,20 +394,12 @@ test('push requires its own approval and pins the source and tip', { timeout: 36
   // A separate owner window starts its own plan and receives its own approval card.
   tab = await page();
   card = tab.frameLocator('iframe[title="Confirm action"]');
-  const owner = tab.getByLabel('Owner', { exact: true });
-  const repository = tab.getByLabel('Repository', { exact: true });
-  const push = tab.getByRole('button', { name: 'Push source', exact: true });
   const allow = card.getByRole('button', { name: 'Allow once', exact: true });
+  let pending;
   async function openPushCard() {
-    await owner.fill('octo');
-    await repository.fill('backups');
-    const planned = tab.waitForResponse(r => r.request().method() === 'POST' && r.request().postDataJSON()?.tool === planTool);
-    void planned.catch(() => {});
-    await tab.getByRole('button', { name: 'Review source push', exact: true }).click();
-    const planResponse = await planned;
-    const reviewed = await planResponse.json();
-    assert.equal(planResponse.status(), 200, JSON.stringify(reviewed));
-    await push.click();
+    const review = await reviewSource(fx, tab);
+    const reviewed = review.plan;
+    pending = review.pending;
     await allow.waitFor({ timeout: 15_000 });
     assert.match(await card.locator('body').innerText(), /octo\/backups/);
     const details = card.locator('details:has(> summary:text-is("Details"))');
@@ -430,15 +420,13 @@ test('push requires its own approval and pins the source and tip', { timeout: 36
   await openPushCard();
   const approvedBytes = await setSource('Approved source bytes');
   await approve();
-  await tab.getByRole('alert').filter({ hasText: /source.+changed/i }).waitFor();
+  assert.match(JSON.stringify((await pending).results[0]), /source.+changed/i);
   noWrites('stale source after the card opened');
-  await tab.getByRole('button', { name: 'Try again', exact: true }).click();
   await openPushCard();
   github.state.tip = 'b'.repeat(40);
   await approve();
-  await tab.getByRole('alert').filter({ hasText: /branch.+changed/i }).waitFor();
+  assert.match(JSON.stringify((await pending).results[0]), /branch.+changed/i);
   noWrites('stale branch after the card opened');
-  await tab.getByRole('button', { name: 'Try again', exact: true }).click();
   github.state.folderExists = true;
   const collision = await request(planTool, { repo, windowId: randomUUID() });
   assert.equal(collision.status, 400, 'An unrelated folder is not replaceable');
@@ -446,32 +434,15 @@ test('push requires its own approval and pins the source and tip', { timeout: 36
   github.state.folderExists = false;
   noWrites('unrelated folder');
 
-  // The browser UI closes its SSE reader at the result. Clone the push response first,
-  // as the shared action fixture does for a completed in-app reply.
-  await tab.evaluate(() => {
-    const original = window.fetch;
-    window.__fixturePushResult = new Promise((resolve, reject) => {
-      window.fetch = async (...args) => {
-        const response = await original(...args);
-        if (typeof args[1]?.body === 'string' && args[1].body.includes('"tool":"shipping.push"')) {
-          window.fetch = original;
-          response.clone().text().then(resolve, reject);
-        }
-        return response;
-      };
-    });
-  });
   const fresh = await openPushCard();
   noWrites('opening a fresh approval card did not write');
   await shot(tab, 'push-approval');
   const answer = await approve();
-  const commit = tab.getByRole('link', { name: 'View commit', exact: true });
+  const commit = tab.getByRole('link', { name: 'View commit ' + github.commitSha, exact: true });
   await commit.waitFor({ timeout: 20_000 });
   const link = 'https://github.com/' + repo + '/commit/' + github.commitSha;
   assert.equal(await commit.getAttribute('href'), link);
-  const resultFrame = (await tab.evaluate(() => window.__fixturePushResult)).match(/^event: result\ndata: (.+)$/m);
-  assert.ok(resultFrame, 'The adapter did not return a source push result');
-  const outcome = JSON.parse(resultFrame[1]);
+  const outcome = toolOutput((await pending).results[0], pushTool);
   assert.deepEqual([outcome.pushed, outcome.commitSha, outcome.commitUrl], [true, github.commitSha, link]);
   await commit.scrollIntoViewIfNeeded();
   await shot(tab, 'push-result');
@@ -562,19 +533,24 @@ test('publishes the approved static revision and reports only verified live', { 
   github.site.html = github.site.upload;
   assert.ok(!github.site.html.includes(token));
   assert.doesNotMatch(github.site.html, /application\/x-jenzi-preview|data-jenzi-entry|__jenziPreviewRenderFault|app\.sqlite/);
+  const workspace = await fx.page('/workspace?app=' + id);
+  await workspace.getByRole('button', { name: 'Download web ZIP' }).waitFor();
+  assert.equal(await workspace.getByText('Published at', { exact: true }).count(), 0);
   const verified = await status();
   assert.equal(verified.live, true);
   assert.equal(verified.revision, fresh.revision);
   assert.equal(verified.url, 'https://octo.github.io/site/');
-  await tab.getByRole('button', { name: 'Check Pages status' }).click({ timeout: 5000 });
-  const live = tab.getByRole('link', { name: verified.url, exact: true });
+  await workspace.getByText('Published at', { exact: true }).waitFor();
+  const live = workspace.getByRole('link', { name: verified.url, exact: true });
   await live.waitFor({ timeout: 5000 });
   assert.equal(await live.getAttribute('href'), verified.url);
-  await tab.getByRole('button', { name: 'Review Pages publish' }).click();
-  await tab.getByRole('button', { name: 'Publish to Pages' }).click();
-  const approval = tab.frameLocator('iframe[title="Confirm action"]');
-  await approval.getByRole('button', { name: 'Deny', exact: true }).click();
-  await tab.getByText('Publication cancelled.', { exact: true }).waitFor();
+  await workspace.reload();
+  await live.waitFor();
+  const sibling = await fx.call('apps.create', { name: 'Unpublished', platform: 'react' });
+  await workspace.goto(fx.url + '/workspace?app=' + sibling.id);
+  await workspace.getByRole('button', { name: 'Download web ZIP' }).waitFor();
+  assert.equal(await live.count(), 0);
+  assert.equal(toolOutput(await decide(await plan(), 'Deny'), publish).published, false);
   assert.equal(github.writeRoutes().filter(route => route.includes('/git/refs')).length, 1);
   const visitor = await fx.page();
   await visitor.route('https://octo.github.io/site/', route => route.fulfill({ contentType: 'text/html', body: github.site.html }));

@@ -13,7 +13,7 @@ import { Trash } from '../composition/slices/trash';
 import { Appearance, useColorMode, useColorModeToggle } from '../composition/slices/appearance';
 import { mobileStoreFixture } from '../composition/app-nav/hooks';
 import { StorePublishingPage } from '../composition/slices/store-publishing';
-import { ShippingPage } from '../composition/slices/shipping';
+import { PublishingDestinations } from '../composition/slices/shipping';
 import { AppAdminPage } from '../composition/slices/app-backend';
 import { Design } from '../composition/slices/design';
 import Observability, { ObservabilityMemorySlot } from '../composition/slices/observability';
@@ -117,7 +117,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   const { apps, activeApp, pathname, route } = useShellHook();
   const query = new URLSearchParams(route.split('?')[1]);
   const workspaceApp = ['/workspace', '/design'].includes(pathname) ||
-    (['/app-admin', '/ship', '/secrets', '/expo'].includes(pathname) && query.get('app') === activeApp?.id) ? activeApp : undefined;
+    (['/app-admin', '/secrets', '/expo'].includes(pathname) && query.get('app') === activeApp?.id) ? activeApp : undefined;
   const previewWindow = useShellPreviewWindow();
   const { dockApp, chatOpen, openChat, closeChat, workspaceReply, dockRef, fabRef, onReply, onSettled, openDesignDraft } =
     useShellDock(pathname, workspaceApp, apps.refresh);
@@ -185,13 +185,13 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
       render: () => <Appearance /> },
     { id: 'secrets', description: 'Manage app and project credentials', nav: { label: 'Secrets', group: administration, order: 20 },
       render: () => unavailable ? <AppUnavailable title="Secrets" />
-        : <Secrets appId={appNav.status === 'ready' ? routeAppId(pathname, query) : undefined} /> },
-    { id: 'ship', description: 'Ship the saved React app',
-      render: () => appNav.app && (hasReactWeb(appNav.app) || mobileStoreFixture(appNav.app)) ? <>
-        {mobileStoreFixture(appNav.app) && <StorePublishingPage key={appNav.app.id} id={appNav.app.id} />}
-        {hasReactWeb(appNav.app) && <ShippingPage id={appNav.app.id} appName={appNav.app.name} />}
-      </>
-        : appNav.status === 'loading' ? <p role="status">{t('Loading…')}</p> : <AppUnavailable title="Ship" /> },
+        : <>
+          <Secrets appId={appNav.status === 'ready' ? routeAppId(pathname, query) : undefined} />
+          {appNav.status === 'ready' && appNav.app && query.get('app') === appNav.app.id && !appNav.app.facesError && <>
+            <PublishingDestinations key={appNav.app.id} id={appNav.app.id} web={hasReactWeb(appNav.app)} />
+            {mobileStoreFixture(appNav.app) && <StorePublishingPage key={appNav.app.id} id={appNav.app.id} />}
+          </>}
+        </> },
     { id: 'app-admin', description: 'The app’s own local Admin',
       render: () => appNav.app ? <AppAdminPage app={appNav.app} section={appAdminSection(query.get('section'))}
         local={query.get('local') === '1'} entry={query.get('entry') ?? undefined} navigate={openRoute} />

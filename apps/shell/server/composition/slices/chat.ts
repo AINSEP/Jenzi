@@ -58,7 +58,7 @@ export function bindChat({ protectedRelease = false, dataDir, repoRoot, origin, 
     // The fixture's watched tabs belong to the owner flow. A chat turn cannot discover an
     // installed extension, open an unrestricted session or inherit any installed tools.
     browser: protectedRelease ? {
-      load: async () => ({ tools: [], guidance: 'Only the owner can act on the local store fixtures in Ship.' }),
+      load: async () => ({ tools: [], guidance: 'Only the owner can act on the local store fixtures in app Secrets.' }),
       openRun: (_, onError) => ainsepRun([], onError, 'protected-release'), gateIds: [], registrations: () => [],
     } : { load: loadAinsepTools, openRun: ainsepRun, gateIds: Object.values(browserGate), registrations: ainsepRegistrations },
     tools: {

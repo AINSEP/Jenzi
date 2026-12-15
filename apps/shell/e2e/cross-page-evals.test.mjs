@@ -190,7 +190,7 @@ async function selectedDesign(tab, appId, board, screen) {
   assert.equal(await editor.locator('textarea[name="html"]').inputValue(wait), screen.html);
 }
 
-test('Dashboard → Design → Workspace → Ship reviews and pushes only the approved saved revision.', { timeout: 300_000 }, async t => {
+test('Dashboard → Design → Workspace → Secrets reviews and pushes only the approved saved revision.', { timeout: 300_000 }, async t => {
   const github = new FakeGitHub();
   const f = await journey(t, github);
   const { call, log, windows, toolOutput } = f;
@@ -307,14 +307,14 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   await reloadCaller();
   await scope.locator(`option[value="${id}"]:checked`).waitFor({ state: 'attached', ...wait });
   assert.equal(await scope.inputValue(), id, 'Secrets reload retains the selected app');
-  const ship = '/ship?app=' + id;
+  const destination = secrets;
   let receiptSubscriptions = 0;
   let failedSubscription = 0;
   const callerReady = Promise.withResolvers();
   await caller.route('**/api/tools/call', async route => {
     if (route.request().postDataJSON()?.tool !== 'shipping.watch_push_receipt') return route.fallback();
     const attempt = ++receiptSubscriptions;
-    // Ship can remount while restoring the selected app. Fail the settled watch, not
+    // Secrets can remount while restoring the selected app. Fail the settled watch, not
     // an earlier request that is already aborted by the time it sees the response.
     await callerReady.promise;
     if (!failedSubscription && attempt === receiptSubscriptions) {
@@ -323,15 +323,16 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
     }
     return route.fallback();
   });
-  // Ship reads the GitHub token from the Secrets page, so it is saved there, not typed into Ship.
+  // Reload after installing the watch interceptor. The destination form now shares the Secrets page.
+  await reloadCaller();
   const synthetic = 'github_pat_' + randomBytes(28).toString('hex');
   await call('secrets.save', { name: 'GITHUB_TOKEN', value: synthetic });
   const readSecrets = await turn('Read only secret metadata, then open the source connection form.',
-    { route: secrets, page: 'secrets', appId: id }, [tools('secrets.list', {}, true), tools('shipping.connect')], () => ship);
+    { route: secrets, page: 'secrets', appId: id }, [tools('secrets.list', {}, true), tools('shipping.connect')], () => destination);
   const metadata = toolOutput(readSecrets.results[1], 'secrets.list');
   assert.deepEqual(metadata.filter(row => row.appId).map(row => [row.appId, row.name]), [[id, secretName]]);
   assert.ok(!JSON.stringify(readSecrets).includes(secretValue));
-  assert.deepEqual(toolOutput(readSecrets.results[2], 'shipping.connect'), { href: ship, queued: true });
+  assert.deepEqual(toolOutput(readSecrets.results[2], 'shipping.connect'), { href: destination, queued: true });
   proveTool(t, 'secrets.list', 'workspace');
   proveTool(t, 'shipping.connect', 'workspace');
 
@@ -350,7 +351,7 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   assert.deepEqual(github.writeRoutes(), []);
 
   const reviewPush = button => turn('Plan a source push to the saved repository, then ask me to approve that plan.',
-    { route: ship, page: 'ship', appId: id }, [
+    { route: destination, page: 'secrets', appId: id }, [
       tools('shipping.push_plan', { repo }, true), tools('shipping.push', { planId: '$step1.planId' }),
     ], undefined, { button, async check(card) {
       const details = card.locator('details:has(> summary:text-is("Details"))');
@@ -378,7 +379,7 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   const watching = receiptObserver.waitForResponse(response => response.ok()
     && response.request().postDataJSON()?.tool === 'shipping.watch_push_receipt', wait);
   void watching.catch(() => {});
-  await receiptObserver.goto(f.url + ship, { waitUntil: 'domcontentloaded' });
+  await receiptObserver.goto(f.url + destination, { waitUntil: 'domcontentloaded' });
   await watching;
   const { results, events, token } = await reviewPush('Allow once');
   assert.notEqual(token, denied.token);
@@ -408,12 +409,12 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   proveTool(t, 'shipping.push_plan', 'workspace');
   proveTool(t, 'shipping.push', 'workspace');
 
-  await t.test('Ship shows the approved repaired revision receipt after one subscription 503', async () => {
+  await t.test('Secrets shows the approved repaired revision receipt after one subscription 503', async () => {
     const receipt = receiptIn(caller);
     await receipt.waitFor(wait).catch(error => {
-      throw new Error(`Expected the Ship receipt after one subscription 503, saw ${receiptSubscriptions - failedSubscription} retry request(s).`, { cause: error });
+      throw new Error(`Expected the Secrets receipt after one subscription 503, saw ${receiptSubscriptions - failedSubscription} retry request(s).`, { cause: error });
     });
-    assert.equal(receiptSubscriptions, failedSubscription + 1, 'Ship should reconnect once after the 503 without remounting');
+    assert.equal(receiptSubscriptions, failedSubscription + 1, 'Secrets should reconnect once after the 503 without remounting');
     assert.equal(await receipt.getByText(`Source pushed to ${pushed.repository} · ${pushed.branch}.`, { exact: true }).isVisible(), true);
     assert.equal(await receipt.getByText(marker.revision, { exact: true }).isVisible(), true);
     assert.equal(await receipt.getByRole('link', { name: `View commit ${github.commitSha}` }).getAttribute('href'), pushed.commitUrl);
@@ -421,8 +422,8 @@ test('Dashboard → Design → Workspace → Ship reviews and pushes only the ap
   });
 
   await caller.reload({ waitUntil: 'domcontentloaded' });
-  await caller.getByRole('heading', { name: 'Source ZIP', exact: true }).waitFor(wait);
-  assert.equal(caller.url().endsWith(ship), true);
+  await caller.getByRole('heading', { name: 'GitHub connections', exact: true }).waitFor(wait);
+  assert.equal(caller.url().endsWith(destination), true);
   assert.deepEqual((await call('apps.list', {})).filter(app => app.id === id).map(({ name, platform }) => ({ name, platform })), [{ name, platform: 'react' }]);
   const persistedBoard = await call('design.board.open', { id, boardId: board.id });
   assert.equal(persistedBoard.title, board.title);

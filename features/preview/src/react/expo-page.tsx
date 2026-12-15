@@ -73,7 +73,7 @@ function ExpoSections({ app, host, storePath, draft }: ExpoProps) {
         <p>Upload the bundle to an internal track in <a href="https://play.google.com/console/" target="_blank" rel="noopener noreferrer">Google Play Console</a>. Review the listing and tester feedback before a public release.</p>
         <h3>Then prepare for the App Store</h3>
         <p>For iPhone, arrange Apple Developer membership and signing, then test in <a href="https://appstoreconnect.apple.com/" target="_blank" rel="noopener noreferrer">TestFlight</a> before App Review.</p>
-        {storePath && <a className="text-link" href={storePath}>Open the store rehearsal in Ship</a>}
+        {storePath && <a className="text-link" href={storePath}>Open the store rehearsal in Secrets</a>}
       </>}
       {section === 'updates' && <>
         <h2>Deliver compatible changes with EAS Update</h2>

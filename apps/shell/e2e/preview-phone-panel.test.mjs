@@ -254,7 +254,7 @@ async function checkExpoTools(page) {
   const store = await choose('Store release');
   assert.equal(build.production.android.buildType, 'app-bundle');
   await store.getByText('eas build --platform android --profile production', { exact: true }).waitFor();
-  assert.equal(await store.getByRole('link', { name: 'Open the store rehearsal in Ship' }).count(), 0);
+  assert.equal(await store.getByRole('link', { name: 'Open the store rehearsal in Secrets' }).count(), 0);
   const updates = await choose('Updates');
   await updates.getByText(/Native changes need a new build/).waitFor();
   const notifications = await choose('Notifications');

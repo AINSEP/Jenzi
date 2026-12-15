@@ -759,7 +759,7 @@ export async function createApi({ storeFixture, guideDirectory, scopedWorkspace,
 
   async function streamShipping(tool: 'shipping.push' | 'shipping.publish', input: Record<string, unknown>, response: ServerResponse, signal: AbortSignal) {
     const windowId = string(input.windowId, 36);
-    if (!appIdPattern.test(windowId)) throw new BadRequest('Use Ship in the owning Jenzi window.');
+    if (!appIdPattern.test(windowId)) throw new BadRequest('Use the app chat in the owning Jenzi window.');
     const stream = openToolStream(response, signal);
     try {
       const onConfirm = workspaceConfirmation(windowId, signal, event => stream.send('window', event));
@@ -767,7 +767,7 @@ export async function createApi({ storeFixture, guideDirectory, scopedWorkspace,
       stream.send('result', result);
     } catch (error) {
       if (!signal.aborted) stream.send('error', refusal(error)?.body ??
-        incident(error, 'Finish approved Ship action', 'jenzi.shipping', 'Jenzi could not finish the Ship action.',
+        incident(error, 'Finish approved publishing action', 'jenzi.shipping', 'Jenzi could not finish the publishing action.',
           'Check the destination before planning again.'));
     } finally {
       await stream.close();
@@ -779,7 +779,8 @@ export async function createApi({ storeFixture, guideDirectory, scopedWorkspace,
     signal.throwIfAborted();
     const stream = openToolStream(response, signal);
     const unwatch = watch(receipt => { if (!signal.aborted) stream.send('receipt', receipt); },
-      pages => { if (!signal.aborted) stream.send('pages', pages); });
+      pages => { if (!signal.aborted) stream.send('pages', pages); },
+      urls => { if (!signal.aborted) stream.send('published', urls); });
     try {
       if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
     } finally {
@@ -988,7 +989,7 @@ export async function createApi({ storeFixture, guideDirectory, scopedWorkspace,
           // No delegated registration. Only the launched shell's own frame can submit keys and answer a release card.
           if (!launcher || request.headers.origin !== origin || request.headers.authorization !== undefined ||
               request.headers['sec-fetch-site'] !== 'same-origin' || typeof input.windowId !== 'string' || !appIdPattern.test(input.windowId)) {
-            return json(response, 403, { error: 'Use Ship in the owner window.' });
+            return json(response, 403, { error: 'Use Secrets in the owner window.' });
           }
           response.setHeader('Cache-Control', 'no-store');
           const error = { error: 'The store action was declined or changed. Refresh the fixture status.' };
@@ -1040,7 +1041,7 @@ export async function createApi({ storeFixture, guideDirectory, scopedWorkspace,
         if (shipRequest) response.setHeader('Cache-Control', 'no-store');
         if (shipRequest &&
             (request.headers['sec-fetch-site'] !== 'same-origin' || request.headers.authorization !== undefined)) {
-          return json(response, 403, { error: 'Open Ship in the local Jenzi shell.' });
+          return json(response, 403, { error: 'Open the app in the local Jenzi shell.' });
         }
         if (tool === watchSourcePushReceipt) {
           await streamSourcePushReceipt(input, response, signal);
@@ -1051,14 +1052,14 @@ export async function createApi({ storeFixture, guideDirectory, scopedWorkspace,
           return;
         }
         if (cloudflareOwner && (!launcher || request.headers.origin !== origin)) {
-          return json(response, 403, { error: 'Use the secure Ship form in the owner window.' });
+          return json(response, 403, { error: 'Use the Secrets form in the owner window.' });
         }
         if (cloudflareOwner || tool === 'shipping.credential_save' || tool === 'shipping.providers') {
           try {
             const result = await projects.shipping.ownerDispatch(tool, input, signal);
             if (!response.destroyed) json(response, 200, result);
           } catch (error) {
-            if (!response.destroyed) json(response, 400, refusal(error)?.body ?? { error: 'Could not load or save the Ship connection.' });
+            if (!response.destroyed) json(response, 400, refusal(error)?.body ?? { error: 'Could not load or save the publishing destination.' });
           }
           return;
         }

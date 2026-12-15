@@ -80,12 +80,11 @@ test('two-tab sidebar: Jenzi holds the workshop, the app tab holds the selected 
   await tabs.getByRole('tab', { name: 'Chore Board', exact: true, selected: true }).waitFor(visible);
   await panel.getByText('Local', { exact: true }).waitFor(visible);
   await panel.locator('.jenzi-app-nav-name', { hasText: 'Chore Board' }).waitFor(visible);
-  assert.deepEqual(await linkNames(panel), ['Build', 'Design', 'Preview', 'Secrets', 'Ship', 'People', 'Content', 'Database', 'App settings'],
-    'A React app has Build, Design, Preview, Secrets and Ship, then its App admin rows');
+  assert.deepEqual(await linkNames(panel), ['Build', 'Design', 'Preview', 'Secrets', 'People', 'Content', 'Database', 'App settings'],
+    'A React app has Build, Design, Preview and Secrets, then its App admin rows');
   assert.equal(await panel.getByRole('link', { name: 'Build', exact: true }).getAttribute('aria-current'), 'page');
-  await panel.getByRole('link', { name: 'Ship', exact: true }).click();
-  await tab.waitForURL(url + '/ship?app=' + apps.react.id);
-  await tab.getByRole('button', { name: 'Download ZIP', exact: true }).waitFor(visible);
+  assert.equal(await panel.getByRole('link', { name: 'Ship', exact: true }).count(), 0);
+  await tab.getByRole('button', { name: 'Download web ZIP', exact: true }).waitFor(visible);
   assert.equal(await selectedTab(tabs), 'Chore Board');
   await panel.getByRole('link', { name: 'Build', exact: true }).click();
   await panel.getByRole('link', { name: 'Preview', exact: true }).click();

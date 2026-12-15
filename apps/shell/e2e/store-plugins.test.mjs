@@ -82,12 +82,12 @@ async function fixture(context) {
   return { fx, id, key, catalog, consoles, worker, status, change, review, host };
 }
 
-test('Mobile Ship pins independent skills and protects keys, approvals and both local store journeys', { timeout: 180_000 }, async t => {
+test('Mobile Secrets pins independent skills and protects keys, approvals and both local store journeys', { timeout: 180_000 }, async t => {
   const { fx, id, key, catalog, consoles, worker, status, change, review, host } = await fixture(t);
   assert.equal(catalog.inventory.length, 4);
   assert.ok(catalog.inventory.every(row => !row.enabled && !row.mcpServerIds.length));
-  t.diagnostic('Store fixture: open mobile Ship');
-  const page = await fx.page('/ship?app=' + id);
+  t.diagnostic('Store fixture: open mobile Secrets');
+  const page = await fx.page('/secrets?app=' + id);
   const panel = page.getByRole('region', { name: 'Google Play' });
   const button = name => panel.getByRole('button', { name, exact: true });
   t.diagnostic('Store fixture: select Play plugin and save synthetic key');
@@ -95,7 +95,7 @@ test('Mobile Ship pins independent skills and protects keys, approvals and both 
   await panel.getByLabel('Synthetic store key', { exact: true }).fill(key);
   await button('Save key').click();
   await button('Rotate key').waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Download ZIP' }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Download web ZIP' }).count(), 0);
   assert.equal((await fx.request('shipping.download', { id })).ok, false);
   assert.equal((await status(apple)).version, null);
   assert.equal((await catalog.installed(pins[apple]['0.1.0']))[0].enabled, false);
