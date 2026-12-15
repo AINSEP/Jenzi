@@ -68,7 +68,11 @@ export function createAssistantBridge(portPlan: PortPlan, scopeOf: (input: { run
           return {
             url: `http://${host}:${boundPort}`,
             close: () => new Promise<void>((resolve, reject) => {
-              server.close((error) => { release(); error ? reject(error) : resolve(); });
+              server.close((error) => {
+                release();
+                if (error) reject(error);
+                else resolve();
+              });
               server.closeAllConnections();
             }),
           };
