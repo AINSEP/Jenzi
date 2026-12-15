@@ -102,6 +102,34 @@ export const expoFacesFiles: Files = {
   'mobile/index.js': expoAppFiles['index.js']!,
 };
 
+// Keep the editable example separate from the scaffold used for user- and agent-written screens.
+export const phoneSwitch = '<Switch label="Quiet mode" value={quiet} onValueChange={setQuiet} />';
+export const phoneStarter: Files = {
+  ...expoFacesFiles,
+  'core/ports.ts': corePorts,
+  'core/hooks.ts': `import { useState } from 'react';
+
+export function useQuietMode() {
+  return useState(false);
+}
+`,
+  'mobile/src/App.tsx': `import { Column, Host, Switch, Text } from '@expo/ui';
+import { useQuietMode } from '../../core/hooks';
+
+export default function App() {
+  const [quiet, setQuiet] = useQuietMode();
+  return (
+    <Host style={{ flex: 1, padding: 24 }}>
+      <Column spacing={12}>
+        ${phoneSwitch}
+        <Text>{quiet ? 'Sounds off' : 'Sounds on'}</Text>
+      </Column>
+    </Host>
+  );
+}
+`,
+};
+
 const todoHooks = `import { useState } from 'react';
 
 type Task = { id: number; title: string; done: boolean };

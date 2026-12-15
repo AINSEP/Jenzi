@@ -6,6 +6,14 @@ import { appFaces, faceEntryFiles, facesManifestPath, FacesManifestError, type A
 
 type Starter = Record<string, string>;
 
+async function writeStarter(root: string, files: Starter) {
+  for (const [path, content] of Object.entries(files)) {
+    const target = join(root, path);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, content, { flag: 'wx' });
+  }
+}
+
 async function readFaces(filesDir: string, platform: AppPlatform): Promise<{ present: boolean; faces?: AppFaces; facesError?: string }> {
   let text: string;
   try {
@@ -70,7 +78,8 @@ export function createAppDirectory(dataDir: string, { starters, invalid }: {
     return apps.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
-  async function create(name: string, platform: AppPlatform, initialize?: (id: string, root: string) => Promise<void>): Promise<AppSummary> {
+  async function create(name: string, platform: AppPlatform,
+    initialize?: ((id: string, root: string) => Promise<void>) | { starter: Starter }): Promise<AppSummary> {
     const app = { id: randomUUID(), name, platform, createdAt: new Date().toISOString() };
     const directory = location(app.id);
     if (initialize) {
@@ -80,7 +89,8 @@ export function createAppDirectory(dataDir: string, { starters, invalid }: {
       try {
         const root = join(directory, 'files');
         await mkdir(root);
-        await initialize(app.id, root);
+        if (typeof initialize === 'function') await initialize(app.id, root);
+        else await writeStarter(root, initialize.starter);
         await writeJsonFileAtomicAsync({ filePath: join(directory, 'app.json'), data: app });
         return app;
       } catch (error) {
@@ -90,14 +100,7 @@ export function createAppDirectory(dataDir: string, { starters, invalid }: {
     }
     await mkdir(directory, { recursive: true });
     const provisionStarter = starters[platform];
-    if (provisionStarter) {
-      const starter = await provisionStarter();
-      await Promise.all(Object.entries(starter).map(async ([path, content]) => {
-        const target = join(directory, 'files', path);
-        await mkdir(dirname(target), { recursive: true });
-        await writeFile(target, content, { flag: 'wx' });
-      }));
-    }
+    if (provisionStarter) await writeStarter(join(directory, 'files'), await provisionStarter());
     await writeFile(join(directory, 'app.json'), JSON.stringify(app), { flag: 'wx' });
     return app;
   }

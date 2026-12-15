@@ -97,6 +97,10 @@ for (const platform of Object.keys(patches)) test('lobby writes, builds, lands a
   assert.ok(JSON.stringify(app).length < 12_000);
   assert.equal(app.guidance.includes('renders real native UI from React'), platform !== 'react');
   assert.equal(app.guidance.includes('Before picking any UI component, check'), platform !== 'react');
+  if (platform === 'expo') {
+    assert.deepEqual(toolOutput(results[1], 'workspace.read').files, [], 'Planning must start empty');
+    assert.match(app.guidance, /<Switch label="Quiet mode" value=\{quiet\} onValueChange=\{setQuiet\}/);
+  }
   assert.match(app.guidance, /Required guide excerpts/);
   assert.doesNotMatch(app.guidance, /could not be loaded/);
   assert.match(app.guidance, /Business logic\*\* owns decisions/);

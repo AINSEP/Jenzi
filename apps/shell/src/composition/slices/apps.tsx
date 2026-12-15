@@ -6,7 +6,7 @@ import { workspacePath } from '../../shared/paths';
 
 const port: AppsPort = {
   list: signal => invoke('apps.list', {}, signal),
-  create: (name, platform) => invoke('apps.create', { name, platform }),
+  create: (name, platform) => invoke('apps.create', { name, platform, ...(platform === 'expo' && { phoneStarter: true }) }),
   rename: (id, name) => invoke('apps.rename', { id, name }),
   remove: id => invoke('apps.delete', { id }),
 };

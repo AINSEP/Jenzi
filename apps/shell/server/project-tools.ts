@@ -21,7 +21,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { LocalAccessPolicy } from './local-access.ts';
 import { randomBytes } from 'node:crypto';
 import { bindExpoPreview, bindWorkspacePreview, buildCheck, ExpoSetupRequired, InvalidBoardCommand, phoneCaptureHtml, stopLivePhonePreview, type LinkedPreviewListeners } from './composition/slices/preview.ts';
-import { bindAppDirectory } from './composition/slices/apps.ts';
+import { bindAppDirectory, newPhoneStarter } from './composition/slices/apps.ts';
 import { bindSecrets } from './composition/slices/secrets.ts';
 import { createAppearance } from './composition/slices/appearance.ts';
 import { bindDesignTools, bindTrash, designCapabilities, type DesignTools, type DesignTurn } from './composition/slices/trash.ts';
@@ -39,7 +39,7 @@ import { sameRepairRevision, type PreviewRepairTurn } from './preview-repair.ts'
 import { checkAppCode } from './app-code-checks.ts';
 import { maxPreviewErrorLength, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { createProjects, isSourcePath, maxProjectFiles, maxSourceBytes } from './projects.ts';
-import { offlineTodoFiles } from './starter.ts';
+import { offlineTodoFiles, phoneSwitch } from './starter.ts';
 
 export class BadRequest extends Error {}
 
@@ -415,10 +415,11 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     return save({ id, revision: current.revision, files: offlineTodoFiles() }, signal, false, turnId);
   }
 
-  function createApp(input: Record<string, unknown>) {
+  function createApp(input: Record<string, unknown>, phoneStarter = false) {
     const name = string(input.name, 80).trim();
     if (!name) throw new BadRequest('Enter an app name.');
-    return apps.create(name, platform(input.platform) ?? 'react');
+    const target = platform(input.platform) ?? 'react';
+    return apps.create(name, target, target === 'expo' && phoneStarter ? newPhoneStarter() : undefined);
   }
 
   /** Bind the shot to trusted workspace state, never a model-provided URL, revision or window. */
@@ -479,7 +480,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         const app = await apps.find(input.id);
         return projects.changeFace(app.id, 'undo', signal, revision(input.revision));
       }
-      case 'apps.create': return createApp(input);
+      case 'apps.create': return createApp(input, input.phoneStarter === true);
       case 'apps.rename': {
         const name = string(input.name, 80).trim();
         if (!name) throw new BadRequest('Enter an app name.');
@@ -638,7 +639,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }
     const starter = {
       react: 'Empty React app. Write web/src/App.jsx or web/src/main.jsx and put shared logic in core/.',
-      expo: 'Empty Expo app. Write mobile/src/App.tsx and core/hooks.ts together.',
+      expo: 'Empty Expo app. Write mobile/src/App.tsx and core/hooks.ts together. For example, import Host and Switch from @expo/ui, bind [quiet, setQuiet] with useState(false) and put this inside Host: ' + phoneSwitch,
       linked: 'Both starts with a task list. Read and replace the sample views in web/src/App.tsx and mobile/src/App.tsx and their shared rules in core/. Preserve pinned manifests and entry points.',
       vue: 'Use the existing Vue layout under src/.',
     };

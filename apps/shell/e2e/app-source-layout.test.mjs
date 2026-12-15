@@ -99,4 +99,36 @@ test('new Web and Mobile apps start on web/, mobile/ and core/, and a src/ app s
   assert.deepEqual(Object.keys(source.files).sort(), ['core/hooks.ts', 'mobile/src/App.tsx']);
   await page.goto(`${shell.url}/workspace?app=${mobile}&tab=code`);
   await page.getByRole('textbox', { name: 'Editor for mobile/src/App.tsx' }).waitFor();
+
+  // The New app form provisions the complete example, with no manual first save.
+  await page.goto(shell.url + '/apps');
+  await page.getByRole('button', { name: 'New app', exact: true }).click();
+  const form = page.getByRole('form', { name: 'New app', exact: true });
+  await form.getByRole('textbox', { name: 'App name' }).fill('Switch starter');
+  await form.getByRole('radio', { name: 'React Native (Expo)', exact: true }).check();
+  await form.getByRole('button', { name: 'Create app', exact: true }).click();
+  await page.waitForURL(shell.url + '/workspace?app=*');
+  const id = new URL(page.url()).searchParams.get('app');
+  assert.ok(id && id !== mobile);
+  const { files, platform, revision } = await call('workspace.read_source', { id });
+  assert.equal(platform, 'expo');
+  assert.deepEqual(Object.keys(files).sort(), ['__tests__/e2e/README.md', '__tests__/integration/README.md',
+    '__tests__/unit/README.md', 'core/hooks.ts', 'core/ports.ts', 'jenzi-check.mjs', 'jenzi.json', 'mobile/app.json',
+    'mobile/index.js', 'mobile/package.json', 'mobile/src/App.tsx', 'oxlint.json', 'package.json', 'tsconfig.json']);
+  const pkg = JSON.parse(files['package.json']);
+  assert.equal(pkg.scripts.check, 'node jenzi-check.mjs');
+  assert.equal(pkg.dependencies['@expo/ui'], '~58.1.0');
+  for (const name of ['eslint', 'oxlint', 'dependency-cruiser']) {
+    assert.ok(pkg.devDependencies[name]);
+    assert.equal(pkg.dependencies[name], undefined);
+  }
+  assert.match(files['mobile/index.js'], /import App from '\.\/src\/App'/);
+  assert.match(files['core/hooks.ts'], /useState\(false\)/);
+  const screen = files['mobile/src/App.tsx'];
+  assert.match(screen, /import \{[^}]*Switch[^}]*\} from '@expo\/ui'/);
+  assert.match(screen, /<Host[\s\S]*<Switch label="Quiet mode" value=\{quiet\} onValueChange=\{setQuiet\}/);
+  assert.match(screen, /quiet \? 'Sounds off' : 'Sounds on'/);
+  const checked = await call('workspace.check_code', { id });
+  assert.equal(checked.revision, revision.revisionId);
+  assert.equal(checked.ok, true, checked.output);
 });

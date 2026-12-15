@@ -113,7 +113,7 @@ export type Operations = DesignOperations & ChatOperations & {
   'shipping.push_plan': { input: { id: string; windowId: string; repo: string; branch?: string }; output: Awaited<ReturnType<ShippingBackupPort['plan']>> };
   'apps.add_face': { input: { id: string; face: 'web' | 'mobile' }; output: WorkspaceSnapshot };
   'apps.remove_added_face': { input: { id: string; revision: RevisionToken }; output: WorkspaceSnapshot };
-  'apps.create': { input: { name: string; platform?: AppPlatform }; output: AppSummary };
+  'apps.create': { input: { name: string; platform?: AppPlatform; phoneStarter?: boolean }; output: AppSummary };
   'workspace.read': { input: { id: string }; output: Pick<WorkspaceSource, 'files' | 'platform'> };
   'workspace.turns': { input: { id: string }; output: WorkspaceTurn[] };
   'workspace.undo_turn': {
