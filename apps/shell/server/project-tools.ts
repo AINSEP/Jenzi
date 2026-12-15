@@ -1,4 +1,4 @@
-import { agentWriteBatchError } from './write-batch.ts';
+import { agentWriteBatchError, maxAgentBatchFiles } from './write-batch.ts';
 import { createAppTests } from './app-tests.ts';
 import { testPaths } from './app-test-layout.ts';
 import { appTestWarning } from '../src/shared/contracts.ts';
@@ -38,7 +38,7 @@ import type { PortPlan } from './port-plan.ts';
 import { sameRepairRevision, type PreviewRepairTurn } from './preview-repair.ts';
 import { checkAppCode } from './app-code-checks.ts';
 import { maxPreviewErrorLength, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
-import { createProjects, isSourcePath, maxProjectFiles, maxSourceBytes } from './projects.ts';
+import { createProjects, isSourcePath, maxSourceBytes } from './projects.ts';
 import { offlineTodoFiles, phoneSwitch } from './starter.ts';
 
 export class BadRequest extends Error {}
@@ -60,11 +60,13 @@ const filesInput = {
   type: 'array',
   description: 'Complete source files. Each entry has a project source path and its full text content.',
   minItems: 1,
-  maxItems: maxProjectFiles,
+  maxItems: maxAgentBatchFiles,
   items: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } },
     required: ['path', 'content'], additionalProperties: false },
 } as const;
-const pathsInput = { type: 'array', minItems: 1, maxItems: maxProjectFiles, items: { type: 'string' } } as const;
+// Raising storage capacity must not enlarge a single deletion approval.
+const maxDeleteFiles = 48;
+const pathsInput = { type: 'array', minItems: 1, maxItems: maxDeleteFiles, items: { type: 'string' } } as const;
 const trashTargets = { type: 'array', items: { type: 'object', properties: { entityType: { type: 'string' },
   entityId: { type: 'string' } }, required: ['entityType', 'entityId'], additionalProperties: false } } as const;
 const trashIds = { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 500 } as const;
@@ -237,9 +239,21 @@ function fileEntries(value: unknown): unknown[] {
   return Array.isArray(value) ? value : Object.entries(object(value)).map(([path, content]) => ({ path, content }));
 }
 
+// Report how to split a call before the gateway can replace that advice with a generic schema error.
+function normalizeWriteBatch({ input }: { input: Readonly<Record<string, unknown>> }) {
+  if (input.files && typeof input.files === 'object') {
+    const oversized = agentWriteBatchError(fileEntries(input.files));
+    if (oversized) throw new ToolInputNormalizationError({ message: oversized });
+  }
+  return { input, notes: [] };
+}
+
 /** Validate the whole batch before the project can build or save any file. */
-function sourceFiles(files: unknown[]): Files {
-  if (!files.length || files.length > maxProjectFiles) throw new BadRequest('Provide a non-empty batch of project files.');
+function sourceFiles(files: unknown[], editorSave = false): Files {
+  if (!files.length) throw new BadRequest('Provide a non-empty batch of project files.');
+  // Only the editor constructs a single entry itself and uses the per-file byte limit below.
+  const oversized = editorSave ? undefined : agentWriteBatchError(files);
+  if (oversized) throw new BadRequest(oversized);
   const paths = new Set<string>();
   return Object.fromEntries(files.map((entry) => {
     const { path, content, ...extra } = object(entry);
@@ -400,7 +414,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
 
   async function save(input: Record<string, unknown>, signal: AbortSignal, editorSave = false, turnId?: string) {
     const id = string(input.id, 36);
-    const patch = sourceFiles(editorSave ? [{ path: input.path, content: input.content }] : fileEntries(input.files));
+    const patch = editorSave ? sourceFiles([{ path: input.path, content: input.content }], true)
+      : sourceFiles(fileEntries(input.files));
     const workspace = await projects.update({
       id, expectedRevision: revision(input.revision), patch,
       requestedPlatform: editorSave ? undefined : platform(input.platform), signal, editorSave, turnId,
@@ -672,10 +687,6 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if ((scope.previewRepair && !repairTools.has(tool)) || !availableIn(tool, Boolean(workspace))) throw new BadRequest('Tool unavailable in this chat.');
     const input = (tool === 'workspace.write_files' || tool === 'apps.add_face') && args.files !== undefined
       ? { ...args, files: fileEntries(args.files) } : args;
-    if ((tool === 'workspace.write_files' || tool === 'apps.add_face') && Array.isArray(input.files)) {
-      const oversized = agentWriteBatchError(input.files);
-      if (oversized) throw new BadRequest(oversized);
-    }
     const error = findCapabilityInputError({ capability: catalogEntry(tool).capability, input });
     if (error) throw new BadRequest(error);
     if (isPluginsTool(tool) || isAgentPluginTool(tool)) return dispatch(tool, input, signal);
@@ -892,7 +903,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   }
 
   function deletionPaths(value: unknown) {
-    if (!Array.isArray(value) || !value.length || value.length > maxProjectFiles
+    if (!Array.isArray(value) || !value.length || value.length > maxDeleteFiles
       || value.some(path => typeof path !== 'string' || !isSourcePath(path)) || new Set(value).size !== value.length) {
       throw new ToolInputNormalizationError({ message: 'Provide distinct editable source paths to delete.' });
     }
@@ -1029,7 +1040,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
           inputSchema: tool === 'workspace.write_files' ? {
             ...capability.inputSchema,
             properties: { ...capability.inputSchema.properties, files: { description: filesInput.description, anyOf: [
-              filesInput, { type: 'object', minProperties: 1, maxProperties: maxProjectFiles, additionalProperties: { type: 'string' } },
+              filesInput, { type: 'object', minProperties: 1, maxProperties: maxAgentBatchFiles, additionalProperties: { type: 'string' } },
             ] } },
           } : capability.inputSchema,
           readOnly: capability.risk === 'read', inputExample: capability.inputExample,
@@ -1039,6 +1050,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
           timeoutMs: tool === 'shipping.push' || tool === 'shipping.publish' ? 275_000
             : tool === 'shipping.publish_plan' || tool.startsWith('workspace.') || tool === 'expo.dev_build' || tool === 'expo.dev_build_status'
               ? 150_000 : 30_000 },
+        ...(tool === 'workspace.write_files' || tool === 'apps.add_face' ? { normalizeInput: normalizeWriteBatch } : {}),
         policy: { async authorize({ principal, run, input }) {
           const scope = scoped(run.id);
           if (principal.id !== principalId || !scope) return 'deny';
