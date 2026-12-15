@@ -12,7 +12,9 @@ export function redactPreviewMessage(text, limit) {
     .replace(/(^|[\s(])(?:[a-z]:[\\/]|\/)[^\s"'<>]+/gi, '$1[path]')
     .replace(/\b(authorization\s*:\s*)(?:bearer\s+)?[^\s,;]+/gi, '$1[redacted]')
     .replace(/\b((?:[\w-]*[_-])?(?:api[_-]?key|token|secret|password)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, '$1[redacted]')
-    .replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, limit);
+    // This function is serialized into the preview. Keep the ASCII-only check self-contained.
+    .replace(/\p{Cc}/gu, char => char.charCodeAt(0) <= 0x7f ? ' ' : char)
+    .trim().slice(0, limit);
 }
 
 /**
