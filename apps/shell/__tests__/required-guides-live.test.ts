@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { bundledGuidanceIds, loadJenziGuidance, seedJenziGuidance } from '../server/agent-guidance.ts';
+import { bundledGuidanceIds, jiniGuidanceIds, loadJenziGuidance, seedJenziGuidance } from '../server/agent-guidance.ts';
 
 const require = createRequire(import.meta.url);
 const pluginsDir = dirname(dirname(require.resolve('@jini-ai/agent-plugins/react')));
@@ -13,7 +13,8 @@ it('matches all installed guide files against the published catalog, including p
   const catalog = require('@jini-ai/plugin-catalog/catalog') as {
     kind: string; id: string; packageName: string; version: string; pluginVersion: string; expectedDigests: Record<string, string>;
   }[];
-  for (const id of bundledGuidanceIds.filter(id => id !== 'how-jenzi-works')) {
+  expect(bundledGuidanceIds).toEqual(['how-jenzi-works', 'github', 'cloudflare-pages', ...jiniGuidanceIds]);
+  for (const id of jiniGuidanceIds) {
     const row = catalog.find(entry => entry.kind === 'agent' && entry.id === id);
     expect(row, id).toMatchObject({ version: '0.7.21', packageName: '@jini-ai/agent-plugins' });
     const folder = join(pluginsDir, id);
@@ -31,6 +32,11 @@ it('matches all installed guide files against the published catalog, including p
 it('puts the real guide text into an app turn for react and expo', async () => {
   const seed = await seedJenziGuidance({ dataDir: mkdtempSync(join(tmpdir(), 'jenzi-guides-')) });
   expect([...seed.pinned.keys()].sort()).toEqual([...bundledGuidanceIds].sort());
+  for (const id of ['github', 'cloudflare-pages']) {
+    const manifest = JSON.parse(readFileSync(new URL(`../server/guides/${id}/plugin.json`, import.meta.url), 'utf8'));
+    expect(manifest).toMatchObject({ name: id, version: '0.1.0' });
+    expect(seed.pinned.get(id)?.version).toBe(manifest.version);
+  }
   expect(seed.pinned.get('software-engineering')?.version).toBe('0.4.3');
   const guidance = await loadJenziGuidance({ seed, ownerId: 'jenzi-operator' });
   for (const platform of ['react', 'expo']) {

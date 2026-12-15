@@ -33,7 +33,8 @@ const design = {
 const guide = { pluginId: 'how-jenzi-works', version: '1.12.10' } as const;
 const github = { pluginId: 'github', version: '0.1.0', enabled: true } as const;
 const cloudflare = { pluginId: 'cloudflare-pages', version: '0.1.0', enabled: true } as const;
-export const bundledGuidanceIds = [guide, github, cloudflare, ...jiniPins, design].map(({ pluginId }) => pluginId);
+export const jiniGuidanceIds = [...jiniPins, design].map(({ pluginId }) => pluginId);
+export const bundledGuidanceIds = [guide.pluginId, github.pluginId, cloudflare.pluginId, ...jiniGuidanceIds];
 const require = createRequire(import.meta.url);
 
 const navigation: Partial<Record<string, string>> = {
