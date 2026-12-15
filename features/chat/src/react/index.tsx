@@ -4,7 +4,7 @@ import type { ChatDockPorts } from './ports';
 export type { ChatDockPorts } from './ports';
 export { DockKit } from './kit';
 export { ToolConfirmationCard } from './tool-confirmation';
-import { createContext, useContext, useRef } from 'react';
+import { createContext, useContext, useMemo, useRef, useState } from 'react';
 import { bindAssistantDockShell, type AssistantDockBinding } from '@jini-ai/admin/shell/components/AssistantDock/AssistantDock.binding';
 import { DockHeader } from '@jini-ai/admin/shell/components/AssistantDock/DockHeader';
 import { DockHeaderTip } from '@jini-ai/admin/shell/components/AssistantDock/DockHeaderTip';
@@ -18,8 +18,10 @@ import {
 import { ChatPane, type ChatPaneProps, type UseChatPaneOptions } from '@jini-ai/chat/react/chat-pane';
 import { RemixIcon } from '@jini-ai/ui';
 import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
+import { Button } from '@jini-ai/ui-kit/react';
 import '@jini-ai/chat/react/styles/chat-settings.css';
 import { AgyApprovalCard } from './agy-approval';
+import { RetryTurnSlot, type RetryTurn } from './retry-turn';
 import { ToolConfirmationCard } from './tool-confirmation';
 import { bindScopedThread, createRuntimeAccess, useAgyApproval, useConfirmationOffer, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
 import { isDesktop, createNativeFolderPickerDeps, useScopedFolderDrop } from './folders';
@@ -68,9 +70,30 @@ function useDockChatPane(options: UseChatPaneOptions) {
   return useScopedChatPane(appId, options, engine.waitForSave, repairSender, chats.opening);
 }
 
+function RetryTurnNotice() {
+  const slot = useContext(RetryTurnSlot);
+  const [busy, setBusy] = useState(false);
+  const turn = slot?.turn;
+  if (!turn) return null;
+  return <div className="jenzi-chat-retry">
+    <span>The last reply did not finish.</span>
+    <Button variant="secondary" agentHandle={false} disabled={busy} onPress={() => {
+      setBusy(true);
+      void turn.run().catch(error => console.error('Jenzi could not retry the reply', error)).finally(() => setBusy(false));
+    }}>Retry</Button>
+  </div>;
+}
+
 function ScopedChatPane(props: ChatPaneProps) {
   const { chats } = useDockHost();
-  return <ChatPane {...props} disabled={props.disabled || !!chats.opening} useChatPaneHook={useDockChatPane} />;
+  const [turn, setTurn] = useState<RetryTurn | null>(null);
+  const slot = useMemo(() => ({ turn, publish: setTurn }), [turn]);
+  return <RetryTurnSlot.Provider value={slot}>
+    <div className="jenzi-chat-pane-shell">
+      <RetryTurnNotice />
+      <ChatPane {...props} disabled={props.disabled || !!chats.opening} useChatPaneHook={useDockChatPane} />
+    </div>
+  </RetryTurnSlot.Provider>;
 }
 
 function DockTitle({ displayTitle, ...props }: Parameters<typeof ConversationTitle>[0]) {

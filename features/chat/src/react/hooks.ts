@@ -1,7 +1,8 @@
 import { engineNames, type ChatInvoke, type PreviewRepairIntent, type WindowEvent } from '../contract.ts';
 import type { ChatDockPorts, ConfirmationTransport, Landing } from './ports';
+import { RetryTurnSlot, retryTurnText, type RetryTurn } from './retry-turn';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CHAT_DISPLAY_KEYS, readChatDisplayPreferences } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
 import { PREFER_SUBAGENTS_KEY, REPLY_LENGTH_KEY, readAssistantRuntimePreferences } from '@jini-ai/admin/shell/components/AssistantDock/assistant-runtime-preferences';
 import { CHAT_AGENT_PLUGINS_KEY, readChatAgentPlugins } from '@jini-ai/admin/shell/components/AssistantDock/chat-agent-plugin-preferences';
@@ -71,6 +72,22 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
     ? newChatDrafts.get(scope) ?? options.initialDraft : options.initialDraft });
   const latest = useRef(pane);
   latest.current = pane;
+  // A restarted shell ends the open turn as failed. Offer one explicit resend of its
+  // user message instead of leaving the owner to retype it; never resend on our own.
+  const retrySlot = useContext(RetryTurnSlot);
+  const retryText = opening ? undefined : retryTurnText(pane.conversation.messages);
+  const retryTurn = useMemo<RetryTurn | null>(() => retryText ? {
+    text: retryText,
+    async run() {
+      const current = latest.current;
+      const { draft } = current.composer;
+      await current.sendPrompt(retryText);
+      // 0.7.8 clears an unchanged composer after a successful programmatic send.
+      if (draft && latest.current.composer.draft === draft) latest.current.composer.setDraft(draft);
+    },
+  } : null, [retryText]);
+  const publishRetry = retrySlot?.publish;
+  useEffect(() => { publishRetry?.(retryTurn); }, [publishRetry, retryTurn]);
   useLayoutEffect(() => {
     if (!appId || !repairSender) return;
     const sendRepair: SendPreviewRepair = async (viewId, offer) => {
