@@ -19,6 +19,17 @@ function assertPassed(output) {
   assert.match(output.trimEnd(), /Code checks passed · \d+ source files\.$/);
 }
 
+async function clickTool(page, fx, name, tool) {
+  const [response] = await Promise.all([
+    page.waitForResponse(r => r.url() === fx.url + '/api/tools/call' && r.request().postDataJSON()?.tool === tool,
+      { timeout: 50_000 }),
+    page.getByRole('button', { name, exact: true }).click(),
+  ]);
+  const result = await response.json();
+  assert.equal(response.status(), 200, tool + ': ' + (result.error ?? response.statusText()));
+  return result;
+}
+
 test('new app code checks run on the saved revision in the workspace, delegated tool and exported application',
   { timeout: 220_000 }, async t => {
     const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
@@ -41,9 +52,12 @@ test('new app code checks run on the saved revision in the workspace, delegated 
     assert.match(cli.stdout, /Code checks passed/);
     assertPassed(cli.stdout);
     const page = await fx.page('/workspace?app=' + id + '&tab=code');
-    await page.getByRole('button', { name: 'Check code', exact: true }).click();
-    await page.getByText(/Code checks passed/).first().waitFor({ timeout: 45_000 });
-    await page.locator('.code-check-result').filter({ hasText: localScope }).waitFor();
+    const workspace = await clickTool(page, fx, 'Check code', toolId);
+    assert.equal(workspace.ok, true, workspace.output);
+    assert.equal(workspace.revision, source.revision.revisionId);
+    assertPassed(workspace.output);
+    await page.locator('.code-check-result').filter({ hasText: localScope })
+      .filter({ hasText: /Code checks passed/ }).waitFor();
     const { results } = await fx.turn([{ toolId, input: {}, read: true }], id);
     const checked = toolOutput(results[0], toolId);
     assert.equal(checked.ok, true, checked.output);
@@ -125,17 +139,7 @@ test('Add code checks preserves an existing 48-file app and checks the expanded 
   assert.equal(Object.keys(before.files).length, 48);
   assert.deepEqual(before.files, original);
   const page = await fx.page('/workspace?app=' + id + '&tab=code');
-  async function clickTool(name, tool) {
-    const [response] = await Promise.all([
-      page.waitForResponse(r => r.url() === fx.url + '/api/tools/call' && r.request().postDataJSON()?.tool === tool,
-        { timeout: 50_000 }),
-      page.getByRole('button', { name, exact: true }).click(),
-    ]);
-    const result = await response.json();
-    assert.equal(response.status(), 200, tool + ': ' + (result.error ?? response.statusText()));
-    return result;
-  }
-  const added = await clickTool('Add code checks', 'workspace.add_code_checks');
+  const added = await clickTool(page, fx, 'Add code checks', 'workspace.add_code_checks');
   const after = await read();
   assert.notEqual(after.revision.revisionId, before.revision.revisionId);
   assert.equal(added.revision.revisionId, after.revision.revisionId);
@@ -146,7 +150,7 @@ test('Add code checks preserves an existing 48-file app and checks the expanded 
   assert.deepEqual(JSON.parse(after.files['package.json']), { ...pkg, scripts: { ...pkg.scripts, check: 'node ' + script }, devDependencies });
   const trusted = await readFile(new URL('../../../examples/linked-task-list/jenzi-check.mjs', import.meta.url), 'utf8');
   assert.deepEqual(after.files, { ...sources, 'package.json': after.files['package.json'], [script]: trusted });
-  const checked = await clickTool('Check code', toolId);
+  const checked = await clickTool(page, fx, 'Check code', toolId);
   assert.equal(checked.ok, true, checked.output);
   assert.equal(checked.revision, after.revision.revisionId);
   await page.locator('.code-check-result').filter({ hasText: /Code checks passed · 47 source files\./ }).waitFor();
