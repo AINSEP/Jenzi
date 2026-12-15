@@ -78,7 +78,10 @@ test('scripted agent finishes on its saved result, once and only in the caller',
   }
   const preview = caller.getByRole('tabpanel', { name: 'Preview' });
   await caller.getByRole('tab', { name: 'Code' }).click();
-  await caller.getByRole('button', { name: 'App.tsx' }).click();
+  const code = caller.getByRole('tabpanel', { name: 'Code' });
+  const appFile = code.getByRole('treeitem', { name: 'App.tsx', exact: true })
+    .and(code.getByTitle('web/src/App.tsx', { exact: true }));
+  await appFile.click();
   const before = await endsOn('Change the button text', [
     context, writes({ 'web/src/App.tsx': label('Updated button') }), open({ appId: id, tab: 'Preview' }),
   ], workspace + '&tab=preview');
@@ -91,9 +94,8 @@ test('scripted agent finishes on its saved result, once and only in the caller',
   await endsOn('Edit App.tsx', [
     writes({ 'web/src/App.tsx': label('Edited in Code') }), open({ appId: id, tab: 'Code', file: 'web/src/App.tsx' }),
   ], workspace + '&tab=code&file=web%2Fsrc%2FApp.tsx');
-  const code = caller.getByRole('tabpanel', { name: 'Code' });
-  await code.getByRole('button', { name: 'App.tsx' }).waitFor();
-  assert.equal(await code.getByRole('button', { name: 'App.tsx' }).getAttribute('aria-current'), 'true');
+  await appFile.waitFor();
+  assert.equal(await appFile.getAttribute('aria-selected'), 'true');
   assert.equal(await code.getByRole('textbox', { name: 'Editor for web/src/App.tsx' }).inputValue(), label('Edited in Code'));
 
   const board = await call('design.board.create', { id, title: 'Result design board' });

@@ -55,25 +55,53 @@ test('The Code tab says it is loading, not "No files yet", while the source is s
   assert.equal(await page.getByText('No files yet').count(), 0, 'A pane that is still reading must not claim there are no files');
   assert.equal(await page.getByText('Generated files appear here.').count(), 0, 'The empty-pane hint must wait for the read to finish');
   held.resolve();
-  await files.getByRole('button', { name: 'src/App.jsx', exact: true }).click();
+  const tree = files.getByRole('tree', { name: 'Project files', exact: true });
+  const folder = tree.getByRole('treeitem', { name: 'src', exact: true });
+  const entry = tree.getByRole('treeitem', { name: 'App.jsx', exact: true });
+  await entry.click();
   assert.equal(await page.getByText('Loading files…').count(), 0);
+  assert.equal(await entry.getAttribute('title'), 'src/App.jsx');
+  assert.equal(await entry.getAttribute('aria-selected'), 'true');
+  assert.equal(await entry.getAttribute('aria-level'), '2');
+  assert.equal(await folder.getAttribute('aria-expanded'), 'true');
+  assert.equal(await tree.locator('[tabindex="0"]').count(), 1);
+  await entry.press('ArrowLeft');
+  await folder.and(tree.locator(':focus')).waitFor();
+  await page.keyboard.press('ArrowLeft');
+  await entry.waitFor({ state: 'hidden' });
+  assert.equal(await folder.getAttribute('aria-expanded'), 'false');
+  await page.keyboard.press('ArrowRight');
+  await entry.waitFor();
+  await page.keyboard.press('ArrowRight');
+  await entry.and(tree.locator(':focus')).waitFor();
+  assert.equal(await entry.getAttribute('aria-selected'), 'true');
 
   const code = page.getByRole('tabpanel', { name: 'Code' });
   const app = code.getByRole('textbox', { name: 'Editor for src/App.jsx' });
-  const next = files.getByRole('button', { name: longPath, exact: true });
+  const next = tree.getByRole('treeitem', { name: longPath.split('/').at(-1), exact: true });
+  assert.equal(await next.getAttribute('title'), longPath);
   await app.fill('// unsaved edit');
+  await next.focus();
+  await next.and(tree.locator('[tabindex="0"]')).waitFor();
   await next.press('Enter');
   await page.getByRole('alert').filter({ hasText: 'Save or discard your edit before switching files.' }).waitFor();
   assert.equal(await app.inputValue(), '// unsaved edit');
+  assert.equal(await entry.getAttribute('aria-selected'), 'true');
+  assert.equal(await next.getAttribute('aria-selected'), 'false');
   await code.getByRole('button', { name: 'Discard', exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await next.scrollIntoViewIfNeeded();
   await next.press('Enter');
   const selected = code.getByRole('textbox', { name: `Editor for ${longPath}` });
   await selected.waitFor();
+  assert.equal(await next.getAttribute('aria-selected'), 'true');
+  assert.equal(await code.locator('.editor-path').getAttribute('title'), longPath);
   assert.ok(await files.evaluate(node => node.scrollTop > 0 && node.scrollWidth <= node.clientWidth));
-  for (const label of [next.locator('span').last(), code.locator('.editor-path')]) {
-    assert.equal(await label.textContent(), longPath);
+  const name = next.locator('.jini-ui-file-tree__label');
+  const parent = folder.locator('.jini-ui-file-tree__label');
+  assert.equal([await parent.textContent(), await name.textContent()].join('/'), longPath);
+  assert.equal(await code.locator('.editor-path').textContent(), longPath);
+  for (const label of [name, code.locator('.editor-path')]) {
     assert.ok(await label.evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'The full path wraps without clipping');
   }
   const [left, text, panel] = await Promise.all([files.boundingBox(), selected.boundingBox(), code.boundingBox()]);

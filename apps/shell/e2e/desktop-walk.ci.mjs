@@ -129,17 +129,35 @@ async function verifyCodeLayout({ page, workbench, call, shots }) {
   const code = workbench.getByRole('tabpanel', { name: 'Code' });
   const files = code.getByRole('region', { name: 'Project files' });
   const { files: source } = await call('workspace.read_source');
-  const row = name => files.getByRole('button', { name, exact: true });
+  const tree = files.getByRole('tree', { name: 'Project files', exact: true });
+  const row = path => tree.getByRole('treeitem', { name: path.split('/').at(-1), exact: true })
+    .and(tree.getByTitle(path, { exact: true }));
+  // Walk every directory, including the three test folders whose files share one basename.
+  const directories = new Set();
+  for (const path of Object.keys(source)) {
+    const parts = path.split('/');
+    for (let depth = 1; depth < parts.length; depth++) directories.add(parts.slice(0, depth).join('/'));
+  }
+  for (const path of directories) {
+    const directory = row(path);
+    if (await directory.getAttribute('aria-expanded') === 'false') await directory.click();
+    await directory.and(tree.locator('[aria-expanded="true"]')).waitFor();
+  }
   for (const folder of ['unit', 'integration', 'e2e']) {
     await row(`__tests__/${folder}/README.md`).waitFor();
   }
-  const labels = await files.locator('button').allTextContents();
-  assert.deepEqual(labels.sort(), Object.keys(source).sort());
+  const leaves = await tree.locator('[role="treeitem"][aria-selected]').evaluateAll(nodes =>
+    nodes.map(node => ({ path: node.title, name: node.textContent })));
+  assert.deepEqual(leaves.map(file => file.path).sort(), Object.keys(source).sort());
+  for (const file of leaves) assert.equal(file.name, file.path.split('/').at(-1));
   const path = '__tests__/integration/README.md';
+  await row(path).focus();
+  await row(path).and(tree.locator('[tabindex="0"]')).waitFor();
   await row(path).press('Enter');
   const editor = code.getByRole('textbox', { name: `Editor for ${path}`, exact: true });
   await editor.waitFor();
-  assert.equal(await row(path).getAttribute('aria-current'), 'true');
+  assert.equal(await row(path).getAttribute('aria-selected'), 'true');
+  assert.equal(await tree.getByRole('treeitem', { selected: true }).count(), 1);
   assert.equal(await code.locator('.editor-path').textContent(), path);
   assert.equal(await editor.evaluate(node => node.readOnly), true);
   assert.equal(await editor.inputValue(), source[path]);
