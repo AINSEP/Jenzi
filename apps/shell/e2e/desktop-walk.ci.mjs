@@ -94,14 +94,32 @@ test('Electron owner window navigates Jenzi and saves a real Preview capture alo
   await settings.getByRole('tab', { name: 'About', selected: true }).waitFor();
   await page.screenshot({ path: join(shots, 'settings.png') });
   for (const [path, heading] of [['/appearance', 'Appearance'], ['/plugins', 'Plugins'], ['/agent-plugins', 'Agent plugins'],
-    ['/addons/skills', 'Skills'], ['/addons/integrations', 'Integrations'], ['/observability', 'Observability'], ['/trash', 'Trash']]) {
+    ['/addons/skills', 'Skills'], ['/addons/integrations', 'Integrations'], ['/observability', 'Observability']]) {
     await visit(path);
     await page.getByRole('main').getByRole('heading', { name: heading, exact: true }).first().waitFor();
   }
+  await visit('/trash');
+  const main = page.getByRole('main');
+  // Trash's h1 contains an InfoTip button. Its accessible name includes the coverage explanation.
+  const trashTitle = main.getByRole('heading', { level: 1 }).filter({ hasText: /^Trash\b/ });
+  await trashTitle.getByRole('button', { name: 'Deleted apps, Design boards and screens can be restored here.', exact: true }).waitFor();
+  const empty = main.getByText('The Trash is empty.', { exact: true });
+  await empty.waitFor();
+  const refreshed = page.waitForResponse(response => response.url() === origin + '/api/tools/call' &&
+    response.request().postDataJSON()?.tool === 'trash.list');
+  await main.getByRole('button', { name: 'Refresh', exact: true }).click();
+  const listing = await refreshed;
+  assert.equal(listing.status(), 200);
+  assert.deepEqual((await listing.json()).items, []);
+  await empty.waitFor();
   await visit('/secrets');
-  await page.getByRole('main').getByRole('combobox', { name: 'Scope' }).waitFor();
+  const scope = main.getByRole('combobox', { name: 'Scope', exact: true });
+  await scope.selectOption(id);
+  assert.equal(await scope.inputValue(), id);
   await visit('/chat');
-  await page.getByRole('region', { name: 'Chat', exact: true }).getByRole('button', { name: 'Chats', exact: true }).waitFor();
+  const chat = page.getByRole('region', { name: 'Chat', exact: true });
+  await chat.getByRole('button', { name: 'Chats', exact: true }).click();
+  await chat.getByTestId('conversation-menu').waitFor();
   assert.deepEqual(errors, []);
 });
 
