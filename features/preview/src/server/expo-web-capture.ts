@@ -20,14 +20,18 @@ export async function expoWebCapture({ files, modules, entry, core, screen }: {
     absWorkingDir: dirname(modules), write: false, bundle: true, platform: 'browser', jsx: 'automatic',
     minify: true, logLevel: 'silent', resolveExtensions: extensions, alias: { 'react-native': 'react-native-web' },
     define: { 'process.env.NODE_ENV': '"production"', 'process.env.EXPO_PUBLIC_BOARD_API': 'undefined', __DEV__: 'false' },
-    stdin: { resolveDir: dirname(modules), contents: `
-      import { AppRegistry } from 'react-native-web';
-      import App from 'jenzi-phone-entry';
-      AppRegistry.registerComponent('main', () => App);
-      AppRegistry.runApplication('main', { rootTag: document.getElementById('root') });
-    ` },
+    entryPoints: ['jenzi-phone-launcher'],
     plugins: [{ name: 'phone-source', setup(builder) {
-      builder.onResolve({ filter: /^jenzi-phone-entry$/, namespace: 'file' }, () => ({ path: entry, namespace: 'phone' }));
+      // stdin has no file namespace. Give only the trusted launcher access to the synthetic app entry.
+      builder.onResolve({ filter: /^jenzi-phone-launcher$/ }, ({ kind, path }) =>
+        kind === 'entry-point' ? { path, namespace: 'launcher' } : undefined);
+      builder.onLoad({ filter: /.*/, namespace: 'launcher' }, () => ({ resolveDir: dirname(modules), contents: `
+        import { AppRegistry } from 'react-native-web';
+        import App from 'jenzi-phone-entry';
+        AppRegistry.registerComponent('main', () => App);
+        AppRegistry.runApplication('main', { rootTag: document.getElementById('root') });
+      ` }));
+      builder.onResolve({ filter: /^jenzi-phone-entry$/, namespace: 'launcher' }, () => ({ path: entry, namespace: 'phone' }));
       builder.onResolve({ filter: /.*/, namespace: 'phone' }, ({ path, importer, kind }) => {
         const shared = importer.startsWith(core);
         if (shared && isCorePlatformImport(path)) return { errors: [{ text: coreImportError(path) }] };

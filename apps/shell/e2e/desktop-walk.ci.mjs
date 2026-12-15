@@ -222,8 +222,13 @@ async function captureExpoWeb(page, shots) {
   const { revision } = await call('workspace.read_source');
   await call('workspace.write_files', { revision, files: {
     'core/hooks.ts': 'export {};',
-    'mobile/src/App.tsx': `import {View, Text} from 'react-native';
-      export default function App(){ return <View style={{ backgroundColor: '#ff3300', flex: 1 }}><Text>Only mobile</Text></View>; }`,
+    'mobile/src/App.tsx': `import { View } from 'react-native';
+      import Title, { color } from './Title';
+      export default function App(){ return <View style={{ backgroundColor: color, flex: 1 }}><Title /></View>; }`,
+    'mobile/src/Title.tsx': `export const color = '#0000ff'; export default function Title(){ return null; }`,
+    'mobile/src/Title.web.tsx': `import { Host, Text } from '@expo/ui';
+      export const color = '#ff3300';
+      export default function Title(){ return <Host style={{ height: 40 }}><Text>Only mobile</Text></Host>; }`,
   } });
   const { id: boardId } = await call('design.board.create', { title: 'Expo web' });
   await page.goto(origin + '/workspace?app=' + id + '&tab=code');
