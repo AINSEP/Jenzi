@@ -197,10 +197,11 @@ Work through these in order. Commit as you go with `Root:` lines. Verify in clou
     - Add a "Check code" button and a `workspace.check_code` agent tool that run them, plus a `check` script in the app's package.json.
     - The how-jenzi-works guide tells the agent to run check_code before saying it's done, and to fix what it reports.
     - Ask the Jini steward, via the shared-lessons inbox, to drop "where the repository follows that convention" for new code. Do NOT rewrite Stillwave now. Existing apps get the tooling when they are opened, with an "Add code checks" prompt.
-13. Expo UI is never used (owner 12-14). Stillwave's mobile face imports only `react-native`: 0 imports of `@expo/ui`, even though the starter's package.json lists `@expo/ui ~58.1.0`. No guide in @jini-ai/agent-plugins mentions @expo/ui.
-    Root: neither the guide nor the starter shows it, so agents default to plain RN.
+13. Expo UI is never used (owner 12-14). Stillwave's mobile face imports only `react-native`: 0 imports of `@expo/ui`, even though the starter lists `@expo/ui ~58.1.0`.
+    CORRECTION: the guidance DOES exist. @jini-ai/agent-plugins 0.7.21 `expo-rn` has the skills `expo-ui` and `expo-native-ui`, which say "Before picking any UI component, check expo-ui first". It also has `expo-design-system`. Stillwave was built before Jenzi loaded these guide plugins: Jenzi was on 0.7.12/0.7.20, and the guide plugins only shipped in 0.7.21.
+    Root: Jenzi didn't load the expo-rn guide in phone-app turns.
     Fix:
-    - Add an Expo UI section to the expo-rn guide, through the Jini steward's inbox. It covers when to use `@expo/ui` native SwiftUI/Jetpack Compose components (switches, pickers, sliders, sheets, context menus) versus plain RN views, and the import paths per platform.
-    - The Expo starter shows one example.
-    - Add a real-AI check that a new phone app imports @expo/ui where a native control fits.
-    - Do NOT rewrite Stillwave.
+    - After the 0.7.21 bump, make sure every turn that touches `mobile/` loads expo-rn's `expo-ui` + `expo-native-ui` skills. This ties to item 7 (guides load in every turn).
+    - The Expo starter shows one @expo/ui control.
+    - Add a real-AI check that a new phone app imports @expo/ui for a native control: a switch, picker, slider or sheet.
+    - Do NOT rewrite Stillwave. No Jini guide change is needed.
