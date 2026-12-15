@@ -105,9 +105,23 @@
 .diff-pane section + section { margin-top: var(--space-4); }
 .diff-pane h2 { margin: 0 0 var(--space-2); font: var(--weight-strong) var(--text-xs)/1.5 var(--font-mono); overflow-wrap: anywhere; }
 .diff-pane h2 span { font-family: var(--font-ui); color: var(--muted); font-weight: var(--weight-body); }
+.diff-pane .jini-revision-diff-card { border: 1px solid var(--border); border-radius: var(--r-sm); overflow: hidden; }
+.diff-pane .jini-revision-diff-card__head {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  padding: var(--space-2); background: var(--surface);
+}
+.diff-pane .jini-revision-diff-card__head h2 { margin: 0; }
+.diff-pane .jini-revision-diff-card__head small { flex: none; color: var(--muted); }
 .diff-files { display: flex; gap: var(--space-2); }
 .diff-files > div { flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: var(--r-sm); overflow: hidden; }
 .diff-files pre { overflow: auto; margin: 0; padding: var(--space-2); font: var(--text-xs)/1.6 var(--font-mono); }
+.diff-files .diff-line { display: block; min-height: 1.6em; width: max-content; min-width: 100%; }
+.diff-files .diff-line::before {
+  content: attr(data-number) " " attr(data-mark); display: inline-block; width: 6ch; padding-inline-end: 1ch;
+  text-align: end; color: var(--muted); user-select: none;
+}
+.diff-before + pre .changed { background: var(--danger-bg); }
+.diff-after + pre .changed { background: var(--ok-bg); }
 .diff-caption { padding: var(--space-1) var(--space-2); font-weight: var(--weight-strong); }
 .diff-before { background: var(--danger-bg); color: var(--danger); }
 .diff-after { background: var(--ok-bg); color: var(--ok); }

@@ -1,5 +1,6 @@
-import { useCallback, useRef, type ComponentType, type ReactNode } from 'react';
-import { RemixIcon } from '@jini-ai/ui';
+import { memo, useCallback, useRef, type ComponentType, type ReactNode } from 'react';
+import { formatRevisionTimestamp, RemixIcon } from '@jini-ai/ui';
+import { fileDiff, type DiffRow } from './file-diff';
 import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button, TextField } from '@jini-ai/ui-kit/react';
 import { isEditableSourcePath, unverifiedUndoTitle, unverifiedUndoDescription, type AppSummary } from '../../shared/contracts';
@@ -83,6 +84,32 @@ function UndoConfirmation({ model, offer }: { model: Model; offer: NonNullable<M
   </dialog>;
 }
 
+function FileLines({ rows, side }: { rows: DiffRow[]; side: 'left' | 'right' }) {
+  return <pre>{rows.map((row, index) => {
+    const line = row[side];
+    return <span key={index} className={row.changed && line ? 'diff-line changed' : 'diff-line'}
+      data-number={line?.line} data-mark={row.changed && line ? (side === 'left' ? '−' : '+') : ''}>{line?.text}</span>;
+  })}</pre>;
+}
+
+// Jini's RevisionDiffCard is for pending proposals. These bytes already landed, so the only
+// action belongs to the saved turn. Keep exact before/after text selectable in each column.
+const FileComparison = memo(function FileComparison({ path, before, after }: { path: string; before: string | null; after: string | null }) {
+  const { rows, bounded, added, removed } = fileDiff(before, after);
+  return <section className="jini-revision-diff-card" aria-label={path}>
+    <div className="jini-revision-diff-card__head">
+      <h2>{path} <span>{before === null ? 'Added' : after === null ? 'Removed' : 'Modified'}</span></h2>
+      {bounded ? <small>Large change · showing full files</small> : <small>+{added} −{removed}</small>}
+    </div>
+    <div className="jini-revision-diff-card__diff diff-files">
+      {before !== null && <div><div className="diff-caption diff-before">Before</div>
+        {bounded ? <pre>{before}</pre> : <FileLines rows={rows} side="left" />}</div>}
+      {after !== null && <div><div className="diff-caption diff-after">After</div>
+        {bounded ? <pre>{after}</pre> : <FileLines rows={rows} side="right" />}</div>}
+    </div>
+  </section>;
+});
+
 function Diff({ model, EmptyPane }: { model: Model; EmptyPane: EmptyPane }) {
   // Reopening Workspace has no in-session diff. The existing repair checkpoint
   // still has the prior bytes, even when restoring them would fail the build.
@@ -94,7 +121,7 @@ function Diff({ model, EmptyPane }: { model: Model; EmptyPane: EmptyPane }) {
     {!!model.turns.length && <section aria-label="Recent AI turns">
       <h2>Recent AI turns</h2>
       <ul>{model.turns.map(turn => <li key={turn.turnId}>
-        <time dateTime={turn.at}>{new Date(turn.at).toLocaleString()}</time>
+        <time dateTime={turn.at}>{formatRevisionTimestamp({ value: turn.at })}</time>
         {' · '}{turn.changes.length ? turn.changes.map(({ path }) => path).join(', ') + ' ' : ''}
         {turn.undone ? <span>Undone</span> : turn.untrackedNativeEdit
           ? <span>Can't undo: edited outside Jenzi's tracking</span> : <Button variant="secondary" disabled={model.undoing}
@@ -102,13 +129,7 @@ function Diff({ model, EmptyPane }: { model: Model; EmptyPane: EmptyPane }) {
       </li>)}</ul>
     </section>}
     {model.turnStatus && <p role="status">{model.turnStatus}</p>}
-    {changes.map(({ path, before, after }) => <section key={path}>
-    <h2>{path} <span>{before === null ? 'Added' : after === null ? 'Removed' : 'Modified'}</span></h2>
-    <div className="diff-files">
-      {before !== null && <div><div className="diff-caption diff-before">Before</div><pre>{before}</pre></div>}
-      {after !== null && <div><div className="diff-caption diff-after">After</div><pre>{after}</pre></div>}
-    </div>
-  </section>)}</div>;
+    {changes.map(change => <FileComparison key={change.path} {...change} />)}</div>;
 }
 
 function AppName({ app, renameApp }: { app: AppSummary; renameApp: (id: string, name: string) => Promise<void> }) {
@@ -154,7 +175,9 @@ export function Workspace({ app, agentUpdate, renameApp, useWorkspaceHook, usePr
           onChange={(id) => { const tab = tabs.find((tab) => tab === id); if (tab) model.setTab(tab); }} />
         {model.error && <p role="alert" className="page-error workbench-error">{model.error}</p>}
         <div className="workbench-body" role="tabpanel" aria-label="Code" hidden={model.tab !== 'Code'}><Code model={model} EmptyPane={EmptyPane} /></div>
-        <div className="workbench-body" role="tabpanel" aria-label="Diff" hidden={model.tab !== 'Diff'}><Diff model={model} EmptyPane={EmptyPane} /></div>
+        <div className="workbench-body" role="tabpanel" aria-label="Diff" hidden={model.tab !== 'Diff'}>
+          {model.tab === 'Diff' && <Diff model={model} EmptyPane={EmptyPane} />}
+        </div>
         {preview.pane}
         <div className="workspace-actions">
           {model.snapshot?.platform === 'react' && !Object.keys(model.snapshot.files).length
