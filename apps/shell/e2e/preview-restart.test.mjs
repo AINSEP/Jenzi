@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { mock, test } from 'node:test';
 import * as shellCommands from '@jini-ai/platform/shell';
 import * as platformFs from '@jini-ai/platform/fs';
-import { chromium } from 'playwright';
+import { launchChromium } from './browser.mjs';
 import { openPreviewFrame } from './preview-frame.fixture.mjs';
 import { sandboxShell, useFixturePorts } from './sandbox-shell.mjs';
 import { expoDependencies } from '../server/starter.ts';
@@ -74,9 +74,26 @@ async function fixture(t, { scriptedStatus = false, profileParent = scratch, por
   const builds = [];
   const capture = event => builds.push(event.appId);
   buildChannel.subscribe(capture);
-  let shell;
+  let shell, browser;
   const start = async () => { shell = await startShell({ defaultDataDir: data, port: Number(portRange.split('-')[0]), ...(scriptedStatus && { repoRoot: fixtureRepo }) }); };
-  const close = async () => { const current = shell; shell = undefined; await current?.close(); };
+  // A page belongs to one launch. Its routes must never read the next shell's credentials.
+  async function browserPage() {
+    browser ??= await launchChromium();
+    const page = await browser.newPage();
+    await bindShellSession(page.context(), shell);
+    return page;
+  }
+  async function close() {
+    try {
+      // Native-only cases deliberately start shell shutdown in the same tick as window close.
+      if (browser) await browser.close();
+    } finally {
+      browser = undefined;
+      const current = shell;
+      shell = undefined;
+      await current?.close();
+    }
+  }
   t.after(async () => {
     buildChannel.unsubscribe(capture);
     try { await close(); } finally {
@@ -127,7 +144,7 @@ async function fixture(t, { scriptedStatus = false, profileParent = scratch, por
     assert.deepEqual(rows.map(({ toolId, input }) => ({ toolId, input })), [{ toolId: step.toolId, input: {} }]);
     return toolOutput(rows[0].result, step.toolId);
   }
-  return { data, url, sessionHeaders: () => shell.sessionHeaders(), start, close, closePreviewWindow: id => shell.closePreviewWindow(id),
+  return { data, url, browserPage, start, close, closePreviewWindow: id => shell.closePreviewWindow(id),
     async restart() { await close(); await start(); assert.equal(shell.url, url); }, call, create, edit, open, status, builds };
 }
 
@@ -191,14 +208,11 @@ test('Two active linked apps regain the same preview pairs when the isolated she
     await reconnected.shown();
     assert.deepEqual(pair((await f.open(id)).artifact), pair(prior.artifact), 'Reload keeps the exact pair');
   }
-  const browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
-  try {
-    const page = await browser.newPage();
-    await bindShellSession(page.context(), f);
-    await page.route('**/*', route => /^http:\/\/127\.0\.0\.1:569\d\//.test(route.request().url()) ? route.fallback() : route.abort());
-    const web = await openPreviewFrame(page, f.url, b.artifact.webUrl);
-    await web.getByRole('heading', { name: 'Web linked export' }).waitFor({ timeout: 10_000 });
-  } finally { await browser.close(); }
+  const page = await f.browserPage();
+  await page.route('**/*', route => /^http:\/\/127\.0\.0\.1:569\d\//.test(route.request().url()) ? route.fallback() : route.abort());
+  const web = await openPreviewFrame(page, f.url, b.artifact.webUrl);
+  await web.getByRole('heading', { name: 'Web linked export' }).waitFor({ timeout: 10_000 });
+  await page.close();
   assert.equal(f.builds.length, before, 'Restore and reconnect must not build');
 });
 
@@ -338,11 +352,8 @@ async function reactEdit(f, id, heading) {
     `import { createRoot } from 'react-dom/client'; createRoot(document.getElementById('root')).render(<h1>{${JSON.stringify(heading)}}</h1>);` } });
 }
 
-async function reactPage(t, f) {
-  const browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  await bindShellSession(page.context(), f);
+async function reactPage(f) {
+  const page = await f.browserPage();
   await page.route('**/*', route => route.request().url().startsWith(f.url + '/') ? route.fallback() : route.abort());
   const frame = page.frameLocator('iframe[title="React app preview"]');
   return { page, frame };
@@ -436,7 +447,7 @@ test('React reopens the last shown frame after a newer unseen edit', { timeout: 
   const restored = await f.call('workspace.preview', { id });
   assert.equal(restored.artifact?.key, a.artifact.key, 'First read after restart must offer shown A’s key, not a build of unseen B');
   assert.deepEqual(restored.artifact, a.artifact, 'Restore the original revision and exact HTML bundle');
-  const { page, frame } = await reactPage(t, f);
+  const { page, frame } = await reactPage(f);
   const route = f.url + '/workspace?app=' + id;
   await page.goto(route);
   await frame.getByRole('heading', { name: 'Shown A' }).waitFor();
@@ -483,10 +494,12 @@ test('Corrupt React artifacts stay unavailable while healthy apps restore', { ti
   assert.equal(await boardRoute(views[3].artifact), boardUrl);
   assert.equal((await board(boardUrl)).status, 200);
   assert.deepEqual((await f.open(healthy, undefined, 'react')).artifact, views[2].artifact);
-  const { page, frame } = await reactPage(t, f);
+  const { page, frame } = await reactPage(f);
   await page.goto(f.url + '/workspace?app=' + healthy);
   await frame.getByRole('heading', { name: 'Healthy React' }).waitFor();
   assert.deepEqual(f.builds, before, 'Integrity refusals and healthy restores must not compile');
+  await f.close();
+  assert.ok(page.isClosed(), 'A preview page must not keep routing requests after its shell closes');
 });
 
 test('Only the last deliberate React close clears restart intent, even racing quit', { timeout: 90_000 }, async t => {
@@ -520,7 +533,7 @@ test('Only the last deliberate React close clears restart intent, even racing qu
   assert.deepEqual(f.builds, before, 'Read-only status after a deliberate close never builds');
   assert.deepEqual(await readdir(join(f.data, 'react-previews')), [], 'The last close would leave no owned blob');
 
-  const { page, frame } = await reactPage(t, f);
+  const { page, frame } = await reactPage(f);
   const shown = page.waitForResponse(response => response.ok() && response.url().endsWith('/api/tools/call') &&
     response.request().postDataJSON()?.tool === 'workspace.preview_shown' && response.request().postDataJSON().input.visible === true);
   await page.goto(f.url + '/live-preview?app=' + id);
