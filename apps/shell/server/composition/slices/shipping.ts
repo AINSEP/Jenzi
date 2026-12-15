@@ -20,12 +20,12 @@ type ApprovalScope = Pick<AgentToolScope, 'windowId' | 'onConfirm'>;
 export interface ShippingSlice {
   dispatch(tool: ShippingTool, input: Record<string, unknown>, signal: AbortSignal, scope?: ApprovalScope): Promise<ShippingDispatchOutput>;
   ownerDispatch(tool: OwnerShippingTool, input: Record<string, unknown>, signal: AbortSignal): Promise<OwnerShippingOutput>;
-  watchReceipt(input: Record<string, unknown>): Promise<(receive: (receipt: SourcePushReceipt | null) => void, receivePages: (receipt: CloudflareStatus) => void) => () => void>;
+  watchReceipt(input: Record<string, unknown>): Promise<(receive: (receipt: SourcePushReceipt | null) => void, receivePages: (receipt: CloudflareStatus) => void, receivePublished: (urls: string[]) => void) => () => void>;
   download(request: IncomingMessage, response: ServerResponse, path: string): Promise<void>;
 }
 
 export function bindShipping({ projects, appBackend, origin, ownerId, secrets, transport }: {
-  secrets: Pick<ReturnType<typeof bindSecrets>, 'shippingRows' | 'openWellKnown' | 'openShipping' | 'saveShipping' | 'cloudflareConnection' | 'saveCloudflare' | 'openCloudflare'>; transport?: ShippingTransport;
+  secrets: Pick<ReturnType<typeof bindSecrets>, 'shippingRows' | 'resolveForTool' | 'openShipping' | 'saveShipping' | 'cloudflareConnection' | 'saveCloudflare' | 'openCloudflare'>; transport?: ShippingTransport;
   projects: Pick<ReturnType<typeof createProjects>, 'readShippingSource'> & { location(id: string): string; summary: (id: string) => Promise<AppSummary> };
   appBackend: ReturnType<typeof bindAppBackend>; origin: string; ownerId: string;
 }): ShippingSlice {
@@ -47,7 +47,7 @@ export function bindShipping({ projects, appBackend, origin, ownerId, secrets, t
   const shipping = createShippingOperations({ location: projects.location, ownerId, transport, resolveApp: app, readSource: projects.readShippingSource,
     windowBinding, isId: (value): value is string => typeof value === 'string' && appIdPattern.test(value),
     connectionPath: shippingPath, downloadPath: (id, planId) => '/api/ship/' + id + '/download/' + planId,
-    secrets: { ...secrets, githubToken: () => secrets.openWellKnown('github') },
+    secrets,
   });
 
   async function download(request: IncomingMessage, response: ServerResponse, path: string) {
@@ -90,7 +90,7 @@ export function bindShipping({ projects, appBackend, origin, ownerId, secrets, t
     async watchReceipt(input) {
       const principalId = windowBinding(input.windowId);
       const { id } = await app(input.id, 'github-source');
-      return (receive, receivePages) => shipping.watchReceipt(id, principalId, receive, receivePages);
+      return (receive, receivePages, receivePublished) => shipping.watchReceipt(id, principalId, receive, receivePages, receivePublished);
     },
     download,
   };

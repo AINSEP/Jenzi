@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { FakeGitHub } from '../../../apps/shell/e2e/fixtures/ship-fake-github.ts';
-import { createShippingOperations } from '../src/server/operations.ts';
+import { FakeGitHub } from '../e2e/fixtures/ship-fake-github.ts';
+import { createShippingOperations } from '@jenzi/shipping/server';
 
 const appId = '11111111-1111-4111-8111-111111111111';
 const windowId = '22222222-2222-4222-8222-222222222222';
@@ -11,13 +11,17 @@ function setup(options: { token?: string } = { token }) {
   const github = new FakeGitHub();
   github.folder = 'jenzi-' + appId;
   const rows: { id: string; providerId: 'github' | 'github-pages'; repository: string; account: string; savedAt: string }[] = [];
-  const sealed = new Map<string, string>();
-  const live = { token: options.token as string | undefined };
+  const savedIds = new Map<string, string>();
+  const live = { token: options.token, id: 'source-id', pages: 'github_pat_pages_only' };
   const ops = createShippingOperations({
     location: () => '/tmp/none', ownerId: 'owner', transport: { http: { send: async ({ request }) => {
       if (request.method === 'GET' && new URL(request.url).pathname === '/user') {
         github.calls.push(request);
         return { status: 200, headers: {}, bodyText: JSON.stringify({ login: 'octo' }) };
+      }
+      if (new URL(request.url).pathname === '/repos/octo/site') {
+        github.calls.push(request);
+        return { status: 200, headers: {}, bodyText: JSON.stringify({ visibility: 'public', permissions: { push: true } }) };
       }
       return github.send(request);
     } } },
@@ -26,21 +30,26 @@ function setup(options: { token?: string } = { token }) {
     windowBinding: value => JSON.stringify(['owner', value]), isId,
     connectionPath: id => '/ship/' + id, downloadPath: (id, plan) => '/dl/' + id + '/' + plan,
     secrets: {
-      githubToken: async () => live.token,
+      resolveForTool: async (input: { appId: string; name: string }) => {
+        expect(input.appId).toBe(appId);
+        if (input.name === 'GITHUB_PAGES_TOKEN') return { id: 'pages-id', value: live.pages };
+        expect(input.name).toBe('GITHUB_TOKEN');
+        return live.token && { id: live.id, value: live.token };
+      },
       shippingRows: async () => rows.map(row => ({ ...row })),
       openShipping: async (_app: string, id: string, providerId: 'github' | 'github-pages') => {
         const connection = rows.find(row => row.id === id && row.providerId === providerId);
-        return connection ? { connection: { ...connection }, token: sealed.get(id)! } : undefined;
+        return connection ? { ...connection } : undefined;
       },
       saveShipping: async (_app: string, id: string | undefined, value: string, credential: { providerId: 'github' | 'github-pages'; repository: string; account: string; savedAt: string }) => {
         const row = { ...credential, id: id ?? 'row-' + (rows.length + 1) };
         rows.splice(0, rows.length, ...rows.filter(other => other.providerId !== credential.providerId), row);
-        sealed.set(row.id, value);
+        savedIds.set(row.id, value);
         return row;
       },
     } as never,
   });
-  return { github, ops, live, sealed, rows };
+  return { github, ops, live, savedIds, rows };
 }
 const signal = new AbortController().signal;
 const save = (ops: ReturnType<typeof setup>['ops'], extra: Record<string, unknown> = {}) =>
@@ -55,12 +64,29 @@ describe('Ship reads the GitHub token from Secrets', () => {
   });
 
   it('verifies and saves the connection with the Secrets token, ignoring a typed one', async () => {
-    const { ops, github, sealed } = setup();
+    const { ops, github, savedIds } = setup();
     const saved = await save(ops, { token: 'github_pat_typed_in_the_form' });
     expect(saved).toMatchObject({ providerId: 'github', repository: 'octo/backups' });
     expect(github.calls.every(call => call.headers?.Authorization === 'Bearer ' + token || call.headers?.authorization === 'Bearer ' + token)).toBe(true);
-    expect([...sealed.values()]).not.toContain(token);
+    expect([...savedIds.values()]).toEqual(['source-id']);
     expect(JSON.stringify(saved)).not.toContain('github_pat');
+  });
+
+  it('uses a dedicated Pages credential and only passes its revision to connection persistence', async () => {
+    const { ops, github, savedIds, live } = setup();
+    await save(ops, { providerId: 'github-pages', repository: 'octo/site' });
+    expect(github.calls.length).toBeGreaterThan(0);
+    for (const call of github.calls) expect(JSON.stringify(call.headers)).toContain(live.pages);
+    expect([...savedIds.values()]).toEqual(['pages-id']);
+  });
+
+  it('refuses an approval if the selected source token changed after review', async () => {
+    const { ops, github, live } = setup();
+    await save(ops);
+    const plan = await ops.dispatch('shipping.push_plan', { id: appId, windowId }, signal, scope) as { planId: string };
+    live.id = 'new-id';
+    await expect(ops.dispatch('shipping.push', { id: appId, windowId, planId: plan.planId }, signal, scope)).rejects.toThrow(/changed/);
+    expect(github.writes()).toHaveLength(0);
   });
 
   it('plans with the current Secrets token and refuses once it is removed', async () => {

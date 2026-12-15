@@ -50,11 +50,9 @@ export type ShippingPorts = {
   connectionPath(appId: string): string;
   downloadPath(appId: string, planId: string): string;
   secrets: CloudflareSecrets & {
-    /** The owner's GitHub token from the Secrets page, read fresh on every use. */
-    githubToken(): Promise<string | undefined>;
     shippingRows(appId: string): Promise<SavedConnection[]>;
-    openShipping(appId: string, id: string, providerId: ProviderId): Promise<{ connection: SavedConnection; token: string } | undefined>;
-    saveShipping(appId: string, id: string | undefined, token: string, credential: CredentialDetails, signal: AbortSignal): Promise<SavedConnection>;
+    openShipping(appId: string, id: string, providerId: ProviderId): Promise<SavedConnection | undefined>;
+    saveShipping(appId: string, id: string | undefined, secretId: string, credential: CredentialDetails, signal: AbortSignal): Promise<SavedConnection>;
   };
 };
 
@@ -63,38 +61,63 @@ type ReviewedPush = {
   inventory: ReturnType<typeof sourceInventory>;
   repository: string;
   credentialId: string;
+  secretId: string;
   savedAt: string;
   folder: string;
   remote: Awaited<ReturnType<OpenedBackup['inspect']>>;
 };
 const refuse = (message: string): never => { throw new ToolInputError({ message }); };
 const missingToken = 'Add your GitHub token on the Secrets page first.';
-// A saved Ship connection keeps the repository and account. The token is only ever the live Secrets one.
-const tokenInSecrets = 'stored-on-the-secrets-page';
-
 export function createShippingOperations(ports: ShippingPorts) {
   const { ownerId, transport, resolveApp, readSource, windowBinding, isId, connectionPath, downloadPath } = ports;
-  const secrets: ShippingPorts['secrets'] = { ...ports.secrets,
-    async openShipping(appId, id, providerId) {
-      const opened = await ports.secrets.openShipping(appId, id, providerId);
-      if (!opened) return undefined;
-      return { connection: opened.connection, token: await ports.secrets.githubToken() ?? refuse(missingToken) };
-    } };
+  const { secrets } = ports;
+  async function githubSecret(appId: string, providerId: ProviderId) {
+    const name = providerId === 'github-pages' ? 'GITHUB_PAGES_TOKEN' : 'GITHUB_TOKEN';
+    return await secrets.resolveForTool({ appId, name }) ?? refuse(missingToken);
+  }
+  async function openGitHub(appId: string, id: string, providerId: ProviderId) {
+    const connection = await secrets.openShipping(appId, id, providerId);
+    if (!connection) return undefined;
+    const secret = await githubSecret(appId, providerId);
+    return { connection, token: secret.value.trim(), secretId: secret.id };
+  }
   const github = createShippingGitHub(transport);
   const files = new SiteBackupPlanStore<{ archive: File }>({}, { ttlMs: 5 * 60_000 });
   const pushes = new SiteBackupPlanStore<ReviewedPush>({}, { ttlMs: 5 * 60_000 });
   const jobs = new SiteBackupPushJobs<BackupPushResult>({});
   const receipts = new Map<string, SourcePushReceipt>();
   const receiptEvents = new EventEmitter();
-  const pages = createPagesPublisher(ports, (id, result) => receiptEvents.emit('pages-' + id, result));
+  // Mirror only verified links for the app header. Opening the workspace must never call a provider.
+  const published = new Map<string, Map<string, string>>();
+  function recordProof(id: string, target: string, result: { live: boolean; url?: string }) {
+    const links = published.get(id) ?? new Map<string, string>();
+    if (result.live && result.url?.startsWith('https://')) links.set(target, result.url);
+    else links.delete(target);
+    published.delete(id);
+    if (links.size) published.set(id, links);
+    if (published.size > 128) published.delete(published.keys().next().value!);
+    receiptEvents.emit('published-' + id, [...links.values()]);
+  }
+  const pages = createPagesPublisher(ports, (id, result) => {
+    recordProof(id, cloudflareTarget, result);
+    receiptEvents.emit('pages-' + id, result);
+  });
   const receiptKey = (appId: string, principalId: string) => JSON.stringify([appId, principalId]);
   function watchReceipt(appId: string, principalId: string, receive: (receipt: SourcePushReceipt | null) => void,
-    receivePages: (receipt: CloudflareStatus) => void) {
+    receivePages: (receipt: CloudflareStatus) => void, receivePublished?: (urls: string[]) => void) {
     const key = receiptKey(appId, principalId);
     receive(receipts.get(key) ?? null);
     receiptEvents.on(key, receive);
     receiptEvents.on('pages-' + appId, receivePages);
-    return () => { receiptEvents.off(key, receive); receiptEvents.off('pages-' + appId, receivePages); };
+    if (receivePublished) {
+      receivePublished([...(published.get(appId)?.values() ?? [])]);
+      receiptEvents.on('published-' + appId, receivePublished);
+    }
+    return () => {
+      receiptEvents.off(key, receive);
+      receiptEvents.off('pages-' + appId, receivePages);
+      if (receivePublished) receiptEvents.off('published-' + appId, receivePublished);
+    };
   }
   async function inventory(id: string, signal: AbortSignal) {
     const saved = await readSource(id, signal, 'github-source');
@@ -103,8 +126,8 @@ export function createShippingOperations(ports: ShippingPorts) {
   async function planPush(id: string, input: Record<string, unknown>, signal: AbortSignal, scope?: ApprovalScope) {
     const principalId = windowBinding(scope ? scope.windowId : input.windowId);
     const saved = (await secrets.shippingRows(id)).find(row => row.providerId === 'github');
-    const credential = saved && await secrets.openShipping(id, saved.id, 'github');
-    if (!credential) return refuse('Save a verified GitHub source connection in Ship first.');
+    const credential = saved && await openGitHub(id, saved.id, 'github');
+    if (!credential) return refuse('Save a verified GitHub source connection in Secrets first.');
     const { connection, token } = credential;
     if (input.repo !== undefined && (typeof input.repo !== 'string' || input.repo.trim().toLowerCase() !== connection.repository)) {
       return refuse('Use the private repository saved in the GitHub source connection.');
@@ -112,12 +135,12 @@ export function createShippingOperations(ports: ShippingPorts) {
     const folder = 'jenzi-' + id;
     const backup = await github.backup({ repository: connection.repository, token, folder, appId: id, signal });
     const remote = await backup.inspect();
-    if (input.branch !== undefined && input.branch !== remote.branch) return refuse('Ship uses the existing default branch.');
+    if (input.branch !== undefined && input.branch !== remote.branch) return refuse('Jenzi uses the existing default branch.');
     await backup.assertOwnedFolder(remote);
     const source = await inventory(id, signal);
     signal.throwIfAborted();
     const plan = pushes.save({ principalId, workspaceId: id, content: Object.freeze({
-      inventory: source, repository: connection.repository, credentialId: connection.id, savedAt: connection.savedAt,
+      inventory: source, repository: connection.repository, credentialId: connection.id, secretId: credential.secretId, savedAt: connection.savedAt,
       folder, remote: Object.freeze(remote),
     }) });
     return { planned: true as const, planId: plan.planId, repository: plan.repository, folder, branch: remote.branch,
@@ -138,7 +161,7 @@ export function createShippingOperations(ports: ShippingPorts) {
     if (!record.ok) return refuse('This source push plan is no longer active in this window. Plan again.');
     const plan = record.plan;
     const binding = { action: 'source-push', planId: plan.planId, app: id, repository: plan.repository,
-      folder: plan.folder, credential: plan.credentialId, savedAt: plan.savedAt, revision: plan.inventory.revision,
+      folder: plan.folder, credential: plan.credentialId, secretId: plan.secretId, savedAt: plan.savedAt, revision: plan.inventory.revision,
       digest: plan.inventory.digest, branch: plan.remote.branch, tip: plan.remote.parentCommitSha };
     const decision = await scope.onConfirm({ title: 'Push this app source to GitHub?',
       description: plan.remote.folderExists
@@ -162,8 +185,8 @@ export function createShippingOperations(ports: ShippingPorts) {
     run: async ({ signal: jobSignal, progress }) => {
       const active = AbortSignal.any([jobSignal, signal]);
       await resolveApp(id, 'github-source');
-      const credential = await secrets.openShipping(id, plan.credentialId, 'github');
-      if (!credential || credential.connection.repository !== plan.repository || credential.connection.savedAt !== plan.savedAt) {
+      const credential = await openGitHub(id, plan.credentialId, 'github');
+      if (!credential || credential.secretId !== plan.secretId || credential.connection.repository !== plan.repository || credential.connection.savedAt !== plan.savedAt) {
         return refuse('The GitHub source connection changed. Plan again.');
       }
       const backup = await github.backup({ repository: plan.repository, token: credential.token, appId: id, folder: plan.folder, signal: active });
@@ -184,13 +207,13 @@ export function createShippingOperations(ports: ShippingPorts) {
         return refuse('The saved source or dependency pins changed. Plan again.');
       }
       const slot = (await secrets.shippingRows(id)).find(row => row.id === plan.credentialId);
-      if (!slot || slot.savedAt !== plan.savedAt) return refuse('The GitHub source connection changed. Plan again.');
+      if (!slot || slot.savedAt !== plan.savedAt || (await githubSecret(id, 'github')).id !== plan.secretId) return refuse('The GitHub source connection changed. Plan again.');
       active.throwIfAborted();
       const result = await backup.commit(remote, plan.inventory, progress);
       const { repository, branch, commitSha, commitUrl } = result;
       const receipt = { repository, branch, commitSha, commitUrl, revision: plan.inventory.revision };
       const receiptId = receiptKey(id, principalId);
-      // Keep a bounded replay for this window when Ship is reopened. The job can publish
+      // Keep a bounded replay for this window when the app is reopened. The job can publish
       // as soon as GitHub confirms the commit, independently of the assistant's final reply.
       receipts.delete(receiptId);
       receipts.set(receiptId, receipt);
@@ -205,25 +228,25 @@ export function createShippingOperations(ports: ShippingPorts) {
   }
 
   type Publication = { repository: string; revision: string; tip: string; digest: string; url: string;
-    credentialId: string; savedAt: string };
+    credentialId: string; secretId: string; savedAt: string };
   const reviews = new SiteBackupPlanStore<Publication>({}, { ttlMs: 5 * 60_000 });
   const deployments = new Map<string, Publication & { commit: string }>();
   const publishing = new Set<string>();
   async function pagesConnection(id: string, signal: AbortSignal) {
     const saved = (await secrets.shippingRows(id)).find(row => row.providerId === 'github-pages');
-    const opened = saved && await secrets.openShipping(id, saved.id, 'github-pages');
-    if (!opened) return refuse('Save a verified GitHub Pages connection in Ship first.');
+    const opened = saved && await openGitHub(id, saved.id, 'github-pages');
+    if (!opened) return refuse('Save a verified GitHub Pages connection in Secrets first.');
     const { connection, token } = opened;
-    return { connection, site: await github.pages(connection.repository, token, signal) };
+    return { connection, secretId: opened.secretId, site: await github.pages(connection.repository, token, signal) };
   }
   async function review(id: string, signal: AbortSignal) {
-    const { connection, site } = await pagesConnection(id, signal);
+    const { connection, secretId, site } = await pagesConnection(id, signal);
     const tip = await site.inspect();
     const { html, revision } = await readSource(id, signal, true);
     if (!html || Buffer.byteLength(html) > 4 * 1024 * 1024) return refuse('Build a web page no larger than 4 MiB first.');
     const digest = createHash('sha256').update(html).digest('hex');
     return { site, html, content: { repository: connection.repository, revision, tip, digest, url: site.url,
-      credentialId: connection.id, savedAt: connection.savedAt } };
+      credentialId: connection.id, secretId, savedAt: connection.savedAt } };
   }
   async function publishStatus(id: string, signal: AbortSignal) {
     const last = deployments.get(id);
@@ -231,6 +254,7 @@ export function createShippingOperations(ports: ShippingPorts) {
     const { site, connection } = await pagesConnection(id, signal);
     const { revision, commit, url } = last;
     const live = connection.repository === last.repository && await site.live(commit, last.digest);
+    if (deployments.get(id) === last) recordProof(id, 'github-pages', { live, url });
     return { published: true, revision, commit, live, ...(live && { url }) };
   }
   async function publish(id: string, name: string, input: Record<string, unknown>, signal: AbortSignal, scope?: ApprovalScope) {
@@ -240,8 +264,8 @@ export function createShippingOperations(ports: ShippingPorts) {
     const record = reviews.take({ planId: input.planId, principalId: windowBinding(scope.windowId), workspaceId: id });
     if (!record.ok) return refuse('Plan the Pages publish again in this window.');
     const plan = record.plan;
-    const { repository, revision, tip, digest, url, credentialId, savedAt } = plan;
-    const binding = { action: 'publish-pages', app: id, planId: plan.planId, repository, revision, tip, digest, url, credentialId, savedAt };
+    const { repository, revision, tip, digest, url, credentialId, secretId, savedAt } = plan;
+    const binding = { action: 'publish-pages', app: id, planId: plan.planId, repository, revision, tip, digest, url, credentialId, secretId, savedAt };
     const decision = await scope.onConfirm({ title: 'Publish this web app publicly?',
       description: 'Replace the contents of gh-pages and enable GitHub Pages if needed. Anyone can view the site.',
       details: [{ label: 'App', value: name }, { label: 'Public repository', value: repository + ' · gh-pages' },
@@ -257,6 +281,7 @@ export function createShippingOperations(ports: ShippingPorts) {
         return refuse('The Pages plan changed or expired. Review it again.');
       }
       const commit = await site.publish(tip, html);
+      recordProof(id, 'github-pages', { live: false });
       deployments.delete(id);
       deployments.set(id, { ...content, commit });
       if (deployments.size > 128) deployments.delete(deployments.keys().next().value!);
@@ -272,7 +297,11 @@ export function createShippingOperations(ports: ShippingPorts) {
       if (input.target !== cloudflareTarget) return refuse('Choose a supported Pages target.');
       if (tool === 'shipping.publish_plan') return pages.plan(id, windowBinding(scope ? scope.windowId : input.windowId), signal);
       if (tool === 'shipping.publish') return pages.publish(id, name, input, signal, scope);
-      if (tool === 'shipping.publish_status') return pages.status(id, signal, input.requestId);
+      if (tool === 'shipping.publish_status') {
+        const result = await pages.status(id, signal, input.requestId);
+        if (result.phase !== 'none') recordProof(id, cloudflareTarget, result);
+        return result;
+      }
       return refuse('This operation does not accept a Pages target.');
     }
     if (tool === 'shipping.publish_plan') {
@@ -291,8 +320,8 @@ export function createShippingOperations(ports: ShippingPorts) {
     if (tool === 'shipping.verify') {
       const providerId = slot(input.providerId);
       const saved = (await secrets.shippingRows(id)).find(row => row.providerId === providerId);
-      const opened = saved && await secrets.openShipping(id, saved.id, providerId);
-      if (!opened) throw new ToolInputError({ message: 'Save a verified GitHub connection in Ship first.' });
+      const opened = saved && await openGitHub(id, saved.id, providerId);
+      if (!opened) throw new ToolInputError({ message: 'Save a verified GitHub connection in Secrets first.' });
       const { account, repository } = await github.verify(providerId, opened.connection.repository, opened.token);
       return { verified: true as const, providerId, account, repository };
     }
@@ -326,10 +355,11 @@ export function createShippingOperations(ports: ShippingPorts) {
     const providerId = slot(input.providerId);
     const expectedId = isId(input.credentialId) ? input.credentialId : undefined;
     const current = (await secrets.shippingRows(id)).find(row => row.providerId === providerId);
-    if (current?.id !== expectedId) throw new ToolInputError({ message: 'The saved connection changed. Reopen Ship and try again.' });
-    const { token: _token, ...verified } = await github.verify(providerId, input.repository, await ports.secrets.githubToken() ?? refuse(missingToken));
+    if (current?.id !== expectedId) throw new ToolInputError({ message: 'The saved connection changed. Reopen Secrets and try again.' });
+    const selected = await githubSecret(id, providerId);
+    const { token: _token, ...verified } = await github.verify(providerId, input.repository, selected.value);
     signal.throwIfAborted();
-    return summary(await secrets.saveShipping(id, expectedId, tokenInSecrets, { ...verified, savedAt: new Date().toISOString() }, signal));
+    return summary(await secrets.saveShipping(id, expectedId, selected.id, { ...verified, savedAt: new Date().toISOString() }, signal));
   }
   return {
     dispatch,

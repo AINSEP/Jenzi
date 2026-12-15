@@ -86,7 +86,7 @@ export type Operations = DesignOperations & ChatOperations & {
   'appearance.export': { input: Record<string, never>; output: { manifest: PackageManifest; css: string } };
   'appearance.remove': { input: { id: string }; output: AppearanceState };
   'secrets.list': { input: Record<string, never>; output: SecretMetadata[] };
-  'secrets.save': { input: { id?: string; name?: string; appId?: string; value: string }; output: SecretMetadata };
+  'secrets.save': { input: { id?: string; name?: string; appId?: string; value: string; fields?: { name: string; value: string }[] }; output: SecretMetadata };
   'secrets.delete': { input: { id: string }; output: object };
   'trash.list': { input: { cursor?: string }; output: AdminTrashPageDto };
   'trash.restore': { input: { items: { entityType: string; entityId: string }[] }; output: AdminTrashRestoreReportDto };
@@ -101,7 +101,7 @@ export type Operations = DesignOperations & ChatOperations & {
     output: Awaited<ReturnType<ShippingPort['createCredential']>> };
   'shipping.cloudflare_connection': { input: { id: string }; output: { targets: { id: string; label: string }[];
     connection?: CloudflareConnection; writable: boolean } };
-  'shipping.cloudflare_save': { input: { id: string; token: string; accountId: string; project: string; revision: number }; output: CloudflareConnection };
+  'shipping.cloudflare_save': { input: { id: string; accountId: string; project: string; revision: number }; output: CloudflareConnection };
   'shipping.download': { input: { id: string }; output: { url: string; filename: string; revision: string; expiresAt: string } };
   'shipping.publish_plan': { input: { id: string; windowId: string; target?: 'cloudflare-pages' }; output: CloudflarePlan | { planId: string; repository: string; revision: string; tip: string; digest: string; url: string } };
   'shipping.publish_status': { input: { id: string; target?: 'cloudflare-pages'; requestId?: string }; output: CloudflareStatus | { published: boolean; live: boolean; revision?: string; url?: string; commit?: string } };

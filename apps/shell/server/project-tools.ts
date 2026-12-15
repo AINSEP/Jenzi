@@ -616,6 +616,11 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     return { revision, ...buildCheck(kind, files) };
   }
 
+  async function canDeleteSecret(id: unknown, scope: AgentToolScope) {
+    const row = await secrets.findForRemoval(id);
+    return Boolean(row && (!row.appId || row.appId === scope.workspace?.id));
+  }
+
   async function callFromAgent(tool: ProjectTool, args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal) {
     signal.throwIfAborted();
     const workspace = scope.workspace;
@@ -654,12 +659,13 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }
     if (tool === 'appearance.export') return appearance.exportActive();
     if (tool === 'secrets.list') return (await secrets.list()).filter(({ appId }) => !appId || appId === workspace?.id);
+    if (tool === 'secrets.delete' && !await canDeleteSecret(args.id, scope)) throw new BadRequest('Secret not found.');
     if (tool === 'secrets.delete' || tool === 'trash.list' || tool === 'trash.restore' || tool === 'trash.purge')
       return dispatch(tool, args, signal);
     if (!workspace) return dispatch(tool, args, signal);
     if (tool === 'shipping.connect') {
       const result = await shipping.dispatch('shipping.connect', { id: workspace.id }, signal);
-      if (!result || !('href' in result) || typeof result.href !== 'string') throw new BadRequest('Ship is unavailable.');
+      if (!result || !('href' in result) || typeof result.href !== 'string') throw new BadRequest('Publishing setup is unavailable.');
       const queued = Boolean(scope.windowId && scope.onLanding && !asksToStay(scope.userMessage ?? ''));
       if (queued) scope.onLanding?.({ type: 'navigate', route: result.href, actor: 'agent' });
       return { ...result, queued };
@@ -969,6 +975,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
             const message = findCapabilityInputError({ capability, input: object(input) });
             if (message) throw new ToolInputNormalizationError({ message });
           }
+          if (tool === 'secrets.delete' && !await canDeleteSecret(object(input).id, scope)) return 'deny';
           if (tool === 'workspace.delete_files') deletionPaths(object(input).paths);
           if (tool === 'workspace.add_package') {
             packagePin(object(input));

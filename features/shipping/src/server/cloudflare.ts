@@ -15,7 +15,8 @@ export const staleCode = 'SHIP_PLAN_STALE';
 export const stale = (): never => refusePages(staleCode + ': The Pages review changed or expired. Plan again in the original window.');
 
 export type CloudflareSecrets = {
-  saveCloudflare(appId: string, value: string, input: { accountId: string; project: string; revision: number }, signal: AbortSignal): Promise<CloudflareConnection>;
+  resolveForTool(input: { appId: string; name: 'CLOUDFLARE_API_TOKEN' | 'GITHUB_TOKEN' | 'GITHUB_PAGES_TOKEN' }): Promise<{ id: string; value: string } | undefined>;
+  saveCloudflare(appId: string, secretId: string, input: { accountId: string; project: string; revision: number }, signal: AbortSignal): Promise<CloudflareConnection>;
   cloudflareConnection(appId: string): Promise<CloudflareConnection | undefined>;
   openCloudflare(appId: string, id: string, revision: number): Promise<{ token: string; accountId: string; project: string } | undefined>;
 };
@@ -96,17 +97,19 @@ export async function saveCloudflareCredential(appId: string, input: Record<stri
   if (!validAccount(accountId) || !validProject(project) || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) {
     return refusePages('Enter a Cloudflare account ID and a lowercase project name of up to 63 letters, digits or hyphens.');
   }
+  const stored = await secrets.resolveForTool({ appId, name: 'CLOUDFLARE_API_TOKEN' });
+  if (!stored) return refusePages('Add your Cloudflare API token on the Secrets page first.');
   let token: string;
-  try { token = normalizeCredentialToken({ value: input.token, hosted: true }); }
+  try { token = normalizeCredentialToken({ value: stored.value, hosted: true }); }
   catch { return refusePages('Enter a Cloudflare API token.'); }
   const module = (await pagesRegistry(appId)).get(cloudflareTarget)?.module;
   const kit = cloudflareHost(transport, signal);
   const verified = await module?.verifyCredential?.({ credential: { token, accountId }, kit }).catch(() => undefined);
-  if (!verified?.ok) return refusePages('Could not verify the Cloudflare token. Check account access in Ship.');
+  if (!verified?.ok) return refusePages('Could not verify the Cloudflare token. Check account access in Secrets.');
   // A user token can verify even when it cannot access this particular account.
   await projectAction(appId, { accountId, project }, token, signal, transport);
   signal.throwIfAborted();
-  return secrets.saveCloudflare(appId, token, { accountId, project, revision }, signal);
+  return secrets.saveCloudflare(appId, stored.id, { accountId, project, revision }, signal);
 }
 
 /** The shipped preview reads up to 11 pages of 10 projects and refuses incomplete inventory.

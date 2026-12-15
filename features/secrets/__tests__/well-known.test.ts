@@ -17,7 +17,7 @@ const signal = new AbortController().signal;
 
 describe('well-known Secrets entries', () => {
   it('names the GitHub and Expo tokens with plain how-to-get-it help and links', () => {
-    expect(wellKnownSecrets.map(entry => entry.title)).toEqual(['GitHub token', 'Expo access token']);
+    expect(wellKnownSecrets.map(entry => entry.title)).toEqual(['GitHub token', 'Expo access token', 'GitHub Pages token', 'Cloudflare API token']);
     const [github, expo] = wellKnownSecrets;
     expect(github!.link.href).toMatch(/^https:\/\/github\.com\/settings\/personal-access-tokens\/new$/);
     expect(github!.steps.join(' ')).toMatch(/Only select repositories/);

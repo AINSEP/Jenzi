@@ -89,7 +89,7 @@ test('Appearance switches design system, mode and font on Jini components and sh
   const surfaces = {
     sidebar: () => tab.locator('.cms-nav'),
     button: () => tab.getByRole('button', { name: 'Save secret' }),
-    secretsCard: () => tab.locator('.jenzi-secrets form'),
+    secretsCard: () => tab.getByRole('form', { name: 'Custom secret', exact: true }),
     chatDock: () => tab.locator('.admin-chat-dock .jini-chat-pane'),
     designToolbar: () => toolbar,
   };
@@ -430,7 +430,7 @@ test('Appearance audit checks sidebar, buttons, pages and real Jini dialogs in a
       await record('sidebar', tab.locator('.cms-nav'), { backgroundColor: '--nav-bg', fontFamily: '--font-ui' });
       await record('active sidebar link', nav.getByRole('link', { name: 'Appearance', exact: true }), { backgroundColor: '--nav-active-bg', color: '--nav-active-fg' });
       await open('Secrets');
-      await record('secrets card', tab.locator('.jenzi-secrets form'), { backgroundColor: '--surface' });
+      await record('secrets card', tab.getByRole('form', { name: 'Custom secret', exact: true }), { backgroundColor: '--surface' });
       await record('Jini primary button', tab.getByRole('button', { name: 'Save secret' }), { backgroundColor: '--primary', fontFamily: '--font-ui' });
       await record('chat dock', tab.locator('.admin-chat-dock .jini-chat-pane'), { backgroundColor: '--surface', fontFamily: '--font-ui' });
       await dock.getByRole('button', { name: 'Settings', exact: true }).click();

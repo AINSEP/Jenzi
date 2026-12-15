@@ -67,7 +67,11 @@ export function createShippingGitHub(transport?: ShippingTransport) {
   const pagesModule = (): Promise<DeployTargetModule> => import('@jini-ai/agent-plugins/github-pages/targets/github-pages.mjs').then(bundle => bundle.default);
   const source = (transport = send) => sourceModule.then(module => module.create({ kit: providerKit(transport) }));
   async function target(repository: unknown, token: string): Promise<CredentialedRepositoryTarget> {
-    const [owner, repo, extra] = typeof repository === 'string' && repository.length <= 140 ? repository.trim().toLowerCase().split('/') : [];
+    // Accept only the literal GitHub host and two unescaped path segments. Never fetch a pasted URL.
+    const raw = typeof repository === 'string' && repository.length <= 256 ? repository.trim().toLowerCase() : '';
+    const pasted = /^https:\/\/github\.com\/([a-z0-9-]+\/[a-z0-9_.-]+)\/?$/.exec(raw);
+    const slug = pasted ? pasted[1]!.replace(/\.git$/, '') : raw;
+    const [owner, repo, extra] = slug.length <= 140 ? slug.split('/') : [];
     if (!owner || !repo || extra !== undefined || (await sourceModule).validateTarget?.({ owner, repo })) {
       return refuse('Provide a GitHub repository in owner/name form.');
     }

@@ -13,6 +13,8 @@ function Vault() {
   const t = useT();
   const s = useSecrets();
   return <>
+    <p>{s.scope ? t('Tokens saved here apply to this app. If an app token is absent, Jenzi uses the shared token.')
+      : t('Tokens saved here apply to all apps. Save an override on the app’s Secrets page.')}</p>
     <div className="jenzi-secret-tokens">{s.tokens.map(token => <section className="jini-settings-section-card jini-field-block" key={token.key}>
       <h3 className="jini-field-label">{t(token.title)}</h3>
       <p>{t(token.lead)} <span role="status">{token.saved ? t('Saved') : t('Not saved yet')}</span></p>
@@ -29,7 +31,7 @@ function Vault() {
         <div className="jini-toolbar"><Button type="submit" variant="primary" disabled={s.busy}>{t(token.saved ? 'Replace token' : 'Save token')}</Button></div>
       </form>
     </section>)}</div>
-    <form className="jini-settings-section-card jini-field-block" key={s.editing?.id ?? 'add'} onSubmit={s.save}>
+    <form aria-label={t('Custom secret')} className="jini-settings-section-card jini-field-block" key={s.editing?.id ?? 'add'} onSubmit={s.save}>
       {s.editing ? <p>{t('Replace')} <strong>{s.editing.name}</strong></p> : <>
         <div className="jini-field">
           <label className="jini-field-label" htmlFor="jenzi-secret-scope">{t('Scope')}</label>
@@ -48,7 +50,22 @@ function Vault() {
         <SecretInput className="jini-input" id="jenzi-secret-value" label={t('Secret value')} name="value" required
           autoComplete="new-password" maxLength={16_384} disabled={s.busy} />
       </div>
+      {s.editing && <p>{t('Changing only the main value keeps additional fields. Adding fields replaces the full set of additional fields.')}</p>}
+      {Array.from({ length: s.fieldCount }, (_, index) => <div key={index} className="jini-field-block" data-agent-ignore="">
+        <label className="jini-field">
+          <span className="jini-field-label">{t('Field name')} {index + 1}</span>
+          <input name={'field-name-' + index} className="jini-input" required maxLength={80} autoComplete="off" disabled={s.busy} />
+        </label>
+        <div className="jini-field">
+          <label className="jini-field-label" htmlFor={'jenzi-secret-extra-' + index}>{t('Field value')} {index + 1}</label>
+          <SecretInput className="jini-input" id={'jenzi-secret-extra-' + index} label={t('Field value') + ' ' + (index + 1)}
+            name={'field-value-' + index} required autoComplete="new-password" maxLength={16_384} disabled={s.busy} />
+        </div>
+      </div>)}
       <div className="jini-toolbar">
+        <Button variant="secondary" disabled={s.busy || s.fieldCount >= 32} onPress={() => s.setFieldCount(s.fieldCount + 1)}>{t('Add value')}</Button>
+        {s.fieldCount > 0 && <Button variant="secondary" disabled={s.busy}
+          onPress={() => s.setFieldCount(s.fieldCount - 1)}>{t('Remove last value')}</Button>}
         <Button type="submit" variant="primary" disabled={s.busy}>{t('Save secret')}</Button>
         {s.editing && <Button variant="secondary" onPress={() => s.setEditing(undefined)}>{t('Cancel')}</Button>}
       </div>
@@ -83,7 +100,7 @@ export function Secrets({ appId, translate, port }: { appId?: string; translate:
     const copyKey = key === 'Operations' ? 'Administration' : key.startsWith('One place to see') ? description : key;
     return translate({ locale, key: copyKey });
   }
-  return <SecretScope.Provider value={{ appId, port }}><div className="jenzi-secrets"><AdminKitProvider kit={adminKit as unknown as AdminKit}><Security useAdminLocaleHook={useAdminLocale} useSecurityPermissionsHook={useSecretPermissions}
+  return <SecretScope.Provider key={appId ?? 'global'} value={{ appId, port }}><div className="jenzi-secrets"><AdminKitProvider kit={adminKit as unknown as AdminKit}><Security useAdminLocaleHook={useAdminLocale} useSecurityPermissionsHook={useSecretPermissions}
     kit={securityKit} panels={securityPanels} copy={{ t: securityCopy, headerHandleLabel: 'Secrets', accessTokensHandleLabel: 'Saved secrets' }}
     onTabChange={() => {}} /></AdminKitProvider></div></SecretScope.Provider>;
 }

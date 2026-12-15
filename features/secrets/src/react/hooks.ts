@@ -1,13 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useState, type FormEvent } from 'react';
 import { useI18n } from '@jini-ai/ui';
 import { subscribeToContentRefresh } from '@jini-ai/admin/shell/lib/content-refresh-bus';
-import { wellKnownSecrets, type SecretMetadata, type WellKnownKey } from '../shared';
+import { wellKnownSecrets, type SecretField, type SecretMetadata, type WellKnownKey } from '../shared';
 
 type Project = { id: string; name: string };
 export interface SecretsPort {
   listProjects(signal?: AbortSignal): Promise<Project[]>;
   list(signal?: AbortSignal): Promise<SecretMetadata[]>;
-  save(input: { id?: string; appId?: string; name?: string; value: string }): Promise<unknown>;
+  save(input: { id?: string; appId?: string; name?: string; value: string; fields?: SecretField[] }): Promise<unknown>;
   remove(id: string): Promise<unknown>;
 }
 
@@ -22,6 +22,11 @@ export function useSecrets() {
   const [rows, setRows] = useState<SecretMetadata[]>([]);
   const [apps, setApps] = useState<Project[]>([]);
   const [editing, setEditing] = useState<SecretMetadata>();
+  const [fieldCount, setFieldCount] = useState(0);
+  function edit(row?: SecretMetadata) {
+    setEditing(row);
+    setFieldCount(0);
+  }
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const refresh = useCallback(async (signal?: AbortSignal) => {
@@ -47,6 +52,9 @@ export function useSecrets() {
     const form = event.currentTarget;
     const fields = new FormData(form);
     const value = String(fields.get('value') ?? '');
+    const extra = fieldCount ? { fields: Array.from({ length: fieldCount }, (_, index) => ({
+      name: String(fields.get('field-name-' + index) ?? ''), value: String(fields.get('field-value-' + index) ?? ''),
+    })) } : {};
     // The value lives only in the password field and this one request, never React state.
     form.reset();
     const name = String(fields.get('name') ?? '');
@@ -54,8 +62,8 @@ export function useSecrets() {
     setBusy(true);
     setError('');
     try {
-      await port.save(editing ? { id: editing.id, value } : { name, appId, value });
-      setEditing(undefined);
+      await port.save(editing ? { id: editing.id, value, ...extra } : { name, appId, value, ...extra });
+      edit();
       await refresh();
     } catch (error) { setError((error as Error).message); }
     finally { setBusy(false); }
@@ -66,12 +74,12 @@ export function useSecrets() {
     setError('');
     try {
       await port.remove(id);
-      if (editing?.id === id) setEditing(undefined);
+      if (editing?.id === id) edit();
       await refresh();
     } catch (error) { setError((error as Error).message); }
     finally { setBusy(false); }
   }
-  /** Saving or replacing a well-known token: Jenzi-wide, fixed name. The value is read from the form and never kept. */
+  /** Saving or replacing a well-known token: fixed name, explicitly selected scope. The value is read from the form and never kept. */
   async function saveWellKnown(key: WellKnownKey, event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -79,16 +87,16 @@ export function useSecrets() {
     const value = String(new FormData(form).get('value') ?? '');
     form.reset();
     const entry = wellKnownSecrets.find(item => item.key === key)!;
-    const saved = rows.find(row => row.name === entry.name && !row.appId);
+    const saved = rows.find(row => row.name === entry.name && row.appId === scope);
     setBusy(true);
     setError('');
     try {
-      await port.save(saved ? { id: saved.id, value } : { name: entry.name, value });
+      await port.save(saved ? { id: saved.id, value } : { name: entry.name, appId: scope, value });
       await refresh();
     } catch (error) { setError((error as Error).message); }
     finally { setBusy(false); }
   }
-  const tokens = wellKnownSecrets.map(entry => ({ ...entry, saved: rows.some(row => row.name === entry.name && !row.appId) }));
+  const tokens = wellKnownSecrets.map(entry => ({ ...entry, saved: rows.some(row => row.name === entry.name && row.appId === scope) }));
   const shown = scope ? rows.filter(row => row.appId === scope) : rows;
-  return { rows: shown, tokens, apps, scope, busy, error, editing, setEditing, save, saveWellKnown, remove };
+  return { rows: shown, tokens, apps, scope, busy, error, editing, setEditing: edit, fieldCount, setFieldCount, save, saveWellKnown, remove };
 }

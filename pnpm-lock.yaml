@@ -677,6 +677,9 @@ importers:
       '@jini-ai/core':
         specifier: 0.7.20
         version: 0.7.20
+      '@jini-ai/devops':
+        specifier: 0.7.12
+        version: 0.7.12(electron@43.8.13)(react@19.3.0)(typescript@5.9.3)(undici@7.30.5)
       '@jini-ai/platform':
         specifier: 0.7.12
         version: 0.7.12(kysely@0.29.9)
