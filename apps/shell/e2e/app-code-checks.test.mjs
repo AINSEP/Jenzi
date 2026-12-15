@@ -12,6 +12,12 @@ const entry = 'web/src/App.jsx';
 const initial = { [entry]: 'export default function App() { return <main>Check me</main>; }' };
 const toolId = 'workspace.check_code';
 const script = 'jenzi-check.mjs';
+const localScope = 'Local type check · no dependency types';
+
+function assertPassed(output) {
+  assert.ok(output.includes(localScope), output);
+  assert.match(output.trimEnd(), /Code checks passed · \d+ source files\.$/);
+}
 
 test('new app code checks run on the saved revision in the workspace, delegated tool and exported application',
   { timeout: 220_000 }, async t => {
@@ -33,12 +39,15 @@ test('new app code checks run on the saved revision in the workspace, delegated 
     await symlink(fileURLToPath(new URL('../node_modules', import.meta.url)), join(cwd, 'node_modules'), 'dir');
     const cli = await promisify(execFile)(process.execPath, [script], { cwd, timeout: 45_000 });
     assert.match(cli.stdout, /Code checks passed/);
+    assertPassed(cli.stdout);
     const page = await fx.page('/workspace?app=' + id + '&tab=code');
     await page.getByRole('button', { name: 'Check code', exact: true }).click();
     await page.getByText(/Code checks passed/).first().waitFor({ timeout: 45_000 });
+    await page.locator('.code-check-result').filter({ hasText: localScope }).waitFor();
     const { results } = await fx.turn([{ toolId, input: {}, read: true }], id);
     const checked = toolOutput(results[0], toolId);
     assert.equal(checked.ok, true, checked.output);
+    assertPassed(checked.output);
     assert.equal(checked.revision, source.revision.revisionId);
     assert.deepEqual((await read()).files, source.files);
     proveTool(t, toolId, 'workspace');
@@ -57,6 +66,7 @@ test('new app code checks run on the saved revision in the workspace, delegated 
       assert.equal(saved.files[script], source.files[script]);
       const result = await fx.call(toolId, scope);
       assert.equal(result.ok, true, platform + ': ' + result.output);
+      assertPassed(result.output);
       assert.equal(result.revision, saved.revision.revisionId);
       if (platform === 'linked') {
         const paths = Object.keys(saved.files).filter(path => /^(core|web\/src|mobile\/src)\/.*\.[jt]sx?$/.test(path));
