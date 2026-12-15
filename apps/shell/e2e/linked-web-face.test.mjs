@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -89,7 +89,7 @@ test('400 small source files survive a revisioned edit, while a 401st file is re
 });
 
 test('the 3,424,000-byte snapshot budget counts the lock and UTF-8 bytes across raw reads, Jini and saves', async t => {
-  const { files, projects, read, update, builds } = await budgetFixture(t);
+  const { files, projects, read, update, builds, signal } = await budgetFixture(t);
   await writeFile(join(files, 'package-lock.json'), '{}'.padEnd(416_000));
   const full = '//' + 'é'.repeat(31_999);
   assert.equal(Buffer.byteLength(full), 64_000);
@@ -108,9 +108,23 @@ test('the 3,424,000-byte snapshot budget counts the lock and UTF-8 bytes across 
   assert.equal(builds(), 0);
   assert.deepEqual((await projects.readSource('fixture')).revision, before.revision);
   assert.equal(await readFile(join(files, tail), 'utf8'), '//a');
+  const cwd = await realpath(files);
+  const exact = projects.beginTurn('fixture', before, cwd);
+  exact.observeNativeTool({ type: 'tool_use', id: 'exact', name: 'Bash', input: {} });
+  exact.observeNativeTool({ type: 'tool_result', toolUseId: 'exact', isError: false });
+  assert.equal((await projects.finishTurn('fixture', exact.turnId, signal)).untrackedNativeEdit, undefined);
+  // A temporary overflow at receipt time must remain untracked even when the final read is back in budget.
+  const overflow = projects.beginTurn('fixture', before, cwd);
+  overflow.observeNativeTool({ type: 'tool_use', id: 'overflow', name: 'Bash', input: {} });
   await writeFile(join(files, tail), '//é');
+  overflow.observeNativeTool({ type: 'tool_result', toolUseId: 'overflow', isError: false });
   await assert.rejects(read(), /3424000 bytes/);
   await assert.rejects(projects.readSource('fixture'), { code: 'LIMIT' });
+  await writeFile(join(files, tail), '//a');
+  const finished = await projects.finishTurn('fixture', overflow.turnId, signal);
+  assert.equal(finished.untrackedNativeEdit, true);
+  assert.deepEqual(finished.changes, []);
+  await assert.rejects(projects.undoTurn('fixture', overflow.turnId, signal), /outside Jenzi's tracking/);
 });
 
 test('feature extraction checks the complete proposed tree before any preview or commit', async t => {

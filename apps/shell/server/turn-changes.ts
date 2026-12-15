@@ -87,7 +87,7 @@ function noteShellChanges(turn: ActiveTurn, files: Files) {
   for (const { path, after } of changedFiles(turn.observed, files)) noteReceipt(turn, path, after, true);
 }
 
-export function createTurnChanges(location: (id: string) => string) {
+export function createTurnChanges(location: (id: string) => string, maxTreeBytes: number) {
   const active = new Map<string, Set<ActiveTurn>>();
   const path = (id: string) => join(location(id), 'turns.jsonl');
   async function list(id: string): Promise<WorkspaceTurn[]> {
@@ -120,11 +120,13 @@ export function createTurnChanges(location: (id: string) => string) {
       // A completion-only adapter may emit tool_use after the command ran.
       // Compare with the last source/receipt checkpoint, never claim authorship.
       const files: Files = {};
+      let remaining = maxTreeBytes;
       try {
         for (const key of listSource()) {
           const limit = sourceLimit(key);
-          const content = limit ? fileAtReceipt(cwd, key, limit) : undefined;
+          const content = limit ? fileAtReceipt(cwd, key, Math.min(limit, remaining)) : undefined;
           if (content === undefined) throw new Error('Incomplete shell source snapshot');
+          remaining -= Buffer.byteLength(content);
           files[key] = content;
         }
       } catch {

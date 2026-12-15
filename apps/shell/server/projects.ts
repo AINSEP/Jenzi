@@ -16,10 +16,13 @@ import { appFacesFiles, appFiles, expoAppFiles, expoFacesFiles, vueAppFiles } fr
 const { facesScaffold, planFaceAddition } = createFacePlanner({ appFaces, facesManifestPath, sourceLayout });
 
 export const maxSourceBytes = 64_000;
-export const maxProjectFiles = 48;
+export const maxProjectFiles = 400;
+const maxDepth = 32;
 // The generated linked starter lock is 402,179 bytes with the development checks.
 // Only its root package-lock.json gets this read budget. Source files still use maxSourceBytes.
 const maxLockBytes = 416_000;
+// More small files must fit the original worst-case snapshot (47 sources and one generated lock).
+const maxTreeBytes = 3_424_000;
 const sourceByteLimit = (path: string) => path === 'package-lock.json' ? maxLockBytes : maxSourceBytes;
 export const isSourcePath = isEditableSourcePath;
 const filesystem: ProjectFilesystemPort = {
@@ -38,13 +41,26 @@ const ignoredSourceDirs = new Set(['node_modules', '.git', 'dist', 'build', 'out
 function sourceReader(rootPath: string) {
   return filesystem.createReader({ rootPath, denyRules: { segments: ignoredSourceDirs, filenamePatterns: [/^\./] },
     limits: { maxFileBytes: maxLockBytes, binarySniffBytes: 1024, maxListedFiles: maxProjectFiles + 1,
-      maxWalkDepth: 32, maxWalkEntries: maxProjectFiles * 33 },
+      maxWalkDepth: maxDepth, maxWalkEntries: maxProjectFiles * (maxDepth + 1) },
   }, { excludedListingDirs: ignoredSourceDirs });
 }
 
-async function readFiles(project: FileTreeProject): Promise<Files> {
-  const parts = await project.target.listParts();
-  return Object.fromEntries(await Promise.all(parts.map(async ({ id }) => [id, await project.target.readPart({ id })])));
+function checkTreeBytes(bytes: number) {
+  if (bytes > maxTreeBytes) throw new ToolInputError({ message: `A project can contain up to ${maxTreeBytes} bytes of source and tooling files.` });
+}
+
+/** Bound the final tree, including generated files, before giving any bytes to a preview compiler. */
+function checkProposedTree(files: Files, platform: AppPlatform) {
+  const paths = Object.keys(files);
+  if (paths.length > maxProjectFiles) throw new ToolInputError({ message: `A project can contain up to ${maxProjectFiles} files.` });
+  let total = 0;
+  for (const path of paths) {
+    const limit = platform === 'linked' ? sourceByteLimit(path) : maxSourceBytes;
+    const bytes = Buffer.byteLength(files[path]!);
+    if (bytes > limit) throw new ToolInputError({ message: `${path} can contain up to ${limit} bytes.` });
+    total += bytes;
+    checkTreeBytes(total);
+  }
 }
 
 /** Host-owned tooling files are readable, but only provisioning or an owner opt-in may create them. */
@@ -123,7 +139,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
   const removing = new Set<string>();
   const lifecycle = new AbortController();
 
-  const turns = createTurnChanges(location);
+  const turns = createTurnChanges(location, maxTreeBytes);
   const preview = bindPreview({
     hasMobile: async id => summaryFaces(await summary(id)).mobile,
     signal: lifecycle.signal, validateApp: location, pendingWrite: id => writes.get(id), readSource, onChanged, waitForWork,
@@ -169,7 +185,8 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
       const platform = stagingRoot ? 'react' : (await summary(id)).platform;
       const project = await openFileTreeProject({ filesystem, root: stagingRoot ?? await root(id), stateDir: join(location(id), 'history'),
         policy: { allows: ({ relativePath }) => sourcePolicy({ relativePath, platform }) },
-      }, { limits: { maxFileBytes: platform === 'linked' ? maxLockBytes : maxSourceBytes, maxFiles: maxProjectFiles }, historyLimit: 10 });
+      }, { limits: { maxFileBytes: platform === 'linked' ? maxLockBytes : maxSourceBytes,
+        maxFiles: maxProjectFiles, maxTreeBytes, maxDepth }, historyLimit: 10 });
       try { return await use(project); } finally { await project.close(); }
     });
   }
@@ -177,6 +194,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
   /** Build and commit a new feature's bounded file set in the unpublished app directory. */
   async function initializeFeature(id: string, stagingRoot: string, source: Files, signal: AbortSignal) {
     const files = prepareStarter(source);
+    checkProposedTree(files, 'react');
     return withProject(id, async project => {
       signal.throwIfAborted();
       const expectedRevision = await project.getRevision();
@@ -203,6 +221,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     const paths = sourcePaths(reader, platform);
     const spellings = new Map<string, string>();
     const files: Files = {};
+    let total = 0;
     for (const relativePath of paths) {
       signal.throwIfAborted();
       const parts = relativePath.split('/');
@@ -213,6 +232,8 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         spellings.set(folded, prefix);
       }
       const bytes = await reader.readBytes({ relativePath, maxBytes: sourceByteLimit(relativePath) });
+      total += bytes.byteLength;
+      checkTreeBytes(total);
       try { files[relativePath] = sourceDecoder.decode(bytes); }
       catch { throw new Error('Workspace source is not valid UTF-8: ' + relativePath); }
     }
@@ -399,11 +420,13 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
       if (building) await waitForWork(building.catch(() => {}), signal);
       return withProject(id, async (project) => {
         signal.throwIfAborted();
+        // Jini captures and decodes the bounded tree under one lock. Check the selected generation
+        // after capture too, so an external rewrite cannot silently replace the caller's base.
+        const { id: snapshotId, parts: previous } = await project.target.snapshot();
         const currentRevision = await project.getRevision();
-        if (expectedRevision.generation !== currentRevision.generation || expectedRevision.revisionId !== currentRevision.revisionId) {
+        if (snapshotId !== currentRevision.revisionId || expectedRevision.generation !== currentRevision.generation || expectedRevision.revisionId !== currentRevision.revisionId) {
           throw new ToolInputError({ message: 'The project changed. Reload the workspace or start a new turn before saving.' });
         }
-        const previous = await readFiles(project);
         if (editorSave && Object.keys(patch).some((path) => !Object.hasOwn(previous, path))) {
           throw new ToolInputError({ message: 'Open an existing source file to save it.' });
         }
@@ -447,7 +470,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         const updates: Files = { ...missing, ...patch };
         const files = { ...previous, ...updates };
         for (const path of deletePaths) delete files[path];
-        if (Object.keys(files).length > maxProjectFiles) throw new ToolInputError({ message: `A project can contain up to ${maxProjectFiles} files.` });
+        checkProposedTree(files, platform);
         const mobile = sourceLayouts[layout].expo;
         const next = appFaces(platform, files);
         if (platform !== 'linked' && next.mobile && (!Object.hasOwn(files, mobile.app) ||
