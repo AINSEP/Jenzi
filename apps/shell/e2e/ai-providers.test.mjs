@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { providerTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { META_TOOLS } from '@jini-ai/mcp';
+import * as providers from '@jenzi/ai-providers';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
 const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
@@ -37,6 +38,42 @@ async function settings(tab) {
   await tab.getByRole('button', { name: /rescan/i }).waitFor(visible);
   return tab;
 }
+
+test('BYOK uses the fixed key-bearing Jini presets, including distinct preset and wire ids', () => {
+  assert.equal(providers.defaultExecution.localCli.agentId, null);
+  for (const id of ['anthropic', 'openai', 'google-gemini', 'openrouter']) {
+    const preset = providers.presets.find(candidate => candidate.id === id);
+    assert.ok(preset?.fixedOrigin, id);
+    assert.ok(Object.hasOwn(providerTurnAdapters, preset.protocol));
+    assert.equal(providers.providerIconId(id), preset.id);
+    assert.equal(providers.endpoint(preset.protocol, id, preset.baseUrl), preset.baseUrl);
+    assert.equal(providers.endpoint(preset.protocol, id, preset.baseUrl + '/other'), undefined);
+  }
+  assert.ok(!providers.presets.some(preset => !preset.baseUrl.startsWith('https://') || preset.requiresApiKey === false || preset.custom));
+  assert.equal(providers.endpoint('openai', 'openrouter', 'https://api.openai.com/v1'), undefined);
+  assert.equal(providers.endpoint('openai', 'openai', 'https://openrouter.ai/api/v1'), undefined);
+  assert.equal(providers.endpoint('google', 'google', 'https://generativelanguage.googleapis.com'), undefined);
+  assert.equal(providers.endpoint('azure', 'azure-openai', ''), undefined);
+  assert.equal(providers.endpoint('openai', 'ollama', 'http://localhost:11434/v1'), undefined);
+});
+
+test('Settings selects the first usable detection and leaves the default unpinned', { timeout: 90_000 }, async t => {
+  const fixture = await actionFixture(t, { scratchRoot, sandbox: true });
+  const tab = await fixture.page('/settings?tab=agents');
+  await tab.route('**/api/tools/call', route => route.request().postDataJSON()?.tool === 'agent.inventory'
+    ? route.fulfill({ json: [
+      { id: 'missing', name: 'Absent', available: false },
+      { id: 'unready', name: 'Unready CLI', available: true, unsupportedReason: 'No launch adapter' },
+      { id: 'hermes', name: 'Hermes', available: true, authStatus: 'ok' },
+      { id: 'claude', name: 'Claude Code', available: true, authStatus: 'ok' },
+    ] }) : route.fallback());
+  await tab.reload();
+  await tab.locator('[data-testid="jini-agent-select-hermes"][aria-pressed="true"]').waitFor(visible);
+  await tab.getByText(/Unready CLI.*No launch adapter/).first().waitFor(visible);
+  assert.equal(await tab.getByTestId('jini-agent-select-claude').getAttribute('aria-pressed'), 'false');
+  const config = await tab.evaluate(async () => (await fetch('/api/ai-providers/settings')).json());
+  assert.equal(config.localCli.agentId, null);
+});
 
 const screenshot = async (tab, filename) => {
   if (process.env.JENZI_E2E_SCREENSHOTS) await tab.screenshot({ path: join(process.env.JENZI_E2E_SCREENSHOTS, filename), fullPage: true });
@@ -200,6 +237,87 @@ test('the dock runtime picker persists both execution modes', { timeout: 90_000 
     }, mode, visible).then(() => true, () => false);
     assert.equal(persisted, true, `Dock runtime selection did not persist ${mode}`);
   }
+});
+
+test('legacy BYOK settings survive the catalog upgrade and credentials stay on the exact preset', { timeout: 90_000 }, async t => {
+  const f = await actionFixture(t, { scratchRoot, sandbox: true });
+  const request = (name, body, method = body ? 'POST' : 'GET') => fetch(f.url + '/api/ai-providers/' + name, {
+    method, headers: { ...f.sessionHeaders(), origin: f.url, 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const read = async () => (await request('settings')).json();
+  async function select(provider) {
+    const previous = await read();
+    const next = { ...previous, mode: 'byok', byok: { ...provider, model: 'fixture-model', apiKey: '' } };
+    assert.equal((await request('settings', { previous, next })).status, 200);
+  }
+  const openai = { protocol: 'openai', providerId: 'openai', baseUrl: 'https://api.openai.com/v1' };
+  const router = { protocol: 'openai', providerId: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1' };
+  const google = { protocol: 'google', providerId: 'google-gemini', baseUrl: 'https://generativelanguage.googleapis.com' };
+  await select(openai);
+  const legacyKey = 'fixture-saved-openai-secret';
+  assert.equal((await request('credential', { ...openai, apiKey: legacyKey }, 'PUT')).status, 200);
+  const db = new DatabaseSync(join(f.profile, 'execution-settings.sqlite'));
+  try {
+    // Recreate the original constrained table around an actual sealed row in this disposable profile.
+    const { sql } = db.prepare("SELECT sql FROM sqlite_schema WHERE name = 'secrets_vault'").get();
+    const legacy = sql.replace(/CHECK\(provider IN \([^)]+\)\)/, "CHECK(provider IN ('anthropic','openai'))");
+    assert.match(legacy, /CHECK\(provider IN \('anthropic','openai'\)\)/);
+    db.exec(`ALTER TABLE secrets_vault RENAME TO fixture_vault;
+      ${legacy}; INSERT INTO secrets_vault SELECT * FROM fixture_vault; DROP TABLE fixture_vault;`);
+    const narrowed = db.prepare(`UPDATE setting_definitions SET schema_json = ?
+      WHERE namespace = 'core.execution' AND key IN ('byok.protocol', 'byok.providerId') AND status = 'active'`)
+      .run(JSON.stringify({ type: 'enum', values: ['anthropic', 'openai'] }));
+    assert.equal(narrowed.changes, 2);
+  } finally { db.close(); }
+  await f.restartShell();
+  assert.equal((await read()).byok.providerId, openai.providerId);
+  assert.equal((await (await request('credential')).json()).data.providerId, openai.providerId);
+  const lookup = dns.lookup.bind(dns);
+  const hosts = [openai, router, google].map(provider => new URL(provider.baseUrl).hostname);
+  t.mock.method(dns, 'lookup', (host, options) => hosts.includes(host)
+    ? Promise.resolve([{ address: '93.184.216.34', family: 4 }]) : lookup(host, options));
+  const upstream = [];
+  const nativeFetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (url.origin === f.url) return nativeFetch(input, init);
+    assert.ok(hosts.includes(url.hostname), 'Unexpected probe destination');
+    assert.equal(url.search, '', 'Never send the credential in a URL');
+    assert.equal(init.redirect, 'error');
+    const headers = new Headers(init.headers);
+    upstream.push(url.hostname);
+    if (url.hostname === 'api.openai.com') {
+      assert.equal(url.pathname, '/v1/models');
+      assert.equal(headers.get('authorization'), 'Bearer ' + legacyKey);
+      return Response.json({ data: [{ id: 'fixture-model' }] });
+    }
+    if (url.hostname === 'openrouter.ai') {
+      assert.equal(url.pathname, '/api/v1/models');
+      assert.equal(headers.get('authorization'), 'Bearer fixture-openrouter-secret');
+      return Response.json({ data: [{ id: 'fixture-model' }] });
+    }
+    assert.equal(url.pathname, '/v1beta/models');
+    assert.equal(headers.get('x-goog-api-key'), 'fixture-google-gemini-secret');
+    return Response.json({ models: [{ name: 'models/fixture-model', supportedGenerationMethods: ['generateContent'] }] });
+  });
+  const modelsFor = preset => request('models', { ...preset, useAdminStoredCredential: true });
+  assert.equal((await modelsFor(openai)).status, 200, 'Existing encrypted credential did not survive upgrade');
+  for (const preset of [router, google]) {
+    await select(preset);
+    assert.equal((await read()).byok.providerId, preset.providerId);
+    const apiKey = 'fixture-' + preset.providerId + '-secret';
+    assert.equal((await request('credential', { ...preset, apiKey }, 'PUT')).status, 200);
+    assert.equal((await modelsFor({ ...openai, baseUrl: preset.baseUrl })).status, 400);
+    assert.equal((await modelsFor(openai)).ok, false);
+    const response = await modelsFor(preset);
+    assert.equal(response.status, 200);
+    const text = await response.text();
+    assert.match(text, /fixture-model/);
+    assert.ok(!text.includes(apiKey));
+  }
+  assert.deepEqual(upstream, hosts);
+  await f.restartShell();
+  assert.equal((await read()).byok.providerId, google.providerId);
 });
 
 test('Saved provider discovers models without returning its key', { timeout: 120_000 }, async t => {
