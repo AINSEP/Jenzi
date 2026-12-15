@@ -378,6 +378,22 @@ test('folder picker stages a directory and delivers it with the turn', async (t)
   }
 });
 
+test('folder validation rejects existing paths with ASCII controls and preserves Unicode names', async () => {
+  const unicode = join(chosen, 'Projet café 資料 🚀');
+  await mkdir(unicode);
+  const accepted = await call('folders.validate', { path: unicode });
+  assert.equal(accepted.status, 200);
+  assert.deepEqual(await accepted.json(), { path: unicode });
+  // These directories exist on the CI filesystem. A missing directory would also be refused.
+  for (const code of [1, 9, 10, 31, 127]) {
+    const path = join(chosen, 'before' + String.fromCharCode(code) + 'after');
+    await mkdir(path);
+    const refused = await call('folders.validate', { path });
+    assert.equal(refused.status, 400, 'Control code ' + code);
+    assert.match((await refused.json()).error, /Choose an existing folder/);
+  }
+});
+
 test('browser folder drop offers the path fallback without uploading directory entries', async (t) => {
   const { page } = await workspace(t);
   const uploads = [];
