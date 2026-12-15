@@ -77,6 +77,9 @@ test('workspace chat adds a face, sees the SDK gate and edits both roots on the 
     { toolId: 'apps.open', input: { appId: id, tab: 'Phone' } },
   ], id);
   assert.deepEqual(toolOutput(results[0], 'apps.add_face').faces, { web: true, mobile: true });
+  const brief = toolOutput(results[0], 'apps.add_face').guidance;
+  assert.match(brief, /renders real native UI from React/);
+  assert.match(brief, /Before picking any UI component, check/);
   assert.equal(toolOutput(results[1], 'workspace.phone_qr').status, 'sdk-required');
   assert.match(toolOutput(results[2], 'apps.open').route, /phone=1/);
   const grown = await f.call('workspace.read_source', { id });

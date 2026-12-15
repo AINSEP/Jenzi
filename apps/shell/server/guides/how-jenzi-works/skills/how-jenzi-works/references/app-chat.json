@@ -6,8 +6,8 @@
   "tools": {
     "diagnostics.memory.get": "When offered by the desktop shell, read memory and CPU for Jenzi and owned preview processes. Null is unavailable, not zero. Do not present shared-process previews as separately measured.",
     "shell.page_context": "Read the underlying page, app, tab, and selection. This is a snapshot of the calling window, not a new navigation.",
-    "shipping.download": "Make an expiring owner-only ZIP link for this React app’s saved source.",
-    "shipping.connect": "Open this app’s Ship page for the owner to enter and verify a GitHub or Cloudflare token. Never ask for the token in chat.",
+    "shipping.download": "Make an expiring owner-only ZIP link for the saved web source. The ZIP leaves out the phone face.",
+    "shipping.connect": "Open this app’s Secrets page for the owner to enter and verify a GitHub or Cloudflare token. Never ask for the token in chat.",
     "shipping.connections": "List only app-scoped GitHub connection metadata.",
     "shipping.verify": "Verify the selected saved GitHub connection without changing it.",
     "shipping.publish_plan": "Review the saved web build without writing. Omit target for the existing public GitHub gh-pages branch. Use target cloudflare-pages for the owner’s saved account and project. Real Cloudflare writes are disabled pending ownership verification.",

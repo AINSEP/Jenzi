@@ -30,7 +30,7 @@ const design = {
   // Only the manifest, licenses and Markdown skills: no MCP or host entry points.
   allowPaths: ['plugin.json', 'skills', 'LICENSE', 'NOTICE'],
 } as const;
-const guide = { pluginId: 'how-jenzi-works', version: '1.12.10' } as const;
+const guide = { pluginId: 'how-jenzi-works', version: '1.12.11' } as const;
 const github = { pluginId: 'github', version: '0.1.0', enabled: true } as const;
 const cloudflare = { pluginId: 'cloudflare-pages', version: '0.1.0', enabled: true } as const;
 export const jiniGuidanceIds = [...jiniPins, design].map(({ pluginId }) => pluginId);
@@ -53,10 +53,13 @@ const pointer = (pluginId: string, skill: string) =>
 // The React-specific Orc-BASH guide is left out of an Expo-only app: it would add react-dom habits to a phone app.
 const orcBashCore = [['software-engineering', 'orc-bash'], ['software-engineering', 'coding-foundations']] as const;
 const orcBashReact = [['react', 'frontend-react-orcbash'], ...orcBashCore] as const;
+const mobileUi = [['expo-rn', 'expo-ui'], ['expo-rn', 'expo-native-ui']] as const;
+const phoneSkills = [['expo-rn', 'expo-rn'], ['expo-rn', 'expo-project-structure'], ...mobileUi] as const;
 const platformSkills: Partial<Record<string, readonly (readonly [string, string])[]>> = {
   react: [['react', 'react'], ...orcBashReact],
-  expo: [['expo-rn', 'expo-rn'], ['expo-rn', 'expo-project-structure'], ...orcBashCore],
-  linked: [['react', 'react'], ['expo-rn', 'expo-rn'], ['expo-rn', 'expo-project-structure'], ...orcBashReact],
+  expo: [...phoneSkills, ...orcBashCore],
+  linked: [['react', 'react'], ...phoneSkills, ...orcBashReact],
+  'mobile-ui': mobileUi,
   vue: [['software-engineering', 'coding-foundations']],
 };
 
@@ -89,6 +92,8 @@ const requiredEverywhere = [['how-jenzi-works', 'how-jenzi-works'], ['software-e
 
 /** The [plugin, skill] guides an app turn must carry: the Jenzi guide, the engineering router, then the platform's structure skills. */
 export function requiredGuideReads({ platform }: { platform?: string }): (readonly [string, string])[] {
+  // A restricted Preview repair cannot use the general tool catalog or follow its navigation.
+  if (platform === 'mobile-ui') return [...mobileUi];
   const all = [...requiredEverywhere, ...(platformSkills[platform ?? ''] ?? [])];
   return all.filter(([plugin, skill], index) => all.findIndex(([otherPlugin, otherSkill]) => otherPlugin === plugin && otherSkill === skill) === index);
 }
@@ -111,8 +116,11 @@ function creationExcerpt(skill: string, text: string) {
   const section = skill === 'coding-foundations' ? '## Core Rules' : skill === 'frontend-react-orcbash' ? '## Core Model' : '';
   const start = section ? body.indexOf(section) : 0;
   const excerpt = body.slice(Math.max(0, start)).split(/\n(?:## |\x60\x60\x60)/, 1)[0]!.trim();
-  if (excerpt.length <= 1_000) return excerpt;
-  const first = excerpt.slice(0, 1_000);
+  // The native UI guide's first component rule fills an entire paragraph. Cutting back
+  // to the preceding line can drop that rule and leave only the navigation preamble.
+  if (excerpt.length <= 800) return excerpt;
+  const first = excerpt.slice(0, 800);
+  if (skill === 'expo-native-ui') return first + '…';
   const end = first.lastIndexOf('\n');
   return (end > 200 ? first.slice(0, end) : first) + '…';
 }

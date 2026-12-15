@@ -46,6 +46,8 @@ test('Stillwave extraction creates one independent Both app and keeps the old wo
   assert.deepEqual(toolOutput(results[2], read.toolId), before);
   assert.notEqual(created.id, id);
   assert.equal(created.sourceUnchanged, true);
+  assert.match(created.guidance, /renders real native UI from React/);
+  assert.match(created.guidance, /Before picking any UI component, check/);
   const apps = await fx.call('apps.list', {});
   assert.deepEqual(apps.map(app => app.id).sort(), [id, created.id].sort());
   const destination = apps.find(app => app.id === created.id);

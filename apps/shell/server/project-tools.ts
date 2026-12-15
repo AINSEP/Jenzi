@@ -565,14 +565,16 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     creating.add(scope);
     try {
       const files = await planFeature(snapshot.files, input.files);
+      const faces = appFaces('react', files);
+      const phone = faces.mobile ? await structureFor('mobile-ui') : '';
       const app = await apps.create(name, 'react', async (newId, root) => {
         await projects.initializeFeature(newId, root, files, signal);
         const current = await projects.readSource(id, signal);
         signal.throwIfAborted();
         if (!sameRepairRevision(current.revision, expected)) throw new BadRequest('Source changed. Re-read the feature before extracting it.');
       });
-      return { id: app.id, name, faces: appFaces('react', files), sourceUnchanged: true,
-        guidance: 'The original app is unchanged and still bound to this chat. Continue in the new app’s chat. Check Phone preview separately.' };
+      return { id: app.id, name, faces, sourceUnchanged: true,
+        guidance: ['The original app is unchanged and still bound to this chat. Continue in the new app’s chat. Check Phone preview separately.', phone].filter(Boolean).join(' ') };
     } catch (error) {
       creating.delete(scope);
       throw error;
@@ -779,9 +781,11 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       if (args.id !== undefined && args.id !== workspace.id) throw new BadRequest('Open this app before adding a face.');
       if (args.face !== 'mobile' && args.face !== 'web') throw new BadRequest('Choose web or mobile.');
       if (!Array.isArray(input.files)) throw new BadRequest(`Send the new ${args.face} face's real screens as files; no placeholder screen is saved. Build them on core/.`);
+      const guidance = args.face === 'mobile' ? await structureFor('mobile-ui') : '';
       const output = await projects.changeFace(workspace.id, args.face, signal, workspace.snapshot.revision, workspace.turnId, sourceFiles(input.files));
       workspace.snapshot = workspace.updated = output;
-      return { platform: output.platform, faces: appFaces(output.platform, output.files), changed: output.changes.map(change => change.path) };
+      return { platform: output.platform, faces: appFaces(output.platform, output.files), changed: output.changes.map(change => change.path),
+        ...(guidance ? { guidance } : {}) };
     }
     if (tool === 'workspace.delete_files') {
       const output = await projects.update({ id: workspace.id, expectedRevision: workspace.snapshot.revision,
@@ -801,12 +805,15 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
           throw new ToolInputError({ message: 'Repair only the failing face or its shared logic.' });
         }
       }
+      const guidance = !repair && args.platform === 'expo' && workspace.snapshot.platform === 'react'
+        ? await structureFor('mobile-ui') : '';
       const output = tool === 'workspace.apply_starter' ? await applyStarter(workspace.id, signal, workspace.turnId)
         : await save(scopedInput, signal, false, workspace.turnId);
       if (repair) repair.writtenRevision = output.revision;
       workspace.snapshot = output;
       if (output.changes.length) workspace.updated = output;
       return { platform: output.platform, files: Object.keys(output.files),
+        ...(guidance ? { guidance } : {}),
         ...checked(workspace.id, output),
         changed: output.changes.map(({ path }) => path) };
     }

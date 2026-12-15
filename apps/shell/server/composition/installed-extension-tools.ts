@@ -113,6 +113,7 @@ export function attachInstalledSkills(service: Awaited<ReturnType<typeof createS
     async guidancePrompt(platform?: string, onLoaded?: (ids: readonly string[]) => void) {
       await refreshGuidance();
       const required = await requiredGuidance({ platform, onLoaded });
+      if (platform === 'mobile-ui') return required;
       // The required guides carry the structure text; the Expo skill menu still tells the model which others exist.
       return [guidancePrompt, required, skillMenu(platform).trim()].filter(Boolean).join(' ');
     },

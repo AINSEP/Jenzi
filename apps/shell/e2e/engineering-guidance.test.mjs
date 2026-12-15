@@ -148,11 +148,12 @@ test('React web and Expo app turns carry their required guides and Orc-BASH stru
     .filter(row => row.isDirectory()).map(row => row.name).sort();
   assert.equal(platformGuidancePrompt({ platform: 'expo', toolIds: [], expoSkills: pinned }), '');
   const everywhere = ['how-jenzi-works / how-jenzi-works', 'software-engineering / software-engineering', 'software-engineering / orc-bash', 'software-engineering / coding-foundations'];
+  const phoneUi = ['expo-rn / expo-ui', 'expo-rn / expo-native-ui'];
   const expected = {
-    linked: { include: ['react / react', 'expo-rn / expo-rn', 'expo-rn / expo-project-structure', 'react / frontend-react-orcbash', ...everywhere], exclude: ['react / feature-slice-design'] },
-    react: { include: ['react / react', 'react / frontend-react-orcbash', ...everywhere], exclude: ['expo-rn / expo-rn', 'react / feature-slice-design'] },
+    linked: { include: ['react / react', 'expo-rn / expo-rn', 'expo-rn / expo-project-structure', 'react / frontend-react-orcbash', ...everywhere, ...phoneUi], exclude: ['react / feature-slice-design'] },
+    react: { include: ['react / react', 'react / frontend-react-orcbash', ...everywhere], exclude: ['expo-rn / expo-rn', 'react / feature-slice-design', ...phoneUi] },
     // An Expo-only app skips the React Orc-BASH guide (owner 12-14).
-    expo: { include: ['expo-rn / expo-rn', 'expo-rn / expo-project-structure', ...everywhere], exclude: ['react / frontend-react-orcbash', 'react / feature-slice-design'] },
+    expo: { include: ['expo-rn / expo-rn', 'expo-rn / expo-project-structure', ...everywhere, ...phoneUi], exclude: ['react / frontend-react-orcbash', 'react / feature-slice-design'] },
   };
   for (const [platform, { include, exclude }] of Object.entries(expected)) {
     const { id: appId } = await call('apps.create', { name: `Structure guidance ${platform}`, platform });
@@ -222,14 +223,42 @@ test('React web and Expo app turns carry their required guides and Orc-BASH stru
     for (const needle of include) assert.ok(actual.includes(`### ${needle}\\n`), `${platform}: resumed prompt omits ${needle}`);
     for (const needle of exclude) assert.ok(!actual.includes(`### ${needle}\\n`), `${platform}: resumed prompt carries ${needle}`);
     assert.match(actual, /Keep dependencies explicit/);
+    if (platform !== 'react') for (const text of [overlay, actual]) {
+      assert.match(text, /renders real native UI from React/);
+      assert.match(text, /Before picking any UI component, check/);
+    }
   }
+});
+
+test('adding a phone to a web app gets both Expo UI guides before the first edit and honors disable', async t => {
+  const { call, launchLog } = await startFixture(t);
+  const { id } = await call('apps.create', { name: 'First phone', platform: 'react' });
+  async function promptFor(message) {
+    const { id: threadId } = await call('chat.create', { appId: id });
+    const reply = await call('agent.reply', { id, threadId, message, prompt: message,
+      selection: { agentId: 'claude', model: 'claude-sonnet-fixture' }, replyId: randomUUID() });
+    assert.equal(reply.error, undefined);
+    const launch = (await readFile(launchLog, 'utf8')).trim().split('\n').map(JSON.parse)
+      .find(row => row.args && row.prompt.includes(message));
+    return launch.args.join(' ') + launch.prompt;
+  }
+  const first = await promptFor('Add a phone face to this web app.');
+  assert.match(first, /renders real native UI from React/);
+  assert.match(first, /Before picking any UI component, check/);
+  assert.equal((await call('agent_plugins.disable', { id: 'expo-rn' })).enabled, false);
+  const disabled = await promptFor('Plan the new mobile/src screen.');
+  assert.match(disabled, /could not be loaded.*expo-rn \/ expo-ui, expo-rn \/ expo-native-ui/);
+  assert.doesNotMatch(disabled, /Before picking any UI component, check|renders real native UI from React/);
 });
 
 // Owner 12-10: the rules that left the chat prompt must still reach the agent through the guide and the tools.
 test('the Jenzi guide and tool descriptions carry the landing and tool rules moved out of the prompt', async () => {
   const guide = new URL('../server/guides/how-jenzi-works/', import.meta.url);
-  assert.equal(JSON.parse(await readFile(new URL('plugin.json', guide), 'utf8')).version, '1.12.10');
+  assert.equal(JSON.parse(await readFile(new URL('plugin.json', guide), 'utf8')).version, '1.12.11');
   const skill = await readFile(new URL('skills/how-jenzi-works/SKILL.md', guide), 'utf8');
+  assert.doesNotMatch(skill, /in Ship|Ship form|Build, Design, Preview/);
+  const chat = await readFile(new URL('skills/how-jenzi-works/references/app-chat.json', guide), 'utf8');
+  assert.match(JSON.parse(chat).tools['shipping.connect'], /Secrets/);
   // Jini 12-10: until the playbook template ships, the guide is the playbook: how Jenzi works, a routing table, then pitfalls with causes.
   const sections = ['## How Jenzi works', '## Routing table', '## Pitfalls'].map(heading => skill.indexOf(`\n${heading}\n`));
   assert.ok(sections.every((at, n) => at > 0 && (!n || at > sections[n - 1])), 'The guide needs How Jenzi works, Routing table and Pitfalls sections, in that order');

@@ -22,6 +22,7 @@ type WorkspaceTurn<S extends Snapshot> = {
   turnId?: string;
 };
 export type RunScope<S extends Snapshot, B extends BrowserSession> = {
+  userMessage?: string;
   readOnlyLobby?: boolean;
   trace?: TurnTrace;
   workspace?: WorkspaceTurn<S>;
@@ -76,7 +77,8 @@ export interface ChatRuntimePorts<S extends Snapshot, B extends BrowserSession, 
   };
   installedSkills?: {
     /** Guidance navigation for the system prompt; `platform` adds that app platform's structure skills. */
-    guidancePrompt: (platform?: string, snapshot?: S, onLoaded?: (ids: readonly string[]) => void) => Promise<string>;
+    guidancePrompt: (platform?: string, snapshot?: S, onLoaded?: (ids: readonly string[]) => void,
+      turn?: { repair: boolean; userMessage?: string }) => Promise<string>;
     prepare: (input?: Pick<Scope, 'onConfirm'>) => Promise<Pick<PreparedToolView, 'descriptors' | 'executor'> & { admits: (toolId: string) => boolean }>;
   };
   runHostedTurn: (input: {

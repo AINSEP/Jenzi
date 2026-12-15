@@ -46,6 +46,28 @@ it('puts the real guide text into an app turn for react and expo', async () => {
     expect(prompt, platform).not.toContain('could not be loaded');
   }
   expect(await guidance.requiredGuidance({ platform: 'expo', runId: 'test-run' })).toContain('### expo-rn / expo-project-structure');
+  for (const platform of ['expo', 'linked', 'mobile-ui']) {
+    const prompt = await guidance.requiredGuidance({ platform });
+    const creation = await guidance.platformPrompt(platform);
+    for (const skill of ['expo-ui', 'expo-native-ui']) {
+      const body = readFileSync(join(pluginsDir, 'expo-rn', 'skills', skill, 'SKILL.md'), 'utf8')
+        .replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trim();
+      expect(prompt).toContain(body);
+      expect(creation).toContain(body.slice(0, 320));
+    }
+    expect(creation.length).toBeLessThan(10_000);
+  }
+}, 60_000);
+
+it('names each missing phone guide and never claims that the Expo plugin was loaded', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'jenzi-guides-'));
+  const seed = await seedJenziGuidance({ dataDir, guideDirectory: id => join(id === 'expo-rn' ? dataDir : pluginsDir, id) });
+  const guidance = await loadJenziGuidance({ seed, ownerId: 'jenzi-operator' });
+  const onLoaded = vi.fn();
+  const prompt = await guidance.requiredGuidance({ platform: 'mobile-ui', onLoaded });
+  expect(prompt).toMatch(/could not be loaded.*expo-rn \/ expo-ui, expo-rn \/ expo-native-ui/);
+  expect(onLoaded).toHaveBeenCalledWith([]);
+  expect(await guidance.platformPrompt('mobile-ui')).not.toContain('agent_plugin_expo_rn');
 }, 60_000);
 
 it('reads the guides once per platform and keeps the how-jenzi-works excerpt, not the whole guide', async () => {

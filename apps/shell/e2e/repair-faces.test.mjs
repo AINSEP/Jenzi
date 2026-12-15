@@ -79,6 +79,12 @@ test('Phone marks stale QR, checks both bundles, repairs the saved failure once 
   await scriptReactRepair(f, id, path, source + '\n// recovered');
   const input = await clickRepair(tab);
   assert.equal((await f.request('agent.reply', input, 'text/event-stream')).status, 400);
+  const repair = (await f.log()).findLast(row => row.args);
+  const overlay = repair.args.join('\n') + '\n' + repair.prompt;
+  assert.match(overlay, /renders real native UI from React/);
+  assert.match(overlay, /Before picking any UI component, check/);
+  assert.match(overlay, /Use only the three scoped workspace tools/);
+  assert.doesNotMatch(overlay, /Available Expo skills:/);
   const after = await f.read();
   assert.match(after.files[path], /recovered/);
   await panel.getByRole('button', { name: /Show phone preview|Restart phone preview/ }).click();

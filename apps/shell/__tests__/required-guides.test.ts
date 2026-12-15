@@ -17,6 +17,15 @@ it('keeps the React Orc-BASH guide out of an Expo-only turn', () => {
   expect(ids('linked')).toContain('react/frontend-react-orcbash');
 });
 
+it('loads both native UI guides for phone edits and no additional guides during restricted repair', () => {
+  const ui = ['expo-rn/expo-ui', 'expo-rn/expo-native-ui'];
+  for (const platform of ['expo', 'linked']) expect(ids(platform)).toEqual(expect.arrayContaining(ui));
+  expect(ids('mobile-ui')).toEqual(ui);
+  for (const platform of ['react', 'vue', undefined]) {
+    for (const skill of ui) expect(ids(platform)).not.toContain(skill);
+  }
+});
+
 it('gives an app turn the Expo skill menu only for a phone app whose plugin is registered', () => {
   const toolIds = ['agent_plugin_expo_rn'];
   const expoSkills = ['expo-dev-client', 'eas-workflows'];

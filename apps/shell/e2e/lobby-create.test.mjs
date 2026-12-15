@@ -94,6 +94,9 @@ for (const platform of Object.keys(patches)) test('lobby writes, builds, lands a
   assert.doesNotMatch(overlay, /### (react|expo-rn) \//);
   // A paged result would hide the creation id and the guide text from the very first write.
   assert.equal(log.find(row => row.toolId === 'apps.create')?.readToolResultPages, 0);
+  assert.ok(JSON.stringify(app).length < 12_000);
+  assert.equal(app.guidance.includes('renders real native UI from React'), platform !== 'react');
+  assert.equal(app.guidance.includes('Before picking any UI component, check'), platform !== 'react');
   assert.match(app.guidance, /Required guide excerpts/);
   assert.doesNotMatch(app.guidance, /could not be loaded/);
   assert.match(app.guidance, /Business logic\*\* owns decisions/);
