@@ -29,6 +29,8 @@ export default function App() {
 function mergePackages(base: string, addition: string) {
   const current = JSON.parse(base);
   const other = JSON.parse(addition);
+  // Adding a face must not change the app's existing test runner.
+  if (current.scripts?.test !== undefined && other.scripts) delete other.scripts.test;
   for (const key of ['dependencies', 'devDependencies', 'scripts']) {
     if (other[key]) current[key] = { ...current[key], ...other[key] };
   }

@@ -219,9 +219,19 @@ export function usePreviewEntry({ id, host }: { id: string; host: PreviewHost })
 }
 
 /** Starts an Expo cloud development build after the owner confirms, and shows its status and link. */
+function firstTestSuggestion(id: string) {
+  const key = 'jenzi.test-suggestion.' + id;
+  try {
+    if (localStorage.getItem(key)) return false;
+    localStorage.setItem(key, 'shown');
+    return true;
+  } catch { return false; } // Never interrupt build approval or repeat a suggestion if storage is unavailable.
+}
+
 export function useCloudBuild({ app, host }: { app: PreviewApp; host: PreviewHost }) {
   const [build, setBuild] = useState<CloudBuild>();
   const [usage, setUsage] = useState<Awaited<ReturnType<PreviewHost['cloudBuildUsage']>>>();
+  const [suggestTests, setSuggestTests] = useState(false);
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -240,7 +250,9 @@ export function useCloudBuild({ app, host }: { app: PreviewApp; host: PreviewHos
     setError('');
     try {
       // Read the local count on every approval, including builds submitted from another window.
-      setUsage(await host.cloudBuildUsage(app.id, AbortSignal.timeout(10_000)));
+      const next = await host.cloudBuildUsage(app.id, AbortSignal.timeout(10_000));
+      setSuggestTests(!next.hasTests && !next.pending && firstTestSuggestion(app.id));
+      setUsage(next);
     } catch (reason) {
       setError(failure(reason));
     } finally { setBusy(false); }
@@ -270,5 +282,5 @@ export function useCloudBuild({ app, host }: { app: PreviewApp; host: PreviewHos
       setBusy(false);
     }
   }
-  return { build, usage, checked, setChecked, busy, error, ask, cancel: () => setUsage(undefined), start, refresh };
+  return { build, usage, suggestTests, checked, setChecked, busy, error, ask, cancel: () => setUsage(undefined), start, refresh };
 }

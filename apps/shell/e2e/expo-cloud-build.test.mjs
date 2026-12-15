@@ -14,11 +14,15 @@ test('the Expo page starts a cloud build only after the owner confirms, and says
   await page.getByRole('button', { name: 'Start cloud build' }).click();
   const dialog = page.getByRole('dialog', { name: 'Start an Expo cloud build?' });
   await dialog.getByText(/build quota/).waitFor();
+  const suggestion = dialog.getByText('Want tests before you build? (unit, integration, e2e)', { exact: true });
+  await suggestion.waitFor();
   await dialog.getByText(/Builds used this month.*0/).waitFor();
   assert.equal(await dialog.getByRole('button', { name: 'Cancel', exact: true }).count(), 1);
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   assert.equal(await dialog.count(), 0, 'Cancel closes the card without starting anything');
   await page.getByRole('button', { name: 'Start cloud build' }).click();
+  await dialog.waitFor();
+  assert.equal(await suggestion.count(), 0);
   await page.getByRole('dialog').getByRole('button', { name: 'Start build' }).click();
   // The fixture app has no android package and no Expo token, so nothing may start. The refusal names the fix.
   await page.getByRole('alert').filter({ hasText: /android\.package|expo-dev-client|Secrets page/ }).waitFor();

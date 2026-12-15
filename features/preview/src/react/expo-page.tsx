@@ -122,7 +122,7 @@ const profiles = JSON.stringify({ build: buildProfiles }, null, 2);
 
 /** One button starts the Expo cloud development build with the Expo token saved on the Secrets page. */
 function CloudBuild({ app, host }: { app: PreviewApp; host: PreviewHost }) {
-  const { build, usage, checked, setChecked, busy, error, ask, cancel, start, refresh } = useCloudBuild({ app, host });
+  const { build, usage, suggestTests, checked, setChecked, busy, error, ask, cancel, start, refresh } = useCloudBuild({ app, host });
   return <div className="expo-cloud-build">
     <h3>Start a cloud build</h3>
     <p>Expo builds an Android development app in the cloud using the Expo access token saved on the Secrets page. No terminal needed.</p>
@@ -137,6 +137,7 @@ function CloudBuild({ app, host }: { app: PreviewApp; host: PreviewHost }) {
     </p>}
     <Dialog open={usage !== undefined} title="Start an Expo cloud build?" closeLabel="Cancel" onClose={cancel}>
       <p>Expo will build the Android development app for {app.name} in the cloud.</p>
+      {suggestTests && <p>Want tests before you build? (unit, integration, e2e)</p>}
       <p>Builds used this month · {usage?.used} in this Jenzi profile (UTC). Other devices and tools are excluded.</p>
       <p>This uses your Expo build quota, and Expo may charge for it. Nothing is published to a store.</p>
       {usage?.pending && <>

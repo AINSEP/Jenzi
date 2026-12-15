@@ -18,7 +18,7 @@ createRoot(document.getElementById('root')).render(
 `;
 
 export const appFiles: Files = {
-  'package.json': JSON.stringify({ name: 'jenzi-react-app', private: true, type: 'module', scripts: { dev: 'vite', build: 'vite build' }, dependencies: {
+  'package.json': JSON.stringify({ name: 'jenzi-react-app', private: true, type: 'module', scripts: { dev: 'vite', build: 'vite build', test: 'node --test' }, dependencies: {
     react: '19.3.0', 'react-dom': '19.3.0', '@jini-ai/ui': shellManifest.dependencies['@jini-ai/ui'],
   }, devDependencies: { vite: '7.2.4' } }, null, 2) + '\n',
   'index.html': '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>React app</title><div id="root"></div><script type="module" src="/src/main.jsx"></script></html>\n',
@@ -28,7 +28,7 @@ export const appFiles: Files = {
 // Managed Preview compiles this entry directly. Vite is only for standalone development.
 export const vueAppFiles: Files = {
   'package.json': JSON.stringify({ name: 'jenzi-vue-app', private: true, type: 'module',
-    scripts: { dev: 'vite', build: 'vite build' }, dependencies: { vue: '3.5.43' },
+    scripts: { dev: 'vite', build: 'vite build', test: 'node --test' }, dependencies: { vue: '3.5.43' },
     devDependencies: { vite: shellManifest.dependencies.vite } }, null, 2) + '\n',
   'index.html': '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Vue app</title><div id="root"></div><script type="module" src="/src/main.js"></script></html>\n',
   'src/main.js': `import { createApp, h, ref } from 'vue';
@@ -58,7 +58,7 @@ export const expoDependencies = {
 
 export const expoAppFiles: Files = {
   'package.json': JSON.stringify({ name: 'jenzi-expo-app', private: true, main: 'index.js',
-    scripts: { start: 'expo start' }, dependencies: expoDependencies }, null, 2) + '\n',
+    scripts: { start: 'expo start', test: 'node --test' }, dependencies: expoDependencies }, null, 2) + '\n',
   'app.json': JSON.stringify({ expo: { name: 'Jenzi Expo app', slug: 'jenzi-expo-app' } }, null, 2) + '\n',
   'index.js': "import { registerRootComponent } from 'expo';\nimport App from './src/App';\n\nregisterRootComponent(App);\n",
 };
@@ -85,7 +85,7 @@ export type HttpClient = (url: string, options: { method: 'GET' | 'POST'; body?:
 export const appFacesFiles: Files = {
   ...coreChecks,
   'package.json': JSON.stringify({ ...JSON.parse(appFiles['package.json']!),
-    scripts: { dev: 'vite web', build: 'vite build web' } }, null, 2) + '\n',
+    scripts: { dev: 'vite web', build: 'vite build web', test: 'node --test' } }, null, 2) + '\n',
   'jenzi.json': '{"version":1,"faces":["web"]}\n',
   'web/index.html': appFiles['index.html']!,
   'web/src/main.jsx': reactEntry,
@@ -95,7 +95,7 @@ export const appFacesFiles: Files = {
 export const expoFacesFiles: Files = {
   ...coreChecks,
   'package.json': JSON.stringify({ name: 'jenzi-expo-app', private: true,
-    scripts: { start: 'cd mobile && expo start' }, dependencies: expoDependencies }, null, 2) + '\n',
+    scripts: { start: 'cd mobile && expo start', test: 'node --test' }, dependencies: expoDependencies }, null, 2) + '\n',
   'jenzi.json': '{"version":1,"faces":["mobile"]}\n',
   'mobile/package.json': JSON.stringify({ name: 'jenzi-expo-app-mobile', private: true, main: 'index.js' }, null, 2) + '\n',
   'mobile/app.json': expoAppFiles['app.json']!,
