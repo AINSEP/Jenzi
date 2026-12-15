@@ -8,7 +8,7 @@ import {
   toBase64, type PackageManifest,
 } from '../shared/theme-package';
 import { themePackages } from '../themes';
-import { baseTheme, exportThemeCss, getAppearance, readAccent, setAppearance, subscribeAppearance, themeSheets } from './runtime';
+import { baseTheme, changeAppearance, exportThemeCss, getAppearance, readAccent, subscribeAppearance, themeSheets, updateAppearance } from './runtime';
 
 /** The live look, shared by the shell and the Appearance page. */
 export const useAppearanceState = () => useSyncExternalStore(subscribeAppearance, getAppearance);
@@ -168,33 +168,12 @@ async function readPackage(list: FileList) {
 }
 
 const message = (error: unknown) => error instanceof Error ? error.message : 'Jenzi could not change the look.';
-// A save belongs to the window, not to the Appearance route that started it.
-let accentTimer: ReturnType<typeof setTimeout> | undefined;
 
 function useAppearanceChanges(port: Pick<AppearancePort, 'get' | 'set'>) {
   const [error, setError] = useState('');
-
-  async function persist(patch: Partial<AppearanceSettings>) {
-    try {
-      setAppearance(await port.set(patch));
-      setError('');
-    } catch (failure) {
-      setError(message(failure));
-      try { setAppearance(await port.get()); } catch { /* Keep what is shown. */ }
-    }
-  }
-  /** Apply at once so the change is live, then save it for this install. */
-  function change(patch: Partial<AppearanceSettings>) {
-    if (patch.accent !== undefined) clearTimeout(accentTimer);
-    setAppearance({ ...getAppearance(), ...patch }, { cache: false });
-    void persist(patch);
-  }
-  function changeAccent(accent: string) {
-    // A colour picker reports every drag step: paint each one, save only where it settles.
-    setAppearance({ ...getAppearance(), accent }, { cache: false });
-    clearTimeout(accentTimer);
-    accentTimer = setTimeout(() => void persist({ accent }), 250);
-  }
+  const report = (failure?: unknown) => setError(failure === undefined ? '' : message(failure));
+  const change = (patch: Partial<AppearanceSettings>) => changeAppearance(port, patch, report);
+  const changeAccent = (accent: string) => changeAppearance(port, { accent }, report, { debounceAccent: true });
   return { error, change, changeAccent };
 }
 
@@ -210,7 +189,7 @@ export function useAppearance(port: AppearancePort) {
     if (busy) return;
     setBusy(true);
     try {
-      setAppearance(await action());
+      await updateAppearance(action);
       setImportError('');
       onDone?.();
     } catch (failure) {
@@ -274,7 +253,7 @@ export function useAppearance(port: AppearancePort) {
       const checked = checkThemePackage(read);
       if (!checked.ok) throw new Error(checked.error);
       const fonts = Object.fromEntries(Object.entries(read.files).map(([path, data]) => [path, toBase64(data)]));
-      setAppearance(await port.importTheme({ package: { manifest: read.manifest, css: read.css, fonts } }));
+      await updateAppearance(() => port.importTheme({ package: { manifest: read.manifest, css: read.css, fonts } }));
       setPackageError('');
       setPackageNote(checked.value.name + ' added.' + (read.skipped.length ? ' Not used: ' + read.skipped.join(', ') + '.' : ''));
     } catch (failure) {
