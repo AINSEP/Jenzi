@@ -73,8 +73,35 @@ test('a detected-only inventory cannot start a dock turn', { timeout: 60_000 }, 
   await picker.click();
   await menu.getByRole('radio', { name: /^Nebula CLI/, disabled: true }).waitFor();
   await picker.click();
-  await dock.getByPlaceholder('Message Jenzi…').fill('Blocked fixture');
+  assert.equal(await dock.getByPlaceholder('Message Jenzi…').isDisabled(), true);
   assert.equal(await dock.getByRole('button', { name: 'Send', exact: true }).isDisabled(), true);
+  assert.equal(await picker.isEnabled(), true);
+  await picker.click();
+  await menu.getByRole('radio', { name: /^Hermes/, disabled: true }).waitFor();
+  assert.deepEqual(launches, []);
+});
+
+test('a saved but unsupported CLI cannot silently switch a turn to another provider', { timeout: 60_000 }, async t => {
+  const { page, picker, menu, dock, open, endpoint, launches } = await dockFixture(t, agents);
+  const changes = [];
+  await page.route(endpoint, async route => {
+    if (route.request().method() === 'GET') {
+      const config = await (await route.fetch()).json();
+      return route.fulfill({ json: { ...config, localCli: { agentId: 'nebula-fixture' } } });
+    }
+    changes.push(route.request().postDataJSON().next.localCli.agentId);
+    return route.fulfill({ json: ['localCli.agentId'] });
+  });
+  await open();
+  await dock.getByRole('alert').filter({ hasText: /Nebula CLI.*No launch adapter/ }).waitFor();
+  assert.equal(await dock.getByPlaceholder('Message Jenzi…').isDisabled(), true);
+  assert.deepEqual(changes, []);
+  await picker.click();
+  const saved = page.waitForResponse(response => response.url() === endpoint && response.request().method() === 'POST');
+  await menu.getByRole('radio', { name: /^Studio Codex/ }).click();
+  assert.equal((await saved).status(), 200);
+  assert.deepEqual(changes, ['codex']);
+  await picker.and(page.getByTitle(/Studio Codex · Studio Default$/)).waitFor();
   assert.deepEqual(launches, []);
 });
 

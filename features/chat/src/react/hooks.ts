@@ -1,7 +1,8 @@
-import { engineNames, type ChatInvoke, type PreviewRepairIntent, type RecentChat, type WindowEvent } from '../contract.ts';
+import type { ChatInvoke, PreviewRepairIntent, RecentChat, WindowEvent } from '../contract.ts';
+import type { RuntimeAccess } from './runtime-inventory';
 import type { ChatDockPorts, ConfirmationTransport, Landing } from './ports';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { CHAT_DISPLAY_KEYS, readChatDisplayPreferences } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
 import { PREFER_SUBAGENTS_KEY, REPLY_LENGTH_KEY, readAssistantRuntimePreferences } from '@jini-ai/admin/shell/components/AssistantDock/assistant-runtime-preferences';
 import { CHAT_AGENT_PLUGINS_KEY, readChatAgentPlugins } from '@jini-ai/admin/shell/components/AssistantDock/chat-agent-plugin-preferences';
@@ -174,14 +175,18 @@ export function useFullDockTitleTooltip(fullTitle: string) {
   return ref;
 }
 
-export function useEngineSelection({ useSettings, defaultConfig }: ChatDockPorts['execution']) {
+export function useEngineSelection({ useSettings, defaultConfig }: ChatDockPorts['execution'], access: RuntimeAccess) {
   const settings = useSettings();
   const config = settings.value ?? defaultConfig;
+  const { runnable, blocked } = useSyncExternalStore(access.subscribe, access.current);
   const { agentId: storedAgentId, modelByAgentId, reasoningByAgentId } = config.localCli;
-  const agentId = storedAgentId ?? 'claude';
-  const selection = { agentId, model: modelByAgentId?.[agentId], reasoning: reasoningByAgentId?.[agentId] };
+  const unavailable = config.mode === 'local-cli' ? blocked.find(row => row.id === storedAgentId) : undefined;
+  const selected = runnable.find(row => row.id === storedAgentId) ?? runnable[0];
+  const agentId = selected?.id ?? storedAgentId ?? '';
+  const requested = { agentId, model: modelByAgentId?.[agentId], reasoning: reasoningByAgentId?.[agentId] };
+  const selection = selected ? resolveChatPaneSelection({ agents: runnable, requested }) : requested;
   function onSelectionChange(next: ChatPaneAgentSelection) {
-    if (!settings.value) return;
+    if (!settings.value || !access.current().runnable.some(row => row.id === next.agentId)) return;
     settings.onChange({ ...config, localCli: { agentId: next.agentId,
       modelByAgentId: next.model ? { [next.agentId]: next.model } : {},
       reasoningByAgentId: next.reasoning ? { [next.agentId]: next.reasoning } : {},
@@ -192,19 +197,10 @@ export function useEngineSelection({ useSettings, defaultConfig }: ChatDockPorts
     const next = typeof change === 'function' ? change(settings.value) : change;
     if (next !== settings.value) settings.onChange(next);
   }
-  return { waitForSave: settings.waitForSave, localCliSelection: selection, handleLocalCliSelectionChange: onSelectionChange,
+  return { blocked, unavailable, selected: unavailable ? undefined : selected,
+    waitForSave: settings.waitForSave, localCliSelection: selection, handleLocalCliSelectionChange: onSelectionChange,
     executionConfig: config, setExecutionConfig, configLoaded: !!settings.value };
 }
-
-async function pickerInventory({ invoke }: Pick<ChatDockPorts, 'invoke'>, { rescan = false }: { rescan?: boolean } = {}) {
-  return invoke('agent.inventory', { rescan });
-}
-
-export const createRuntimeAccess = (invoke: ChatDockPorts['invoke']) => ({
-  listAgents: () => pickerInventory({ invoke }),
-  rescanAgents: () => pickerInventory({ invoke }, { rescan: true }),
-  daemonOnline: async () => true,
-});
 
 function validateMessage({ value }: { value: unknown }): boolean {
   if (!value || typeof value !== 'object') return false;
@@ -458,6 +454,7 @@ async function followReply(input: FollowReply, { signal, windowId, onResult, onS
 }
 
 type ScopedTransportSettings = {
+  runtimeAccess: RuntimeAccess; unsupportedReason?: string;
   appId?: string; chats: Pick<UseAssistantChats, 'activeId' | 'ensureConversationId' | 'persistUserTurn'>; replyLength: string; preferSubagents: boolean;
   onConfirmation: (event: Extract<WindowEvent, { type: 'confirmation' }>) => void;
   onTerminalAction: (event: Extract<WindowEvent, { type: 'terminal' }>) => void;
@@ -493,7 +490,13 @@ function buildReplyInput({ ports, config, input, message }: {
   ports: ChatDockPorts; config: ScopedTransportSettings; input: StartRunInput; message: string;
 }) {
   const { appId, executionMode, preferSubagents, replyLength } = config;
-  if (executionMode === 'local-cli' && (!input.agentId || !Object.hasOwn(engineNames, input.agentId))) throw new Error('Choose an available engine.');
+  if (executionMode === 'local-cli') {
+    if (config.unsupportedReason) throw new Error(config.unsupportedReason);
+    const { runnable, blocked } = config.runtimeAccess.current();
+    if (!runnable.some(row => row.id === input.agentId)) {
+      throw new Error(blocked.find(row => row.id === input.agentId)?.reason ?? 'Choose an available engine.');
+    }
+  }
   const previewRepair = input.context?.previewRepair as PreviewRepairIntent | undefined;
   const { prompt, previousReplyId } = replyHistory({ history: input.history, message });
   const sources = replySources({ input, previewRepair, previousReplyId });
@@ -677,13 +680,14 @@ function bindScopedTransport({ ports, config, activeThread }: {
 
 /** Bind scoped turns and workspace refreshes to Jini's fetch SSE transport. */
 export function useScopedTransport({ ports, config }: { ports: ChatDockPorts; config: ScopedTransportSettings }) {
-  const { appId, chats, executionMode, configLoaded, replyLength, preferSubagents, onResult, onSettled,
+  const { appId, chats, executionMode, configLoaded, runtimeAccess, unsupportedReason, replyLength, preferSubagents, onResult, onSettled,
     onConfirmation, onTerminalAction } = config;
   const { ensureConversationId, persistUserTurn } = chats;
   const activeThread = useRef(chats.activeId);
   activeThread.current = chats.activeId;
   return useMemo(() => bindScopedTransport({ ports, config, activeThread }),
-    [ports, appId, ensureConversationId, persistUserTurn, executionMode, configLoaded, replyLength, preferSubagents, onResult, onSettled, onConfirmation, onTerminalAction]);
+    [ports, appId, ensureConversationId, persistUserTurn, executionMode, configLoaded, runtimeAccess, unsupportedReason,
+      replyLength, preferSubagents, onResult, onSettled, onConfirmation, onTerminalAction]);
 }
 
 function confirmationSender({ frame, event }: { frame: { current: HTMLIFrameElement | null }; event: MessageEvent }) {

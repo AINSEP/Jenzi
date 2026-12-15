@@ -22,7 +22,9 @@ import { RemixIcon } from '@jini-ai/ui';
 import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import '@jini-ai/chat/react/styles/chat-settings.css';
 import { ToolConfirmationCard } from './tool-confirmation';
-import { bindScopedThread, type AppChatLinks, createRuntimeAccess, useConfirmationOffer, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useNewChatAction, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
+import { bindScopedThread, type AppChatLinks, useConfirmationOffer, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useNewChatAction, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
+import { createRuntimeAccess } from './runtime-inventory';
+import { UnsupportedAgents } from './unsupported-agents';
 import { isDesktop, createNativeFolderPickerDeps, useScopedFolderDrop } from './folders';
 import { useElapsedTime, useTurnProgress } from './turn-progress';
 
@@ -72,7 +74,11 @@ function useDockHost() {
 
 function useDockChatPane(options: UseChatPaneOptions) {
   const { appId, repairSender, chats, engine } = useDockHost();
-  return useScopedChatPane(appId, options, engine.waitForSave, repairSender, chats.opening);
+  const pane = useScopedChatPane(appId, options, engine.waitForSave, repairSender, chats.opening);
+  // A saved unsupported selection must not silently become Jini's first available alternative.
+  // A deliberate click can choose that alternative even when normalization would treat it as an echo.
+  return engine.unavailable ? { ...pane, selectedAgent: undefined, selection: { agentId: '' },
+    setSelection: engine.handleLocalCliSelectionChange, canSend: false, sendBlocker: 'agent-unavailable' as const } : pane;
 }
 
 function TurnClock({ startedAt }: { startedAt: number }) {
@@ -103,13 +109,16 @@ function CitationChips({ message }: { message: ChatMessage }) {
 }
 
 function ScopedChatPane(props: ChatPaneProps) {
-  const { chats } = useDockHost();
+  const { chats, engine, ports } = useDockHost();
   const { update, progress } = useTurnProgress(props);
   const actions = useCallback((message: ChatMessage) => <>
     {props.renderMessageActions?.(message)}<CitationChips message={message} />
   </>, [props.renderMessageActions]);
   const { guides, step, startedAt, recent } = progress;
   const header = <>{props.header}
+    {engine.unavailable && <div role="alert">{engine.unavailable.name} is not supported yet. {engine.unavailable.reason} Choose another runtime.</div>}
+    {engine.executionConfig.mode === 'local-cli' && !!engine.blocked.length &&
+      <UnsupportedAgents rows={engine.blocked} createPortal={ports.createPortal} />}
     {!chats.opening && (guides || step) && <div className="jenzi-turn-progress">
       {guides && <div className="jenzi-turn-guides">Guides · {guides}</div>}
       {step && <div className="jenzi-turn-live"><strong role="status">{step}</strong>
@@ -120,7 +129,7 @@ function ScopedChatPane(props: ChatPaneProps) {
   </>;
   return <ChatPane {...props} header={header} onMessagesChange={update}
     renderMessageActions={actions}
-    disabled={props.disabled || !!chats.opening} useChatPaneHook={useDockChatPane} />;
+    disabled={props.disabled || !!chats.opening || !!engine.unavailable} useChatPaneHook={useDockChatPane} />;
 }
 
 function DockTitle({ displayTitle, ...props }: Parameters<typeof ConversationTitle>[0]) {
@@ -188,7 +197,7 @@ export function bindChatDock(ports: ChatDockPorts) {
             return { ...fullPermissions, enabled: false, nativeToolPolicy: undefined,
               unavailableReason: 'Hosted models can use Jenzi tools, not native CLI permissions.', capabilities: [], onMoreSettings: openSettings };
           }
-          const nativeToolPolicy = launchOptions(preferences.runtime.preferences.preferSubagents, engine.localCliSelection.agentId);
+          const nativeToolPolicy = launchOptions(preferences.runtime.preferences.preferSubagents, engine.selected?.id, engine.selected);
           return { ...fullPermissions, nativeToolPolicy, onMoreSettings: openSettings,
             enabled: Object.values(nativeToolPolicy.nativeCapabilities).every(Boolean),
             capabilities: fullPermissions.capabilities.map((row) => ({ ...row, enabled: nativeToolPolicy.nativeCapabilities[row.key as keyof typeof nativeToolPolicy.nativeCapabilities] })) };
@@ -215,7 +224,7 @@ export function bindChatDock(ports: ChatDockPorts) {
           const byok = engine.executionConfig.byok;
           const providerLabel = ports.execution.providerLabel(byok.providerId);
           return { byokRuntime: { model: byokConnected ? byok.model : '', providerLabel,
-            iconId: byok.providerId === 'anthropic' ? 'claude' : 'codex', models: [] }, handleByokModelChange: noop };
+            iconId: ports.execution.providerIconId(byok.providerId), models: [] }, handleByokModelChange: noop };
         },
         useLocalCliSelectionSeam: () => useDockHost().engine,
         useChatsSeam: () => useDockHost().chats,
@@ -239,11 +248,11 @@ export function bindChatDock(ports: ChatDockPorts) {
         translateMedia: ({ key }) => key,
         legacyManifestNames: [],
         createExecutionPort: () => ({
-          detectLocalAgents: async () => (await runtimeAccess.listAgents()).map((agent) => ({ ...agent, label: agent.name, installed: agent.available })),
+          detectLocalAgents: async () => runtimeAccess.current().runnable.map(agent => ({ ...agent, label: agent.name, installed: agent.available })),
         }),
-        selectedAgentWarning: ({ agents, agentId }) => {
-          const agent = agents.find(({ id }) => id === agentId);
-          return agent?.authStatus === 'missing' ? `Sign in to ${agent.label} to start a turn.` : null;
+        selectedAgentWarning: ({ mode, agentId }) => {
+          const agent = runtimeAccess.current().runnable.find(({ id }) => id === agentId);
+          return mode === 'local-cli' && agent?.authStatus === 'missing' ? `Sign in to ${agent.name} to start a turn.` : null;
         },
         nativeFolderPickerDeps,
         MESSAGE_CHANGE_DEPS: { isTerminalRunStatus },
@@ -268,7 +277,7 @@ export function bindChatDock(ports: ChatDockPorts) {
             {host.chats.opening
               ? <div className="jini-chat-pane__header" role="status">{host.chats.opening}</div>
               : <DockHeader {...header} runtime={header.runtime && { ...header.runtime,
-                visible: { ...header.runtime.visible, preferSubagents: header.mode === 'local-cli' && supportsMultiAgent(header.agentId) } }}
+                visible: { ...header.runtime.visible, preferSubagents: header.mode === 'local-cli' && supportsMultiAgent(header.agentId, host.engine.selected) } }}
                 conversationTools={null} />}
             <div className="jenzi-dock-actions">
               {host.page
@@ -291,8 +300,8 @@ export function bindChatDock(ports: ChatDockPorts) {
           visibleConversations: ({ conversations }) => conversations,
         }),
         useWiredAssistantSubagentsSettings: ({ mode, agentId }) => {
-          const { preferences } = useDockHost();
-          return { tooltipKey: mode === 'local-cli' && supportsMultiAgent(agentId)
+          const { preferences, engine } = useDockHost();
+          return { tooltipKey: mode === 'local-cli' && supportsMultiAgent(agentId, engine.selected)
             && preferences.runtime.preferences.preferSubagents ? 'Multi-agent is on' : null };
         },
       },
@@ -316,10 +325,11 @@ export function bindChatDock(ports: ChatDockPorts) {
   return function AssistantDock({ app, open, close, page = false, onResult, onSettled, onTerminalAction, repairSender, appChats }: AssistantDockProps) {
     const chats = useScopedThread(app?.id, appChats, open);
     const preferences = useDockPreferences();
-    const engine = useEngineSelection(ports.execution);
+    const engine = useEngineSelection(ports.execution, runtimeAccess);
     const byokConnected = ports.execution.useCredentialConnected(engine.executionConfig, engine.setExecutionConfig);
     const { confirmation, onConfirmation } = useConfirmationOffer();
     const transport = useScopedTransport({ ports, config: { appId: app?.id, chats, executionMode: engine.executionConfig.mode, configLoaded: engine.configLoaded,
+      runtimeAccess, unsupportedReason: engine.unavailable?.reason,
       replyLength: preferences.runtime.preferences.replyLength, preferSubagents: preferences.runtime.preferences.preferSubagents,
       onResult, onSettled, onConfirmation, onTerminalAction } });
     return <DockHost.Provider value={{ ports, title: app?.name ?? 'Assistant', appId: app?.id, open, close, page, chats, preferences, engine, transport, byokConnected, repairSender }}>

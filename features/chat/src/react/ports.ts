@@ -1,8 +1,8 @@
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import type { AssistantDockBinding } from '@jini-ai/admin/shell/components/AssistantDock/AssistantDock.binding';
 import type { NativeCapabilities, NativeToolPolicyInput } from '@jini-ai/core/contracts/agents';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
-import type { ChatInvoke, CodeCitation, WindowEvent } from '../contract.ts';
+import type { AgentInventory, ChatInvoke, CodeCitation, WindowEvent } from '../contract.ts';
 
 export type Landing = Extract<WindowEvent, { type: 'navigate' | 'history' }>;
 export type ChangeExecution = (change: ExecutionConfig | ((previous: ExecutionConfig) => ExecutionConfig)) => void;
@@ -13,6 +13,7 @@ export type ConfirmationTransport = {
 type LaunchPolicy = NativeToolPolicyInput & { nativeCapabilities: NativeCapabilities };
 
 export interface ChatDockPorts extends ConfirmationTransport {
+  createPortal: (children: ReactNode, target: Element) => ReactNode;
   openCode: (appId: string, citation: CodeCitation) => void;
   statusOf: (error: unknown) => number | undefined;
   isAppId: (id: string) => boolean;
@@ -25,9 +26,10 @@ export interface ChatDockPorts extends ConfirmationTransport {
     useSettings: () => { value?: ExecutionConfig | null; onChange: (next: ExecutionConfig) => void; waitForSave: () => Promise<void> };
     useCredentialConnected: (config: ExecutionConfig, change: ChangeExecution) => boolean;
     providerLabel: (id: string | null) => string | undefined;
+    providerIconId: (id: string | null) => string | undefined;
     nativeLaunchOptions: LaunchPolicy;
-    launchOptions: (preferSubagents: boolean, agentId: string | null | undefined) => LaunchPolicy;
-    supportsMultiAgent: (agentId: string | null | undefined) => boolean;
+    launchOptions: (preferSubagents: boolean, agentId: string | null | undefined, row?: AgentInventory) => LaunchPolicy;
+    supportsMultiAgent: (agentId: string | null | undefined, row?: AgentInventory) => boolean;
   };
   voice: {
     MicButton: ComponentType<{ active: boolean; onTranscript: (text: string) => void }>;

@@ -1,7 +1,8 @@
 import { useCallback, type ComponentProps, type ComponentType } from 'react';
+import { createPortal } from 'react-dom';
 import { bindChatDock, ToolConfirmationCard, type AssistantDockProps, type ChatDockPorts } from '@jenzi/chat/react';
 import { defaultExecution, useExecutionSettings, useSettingsCredential } from '@jenzi/ai-providers/react';
-import { presets } from '@jenzi/ai-providers';
+import { presets, providerIconId } from '@jenzi/ai-providers';
 import { JenziMicButton, useComposerVoiceInput } from '@jenzi/voice-input/react';
 import type { ChatPaneComposerHandle } from '@jini-ai/chat/react';
 import { publishContentRefresh } from '@jini-ai/admin/shell/lib/content-refresh-bus';
@@ -20,6 +21,7 @@ export { DockKit } from '@jenzi/chat/react';
 const transport = { invoke, shellWindowId };
 const ports: ChatDockPorts = {
   ...transport,
+  createPortal,
   openCode: (id, citation) => navigation.navigate({ base: '', routePath: codeCitationPath(id, citation) }),
   statusOf: error => error instanceof ApiError ? error.status : undefined,
   isAppId: id => appIdPattern.test(id),
@@ -36,6 +38,7 @@ const ports: ChatDockPorts = {
     useSettings: useExecutionSettings,
     useCredentialConnected: (config, change) => useSettingsCredential(config, change).connected,
     providerLabel: id => presets.find(candidate => candidate.id === id)?.title,
+    providerIconId,
     launchOptions: displayedLaunchOptions, nativeLaunchOptions, supportsMultiAgent,
   },
   voice: { MicButton: JenziMicButton, useComposerVoiceInput: () => useComposerVoiceInput<ChatPaneComposerHandle>() },
