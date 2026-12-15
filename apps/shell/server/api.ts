@@ -23,6 +23,7 @@ import { appFaces, FacesManifestError, summaryFaces, appIdPattern, engineNames, 
 import { maxPreviewErrorLength, previewRenderFailureMessage, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { assertEngineSelectionAdmitted, bindChat, opencodeProfileAdmitted, operator, type ChatScope } from './composition/slices/chat.ts';
 import { attachedFolders, bindFolders, FolderPickerBusy } from './composition/slices/chat-folders.ts';
+import { chatEditPolicy } from './chat-edit-policy.ts';
 import { routeHost } from './daemon-http.ts';
 import { createObservability, type MemoryPreviews, type ReadMemorySnapshot } from './composition/observability.ts';
 import { createObservabilityRoutes } from './composition/observability-routes.ts';
@@ -108,6 +109,7 @@ export async function createApi({ storeFixture, guideDirectory, scopedWorkspace,
   const access = await localAccessPolicy(dataDir, origin, operator.id, {
     scopedWorkspace: Boolean(storeFixture) || scopedWorkspace || opencodeProfileAdmitted({ profile: dataDir }),
   });
+  const chatEdits = await chatEditPolicy(dataDir);
   const stores = storeFixture && bindStorePublishing(dataDir, operator.id, storeFixture);
   const observability = await createObservability(dataDir);
   const { reporter, ingress } = observability;
@@ -568,7 +570,13 @@ export async function createApi({ storeFixture, guideDirectory, scopedWorkspace,
       scope.ownerEntries = appBackend.ownerEntries(id, ownerCookie);
     }
     let result: AgentReply = { text: '' };
+    let permission: ReturnType<typeof chatEdits.begin> | undefined;
     try {
+      // An app created during a lobby turn can bind a workspace. Decide from the original request, once.
+      if (!id) {
+        permission = chatEdits.begin();
+        scope.readOnlyLobby = permission.readOnly;
+      }
       const { selection, credential } = repair?.execution ?? admitted ?? await replyExecution(input, signal);
       signal.throwIfAborted();
       if (id) {
@@ -576,6 +584,7 @@ export async function createApi({ storeFixture, guideDirectory, scopedWorkspace,
         catch (error) { reporter.record({ error, step: 'Read Design turn baseline', operation: 'jenzi.design' }); }
       }
       const paths = repair ? [] : await attachedFolders(input.folders);
+      if (scope.readOnlyLobby && paths.length) throw new BadRequest('Use an app chat to attach local folders.');
       scope.folders = paths;
       const upload = repair ? undefined : await attachments.claim(input.attachmentRefs, attachmentRunId, signal);
       const folderNote = paths.length ? '\n\nFolders attached by the user (local paths): ' + JSON.stringify(paths) : '';
@@ -593,6 +602,7 @@ export async function createApi({ storeFixture, guideDirectory, scopedWorkspace,
           revision: scope.workspace.snapshot.revision.revisionId }, () => chatIncident(error, scope.trace?.tracker));
       result = { text: '', ...failure, workspace: scope.workspace?.updated, app: scope.workspace?.renamedApp };
     } finally {
+      permission?.release();
       stop();
       if (id && scope.designTurn?.edits.size && !shutdown.signal.aborted) {
         try {
@@ -994,6 +1004,12 @@ export async function createApi({ storeFixture, guideDirectory, scopedWorkspace,
           } catch { if (!signal.aborted) stream.send('error', error); }
           finally { await stream.close(); }
           return;
+        }
+        if (tool === 'settings.chat_edits.get' || tool === 'settings.chat_edits.set') {
+          if (!launcher || request.headers.authorization || request.headers['sec-fetch-site'] !== 'same-origin') {
+            return json(response, 403, { error: 'Use the Settings window launched by Jenzi.' });
+          }
+          return json(response, 200, tool === 'settings.chat_edits.get' ? chatEdits.get() : await chatEdits.set(input));
         }
         if (tool === 'settings.local_access.get') return json(response, 200, access.get());
         if (tool === 'settings.local_access.session' || tool === 'settings.local_access.set') {

@@ -60,6 +60,8 @@ export type AgentReply = { text: string; workspace?: WorkspaceSource; app?: AppS
 export type LocalAccessSession = { mode: 'open' } | { mode: 'locked'; mcpToken: string };
 type ExpoBuildStarted = { buildId: string; url: string; startedAt: string; platform: 'android'; profile: 'development' };
 export type Operations = DesignOperations & ChatOperations & {
+  'settings.chat_edits.get': { input: Record<string, never>; output: { enabled: boolean } };
+  'settings.chat_edits.set': { input: { enabled: boolean; previous: boolean }; output: { enabled: boolean } };
   'settings.local_access.get': { input: Record<string, never>; output: { mode: 'open' | 'locked' } };
   'settings.local_access.session': { input: Record<string, never>; output: LocalAccessSession };
   'settings.local_access.set': { input: { mode: 'locked' }; output: LocalAccessSession };

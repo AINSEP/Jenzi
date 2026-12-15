@@ -1,6 +1,6 @@
 import { useEffect, useState, type ComponentProps } from 'react';
 import { useT } from '@jini-ai/ui';
-import { Button, Notice } from '@jini-ai/ui-kit/react';
+import { Button, Notice, Switch } from '@jini-ai/ui-kit/react';
 import { SettingsExecution, useExecutionSettings } from '@jenzi/ai-providers/react';
 import { Settings } from '@jenzi/settings/react';
 import { subscribeToSettingsRefresh } from '@jini-ai/admin/shell/lib/settings-refresh-bus';
@@ -73,11 +73,55 @@ function LocalAccessSettings() {
   </section>;
 }
 
+function ChatEditSettings() {
+  const t = useT();
+  const [enabled, setEnabled] = useState<boolean>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  useEffect(() => {
+    if (busy) return;
+    let current: AbortController;
+    function refresh() {
+      current?.abort();
+      current = new AbortController();
+      const { signal } = current;
+      void invoke('settings.chat_edits.get', {}, signal).then(value => {
+        if (!signal.aborted) setEnabled(value.enabled);
+      }).catch(() => {
+        if (!signal.aborted) setError('Open the window launched by Jenzi to manage chat permissions.');
+      });
+    }
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => { current.abort(); window.removeEventListener('focus', refresh); };
+  }, [busy]);
+  async function change(next: boolean) {
+    if (enabled === undefined || busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const result = await invoke('settings.chat_edits.set', { enabled: next, previous: enabled });
+      setEnabled(result.enabled);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not change chat permissions.');
+    } finally { setBusy(false); }
+  }
+  return <section className="jini-settings-section" aria-label={t('Chat permissions')}>
+    <div className="jini-settings-section-card jini-field-block">
+      {enabled !== undefined && <Switch label={t('Jenzi-wide chat can edit apps')} checked={enabled}
+        disabled={busy} onCheckedChange={({ checked }) => void change(checked)} />}
+      <p>{t('When off, Jenzi-wide chat can give advice and open apps. App chats can still edit their own app.')}</p>
+      {error && <Notice>{t(error)}</Notice>}
+    </div>
+  </section>;
+}
+
 function LocalAgents() {
   const t = useT();
   const settings = useExecutionSettings();
   return <>
     <LocalAccessSettings />
+    <ChatEditSettings />
     {settings.loadError && <Notice>{settings.loadError}</Notice>}
     {settings.saveState.status === 'error' && <Notice>{t('Could not save execution settings.')}</Notice>}
     {settings.value && <SettingsExecution value={settings.value} onChange={settings.onChange} />}

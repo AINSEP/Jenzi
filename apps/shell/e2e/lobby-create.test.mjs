@@ -24,6 +24,44 @@ test('ordinary Codex creation and edits have no native shell or write access', (
   assert.equal(options.nativeCapabilities.fileWrite, false);
 });
 
+test('only the owner can turn off Jenzi-wide edits across windows and restarts without disabling app chat', { timeout: 105000 }, async t => {
+  const f = await fixture(t);
+  const lobby = await f.page();
+  const settings = await f.page('/settings?tab=agents');
+  const toggle = settings.getByRole('switch', { name: 'Jenzi-wide chat can edit apps', exact: true });
+  await toggle.waitFor();
+  assert.equal(await toggle.isChecked(), true);
+  const { id } = await f.call('apps.create', { name: 'Protected', platform: 'react' });
+  const before = await f.call('workspace.read_source', { id });
+  const saved = settings.waitForResponse(r => r.url().endsWith('/api/tools/call') &&
+    r.request().postDataJSON()?.tool === 'settings.chat_edits.set');
+  await toggle.click();
+  assert.equal((await saved).status(), 200);
+  const steps = [create('react'), { toolId: 'apps.trash', input: { id } }, write('react')];
+  const { results } = await f.send(lobby, steps, 'Attempt a cross-window edit');
+  for (const result of results) assert.ok(result.isError || /denied/i.test(JSON.stringify(result)), JSON.stringify(result));
+  assert.deepEqual((await f.call('apps.list', {})).map(app => app.id), [id]);
+  assert.equal((await f.call('workspace.read_source', { id })).revision.revisionId, before.revision.revisionId);
+  const launch = (await f.log()).find(row => row.args && row.prompt.includes('Attempt a cross-window edit'));
+  assert.ok(launch.args.includes('--disallowedTools'));
+  const anonymous = await fetch(f.url + '/api/tools/call', { method: 'POST',
+    headers: { origin: f.url, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+    body: JSON.stringify({ tool: 'settings.chat_edits.set', input: { enabled: true, previous: false } }) });
+  assert.equal(anonymous.status, 403);
+  await lobby.close();
+  await settings.close();
+  await f.restartShell();
+  assert.deepEqual(await f.call('settings.chat_edits.get', {}), { enabled: false });
+  const afterRestart = await f.turn([{ toolId: 'apps.list', input: {}, read: true }, create('react')]);
+  assert.ok(JSON.stringify(toolOutput(afterRestart.results[0], 'apps.list')).includes(id));
+  assert.ok(afterRestart.results[1].isError || /denied/i.test(JSON.stringify(afterRestart.results[1])));
+  const scoped = await f.turn([write('react')], id);
+  toolOutput(scoped.results[0], 'workspace.write_files');
+  assert.equal((await f.call('workspace.read_source', { id })).files['web/src/App.jsx'], patches.react['web/src/App.jsx']);
+  await f.call('settings.chat_edits.set', { enabled: true, previous: false });
+  assert.ok(toolOutput((await f.turn([create('react')])).results[0], 'apps.create').id);
+});
+
 test('a failed native reply still finalizes saved creation edits once and revokes its workspace', { timeout: 75000 }, async t => {
   const f = await fixture(t);
   const steps = [create('react'), write('react'), create('expo')];

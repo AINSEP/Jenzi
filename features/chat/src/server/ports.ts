@@ -22,6 +22,7 @@ type WorkspaceTurn<S extends Snapshot> = {
   turnId?: string;
 };
 export type RunScope<S extends Snapshot, B extends BrowserSession> = {
+  readOnlyLobby?: boolean;
   trace?: TurnTrace;
   workspace?: WorkspaceTurn<S>;
   previewRepair?: { platform: 'react' | 'expo' | 'linked'; revision: { revisionId: string; generation: number } };

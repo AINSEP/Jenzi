@@ -28,6 +28,8 @@ const transport = { exempt: 'transport', reason: 'Internal shell transport.' } a
 
 export const parity = {
   'store.fixture': { exempt: 'owner-input', reason: 'Only the owner can select fixtures, enter synthetic keys or approve a store effect.' },
+  'settings.chat_edits.get': { exempt: 'owner-setting', reason: 'The launched Settings window reads the owner’s cross-app chat permission.' },
+  'settings.chat_edits.set': { exempt: 'owner-setting', reason: 'Only the owner can grant cross-app editing access.' },
   'settings.local_access.get': { tool: 'settings.local_access.get' },
   'settings.local_access.set': { tool: 'settings.local_access.set' },
   'settings.local_access.session': { exempt: 'owner-setting', reason: 'Only the launched shell displays the MCP token.' },

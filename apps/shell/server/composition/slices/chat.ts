@@ -18,7 +18,7 @@ import type { attachInstalledSkills } from '../installed-extension-tools.ts';
 import { memoryToolDefinition, versions, type ShellObservability } from '../observability.ts';
 
 export { assertEngineSelectionAdmitted, opencodeProfileAdmitted };
-export type ChatScope = AgentToolScope & { trace?: TurnTrace };
+export type ChatScope = AgentToolScope & { trace?: TurnTrace; readOnlyLobby?: boolean };
 export const operator: Principal = { id: 'jenzi-operator', roles: ['owner'] };
 const invalidInput = (message: string) => new BadRequest(message);
 const connector = (script: URL) => ({ command: process.execPath, args: [fileURLToPath(script)],
