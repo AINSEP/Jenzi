@@ -20,7 +20,7 @@ export type UiOnlyControl =
   | 'skills.set_enabled' | 'skills.remove'
   | 'external_mcp.open' | 'external_mcp.list' | 'external_mcp.save' | 'external_mcp.probe'
   | 'external_mcp.admissions' | 'external_mcp.set_access' | 'external_mcp.remove';
-type DelegatedOnlyOperation = 'workspace.add_package' | 'workspace.delete_files';
+type DelegatedOnlyOperation = 'workspace.add_package' | 'workspace.delete_files' | 'apps.move_feature';
 
 type Entry = { tool: string } | { exempt: ExemptKind; reason: string };
 const chat = { exempt: 'owner-chat', reason: 'Manages the owner’s conversations.' } as const;
@@ -111,6 +111,7 @@ export const parity = {
   'workspace.select_file': { tool: 'apps.open' },
   'design.screen.select': { tool: 'apps.open' },
   'apps.add_face': { tool: 'apps.add_face' },
+  'apps.move_feature': { tool: 'apps.move_feature' },
   'apps.remove_added_face': { exempt: 'owner-input', reason: 'Only the owner can remove the unchanged added face in Preview.' },
   'apps.create': { tool: 'apps.create' },
   'apps.rename': { tool: 'workspace.rename_app' },

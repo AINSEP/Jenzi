@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { withFileLock, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { appFaces, faceEntryFiles, facesManifestPath, FacesManifestError, type AppFaces, appIdPattern, type AppPlatform, type AppSummary } from '../contract.ts';
@@ -70,9 +70,24 @@ export function createAppDirectory(dataDir: string, { starters, invalid }: {
     return apps.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
-  async function create(name: string, platform: AppPlatform): Promise<AppSummary> {
+  async function create(name: string, platform: AppPlatform, initialize?: (id: string, root: string) => Promise<void>): Promise<AppSummary> {
     const app = { id: randomUUID(), name, platform, createdAt: new Date().toISOString() };
     const directory = location(app.id);
+    if (initialize) {
+      // Only this exclusive reservation can be discarded. The directory stays invisible to list/find until app.json commits.
+      await mkdir(dataDir, { recursive: true });
+      await mkdir(directory);
+      try {
+        const root = join(directory, 'files');
+        await mkdir(root);
+        await initialize(app.id, root);
+        await writeJsonFileAtomicAsync({ filePath: join(directory, 'app.json'), data: app });
+        return app;
+      } catch (error) {
+        await rm(directory, { recursive: true, force: true });
+        throw error;
+      }
+    }
     await mkdir(directory, { recursive: true });
     const provisionStarter = starters[platform];
     if (provisionStarter) {

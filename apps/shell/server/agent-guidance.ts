@@ -30,7 +30,7 @@ const design = {
   // Only the manifest, licenses and Markdown skills: no MCP or host entry points.
   allowPaths: ['plugin.json', 'skills', 'LICENSE', 'NOTICE'],
 } as const;
-const guide = { pluginId: 'how-jenzi-works', version: '1.12.7' } as const;
+const guide = { pluginId: 'how-jenzi-works', version: '1.12.8' } as const;
 export const bundledGuidanceIds = [guide, ...jiniPins, design].map(({ pluginId }) => pluginId);
 const require = createRequire(import.meta.url);
 
@@ -100,14 +100,28 @@ export function jenziGuideExcerpt(markdown: string) {
   return `${kinds.trim()}\n\n${routing.trim()}\n\n(Excerpt of the Jenzi guide. Read the rest with agent_plugin_how_jenzi_works when a task needs it.)`;
 }
 
-/** The system-prompt block holding the guides' text. A guide that could not load is named, so the model must say so instead of guessing. */
-export function formatRequiredGuides({ loaded, missing }: {
-  loaded: readonly { pluginId: string; skill: string; text: string }[]; missing: readonly (readonly [string, string])[];
+/** Reserve room for the new app id, instructions and guide links under Jini's 12,000-character inline result limit. */
+function creationExcerpt(skill: string, text: string) {
+  const body = text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trim();
+  const section = skill === 'coding-foundations' ? '## Core Rules' : skill === 'frontend-react-orcbash' ? '## Core Model' : '';
+  const start = section ? body.indexOf(section) : 0;
+  const excerpt = body.slice(Math.max(0, start)).split(/\n(?:## |\x60\x60\x60)/, 1)[0]!.trim();
+  if (excerpt.length <= 1_000) return excerpt;
+  const first = excerpt.slice(0, 1_000);
+  const end = first.lastIndexOf('\n');
+  return (end > 200 ? first.slice(0, end) : first) + '…';
+}
+
+/** A guide that could not load is named, so the model must say so instead of guessing. */
+export function formatRequiredGuides({ loaded, missing, creating = false }: {
+  loaded: readonly { pluginId: string; skill: string; text: string }[]; missing: readonly (readonly [string, string])[]; creating?: boolean;
 }) {
-  const blocks = loaded.map(({ pluginId, skill, text }) => `### ${pluginId} / ${skill}\n${text.trim()}`);
+  const blocks = loaded.map(({ pluginId, skill, text }) => `### ${pluginId} / ${skill}\n${creating ? creationExcerpt(skill, text) : text.trim()}`);
   const gaps = missing.map(([pluginId, skill]) => `${pluginId} / ${skill}`);
+  const intro = creating ? 'Required guide excerpts for the new app. Use the linked tools for the complete guides.'
+    : 'REQUIRED GUIDES, already loaded for this turn. Follow them over generic habits and do not skip them. Shared rules and logic go in core/, never in a face.';
   return [
-    blocks.length ? `REQUIRED GUIDES, already loaded for this turn. Follow them over generic habits and do not skip them. Shared rules and logic go in core/, never in a face.\n\n${blocks.join('\n\n')}` : '',
+    blocks.length ? `${intro}\n\n${blocks.join('\n\n')}` : '',
     gaps.length ? `These required guides could not be loaded in this Jenzi install: ${gaps.join(', ')}. Tell the owner this in your first reply, and do not guess the app layout they would have described.` : '',
   ].filter(Boolean).join('\n\n');
 }
@@ -262,22 +276,24 @@ export async function loadJenziGuidance({ seed, ownerId }: { seed: GuidanceSeed;
   const refs = await lifecycle.resolveAgentPluginRefs({ workspaceLayout, pluginRefIds: sources.map(({ pluginId }) => pluginId) });
   const byToolId = new Map(registrations.map(registration => [registration.descriptor.id, registration]));
   /** Read the required guides through the same gate and handler the model's own read would use, so a disabled plugin stays off. */
-  async function readRequiredGuides({ platform }: { platform?: string }) {
+  async function readRequiredGuides({ platform, creating = false }: { platform?: string; creating?: boolean }) {
     const principal = { id: ownerId, roles: ['owner'] };
-    const results = await Promise.all(requiredGuideReads({ platform }).map(async ([pluginId, skill]) => {
+    // Lobby turns already have the common guides. Only the selected platform becomes known at apps.create.
+    const reads = creating ? platformSkills[platform ?? ''] ?? [] : requiredGuideReads({ platform });
+    const results = await Promise.all(reads.map(async ([pluginId, skill]) => {
       const registration = byToolId.get(toolIdOf(pluginId));
       const context = { executionId: `guidance-${pluginId}-${skill}`, principal, run: { id: 'required-guidance' }, input: { skill }, signal: AbortSignal.timeout(5_000) };
       try {
         if (!registration || await registration.policy.authorize({ principal, run: context.run, tool: registration.descriptor, input: context.input }) !== 'allow') throw new Error('unavailable');
         const result = await registration.handler(context, {}) as { guidance?: unknown; skillName?: unknown };
-        if (result.skillName !== skill || typeof result.guidance !== 'string' || !result.guidance.length) throw new Error('empty');
+        if (result.skillName !== skill || typeof result.guidance !== 'string' || !result.guidance.trim()) throw new Error('empty');
         return { pluginId, skill, text: pluginId === 'how-jenzi-works' ? jenziGuideExcerpt(result.guidance) : result.guidance };
       } catch { return [pluginId, skill] as const; }
     }));
     const loaded = results.filter((row): row is { pluginId: string; skill: string; text: string } => !Array.isArray(row));
     const missing = results.filter((row): row is readonly [string, string] => Array.isArray(row));
     if (missing.length) console.error(`[Jenzi] Required guides could not be loaded for a ${platform ?? 'no-platform'} turn: ${missing.map(([plugin, skill]) => `${plugin}/${skill}`).join(', ')}.`);
-    return { text: formatRequiredGuides({ loaded, missing }), complete: missing.length === 0 };
+    return { text: formatRequiredGuides({ loaded, missing, creating }), complete: missing.length === 0 };
   }
   // The installed guides do not change within this snapshot, so the formatted text is read once per platform and reused. A guide
   // that failed to load is not remembered, so the next turn tries again.
@@ -292,7 +308,10 @@ export async function loadJenziGuidance({ seed, ownerId }: { seed: GuidanceSeed;
   }
   const navigationHint = refs.ok && refs.promptPrefix ? refs.promptPrefix : `Available guidance tool IDs: ${toolIds.join(', ')}.`;
   return { registrations, toolIds, requiredGuidance, skillMenu: (platform?: string) => expoSkillMenu({ platform, toolIds, expoSkills }),
-    platformPrompt: (platform?: string) => platformGuidancePrompt({ platform, toolIds, expoSkills }), prompt: toolIds.length
+    async platformPrompt(platform: string) {
+      const { text } = await readRequiredGuides({ platform, creating: true });
+      return [text, platformGuidancePrompt({ platform, toolIds, expoSkills })].filter(Boolean).join('\n\n');
+    }, prompt: toolIds.length
     ? `Use execute_readonly_delegated_tool to load guidance when it applies. Before building or restyling any screen, read ui-ux-design and the relevant skills from agent_plugin_ui_ux_design. For a software engineering task, use the engineering router or a relevant named skill. For work inside Jenzi, use the Jenzi guide. ${navigationHint}`
     : '' };
 }

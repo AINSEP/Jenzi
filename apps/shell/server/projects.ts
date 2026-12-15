@@ -143,14 +143,28 @@ export function createProjects({ location, summary, root, setPlatform }: {
     return task;
   }
 
-  function withProject<T>(id: string, use: (project: FileTreeProject) => Promise<T>): Promise<T> {
+  function withProject<T>(id: string, use: (project: FileTreeProject) => Promise<T>, stagingRoot?: string): Promise<T> {
     return trackSourceWork(id, async () => {
-      const { platform } = await summary(id);
-      const project = await openFileTreeProject({ filesystem, root: await root(id), stateDir: join(location(id), 'history'),
+      // An extracted app has no public metadata until its first React revision has built and committed.
+      const platform = stagingRoot ? 'react' : (await summary(id)).platform;
+      const project = await openFileTreeProject({ filesystem, root: stagingRoot ?? await root(id), stateDir: join(location(id), 'history'),
         policy: { allows: ({ relativePath }) => sourcePolicy({ relativePath, platform }) },
       }, { limits: { maxFileBytes: platform === 'linked' ? maxLockBytes : maxSourceBytes, maxFiles: maxProjectFiles }, historyLimit: 10 });
       try { return await use(project); } finally { await project.close(); }
     });
+  }
+
+  /** Build and commit a new feature's bounded file set in the unpublished app directory. */
+  async function initializeFeature(id: string, stagingRoot: string, files: Files, signal: AbortSignal) {
+    return withProject(id, async project => {
+      signal.throwIfAborted();
+      const expectedRevision = await project.getRevision();
+      await preview.build(id, 'react', files, signal);
+      signal.throwIfAborted();
+      const changes: FileChange[] = Object.entries(files).map(([relativePath, content]) => ({ op: 'create', relativePath, content }));
+      const result = await project.applyTurn({ expectedRevision, changes }, { signal });
+      if (result.status === 'rejected') throw new ToolInputError({ message: result.diagnostics.map(item => item.message).join('\n') });
+    }, stagingRoot);
   }
 
   async function scanSource(id: string, signal: AbortSignal) {
@@ -509,7 +523,7 @@ export function createProjects({ location, summary, root, setPlatform }: {
     } catch { return false; }
   }
 
-  return { withAppRemoval, changeFace, readWorkspace, readSource, readShippingSource, readPreview: preview.readPreview, update, addPackage,
+  return { withAppRemoval, changeFace, initializeFeature, readWorkspace, readSource, readShippingSource, readPreview: preview.readPreview, update, addPackage,
     reconcilePreview: () => preview.reconcile(async id => {
       const app = await summary(id).catch(() => undefined);
       return app?.id === id && app.platform === 'linked';

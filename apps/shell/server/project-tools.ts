@@ -1,4 +1,5 @@
 import { agentWriteBatchError } from './write-batch.ts';
+import { moveFeatureCapability, planFeature } from './move-feature.ts';
 import { storeReadiness, type bindStorePublishing } from './composition/slices/store-publishing.ts';
 import { bindMemoryReadTool, memoryToolDefinition, type ReadMemorySnapshot, type ShellObservability } from './composition/observability.ts';
 import type { PreviewViewLease } from '../composition/preview-contract.ts';
@@ -64,6 +65,7 @@ const trashTargets = { type: 'array', items: { type: 'object', properties: { ent
   entityId: { type: 'string' } }, required: ['entityType', 'entityId'], additionalProperties: false } } as const;
 const trashIds = { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 500 } as const;
 const capabilities = {
+  'apps.move_feature': moveFeatureCapability,
   ...shippingCapabilities,
   ...designCapabilities,
   ...pluginsCapabilities,
@@ -111,7 +113,7 @@ const capabilities = {
     risk: 'write', properties: { id: { type: 'string' }, face: { type: 'string', enum: ['web', 'mobile'] }, files: filesInput }, required: ['face', 'files'] },
   'apps.create': { description: 'Create a Jenzi project and bind workspace tools to it for the rest of this turn. Use react or vue for browser, expo for mobile, or linked for the paired Web + Expo task template.', risk: 'write', properties: { name: { type: 'string' }, platform: platformInput }, required: ['name'] },
   'workspace.rename_app': { description: 'Rename the current Jenzi app. This updates its displayed name without moving or rebuilding the project.', risk: 'write', properties: { name: { type: 'string' } }, required: ['name'] },
-  'workspace.read': { description: 'List the current project files. Pass a path to read that file.', risk: 'read', properties: { path: { type: 'string' } } },
+  'workspace.read': { description: 'List the current project files. Set includeRevision:true on the listing to get the app id and revision for apps.move_feature. Pass a path to read that file.', risk: 'read', properties: { path: { type: 'string' }, includeRevision: { type: 'boolean' } } },
   'workspace.write_files': { description: 'Save full source files as one revision. For a Both app, use core/ for shared rules, web/src for the web face and mobile/src for the phone face; core/ never imports react-dom, react-native or expo, so pass platform services in through core/ports.ts. A Both app made before that layout keeps packages/core, apps/web/src and apps/mobile/src. Send files as an array of {path, content}. Existing callers may also send a path-to-content object. This replaces whole files, so if you also edited files natively this turn, list them with workspace.read first (owner 12-04: native edits and typed writes share one revision). Keep the app\'s platform on follow-up edits. Only in an empty workspace does platform select react or expo, for example expo to switch a new app from React to Expo. A new React (Web) app uses Both\'s layout: default-export a component from web/src/App.jsx and import React for JSX; Jenzi supplies web/index.html and the recovery entry web/src/main.jsx unless you provide your own. A new Expo (Mobile) app needs a default component in mobile/src/App.tsx using React Native views, and core/hooks.ts re-exporting the feature hooks; Jenzi supplies the pinned Expo package, mobile/app.json and mobile/index.js. Put shared logic in core/, which never imports react-dom, react-native or expo. A Web or Mobile app made before this layout (src/App.jsx with src/main.jsx, or src/App.tsx with src/hooks.ts) can only save into src/, and has no core/. Writing core/ there is refused, so never guess a core/ path. Keep its rules and logic in plain files under src/rules/ that import no react, react-dom, react-native or expo, so they move unchanged. Tell the owner the app has no core/, and offer to move it onto the faces layout (how-jenzi-works, Moving an older src/ app); do not add a phone face until it has moved. Vue apps use src/main.js with the bundled vue import. Use relative imports for local files. The build must pass before saving. One call takes at most 25 files and about 48 KB of text in total; save a big app in several batches (core/ and the smallest screen first), keeping one component per file and never merging screens into one file, because one huge call looks like a stalled run.', risk: 'write', properties: { files: filesInput, platform: platformInput }, required: ['files'] },
   'workspace.terminal': { description: 'Ask the owner to open, close or interrupt the terminal on the current visible Workbench. No shell command, cwd, stdin or output is available through this tool.',
     risk: 'write', properties: { action: { type: 'string', enum: ['open', 'close', 'interrupt'] } }, required: ['action'] },
@@ -145,6 +147,7 @@ type ProjectTool = keyof typeof capabilities;
 type DesignTool = keyof typeof designCapabilities;
 // The host classifies effects. A write's ability to change local state does not make it consequential.
 const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffect[]> = {
+  'apps.move_feature': ['write'],
   ...pluginsEffects, ...agentPluginEffects, ...skillsEffects,
   'shipping.connect': ['write'], 'shipping.connections': ['read'], 'shipping.verify': ['read'], 'shipping.download': ['read'],
   'shipping.publish_plan': ['read'], 'shipping.publish': ['publish'], 'shipping.publish_status': ['read'],
@@ -160,7 +163,7 @@ const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffect[]> =
 };
 
 const isDesignTool = (tool: string): tool is DesignTool => Object.hasOwn(designCapabilities, tool);
-const workspaceTool = (tool: string) => tool === 'apps.add_face' || tool.startsWith('workspace.') || tool.startsWith('expo.') || isShippingTool(tool) || isDesignTool(tool);
+const workspaceTool = (tool: string) => tool === 'apps.add_face' || tool === 'apps.move_feature' || tool.startsWith('workspace.') || tool.startsWith('expo.') || isShippingTool(tool) || isDesignTool(tool);
 const availableIn = (tool: string, workspace: boolean) => tool.startsWith('settings.local_access.') || tool === 'apps.open' || tool === 'apps.trash' || tool === 'observability.status' || tool.startsWith('shell.') || tool.startsWith('appearance.') || tool.startsWith('secrets.') || tool.startsWith('trash.') || isPluginsTool(tool) || isAgentPluginTool(tool) || isSkillsTool(tool) || workspace === workspaceTool(tool);
 const toolIds = Object.keys(capabilities) as ProjectTool[];
 
@@ -260,7 +263,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   linkedPreview: LinkedPreviewListeners | undefined, previewObservation: (id: string, windowId?: string) => PreviewObservation,
   plugins: Awaited<ReturnType<typeof bindPlugins>>, agentPlugins: Awaited<ReturnType<typeof bindAgentPlugins>>, observability: ShellObservability,
   execution: ExecutionSettings, skillsTools: SkillsManagementTools, appBackend: ReturnType<typeof bindAppBackend>,
-  integrations: ReturnType<typeof bindIntegrations> | undefined, ownerId: string, access: LocalAccessPolicy, structureFor: (platform: string) => string, shippingTransport?: ShippingTransport,
+  integrations: ReturnType<typeof bindIntegrations> | undefined, ownerId: string, access: LocalAccessPolicy, structureFor: (platform: string) => Promise<string>, shippingTransport?: ShippingTransport,
   readMemorySnapshot?: ReadMemorySnapshot, fixtureStatus?: ReturnType<typeof bindStorePublishing>['registration']) {
   const expo = bindExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview);
   const apps = bindAppDirectory(dataDir, message => { throw new BadRequest(message); });
@@ -525,6 +528,33 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   }
 
   const creating = new WeakSet<AgentToolScope>();
+  /** Extract from the bound snapshot. Recheck after staging so edits during compilation cannot publish a stale copy. */
+  async function extractFeature(input: Record<string, unknown>, workspace: WorkspaceScope, scope: AgentToolScope, signal: AbortSignal) {
+    const name = string(input.name, 80).trim();
+    if (!name) throw new BadRequest('Enter a new app name.');
+    const expected = revision(input.revision);
+    const { id, snapshot } = workspace;
+    if (input.id !== id || !sameRepairRevision(expected, snapshot.revision)) {
+      throw new BadRequest('Use the open source app and its current revision from workspace.read with includeRevision:true.');
+    }
+    if (creating.has(scope)) throw new BadRequest('This turn already started creating an app. Check the app list before retrying.');
+    creating.add(scope);
+    try {
+      const files = await planFeature(snapshot.files, input.files);
+      const app = await apps.create(name, 'react', async (newId, root) => {
+        await projects.initializeFeature(newId, root, files, signal);
+        const current = await projects.readSource(id, signal);
+        signal.throwIfAborted();
+        if (!sameRepairRevision(current.revision, expected)) throw new BadRequest('Source changed. Re-read the feature before extracting it.');
+      });
+      return { id: app.id, name, faces: appFaces('react', files), sourceUnchanged: true,
+        guidance: 'The original app is unchanged and still bound to this chat. Continue in the new app’s chat. Check Phone preview separately.' };
+    } catch (error) {
+      creating.delete(scope);
+      throw error;
+    }
+  }
+
   async function createForTurn(input: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal) {
     if (creating.has(scope)) throw new BadRequest('This turn already started creating an app. Check the app list before retrying.');
     creating.add(scope);
@@ -545,7 +575,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       linked: 'Both starts with a task list. Read and replace the sample views in web/src/App.tsx and mobile/src/App.tsx and their shared rules in core/. Preserve pinned manifests and entry points.',
       vue: 'Use the existing Vue layout under src/.',
     };
-    return { ...app, guidance: ['Use workspace.read now.', starter[app.platform], structureFor(app.platform),
+    return { ...app, guidance: ['Use workspace.read now.', starter[app.platform], await structureFor(app.platform),
       'Use workspace.write_files and workspace.build in this turn. Finish with apps.open on Preview.',
       app.platform === 'expo' || app.platform === 'linked' ? 'The owner starts Phone preview to check both bundles before scanning the QR.' : '',
     ].filter(Boolean).join(' ') };
@@ -675,7 +705,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         return { path, content: output.files[path] };
       }
       workspace.snapshot = output;
-      return { platform: output.platform, files: Object.keys(output.files) };
+      return { platform: output.platform, files: Object.keys(output.files),
+        ...(args.includeRevision === true && { id: workspace.id, revision: output.revision }) };
     }
     if (tool === 'workspace.terminal') {
       if (!scope.windowId || scope.pageContext?.page !== 'workspace' || scope.pageContext.appId !== workspace.id || !scope.onTerminal) {
@@ -712,6 +743,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (tool === 'expo.dev_build') return expoBuild.start({ id: workspace.id, files: workspace.snapshot.files, signal });
     if (tool === 'expo.dev_build_status') return expoBuild.status({ id: workspace.id, signal });
     if (tool === 'workspace.add_package') return projects.addPackage(workspace.id, packagePin(args), packageRegistry(registry), signal);
+    if (tool === 'apps.move_feature') return extractFeature(input, workspace, scope, signal);
     if (tool === 'apps.add_face') {
       if (args.id !== undefined && args.id !== workspace.id) throw new BadRequest('Open this app before adding a face.');
       if (args.face !== 'mobile' && args.face !== 'web') throw new BadRequest('Choose web or mobile.');

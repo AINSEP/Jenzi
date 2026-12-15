@@ -46,6 +46,22 @@ for (const platform of Object.keys(patches)) test('lobby writes, builds, lands a
   const { events, results } = await f.send(tab, [create(platform), read, write(platform),
     { toolId: 'workspace.build', input: {} }, { toolId: 'apps.open', input: { appId: '$step0.id', tab: 'Preview' } }], 'Create Orchard and open Preview.');
   const app = toolOutput(results[0], 'apps.create');
+  // Before apps.create selects a platform, only the common guides belong in the actual CLI prompt.
+  const log = await f.log();
+  const launch = log.find(row => row.args && row.prompt.includes('Create Orchard and open Preview.'));
+  assert.ok(launch, 'Missing the creation turn launch');
+  const overlay = launch.args.join('\n') + '\n' + launch.prompt;
+  assert.match(overlay, /### how-jenzi-works \/ how-jenzi-works/);
+  assert.match(overlay, /### software-engineering \/ software-engineering/);
+  assert.doesNotMatch(overlay, /### (react|expo-rn) \//);
+  // A paged result would hide the creation id and the guide text from the very first write.
+  assert.equal(log.find(row => row.toolId === 'apps.create')?.readToolResultPages, 0);
+  assert.match(app.guidance, /Required guide excerpts/);
+  assert.doesNotMatch(app.guidance, /could not be loaded/);
+  assert.match(app.guidance, /Business logic\*\* owns decisions/);
+  assert.match(app.guidance, /Keep dependencies explicit/);
+  assert.equal(app.guidance.includes('The Orchestrator is the only layer'), platform !== 'expo');
+  assert.equal(app.guidance.includes('If the app already has a layout'), platform !== 'react');
   const { id } = app;
   const route = '/workspace?app=' + id + '&tab=preview' + (platform === 'expo' ? '&phone=1' : '');
   assert.equal(toolOutput(results[4], 'apps.open').route, route);
@@ -68,4 +84,23 @@ for (const platform of Object.keys(patches)) test('lobby writes, builds, lands a
   const turns = await f.call('workspace.turns', { id });
   assert.equal(turns.length, 1);
   for (const path of Object.keys(patches[platform])) assert.ok(turns[0].changes.some(change => change.path === path));
+});
+
+test('the scoped write tool rejects an oversized path map atomically, then keeps both smaller saves', { timeout: 75_000 }, async t => {
+  const f = await fixture(t);
+  const { id } = await f.call('apps.create', { name: 'Batch limits', platform: 'react' });
+  const batch = files => ({ toolId: 'workspace.write_files', input: { files } });
+  const oversized = Object.fromEntries(Array.from({ length: 26 }, (_, i) => [`core/file${i}.ts`, 'export const value = 1;']));
+  const title = 'export const title = "Orchard";';
+  const { results } = await f.turn([write('react'), batch(oversized),
+    { ...read, input: { includeRevision: true } }, batch({ 'core/title.ts': title })], id);
+  assert.equal(results[1].isError, true);
+  assert.match(JSON.stringify(results[1]), /at most 25 files.*nothing was saved/);
+  assert.equal(toolOutput(results[2], 'workspace.read').revision.revisionId,
+    toolOutput(results[0], 'workspace.write_files').revision, 'The rejected batch changed the revision');
+  const saved = await f.call('workspace.read_source', { id });
+  assert.equal(saved.files['web/src/App.jsx'], patches.react['web/src/App.jsx']);
+  assert.equal(saved.files['core/title.ts'], title);
+  for (const path of Object.keys(oversized)) assert.ok(!Object.hasOwn(saved.files, path), path);
+  assert.equal(toolOutput(results[3], 'workspace.write_files').revision, saved.revision.revisionId);
 });

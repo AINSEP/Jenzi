@@ -38,6 +38,19 @@ it('names a guide that could not load so the assistant cannot guess the layout',
   expect(formatRequiredGuides({ loaded: [], missing: [] })).toBe('');
 });
 
+it('keeps the creation excerpts inline without truncating the full guide on later turns', () => {
+  const loaded = requiredGuideReads({ platform: 'linked' }).map(([pluginId, skill]) => ({
+    pluginId, skill, text: '---\nname: fixture\n---\n# Guide\n\nKeep logic in core/.\n' + 'Details. '.repeat(2_000) + 'Last rule.',
+  }));
+  const creation = formatRequiredGuides({ loaded, missing: [['expo-rn', 'offline']], creating: true });
+  expect(creation).toContain('Required guide excerpts');
+  expect(creation).toContain('Keep logic in core/.');
+  expect(creation).not.toContain('name: fixture');
+  expect(creation).toContain('could not be loaded in this Jenzi install: expo-rn / offline');
+  expect(creation.length).toBeLessThan(9_000);
+  expect(formatRequiredGuides({ loaded, missing: [] })).toContain('Last rule.');
+});
+
 const guideFile = (path: string) => readFileSync(new URL(`../server/guides/how-jenzi-works/${path}`, import.meta.url), 'utf8');
 const toolsSource = readFileSync(new URL('../server/project-tools.ts', import.meta.url), 'utf8');
 

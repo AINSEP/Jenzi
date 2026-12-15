@@ -163,11 +163,13 @@ test('React web and Expo app turns carry their required guides and Orc-BASH stru
     const { id: appId } = await call('apps.create', { name: `Structure guidance ${platform}`, platform });
     const { id: threadId } = await call('chat.create', { appId });
     const before = (await readFile(launchLog, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).length;
-    const reply = await call('agent.reply', { id: appId, threadId, selection: { agentId: 'claude', model: 'claude-sonnet-fixture' },
-      prompt: 'Fixture load structure guidance before you build a task list.', preferSubagents: false });
+    const selection = { agentId: 'claude', model: 'claude-sonnet-fixture' };
+    const replyId = randomUUID();
+    const prompt = 'Fixture load structure guidance before you build a task list.';
+    const reply = await call('agent.reply', { id: appId, threadId, selection, replyId, message: prompt, prompt, preferSubagents: false });
     assert.equal(reply.error, undefined, platform);
     const rows = (await readFile(launchLog, 'utf8')).trim().split('\n').slice(before).map(JSON.parse);
-    const launch = rows.find(row => row.args);
+    const launch = rows.find(row => row.args && row.prompt.includes(prompt));
     assert.ok(launch, `${platform}: no engine launch recorded`);
     // The overlay travels as a CLI flag or, without one, ahead of the user message.
     const overlay = JSON.stringify(launch.args) + launch.prompt;
@@ -212,13 +214,26 @@ test('React web and Expo app turns carry their required guides and Orc-BASH stru
       assert.equal(output.pluginVersion, version, pluginId);
       assert.ok(output.guidance.length > 500, `${pluginId}: guidance is empty`);
     }
+    // The follow-up requests no guide tools. Verify what actually reached the resumed engine before any tool read.
+    const followUp = `Now edit the ${platform} task list.`;
+    const next = await call('agent.reply', { id: appId, threadId, selection, previousReplyId: replyId, replyId: randomUUID(),
+      message: followUp, prompt: followUp, preferSubagents: false });
+    assert.equal(next.error, undefined, platform);
+    const resumed = (await readFile(launchLog, 'utf8')).trim().split('\n').slice(before + rows.length).map(JSON.parse)
+      .find(row => row.args && row.prompt.includes(followUp));
+    assert.equal(resumed?.resume, launch.session, `${platform}: did not resume the same session`);
+    const actual = JSON.stringify(resumed.args) + resumed.prompt;
+    assert.doesNotMatch(actual, /could not be loaded/);
+    for (const needle of include) assert.ok(actual.includes(`### ${needle}\\n`), `${platform}: resumed prompt omits ${needle}`);
+    for (const needle of exclude) assert.ok(!actual.includes(`### ${needle}\\n`), `${platform}: resumed prompt carries ${needle}`);
+    assert.match(actual, /Keep dependencies explicit/);
   }
 });
 
 // Owner 12-10: the rules that left the chat prompt must still reach the agent through the guide and the tools.
 test('the Jenzi guide and tool descriptions carry the landing and tool rules moved out of the prompt', async () => {
   const guide = new URL('../server/guides/how-jenzi-works/', import.meta.url);
-  assert.equal(JSON.parse(await readFile(new URL('plugin.json', guide), 'utf8')).version, '1.12.7');
+  assert.equal(JSON.parse(await readFile(new URL('plugin.json', guide), 'utf8')).version, '1.12.8');
   const skill = await readFile(new URL('skills/how-jenzi-works/SKILL.md', guide), 'utf8');
   // Jini 12-10: until the playbook template ships, the guide is the playbook: how Jenzi works, a routing table, then pitfalls with causes.
   const sections = ['## How Jenzi works', '## Routing table', '## Pitfalls'].map(heading => skill.indexOf(`\n${heading}\n`));
@@ -240,6 +255,8 @@ test('the Jenzi guide and tool descriptions carry the landing and tool rules mov
   assert.match(skill, /QR[^\n]*after the Android and iPhone bundles compile/);
   const catalog = new Map(engineToolCatalog(true).map(({ tool, capability }) => [tool, capability.description]));
   assert.match(skill, /apps\.add_face/);
+  assert.match(skill, /apps\.move_feature.*source app unchanged/);
+  assert.match(catalog.get('apps.move_feature'), /includeRevision:true/);
   assert.match(catalog.get('apps.add_face'), /missing web or mobile face/);
   assert.match(catalog.get('apps.open'), /Mobile[^.]*QR code[^.]*\. [^.]*Expo Go/);
   const write = catalog.get('workspace.write_files');

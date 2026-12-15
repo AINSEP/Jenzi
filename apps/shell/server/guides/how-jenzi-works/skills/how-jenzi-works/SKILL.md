@@ -14,6 +14,7 @@ Use typed Jenzi tools to drive the shell and save fields. Use `shell.page_contex
 
 **App kinds and Preview.** Every app has a kind, and Preview works by kind (owner 12-10). Read `faces` from `apps.list` when present, otherwise use the platform.
 - Use `apps.add_face` in the app workspace to add a missing `web` or `mobile` face without changing shared code or the original face. Send the new face's real screens as `files` (its entry `mobile/src/App.tsx` or `web/src/App.jsx` plus the rest, all under that face's `src/`, built on `core/`); the tool never saves a placeholder.
+- Use `apps.move_feature` in the original app's chat to extract just one feature into a new app and leave the source app unchanged. Read `workspace.read` with `includeRevision: true`, then pass its `id` and `revision`, the new `name` and a `files` array. Map each exact `from` source to a destination `path`. For example, copy `src/mix.ts` to `core/mix.ts`, then adapt `src/Player.jsx` to `web/src/App.jsx` and optionally `mobile/src/App.tsx` with full `content` for each screen importing `../../core/mix`. Keep at least one file unchanged. Select only reachable dependencies, up to 25 files and 48 KB including copies. No globs, credentials or metadata. Re-read on a stale revision. This chat remains bound to the original. Continue in the new app's chat and verify Preview there. Deleting the old files needs separate owner approval.
 - **Web** (react or vue): Preview shows the running web page. Check visual changes there.
 - **Mobile** (expo): Preview is the phone QR code, after both bundles compile. After `apps.open` with tab Preview, tell the owner to approve setup if prompted, press Start phone preview, then scan the QR code with Expo Go on their phone to try the app.
 - **Both** (linked) or an app with an added face: Preview has a Web | Phone switch. Web shows the web page; Phone shows the QR code to scan with Expo Go.
@@ -66,6 +67,7 @@ Both modes listen on loopback, check the destination host and reject foreign ori
 | Where the owner is now | `shell.page_context` |
 | Show the result of visible work | `apps.open` as the last tool step, on the tab below |
 | A visual change or a linked sample app task | `apps.open` with tab Preview |
+| Move a feature to a new app | `apps.move_feature` from the open source app, then verify the new app separately |
 | A source edit | `apps.open` with tab Code and the file selected |
 | A successful source undo | `apps.open` with tab Diff |
 | Phone controls | `apps.open` with tab Phone |
