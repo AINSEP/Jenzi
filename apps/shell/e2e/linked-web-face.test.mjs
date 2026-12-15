@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { isLinkedScaffold, isLinkedSourcePath } from '@jenzi/preview/server';
+import { isLinkedScaffold, isLinkedSourcePath, linkedLayout } from '@jenzi/preview/server';
 import { createProjects } from '../server/projects.ts';
 import { workspaceScaffold } from '../server/composition/slices/apps.ts';
 import { appFiles, expoDependencies } from '../server/starter.ts';
@@ -33,19 +33,30 @@ test('the linked starter locks the same development-only code checks as the shel
   }
 });
 
-test('only the generated root lock has a larger workspace read budget', async t => {
+async function budgetFixture(t) {
   const app = await mkdtemp(join(tmpdir(), 'jenzi-linked-budget-'));
   const files = join(app, 'files');
+  const signal = new AbortController().signal;
+  let builds = 0;
   const projects = createProjects({ scaffold: workspaceScaffold, location: () => app, root: async () => files, summary: async () => ({ platform: 'linked' }) },
-    () => ({ isLinkedScaffold, isLinkedSourcePath, pendingBuilds: () => [], close: async () => {} }), () => {});
+    () => ({
+      isLinkedScaffold, isLinkedSourcePath: (path, source) => isLinkedSourcePath(path, source && linkedLayout(source)),
+      pendingBuild: () => undefined, pendingBuilds: () => [], close: async () => {}, sourceChanged: () => {},
+      build: async () => { builds++; return { preview: null }; },
+    }), () => {});
   t.after(async () => {
     try { await projects.close(); }
     finally { await rm(app, { recursive: true, force: true }); }
   });
   await mkdir(join(files, 'core'), { recursive: true });
+  return { files, projects, signal, builds: () => builds, read: () => projects.readWorkspace('fixture', signal),
+    update: (expectedRevision, patch, editorSave = false) => projects.update({ id: 'fixture', expectedRevision, patch, signal, editorSave }) };
+}
+
+test('only the generated root lock has a larger workspace read budget', async t => {
+  const { files, projects, read } = await budgetFixture(t);
   const lock = await readFile(new URL('../../../examples/linked-task-list/package-lock.json', import.meta.url), 'utf8');
   const path = join(files, 'package-lock.json');
-  const read = () => projects.readWorkspace('fixture', new AbortController().signal);
   await writeFile(path, lock);
   assert.equal((await read()).files['package-lock.json'], lock);
   assert.equal((await projects.readSource('fixture')).files['package-lock.json'], lock);
@@ -54,6 +65,60 @@ test('only the generated root lock has a larger workspace read budget', async t 
   await writeFile(path, lock);
   await writeFile(join(files, 'core/logic.ts'), ' '.repeat(64_001));
   await assert.rejects(read(), { code: 'too_large', message: /core\/logic\.ts.*64000-byte/ });
+});
+
+test('400 small source files survive a revisioned edit, while a 401st file is refused before preview', async t => {
+  const { files, projects, read, update, builds } = await budgetFixture(t);
+  for (let index = 0; index < 400; index++) await writeFile(join(files, 'core', index + '.ts'), 'export {};');
+  assert.equal(Object.keys((await read()).files).length, 400);
+  const before = await projects.readSource('fixture');
+  assert.equal(Object.keys(before.files).length, 400);
+  const saved = await update(before.revision, { 'core/399.ts': 'export const last = true;' }, true);
+  assert.equal(Object.keys(saved.files).length, 400);
+  assert.notEqual(saved.revision.revisionId, before.revision.revisionId);
+  await assert.rejects(update(before.revision, { 'core/399.ts': 'export {};' }, true), /project changed/i);
+  await assert.rejects(update(saved.revision, { 'core/400.ts': 'export {};' }), /400 files/);
+  assert.equal(builds(), 0);
+  const reread = await projects.readSource('fixture');
+  assert.deepEqual(reread.revision, saved.revision);
+  assert.equal(reread.files['core/399.ts'], 'export const last = true;');
+  assert.equal(Object.hasOwn(reread.files, 'core/400.ts'), false);
+  await writeFile(join(files, 'core/400.ts'), 'export {};');
+  await assert.rejects(read(), /source tree limits/);
+  await assert.rejects(projects.readSource('fixture'), { code: 'LIMIT' });
+});
+
+test('the 3,424,000-byte snapshot budget counts the lock and UTF-8 bytes across raw reads, Jini and saves', async t => {
+  const { files, projects, read, update, builds } = await budgetFixture(t);
+  await writeFile(join(files, 'package-lock.json'), '{}'.padEnd(416_000));
+  const full = '//' + 'é'.repeat(31_999);
+  assert.equal(Buffer.byteLength(full), 64_000);
+  for (let index = 0; index < 46; index++) await writeFile(join(files, 'core', index + '.ts'), full);
+  await writeFile(join(files, 'core/46.ts'), '//'.padEnd(63_997));
+  const tail = 'core/tail.ts';
+  await writeFile(join(files, tail), '//a');
+  const raw = await read();
+  assert.equal(Object.values(raw.files).reduce((total, text) => total + Buffer.byteLength(text), 0), 3_424_000);
+  const before = await projects.readSource('fixture');
+  assert.deepEqual(before.files, raw.files);
+  await assert.rejects(update(before.revision, { [tail]: '//é' }), /3424000 bytes/);
+  await assert.rejects(update(before.revision, { [tail]: '//é' }, true), /3424000 bytes/);
+  // Same total, but a linked source path must never inherit the lockfile's allowance.
+  await assert.rejects(update(before.revision, { 'core/0.ts': full + 'x', [tail]: '//' }), /64000 bytes/);
+  assert.equal(builds(), 0);
+  assert.deepEqual((await projects.readSource('fixture')).revision, before.revision);
+  assert.equal(await readFile(join(files, tail), 'utf8'), '//a');
+  await writeFile(join(files, tail), '//é');
+  await assert.rejects(read(), /3424000 bytes/);
+  await assert.rejects(projects.readSource('fixture'), { code: 'LIMIT' });
+});
+
+test('feature extraction checks the complete proposed tree before any preview or commit', async t => {
+  const { files, projects, signal, builds } = await budgetFixture(t);
+  const sources = Object.fromEntries(Array.from({ length: 54 }, (_, index) => ['core/' + index + '.ts', '//'.padEnd(64_000)]));
+  await assert.rejects(projects.initializeFeature('fixture', files, { ...appFiles, ...sources }, signal), /3424000 bytes/);
+  assert.equal(builds(), 0);
+  assert.deepEqual(await readdir(join(files, 'core')), []);
 });
 
 // Owner 12-10 (option b): one React for Jenzi, its React apps and the phone, pinned to Expo's.

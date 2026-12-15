@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { useFixturePorts } from './sandbox-shell.mjs';
 import { launchOptions } from '../src/shared/engine-policy.ts';
+import { engineToolCatalog } from '../server/project-tools.ts';
 
 const create = platform => ({ toolId: 'apps.create', input: { name: 'Orchard', platform } });
 const read = { toolId: 'workspace.read', input: {}, read: true };
@@ -131,6 +132,43 @@ for (const platform of Object.keys(patches)) test('lobby writes, builds, lands a
   for (const path of Object.keys(patches[platform])) assert.ok(turns[0].changes.some(change => change.path === path));
 });
 
+test('project capacity does not set the per-call write, face or delete limits', () => {
+  const catalog = new Map(engineToolCatalog(true).map(({ tool, capability }) => [tool, capability.inputSchema.properties]));
+  assert.equal(catalog.get('workspace.write_files').files.maxItems, 25);
+  assert.equal(catalog.get('apps.add_face').files.maxItems, 25);
+  assert.equal(catalog.get('workspace.delete_files').paths.maxItems, 48);
+});
+
+test('owner batches count files and UTF-8 bytes across both shapes, while the editor keeps its own limit', { timeout: 75_000 }, async t => {
+  const f = await fixture(t);
+  const { id } = await f.call('apps.create', { name: 'Owner batches', platform: 'react' });
+  const { revision } = await f.call('workspace.read_source', { id });
+  const entries = Array.from({ length: 24 }, (_, i) => ({ path: `core/file${i}.ts`, content: 'export {};' }));
+  const prefix = '//';
+  const free = 48_000 - entries.reduce((total, file) => total + Buffer.byteLength(file.content), 0) - prefix.length;
+  const entry = { path: 'web/src/main.jsx', content: prefix + 'é'.repeat(free / 2) };
+  const exact = [...entries, entry];
+  const extra = [...entries, { ...entry, content: entry.content + '!' }];
+  const tooMany = [...exact, { path: 'core/oneMore.ts', content: '' }];
+  for (const invalid of [extra, tooMany]) {
+    for (const files of [invalid, Object.fromEntries(invalid.map(file => [file.path, file.content]))]) {
+      const refused = await f.request('workspace.write_files', { id, files, revision });
+      assert.equal(refused.status, 400);
+      assert.match((await refused.json()).error, /at most 25 files and 48 KB.*nothing was saved/);
+      assert.deepEqual((await f.call('workspace.read_source', { id })).revision, revision);
+    }
+  }
+  const saved = await f.call('workspace.write_files', { id, files: exact, revision });
+  for (const { path, content } of exact) assert.equal(saved.files[path], content, path);
+  const content = '//'.padEnd(64_000, 'x');
+  const edited = await f.call('workspace.save_file', { id, revision: saved.revision, path: entry.path, content });
+  assert.equal(edited.files[entry.path], content);
+  const tooBig = await f.request('workspace.save_file', { id, revision: edited.revision, path: entry.path, content: content + '!' });
+  assert.equal(tooBig.status, 400);
+  assert.match((await tooBig.json()).error, /64000 bytes/);
+  assert.deepEqual((await f.call('workspace.read_source', { id })).revision, edited.revision);
+});
+
 test('the scoped write tool rejects an oversized path map atomically, then keeps both smaller saves', { timeout: 75_000 }, async t => {
   const f = await fixture(t);
   const { id } = await f.call('apps.create', { name: 'Batch limits', platform: 'react' });
@@ -148,4 +186,21 @@ test('the scoped write tool rejects an oversized path map atomically, then keeps
   assert.equal(saved.files['core/title.ts'], title);
   for (const path of Object.keys(oversized)) assert.ok(!Object.hasOwn(saved.files, path), path);
   assert.equal(toolOutput(results[3], 'workspace.write_files').revision, saved.revision.revisionId);
+});
+
+test('the agent gateway returns batching instructions for oversized write and face arrays before any save', { timeout: 75_000 }, async t => {
+  const f = await fixture(t);
+  const { id } = await f.call('apps.create', { name: 'Array limits', platform: 'react' });
+  const { revision } = await f.call('workspace.read_source', { id });
+  const files = Array.from({ length: 26 }, (_, i) => ({ path: `mobile/src/File${i}.tsx`, content: 'export {};' }));
+  const { results } = await f.turn([
+    { toolId: 'workspace.write_files', input: { files } },
+    { toolId: 'apps.add_face', input: { face: 'mobile', files } },
+  ], id);
+  assert.equal(results.length, 2);
+  for (const result of results) {
+    assert.equal(result.isError, true);
+    assert.match(JSON.stringify(result), /at most 25 files and 48 KB.*nothing was saved.*several batches/);
+  }
+  assert.deepEqual((await f.call('workspace.read_source', { id })).revision, revision);
 });
