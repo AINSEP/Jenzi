@@ -25,7 +25,7 @@ export function treeCpuMs(table: string, rootPid: number): number {
   return rows.filter(row => members.has(row.pid)).reduce((sum, row) => sum + row.cpu, 0);
 }
 
-const psTable = async () => (await run('ps', ['-A', '-o', 'pid=,ppid=,cputime='], { maxBuffer: 8 * 1024 * 1024 })).stdout;
+const psTable = async () => (await run('ps', ['-A', '-o', 'pid=,ppid=,cputime='], { maxBuffer: 8 * 1024 * 1024, timeout: 5_000 })).stdout;
 
 /**
  * An engine can stay silent for minutes while it composes one large tool call or thinks, yet it is
@@ -41,15 +41,22 @@ export function watchEngineLiveness({ pid, onProgress, sample = psTable, interva
   if (pid === undefined) return () => {};
   let last: number | undefined;
   let busy = false;
+  let stopped = false;
   const timer = schedule(() => {
-    if (busy) return;
+    if (busy || stopped) return;
     busy = true;
     sample().then(table => {
+      // Clearing an interval cannot cancel a ps result already in flight when the engine exited.
+      if (stopped) return;
       const now = treeCpuMs(table, pid);
       if (last !== undefined && now > last) onProgress();
       last = now;
     }).catch(() => { /* no ps: no extra signal */ }).finally(() => { busy = false; });
   }, intervalMs);
   (timer as { unref?: () => void } | undefined)?.unref?.();
-  return () => clear(timer as never);
+  return () => {
+    if (stopped) return;
+    stopped = true;
+    clear(timer as never);
+  };
 }

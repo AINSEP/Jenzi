@@ -1,5 +1,7 @@
 import { expect, test, vi } from 'vitest';
+import { createInactivityWatchdog } from '@jini-ai/daemon';
 import { parseCpuTime, treeCpuMs, watchEngineLiveness } from '../src/server/engine-liveness.ts';
+import { withStreamLiveness } from '../src/server/stream-liveness.ts';
 
 test('parses ps CPU time formats', () => {
   expect(parseCpuTime('0:01.50')).toBe(1500);
@@ -30,4 +32,55 @@ test('does nothing without a pid or when ps is unavailable', async () => {
   tick(); tick();
   await new Promise(resolve => setImmediate(resolve));
   expect(onProgress).not.toHaveBeenCalled();
+});
+
+test('a stopped sampler ignores queued ticks and the in-flight reading, even when close follows exit', async () => {
+  let tick = () => {};
+  const clear = vi.fn();
+  const onProgress = vi.fn();
+  let finish = (_table: string) => {};
+  const pending = new Promise<string>(resolve => { finish = resolve; });
+  const sample = vi.fn().mockResolvedValueOnce('10 1 0:01.00').mockReturnValue(pending);
+  const stop = watchEngineLiveness({ pid: 10, sample, onProgress, clear, schedule: callback => { tick = callback; } });
+  tick();
+  await new Promise(resolve => setImmediate(resolve));
+  tick();
+  stop();
+  stop();
+  finish('10 1 0:02.00');
+  await new Promise(resolve => setImmediate(resolve));
+  tick();
+  expect(clear).toHaveBeenCalledTimes(1);
+  expect(sample).toHaveBeenCalledTimes(2);
+  expect(onProgress).not.toHaveBeenCalled();
+});
+
+test('silent child CPU keeps a turn alive, but only daemon notices and unrelated CPU cannot', async () => {
+  vi.useFakeTimers();
+  const onTimeout = vi.fn();
+  const watchdog = createInactivityWatchdog({ timeoutMs: 180_000, onTimeout });
+  const progress = () => watchdog.noteActivity({});
+  const record = vi.fn();
+  const stream = withStreamLiveness(progress, record);
+  let seconds = 0;
+  const stop = watchEngineLiveness({ pid: 10, onProgress: progress, sample: async () =>
+    `10 1 0:01\n11 10 0:${Math.min(++seconds, 12)}\n20 1 0:${seconds}` });
+  try {
+    // Twelve 20-second samples, then CPU plateaus while the daemon continues to report a slow run.
+    await vi.advanceTimersByTimeAsync(240_000);
+    expect(onTimeout).not.toHaveBeenCalled();
+    for (let i = 0; i < 3; i++) {
+      await vi.advanceTimersByTimeAsync(45_000);
+      stream({ kind: 'agent', payload: { type: 'slow_running' } });
+    }
+    expect(record).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(44_999);
+    expect(onTimeout).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(onTimeout).toHaveBeenCalledTimes(1);
+  } finally {
+    stop();
+    watchdog.cancel({});
+    vi.useRealTimers();
+  }
 });

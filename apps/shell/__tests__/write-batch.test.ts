@@ -25,4 +25,9 @@ describe('agent write_files batch size', () => {
     expect(maxAgentBatchBytes).toBe(48_000);
     expect(agentWriteBatchError([{ path: 'core/a.ts', content: 'x'.repeat(maxAgentBatchBytes + 1) }])).toMatch(/nothing was saved/);
   });
+  it('counts UTF-8 bytes across the entire batch and allows exactly 48,000', () => {
+    const pair = [{ content: '界'.repeat(8_000) }, { content: 'é'.repeat(12_000) }];
+    expect(agentWriteBatchError(pair)).toBeUndefined();
+    expect(agentWriteBatchError([...pair, { content: '!' }])).toMatch(/48 KB.*nothing was saved/);
+  });
 });
