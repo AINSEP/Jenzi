@@ -174,7 +174,7 @@ Work through these in order. Commit as you go with `Root:` lines. Verify in clou
     - Styling uses only `--jini-ui-*` variables.
     - Tests follow the existing ui style.
     - Add a patch changeset for @jini-ai/ui.
-    - Write the branch name into the handoff file. The steward reviews it and releases it in 0.7.22. Jenzi uses it after that release.
+    - Write the branch name into the handoff file. The steward reviews it and releases it in 0.7.23 (Jini PR #97). Jenzi uses it after that release.
 11. App tests: the structure only. Owner, revised 12-14: "I don't want to write tests… a waste of credits."
     - Do NOT have the AI write tests for apps, and do not add a write_tests tool.
     - Do NOT generate tests while someone is vibe coding.
