@@ -127,7 +127,12 @@ test('the sandbox reviews real mockups and checks restore, ZIP, fake providers a
     const page = await fixture.page('/workspace?app=' + id + '&tab=code');
     const read = () => call('workspace.read_source', { id });
     const open = () => call('design.board.open', { id, boardId });
-    const captures = await reviewScreens(page, url, id, await open());
+    // Harvest begins outside the visible canvas. Review must fit both screens without moving them.
+    const positions = board => board.screens.map(({ id, x, y }) => [id, x, y]);
+    const initial = await open();
+    assert.equal(initial.screens.find(screen => screen.title === 'Harvest').x, 1350);
+    const captures = await reviewScreens(page, url, id, initial);
+    assert.deepEqual(positions(await open()), positions(initial));
     const source = await read();
     const key = acknowledgeMockups({ app, source, board: await open(), captures });
     await page.goto(url + '/workspace?app=' + id + '&tab=code');

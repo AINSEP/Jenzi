@@ -58,9 +58,23 @@ async function verifyPalette(page, title, encoded) {
 
 export async function reviewScreens(page, url, id, board) {
   await page.goto(url + '/design?app=' + id + '&board=' + board.id);
+  // The editor mounts cards in view. Fit the full scene after the toolbar and controller connect.
+  const canvas = page.locator('.design-canvas');
+  await canvas.getByTestId('toolbar-selection').waitFor();
+  await canvas.getByRole('button', { name: 'Fit board', exact: true }).click();
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('.design-canvas');
+    if (!canvas) return false;
+    const bounds = canvas.getBoundingClientRect();
+    return ['Orchard', 'Harvest'].every(title => {
+      const rect = canvas.querySelector('.design-screen iframe[title="' + title + '"]')?.getBoundingClientRect();
+      return rect?.width > 0 && rect.height > 0 && rect.left >= bounds.left && rect.right <= bounds.right
+        && rect.top >= bounds.top && rect.bottom <= bounds.bottom;
+    });
+  });
   const captures = [];
   for (const title of ['Orchard', 'Harvest']) {
-    const screen = page.locator('.design-screen iframe[title="' + title + '"]');
+    const screen = canvas.locator('.design-screen iframe[title="' + title + '"]');
     await screen.contentFrame().getByRole('heading', { name: title, exact: true }).waitFor();
     await screen.contentFrame().getByRole('button', { name: 'Add apple', exact: true }).waitFor();
     const png = await screen.screenshot({ type: 'png' });

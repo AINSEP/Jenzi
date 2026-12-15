@@ -89,9 +89,17 @@ test('two-tab sidebar: Jenzi holds the workshop, the app tab holds the selected 
   assert.equal(await selectedTab(tabs), 'Chore Board');
   await panel.getByRole('link', { name: 'Build', exact: true }).click();
   assert.equal(await panel.getByRole('link', { name: 'Preview', exact: true }).count(), 0);
+  // Picking a workbench tab keeps the app route. A bookmarked tab is a separate landing choice.
   await tab.getByRole('tab', { name: 'Preview', exact: true }).click();
-  await tab.waitForURL(url => url.searchParams.get('tab') === 'preview');
+  await tab.getByRole('tab', { name: 'Preview', exact: true, selected: true }).waitFor(visible);
   await tab.getByRole('tabpanel', { name: 'Preview' }).waitFor(visible);
+  assert.equal(tab.url(), url + '/workspace?app=' + apps.react.id);
+  assert.equal(await panel.getByRole('link', { name: 'Build', exact: true }).getAttribute('aria-current'), 'page');
+  const previewBookmark = url + '/workspace?app=' + apps.react.id + '&tab=preview';
+  await tab.goto(previewBookmark);
+  await tab.getByRole('tab', { name: 'Preview', exact: true, selected: true }).waitFor(visible);
+  await tab.getByRole('tabpanel', { name: 'Preview' }).waitFor(visible);
+  assert.equal(tab.url(), previewBookmark);
   assert.equal(await panel.getByRole('link', { name: 'Build', exact: true }).getAttribute('aria-current'), 'page');
 
   // The app's Secrets are scoped to that app.
