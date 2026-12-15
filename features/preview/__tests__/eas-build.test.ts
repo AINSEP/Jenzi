@@ -36,6 +36,12 @@ const builds = (run: EasRunner, ...saved: [] | [undefined]) =>
   createEasBuilds({ dataDir: dir, openToken: async () => saved.length ? undefined : token, run });
 const signal = new AbortController().signal;
 
+function gate<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
 describe('Expo cloud development build', () => {
   it('selects the app credential on both start and status', async () => {
     const calls: string[] = [];
@@ -106,8 +112,8 @@ describe('Expo cloud development build', () => {
   });
 
   it('refuses a second submission while the first is launching, even in another shell for this profile', async () => {
-    const entered = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
+    const entered = gate<void>();
+    const release = gate<void>();
     const run = fake();
     const first = builds(async (args, options) => {
       if (args[0] === 'build') { entered.resolve(); await release.promise; }
@@ -152,14 +158,14 @@ describe('Expo cloud development build', () => {
   it('uses one 150-second budget across init and upload and cleans up the timed-out stage', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
-      const uploading = Promise.withResolvers<string>();
+      const uploading = gate<string>();
       const flow = builds(async (args, { cwd, signal }) => {
         if (args[0] === 'init') {
           vi.advanceTimersByTime(60_000);
           return { ok: true, stdout: '', stderr: '' };
         }
         uploading.resolve(cwd);
-        return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+        return new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
       });
       const start = flow.start({ id: 'a1', files: mobile, signal });
       const cwd = await uploading.promise;
