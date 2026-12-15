@@ -189,6 +189,8 @@ test('two-tab sidebar: the App admin rows retain their section across React and 
   for (const [label, id] of sections) {
     const row = sectionRow(panel, label);
     assert.equal(await row.getAttribute('data-soon'), 'Soon');
+    assert.equal(await panel.getByRole('link', { name: label, exact: true }).count(), 1,
+      `The Soon badge must leave the ${label} link's accessible name unchanged`);
     await row.click();
     await tab.waitForURL(url + '/app-admin?app=' + apps.react.id + '&section=' + id);
     await main.getByRole('heading', { name: label, exact: true }).waitFor(visible);

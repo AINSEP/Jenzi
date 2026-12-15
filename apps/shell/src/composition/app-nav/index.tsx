@@ -24,8 +24,9 @@ function AppSections({ nav }: { nav: AppNav }) {
   const renderItem: NonNullable<SidebarNavProps['renderItem']> = (item) => {
     const section = byId.get(item.id);
     const active = Boolean(section?.active);
-    // "Soon" is drawn by CSS so it stays out of the row's accessible name; the page says it in words.
+    // Chromium can append the CSS-generated "Soon" badge to the link's accessible name.
     return <a className={active ? 'cms-item active' : 'cms-item'} href={section?.href}
+      aria-label={section?.soon ? item.label : undefined}
       aria-current={active ? 'page' : undefined} data-soon={section?.soon ? t('Soon') : undefined} {...railTooltipProps(item.label)}>
       <RemixIcon name={section?.icon ?? 'file-line'} size={16} /><span>{item.label}</span>
     </a>;
