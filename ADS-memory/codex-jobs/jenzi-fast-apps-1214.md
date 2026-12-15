@@ -166,3 +166,12 @@ Jenzi is not being sold, so these are parked:
 9. DESIGN ONLY, no code: People, Content, Database and App settings. Write the design doc to ADS-memory/reports/app-admin-design-2026-12-14.md for the owner to review.
 
 Work through these in order. Commit as you go with `Root:` lines. Verify in cloud CI. When everything is done, or you're blocked on the owner (tokens for the one real push and one real build), write a short plain-language status to ADS-memory/.local-artifacts/handoff/codex-to-claude-jenzi.md.
+
+## Added by the owner, 12-14 (after send)
+10. The Code tab's Source list is flat: it shows full paths like `core/stillwave/assets/after…`, cut off. Make it a real folder tree like VS Code's, with collapsible folders, file icons and a full-path tooltip. Reuse Jini's tree: `useAgentPluginFileTree` from `@jini-ai/admin` react kit, the same one the plugin files viewer `PackageFilesModal.tsx` / `PackageFileTree` uses. Don't hand-roll one. If the hook only takes plugin files, generalize it in Jini and tell the Jini steward through the shared-lessons inbox.
+11. Each app gets its own tests:
+    - The app gets a `__tests__/` folder that mirrors the source tree (`__tests__/core/...`, `__tests__/web/...`, `__tests__/mobile/...`).
+    - When the owner says the app is "in a good place", the agent writes or refreshes tests for it with a tool such as `workspace.write_tests`.
+    - A "Run tests" button sits next to "Run build", and the agent gets a tool `workspace.run_tests`. Both use the app's own runner (vitest for web/core, jest-expo for mobile) and show pass/fail per file in the chat and the Code tab.
+    - The how-jenzi-works guide tells agents about this.
+    - PARKED, do not build: visual-regression screenshots.
