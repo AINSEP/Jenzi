@@ -316,6 +316,7 @@ function canvasSnapshot(board: DesignBoard, sent: Map<string, Cached>, marks: Ma
 /** Wraps the Jini Excalidraw surface so the page can fit the board and read the editor's scene. */
 function fitSurface(onScene: (scene: readonly BoardSceneElement[]) => void) {
   const live: { controller: BoardSceneController | null; scene: readonly BoardSceneElement[] } = { controller: null, scene: [] };
+  let opening = true;
   const Base = excalidrawBoardScene.Surface;
   const Surface: BoardScenePort['Surface'] = props => {
     const { onConnect, onChange } = props;
@@ -326,6 +327,15 @@ function fitSurface(onScene: (scene: readonly BoardSceneElement[]) => void) {
     }, [onConnect]);
     return createElement(Base, { ...props, onConnect: connect, onChange: change => {
       live.scene = change.scene;
+      // Jini fits new screens only. References can start left of the origin, so fit an image-only
+      // board once after the editor loads its scene. Never reset the owner's pan or zoom on updates.
+      if (opening && live.controller && change.scene.length) {
+        opening = false;
+        const { x, y, zoom } = change.viewport;
+        if (x === 0 && y === 0 && zoom === 1 && props.initialScene.length && props.initialScene.every(row => row.kind === 'image')) {
+          live.controller.fit({ scene: change.scene });
+        }
+      }
       onScene(change.scene);
       onChange(change);
     } });

@@ -77,17 +77,12 @@ test('Electron owner window navigates Jenzi and saves a real Preview capture alo
   const call = (tool, input = {}) => pageTool(page, tool, { id, ...input });
   const workbench = page.getByRole('region', { name: 'Workbench' });
   await workbench.getByRole('tab', { name: 'Code', exact: true }).waitFor();
-  const boardId = await captureFixture({ page, workbench, call });
+  const { boardId, assets } = await captureFixture({ page, workbench, call });
   await page.screenshot({ path: join(shots, 'preview.png') });
   await visit('/design?app=' + id);
   await page.waitForURL(url => url.searchParams.get('board') === boardId);
   await page.getByRole('group', { name: 'Design actions' }).waitFor();
-  for (const name of ['Source tile', 'Rendered app']) {
-    const image = page.getByRole('img', { name, exact: true });
-    await image.waitFor();
-    await image.evaluate(element => element.decode());
-  }
-  await page.screenshot({ path: join(shots, 'design.png') });
+  await verifyBoardImages({ page, t, shots, id, boardId, assets });
   await visit('/workspace?app=' + id);
   await workbench.getByRole('tab', { name: 'Diff', exact: true }).click();
   await workbench.getByRole('tabpanel', { name: 'Diff' }).waitFor();
@@ -148,7 +143,60 @@ async function captureFixture({ page, workbench, call }) {
   assert.equal(await read(tileAsset), tile.split(',')[1]);
   // Check the stored PNG, not the DOM or a Playwright screenshot. Only the second screen has this colour.
   await assertPixel(page, await read(capture), [34, 136, 85, 255]);
-  return boardId;
+  return { boardId, assets: [tileAsset, capture] };
+}
+
+async function verifyBoardImages({ page, t, shots, id, boardId, assets }) {
+  const board = page.locator('.design-canvas');
+  const image = name => board.getByRole('img', { name, exact: true });
+  try {
+    // The second reference starts left of the origin. Opening the board should show it without a manual fit.
+    for (const asset of assets) {
+      const card = image(asset.name);
+      await card.waitFor();
+      const [src, width, height] = await card.evaluate(async element => {
+        await element.decode();
+        return [element.currentSrc, element.naturalWidth, element.naturalHeight];
+      });
+      const url = new URL(src);
+      assert.equal(url.origin + url.pathname, origin + '/api/design/asset');
+      assert.deepEqual(Object.fromEntries(url.searchParams), { app: id, board: boardId, asset: asset.id });
+      assert.deepEqual([width, height], [asset.width, asset.height]);
+    }
+    // Both card centers must be inside the clipped board and the desktop window at the same time.
+    await page.waitForFunction(names => {
+      const canvas = document.querySelector('.design-canvas');
+      if (!canvas) return false;
+      const bounds = canvas.getBoundingClientRect();
+      const images = [...canvas.querySelectorAll('img')];
+      return names.every(name => {
+        const rect = images.find(item => item.alt === name)?.getBoundingClientRect();
+        if (!rect?.width || !rect.height) return false;
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+        return x > Math.max(0, bounds.left) && x < Math.min(innerWidth, bounds.right)
+          && y > Math.max(0, bounds.top) && y < Math.min(innerHeight, bounds.bottom);
+      });
+    }, assets.map(asset => asset.name));
+    await page.screenshot({ path: join(shots, 'design.png') });
+    const fittedWidth = await image('Rendered app').evaluate(element => element.getBoundingClientRect().width);
+    await board.getByRole('button', { name: 'Zoom out', exact: true }).click();
+    await page.waitForFunction(width => {
+      const rect = document.querySelector('.design-canvas img[alt="Rendered app"]')?.getBoundingClientRect();
+      return rect && rect.width > 0 && rect.width < width;
+    }, fittedWidth);
+  } catch (error) {
+    const mounted = await page.evaluate(() => ({
+      viewport: [innerWidth, innerHeight],
+      board: document.querySelector('.design-canvas')?.getBoundingClientRect().toJSON(),
+      images: [...document.querySelectorAll('.design-canvas img')].map(img => ({
+        name: img.alt, size: [img.naturalWidth, img.naturalHeight], rect: img.getBoundingClientRect().toJSON(),
+      })),
+    })).catch(() => null);
+    t.diagnostic(JSON.stringify({ saved: assets.map(({ name, x, y, width, height }) => ({ name, x, y, width, height })), mounted }));
+    await page.screenshot({ path: join(shots, 'design-failure.png') }).catch(() => t.diagnostic('Board screenshot unavailable'));
+    throw error;
+  }
 }
 
 async function readAsset(call, boardId, assetId) {
