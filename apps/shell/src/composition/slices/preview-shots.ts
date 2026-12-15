@@ -1,8 +1,6 @@
 import { useEffect } from 'react';
 import { invoke, shellWindowId } from '../../shared/api';
 import { appIdPattern, type Operations } from '../../shared/contracts';
-import { workspaceLandingPath } from '../../shared/shell-pages';
-import { navigation } from '../../app/history.hooks';
 
 type Rect = { x: number; y: number; width: number; height: number };
 type Work = NonNullable<Operations['design.preview.poll']['output']>;
@@ -75,7 +73,7 @@ function unobstructed(frame: HTMLIFrameElement, rect: Rect) {
 }
 
 /** Revalidate after navigation, paint and capture. A stale or moved frame must never supply board pixels. */
-async function captureWork(app: string, work: Work, signal: AbortSignal) {
+async function captureWork(app: string, work: Work, signal: AbortSignal, openPreview: (id: string) => void) {
   const desktop = window.jenziPreview;
   if (currentApp() !== app || !desktop?.capture) throw new Error('Return to this app in Jenzi desktop.');
   if (work.phoneHtml) {
@@ -84,7 +82,7 @@ async function captureWork(app: string, work: Work, signal: AbortSignal) {
     if (currentApp() !== app) throw new Error('The active app changed.');
     return png;
   }
-  if (!visibleFrame()) navigation.navigate({ base: '', routePath: workspaceLandingPath(app, 'Preview') });
+  if (!visibleFrame()) openPreview(app);
   for (const until = Date.now() + 7500; Date.now() < until && currentApp() === app;) {
     signal.throwIfAborted();
     const shown = visibleFrame();
@@ -105,7 +103,7 @@ async function captureWork(app: string, work: Work, signal: AbortSignal) {
 }
 
 /** One bounded job at a time in this window. Only desktop polls from an app without an open Preview. */
-export function usePreviewShots() {
+export function usePreviewShots(openPreview: (id: string) => void) {
   useEffect(() => {
     const controller = new AbortController();
     const viewId = crypto.randomUUID();
@@ -117,7 +115,7 @@ export function usePreviewShots() {
           busy = true;
           await previewShotCycle({ busy: false, frame: visibleFrame, capture: window.jenziPreview?.capture,
             activeApp: window.jenziPreview?.capture ? currentApp() : undefined,
-            render: (id, work) => captureWork(id, work, controller.signal),
+            render: (id, work) => captureWork(id, work, controller.signal, openPreview),
             poll: (id, isBusy) => invoke('design.preview.poll', { id, viewId, windowId: shellWindowId(), busy: isBusy }, controller.signal),
             send: async (request, result) => {
               const query = new URLSearchParams({ request, view: viewId, ...('failed' in result ? { failed: result.failed } : {}) });
@@ -130,5 +128,5 @@ export function usePreviewShots() {
     };
     void tick();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, []);
+  }, [openPreview]);
 }

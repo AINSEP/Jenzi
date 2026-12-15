@@ -21,6 +21,8 @@ import { themeEnvironment } from './hooks';
 import { bootAppearance, getAppearance } from '../composition/slices/appearance';
 import { LivePreview } from '../composition/slices/preview';
 import { usePreviewShots } from '../composition/slices/preview-shots';
+import { navigation } from './history.hooks';
+import { workspaceLandingPath } from '../shared/shell-pages';
 import { livePreviewRoute } from '../shared/paths';
 import { installRendererTelemetry, rendererReporter } from './browser-telemetry';
 
@@ -41,7 +43,8 @@ const isPreview = location.pathname === livePreviewRoute;
 // The preview window only needs the cached look; the shell also follows later changes.
 bootAppearance({ live: !isPreview });
 document.documentElement.dataset.colorScheme = resolveColorScheme({ preference: getAppearance().mode }, themeEnvironment);
-function PreviewShots() { usePreviewShots(); return null; }
+const openPreview = (id: string) => navigation.navigate({ base: '', routePath: workspaceLandingPath(id, 'Preview') });
+function PreviewShots() { usePreviewShots(openPreview); return null; }
 
 mountRecoveringRenderer({
   document, createRoot, reporter: rendererReporter,

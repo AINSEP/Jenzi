@@ -20,6 +20,16 @@ test('takes the shot of the preview frame and sends the PNG', async () => {
   expect(send).toHaveBeenCalledWith('req-1', { png });
 });
 
+test('desktop can request a render for the active app before a preview frame exists', async () => {
+  const send = vi.fn(async () => {});
+  const render = vi.fn(async () => png);
+  const work = { requestId: 'req-4' };
+  expect(await previewShotCycle({ activeApp: frame.app, frame: () => undefined, poll: async () => work,
+    capture: vi.fn(), render, send, busy: false })).toBe(true);
+  expect(render).toHaveBeenCalledWith(frame.app, work);
+  expect(send).toHaveBeenCalledWith(work.requestId, { png });
+});
+
 test('says plainly when this window cannot take screenshots', async () => {
   const send = vi.fn(async () => {});
   await previewShotCycle({ frame: () => frame, poll: async () => ({ requestId: 'req-2' }), capture: undefined, send, busy: false });
