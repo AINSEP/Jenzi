@@ -330,6 +330,7 @@ test('Agent plugins installs a ZIP, rejects unsafe archives and requires approva
   await files.waitFor();
   assert.equal(await files.getByRole('button', { name: /Uninstall/ }).count(), 0);
   const tree = files.getByRole('tree', { name: 'Package files' });
+  assert.ok(await tree.evaluate(node => node.classList.contains('jini-ui-file-tree')));
   const folder = tree.getByRole('treeitem', { name: 'skills', exact: true });
   await folder.focus();
   await folder.press('ArrowRight');
@@ -345,11 +346,12 @@ test('Agent plugins installs a ZIP, rejects unsafe archives and requires approva
   await skill.focus();
   await skill.press('Enter');
   const body = files.locator('.jini-agent-plugin-source-content');
+  await body.getByRole('heading').filter({ hasText: path }).waitFor();
   await body.getByRole('status').filter({ hasText: /file names only/i }).waitFor();
   assert.equal(await body.getByRole('heading').textContent(), path);
   assert.equal(await skill.getAttribute('aria-selected'), 'true');
   assert.equal(await tree.locator('[role="treeitem"][tabindex="0"]').count(), 1);
-  assert.equal(await body.locator('code').count(), 0);
+  assert.equal(await body.locator('.code-viewer, code').count(), 0);
   assert.doesNotMatch(await files.innerText(), /A local test skill|# Test skill/);
   await nested.focus();
   await nested.press('ArrowLeft');

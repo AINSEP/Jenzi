@@ -59,11 +59,16 @@ export function useAgentPluginsPanel(client: AgentPluginsClient, onRefresh?: (li
   const [tab, setTab] = useState('installed');
   const [expanded, setExpanded] = useState<string>();
   const [inspected, setInspected] = useState<AgentPluginRow>();
+  const [selectedPath, selectFile] = useState<string>();
   const [folder, setFolder] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
   const installed = () => { setFolder(''); setTab('installed'); };
   return {
-    ...plugins, tab, expanded, inspected, folder, fileInput, setFolder, setInspected,
+    ...plugins, tab, expanded, inspected, folder, fileInput, setFolder, selectedPath, selectFile,
+    inspect(row?: AgentPluginRow) {
+      setInspected(row);
+      selectFile(row?.files[0]);
+    },
     rows: tab === 'downloaded' ? plugins.rows.filter(row => row.origin === 'operator-installed') : plugins.rows,
     selectTab: (id: string) => { if (agentPluginTabs.some(tab => tab.id === id)) setTab(id); },
     toggleExpanded: (id: string) => setExpanded(current => current === id ? undefined : id),

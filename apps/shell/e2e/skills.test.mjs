@@ -161,6 +161,7 @@ test('Skills UI inspects files, toggles and confirms or cancels removal', { time
   await waitFor(row);
   await row.getByRole('button', { name: /Inspect skill files/ }).click();
   const tree = tab.getByRole('tree', { name: 'Package files' });
+  assert.ok(await tree.evaluate(node => node.classList.contains('jini-ui-file-tree')));
   const skill = tree.getByRole('treeitem', { name: 'SKILL.md', exact: true });
   await waitFor(skill);
   assert.equal(await skill.getAttribute('data-tree-path'), 'SKILL.md');
