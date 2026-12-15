@@ -13,6 +13,28 @@ const target = 'probe-face';
 const linked = 'This is both an agent plugin and a regular plugin. It can only be turned on in the Plugins page.';
 const navigation = { waitUntil: 'commit' };
 
+test('publishing guidance reaches the app chat as read-only skills without contacting a provider', { timeout: 120_000 }, async t => {
+  const app = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true,
+    shellOptions: { shippingTransport: { http: { send: () => assert.fail('Guide lookup contacted a provider') } } } });
+  const { id } = await app.call('apps.create', { platform: 'react', name: 'Publishing guidance' });
+  const github = 'agent_plugin_github';
+  const pages = 'agent_plugin_cloudflare_pages';
+  const steps = [[github, 'github'], [github, 'push-code'], [github, 'github-pages'], [pages, 'cloudflare-pages']]
+    .map(([toolId, skill]) => ({ toolId, input: { skill }, read: true }));
+  const { results } = await app.turn(steps, id);
+  const [router, push, site, cloudflare] = results.map((result, index) => {
+    const loaded = toolOutput(result, steps[index].toolId);
+    assert.equal(loaded.skillName, steps[index].input.skill);
+    return loaded.guidance;
+  });
+  assert.match(router, /push-code[\s\S]*github-pages/);
+  assert.match(push, /GITHUB_TOKEN[\s\S]*shipping\.push_plan[\s\S]*approval/);
+  assert.match(site, /GITHUB_PAGES_TOKEN[\s\S]*shipping\.publish_status[\s\S]*live=true/);
+  assert.match(cloudflare, /CLOUDFLARE_API_TOKEN[\s\S]*cloudflare-pages[\s\S]*writable=false/);
+  proveTool(t, github, 'workspace');
+  proveTool(t, pages, 'workspace');
+});
+
 test('the in-app agent reads an owner-installed plugin skill only while enabled', { timeout: 120_000 }, async t => {
   const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
   assert.ok(scratchRoot, 'Set the repo-local scratch root');

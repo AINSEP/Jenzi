@@ -30,11 +30,15 @@ const design = {
   // Only the manifest, licenses and Markdown skills: no MCP or host entry points.
   allowPaths: ['plugin.json', 'skills', 'LICENSE', 'NOTICE'],
 } as const;
-const guide = { pluginId: 'how-jenzi-works', version: '1.12.9' } as const;
-export const bundledGuidanceIds = [guide, ...jiniPins, design].map(({ pluginId }) => pluginId);
+const guide = { pluginId: 'how-jenzi-works', version: '1.12.10' } as const;
+const github = { pluginId: 'github', version: '0.1.0', enabled: true } as const;
+const cloudflare = { pluginId: 'cloudflare-pages', version: '0.1.0', enabled: true } as const;
+export const bundledGuidanceIds = [guide, github, cloudflare, ...jiniPins, design].map(({ pluginId }) => pluginId);
 const require = createRequire(import.meta.url);
 
 const navigation: Partial<Record<string, string>> = {
+  agent_plugin_github: 'GitHub in Jenzi. Read push-code for a private source backup or github-pages for a public website. Skills only.',
+  agent_plugin_cloudflare_pages: 'Read cloudflare-pages for Cloudflare Pages setup, review, deployment limits and live verification in Jenzi.',
   agent_plugin_how_jenzi_works: 'How Jenzi works. Read the guide to Jenzi pages and tools, where to land when you finish, Preview by app kind, revisions and owner approval.',
   agent_plugin_software_engineering: 'Software engineering skills for implementation, architecture, debugging, testing, and review. Omit skill for the router or request a named skill and optional supporting file.',
   agent_plugin_operations: 'Operations skills for deployment, infrastructure, incident response, and observability. Use jini-observability-boundaries for observability error boundaries.',
@@ -198,6 +202,8 @@ export async function seedJenziGuidance({ dataDir, guideDirectory = packagedGuid
   }
 
   await install(fileURLToPath(new URL('./guides/how-jenzi-works/', import.meta.url)), guide);
+  await install(fileURLToPath(new URL('./guides/github/', import.meta.url)), github);
+  await install(fileURLToPath(new URL('./guides/cloudflare-pages/', import.meta.url)), cloudflare);
   for (const pin of jiniPins) {
     try {
       await install(guideDirectory(pin.pluginId), { ...pin, enabled: pin.pluginId !== 'design-taste' });

@@ -1,0 +1,8 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "cloudflare-pages",
+  "version": "0.1.0",
+  "description": "Cloudflare Pages setup, deployment review and verification in Jenzi.",
+  "license": "Apache-2.0",
+  "extensions": { "jini": { "id": "jenzi/cloudflare-pages", "displayName": "Cloudflare Pages" } }
+}
