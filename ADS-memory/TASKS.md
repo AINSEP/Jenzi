@@ -681,3 +681,5 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
 - ON HOLD (owner 12-10, wanted later): GitHub Pages publish (known-red-pages.md) and app-backend members (known-red-app-backend-members.md; Neon review in the scratchpad). Focus now: React/Expo app creation fundamentals. The 7 structure-guidance plugins were not loading locally (app-structure helper).
 - LATER (owner 12-10, after fundamentals): generated React apps get their own automated checks/CI (lint, typecheck, tests) set up when Jenzi creates them.
 - Owner rule 12-10: AI under test = Sonnet 5.5 medium; Codex may run tests, Claude builds fixes.
+
+- [ ] (owner 12-14) Once the Codex job jenzi-fast-apps-1214 comes back, a PEER session (not Coordinator cf7bdc7f) runs a live demo of the per-app checks (tests, style checks, oxlint, tsrs, complexity, no cycles) on an app.
