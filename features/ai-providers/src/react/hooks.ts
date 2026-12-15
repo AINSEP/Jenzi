@@ -96,17 +96,18 @@ export function useByokModelDiscovery(config: ExecutionConfig, change: (next: Ex
   return listModels;
 }
 
-type Inventory = { id: string; name: string; available: boolean; needsSetup?: boolean;
+type Inventory = { id: string; name: string; available: boolean; needsSetup?: boolean; unsupportedReason?: string;
   authStatus?: 'ok' | 'missing' | 'unknown'; models?: { id: string; label: string }[] };
+type LocalAgent = ExecutionCardAgent & Pick<Inventory, 'available' | 'unsupportedReason'>;
 
-async function streamInventory(rescan: boolean, signal: AbortSignal, onAgent: (row: ExecutionCardAgent) => void) {
+async function streamInventory(rescan: boolean, signal: AbortSignal, onAgent: (row: LocalAgent) => void) {
   const response = await fetch('/api/tools/call', {
     method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
     body: JSON.stringify({ tool: 'agent.inventory', input: { rescan } }), signal,
   });
   const failure = 'Could not scan local CLIs.';
   if (!response.ok || !response.body) throw new Error(failure);
-  const publish = (row: Inventory) => onAgent({ ...row, label: row.name, installed: row.available });
+  const publish = (row: Inventory) => onAgent({ ...row, label: row.name, installed: row.available && !row.unsupportedReason });
   // An older inventory endpoint can still return a single, complete JSON snapshot.
   if (response.headers.get('content-type')?.startsWith('application/json')) {
     const rows: Inventory[] = await response.json();
@@ -124,7 +125,7 @@ async function streamInventory(rescan: boolean, signal: AbortSignal, onAgent: (r
   if (!completed) throw new Error(failure);
 }
 
-type Rows = readonly ExecutionCardAgent[];
+type Rows = readonly LocalAgent[];
 type Scan = { controller: AbortController; firstRows: Promise<Rows> };
 type Snapshot = { scan: Scan } & ({ rows: Rows; pending: boolean } | { error: unknown });
 
@@ -148,7 +149,7 @@ export function useLocalAgentInventory(enabled: boolean) {
     // A forced scan can queue behind a detached observer's probe. Retire its cards
     // immediately so the old CLI cannot be selected before the first fresh row.
     if (rescan) setSnapshot({ scan, rows: [], pending: true });
-    const rows = new Map<string, ExecutionCardAgent>();
+    const rows = new Map<string, LocalAgent>();
     const stillCurrent = () => active.current === scan && !controller.signal.aborted;
     void streamInventory(rescan, controller.signal, row => {
       if (!stillCurrent()) return;
@@ -181,6 +182,8 @@ export function useLocalAgentInventory(enabled: boolean) {
   }), [snapshot, start]);
   const current = enabled && snapshot && 'rows' in snapshot ? snapshot : undefined;
   // Jini collapses uninstalled cards. Name those engines without making them selectable.
-  const unavailable = current?.rows.filter(row => !row.installed).map(row => row.label) ?? [];
-  return { inventory, pending: current?.pending, unavailable };
+  const unavailable = current?.rows.filter(row => !row.available).map(row => row.label) ?? [];
+  const unsupported = current?.rows.filter(row => row.available && row.unsupportedReason) ?? [];
+  const firstAvailable = current?.rows.find(row => row.installed)?.id;
+  return { inventory, pending: current?.pending, unavailable, unsupported, firstAvailable };
 }

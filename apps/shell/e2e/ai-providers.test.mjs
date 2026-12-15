@@ -151,6 +151,34 @@ test('BYOK never overwrites an owner-picked model when discovery completes', { t
   assert.equal((await model.textContent()).trim(), secondLiveModel, 'Discovery must preserve the owner-picked model');
 });
 
+test('a legacy model and effort keep their inherited engine across the default change exactly once', { timeout: 90_000 }, async t => {
+  const f = await actionFixture(t, { scratchRoot, sandbox: true });
+  const url = f.url + '/api/ai-providers/settings';
+  const headers = () => ({ ...f.sessionHeaders(), origin: f.url, 'content-type': 'application/json' });
+  const read = async () => (await (await fetch(url, { headers: headers() })).json()).localCli;
+  const db = new DatabaseSync(join(f.profile, 'execution-settings.sqlite'));
+  t.after(() => db.close());
+  const oldId = 'codex';
+  db.prepare(`UPDATE setting_definitions SET default_json = ?
+    WHERE namespace = 'core.execution' AND key = 'localCli.agentId' AND status = 'active'`).run(JSON.stringify(oldId));
+  // The previous picker only wrote changed fields, so selecting a model on the default CLI
+  // wrote the model and effort rows without a user-level agent id.
+  const previous = { ...providers.defaultExecution, localCli: { agentId: oldId } };
+  const localCli = { agentId: oldId, modelByAgentId: { [oldId]: 'fixture-model' }, reasoningByAgentId: { [oldId]: 'high' } };
+  const saved = await fetch(url, { method: 'POST', headers: headers(),
+    body: JSON.stringify({ previous, next: { ...previous, localCli } }) });
+  assert.equal(saved.status, 200);
+  const changes = () => db.prepare(`SELECT count(*) AS n FROM setting_revisions r JOIN setting_definitions d
+    ON d.setting_id = r.setting_id WHERE d.namespace = 'core.execution' AND d.key = 'localCli.agentId' AND r.scope = 'user'`).get().n;
+  assert.equal(changes(), 0);
+  await f.restartShell();
+  assert.deepEqual(await read(), localCli);
+  assert.equal(changes(), 1);
+  await f.restartShell();
+  assert.deepEqual(await read(), localCli);
+  assert.equal(changes(), 1);
+});
+
 test('Settings and dock keep the same Local CLI model after restart', { timeout: 120_000 }, async t => {
   assert.ok(scratchRoot, 'Set JENZI_TEST_SCRATCH_ROOT to an isolated checkout directory');
   const fixture = await actionFixture(t, { scratchRoot, sandbox: true });

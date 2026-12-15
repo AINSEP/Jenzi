@@ -7,13 +7,14 @@ import type { Principal } from '@jini-ai/core';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
 import type { JsonValue } from '@jini-ai/core/primitives';
 import type { SqliteClient } from '@jini-ai/core/contracts/storage';
-import { buildSettingsRegistrations, ensureSettingDefinitions, getEffective, getSettingsAgentToolCatalog, SCOPE_BIT, set,
-  type SettingDefinitionSpec, type SettingsToolDeps } from '@jini-ai/core/settings';
+import { buildSettingsRegistrations, ensureSettingDefinitions, getEffective, getSettingsAgentToolCatalog, retypeDefinition, SCOPE_BIT, set,
+  type SettingDefinitionSpec, type SettingsToolDeps, type SettingsWriteServiceDeps } from '@jini-ai/core/settings';
 import { sqliteKernel } from '@jini-ai/db/kernel/sqlite';
 import { SqlSettingsRepo } from '@jini-ai/db/settings';
-import { bindCredentials, credentialSchema, workspaceId } from './credentials.ts';
+import { bindCredentials, ensureCredentialSchema, workspaceId } from './credentials.ts';
 import type { SecretsVaultDatabase } from '@jini-ai/db/secrets-vault';
-import { defaultExecution, settingsPath } from './config.ts';
+import { defaultExecution, defaultProviderId, settingsPath } from './config.ts';
+import { presets } from './vendor.ts';
 
 export { settingsPath };
 
@@ -25,17 +26,55 @@ export const executionToolCatalog = getSettingsAgentToolCatalog().filter(({ name
 const agentEditableKeys = new Set(['mode', 'localCli.model', 'byok.model']);
 type ConfirmExecutionSetting = NonNullable<SettingsToolDeps['confirmWrite']>;
 
+const providerDefinitions = [
+  { key: 'byok.protocol', schema: { type: 'enum', values: [...new Set<string>(presets.map(preset => preset.protocol))] },
+    defaultValue: defaultExecution.byok.protocol },
+  { key: 'byok.providerId', schema: { type: 'enum', values: presets.map(preset => preset.id) },
+    defaultValue: defaultProviderId },
+] as const satisfies readonly SettingDefinitionSpec[];
 const definitions: readonly SettingDefinitionSpec[] = [
   { key: 'mode', schema: { type: 'enum', values: ['local-cli', 'byok'] }, defaultValue: defaultExecution.mode },
-  { key: 'byok.protocol', schema: { type: 'enum', values: ['anthropic', 'openai'] }, defaultValue: defaultExecution.byok.protocol },
-  { key: 'byok.providerId', schema: { type: 'enum', values: ['anthropic', 'openai'] }, defaultValue: 'anthropic' },
+  ...providerDefinitions,
   { key: 'byok.baseUrl', schema: { type: 'string' }, defaultValue: defaultExecution.byok.baseUrl },
   { key: 'byok.model', schema: { type: 'string' }, defaultValue: '' },
   { key: 'byok.maxTokens', schema: { type: 'number' }, defaultValue: 0 },
-  { key: 'localCli.agentId', schema: { type: 'string' }, defaultValue: 'claude', scopes: SCOPE_BIT.user },
+  { key: 'localCli.agentId', schema: { type: 'string' }, defaultValue: '', scopes: SCOPE_BIT.user },
   { key: 'localCli.model', schema: { type: 'string' }, defaultValue: '', scopes: SCOPE_BIT.user },
   { key: 'localCli.reasoning', schema: { type: 'string' }, defaultValue: '', scopes: SCOPE_BIT.user },
 ];
+
+// ensureSettingDefinitions reconciles defaults and scopes only. An identity upgrade is total
+// when every previously allowed value remains valid, including an owner's explicit selection.
+async function expandProviderChoices(deps: SettingsWriteServiceDeps, callerPrincipalId: string) {
+  for (const { key, schema, defaultValue } of providerDefinitions) {
+    const slot = { namespace: EXECUTION_NAMESPACE, key, workspaceId: null };
+    const current = await deps.repo.findActiveDefinition(slot);
+    if (!current || current.ownerKind !== 'core' || current.status !== 'active' || current.schema.type !== 'enum'
+      || current.schema.nullable || !current.schema.values.every(value => schema.values.includes(value))) {
+      throw new Error('Cannot safely update the saved provider choices.');
+    }
+    if (current.schema.values.length === schema.values.length) continue;
+    await retypeDefinition({ deps, input: { ...slot, schema, defaultValue, coercionTag: 'identity',
+      callerPrincipalId, authWorkspaceId: workspaceId } });
+  }
+}
+
+// The old picker wrote only changed fields. Capture the former engine before Jini resets its
+// default, but only for an explicit model or effort that would otherwise lose its owner.
+async function preserveInheritedSelection(deps: SettingsWriteServiceDeps, principalId: string) {
+  const namespace = EXECUTION_NAMESPACE;
+  const key = 'localCli.agentId';
+  const previous = await deps.repo.findActiveDefinition({ namespace, key, workspaceId: null });
+  if (previous?.ownerKind !== 'core' || previous.status !== 'active' ||
+    typeof previous.defaultValue !== 'string' || !previous.defaultValue.trim()) return;
+  const scopeContext = { workspaceId, principalId };
+  const effective = (field: string) => getEffective({ deps, namespace, key: field, scopeContext });
+  if ((await effective(key))?.sourceLayer !== 'default') return;
+  const choices = await Promise.all([effective('localCli.model'), effective('localCli.reasoning')]);
+  if (!choices.some(row => row && row.sourceLayer !== 'default' && typeof row.value === 'string' && row.value.trim())) return;
+  await set({ deps, input: { namespace, key, scope: 'user', value: previous.defaultValue,
+    workspaceId, principalId, callerPrincipalId: principalId } });
+}
 
 export async function openExecutionSettings(dataDir: string, operator: Principal) {
   mkdirSync(dataDir, { mode: 0o700, recursive: true });
@@ -60,7 +99,7 @@ export async function openExecutionSettings(dataDir: string, operator: Principal
         };
       },
     };
-    db.exec(credentialSchema());
+    ensureCredentialSchema(db);
     // Both adapters borrow one kernel so their transactions share one connection owner.
     const kernel = sqliteKernel<SecretsVaultDatabase>({ source: client });
     const credentials = bindCredentials(dataDir, kernel, operator.id);
@@ -77,9 +116,11 @@ export async function openExecutionSettings(dataDir: string, operator: Principal
     } };
     const deps = { repo, clock, ids, principals,
       authorize: async (target: typeof owner) => ({ allowed: isOwner(target), reason: 'Local owner profile only' }) };
+    await preserveInheritedSelection(deps, operator.id);
     await ensureSettingDefinitions({ settingsRepo: repo, clock, ids, principals }, {
       namespace: EXECUTION_NAMESPACE, definitions, systemPrincipalId: operator.id,
     });
+    await expandProviderChoices(deps, operator.id);
     const ledger = createExecutionSettingsLedger({
       defaults: defaultExecution,
       isUnregisteredNamespace: () => false,
