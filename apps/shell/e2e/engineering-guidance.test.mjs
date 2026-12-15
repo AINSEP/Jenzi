@@ -176,6 +176,8 @@ test('React web and Expo app turns carry their required guides and Orc-BASH stru
     // A guide's own text may mention another skill; only a loaded guide heading counts as the prompt carrying it.
     for (const needle of exclude) assert.ok(!overlay.includes(`### ${needle}\\n`), `${platform}: the prompt carries ${needle}`);
     // Only the Jenzi guide's app kinds and routing table travel in the prompt; its pitfalls stay a tool read away.
+    assert.match(overlay, /workspace\.check_code[\s\S]*current revision/);
+    assert.match(overlay, /workspace\.run_tests[\s\S]*Never generate tests unless the owner explicitly requests them/);
     assert.match(overlay, /Excerpt of the Jenzi guide/, `${platform}: the Jenzi guide is not the excerpt`);
     assert.doesNotMatch(overlay, /## Pitfalls/, `${platform}: the whole Jenzi guide is in the prompt`);
     assert.doesNotMatch(overlay, /read its structure guidance:/, `${platform}: the prompt still asks to re-read guides it carries`);
@@ -254,11 +256,13 @@ test('adding a phone to a web app gets both Expo UI guides before the first edit
 // Owner 12-10: the rules that left the chat prompt must still reach the agent through the guide and the tools.
 test('the Jenzi guide and tool descriptions carry the landing and tool rules moved out of the prompt', async () => {
   const guide = new URL('../server/guides/how-jenzi-works/', import.meta.url);
-  assert.equal(JSON.parse(await readFile(new URL('plugin.json', guide), 'utf8')).version, '1.12.11');
+  assert.equal(JSON.parse(await readFile(new URL('plugin.json', guide), 'utf8')).version, '1.12.12');
   const skill = await readFile(new URL('skills/how-jenzi-works/SKILL.md', guide), 'utf8');
   assert.doesNotMatch(skill, /in Ship|Ship form|Build, Design, Preview/);
   const chat = await readFile(new URL('skills/how-jenzi-works/references/app-chat.json', guide), 'utf8');
   assert.match(JSON.parse(chat).tools['shipping.connect'], /Secrets/);
+  assert.match(skill, /workspace\.check_code[\s\S]*current revision/);
+  assert.match(skill, /workspace\.run_tests[\s\S]*explicit owner approval/);
   // Jini 12-10: until the playbook template ships, the guide is the playbook: how Jenzi works, a routing table, then pitfalls with causes.
   const sections = ['## How Jenzi works', '## Routing table', '## Pitfalls'].map(heading => skill.indexOf(`\n${heading}\n`));
   assert.ok(sections.every((at, n) => at > 0 && (!n || at > sections[n - 1])), 'The guide needs How Jenzi works, Routing table and Pitfalls sections, in that order');

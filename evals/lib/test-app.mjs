@@ -96,7 +96,7 @@ export async function testAppFixture({ profile, scratch, item }) {
           checkReview(review.key, { app, board: await open(), source: await read(), captures: review.captures });
         }
         const checks = [1, 2, 4, 6, 8].includes(step)
-          ? ' If available, run workspace.check_code after saving and resolve any findings without unrelated edits.' : '';
+          ? ' Run workspace.check_code after saving and resolve any findings without unrelated edits.' : '';
         const say = 'Disposable Test App only. Use delegated Jenzi tools only. No shell commands, tests, secrets, publishing or external effects. ' + turn.say + checks;
         const reply = await sendTurn({ page, turn: { say }, selection, seconds, trace });
         assert.equal(reply.input.id, id);
@@ -112,6 +112,12 @@ export async function testAppFixture({ profile, scratch, item }) {
         source = await read();
         checkNoGeneratedTests(source.files);
         assert.ok(!names.includes('workspace.run_tests'));
+        if (checks) {
+          assert.ok(names.lastIndexOf('workspace.check_code') > names.lastIndexOf(write), 'Missing code check after the final save');
+          const checked = await call('workspace.check_code', { id, revision: source.revision });
+          assert.equal(checked.ok, true, checked.output);
+          assert.equal(checked.revision, revision(source));
+        }
         const receipt = [selection.engine, selection.model, selection.reasoning, revision(source)].filter(Boolean).join(' ');
         const record = proof => recordStep(result, step, id, receipt + ' · ' + proof);
         if (step === 0) {

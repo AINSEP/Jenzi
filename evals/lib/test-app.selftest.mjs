@@ -133,8 +133,8 @@ test('the sandbox reviews real mockups and checks restore, ZIP, fake providers a
     await page.goto(url + '/workspace?app=' + id + '&tab=code');
     checkReview(key, { app, source: await read(), board: await open(), captures });
     await call('workspace.write_files', { id, revision: source.revision, files: {
-      'core/counter.ts': 'export function nextApple(n: number) { return n + 1; }',
-      'web/src/App.jsx': 'import React from "react"; import {nextApple} from "../../core/counter"; export default function App() {return <h1>Orchard {nextApple(0)}</h1>}',
+      'core/counter.ts': 'export function nextApple({n}: {n: number}) { return n + 1; }',
+      'web/src/App.jsx': 'import React from "react"; import {nextApple} from "../../core/counter"; export default function App() {return <h1>Orchard {nextApple({n:0})}</h1>}',
     } });
     await call('apps.add_face', { id, face: 'mobile' });
     const receipts = [];

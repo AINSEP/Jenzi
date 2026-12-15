@@ -36,7 +36,7 @@
         },
         {
           "step": 6,
-          "say": "Extract the increment function into core/counter.ts as an exported function nextApple returning n+1. Use it on both the web and phone Add apple buttons. Keep headings, buttons and colors intact. Save, run workspace.build and open web Preview."
+          "say": "Extract the increment function into core/counter.ts as export function nextApple({ n }: { n: number }) returning n+1. Use it on both the web and phone Add apple buttons. Keep headings, buttons and colors intact. Save, run workspace.build and open web Preview."
         },
         {
           "step": 7,
