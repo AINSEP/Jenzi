@@ -497,11 +497,17 @@ test('a scripted file citation opens the exact app and inclusive lines without b
   assert.deepEqual(await (await links).json(), [{ path, start: 2, end: 3 }]);
   assert.equal(await dock(page).locator('a[href^="file:"]').count(), 0);
   assert.equal(await dock(page).getByText(/file:\/\//).count(), 0);
+  // The citation must reveal its file even if this pane previously hid its ancestors.
+  await page.getByRole('tab', { name: 'Code', exact: true }).click();
+  const tree = page.getByRole('tree', { name: 'Project files', exact: true });
+  const web = tree.getByRole('treeitem', { name: 'web', exact: true });
+  await web.waitFor();
+  if (await web.getAttribute('aria-expanded') === 'true') await web.click();
+  await visible(tree.getByRole('treeitem', { name: 'web', exact: true, expanded: false }));
   await chip.click();
   await page.waitForURL(shell.url + '/workspace?app=' + id + '&tab=code&file=web%2Fsrc%2Fmain.jsx&lines=2-3');
   const editor = page.getByRole('textbox', { name: 'Editor for ' + path, exact: true });
   await visible(editor);
-  const tree = page.getByRole('tree', { name: 'Project files', exact: true });
   await visible(tree.getByRole('treeitem', { name: 'main.jsx', selected: true }));
   assert.equal(await tree.getByRole('treeitem', { selected: true }).getAttribute('title'), path);
   const selected = await editor.evaluate(field => field.value.slice(field.selectionStart, field.selectionEnd));

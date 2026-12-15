@@ -1,5 +1,5 @@
-import { memo, useCallback, useRef, type ComponentType, type ReactNode } from 'react';
-import { formatRevisionTimestamp, RemixIcon } from '@jini-ai/ui';
+import { memo, useCallback, useMemo, useRef, type ComponentType, type ReactNode } from 'react';
+import { FileTree, formatRevisionTimestamp, RemixIcon, useFileTree } from '@jini-ai/ui';
 import { fileDiff, type DiffRow } from './file-diff';
 import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button, Dialog, TextField } from '@jini-ai/ui-kit/react';
@@ -17,12 +17,7 @@ type UsePreview = (input: {
 const tabIcons: Record<View, string> = { Code: 'code-s-slash-line', Diff: 'git-merge-line', Preview: 'window-line' };
 const workbenchTabs = tabs.map((tab) => ({ id: tab, label: tab, icon: <RemixIcon name={tabIcons[tab]} size={16} /> }));
 
-function FileButton({ path, model }: { path: string; model: Model }) {
-  return <button type="button" aria-current={model.path === path ? 'true' : undefined}
-    title={path} onClick={() => model.select(path)}>
-    <RemixIcon name="file-code-line" size={15} /><span>{path}</span>
-  </button>;
-}
+const treeHooks = { useFileTree };
 
 /** Keep the gutter in sync with the native editor's vertical scroll. */
 function SourceEditor({ model, source, readOnly }: { model: Model; source: string; readOnly: boolean }) {
@@ -39,19 +34,17 @@ function SourceEditor({ model, source, readOnly }: { model: Model; source: strin
 }
 
 function Code({ model, EmptyPane }: { model: Model; EmptyPane: EmptyPane }) {
-  const files = model.snapshot?.files ?? {};
-  const paths = Object.keys(files).sort();
-  const sourcePaths = paths.filter(isEditableSourcePath);
-  const content = files[model.path];
+  const files = model.snapshot?.files;
+  const paths = useMemo(() => Object.keys(files ?? {}), [files]);
+  const content = files?.[model.path];
   const readOnly = !isEditableSourcePath(model.path);
   const { loading } = model;
   return (
     <div className="code-pane">
       <section className="file-tree" aria-label="Project files">
         <h2 className="workbench-label">Files</h2>
-        {sourcePaths.length > 0 && <details open><summary><RemixIcon name="folder-3-line" size={15} /> Source</summary>
-          {sourcePaths.map((path) => <FileButton key={path} path={path} model={model} />)}</details>}
-        {paths.filter((path) => !isEditableSourcePath(path)).map((path) => <FileButton key={path} path={path} model={model} />)}
+        {paths.length > 0 && <FileTree key={model.treeKey} label="Project files" hooks={treeHooks} paths={paths}
+          selectedPath={content === undefined ? null : model.path} onOpen={({ path }) => model.select(path)} />}
         {!paths.length && (loading ? <p role="status">Loading files…</p> : <p>No files yet</p>)}
       </section>
       {content === undefined ? <EmptyPane icon="file-code-line">{loading ? 'Opening your files…' : 'Generated files appear here.'}</EmptyPane> : <div className="editor">

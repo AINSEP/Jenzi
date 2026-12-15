@@ -56,8 +56,11 @@ test('The Code tab says it is loading, not "No files yet", while the source is s
   assert.equal(await page.getByText('Generated files appear here.').count(), 0, 'The empty-pane hint must wait for the read to finish');
   held.resolve();
   const tree = files.getByRole('tree', { name: 'Project files', exact: true });
-  const folder = tree.getByRole('treeitem', { name: 'src', exact: true });
-  const entry = tree.getByRole('treeitem', { name: 'App.jsx', exact: true });
+  const row = path => tree.getByRole('treeitem', { name: path.split('/').at(-1), exact: true })
+    .and(tree.getByTitle(path, { exact: true }));
+  const folder = row('src');
+  const entry = row('src/App.jsx');
+  if (await folder.getAttribute('aria-expanded') === 'false') await folder.click();
   await entry.click();
   assert.equal(await page.getByText('Loading files…').count(), 0);
   assert.equal(await entry.getAttribute('title'), 'src/App.jsx');
@@ -72,13 +75,14 @@ test('The Code tab says it is loading, not "No files yet", while the source is s
   assert.equal(await folder.getAttribute('aria-expanded'), 'false');
   await page.keyboard.press('ArrowRight');
   await entry.waitFor();
+  // ArrowRight enters the first sorted child. App.jsx precedes the Row and Workspace files.
   await page.keyboard.press('ArrowRight');
   await entry.and(tree.locator(':focus')).waitFor();
   assert.equal(await entry.getAttribute('aria-selected'), 'true');
 
   const code = page.getByRole('tabpanel', { name: 'Code' });
   const app = code.getByRole('textbox', { name: 'Editor for src/App.jsx' });
-  const next = tree.getByRole('treeitem', { name: longPath.split('/').at(-1), exact: true });
+  const next = row(longPath);
   assert.equal(await next.getAttribute('title'), longPath);
   await app.fill('// unsaved edit');
   await next.focus();

@@ -71,6 +71,13 @@
 .file-tree {
   min-width: 0; overflow: auto; overscroll-behavior: contain; scroll-padding-top: 48px;
   padding: 0 var(--space-2) var(--space-2); border-inline-end: 1px solid var(--border); background: var(--surface-2);
+  --jini-ui-file-tree-gap: var(--space-1);
+  --jini-ui-file-tree-padding: var(--space-1) var(--space-2);
+  --jini-ui-file-tree-radius: var(--r-sm);
+  --jini-ui-file-tree-text: var(--fg-2);
+  --jini-ui-file-tree-hover: var(--surface-3);
+  --jini-ui-file-tree-selected: var(--accent-dim);
+  --jini-ui-file-tree-selected-text: var(--selected-text-on-tint);
 }
 .workbench-label {
   display: flex; align-items: center; gap: var(--space-2);
@@ -80,21 +87,13 @@
   position: sticky; top: 0; min-height: 44px; margin: 0 0 var(--space-1); padding-inline: var(--space-2);
   color: var(--muted); background: var(--surface-2); border-bottom: 1px solid var(--border);
 }
-.file-tree summary, .file-tree button {
-  width: 100%; min-height: 32px; padding: var(--space-1) var(--space-2);
-  border: 0; border-radius: var(--r-sm); background: transparent; text-align: start;
-  font: var(--text-xs)/1.4 var(--font-ui); color: var(--fg-2); cursor: pointer;
+.file-tree .jini-ui-file-tree { font: var(--text-xs)/1.4 var(--font-ui); }
+.file-tree .jini-ui-file-tree__row { min-height: 32px; }
+.file-tree .jini-ui-file-tree__indent { max-width: 25%; }
+.file-tree .jini-ui-file-tree__label { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.file-tree .jini-ui-file-tree__row[aria-selected="true"] {
+  font-weight: var(--weight-strong); box-shadow: inset 3px 0 var(--selected-ring);
 }
-.file-tree button { display: flex; align-items: center; gap: 6px; }
-.file-tree button i { flex: none; color: var(--muted); }
-.file-tree button span { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
-.file-tree details button { padding-inline-start: var(--space-4); }
-.file-tree :is(button, summary):hover { background: var(--surface-3); }
-.file-tree button[aria-current] {
-  color: var(--selected-text-on-tint); background: var(--accent-dim); font-weight: var(--weight-strong);
-  box-shadow: inset 3px 0 var(--selected-ring);
-}
-.file-tree button[aria-current] i { color: inherit; }
 .file-tree p { margin: var(--space-2); color: var(--muted); font-size: var(--text-xs); }
 
 .panel-empty {
@@ -119,10 +118,12 @@
 .source-editor textarea { flex: 1; min-width: 0; min-height: 0; overflow: auto; resize: none; background: var(--surface); color: var(--fg); }
 .source-editor textarea:focus-visible { outline-offset: -2px; }
 @container admin-content (max-width: 30rem) {
-  .file-tree { padding-inline: var(--space-1); }
-  .file-tree :is(h2, summary, button) { padding-inline: var(--space-1); }
-  .file-tree details button { padding-inline-start: var(--space-2); }
-  .file-tree button { align-items: flex-start; gap: var(--space-1); }
+  .file-tree {
+    padding-inline: var(--space-1); --jini-ui-file-tree-indent: 0.5rem;
+    --jini-ui-file-tree-padding: var(--space-1); --jini-ui-file-tree-gap: 2px;
+  }
+  .file-tree h2 { padding-inline: var(--space-1); }
+  .file-tree .jini-ui-file-tree__row { align-items: flex-start; }
   .editor header { gap: var(--space-1); max-height: 45%; overflow: auto; }
   .source-editor pre, .source-editor textarea { padding-inline: var(--space-1); }
 }

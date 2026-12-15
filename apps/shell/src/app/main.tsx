@@ -7,6 +7,7 @@ import { createKit, KitProvider, SecretInput, useOverlayContainer, useSecretReve
 import '@jini-ai/ui/settings-dialog.css';
 import '@jini-ai/ui/admin-widgets.css';
 import '@jini-ai/ui/site-card.css';
+import '@jini-ai/ui/styles/file-tree.css';
 import remixiconCss from '@jini-ai/ui/remixicon.css?inline';
 import '@jini-ai/ui-kit/react/native/styles.css';
 import '@jini-ai/admin/themes/default/admin.css';

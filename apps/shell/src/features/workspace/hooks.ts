@@ -65,6 +65,7 @@ export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWo
   const [snapshot, setSnapshot] = useState<WorkspaceSource | null>(() => initialWorkspace ?? null);
   const [tab, showTab] = useState<Tab>(landingTab ?? 'Code');
   const [selectedPath, setPath] = useState(landingFile);
+  const [treeKey, setTreeKey] = useState(0);
   const [drafts, editDrafts] = useState<ReadonlyMap<string, Draft>>(() => new Map());
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -95,7 +96,12 @@ export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWo
     if (!landingTab) return;
     pickedTab.current = true;
     showTab(landingTab);
-    if (landingFile) setPath(landingFile);
+    if (landingFile) {
+      setPath(landingFile);
+      // Explicit folder collapses override Jini's auto-reveal. Reset only the tree
+      // on a file link, preserving keyboard focus and toggles for ordinary selections.
+      setTreeKey(key => key + 1);
+    }
   }, [route, landingTab, landingFile]);
 
   const setTab = useCallback((next: Tab) => {
@@ -316,7 +322,7 @@ export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWo
     disabled: saving || busy || undoing || drafts.size > 0 };
   // Until the first read lands there is no snapshot, and an empty file list would be a claim, not a fact.
   const loading = snapshot === null && !error;
-  return { snapshot, loading, faceControls, tab, setTab, path, select, lines: landingFile === path ? query.get('lines') : null,
+  return { snapshot, loading, faceControls, tab, setTab, path, select, treeKey, lines: landingFile === path ? query.get('lines') : null,
     checkCode, checkStatus, hasChecks,
     draft: draft?.content ?? null, setDraft, saving, save, error: error || currentBuildError || '',
     buildStatus, runPreviewAction, loadStarter, busy, phonePrompted, onReply, turns, undoTurn, undoing, turnStatus,
