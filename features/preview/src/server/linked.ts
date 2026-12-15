@@ -520,7 +520,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     } finally { await rm(stage, { recursive: true, force: true }); }
   }
 
-  return { render, reconcile, phone, board, revoke, installApproved, installed: async () => Boolean(await installedModules()), async close() {
+  return { render, reconcile, phone, board, revoke, installApproved, sdkModules, installed: async () => Boolean(await installedModules()), async close() {
     shutdown.abort();
     if (pair) await pair.then((listeners) => listeners.close(), () => {});
   } };
