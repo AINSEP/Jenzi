@@ -35,11 +35,25 @@ test('dry-run plans every JSON file and admits OpenCode only with its exact mode
   assert.throws(() => dry(...web, '--engine', 'opencode', '--model', 'subq/subq-savant-1.4', '--headless'), /headed/);
   assert.throws(() => dry('--scenario', 'evals/scenarios/picker.json', '--engine', 'opencode',
     '--model', 'subq/subq-savant-1.4'), /budget\.opencode/);
-  assert.throws(() => dry(...web, '--engine', 'codex', '--model', 'subq/subq-savant-1.4'), /only used for OpenCode/);
+  assert.throws(() => dry(...web, '--engine', 'codex', '--model', 'subq/subq-savant-1.4'), /only used for OpenCode or Antigravity/);
   assert.throws(() => dry(...web, ...web), /exactly one/);
-  for (const other of ['claude', 'antigravity']) {
-    assert.throws(() => dry(...web, '--engine', other), /Only --engine codex or opencode/);
+  for (const engine of ['claude', 'antigravity', 'agy']) {
+    const output = dry(...web, '--engine', engine);
+    assert.match(output, engine === 'claude' ? /claude CLI .*claude-sonnet-5-5.*medium/s : /antigravity CLI .*Gemini 4 Neon \(High\)/s);
+    assert.doesNotMatch(output, /ChatGPT login/);
   }
+  assert.throws(() => dry(...web, '--engine', 'claude', '--model', 'other'), /only used for OpenCode or Antigravity/);
+  assert.match(dry(...web, '--engine', 'agy', '--model', 'native-model-id'), /native-model-id/);
+  assert.throws(() => dry('--scenario', 'evals/scenarios/picker.json', '--engine', 'agy', '--model', 'fixed'), /switch/);
+  for (const engine of ['claude', 'antigravity']) {
+    for (const scenario of ['picker', 'phone-expo', 'both', 'create-and-edit']) {
+      const output = dry('--scenario', 'evals/scenarios/' + scenario + '.json', '--engine', engine);
+      assert.match(output, new RegExp(engine + ' CLI · headed'));
+      if (scenario === 'picker') assert.match(output, /distinct-models/);
+    }
+  }
+  assert.throws(() => dry(...web, '--engine', 'gemini'), /Unsupported eval engine/);
+  assert.throws(() => dry(...web, '--engine', 'claude', '--engine', 'agy'), /exactly one/);
 });
 
 test('Pages discovery rejects a missing release seed, missing check or unknown check before a live turn', async () => {

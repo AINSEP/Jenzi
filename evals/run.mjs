@@ -6,8 +6,7 @@ import { parseArgs } from 'node:util';
 import { opencodeEvalModel } from '../features/chat/src/contract.ts';
 import { assertPagesPlan, releaseScenario } from './lib/pages-plan.mjs';
 import { assertOpenCodePlan } from './lib/opencode-plan.js';
-
-const engines = new Set(['codex', 'opencode']);
+import { preferredModels } from './lib/engine-plan.mjs';
 
 async function main() {
   const { values } = parseArgs({ options: {
@@ -20,13 +19,16 @@ async function main() {
   assert.equal(values.scenario?.length, 1, 'Pass exactly one --scenario <file.json>');
   const [file] = values.scenario;
   assert.ok(file.endsWith('.json'), 'Scenarios must be JSON');
-  assert.ok((values.engine?.length ?? 1) === 1, 'Pass exactly one --engine <codex|opencode>');
-  const [engine] = values.engine ?? ['codex'];
-  assert.ok(engines.has(engine), 'Only --engine codex or opencode is supported');
+  assert.ok((values.engine?.length ?? 1) === 1, 'Pass exactly one --engine <codex|claude|antigravity|agy|opencode>');
+  const [requested] = values.engine ?? ['codex'];
+  const engine = requested === 'agy' ? 'antigravity' : requested;
+  assert.ok(Object.hasOwn(preferredModels, engine), 'Unsupported eval engine. Choose codex, claude, antigravity (agy) or opencode.');
   if (engine === 'opencode') {
     assert.equal(values.model, opencodeEvalModel, `OpenCode requires --model ${opencodeEvalModel}`);
     assert.ok(!values.headless, 'OpenCode evals run headed on the owner’s Mac');
-  } else assert.equal(values.model, undefined, '--model is only used for OpenCode');
+  } else if (engine === 'antigravity') {
+    if (values.model !== undefined) assert.ok(/^[\w./-]{1,130}$/.test(values.model), 'Pass one exact agy model ID');
+  } else assert.equal(values.model, undefined, '--model is only used for OpenCode or Antigravity');
   const plan = JSON.parse(await readFile(file, 'utf8'));
   const seconds = plan.budget?.[engine];
   assert.ok(Number.isSafeInteger(seconds) && seconds > 0, `Expected a positive budget.${engine} in seconds`);
@@ -34,6 +36,7 @@ async function main() {
   for (const item of plan.cases) {
     assert.ok(item.id && item.turns.length >= 1 && item.turns.length <= 3 && item.turns.every(t => t.say?.trim()));
     assert.ok(item.checks.length && item.checks.includes('trace'), 'Each case must check its trace');
+    if (engine === 'antigravity' && values.model) assert.ok(item.turns.every(turn => !turn.model), 'A pinned agy model cannot switch models');
   }
   const scenario = basename(file, '.json');
   assertPagesPlan(scenario, plan.cases);
@@ -55,7 +58,11 @@ async function main() {
       console.log('Owner Mac, one scenario file, headed browser. Normal app profiles refuse OpenCode.');
       console.log('Credential · only SUBQ_API_KEY may be scoped to the OpenCode subprocess; its value is never printed.');
     } else {
-      console.log('Check ChatGPT login and load. Prefer gpt-6.2-sol or the first concrete model.');
+      if (engine === 'codex') console.log('Check ChatGPT login and load. Prefer gpt-6.2-sol or the first concrete model.');
+      if (engine === 'antigravity') console.log('Check agy sign-in. First use may register Jenzi tools in ~/.gemini.');
+      if (engine === 'claude') console.log('Check Claude Code sign-in in the shell inventory.');
+      if (plan.cases.some(item => item.checks.includes('distinct-models'))) console.log('Require two distinct concrete models before the first turn.');
+      else console.log('Model · ' + (values.model ?? preferredModels[engine]) + (engine === 'claude' ? ' · medium effort' : ''));
       console.log('Isolated Jenzi profile and ports 5820-5829. Select runtime and model in chat.');
     }
     console.log('ADS-memory/.local-artifacts/evals/<run-id>/{trace.sqlite,result.json,report.md}');
@@ -75,7 +82,7 @@ async function main() {
   assert.ok(loadavg()[0] <= 40, 'Load above 40. Refusing to start.');
   // Capture the one allowlisted SubQ credential before the normal scrub. The
   // suite hands it to the admitted OpenCode subprocess only; it is never logged.
-  const subqCredential = process.env.SUBQ_API_KEY;
+  const subqCredential = engine === 'opencode' ? process.env.SUBQ_API_KEY : undefined;
   for (const key of Object.keys(process.env)) {
     if (/(?:_API_KEY|_AUTH_TOKEN|_OAUTH_TOKEN|_ACCESS_TOKEN|_SECRETS_KEY)$/.test(key)) delete process.env[key];
   }

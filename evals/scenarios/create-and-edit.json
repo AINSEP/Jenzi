@@ -1,6 +1,8 @@
 {
   "budget": {
-    "codex": 600
+    "codex": 600,
+    "claude": 600,
+    "antigravity": 600
   },
   "cases": [
     {

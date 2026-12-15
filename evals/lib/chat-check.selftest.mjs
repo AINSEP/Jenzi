@@ -82,7 +82,8 @@ test('the second picker choice reaches the scripted CLI and its own SQLite trace
         ]),
       ], checks: ['trace', 'react', 'files-changed', 'pinned-guidance', 'preview'] };
       const result = { checked: [], evidence: [], approvals: [] };
-      await exercise({ ...fixture, page, item, trace, models, engine: 'codex', seconds: 40, result }).catch(async error => {
+      const agents = [{ id: 'codex', available: true, reasoningOptions: [{ id: 'low', label: 'Low' }], models }];
+      await exercise({ ...fixture, page, item, trace, agents, engine: 'codex', seconds: 40, result }).catch(async error => {
         t.diagnostic(JSON.stringify((await fixture.log()).map(row => row.rosterError)));
         throw error;
       });
@@ -229,7 +230,8 @@ test('scripted Codex creates, actually lands, then edits the same app with two r
     scripted(steps('Evening Pantry')),
   ], checks: ['trace', 'react', 'created-filled-landed', 'turn-history', 'preview', 'add-item', 'app-chat-edit', 'scoped-tools-only'] };
   const result = { evidence: [], checked: [], approvals: [] };
-  await exercise({ ...fixture, page, item, trace, models, engine: 'codex', seconds: 45, result });
+  const agents = [{ id: 'codex', available: true, models }];
+  await exercise({ ...fixture, page, item, trace, agents, engine: 'codex', seconds: 45, result });
   assert.deepEqual(result.checked, item.checks);
 });
 
@@ -376,6 +378,49 @@ test('OpenCode never falls back to another inventory default', async () => {
   assert.equal(preferredOption('opencode', [{ id: 'subq/other' }]), undefined);
   assert.equal(preferredOption('codex', [{ id: 'x' }, { id: 'gpt-6.2-sol' }]).id, 'gpt-6.2-sol');
   assert.equal(preferredOption('codex', [{ id: 'x' }]).id, 'x');
+});
+
+test('live plans bind Claude effort and Antigravity model variants before any turn', async () => {
+  const { planSelections } = await import('./engine-plan.mjs');
+  const plan = (engine, agent, turns = [{}]) => planSelections({ engine,
+    agents: [{ id: engine, available: true, authStatus: 'ok', ...agent }], item: { turns } });
+  const claude = { models: [{ id: 'sonnet' }, { id: 'claude-opus-5-5' }, { id: 'claude-sonnet-5-5' }],
+    reasoningOptions: [{ id: 'low' }, { id: 'medium' }] };
+  const [sonnet] = plan('claude', claude);
+  assert.equal(sonnet.model, 'claude-sonnet-5-5');
+  assert.equal(sonnet.reasoning, 'medium');
+  assert.throws(() => plan('claude', { ...claude, reasoningOptions: [{ id: 'low' }] }), /medium/);
+  assert.throws(() => plan('claude', { ...claude, authStatus: 'missing' }), /Sign in/);
+  assert.throws(() => plan('claude', { ...claude, models: [{ id: 'claude-opus-5-5' }] }), /claude-sonnet-5-5/);
+  const agy = { models: [{ id: 'low-id', label: 'Gemini 4 Neon (Low)' }, { id: 'native-id', label: 'Gemini 4 Neon (High)' }],
+    reasoningInModelId: { levels: [] } };
+  const [neon] = plan('antigravity', agy);
+  assert.equal(neon.model, 'native-id');
+  assert.equal(neon.reasoning, undefined);
+  assert.throws(() => plan('antigravity', { models: [{ id: 'other', label: 'Gemini 4 Argon High' }] }), /Neon/);
+  assert.throws(() => plan('antigravity', { models: [...agy.models, { id: 'dup', label: '4 Neon High' }] }), /ambiguous/i);
+  const byId = requestedModel => planSelections({ engine: 'antigravity', requestedModel, item: { turns: [{}] },
+    agents: [{ id: 'antigravity', available: true, ...agy }] });
+  assert.equal(byId('low-id')[0].model, 'low-id');
+  assert.throws(() => byId('absent'), /absent/);
+  const turns = [{ model: 'first' }, { model: 'second' }];
+  for (const [engine, agent] of [['claude', claude], ['antigravity', agy]]) {
+    const picks = plan(engine, agent, turns);
+    assert.equal(new Set(picks.map(choice => choice.model)).size, 2);
+    assert.throws(() => plan(engine, { ...agent, models: [agent.models.at(-1)] }, turns), /second/);
+  }
+});
+
+test('a durable picker receipt requires local mode, exact runtime, model and requested effort', () => {
+  const choice = { engine: 'claude', model: 'claude-sonnet-5-5', reasoning: 'medium' };
+  const localCli = { agentId: choice.engine, modelByAgentId: { claude: choice.model }, reasoningByAgentId: { claude: 'medium' } };
+  const saved = { mode: 'local-cli', localCli };
+  assert.ok(selectionPersisted(saved, choice));
+  assert.equal(selectionPersisted({ ...saved, mode: 'byok' }, choice), false);
+  assert.equal(selectionPersisted(saved, { ...choice, engine: 'codex' }), false);
+  assert.equal(selectionPersisted(saved, { ...choice, model: 'sonnet' }), false);
+  assert.equal(selectionPersisted(saved, { ...choice, reasoning: 'high' }), false);
+  assert.equal(selectionPersisted({ ...saved, localCli: { ...localCli, reasoningByAgentId: {} } }, choice), false);
 });
 
 test('the native OpenCode receipt binds one session, one user parent, interval and exact model', () => {

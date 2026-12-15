@@ -118,13 +118,17 @@ export function watchApprovals(page, approvals, { allowDownloads = false, humanR
 export async function persistedExecution(page) {
   return page.evaluate(async () => {
     const response = await fetch('/api/ai-providers/settings', { signal: AbortSignal.timeout(3000) });
+    if (!response.ok) throw new Error('Picker readback HTTP ' + response.status);
     return response.json();
   });
 }
 
-/** True when both the engine and its exact model are stored for that engine. */
-export function selectionPersisted(config, { engine, model }) {
-  return config?.localCli?.agentId === engine && config?.localCli?.modelByAgentId?.[engine] === model;
+/** Require the active local engine and the exact saved model and requested effort. */
+export function selectionPersisted(config, { engine, model, reasoning }) {
+  const local = config?.localCli;
+  const effort = local?.reasoningByAgentId?.[engine];
+  return config?.mode === 'local-cli' && local?.agentId === engine && local.modelByAgentId?.[engine] === model
+    && (reasoning ? effort === reasoning : !['antigravity', 'opencode'].includes(engine) || !effort);
 }
 
 /**
@@ -138,10 +142,10 @@ export async function waitForPersistedSelection(page, selection, { timeout = 10_
     if (selectionPersisted(last, selection)) return last;
     await page.waitForTimeout(250);
   } while (Date.now() < deadline);
-  assert.fail(`Picker did not persist ${selection.engine}/${selection.model}. Stored: ${JSON.stringify(last?.localCli ?? last)}`);
+  assert.fail(`Picker did not persist ${selection.engine}/${selection.model} with the requested effort in local CLI mode`);
 }
 
-export async function pick(page, { engine, model, models, reasoning, durable = true }) {
+export async function pick(page, { engine, model, models, reasoning, effortLabel, durable = true }) {
   const assistant = dock(page);
   await page.getByRole('button', { name: 'Toggle assistant', exact: true }).or(assistant).first().waitFor();
   if (!await assistant.isVisible()) await page.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
@@ -149,21 +153,32 @@ export async function pick(page, { engine, model, models, reasoning, durable = t
   await picker.click();
   await page.getByRole('radio', { name: new RegExp('^' + engine + '\\b', 'i') }).click();
   if (await picker.getAttribute('aria-expanded') === 'true') await picker.click();
-  await assistant.getByRole('button', { name: /^Model:/ }).click();
+  const modelButton = assistant.getByRole('button', { name: /^Model:/ });
+  await modelButton.click();
   const options = page.getByRole('menu', { name: 'Model', exact: true }).getByRole('menuitemradio');
   await options.first().waitFor();
   const index = models.findIndex(option => option.id === model);
   assert.ok(index >= 0, `Model unavailable: ${model}`);
   assert.equal(await options.count(), models.length, 'Picker differs from the concrete CLI inventory');
+  // An initial, unsaved default can echo the normalized selection. Make a real
+  // same-engine change first in that case. No prompt is sent to the alternate.
+  if (durable && engine === 'claude' && models.length > 1 && await options.nth(index).getAttribute('aria-checked') === 'true') {
+    const saved = await persistedExecution(page);
+    if (saved.localCli?.agentId === engine && !saved.localCli.modelByAgentId?.[engine]) {
+      const other = index === 0 ? 1 : 0;
+      await options.nth(other).click();
+      await waitForPersistedSelection(page, { engine, model: models[other].id });
+      await modelButton.click();
+    }
+  }
   await options.nth(index).click();
   if (reasoning) {
     await assistant.getByRole('button', { name: /^Reasoning:/ }).click();
-    await page.getByRole('menu', { name: 'Reasoning' }).getByRole('menuitemradio',
-      { name: new RegExp('^' + reasoning + '$', 'i') }).click();
+    const menu = page.getByRole('menu', { name: 'Reasoning' });
+    await menu.getByRole('menuitemradio', effortLabel
+      ? { name: effortLabel, exact: true } : { name: new RegExp('^' + reasoning + '$', 'i') }).click();
   }
-  // OpenCode is admitted by one exact engine/model pair. Read the server's
-  // persisted value back instead of trusting the picker's rendered state.
-  if (engine === 'opencode' && durable) return waitForPersistedSelection(page, { engine, model });
+  if (durable) return waitForPersistedSelection(page, { engine, model, reasoning });
 }
 
 async function chat(page, say) {
@@ -246,6 +261,7 @@ export async function pendingPickerRepair(page, selection, send) {
     } finally { release.resolve(); }
     const result = await repair;
     assert.ok((await request.response())?.ok(), 'Picker save failed');
+    await waitForPersistedSelection(page, selection);
     return { ...result, delayedModel: selection.model };
   } finally {
     release.resolve();
