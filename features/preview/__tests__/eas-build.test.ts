@@ -54,6 +54,10 @@ describe('Expo cloud development build', () => {
   it('refuses with the exact fix, and never runs EAS, when the app is not ready', async () => {
     const run = fake();
     const refuse = (files: Record<string, string>) => builds(run).start({ id: 'a1', files, signal }).catch((error: unknown) => error);
+    const blank = await refuse({});
+    expect(blank).toBeInstanceOf(EasBuildInputError);
+    expect((blank as Error).message).toMatch(/save.*mobile app.*expo\.android\.package.*mobile\/app\.json/i);
+    expect((blank as Error).message).not.toMatch(/apps\.add_face/);
     const none = await refuse({ 'web/src/App.jsx': 'x' });
     expect(none).toBeInstanceOf(EasBuildInputError);
     expect((none as Error).message).toMatch(/no mobile app/i);

@@ -8,6 +8,7 @@ test('the Expo page starts a cloud build only after the owner confirms, and says
   const fake = createFakeEas();
   const f = await actionFixture(t, { sandbox: true, shellOptions: { easRunner: fake.run } });
   const { id } = await f.call('apps.create', { name: 'Cloud', platform: 'expo' });
+  assert.deepEqual((await f.call('workspace.read_source', { id })).files, {}, 'The planning app must still be blank');
   const page = await f.page('/expo?app=' + id);
   page.setDefaultTimeout(15_000);
   await page.getByRole('tab', { name: 'Development builds' }).click();
@@ -23,10 +24,29 @@ test('the Expo page starts a cloud build only after the owner confirms, and says
   await page.getByRole('button', { name: 'Start cloud build' }).click();
   await dialog.waitFor();
   assert.equal(await suggestion.count(), 0);
+  const refusal = page.waitForResponse(response => response.url().endsWith('/api/tools/call') &&
+    response.request().postDataJSON()?.tool === 'expo.dev_build');
   await page.getByRole('dialog').getByRole('button', { name: 'Start build' }).click();
   // The fixture app has no android package and no Expo token, so nothing may start. The refusal names the fix.
-  await page.getByRole('alert').filter({ hasText: /android\.package|expo-dev-client|Secrets page/ }).waitFor();
+  const response = await refusal;
+  assert.equal(response.status(), 400);
+  const { error } = await response.json();
+  assert.match(error, /save.*mobile app.*expo\.android\.package.*mobile\/app\.json/i);
+  assert.doesNotMatch(error, /apps\.add_face/);
+  const alert = page.getByRole('alert').filter({ hasText: /android\.package|expo-dev-client|Secrets page/ });
+  await alert.waitFor();
+  assert.equal(await alert.innerText(), error);
   assert.deepEqual(await f.call('expo.dev_build_status', { id }), { started: false });
+  assert.deepEqual(fake.calls, []);
+
+  // The form's starter already has mobile/app.json. The first missing setting is the package name.
+  const starter = await f.call('apps.create', { name: 'Cloud starter', platform: 'expo', phoneStarter: true });
+  await page.goto(f.url + '/expo?app=' + starter.id);
+  await page.getByRole('tab', { name: 'Development builds' }).click();
+  await page.getByRole('button', { name: 'Start cloud build' }).click();
+  await dialog.getByRole('button', { name: 'Start build' }).click();
+  await page.getByRole('alert').filter({ hasText: /^Set expo\.android\.package in mobile\/app\.json/ }).waitFor();
+  assert.deepEqual(await f.call('expo.dev_build_status', { id: starter.id }), { started: false });
   assert.deepEqual(fake.calls, []);
   await page.close();
 });

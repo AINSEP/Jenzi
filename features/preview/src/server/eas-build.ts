@@ -95,6 +95,10 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
   }
 
   async function submit({ id, files, signal, acknowledged }: Start): Promise<EasBuildStarted> {
+    // An empty planning workspace has no manifest yet, and adding another face requires saved source.
+    if (Object.keys(files).length === 0) {
+      throw new EasBuildInputError('Save the mobile app in the workspace first. Then set expo.android.package in mobile/app.json before starting a build.');
+    }
     const readiness = expoReadiness(files);
     if (!readiness) throw new EasBuildInputError('This app has no mobile app yet. Add the Expo face first (apps.add_face, face mobile), then start the build.');
     if (!readiness.androidPackage) throw new EasBuildInputError(`Set expo.android.package in ${readiness.root === 'project root' ? 'app.json' : readiness.root + 'app.json'} (for example com.yourname.yourapp), save it, then start the build.`);
