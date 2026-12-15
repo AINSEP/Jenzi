@@ -10,6 +10,8 @@ import { appFaces, facesManifestPath, hasReactWeb, summaryFaces, inSourceRoots, 
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { dependencyPins, installPackage, type packagePin } from './dependencies.ts';
 import { createFacePlanner } from './add-face.ts';
+import { checkEntry, codeCheckPatch, withCodeChecks } from './app-code-checks.ts';
+import { addAppTestLayout, isAppTestPath } from './app-test-layout.ts';
 import { createTurnChanges } from './turn-changes.ts';
 import { appFacesFiles, appFiles, expoAppFiles, expoFacesFiles, vueAppFiles } from './starter.ts';
 
@@ -17,10 +19,19 @@ const { facesScaffold, planFaceAddition } = createFacePlanner({ appFaces, facesM
 
 export const maxSourceBytes = 64_000;
 export const maxProjectFiles = 48;
-const maxLockBytes = 384_000;
+// The generated linked starter lock is 402,179 bytes with the development checks.
+// Only its root package-lock.json gets this read budget. Source files still use maxSourceBytes.
+const maxLockBytes = 416_000;
+const sourceByteLimit = (path: string) => path === 'package-lock.json' ? maxLockBytes : maxSourceBytes;
 export const isSourcePath = isEditableSourcePath;
 const filesystem: ProjectFilesystemPort = {
-  createReader: (input, options) => createGuardedFileReader({ ...input, filesystem: createNodeGuardedReaderFilesystem({}) }, options),
+  createReader(input, options) {
+    const reader = createGuardedFileReader({ ...input, filesystem: createNodeGuardedReaderFilesystem({}) }, options);
+    // Jini's project reader requests one global maximum. Clamp each part on revision reads too.
+    return { ...reader, readBytes: ({ relativePath, maxBytes }) => reader.readBytes({
+      relativePath, maxBytes: Math.min(maxBytes, sourceByteLimit(relativePath)),
+    }) };
+  },
   withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync,
 };
 const ignoredSourceDirs = new Set(['node_modules', '.git', 'dist', 'build', 'out', 'coverage',
@@ -111,7 +122,7 @@ export function createProjects({ location, summary, root, setPlatform }: {
   const { isLinkedScaffold, isLinkedSourcePath } = preview;
 
   const sourcePolicy = ({ relativePath, platform }: { relativePath: string; platform?: AppPlatform }) => {
-    if (relativePath === facesManifestPath) return true;
+    if (relativePath === checkEntry || relativePath === facesManifestPath || isAppTestPath(relativePath)) return true;
     const editable = isSourcePath(relativePath);
     const linked = isLinkedScaffold(relativePath) || (editable && isLinkedSourcePath(relativePath));
     const src = editable && relativePath.startsWith('src/');
@@ -155,7 +166,8 @@ export function createProjects({ location, summary, root, setPlatform }: {
   }
 
   /** Build and commit a new feature's bounded file set in the unpublished app directory. */
-  async function initializeFeature(id: string, stagingRoot: string, files: Files, signal: AbortSignal) {
+  async function initializeFeature(id: string, stagingRoot: string, source: Files, signal: AbortSignal) {
+    const files = addAppTestLayout(withCodeChecks(source));
     return withProject(id, async project => {
       signal.throwIfAborted();
       const expectedRevision = await project.getRevision();
@@ -191,7 +203,7 @@ export function createProjects({ location, summary, root, setPlatform }: {
         if (spellings.has(folded) && spellings.get(folded) !== prefix) throw new Error('Conflicting workspace path: ' + relativePath);
         spellings.set(folded, prefix);
       }
-      const bytes = await reader.readBytes({ relativePath, maxBytes: relativePath === 'package-lock.json' ? maxLockBytes : maxSourceBytes });
+      const bytes = await reader.readBytes({ relativePath, maxBytes: sourceByteLimit(relativePath) });
       try { files[relativePath] = sourceDecoder.decode(bytes); }
       catch { throw new Error('Workspace source is not valid UTF-8: ' + relativePath); }
     }
@@ -243,14 +255,14 @@ export function createProjects({ location, summary, root, setPlatform }: {
   function mobileBackup({ files, platform }: WorkspaceSource, pins: Record<string, string>): Files {
     if (platform === 'linked') {
       return Object.fromEntries(Object.entries(files).filter(([path]) =>
-        path !== facesManifestPath && (isLinkedScaffold(path) || isLinkedSourcePath(path, files))));
+        path !== facesManifestPath && (path === checkEntry || isAppTestPath(path) || isLinkedScaffold(path) || isLinkedSourcePath(path, files))));
     }
     const layout = sourceLayout(Object.keys(files));
     if (!files[sourceLayouts[layout].expo.app]) throw new ToolInputError({ message: 'Save the mobile app before pushing source.' });
     const scaffold = layout === 'faces' ? facesScaffold(platform, files) : expoAppFiles;
     const web = appFaces(platform, files).web;
     const result = Object.fromEntries(Object.entries(files).filter(([path]) => path !== facesManifestPath &&
-      (Object.hasOwn(scaffold, path) || inSourceRoots('expo', layout, path) || web && inSourceRoots('react', layout, path))));
+      (path === checkEntry || isAppTestPath(path) || Object.hasOwn(scaffold, path) || inSourceRoots('expo', layout, path) || web && inSourceRoots('react', layout, path))));
     if (web && Object.keys(pins).length) {
       const manifest = JSON.parse(result['package.json']);
       manifest.dependencies = { ...pins, ...manifest.dependencies };
@@ -269,13 +281,15 @@ export function createProjects({ location, summary, root, setPlatform }: {
       }
       const layout = sourceLayout(Object.keys(files));
       if (!hasReactWeb({ platform, faces: appFaces(platform, files) }) || !files[sourceLayouts[layout].react.entry]) throw new ToolInputError({ message: 'Save a React web app before shipping.' });
-      const scaffold = { ...layout === 'faces' ? appFacesFiles : appFiles };
+      const base = layout === 'faces' ? appFacesFiles : appFiles;
+      const scaffold = files[checkEntry] ? withCodeChecks(base) : { ...base };
       delete scaffold[facesManifestPath];
       const manifest = JSON.parse(scaffold['package.json']!);
       const pins = await dependencyPins(deps);
       // Built-ins resolve from the shell first in Preview. Export those same exact versions.
       manifest.dependencies = { ...pins, ...manifest.dependencies };
-      const web = { ...scaffold, ...Object.fromEntries(Object.entries(files).filter(([name]) => inSourceRoots('react', layout, name))),
+      const web = { ...scaffold, ...Object.fromEntries(Object.entries(files).filter(([name]) =>
+        inSourceRoots('react', layout, name) || publish === 'github-source' && isAppTestPath(name))),
         'package.json': JSON.stringify(manifest, null, 2) + '\n' };
       return { files: web, revision: revision.revisionId, ...(publish === 'assets'
         ? { assets: await preview.publicAssets(id, web) } : publish === true && { html: await preview.staticWeb(id, web) }) };
@@ -364,8 +378,8 @@ export function createProjects({ location, summary, root, setPlatform }: {
     return output;
   }
 
-  async function update({ id, expectedRevision, patch = {}, deletePaths = [], requestedPlatform, signal, editorSave, turnId, restoring, face, screens }: {
-    face?: 'web' | 'mobile' | 'undo'; screens?: Files;
+  async function update({ id, expectedRevision, patch = {}, deletePaths = [], requestedPlatform, signal, editorSave, turnId, restoring, face, screens, addChecks }: {
+    face?: 'web' | 'mobile' | 'undo'; screens?: Files; addChecks?: true;
     id: string; expectedRevision: RevisionToken; patch?: Files; deletePaths?: string[]; requestedPlatform?: AppPlatform;
     signal: AbortSignal; editorSave?: boolean; turnId?: string; restoring?: boolean;
   }): Promise<WorkspaceSnapshot> {
@@ -411,11 +425,16 @@ export function createProjects({ location, summary, root, setPlatform }: {
         if (deletePaths.some(path => !Object.hasOwn(previous, path))) {
           throw new ToolInputError({ message: 'A file to delete is no longer in the project.' });
         }
+        // Only the reviewed owner action can synthesize non-editable tooling changes.
+        if (addChecks) patch = codeCheckPatch(previous);
         // Native editors can skip scaffold files. Only fill gaps during ordinary saves.
-        const scaffold = face || restoring || platform === 'linked' ? {}
+        const scaffold = addChecks || face || restoring || platform === 'linked' ? {}
           : platform === 'vue' ? vueAppFiles : layout === 'faces' ? facesScaffold(platform, previous)
             : hasFiles ? {} : platform === 'expo' ? expoAppFiles : appFiles;
-        const missing = Object.fromEntries(Object.entries(scaffold).filter(([path]) => !Object.hasOwn(previous, path)));
+        // Keep empty planning workspaces empty until the first actual starter save.
+        const firstSave = !hasFiles && !face && !restoring;
+        const missing = Object.fromEntries(Object.entries(firstSave ? addAppTestLayout(withCodeChecks(scaffold)) : scaffold)
+          .filter(([path]) => !Object.hasOwn(previous, path)));
         const updates: Files = { ...missing, ...patch };
         const files = { ...previous, ...updates };
         for (const path of deletePaths) delete files[path];
@@ -438,7 +457,7 @@ export function createProjects({ location, summary, root, setPlatform }: {
         // Agent batches remain build-gated. The editor saves first so a broken draft remains editable.
         // A build that waits for the Expo download is not broken: save, and Preview shows the approval card until then.
         let awaitingSetup = false;
-        const projectPreview: BuiltPreview = editorSave ? { preview: null } : await preview.build(id, platform, files, signal).catch(error => {
+        const projectPreview: BuiltPreview = editorSave || addChecks ? { preview: null } : await preview.build(id, platform, files, signal).catch(error => {
           signal.throwIfAborted();
           if (preview.isSetupRequired(error)) {
             awaitingSetup = true;
@@ -460,7 +479,7 @@ export function createProjects({ location, summary, root, setPlatform }: {
           turns.committed(id, previous, source, turnId);
           if (!next.mobile) preview.forgetPhone(id);
           if (!next.web && present.web) preview.evict(id);
-          else if (next.web && !editorSave && !awaitingSetup) await preview.rememberBuild(id, result.revision, projectPreview);
+          else if (next.web && !editorSave && !addChecks && !awaitingSetup) await preview.rememberBuild(id, result.revision, projectPreview);
           else preview.sourceChanged(id);
           return { ...source, preview: projectPreview.preview };
         } catch (error) {
@@ -557,7 +576,7 @@ export function createProjects({ location, summary, root, setPlatform }: {
     beginTurn: (id: string, snapshot: WorkspaceSource, cwd: string, previewRepair?: true) => turns.begin(id, snapshot, cwd, () =>
       sourcePaths(sourceReader(cwd), snapshot.platform), path =>
       sourcePolicy({ relativePath: path, platform: snapshot.platform })
-        ? path === 'package-lock.json' ? maxLockBytes : maxSourceBytes
+        ? sourceByteLimit(path)
         : undefined, previewRepair),
     finishTurn, undoTurn, async listTurns(id: string) { await summary(id); return turns.list(id); },
     rememberPhone: preview.rememberPhone, lastPhone: preview.lastPhone, rememberBuildFailure: preview.rememberBuildFailure,

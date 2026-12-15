@@ -40,18 +40,31 @@ export function taskTitle({ title, titleLimit = maxTitleLength }: { title: unkno
   return clean.length && clean.length <= titleLimit ? clean : null;
 }
 
+function validField(value: unknown) {
+  return typeof value === 'boolean' || typeof value === 'number' && Number.isFinite(value)
+    || typeof value === 'string' && value.length <= 500;
+}
+
 function taskFields(value: unknown): TaskFields {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new RangeError('Task fields must be an object.');
   const entries = Object.entries(value);
   if (entries.length > 8) throw new RangeError('A task supports at most eight fields.');
   for (const [key, field] of entries) {
     if (!/^[a-z][A-Za-z0-9]{0,31}$/.test(key)
-      || !(typeof field === 'boolean' || typeof field === 'number' && Number.isFinite(field)
-        || typeof field === 'string' && field.length <= 500)) {
+      || !validField(field)) {
       throw new RangeError('Invalid task field name or value.');
     }
   }
   return Object.fromEntries(entries);
+}
+
+function newTask({ command, newId, titleLimit }: {
+  command: Extract<Command, { type: 'add' }>; newId: string; titleLimit: number;
+}): Task {
+  const title = taskTitle({ title: command.title, titleLimit });
+  if (!title) throw new RangeError(`Enter a task title of 1–${titleLimit} characters.`);
+  const fields = command.fields === undefined ? undefined : taskFields(command.fields);
+  return { id: newId, title, done: false, label: 'Inbox', ...(fields === undefined ? {} : { fields }) };
 }
 
 /** Apply one validated command to a board.
@@ -64,10 +77,7 @@ export function reduceBoard({ board, command, newId, titleLimit = maxTitleLength
   let tasks: readonly Task[] = board.tasks;
   let theme = board.theme;
   if (command.type === 'add') {
-    const title = taskTitle({ title: command.title, titleLimit });
-    if (!title) throw new RangeError(`Enter a task title of 1–${titleLimit} characters.`);
-    const fields = command.fields === undefined ? undefined : taskFields(command.fields);
-    tasks = [{ id: newId, title, done: false, label: 'Inbox', ...(fields === undefined ? {} : { fields }) }, ...tasks];
+    tasks = [newTask({ command, newId, titleLimit }), ...tasks];
   } else if (command.type === 'set') {
     const task = tasks.find(({ id }) => id === command.id);
     if (!task) throw new RangeError('Task not found.');

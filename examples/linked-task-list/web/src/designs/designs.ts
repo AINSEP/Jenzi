@@ -10,6 +10,6 @@ export type DesignId = (typeof designs)[number]['id'];
 export const defaultDesign: DesignId = 'ledger';
 
 // Layout selection is independent of the shared Board appearance and writes.
-export function designFrom(value: string | null): DesignId {
+export function designFrom({ value }: { value: string | null }): DesignId {
   return designs.find(({ id }) => id === value)?.id ?? defaultDesign;
 }

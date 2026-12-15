@@ -128,6 +128,7 @@
 .diff-after { background: var(--ok-bg); color: var(--ok); }
 
 .workspace-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-1) var(--space-2); border-top: 1px solid var(--border); }
+.code-check-result { flex: 1 0 100%; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 10rem; overflow: auto; margin: 0; font: var(--text-xs)/1.5 var(--font-mono); }
 .build-status { align-self: center; margin-inline-start: var(--space-2); color: var(--muted); font-size: var(--text-xs); }
 
 /* Web preview for a linked app. The surrounding shell keeps its own theme. */

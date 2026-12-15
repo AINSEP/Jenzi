@@ -99,7 +99,8 @@ test('enable isolates two app stores', { timeout: 120_000 }, async t => {
   assert.doesNotMatch(view.artifact.html, /SQLite format 3|app\.sqlite|private\/app-backend/);
   const exported = await mkdtemp(join(scratchRoot, 'source-export-'));
   const { files } = await call('workspace.read_source', { id: a });
-  assert.deepEqual(Object.keys(files).sort(), ['core/ports.ts', 'jenzi.json', 'oxlint.json', 'package.json', 'tsconfig.json', 'web/index.html', 'web/src/main.jsx']);
+  assert.deepEqual(Object.keys(files).sort(), ['__tests__/e2e/README.md', '__tests__/integration/README.md', '__tests__/unit/README.md',
+    'core/ports.ts', 'jenzi-check.mjs', 'jenzi.json', 'oxlint.json', 'package.json', 'tsconfig.json', 'web/index.html', 'web/src/main.jsx']);
   for (const [path, content] of Object.entries(files)) {
     const target = join(exported, path);
     await mkdir(dirname(target), { recursive: true });

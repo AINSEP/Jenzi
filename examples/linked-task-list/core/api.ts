@@ -7,7 +7,8 @@ import type { Board, BoardPort, Command } from './types.ts';
  */
 export function createBoardPort({ origin, http }: { origin: string; http: HttpClient }): BoardPort {
   async function request(command?: Command): Promise<Board> {
-    const response = await http(origin + '/board', {
+    const response = await http({
+      url: origin + '/board',
       method: command ? 'POST' : 'GET', timeoutMs: 5000,
       headers: command ? { 'Content-Type': 'application/json' } : undefined,
       body: command ? JSON.stringify(command) : undefined,

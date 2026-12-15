@@ -19,9 +19,33 @@ function useTheme(theme: Theme) {
   return ref;
 }
 
+function Tasks({ model }: { model: ReturnType<typeof useTaskList> }) {
+  return <section className="task-section" aria-labelledby="tasks-heading">
+    <div className="section-heading"><h2 id="tasks-heading" tabIndex={-1}>Tasks</h2>
+      <nav aria-label="Task filters">{filters.map(({ id, label }) => <Button key={id} className="chip" aria-pressed={model.filter === id} onClick={() => model.setFilter(id)}>{label}</Button>)}</nav>
+    </div>
+    <label htmlFor="new-task">New task</label>
+    <form onSubmit={(event) => { event.preventDefault(); void model.add(); }}>
+      <Input id="new-task" name="task" autoComplete="off" placeholder="What needs doing?" value={model.draft} onChange={(event) => model.setDraft(event.target.value)} maxLength={maxTitleLength}/>
+      <Button type="submit" disabled={!model.board || model.pending}><Plus size={17} aria-hidden="true"/> Add task</Button>
+    </form>
+    {model.feedback && <Card className="feedback" role="alert">{model.feedback.message}<Button className="chip" onClick={() => void model.retry()}>Retry</Button></Card>}
+    {!model.board && !model.feedback && <Card className="empty" role="status"><span className="spinner"/> Loading the board…</Card>}
+    {model.board && (model.visible.length
+      ? <ul className="tasks">{model.visible.map((task) => <li key={task.id}>
+          <label className={'task-row' + (task.done ? ' done' : '')}>
+            <input type="checkbox" aria-label={task.title} checked={task.done} disabled={model.pending} onChange={() => void model.toggle(task.id)}/>
+            <span className="check" aria-hidden="true">{task.done && <Check size={15}/>}</span>
+            <span className="task-text">{task.title}</span><span className="task-label">{task.label}</span>
+          </label>
+        </li>)}</ul>
+      : <Card className="empty"><ClipboardList size={22} aria-hidden="true"/><strong>No tasks here yet</strong><span>Add a task or try a different filter.</span></Card>)}
+  </section>;
+}
+
 function Board({ dependencies }: { dependencies: Dependencies }) {
   const model = useTaskList(dependencies);
-  const [design, setDesign] = useState(() => designFrom(new URLSearchParams(window.location.search).get('design')));
+  const [design, setDesign] = useState(() => designFrom({ value: new URLSearchParams(window.location.search).get('design') }));
   const themeId = model.board?.theme ?? defaultTheme;
   const theme = themes[themeId];
   const target = useTheme(theme);
@@ -37,7 +61,7 @@ function Board({ dependencies }: { dependencies: Dependencies }) {
       <span className="platform">Shared board</span>
       <div className="design-picker">
         <label htmlFor="board-design">Web design</label>
-        <select id="board-design" value={design} onChange={(event) => setDesign(designFrom(event.target.value))}>
+        <select id="board-design" value={design} onChange={(event) => setDesign(designFrom({ value: event.target.value }))}>
           {designs.map(({ id, name }) => <option value={id} key={id}>{name}</option>)}
         </select>
       </div>
@@ -59,27 +83,7 @@ function Board({ dependencies }: { dependencies: Dependencies }) {
           <circle cx="53" cy="23" r="5" fill="currentColor"/>
         </svg>}
       </Card>
-      <section className="task-section" aria-labelledby="tasks-heading">
-        <div className="section-heading"><h2 id="tasks-heading" tabIndex={-1}>Tasks</h2>
-          <nav aria-label="Task filters">{filters.map(({ id, label }) => <Button key={id} className="chip" aria-pressed={model.filter === id} onClick={() => model.setFilter(id)}>{label}</Button>)}</nav>
-        </div>
-        <label htmlFor="new-task">New task</label>
-        <form onSubmit={(event) => { event.preventDefault(); void model.add(); }}>
-          <Input id="new-task" name="task" autoComplete="off" placeholder="What needs doing?" value={model.draft} onChange={(event) => model.setDraft(event.target.value)} maxLength={maxTitleLength}/>
-          <Button type="submit" disabled={!model.board || model.pending}><Plus size={17} aria-hidden="true"/> Add task</Button>
-        </form>
-        {model.feedback && <Card className="feedback" role="alert">{model.feedback.message}<Button className="chip" onClick={() => void model.retry()}>Retry</Button></Card>}
-        {!model.board && !model.feedback && <Card className="empty" role="status"><span className="spinner"/> Loading the board…</Card>}
-        {model.board && (model.visible.length
-          ? <ul className="tasks">{model.visible.map((task) => <li key={task.id}>
-              <label className={'task-row' + (task.done ? ' done' : '')}>
-                <input type="checkbox" aria-label={task.title} checked={task.done} disabled={model.pending} onChange={() => void model.toggle(task.id)}/>
-                <span className="check" aria-hidden="true">{task.done && <Check size={15}/>}</span>
-                <span className="task-text">{task.title}</span><span className="task-label">{task.label}</span>
-              </label>
-            </li>)}</ul>
-          : <Card className="empty"><ClipboardList size={22} aria-hidden="true"/><strong>No tasks here yet</strong><span>Add a task or try a different filter.</span></Card>)}
-      </section>
+      <Tasks model={model}/>
       <section className="looks" aria-label="Looks">
         <h2>Appearance</h2>
         <div className="looks-list">{themeChoices.map((id) => {

@@ -65,7 +65,8 @@ test('new Web and Mobile apps start on web/, mobile/ and core/, and a src/ app s
     'web/src/App.jsx': "import { greeting } from '../../core/greeting.ts';\nexport default function App() { return <h1>{greeting}</h1>; }\n",
   } });
   assert.deepEqual(Object.keys(source.files).sort(),
-    ['core/greeting.ts', 'core/ports.ts', 'jenzi.json', 'oxlint.json', 'package.json', 'tsconfig.json', 'web/index.html', 'web/src/App.jsx', 'web/src/main.jsx']);
+    ['__tests__/e2e/README.md', '__tests__/integration/README.md', '__tests__/unit/README.md',
+      'core/greeting.ts', 'core/ports.ts', 'jenzi-check.mjs', 'jenzi.json', 'oxlint.json', 'package.json', 'tsconfig.json', 'web/index.html', 'web/src/App.jsx', 'web/src/main.jsx']);
   assert.match(source.files['web/index.html'], /src="\/src\/main\.jsx"/);
   await preview(web, 'Hello from core');
   // core/ is shared with a phone face, so it may not import a browser or phone runtime (agent saves are build-gated).

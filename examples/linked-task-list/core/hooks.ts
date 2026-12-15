@@ -10,7 +10,7 @@ type Integration = Input & HookActions;
  * @param deliver - Optional user-supplied telemetry call.
  * @returns Nothing.
  */
-export function isolate(deliver: () => void): void {
+export function isolate({ deliver }: { deliver: () => void }): void {
   try { deliver(); } catch { /* A reporting adapter cannot break the app. */ }
 }
 
@@ -37,7 +37,7 @@ export function useBoard({
     try { store.accept(await request()); }
     catch (error) { result = 'failed'; throw error; }
     finally {
-      isolate(() => telemetry.observability.record({ operation, result, elapsedMs: Date.now() - start }));
+      isolate({ deliver: () => telemetry.observability.record({ operation, result, elapsedMs: Date.now() - start }) });
     }
   }, [store, telemetry]);
 
@@ -49,7 +49,7 @@ export function useBoard({
       readFailed.current = false;
       setLoadError(null);
     } catch (error) {
-      if (!readFailed.current) isolate(() => telemetry.errors.capture(error, { operation: 'board.read' }));
+      if (!readFailed.current) isolate({ deliver: () => telemetry.errors.capture(error, { operation: 'board.read' }) });
       readFailed.current = true;
       setLoadError({ tone: 'error', message: 'Couldn’t connect to the shared board.' });
     } finally { inFlight.current = false; }
@@ -71,7 +71,7 @@ export function useBoard({
       setLoadError(null);
       return true;
     } catch (error) {
-      isolate(() => telemetry.errors.capture(error, { operation: 'board.' + command.type }));
+      isolate({ deliver: () => telemetry.errors.capture(error, { operation: 'board.' + command.type }) });
       setActionError({ tone: 'error', message: 'Change not saved. Try again when the board is connected.' });
       return false;
     } finally { writing.current = false; setPending(false); }

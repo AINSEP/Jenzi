@@ -46,7 +46,8 @@ test('Vue New App seeds source and renders an interactive Preview offline', { ti
   assert.deepEqual((await call('apps.list', {})).map(app => [app.id, app.name, app.platform]), [[id, name, 'vue']]);
   const before = await call('workspace.read_source', { id });
   assert.equal(before.platform, 'vue');
-  assert.deepEqual(Object.keys(before.files).sort(), ['index.html', 'package.json', entry, 'vite.config.js']);
+  assert.deepEqual(Object.keys(before.files).sort(), ['__tests__/e2e/README.md', '__tests__/integration/README.md',
+    '__tests__/unit/README.md', 'index.html', 'jenzi-check.mjs', 'package.json', entry, 'vite.config.js']);
   assert.equal(JSON.parse(before.files['package.json']).dependencies.vue, '3.5.43');
   assert.equal(await readFile(join(profile, id, 'files', entry), 'utf8'), before.files[entry]);
 

@@ -1,4 +1,7 @@
 import { agentWriteBatchError } from './write-batch.ts';
+import { createAppTests } from './app-tests.ts';
+import { testPaths } from './app-test-layout.ts';
+import { appTestWarning } from '../src/shared/contracts.ts';
 import { moveFeatureCapability, planFeature } from './move-feature.ts';
 import { storeReadiness, type bindStorePublishing } from './composition/slices/store-publishing.ts';
 import { bindMemoryReadTool, memoryToolDefinition, type ReadMemorySnapshot, type ShellObservability } from './composition/observability.ts';
@@ -33,6 +36,7 @@ import { appAdminPath, appAdminSection, appAdminSections, pagePaths, workbenchTa
 import { needsApproval, type ToolEffect } from '../src/shared/engine-policy.ts';
 import type { PortPlan } from './port-plan.ts';
 import { sameRepairRevision, type PreviewRepairTurn } from './preview-repair.ts';
+import { checkAppCode } from './app-code-checks.ts';
 import { maxPreviewErrorLength, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { createProjects, isSourcePath, maxProjectFiles, maxSourceBytes } from './projects.ts';
 import { offlineTodoFiles } from './starter.ts';
@@ -138,6 +142,8 @@ const capabilities = {
       type: 'string', description: 'Content only. Omit for the records list, pass an empty string for a new record, or pass the saved record slug to open it.',
     } } },
   'workspace.build': { description: 'Compile the current project and return the build result.', risk: 'write', properties: {} },
+  'workspace.check_code': { description: 'Check saved source before reporting completion. Run fixed static checks only. Fix reported issues, then require ok: true and the current revision. On older apps ask the owner to choose Add code checks.', risk: 'read', properties: {} },
+  'workspace.run_tests': { description: 'Run existing saved tests for this app with its declared runner, after one-time owner review. Do not generate tests unless the owner explicitly requests them.', risk: 'write', properties: {} },
   'workspace.refresh_preview': { description: 'Rebuild Preview from the current files and notify open previews.', risk: 'write', properties: {} },
   'expo.dev_build': { description: 'Start an Expo cloud development build (an Android APK) of this app’s mobile face, using the Expo access token saved on the Secrets page. It spends the owner’s Expo build quota, so the owner approves a card first. The mobile face needs expo.android.package in app.json and expo-dev-client in its dependencies; if either is missing the call refuses and names the fix. If the token is missing, tell the owner to add it on the Secrets page (Expo access token: expo.dev, Account settings, Access tokens, create one). Never ask for a token in chat. Returns buildId and the expo.dev link; read the progress with expo.dev_build_status.', risk: 'write', properties: {} },
   'expo.dev_build_status': { description: 'Read the status and expo.dev link of the last Expo cloud build started for this app, and the install link once it has finished. Starts nothing and spends nothing.', risk: 'read', properties: {} },
@@ -156,6 +162,8 @@ const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffect[]> =
   'appearance.get': ['read'], 'appearance.set': ['write'], 'appearance.export': ['read'], 'appearance.import': ['write'],
   'secrets.list': ['read'], 'secrets.delete': ['delete'], 'trash.list': ['read'], 'trash.restore': ['write'], 'trash.purge': ['delete'],
   'workspace.terminal': ['write'], 'workspace.add_package': ['download'], 'workspace.turns': ['read'], 'workspace.undo_turn': ['write'], 'workspace.delete_files': ['delete'],
+  'workspace.run_tests': ['write'],
+  'workspace.check_code': ['read'],
   'settings.local_access.get': ['read'], 'settings.local_access.set': ['write'],
   'observability.status': ['read'], 'apps.list': ['read'], 'apps.open': ['write'], 'shell.page_context': ['read'], 'apps.create': ['write'], 'apps.add_face': ['write'], 'workspace.apply_starter': ['write'], 'workspace.rename_app': ['write'], 'workspace.read': ['read'], 'workspace.write_files': ['write'],
   'workspace.board': ['write'], 'workspace.phone_qr': ['write'], 'workspace.preview_status': ['read'], 'workspace.build': ['write'], 'workspace.refresh_preview': ['write'], 'expo.dev_build': ['spend'], 'expo.dev_build_status': ['read'],
@@ -275,6 +283,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   const secrets = bindSecrets(dataDir, apps.list);
   const shipping = bindShipping({ projects: { location: apps.location, summary: apps.summary, readShippingSource: projects.readShippingSource }, appBackend, origin: shellOrigin, ownerId, secrets, transport: shippingTransport });
   const expoBuild = bindExpoBuild({ dataDir, secrets, run: easRunner });
+  const appTests = createAppTests({ readSource: projects.readSource, summary: apps.summary, root: apps.root });
   const appearance = createAppearance(dataDir);
   const trash = bindTrash(dataDir, { listApps: apps.list, readApp: apps.summary, design, clearProjectSecrets: secrets.clearProject,
     withAppRemoval: (target, move) => projects.withAppRemoval(target, async () => {
@@ -496,6 +505,20 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         return { ...result, confirmationToken: offerUndo(id, turnId, result.confirmationRequired) };
       }
       case 'workspace.read_source': return projects.readSource(string(input.id, 36), signal);
+      case 'workspace.check_code': {
+        const id = string(input.id, 36);
+        const source = await projects.readSource(id, signal);
+        if (input.revision !== undefined && !sameRepairRevision(source.revision, revision(input.revision))) {
+          throw new BadRequest('The project changed. Reload the current revision before checking code.');
+        }
+        return checkAppCode({ id, source, signal, read: projects.readSource });
+      }
+      case 'workspace.add_code_checks': {
+        const id = string(input.id, 36);
+        const output = await projects.update({ id, expectedRevision: revision(input.revision), addChecks: true, signal });
+        onChanged(id);
+        return output;
+      }
       case 'expo.dev_build': {
         const id = string(input.id, 36);
         // Only the launched owner window can acknowledge a missing Expo receipt. The
@@ -504,7 +527,10 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         return expoBuild.start({ id, files: (await projects.readSource(id, signal)).files, signal, acknowledged });
       }
       case 'expo.dev_build_status': return expoBuild.status({ id: string(input.id, 36), signal });
-      case 'expo.dev_build_usage': return expoBuild.review(string(input.id, 36));
+      case 'expo.dev_build_usage': {
+        const id = string(input.id, 36);
+        return { ...await expoBuild.review(id), hasTests: testPaths((await projects.readSource(id, signal)).files).length > 0 };
+      }
       case 'workspace.backend_admin': {
         const app = await apps.find(input.id);
         const section = input.section === undefined ? 'people' : appAdminSection(input.section);
@@ -538,6 +564,17 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         return phone ? { ...preview, lastGoodPhoneRevision: phone.revision } : preview;
       }
       case 'workspace.save_file': return save(input, signal, true);
+      case 'workspace.run_tests': {
+        const id = string(input.id, 36);
+        const windowId = string(input.windowId, 36);
+        if (input.token === undefined) return appTests.review(id, signal, windowId);
+        const token = string(input.token, 36);
+        if (input.cancel === true) {
+          appTests.cancel(token);
+          return { status: 'declined', message: 'Tests cancelled.' };
+        }
+        return appTests.execute(id, token, signal, windowId);
+      }
       case 'workspace.build':
       case 'workspace.refresh_preview': {
         const id = string(input.id, 36);
@@ -729,6 +766,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (tool === 'design.screen.read') return design.readForAgent(workspace.id, args, signal);
     if (typeof tool === 'string' && isDesignTool(tool)) return design.dispatch(tool, workspace.id, args, signal, scope.designTurn);
     const scopedInput = { ...input, id: workspace.id, revision: workspace.snapshot.revision };
+    if (tool === 'workspace.check_code') {
+      return dispatch(tool, { id: workspace.id, revision: workspace.snapshot.revision }, signal);
+    }
     if (tool === 'workspace.rename_app') {
       const app = await dispatch('apps.rename', { id: workspace.id, name: string(args.name, 80) }, signal);
       workspace.renamedApp = app;
@@ -757,6 +797,20 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       return (await projects.listTurns(workspace.id)).map(({ changes, ...turn }) => ({
         ...turn, changes: changes.map(({ path, interleaved, unverified }) => ({ path, interleaved, unverified })),
       }));
+    }
+    if (tool === 'workspace.run_tests') {
+      const id = workspace.id;
+      const review = await appTests.review(id, signal, scope.windowId ?? '');
+      if (review.status !== 'approval') return review;
+      try {
+        if (!scope.windowId || !scope.onConfirm || await scope.onConfirm({
+          title: 'Run this app’s tests?', description: appTestWarning,
+          binding: { operation: tool, appId: id, revision: review.revision, review: review.token },
+          details: [{ label: 'App', value: review.app }, { label: 'Revision', value: review.revision },
+            { label: 'Test script', value: review.script }, ...review.tests.map(path => ({ label: 'Test file', value: path }))],
+        }) !== 'confirm') return { status: 'declined', message: 'Tests require one-time approval in the owner window.' };
+        return await appTests.execute(id, review.token, signal, scope.windowId);
+      } finally { appTests.cancel(review.token); }
     }
     if (tool === 'workspace.undo_turn') {
       const turnId = designId(args.turnId, 'turn');

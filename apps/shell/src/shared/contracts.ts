@@ -19,6 +19,11 @@ import type { AppearanceSettings, AppearanceState, PackageManifest, ThemePackage
 import type { SecretMetadata } from '../../server/composition/slices/secrets.ts';
 
 export type Files = Record<string, string>;
+export type AppTestReview = {
+  status: 'approval'; token: string; app: string; revision: string; script: string; tests: string[];
+};
+export type AppTestOutcome = { status: 'empty' | 'unsupported' | 'declined' | 'passed' | 'failed'; message: string };
+export const appTestWarning = 'Only run code you trust. Tests and dependencies run locally in a temporary copy and can use the network. This is not a security sandbox.';
 export type FileWrite = { path: string; content: string };
 const sourcePath = /^(?:src\/|(?:apps\/)?(?:web|mobile)\/src\/|(?:packages\/)?core\/)(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:jsx?|tsx?|css|json)$/;
 export function isEditableSourcePath(path: string) {
@@ -118,6 +123,8 @@ export type Operations = DesignOperations & ChatOperations & {
     output: WorkspaceUndo;
   };
   'workspace.read_source': { input: { id: string }; output: WorkspaceSource };
+  'workspace.add_code_checks': { input: { id: string; revision: RevisionToken }; output: WorkspaceSource };
+  'workspace.check_code': { input: { id: string; revision?: RevisionToken }; output: { ok: boolean; revision: string; output: string } };
   'workspace.backend_status': { input: { id: string }; output: AppBackendStatus };
   'workspace.backend_enable': { input: { id: string }; output: AppBackendStatus };
   'workspace.backend_stop': { input: { id: string }; output: AppBackendStatus };
@@ -132,8 +139,9 @@ export type Operations = DesignOperations & ChatOperations & {
   'workspace.expo_answer': { input: { id: string; token: string; decision: 'download' | 'cancel' }; output: object };
   'workspace.write_files': { input: { id: string; files: Files | FileWrite[]; revision: RevisionToken; platform?: AppPlatform }; output: WorkspaceSnapshot };
   'workspace.build': { input: { id: string }; output: PreviewView };
+  'workspace.run_tests': { input: { id: string; windowId: string; token?: string; cancel?: true }; output: AppTestReview | AppTestOutcome };
   'expo.dev_build': { input: { id: string; acknowledged?: string }; output: ExpoBuildStarted };
-  'expo.dev_build_usage': { input: { id: string }; output: { used: number; pending?: string } };
+  'expo.dev_build_usage': { input: { id: string }; output: { used: number; pending?: string; hasTests: boolean } };
   'expo.dev_build_status': { input: { id: string }; output: { started: false } | (ExpoBuildStarted & { started: true; status: string; installUrl?: string }) };
   'workspace.refresh_preview': { input: { id: string }; output: PreviewView };
   'workspace.offline_todo': { input: { id: string }; output: WorkspaceSnapshot };

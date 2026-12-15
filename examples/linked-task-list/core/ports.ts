@@ -4,7 +4,8 @@
 
 /** An injected fetch-like client. The face owns the platform fetch and the timeout. */
 export type HttpResponse = { ok: boolean; status: number; json: () => Promise<unknown> };
-export type HttpClient = (url: string, init: {
+export type HttpClient = (input: {
+  url: string;
   method: 'GET' | 'POST'; headers?: Readonly<Record<string, string>>; body?: string; timeoutMs: number;
 }) => Promise<HttpResponse>;
 

@@ -1088,6 +1088,9 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
           const token = string(input.token, 36);
           const offer = workspaceApprovals.get(token);
           if (!offer || offer.windowId !== input.windowId) throw new BadRequest('This approval is not active in this window.');
+          if (offer.binding.operation === 'workspace.run_tests' && (!launcher || request.headers.origin !== origin)) {
+            return json(response, 403, { error: 'Approve app tests in the owner window.' });
+          }
           if (input.decision !== 'approve' && input.decision !== 'deny') throw new BadRequest('Choose Allow once or Deny.');
           signal.throwIfAborted();
           if (!workspaceApprovalTokens.redeem({ token, binding: offer.binding }).ok)
@@ -1123,10 +1126,18 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
           await streamReply(input, response, signal, receivedAt, ownerCookie);
           return;
         }
+        if (tool === 'workspace.run_tests' && (!launcher || request.headers.origin !== origin ||
+          request.headers['sec-fetch-site'] !== 'same-origin' || request.headers.authorization !== undefined)) {
+          return json(response, 403, { error: 'Review app tests in the owner window.' });
+        }
         if ((tool === 'expo.dev_build' || tool === 'expo.dev_build_usage') &&
           (!launcher || request.headers.origin !== origin || request.headers['sec-fetch-site'] !== 'same-origin' || request.headers.authorization !== undefined)) {
           // Only the owner's confirmation dialog in the local shell may start a build that spends Expo quota.
           return json(response, 403, { error: 'Start the build from the Expo page in the local Jenzi shell.' });
+        }
+        if (tool === 'workspace.add_code_checks' &&
+          (!launcher || request.headers.origin !== origin || request.headers['sec-fetch-site'] !== 'same-origin' || request.headers.authorization !== undefined)) {
+          return json(response, 403, { error: 'Only the owner window can add code checks to this app.' });
         }
         if (tool === 'workspace.preview_errors' && request.headers['sec-fetch-site'] !== 'same-origin') {
           return json(response, 403, { error: 'Preview reports must come from the local shell.' });

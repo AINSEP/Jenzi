@@ -2,7 +2,8 @@ import { memo, useCallback, useRef, type ComponentType, type ReactNode } from 'r
 import { formatRevisionTimestamp, RemixIcon } from '@jini-ai/ui';
 import { fileDiff, type DiffRow } from './file-diff';
 import { TabBar } from '@jini-ai/ui/tab-strip';
-import { Button, TextField } from '@jini-ai/ui-kit/react';
+import { Button, Dialog, TextField } from '@jini-ai/ui-kit/react';
+import { appTestWarning } from '../../shared/contracts';
 import { isEditableSourcePath, unverifiedUndoTitle, unverifiedUndoDescription, type AppSummary } from '../../shared/contracts';
 import { tabs, useAgentWorkspaceUpdate, useAppNameEditor, useCitedLines, useUndoDialog, type AgentWorkspaceUpdate, type useWorkspace } from './hooks';
 
@@ -186,12 +187,28 @@ export function Workspace({ app, agentUpdate, renameApp, useWorkspaceHook, usePr
             : <>
               <Button variant="ghost" disabled={model.busy || preview.updating || !model.snapshot}
                 onPress={() => void model.runPreviewAction('workspace.build')}>Run build</Button>
+              <Button variant="ghost" disabled={model.faceControls.disabled || preview.updating || !model.snapshot}
+                onPress={() => void model.runTests()}>Run tests</Button>
               <Button variant="ghost" disabled={model.busy || preview.updating || !model.snapshot}
                 onPress={() => void model.runPreviewAction('workspace.refresh_preview')}>Refresh preview</Button>
+              {model.snapshot?.files['package.json'] && <Button variant="ghost"
+                disabled={model.faceControls.disabled || preview.updating}
+                onPress={() => void model.checkCode()}>{model.hasChecks ? 'Check code' : 'Add code checks'}</Button>}
+              {model.checkStatus && <pre className="code-check-result"
+                role={model.checkStatus.ok ? 'status' : 'alert'}>{model.checkStatus.output}</pre>}
             </>}
           {(model.tab !== 'Preview' && preview.updating) || model.buildStatus
             ? <span role="status" className="build-status">{model.tab !== 'Preview' && preview.updating ? 'Updating…' : model.buildStatus}</span> : null}
         </div>
+        {model.testReview && <Dialog open title="Run this app’s tests?" closeLabel="Cancel"
+          onClose={() => void model.runTests(model.testReview?.token, true)}>
+          <p>{appTestWarning}</p>
+          <p>{model.testReview.app} · Saved revision <code>{model.testReview.revision}</code></p>
+          <p>Test script <code>{model.testReview.script}</code></p>
+          <ul>{model.testReview.tests.map(path => <li key={path}>{path}</li>)}</ul>
+          <Button variant="primary" disabled={model.faceControls.disabled}
+            onPress={() => void model.runTests(model.testReview?.token)}>Trust and run</Button>
+        </Dialog>}
         {terminal}
       </section>
     </section>

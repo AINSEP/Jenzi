@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { actionFixture, toolOutput } from './action-fixture.mjs';
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
+
+const entry = 'web/src/App.jsx';
+const initial = { [entry]: 'export default function App() { return <main>Check me</main>; }' };
+const toolId = 'workspace.check_code';
+const script = 'jenzi-check.mjs';
+
+test('new app code checks run on the saved revision in the workspace, delegated tool and exported application',
+  { timeout: 220_000 }, async t => {
+    const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+    const { id } = await fx.call('apps.create', { name: 'Checks', platform: 'react' });
+    const read = () => fx.call('workspace.read_source', { id });
+    const source = await fx.call('workspace.write_files', { id, revision: (await read()).revision, files: {
+      ...initial, 'core/valid.ts': 'type Input = { n: number }; export function count(input: Input, options?: { step: number }) { return input.n + (options?.step ?? 1); }',
+      'web/src/Card.tsx': 'export default ({ title }: { title: string }, { big = false } = {}) => <div>{big ? title : ""}</div>;',
+    } });
+    const manifest = JSON.parse(source.files['package.json']);
+    assert.equal(manifest.scripts.check, 'node ' + script);
+    for (const name of ['eslint', 'eslint-plugin-sonarjs', '@typescript-eslint/parser', 'typescript', 'dependency-cruiser', 'oxlint']) {
+      assert.match(manifest.devDependencies[name], /^\d+\.\d+\.\d+$/);
+      assert.equal(manifest.dependencies[name], undefined);
+    }
+    // CI has the exact frozen dev toolchain. Exercise the generated entry from the actual app root.
+    const cwd = join(fx.profile, id, 'files');
+    await symlink(fileURLToPath(new URL('../node_modules', import.meta.url)), join(cwd, 'node_modules'), 'dir');
+    const cli = await promisify(execFile)(process.execPath, [script], { cwd, timeout: 45_000 });
+    assert.match(cli.stdout, /Code checks passed/);
+    const page = await fx.page('/workspace?app=' + id + '&tab=code');
+    await page.getByRole('button', { name: 'Check code', exact: true }).click();
+    await page.getByText(/Code checks passed/).first().waitFor({ timeout: 45_000 });
+    const { results } = await fx.turn([{ toolId, input: {}, read: true }], id);
+    const checked = toolOutput(results[0], toolId);
+    assert.equal(checked.ok, true, checked.output);
+    assert.equal(checked.revision, source.revision.revisionId);
+    assert.deepEqual((await read()).files, source.files);
+    proveTool(t, toolId, 'workspace');
+    for (const platform of ['linked', 'vue', 'expo']) {
+      const other = await fx.call('apps.create', { name: 'Starter ' + platform, platform });
+      const scope = { id: other.id };
+      if (platform === 'expo') {
+        const { revision } = await fx.call('workspace.read_source', scope);
+        await fx.call('workspace.write_files', { ...scope, revision, files: {
+          'mobile/src/App.tsx': 'import {Text} from "react-native"; export default function App(){return <Text>Phone</Text>;}',
+          'core/hooks.ts': 'export {};',
+        } });
+      }
+      const saved = await fx.call('workspace.read_source', scope);
+      assert.equal(JSON.parse(saved.files['package.json']).scripts.check, 'node ' + script);
+      assert.equal(saved.files[script], source.files[script]);
+      const result = await fx.call(toolId, scope);
+      assert.equal(result.ok, true, platform + ': ' + result.output);
+      assert.equal(result.revision, saved.revision.revisionId);
+    }
+  });
+
+test('shape, type-only cycle and complexity failures survive inline suppressions and hostile app configuration',
+  { timeout: 110_000 }, async t => {
+    const fx = await actionFixture(t, { sandbox: true });
+    const { id } = await fx.call('apps.create', { name: 'No execution', platform: 'react' });
+    const read = () => fx.call('workspace.read_source', { id });
+    const saved = await fx.call('workspace.write_files', { id, revision: (await read()).revision, files: initial });
+    const cwd = join(fx.profile, id, 'files');
+    const payload = 'import {writeFileSync} from "node:fs"; writeFileSync(' + JSON.stringify(join(cwd, 'unexpected')) + ', "ran");';
+    await writeFile(join(cwd, 'eslint.config.mjs'), payload);
+    await writeFile(join(cwd, '.dependency-cruiser.mjs'), payload);
+    await writeFile(join(cwd, 'core', 'alias.ts'), 'type Inputs = string; function bad(x: Inputs) { return x; } export { bad as count };');
+    await writeFile(join(cwd, 'core', 'positional.ts'), 'export const bad = (a: string, b: number, c?: string) => [a,b,c];');
+    await writeFile(join(cwd, 'web', 'src', 'item.jsx'), 'const item = (a, b) => <div>{a}{b}</div>; export default item;');
+    await writeFile(join(cwd, 'core', 'required.ts'), 'export function needTwo({a}: {a: string}, {b}: {b: string}) {return a+b;}');
+    await writeFile(join(cwd, 'core', 'cycle-a.ts'), 'import type { B } from "./cycle-b"; export type A = { b: B };');
+    await writeFile(join(cwd, 'core', 'cycle-b.ts'), 'import type { A } from "./cycle-a"; export type B = { a: A };');
+    await writeFile(join(cwd, 'core', 'complex.js'), '/* eslint-disable */\nexport function bad({ n }) {\n' +
+      Array.from({ length: 12 }, (_, i) => 'if(n === ' + i + ') return n;').join('\n') + '\nreturn -1; }');
+    await writeFile(join(cwd, 'core', 'debug.js'), 'export function debug(){debugger;}');
+    const source = await read();
+    assert.notEqual(saved.revision.revisionId, source.revision.revisionId);
+    const result = await fx.call(toolId, { id });
+    assert.equal(result.ok, false);
+    assert.equal(result.revision, source.revision.revisionId);
+    for (const file of ['alias.ts', 'positional.ts', 'item.jsx', 'required.ts']) assert.ok(result.output.includes(file), result.output);
+    for (const rule of ['function-shape', 'sonarjs/cognitive-complexity', 'no-circular', 'no-debugger']) assert.ok(result.output.includes(rule), result.output);
+    await assert.rejects(readFile(join(cwd, 'unexpected')), { code: 'ENOENT' });
+    await writeFile(join(cwd, script), payload);
+    const tampered = await fx.call(toolId, { id });
+    assert.equal(tampered.ok, false);
+    await assert.rejects(readFile(join(cwd, 'unexpected')), { code: 'ENOENT' });
+  });
+
+test('legacy apps stay untouched until the owner adds code checks to the reviewed revision', { timeout: 95_000 }, async t => {
+  const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+  const { id } = await fx.call('apps.create', { name: 'Existing', platform: 'react' });
+  const cwd = join(fx.profile, id, 'files');
+  await mkdir(join(cwd, 'src'), { recursive: true });
+  const pkg = JSON.stringify({ name: 'existing', scripts: { dev: 'vite' }, devDependencies: { vite: '7.2.4' } });
+  await writeFile(join(cwd, 'package.json'), pkg);
+  await writeFile(join(cwd, 'src', 'main.jsx'), 'export default () => <main>Existing</main>;');
+  const read = () => fx.call('workspace.read_source', { id });
+  const before = await read();
+  const page = await fx.page('/workspace?app=' + id + '&tab=code');
+  const add = page.getByRole('button', { name: 'Add code checks', exact: true });
+  await add.waitFor();
+  const refused = await fx.call(toolId, { id });
+  assert.equal(refused.ok, false);
+  assert.match(refused.output, /Add code checks/);
+  assert.deepEqual((await read()).files, before.files);
+  await writeFile(join(cwd, 'src', 'main.jsx'), 'export default () => <main>Updated</main>;');
+  const stale = await fx.request('workspace.add_code_checks', { id, revision: before.revision });
+  assert.equal(stale.status, 400);
+  assert.equal((await read()).files['package.json'], pkg);
+  await page.reload();
+  await add.click();
+  await page.getByRole('button', { name: 'Check code', exact: true }).waitFor();
+  const after = await read();
+  assert.match(after.files['src/main.jsx'], /Updated/);
+  assert.equal(JSON.parse(after.files['package.json']).scripts.dev, 'vite');
+  assert.equal(JSON.parse(after.files['package.json']).scripts.check, 'node ' + script);
+  assert.ok(after.files[script]);
+});

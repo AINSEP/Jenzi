@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { usePageDetails } from '../../app/page-context';
+import { shellWindowId } from '../../shared/api';
+import type { AppTestReview } from '../../shared/contracts';
 import { appKind, buildCheck, changedFiles, isEditableSourcePath, appFaces, sourceLayout, sourceLayouts, type AgentReply, type AppSummary, type Invoke, type WorkspaceSource, type WorkspaceTurn } from '../../shared/contracts';
 import { lineSelection, workspaceLandingPath, workbenchTab, workbenchTabId, workbenchTabs } from '../../shared/shell-pages';
 
@@ -68,6 +70,8 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [buildStatus, setBuildStatus] = useState('');
+  const [checkResult, setCheckResult] = useState<{ id: string; revision: string; ok: boolean; output: string }>();
+  const [testReview, setTestReview] = useState<AppTestReview>();
   const [turns, setTurns] = useState<WorkspaceTurn[]>([]);
   const [undoing, setUndoing] = useState(false);
   const [undoOffer, setUndoOffer] = useState<{ turnId: string; paths: string[]; token: string }>();
@@ -231,6 +235,29 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
     }
   }
 
+  const hasChecks = Object.hasOwn(files, 'jenzi-check.mjs');
+  const checkStatus = checkResult?.id === id && checkResult.revision === snapshot?.revision.revisionId ? checkResult : undefined;
+  async function checkCode() {
+    if (!snapshot || busy || saving || drafts.size) return;
+    const revision = snapshot.revision;
+    setBusy(true);
+    setError('');
+    setBuildStatus('');
+    setCheckResult({ id, revision: revision.revisionId, ok: true, output: hasChecks ? 'Checking code…' : 'Adding code checks…' });
+    try {
+      if (hasChecks) {
+        const checked = await invoke('workspace.check_code', { id, revision });
+        setCheckResult({ ...checked, id });
+      } else {
+        const updated = await invoke('workspace.add_code_checks', { id, revision });
+        applySnapshot(updated);
+        setCheckResult({ id, revision: updated.revision.revisionId, ok: true, output: 'Code checks added.' });
+      }
+    } catch (failure) {
+      setCheckResult({ id, revision: revision.revisionId, ok: false, output: (failure as Error).message });
+    } finally { setBusy(false); }
+  }
+
   async function runPreviewAction(tool: 'workspace.build' | 'workspace.refresh_preview') {
     if (busy || !snapshot) return;
     const { revisionId } = snapshot.revision;
@@ -253,6 +280,25 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
     }
   }
 
+  async function runTests(token?: string, cancel?: true) {
+    if (busy || !snapshot || (!cancel && (drafts.size || saving || undoing))) return;
+    setTestReview(undefined);
+    setBusy(true);
+    setError('');
+    setBuildStatus(cancel ? '' : token ? 'Running tests…' : 'Finding tests…');
+    try {
+      const result = await invoke('workspace.run_tests', { id, token, cancel, windowId: shellWindowId() });
+      setBuildStatus('');
+      if (result.status === 'approval') setTestReview(result);
+      else if (result.status === 'failed' || result.status === 'unsupported' || result.status === 'declined') {
+        if (!cancel) setError(result.message);
+      } else setBuildStatus(result.message);
+    } catch (failure) {
+      setBuildStatus('');
+      setError((failure as Error).message);
+    } finally { setBusy(false); }
+  }
+
   const currentBuildError = buildError?.revisionId === snapshot?.revision.revisionId ? buildError?.message : undefined;
   const faces = snapshot && appFaces(snapshot.platform, files);
   const canGrow = snapshot && (snapshot.platform === 'react' || snapshot.platform === 'expo')
@@ -271,9 +317,10 @@ export function useWorkspace({ id, invoke, route, replaceRoute, initialWorkspace
   // Until the first read lands there is no snapshot, and an empty file list would be a claim, not a fact.
   const loading = snapshot === null && !error;
   return { snapshot, loading, faceControls, tab, setTab, path, select, lines: landingFile === path ? query.get('lines') : null,
+    checkCode, checkStatus, hasChecks,
     draft: draft?.content ?? null, setDraft, saving, save, error: error || currentBuildError || '',
     buildStatus, runPreviewAction, loadStarter, busy, phonePrompted, onReply, turns, undoTurn, undoing, turnStatus,
-    undoOffer, cancelUndo };
+    undoOffer, cancelUndo, testReview, runTests };
 }
 
 export function useUndoDialog() {
