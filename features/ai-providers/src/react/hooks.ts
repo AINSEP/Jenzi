@@ -145,6 +145,9 @@ export function useLocalAgentInventory(enabled: boolean) {
     const scan = { controller, firstRows };
     active.current?.controller.abort();
     active.current = scan;
+    // A forced scan can queue behind a detached observer's probe. Retire its cards
+    // immediately so the old CLI cannot be selected before the first fresh row.
+    if (rescan) setSnapshot({ scan, rows: [], pending: true });
     const rows = new Map<string, ExecutionCardAgent>();
     const stillCurrent = () => active.current === scan && !controller.signal.aborted;
     void streamInventory(rescan, controller.signal, row => {

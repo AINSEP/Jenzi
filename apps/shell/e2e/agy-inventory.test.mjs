@@ -29,19 +29,22 @@ test('Settings keeps partial CLI discovery visible and saves the late Antigravit
   const fixture = await actionFixture(t, { sandbox: true });
   const page = await fixture.page();
   // Hold just the last inventory row. Saving and readback stay on the sandbox shell.
-  await page.addInitScript(() => {
+  const agents = [
+    { id: 'claude', name: 'Claude Code', available: true, authStatus: 'ok', models: [] },
+    { id: 'codex', name: 'Codex', available: true, authStatus: 'ok', models: [] },
+    { id: 'antigravity', name: 'Antigravity', available: true, authStatus: 'ok',
+      reasoningInModelId: { levels: [{ id: 'low', label: 'Low' }, { id: 'high', label: 'High' }] },
+      models: [{ id: 'native-neon-low', label: 'Gemini 4 Neon (Low)' }, { id: 'native-neon-high', label: 'Gemini 4 Neon (High)' }] },
+  ];
+  // Settings streams rows. The reloaded dock requests a JSON snapshot and must see the same catalog.
+  await page.route('**/api/tools/call', route => route.request().postDataJSON()?.tool === 'agent.inventory'
+    ? route.fulfill({ json: agents }) : route.fallback());
+  await page.addInitScript(agents => {
     const original = window.fetch;
-    const agents = [
-      { id: 'claude', name: 'Claude Code', available: true },
-      { id: 'codex', name: 'Codex', available: true },
-      { id: 'antigravity', name: 'Antigravity', available: true,
-        reasoningInModelId: { levels: [{ id: 'low', label: 'Low' }, { id: 'high', label: 'High' }] },
-        models: [{ id: 'native-neon-low', label: 'Gemini 4 Neon (Low)' }, { id: 'native-neon-high', label: 'Gemini 4 Neon (High)' }] },
-    ];
     window.fetch = async (url, init) => {
       if (!String(url).endsWith('/api/tools/call') || typeof init?.body !== 'string' ||
           JSON.parse(init.body).tool !== 'agent.inventory') return original(url, init);
-      if (new Headers(init.headers).get('accept') !== 'text/event-stream') return Response.json(agents);
+      if (new Headers(init.headers).get('accept') !== 'text/event-stream') return original(url, init);
       return new Response(new ReadableStream({ start(controller) {
         const send = (event, data) => controller.enqueue(new TextEncoder().encode('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n'));
         send('agent', agents[0]);
@@ -53,7 +56,7 @@ test('Settings keeps partial CLI discovery visible and saves the late Antigravit
         };
       } }), { headers: { 'Content-Type': 'text/event-stream' } });
     };
-  });
+  }, agents);
   await page.goto(fixture.url + '/settings?tab=agents');
   await page.getByTestId('jini-agent-select-codex').waitFor();
   const pending = page.getByText('Still scanning for local CLIs…', { exact: true });
@@ -68,9 +71,17 @@ test('Settings keeps partial CLI discovery visible and saves the late Antigravit
     return response.ok && mode === 'local-cli' && localCli.agentId === 'antigravity'
       && localCli.modelByAgentId?.antigravity === 'native-neon-high' && !localCli.reasoningByAgentId?.antigravity;
   });
+  const restored = page.waitForResponse(response => response.url().endsWith('/api/ai-providers/settings')
+    && response.request().method() === 'GET');
   await page.goto(fixture.url + '/agent-chat');
-  await page.getByRole('button', { name: /^Model: Gemini 4 Neon \(High\)$/ }).waitFor();
-  assert.equal(await page.getByRole('button', { name: /^Reasoning:/ }).count(), 0);
+  const config = await (await restored).json();
+  assert.equal(config.localCli.agentId, 'antigravity');
+  assert.equal(config.localCli.modelByAgentId.antigravity, 'native-neon-high');
+  const dock = page.getByRole('complementary', { name: 'Assistant' });
+  const picker = dock.getByRole('button', { name: 'Choose AI runtime' });
+  await picker.and(dock.getByTitle(/Antigravity · Gemini 4 Neon \(High\)$/)).waitFor();
+  await dock.getByRole('button', { name: /^Model: Gemini 4 Neon \(High\)$/ }).waitFor();
+  assert.equal(await dock.getByRole('button', { name: /^Reasoning:/ }).count(), 0);
   await page.goto(fixture.url + '/settings?tab=agents');
   await pending.waitFor();
   await page.evaluate(() => window.finishInventory(false));
