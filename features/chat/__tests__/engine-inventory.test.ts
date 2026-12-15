@@ -1,0 +1,96 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { expect, test, vi } from 'vitest';
+import {
+  AGENT_DEFS, createNativeAgentRuntime, getAgentDef, noopAmrProfileResolver,
+  type AgentDetectionModelOptions, type DetectedAgent, type detectAgentsStream,
+} from '@jini-ai/agent-runtime';
+import { opencodeEngineId, type AgentInventory } from '../src/contract.ts';
+import { canRunBoundedChat, resolveEngineSelection, scanEngineInventory } from '../src/server/engine-inventory.ts';
+
+const row = (id: string, name: string): DetectedAgent => ({
+  id, name, bin: id, versionArgs: ['--version'], streamFormat: 'plain', available: true,
+  models: [], modelsSource: 'fallback', authStatus: 'unknown',
+});
+
+test('inventory passes no ID filter, streams Hermes and a new detected ID, and never probes gated OpenCode', async () => {
+  const runtime = createNativeAgentRuntime({ env: {} });
+  const published: AgentInventory[] = [];
+  const signal = new AbortController().signal;
+  const probe = vi.fn<NonNullable<AgentDetectionModelOptions['probeAgent']>>();
+  const detect: typeof detectAgentsStream = async function* (required, options) {
+    expect(required).toEqual({});
+    expect(options?.state).toBe(runtime.state);
+    expect(options?.signal).toBe(signal);
+    expect(options?.force).toBe(true);
+    expect(options?.configuredEnvByAgent?.[opencodeEngineId]).toBeUndefined();
+    const blocked = await options!.probeAgent!({
+      def: getAgentDef({ id: opencodeEngineId })!, configuredEnv: {}, amrProfileResolver: noopAmrProfileResolver,
+    }, {});
+    expect(blocked.available).toBe(false);
+    yield blocked;
+    yield row('hermes', 'Hermes');
+    yield row('new-adapter', 'New CLI');
+    // The result must remain hidden even if another inventory previously cached an available row.
+    yield row(opencodeEngineId, 'OpenCode');
+  };
+  const rows = await scanEngineInventory({ runtime, profile: '/fixture/ordinary', signal, rescan: true,
+    onAgent: item => published.push(item) }, { detect, probe });
+  expect(probe).not.toHaveBeenCalled();
+  expect(rows.map(({ id, name }) => [id, name])).toEqual([['hermes', 'Hermes'], ['new-adapter', 'New CLI']]);
+  expect(published).toEqual(rows);
+  expect(rows.every(item => item.available && item.unsupportedReason)).toBe(true);
+  expect(rows[0]?.unsupportedReason).toMatch(/native|permission/i);
+  expect(rows[1]?.unsupportedReason).toMatch(/registered|adapter/i);
+  await runtime.dispose({});
+});
+
+test('bounded repair and read-only chat require an enforceable scoped bridge, independent of subagent support', () => {
+  expect(canRunBoundedChat(getAgentDef({ id: 'codex' }))).toBe(true);
+  expect(canRunBoundedChat(getAgentDef({ id: 'claude' }))).toBe(true);
+  expect(canRunBoundedChat(getAgentDef({ id: 'hermes' }))).toBe(false);
+  expect(canRunBoundedChat(null)).toBe(false);
+  expect(canRunBoundedChat({ ...getAgentDef({ id: 'codex' })!, externalMcpInjection: undefined, mcpHttp: false })).toBe(false);
+});
+
+test('model selection respects explicit inputs, Jini resolution and concrete catalog order for new adapters', async () => {
+  const def = { ...getAgentDef({ id: 'hermes' })!, id: 'new-adapter' };
+  const catalog = {
+    source: 'cli', freshness: 'fresh', coverage: 'account', fetchedAt: '', expiresAt: '', launchFingerprint: 'fixture', diagnostics: [],
+    models: [
+      { id: 'auto', label: 'Auto', identityKind: 'routing-mode' },
+      { id: 'first', label: 'First', identityKind: 'concrete' },
+      { id: 'resolved', label: 'Resolved', identityKind: 'concrete' },
+    ],
+  } as const;
+  const probeAgentModels = vi.fn<ReturnType<typeof createNativeAgentRuntime>['probeAgentModels']>();
+  const runtime = { getAgentDef: () => def, probeAgentModels };
+  const selection = { agentId: def.id, model: 'default' };
+  const explicit = { ...selection, model: 'chosen' };
+  expect(await resolveEngineSelection(explicit, runtime)).toEqual(explicit);
+  expect(probeAgentModels).not.toHaveBeenCalled();
+  const base = { models: [], source: 'live' as const, catalog: { ...catalog, models: [...catalog.models] } };
+  probeAgentModels.mockResolvedValueOnce({ ...base, defaultModelResolution: {
+    status: 'resolved', id: 'resolved', source: 'cli', resolvedAt: '', launchFingerprint: 'fixture',
+  } });
+  expect(await resolveEngineSelection(selection, runtime)).toEqual({ ...selection, model: 'resolved' });
+  probeAgentModels.mockResolvedValueOnce({ ...base, defaultModelResolution: { status: 'unresolved', reason: 'fixture' } });
+  expect(await resolveEngineSelection({ agentId: def.id }, runtime)).toEqual({ ...selection, model: 'first' });
+  probeAgentModels.mockResolvedValueOnce({ models: [], source: 'fallback' });
+  expect(await resolveEngineSelection(selection, runtime)).toEqual(selection);
+});
+
+test('chat source does not maintain a parallel engine roster or a vendor-specific fallback model', () => {
+  const directory = fileURLToPath(new URL('../src/', import.meta.url));
+  const ids = new Set(AGENT_DEFS.map(({ id }) => id));
+  for (const path of readdirSync(directory, { recursive: true })) {
+    if (!/\.[cm]?[jt]sx?$/.test(path)) continue;
+    const text = readFileSync(join(directory, path), 'utf8');
+    expect(text, path).not.toMatch(/\bengineNames\b|claude-sonnet-5-5|detectAgents(?:Stream)?\(\{\s*agentIds/);
+    for (const [list] of text.matchAll(/\[(?:\s*['"][\w-]+['"]\s*,?)+\]/g)) {
+      const registered = [...list.matchAll(/['"]([\w-]+)['"]/g)].filter(match => ids.has(match[1]!));
+      expect(registered.length, path + ' ' + list).toBeLessThan(2);
+    }
+  }
+});

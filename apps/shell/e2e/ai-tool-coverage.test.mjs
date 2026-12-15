@@ -3,6 +3,7 @@ import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, mock, test } from 'node:test';
 import { META_TOOLS } from '@jini-ai/mcp';
+import { AGENT_DEFS } from '@jini-ai/agent-runtime';
 import * as catalogs from '@jini-ai/registry/tool-catalog-builder';
 import { launchOptions } from '../src/shared/engine-policy.ts';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
@@ -127,7 +128,10 @@ test('Advertised tool has no scripted execution; listed tool is denied in its in
     if (agents.isError) unreachable.push({ scope: name, tool: 'list_agents', result: agents.content });
     else {
       const rows = data(agents).agents;
-      assert.deepEqual(rows.map(({ id }) => id).sort(), ['antigravity', 'claude', 'codex']);
+      const registered = AGENT_DEFS.filter(({ id }) => id !== 'opencode').map(({ id, name }) => ({ id, name }));
+      assert.deepEqual(rows, registered);
+      assert.ok(rows.some(({ id }) => id === 'hermes'));
+      assert.ok(!rows.some(({ id }) => id === 'opencode'));
       assert.ok(rows.every(row => Object.keys(row).sort().join() === 'id,name' && typeof row.name === 'string'),
         'list_agents must return only static Jini registration data');
       proveTool(t, 'list_agents', name);
