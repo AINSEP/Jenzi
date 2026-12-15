@@ -91,6 +91,17 @@ test('the existing baseline and first reviewed bootstrap still enforce shrink-on
   assert.throws(() => allowances({ tracked: [path], files: { [path]: '{' } }), SyntaxError);
 });
 
+test('shard zero still checks source when the mandatory eval harness fails after setup', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const matrix = workflow.slice(workflow.indexOf('  test:'), workflow.indexOf('  desktop-walk:'));
+  const steps = matrix.split(/^      - /m);
+  const harness = steps.find(step => step.includes('evals/lib/test-app.selftest.mjs'));
+  const source = steps.find(step => step.includes('run: bash development/ci/check-source.sh'));
+  assert.match(harness, /if: matrix\.shard == 0$/m);
+  assert.match(source, /if: "!cancelled\(\) && steps\.setup\.outcome == 'success' && matrix\.shard == 0"$/m);
+  for (const step of [harness, source]) assert.doesNotMatch(step, /continue-on-error/);
+});
+
 test('a failed shard still uploads mandatory fixture evidence and runs the strict coverage gate', () => {
   const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const matrix = workflow.slice(workflow.indexOf('  test:'), workflow.indexOf('  desktop-walk:'));
