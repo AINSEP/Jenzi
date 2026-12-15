@@ -67,6 +67,12 @@ function newTask({ command, newId, titleLimit }: {
   return { id: newId, title, done: false, label: 'Inbox', ...(fields === undefined ? {} : { fields }) };
 }
 
+function requireTask({ tasks, id }: { tasks: readonly Task[]; id: string }): Task {
+  const task = tasks.find(row => row.id === id);
+  if (!task) throw new RangeError('Task not found.');
+  return task;
+}
+
 /** Apply one validated command to a board.
  * @param input - Board, command and injected new-task ID.
  * @returns Updated board with a monotonically increasing revision.
@@ -79,12 +85,11 @@ export function reduceBoard({ board, command, newId, titleLimit = maxTitleLength
   if (command.type === 'add') {
     tasks = [newTask({ command, newId, titleLimit }), ...tasks];
   } else if (command.type === 'set') {
-    const task = tasks.find(({ id }) => id === command.id);
-    if (!task) throw new RangeError('Task not found.');
+    const task = requireTask({ tasks, id: command.id });
     const fields = taskFields({ ...task.fields, ...taskFields(command.fields) });
     tasks = tasks.map((row) => row.id === command.id ? { ...row, fields } : row);
   } else if (command.type === 'toggle') {
-    if (!tasks.some(({ id }) => id === command.id)) throw new RangeError('Task not found.');
+    requireTask({ tasks, id: command.id });
     tasks = tasks.map((task) => task.id === command.id ? { ...task, done: !task.done } : task);
   } else if (command.type === 'theme' && themeIds.includes(command.id)) {
     if (theme === command.id) return board;

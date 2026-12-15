@@ -121,6 +121,8 @@ jobs:
           cache-dependency-path: examples/linked-task-list/package-lock.json
       # Same flags Jenzi uses when it installs the starter's packages for a preview.
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run the linked starter's code checks with its locked dev dependencies
+        run: npm run check
       - name: Type-check core, web and mobile (tsrs)
         run: |
           for project in . web mobile; do npx --yes --package=tsrs@7.1.0-rc.2 tsrs --noEmit -p "$project"; done

@@ -58,6 +58,11 @@ test('new app code checks run on the saved revision in the workspace, delegated 
       const result = await fx.call(toolId, scope);
       assert.equal(result.ok, true, platform + ': ' + result.output);
       assert.equal(result.revision, saved.revision.revisionId);
+      if (platform === 'linked') {
+        const paths = Object.keys(saved.files).filter(path => /^(core|web\/src|mobile\/src)\/.*\.[jt]sx?$/.test(path));
+        for (const root of ['core/', 'web/src/', 'mobile/src/']) assert.ok(paths.some(path => path.startsWith(root)), root);
+        assert.ok(result.output.includes('Code checks passed · ' + paths.length + ' source files.'), result.output);
+      }
     }
   });
 
