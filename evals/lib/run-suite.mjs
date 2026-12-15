@@ -17,7 +17,7 @@ import { profileGuidance, unsealDirs } from '../../apps/shell/e2e/sealed-guidanc
 import { bounded, pendingPickerRepair, pick, sendTurn, startCheck, waitForPersistedSelection, watchApprovals } from './chat-check.mjs';
 import { guidanceTurns, observeGuidance } from './guidance.mjs';
 import { observePhoneSetup } from './phone-setup.mjs';
-import { checkpoint, verifyHistory } from './journey.mjs';
+import { captureOriginalWeb, checkpoint, verifyHistory } from './journey.mjs';
 import { checkCase, phoneCheckpoint, prepare } from './checks.mjs';
 import { failureStatus, report } from './report.mjs';
 import { openTrace } from './trace.mjs';
@@ -41,7 +41,7 @@ export async function exercise(context) {
   const { item, page, engine, agents, seconds, trace, result } = context;
   const selections = planSelections({ engine, agents, item, requestedModel: context.requestedModel });
   if (item.checks.includes('ios-bundle')) observePhoneSetup(context);
-  const before = await prepare(context, item.seed);
+  let before = await prepare(context, item.seed);
   const turns = [];
   const snapshots = [];
   const guidance = item.checks.includes('pinned-guidance');
@@ -86,6 +86,7 @@ export async function exercise(context) {
         result.evidence.push('Model receipt · ' + (error.code ?? 'failed'));
       }
     }
+    if (item.checks.includes('added-phone') && turns.length === 1) before = await captureOriginalWeb(context, turns[0]);
     if (item.checks.includes('created-filled-landed')) {
       const current = await checkpoint(context, turns.at(-1), snapshots.at(-1));
       snapshots.push(current);

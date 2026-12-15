@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { createInterface } from 'node:readline/promises';
 import { randomUUID } from 'node:crypto';
+import { appFaces } from '../../features/apps/src/contract.ts';
 
-export function requireScopedTurn(turn, creating) {
+export function requireScopedTurn(turn, creating, { write = 'workspace.write_files' } = {}) {
   const tools = turn.runs.flatMap(run => run.tools);
   const names = tools.filter(tool => !tool.is_error).map(tool => tool.name);
   const native = /^(?:bash|shell|exec_command|command_execution|apply_patch|write|edit|multiedit|file_change|unified_exec|write_stdin)$/i;
@@ -10,10 +11,11 @@ export function requireScopedTurn(turn, creating) {
   for (const { data } of turn.events) {
     if (data?.kind === 'tool_use') assert.ok(!native.test(data.name) && !data.input?.command, 'Unexpected native command');
   }
-  for (const tool of creating ? ['apps.create', 'workspace.write_files', 'workspace.build', 'apps.open'] : ['workspace.write_files']) {
+  for (const tool of creating ? ['apps.create', 'workspace.write_files', 'workspace.build', 'apps.open'] : [write]) {
     assert.ok(names.includes(tool), 'No successful delegated ' + tool);
   }
   assert.equal(names.filter(name => name === 'apps.create').length, Number(creating));
+  return names;
 }
 
 export async function requireHandset({ result, appId, revision, device, action,
@@ -58,14 +60,49 @@ export async function currentWeb(page, app, source) {
   return frame;
 }
 
-export async function verifyLanding({ page, result }, turn, { id, platform }) {
-  assert.equal(turn.input.id, undefined);
+export async function verifyLanding({ page, result }, turn, { id, platform, faces }, expectedScope) {
+  assert.equal(turn.input.id, expectedScope);
   const route = '/workspace?app=' + id + '&tab=preview' + (platform === 'expo' ? '&phone=1' : '');
   assert.ok(turn.events.some(e => e.kind === 'window' && e.data.type === 'navigate' && e.data.route === route), 'Missing agent landing');
   await page.waitForURL(url => url.pathname + url.search === route);
   result.evidence.push('Agent landed on ' + route);
   await page.getByRole('tabpanel', { name: 'Preview' }).waitFor();
-  if (platform === 'linked') assert.equal(await page.getByRole('tab', { name: 'Web', exact: true }).getAttribute('aria-selected'), 'true');
+  if (platform === 'linked' || faces?.web && faces.mobile) {
+    assert.equal(await page.getByRole('tab', { name: 'Web', exact: true }).getAttribute('aria-selected'), 'true');
+  }
+}
+
+/** Capture a working web-only app before the next prompt can change its manifest or sources. */
+export async function captureOriginalWeb(context, turn) {
+  const apps = await context.call('apps.list', {});
+  assert.equal(apps.length, 1);
+  const [app] = apps;
+  assert.equal(app.platform, 'react');
+  assert.deepEqual(app.faces, { web: true, mobile: false });
+  requireScopedTurn(turn, true);
+  await verifyLanding(context, turn, app);
+  const source = await context.call('workspace.read_source', { id: app.id });
+  assert.match(source.files['core/title.ts'], /Orchard/);
+  assert.ok(Object.entries(source.files).some(([path, text]) => path.startsWith('web/src/') && text.includes('core/title')));
+  const web = await currentWeb(context.page, app, source);
+  await web.getByRole('heading', { name: 'Orchard', exact: true }).waitFor();
+  return { ...source, id: app.id };
+}
+
+/** A grown React app keeps its platform. Prove the new face from the manifest, saved files and tool trace. */
+export function verifyAddedPhone({ app, before, after, turn }) {
+  assert.equal(app.id, before.id, 'The phone face must belong to the same app');
+  assert.equal(turn.input.id, before.id, 'The second turn must use the original app chat');
+  const names = requireScopedTurn(turn, false, { write: 'apps.add_face' });
+  assert.equal(names.filter(name => name === 'apps.add_face').length, 1);
+  assert.equal(app.platform, before.platform);
+  assert.notEqual(after.revision.revisionId, before.revision.revisionId, 'The phone face needs its own revision');
+  assert.deepEqual(app.faces, { web: true, mobile: true });
+  assert.deepEqual(appFaces(app.platform, after.files), app.faces);
+  assert.ok(JSON.parse(after.files['package.json']).dependencies.expo);
+  assert.match(after.files['mobile/src/App.tsx'], /from\s+['"]\.\.\/\.\.\/core\/title(?:\.ts)?['"]/);
+  const preserved = files => Object.fromEntries(Object.entries(files).filter(([path]) => /^(web|core)\//.test(path)));
+  assert.deepEqual(preserved(after.files), preserved(before.files), 'Adding a phone face rewrote web/ or core/');
 }
 
 // Observe the actual navigation before any fixture reload or face switch.

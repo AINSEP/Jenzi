@@ -46,10 +46,11 @@ test('dry-run plans every JSON file and admits OpenCode only with its exact mode
   assert.match(dry(...web, '--engine', 'agy', '--model', 'native-model-id'), /native-model-id/);
   assert.throws(() => dry('--scenario', 'evals/scenarios/picker.json', '--engine', 'agy', '--model', 'fixed'), /switch/);
   for (const engine of ['claude', 'antigravity']) {
-    for (const scenario of ['picker', 'phone-expo', 'both', 'create-and-edit']) {
+    for (const scenario of ['picker', 'phone-expo', 'both', 'create-and-edit', 'create-and-add-face']) {
       const output = dry('--scenario', 'evals/scenarios/' + scenario + '.json', '--engine', engine);
       assert.match(output, new RegExp(engine + ' CLI · headed'));
       if (scenario === 'picker') assert.match(output, /distinct-models/);
+      if (scenario === 'create-and-add-face') assert.match(output, /added-phone, preview, preserved-web-heading, ios-bundle, android-bundle/);
     }
   }
   assert.throws(() => dry(...web, '--engine', 'gemini'), /Unsupported eval engine/);

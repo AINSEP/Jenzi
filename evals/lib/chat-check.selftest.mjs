@@ -711,6 +711,36 @@ test('readQr reports a pre-existing alert on timeout but still fails on a new on
   await assert.rejects(pending, /New failure/);
 });
 
+test('phone creation requires saved screen content in this app, not just metadata or a reply', async () => {
+  const { checkCase } = await import('./checks.mjs');
+  const verify = files => checkCase({ result: { checked: [] }, profile: '/fixture', turns: [],
+    item: { checks: ['pocket-notes'] }, call: async tool => tool === 'apps.list'
+      ? [{ id: 'notes', platform: 'expo', name: 'Pocket Notes' }] : { files } });
+  await verify({ 'mobile/src/App.tsx': 'export default function App(){return <Text>Pocket Notes</Text>}' });
+  await assert.rejects(verify({ 'mobile/app.json': 'Pocket Notes', 'mobile/src/App.tsx': 'export default () => null' }), /Pocket Notes/);
+});
+
+test('adding a face requires the same app, a successful tool call, a real phone entry and unchanged web and core', async () => {
+  const { verifyAddedPhone } = await import('./journey.mjs');
+  const before = { id: 'notes', platform: 'react', revision: { revisionId: 'one' },
+    files: { 'web/index.html': 'web', 'web/src/App.jsx': 'web', 'core/title.ts': 'core', 'jenzi.json': '{"version":1,"faces":["web"]}' } };
+  const after = { platform: 'react', revision: { revisionId: 'two' }, files: { ...before.files,
+    'web/index.html': 'web', 'mobile/index.js': 'entry', 'mobile/src/App.tsx': "import { title } from '../../core/title';",
+    'package.json': '{"dependencies":{"expo":"fixture"}}', 'jenzi.json': '{"version":1,"faces":["web","mobile"]}' } };
+  const app = { id: 'notes', platform: 'react', faces: { web: true, mobile: true } };
+  const turn = { input: { id: 'notes' }, runs: [{ tools: [{ name: 'apps.add_face', is_error: 0 }] }], events: [] };
+  const verify = overrides => verifyAddedPhone({ app, before, after, turn, ...overrides });
+  verify({});
+  assert.throws(() => verify({ app: { ...app, id: 'replacement' } }), /same app/);
+  assert.throws(() => verify({ turn: { ...turn, runs: [{ tools: [{ name: 'apps.add_face', is_error: 1 }] }] } }), /apps.add_face/);
+  assert.throws(() => verify({ after: { ...after, revision: before.revision } }), /revision/);
+  for (const path of ['core/title.ts', 'web/src/App.jsx', 'mobile/src/App.tsx', 'jenzi.json']) {
+    const files = { ...after.files };
+    delete files[path];
+    assert.throws(() => verify({ after: { ...after, files } }), path);
+  }
+});
+
 test('history verification leaves a cold SDK download and first phone session uninterrupted', async () => {
   const { verifyHistory } = await import('./journey.mjs');
   let reloads = 0;
@@ -737,7 +767,7 @@ test('cold phone cases require a scoped SDK answer before the exact revision', {
   // Browser-only fixture. The real, scripted repair test above also exercises the shell and CLI boundary.
   const url = 'http://127.0.0.1:5830';
   for (const [id, platform, edit] of [
-    ['expo-notes', 'expo'], ['one-app-two-faces', 'linked'],
+    ['expo-notes', 'expo'], ['one-app-two-faces', 'linked'], ['web-adds-phone', 'react'],
     ['lobby-phone-then-app-chat', 'expo', true], ['lobby-both-beyond-the-starter', 'linked', true],
     ['phone-bundle-error', 'expo'],
   ]) await t.test(id, async () => {
@@ -780,7 +810,7 @@ test('cold phone cases require a scoped SDK answer before the exact revision', {
         </script>` });
     });
     await page.goto(url + '/workspace?app=' + id);
-    const source = { id, platform, revision: { revisionId: 'first' } };
+    const source = { id, platform, faces: { web: platform !== 'expo', mobile: true }, revision: { revisionId: 'first' } };
     await readyPhone(context, source, { prompted, timeoutMs: 3000 });
     if (edit) {
       await page.evaluate(linked => linked ? window.start('second') : window.offer('Restart', 'second'), platform === 'linked');

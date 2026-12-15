@@ -5,10 +5,10 @@ Run **one file at a time on the owner's Mac** from the Jenzi checkout. Every rea
 ## Before running
 
 - Use Node 24, the workspace's pinned pnpm and an installed Jenzi checkout. Install Chromium with `corepack pnpm -C apps/shell exec playwright install chromium` if needed.
-- Check that `codex login status` reports a ChatGPT login. The runner checks this too. It removes API key and token overrides from its process.
+- For Codex, check that `codex login status` reports a ChatGPT login. For Claude Code, Jenzi's inventory must report a successful local sign-in. Sign in to Antigravity with `agy` before its run. Its first turn may register Jenzi's MCP tools in the owner's `~/.gemini` configuration. The runner removes API key and token overrides from its process.
 - For the reviewed guidance bundles, use a sibling `../jini-se-plugin` checkout of AINSEP/Jini at `445510f911681f764dea21c0b885ee941a85bfb1`, or point `JENZI_AGENT_PLUGINS_DIR` at that revision's `packages/agent-plugins`.
 - Start below a one-minute load of 40. Above 40 the runner refuses to start and pauses between cases. Each case starts a disposable Jenzi profile outside the checkout with its own port range (5820–5829). Leave those ports free.
-- Chromium opens headed by default. The optional `--headless` flag keeps the same Mac-only restrictions. The driver chooses the local CLI and model in the chat UI, preferring `gpt-6.2-sol` when offered, otherwise the first concrete model. A dropped selection fails the case. There is no provider fallback.
+- Chromium opens headed by default. The optional `--headless` flag keeps the same Mac-only restrictions. The driver chooses the local CLI and model in the chat UI and reads the saved choice back before sending. For Codex it prefers `gpt-6.2-sol`, otherwise the first concrete model. A dropped selection fails the case. There is no provider fallback.
 - The creation checks can approve the standard Preview package or Expo download. Phone preview uses the local network. Use a trusted LAN and allow time for a cold SDK install.
 
 ## Mac commands
@@ -22,11 +22,14 @@ Choose **one** command. Wait for the report before starting another.
 | Create React and add a to-do in the preview | `node evals/run.mjs --scenario evals/scenarios/web-react.json --engine codex` |
 | Create an Expo app and fetch both native bundles | `node evals/run.mjs --scenario evals/scenarios/phone-expo.json --engine codex` |
 | Build both faces of one app, then edit a shared rule in a fresh linked app | `node evals/run.mjs --scenario evals/scenarios/both.json --engine codex` |
+| Create a React app and add a phone face to the same saved app | `node evals/run.mjs --scenario evals/scenarios/create-and-add-face.json --engine claude` |
 | Verify changed files, heading and computed colour | `node evals/run.mjs --scenario evals/scenarios/edit.json --engine codex` |
 | Repair a saved syntax error with **Fix it** | `node evals/run.mjs --scenario evals/scenarios/repair.json --engine codex` |
 | Load pinned skills and verify a resumed edit and build at low effort | `node evals/run.mjs --scenario evals/scenarios/guidance.json --engine codex` |
-| Switch between the first two Codex models in one chat | `node evals/run.mjs --scenario evals/scenarios/picker.json --engine codex` |
+| Switch between two concrete models in one chat | `node evals/run.mjs --scenario evals/scenarios/picker.json --engine agy` |
 | Answer a question without changing the seeded app | `node evals/run.mjs --scenario evals/scenarios/chat-only.json --engine codex` |
+
+The web, phone, Both, edit, create-and-edit, create-and-add-face, chat-only and picker cases accept `--engine claude` or `--engine antigravity` (alias `agy`). Outside the picker case, Claude requires Sonnet 5.5 at medium effort. Antigravity uses the CLI's concrete ID for a unique Gemini 4 Neon (High) label. To choose a different advertised Antigravity ID explicitly, add `--model <id>`. Missing or ambiguous choices block dispatch. The two-model picker case requires two concrete rows up front and rejects a fixed Antigravity override.
 
 The one OpenCode/Savant case is the checked-in one-turn `react-todo` web React case. It is headed, Mac-only, runs exactly one case, and is launched through the coordinator's canonical SubQ wrapper. The wrapper sources Jini's `ADS-memory/shared-lessons/tools/subq-lock.sh`, holds the steward slot, acquires with the case-bound app string, and exports the helper's own `SUBQ_LOCK_DIR`:
 

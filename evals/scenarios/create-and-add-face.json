@@ -1,0 +1,11 @@
+{
+  "budget": { "codex": 600, "claude": 600, "antigravity": 600 },
+  "cases": [{
+    "id": "web-adds-phone",
+    "turns": [
+      { "say": "Use the Jenzi tools to create one web-only React app called Orchard. Export its title Orchard from core/title.ts and import that shared title into the web screen for the heading. Save, build and open Preview. No phone face yet." },
+      { "say": "In the same app use apps.add_face once to add a phone face. Supply a real Expo screen in mobile/src/App.tsx that imports the existing title from ../../core/title and displays it. Leave web/ and core/ unchanged. Use standard Expo dependencies. Open Preview on Web so I can check both faces." }
+    ],
+    "checks": ["trace", "added-phone", "preview", "preserved-web-heading", "ios-bundle", "android-bundle"]
+  }]
+}
