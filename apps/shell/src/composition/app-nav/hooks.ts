@@ -21,11 +21,9 @@ export const mobileStoreFixture = (app: AppSummary) => typeof __JENZI_STORE_FIXT
 
 export function appSections(app: AppSummary, pathname: string, query: URLSearchParams): AppSection[] {
   const workspace = pathname === pagePaths.workspace;
-  const preview = workspace && query.get('tab') === 'preview';
   const sections: AppSection[] = [
-    { id: 'app-build', label: 'Build', href: workspacePath(app.id), icon: 'hammer-line', active: workspace && !preview },
+    { id: 'app-build', label: 'Build', href: workspacePath(app.id), icon: 'hammer-line', active: workspace },
     { id: 'app-design', label: 'Design', href: designPath(app.id), icon: 'palette-line', active: pathname === pagePaths.design },
-    { id: 'app-preview', label: 'Preview', href: workspaceLandingPath(app.id, 'Preview'), icon: 'eye-line', active: preview },
   ];
   // The Expo page (the phone QR) exists only for apps with a mobile face: Mobile and Both.
   if (!app.facesError && (app.faces ?? platformFaces(app.platform)).mobile) {
@@ -78,6 +76,9 @@ export function useAppNav({ apps, loading, activeApp, pathname, route, navigate 
   const switchApp = (value: string) => {
     if (value === allAppsValue) return navigate(pagePaths.apps);
     const next = apps.find(item => item.id === value);
+    if (next && pathname === pagePaths.workspace && query.get('tab') === 'preview') {
+      return navigate(workspaceLandingPath(next.id, 'Preview'));
+    }
     if (next) navigate(switchTarget(next, sections));
   };
   const options = [

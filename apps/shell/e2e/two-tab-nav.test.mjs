@@ -49,7 +49,8 @@ test('two-tab sidebar: Agent chat stays off the sidebar but opens from Dashboard
 
   const bookmark = await page('/agent-chat');
   await bookmark.getByRole('complementary', { name: 'Assistant' }).getByPlaceholder('Message Jenzi…').waitFor(visible);
-  assert.equal(bookmark.url(), url + '/agent-chat');
+  await bookmark.waitForURL(url + '/');
+  await bookmark.getByRole('complementary', { name: 'Assistant' }).getByPlaceholder('Message Jenzi…').waitFor(visible);
   await tab.screenshot({ path: join(scratchRoot, 'agent-chat-after.png') });
 });
 
@@ -80,16 +81,18 @@ test('two-tab sidebar: Jenzi holds the workshop, the app tab holds the selected 
   await tabs.getByRole('tab', { name: 'Chore Board', exact: true, selected: true }).waitFor(visible);
   await panel.getByText('Local', { exact: true }).waitFor(visible);
   await panel.locator('.jenzi-app-nav-name', { hasText: 'Chore Board' }).waitFor(visible);
-  assert.deepEqual(await linkNames(panel), ['Build', 'Design', 'Preview', 'Secrets', 'People', 'Content', 'Database', 'App settings'],
-    'A React app has Build, Design, Preview and Secrets, then its App admin rows');
+  assert.deepEqual(await linkNames(panel), ['Build', 'Design', 'Secrets', 'People', 'Content', 'Database', 'App settings'],
+    'A React app has Build, Design and Secrets, then its App admin rows');
   assert.equal(await panel.getByRole('link', { name: 'Build', exact: true }).getAttribute('aria-current'), 'page');
   assert.equal(await panel.getByRole('link', { name: 'Ship', exact: true }).count(), 0);
   await tab.getByRole('button', { name: 'Download web ZIP', exact: true }).waitFor(visible);
   assert.equal(await selectedTab(tabs), 'Chore Board');
   await panel.getByRole('link', { name: 'Build', exact: true }).click();
-  await panel.getByRole('link', { name: 'Preview', exact: true }).click();
+  assert.equal(await panel.getByRole('link', { name: 'Preview', exact: true }).count(), 0);
+  await tab.getByRole('tab', { name: 'Preview', exact: true }).click();
   await tab.waitForURL(url => url.searchParams.get('tab') === 'preview');
-  assert.equal(await panel.getByRole('link', { name: 'Preview', exact: true }).getAttribute('aria-current'), 'page');
+  await tab.getByRole('tabpanel', { name: 'Preview' }).waitFor(visible);
+  assert.equal(await panel.getByRole('link', { name: 'Build', exact: true }).getAttribute('aria-current'), 'page');
 
   // The app's Secrets are scoped to that app.
   await call('secrets.save', { name: 'JENZI_WIDE_TOKEN', value: 'one' });
@@ -109,7 +112,7 @@ test('two-tab sidebar: Jenzi holds the workshop, the app tab holds the selected 
   await main.getByRole('rowheader', { name: 'GARDEN_TOKEN', exact: true }).waitFor(visible);
   await panel.getByRole('link', { name: 'Build', exact: true }).click();
   await tab.waitForURL(url + '/workspace?app=' + apps.linked.id);
-  assert.deepEqual(await linkNames(panel), ['Build', 'Design', 'Preview', 'Expo', 'Secrets', 'People', 'Content', 'Database', 'App settings']);
+  assert.deepEqual(await linkNames(panel), ['Build', 'Design', 'Expo', 'Secrets', 'People', 'Content', 'Database', 'App settings']);
   // Owner 12-10: the app's "Expo" row opens the Expo page for this app, and the app tab stays selected.
   await panel.getByRole('link', { name: 'Expo', exact: true }).click();
   await tab.waitForURL(url + '/expo?app=' + apps.linked.id);
@@ -225,6 +228,9 @@ test('two-tab sidebar: the Jenzi tab opens the live Add-ons pages and none shows
     await tab.waitForURL(url + path);
     await main.getByRole('heading', { name: label, exact: true }).waitFor(visible);
     await control().waitFor(visible);
+    if (path === '/plugins' || path === '/agent-plugins') {
+      assert.equal(await main.getByRole('tab', { name: /Marketplace/ }).count(), 0);
+    }
     assert.equal(await main.getByText('Being built', { exact: true }).count(), 0);
     assert.equal(await row.getAttribute('aria-current'), 'page');
     assert.equal(await selectedTab(tabs), 'Jenzi', 'Add-ons pages keep the Jenzi tab');

@@ -150,7 +150,7 @@ export function useAppChatLinks(apps: readonly AppSummary[], openRoute: (route: 
  */
 export function useChatPage(pathname: string, route: string, openRoute: (route: string) => void, openChat: () => void) {
   const page = pathname === pagePaths.chat;
-  const [returnTo, setReturnTo] = useState<string>(pagePaths['agent-chat']);
+  const [returnTo, setReturnTo] = useState<string>(pagePaths.dashboard);
   useEffect(() => {
     if (!page) setReturnTo(route);
   }, [page, route]);
@@ -183,7 +183,10 @@ export function useShellDock(pathname: string, workspaceApp: AppSummary | undefi
     requestAnimationFrame(() => fabRef.current?.focus());
   }, [setChatOpen]);
   useEffect(() => {
-    if (pathname === '/agent-chat') openChat();
+    if (pathname !== pagePaths['agent-chat']) return;
+    openChat();
+    // Keep existing bookmarks, with one canonical Dashboard history entry and the same dock.
+    navigation.navigate({ base, routePath: pagePaths.dashboard }, { replace: true });
   }, [openChat, pathname]);
   const chatPage = pathname === pagePaths.chat;
   useEffect(() => {

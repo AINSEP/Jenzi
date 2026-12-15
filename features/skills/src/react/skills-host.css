@@ -6,6 +6,8 @@
   --jini-admin-space-3: var(--space-3);
   --jini-admin-space-4: var(--space-4);
 }
+/* The shared empty state repeats the Add a skill action already available in the visible tab strip. */
+.jini-skills-page .empty-state[role="status"] > .btn-primary { display: none; }
 /* Tovu's inline tabbed-dialog rules. Keep the stock aria-pressed buttons and full-width strip. */
 .jini-skills-page .jini-tabbed-dialog--inline .jini-tabbed-dialog-body {
   display: flex; flex-direction: column; min-width: 0;

@@ -20,8 +20,7 @@ export function PluginsPage(options: PluginsPanelOptions) {
   const view = usePluginsPanel(options);
   return <PluginRulesProvider rules={rules}>
     <TabBar ariaLabel={t('Plugin sections')} activeId={view.tab} onChange={view.selectTab}
-      tabs={pluginTabs.map(({ id, label, icon }) => ({ id, label: t(label), icon: <RemixIcon name={icon} size={16} />,
-        ...(id === 'marketplace' ? { tag: t('Soon'), disabled: true } : {}) }))} />
+      tabs={pluginTabs.map(({ id, label, icon }) => ({ id, label: t(label), icon: <RemixIcon name={icon} size={16} /> }))} />
     <div className="jenzi-plugins-body" role="tabpanel" aria-label={t(pluginTabs.find(item => item.id === view.tab)?.label ?? 'Installed')}>
       {view.error && <p className="page-error" role="alert">{view.error}</p>}
       {view.tab === 'add' ? <form className="jini-settings-section-card jenzi-plugin-install" onSubmit={view.submit}>

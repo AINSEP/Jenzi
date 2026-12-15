@@ -142,7 +142,7 @@ test('polish 2: normal startup never seeds the Probe face fixture', { timeout: 1
   assert.ok(!(await app.call('agent_plugins.list', {})).some(row => row.id === target));
 });
 
-test('installed Agent plugin rows align the eye and trash and use a neutral linked lock', { timeout: 120_000 }, async t => {
+test('installed Agent plugin rows align the eye, hide unavailable uninstall and use a neutral linked lock', { timeout: 120_000 }, async t => {
   const app = await openPluginsApp(t, { outsideRepoAgent: false });
   await app.call('plugins.install', { path: app.folder });
   await app.call('plugins.enable', { id: 'probe-widget' });
@@ -155,16 +155,15 @@ test('installed Agent plugin rows align the eye and trash and use a neutral link
   await lock.waitFor({ timeout: 12_000 });
   await rows.filter({ has: tab.getByRole('button', { name: /Inspect package files.*Zip Demo/ }) }).waitFor();
   assert.ok(await rows.count() >= 3, 'Include linked, standalone and bundled rows');
-  for (const [name, label] of [['eye', /^Inspect package files/], ['trash', /^Uninstall /]]) {
-    await t.test(`every ${name} shares the same x position down the list`, async () => {
-      const positions = await Promise.all((await rows.all()).map(async row => {
-        const box = await row.getByRole('button', { name: label }).boundingBox();
-        assert.ok(box, `Every row must show a ${name}`);
-        return box.x;
-      }));
-      assert.ok(Math.max(...positions) - Math.min(...positions) < 1, `${name} x positions differ: ${positions.join(', ')}`);
-    });
-  }
+  assert.equal(await tab.getByRole('button', { name: /^Uninstall/ }).count(), 0);
+  await t.test('every inspection button shares the same x position down the list', async () => {
+    const positions = await Promise.all((await rows.all()).map(async row => {
+      const box = await row.getByRole('button', { name: /^Inspect package files/ }).boundingBox();
+      assert.ok(box, 'Every row must offer inspection');
+      return box.x;
+    }));
+    assert.ok(Math.max(...positions) - Math.min(...positions) < 1, `Inspection x positions differ: ${positions.join(', ')}`);
+  });
   await t.test('the linked lock uses muted, not danger, ink', async () => {
     const colors = await lock.evaluate(button => {
       const ink = getComputedStyle(button.querySelector('svg')).color;
@@ -326,6 +325,12 @@ test('Agent plugins installs a ZIP, rejects unsafe archives and requires approva
     t.diagnostic(await tab.locator('main').innerText({ timeout: 2000 }).catch(() => '<no main>'));
     throw error;
   }
+  await row.getByRole('button', { name: /^Inspect package files/ }).click();
+  const files = tab.getByRole('dialog', { name: /Package files/ });
+  await files.waitFor();
+  assert.equal(await files.getByRole('button', { name: /Uninstall/ }).count(), 0);
+  await tab.keyboard.press('Escape');
+  await files.waitFor({ state: 'hidden' });
   const toolId = 'agent_plugins.uninstall';
   const pending = app.send(tab, [{ toolId, input: { id } }]);
   void pending.catch(() => {});

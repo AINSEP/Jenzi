@@ -52,7 +52,6 @@ export const agentPluginTabs = [
   { id: 'installed', label: 'Installed', icon: 'stack-line' },
   { id: 'downloaded', label: 'Downloaded', icon: 'download-line' },
   { id: 'add', label: 'Add a plugin', icon: 'upload-line' },
-  { id: 'marketplace', label: 'Marketplace', icon: 'store-2-line' },
 ] as const;
 
 export function useAgentPluginsPanel(client: AgentPluginsClient, onRefresh?: (listener: () => void) => () => void) {
@@ -61,13 +60,12 @@ export function useAgentPluginsPanel(client: AgentPluginsClient, onRefresh?: (li
   const [expanded, setExpanded] = useState<string>();
   const [inspected, setInspected] = useState<AgentPluginRow>();
   const [folder, setFolder] = useState('');
-  const [removal, setRemoval] = useState<AgentPluginRow>();
   const fileInput = useRef<HTMLInputElement>(null);
   const installed = () => { setFolder(''); setTab('installed'); };
   return {
-    ...plugins, tab, expanded, inspected, folder, removal, fileInput, setFolder, setInspected,
+    ...plugins, tab, expanded, inspected, folder, fileInput, setFolder, setInspected,
     rows: tab === 'downloaded' ? plugins.rows.filter(row => row.origin === 'operator-installed') : plugins.rows,
-    selectTab: (id: string) => { if (agentPluginTabs.some(tab => tab.id === id && tab.id !== 'marketplace')) setTab(id); },
+    selectTab: (id: string) => { if (agentPluginTabs.some(tab => tab.id === id)) setTab(id); },
     toggleExpanded: (id: string) => setExpanded(current => current === id ? undefined : id),
     async submit(event: FormEvent) {
       event.preventDefault();
@@ -84,13 +82,6 @@ export function useAgentPluginsPanel(client: AgentPluginsClient, onRefresh?: (li
       }
       try { if (await plugins.installZip(file.name, new Uint8Array(await file.arrayBuffer()))) installed(); }
       catch (error) { plugins.fileError(describe(error)); }
-    },
-    requestRemove: setRemoval,
-    cancelRemove: () => setRemoval(undefined),
-    async confirmRemove() {
-      if (!removal) return;
-      await plugins.uninstall(removal.pluginId);
-      setRemoval(undefined);
     },
   };
 }

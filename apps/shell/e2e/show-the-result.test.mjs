@@ -157,7 +157,7 @@ test('scripted agent finishes on its saved result, once and only in the caller',
   const lobbyResult = await send(lobby, [
     context, reference, open({ id }), open({ appId: id, boardId: board.id, screenId: screen.id }),
   ], 'Open the Design result from lobby chat');
-  assert.equal(toolOutput(lobbyResult.results[0], context.toolId).page, 'agent-chat');
+  assert.equal(toolOutput(lobbyResult.results[0], context.toolId).page, 'dashboard');
   assert.equal(JSON.parse(toolOutput(lobbyResult.results[1], reference.toolId).guidance).page, 'design');
   assert.deepEqual(nav(lobbyResult.events), [{ type: 'navigate', actor: 'agent', route: designRoute + '&screen=' + screen.id }]);
   await lobby.waitForURL(url + designRoute + '&screen=' + screen.id);

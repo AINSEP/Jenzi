@@ -271,6 +271,8 @@
 }
 :is(.jini-plugin-icon-btn, .jini-agent-plugin-icon-btn):hover:not(:disabled) { background: var(--surface-2); color: var(--fg); }
 .jini-agent-plugin-icon-btn:disabled { opacity: .5; cursor: default; }
+/* Jini reserves a disabled trash button with no host opt-out. Keep the linked lock and Inspect available. */
+.jini-agent-plugin-icon-btn:disabled[aria-describedby="jenzi-agent-plugins-uninstall-note"] { display: none; }
 .jini-plugin-row-detail, .jini-agent-plugin-row-detail { display: grid; gap: 10px; padding: 2px 17px 16px 63px; }
 :is(.jini-plugin-row-detail, .jini-agent-plugin-row-detail)[hidden] { display: none; }
 .jini-plugin-row-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; }

@@ -137,6 +137,8 @@ test('Skills UI installs a GitHub fixture only after confirmation', { timeout: 1
   const tab = await page('/addons/skills', { waitUntil: 'commit' });
   await skillsHeading(tab).waitFor();
   await waitFor(addTab(tab));
+  await waitFor(tab.getByText('No skills installed yet', { exact: true }));
+  assert.equal(await tab.getByRole('button', { name: 'Add a skill', exact: true }).count(), 1);
   await addTab(tab).click();
   await tab.getByLabel('GitHub URL', { exact: true }).fill(githubUrl);
   await tab.getByRole('button', { name: 'Add from GitHub', exact: true }).click();

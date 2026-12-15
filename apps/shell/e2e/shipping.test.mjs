@@ -544,12 +544,17 @@ test('publishes the approved static revision and reports only verified live', { 
   const live = workspace.getByRole('link', { name: verified.url, exact: true });
   await live.waitFor({ timeout: 5000 });
   assert.equal(await live.getAttribute('href'), verified.url);
+  const callCount = github.calls.length;
   await workspace.reload();
   await live.waitFor();
   const sibling = await fx.call('apps.create', { name: 'Unpublished', platform: 'react' });
   await workspace.goto(fx.url + '/workspace?app=' + sibling.id);
   await workspace.getByRole('button', { name: 'Download web ZIP' }).waitFor();
   assert.equal(await live.count(), 0);
+  await workspace.goBack();
+  await live.waitFor();
+  assert.equal(await live.getAttribute('href'), verified.url);
+  assert.equal(github.calls.length, callCount, 'Opening a workspace must not contact GitHub');
   assert.equal(toolOutput(await decide(await plan(), 'Deny'), publish).published, false);
   assert.equal(github.writeRoutes().filter(route => route.includes('/git/refs')).length, 1);
   const visitor = await fx.page();

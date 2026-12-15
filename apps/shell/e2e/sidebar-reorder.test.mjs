@@ -171,7 +171,7 @@ test('Dragging a Jenzi sidebar link changes only the Jenzi sidebar order', { tim
   await appTab.waitFor(visible);
   assert.equal(await appTab.getAttribute('aria-selected'), 'true');
   const appOrder = await order(nav);
-  assert.deepEqual(appOrder, ['Build', 'Design', 'Preview', 'Secrets', 'People', 'Content', 'Database', 'App settings']);
+  assert.deepEqual(appOrder, ['Build', 'Design', 'Secrets', 'People', 'Content', 'Database', 'App settings']);
   await jenziTab.click();
   await dragAppsAboveDashboard(page, nav);
   await waitForOrder(nav, ['Apps', 'Dashboard']);

@@ -66,7 +66,6 @@ export const pluginTabs = [
   { id: 'installed', label: 'Installed', icon: 'stack-line' },
   { id: 'downloaded', label: 'Downloaded', icon: 'download-line' },
   { id: 'add', label: 'Add a plugin', icon: 'upload-line' },
-  { id: 'marketplace', label: 'Marketplace', icon: 'store-2-line' },
 ] as const;
 
 export interface PluginsPanelOptions {
@@ -110,7 +109,7 @@ export function usePluginsPanel({ client, surfaces, focusedId, onRefresh }: Plug
   return {
     ...state, tab, focusedId, expanded, folder, inspected, removal, selectSurface,
     views: active?.views ?? [], surface: active?.views.find(view => view.id === viewId) ?? active?.views[0], surfaceError: active?.error,
-    selectTab: (id: string) => { if (pluginTabs.some(tab => tab.id === id && tab.id !== 'marketplace')) setTab(id); },
+    selectTab: (id: string) => { if (pluginTabs.some(tab => tab.id === id)) setTab(id); },
     setFolder, inspect, closeInspect: () => inspect(undefined),
     toggleExpanded: (id: string) => setExpanded(current => current === id ? undefined : id),
     toggle: controller.toggle,
