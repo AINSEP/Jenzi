@@ -182,3 +182,18 @@ Work through these in order. Commit as you go with `Root:` lines. Verify in clou
     - Add a "Run tests" button next to "Run build" and a `workspace.run_tests` agent tool. They run whatever tests exist, with the app's own runner, and say "No tests yet" when there are none.
     - At the point where an app is "finished", for example when it reaches the development-build / Expo build step, show ONE gentle suggestion: "Want tests before you build? (unit, integration, e2e)". Tests are written only when the user asks.
     - PARKED: visual-regression tests.
+12. Code rules in every app (owner 12-14). The Stillwave check found positional arguments everywhere, e.g. `shuffleOrder(ids, firstId, rand)` and `peaksFrom(samples, bars)`, and no lint setup at all.
+    5 Whys:
+    - The rules are prose only, in software-engineering/references/implementation.md.
+    - That prose is conditional: "where the repository follows that convention". A new app has no convention, so it is skipped.
+    - The starter ships no lint tooling, so nothing catches it.
+    Root: the starter has no enforcement. Layer: Jenzi starter plus Jini guide wording.
+    Fix:
+    - Each new app's starter gets devDependencies, which are never shipped in the app bundle:
+      - eslint + eslint-plugin-sonarjs (cognitive complexity), copying the rule values in Jini/eslint.config.mjs;
+      - oxlint;
+      - dependency-cruiser with no-circular, as in Jini/.dependency-cruiser.mjs;
+      - a lint rule for function shape: at most 2 params on exported functions, `(required, optional)` objects.
+    - Add a "Check code" button and a `workspace.check_code` agent tool that run them, plus a `check` script in the app's package.json.
+    - The how-jenzi-works guide tells the agent to run check_code before saying it's done, and to fix what it reports.
+    - Ask the Jini steward, via the shared-lessons inbox, to drop "where the repository follows that convention" for new code. Do NOT rewrite Stillwave now. Existing apps get the tooling when they are opened, with an "Add code checks" prompt.
