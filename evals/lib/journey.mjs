@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline/promises';
 import { randomUUID } from 'node:crypto';
 import { appFaces } from '../../features/apps/src/contract.ts';
 
-export function requireScopedTurn(turn, creating, { write = 'workspace.write_files' } = {}) {
+export function delegatedTools(turn) {
   const tools = turn.runs.flatMap(run => run.tools);
   const names = tools.filter(tool => !tool.is_error).map(tool => tool.name);
   const native = /^(?:bash|shell|exec_command|command_execution|apply_patch|write|edit|multiedit|file_change|unified_exec|write_stdin)$/i;
@@ -11,6 +11,11 @@ export function requireScopedTurn(turn, creating, { write = 'workspace.write_fil
   for (const { data } of turn.events) {
     if (data?.kind === 'tool_use') assert.ok(!native.test(data.name) && !data.input?.command, 'Unexpected native command');
   }
+  return names;
+}
+
+export function requireScopedTurn(turn, creating, { write = 'workspace.write_files' } = {}) {
+  const names = delegatedTools(turn);
   for (const tool of creating ? ['apps.create', 'workspace.write_files', 'workspace.build', 'apps.open'] : [write]) {
     assert.ok(names.includes(tool), 'No successful delegated ' + tool);
   }

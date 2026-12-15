@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { loadavg } from 'node:os';
-import { basename } from 'node:path';
+import { basename, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { opencodeEvalModel } from '../features/chat/src/contract.ts';
 import { assertPagesPlan, releaseScenario } from './lib/pages-plan.mjs';
@@ -30,15 +30,21 @@ async function main() {
     if (values.model !== undefined) assert.ok(/^[\w./-]{1,130}$/.test(values.model), 'Pass one exact agy model ID');
   } else assert.equal(values.model, undefined, '--model is only used for OpenCode or Antigravity');
   const plan = JSON.parse(await readFile(file, 'utf8'));
+  const scenario = basename(file, '.json');
+  const testApp = scenario === 'test-app';
+  if (testApp) {
+    const { checkPlan } = await import('./lib/test-app-plan.mjs');
+    assert.equal(resolve(file), resolve(import.meta.dirname, 'scenarios/test-app.json'), 'Use the checked-in Test App scenario path');
+    checkPlan(plan, values);
+  }
   const seconds = plan.budget?.[engine];
   assert.ok(Number.isSafeInteger(seconds) && seconds > 0, `Expected a positive budget.${engine} in seconds`);
   assert.ok(plan.cases.length && new Set(plan.cases.map(c => c.id)).size === plan.cases.length, 'Expected unique cases');
   for (const item of plan.cases) {
-    assert.ok(item.id && item.turns.length >= 1 && item.turns.length <= 3 && item.turns.every(t => t.say?.trim()));
+    assert.ok(item.id && item.turns.length >= 1 && item.turns.length <= (testApp ? 8 : 3) && item.turns.every(t => t.say?.trim()));
     assert.ok(item.checks.length && item.checks.includes('trace'), 'Each case must check its trace');
     if (engine === 'antigravity' && values.model) assert.ok(item.turns.every(turn => !turn.model), 'A pinned agy model cannot switch models');
   }
-  const scenario = basename(file, '.json');
   assertPagesPlan(scenario, plan.cases);
   if (scenario === releaseScenario) assert.ok(!values.headless, 'Pages release requires a human at the headed owner window');
   // OpenCode is bound to the one checked-in case. Per-turn model or effort
@@ -50,6 +56,13 @@ async function main() {
   }
   const headless = values.headless ?? false;
   if (values['dry-run']) {
+    if (testApp) {
+      const { rotation } = await import('./lib/test-app-plan.mjs');
+      console.log('Dry run · test-app · antigravity → claude (Sonnet 5.5 medium) → codex CLI · headed');
+      console.log('Checks · trace, test-only board review, preview captures, QR + iOS/Android, undo, restore, ZIP, fake GitHub and EAS, failed turn');
+      for (const [index, turn] of plan.cases[0].turns.entries()) console.log(turn.step, rotation(index), turn.say);
+      return;
+    }
     console.log(`Dry run · ${scenario} · ${engine} CLI · ${headless ? 'headless' : 'headed'} · ${seconds}s per turn`);
     if (engine === 'opencode') {
       console.log(`Model · ${opencodeEvalModel} (exact; no default fallback)`);
@@ -87,7 +100,7 @@ async function main() {
     if (/(?:_API_KEY|_AUTH_TOKEN|_OAUTH_TOKEN|_ACCESS_TOKEN|_SECRETS_KEY)$/.test(key)) delete process.env[key];
   }
   const { run } = await import('./lib/run-suite.mjs');
-  process.exit(await run({ scenario, engine, headless, seconds, cases: plan.cases, model: values.model,
+  process.exit(await run({ scenario, engine, headless, seconds, budget: plan.budget, cases: plan.cases, model: values.model,
     subqCredential, subqKeySet: Boolean(subqCredential) }));
 }
 

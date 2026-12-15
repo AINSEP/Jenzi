@@ -207,7 +207,9 @@ async function runCase(dir, run, item, { headless, seconds, engine, model, admis
     }
     Object.assign(process.env, { JENZI_PORT: '5820', JENZI_PORT_RANGE: '5820-5829', JENZI_CDP_PORT: 'off',
       JENZI_SHELL_DATA_DIR: profile, JENZI_TRACE_SQLITE: run.trace, JENZI_TRACE_SCENARIO: scenario });
-    shell = await startShell({ engineCredentials, scopedWorkspace: true });
+    const testApp = run.scenario === 'test-app'
+      ? await (await import('./test-app.mjs')).testAppFixture({ profile, scratch, item }) : undefined;
+    shell = await startShell({ engineCredentials, scopedWorkspace: true, ...testApp?.options });
     const { call, request } = shellTools(shell);
     const agents = await call('agent.inventory', {});
     const page = await check.page();
@@ -216,9 +218,10 @@ async function runCase(dir, run, item, { headless, seconds, engine, model, admis
     // Inventory and page setup are waits too: the canonical boundary must hold
     // immediately before the one live case.
     admission?.revalidate();
+    const context = { item, result, engine, agents, requestedModel: model, page, call, request, url: shell.url, trace, profile, scratch, seconds };
     await Promise.race([
       watchApprovals(page, result.approvals, { allowDownloads, humanRelease: item.seed === 'release' }),
-      exercise({ item, result, engine, agents, requestedModel: model, page, call, request, url: shell.url, trace, profile, scratch, seconds }),
+      testApp ? testApp.exercise(context) : exercise(context),
     ]);
   } catch (error) { failure = error; }
   finally {
@@ -235,6 +238,13 @@ export async function run(options) {
   const opencode = options.engine === 'opencode';
   assert.ok(Object.hasOwn(preferredModels, options.engine) && process.platform === 'darwin' && !process.env.CI && !process.env.GITHUB_ACTIONS,
     'Only the owner’s Mac can run these evals');
+  if (options.scenario === 'test-app') {
+    const { checkPlan } = await import('./test-app-plan.mjs');
+    assert.equal(options.engine, 'codex', 'Test App includes the Codex login preflight');
+    assert.equal(options.seconds, options.budget?.codex);
+    checkPlan({ cases: options.cases, budget: options.budget },
+      { headless: options.headless, model: options.model });
+  }
   if (opencode) {
     assert.equal(options.model, opencodeEvalModel, `OpenCode evals require the exact model ${opencodeEvalModel}`);
     assert.equal(options.headless, false, 'OpenCode evals run headed only');
@@ -262,7 +272,8 @@ export async function run(options) {
   const root = resolve(import.meta.dirname, '../../ADS-memory/.local-artifacts/evals');
   await mkdir(root, { recursive: true });
   const dir = await mkdtemp(join(root, new Date().toISOString().replaceAll(':', '-') + '-'));
-  const run = { scenario: options.scenario, engine: options.engine, trace: join(dir, 'trace.sqlite'),
+  const run = { scenario: options.scenario, engine: options.scenario === 'test-app' ? 'antigravity → claude → codex' : options.engine,
+    trace: join(dir, 'trace.sqlite'),
     cliVersion, cases: [] };
   console.log('Results:', dir);
   for (const item of options.cases) {

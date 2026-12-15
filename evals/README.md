@@ -11,6 +11,18 @@ Run **one file at a time on the owner's Mac** from the Jenzi checkout. Every rea
 - Chromium opens headed by default. The optional `--headless` flag keeps the same Mac-only restrictions. The driver chooses the local CLI and model in the chat UI and reads the saved choice back before sending. For Codex it prefers `gpt-6.2-sol`, otherwise the first concrete model. A dropped selection fails the case. There is no provider fallback.
 - The creation checks can approve the standard Preview package or Expo download. Phone preview uses the local network. Use a trusted LAN and allow time for a cold SDK install.
 
+## Test App
+
+The real Test App run is **on hold pending owner authorization**. Do not run it locally or in CI. The planning command `node evals/run.mjs --scenario evals/scenarios/test-app.json --dry-run` prints the order without inventory, login, browser or model calls.
+
+The fixed, headed scenario uses one disposable profile and one app. It preflights all three engines and requires the linked starter’s Expo web modules before the first paid turn. Antigravity uses the advertised ID for Gemini 4 Neon (High), Claude uses `claude-sonnet-5-5` with medium effort and Codex prefers `gpt-6.2-sol` with the first concrete model as its fallback. Eight paid turns would cycle through those engines in that order. Each turn checks the saved picker, outgoing selection and successful SQLite engine and model trace. Effort is checked on the saved and submitted selection. There is no engine override.
+
+The first turn creates an empty React app and two Design mockups. The test-only reviewer checks the rendered headings, buttons and colors, then ties the screenshot hashes to the app, board revision and empty source revision. A change before the build invalidates that acknowledgment. It grants no owner permissions. Later checks inspect the working counter and Reset button, compare the stored PNG colors against the same mockup palette, preserve the web face on phone addition, fetch iOS and Android bundles from the decoded LAN QR, and inspect shared imports. A real run can use the existing one-time Expo SDK download card. The phone image comes from Expo web at 390 × 844 in an offline Chromium context. These checks establish neither handset behavior nor pixel-perfect visual equivalence.
+
+The remaining checks inspect Diff, undo and restore source bytes, unpack the web ZIP, and compare the whole source with an in-memory GitHub repository. The isolated fixture sets up a dev-client manifest and an Android package before asking the real Expo dialog to start one fake build. Only generated placeholder secrets and injected fake provider transports are used. There is no remote push, publication or Expo quota use. The last case sends an over-limit folder list and checks the real rejection reason and retry hint in chat before dispatch. The report records steps 0–13 separately.
+
+CI runs `evals/lib/test-app.selftest.mjs` with no paid calls. It exercises plan and review guards, fake backup evidence, and a sandboxed browser path from mockup review through a seeded app’s restore, ZIP, fake providers and failed turn. It does not run the paid rotation, the QR or native bundle checks.
+
 ## Mac commands
 
 Choose **one** command. Wait for the report before starting another.

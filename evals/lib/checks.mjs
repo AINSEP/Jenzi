@@ -171,7 +171,7 @@ export async function readyPhone({ page, result, item, url }, source, options) {
   await checkedPanel(page, revision, options);
 }
 
-async function currentPhone(context, source, options) {
+export async function currentPhone(context, source, options) {
   const { page, result } = context;
   const revision = source.revision.revisionId;
   await readyPhone(context, source, options);
@@ -202,7 +202,7 @@ export async function phoneCheckpoint(context, source, first) {
   return source.revision.revisionId;
 }
 
-async function checkBundle(qr, platform) {
+export async function checkBundle(qr, platform) {
   const { bundleUrl } = await openManifest(qr, platform);
   assert.equal(bundleUrl.searchParams.get('platform'), platform);
   const res = await fetch(bundleUrl, { headers: nativeHeaders(platform), signal: AbortSignal.timeout(90_000), redirect: 'error' });
