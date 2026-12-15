@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { preview as serveStatic } from 'vite';
 import {
   createExpoPreview, createPreviewBuildCache, ExpoSetupRequired, isLinkedScaffold, isLinkedSourcePath, linkedLayout, linkedStarterFiles,
-  compileReactAssets, renderReactPreview, renderVuePreview, type ExpoPreviewRuntime, type LinkedPreviewListeners,
+  compileReactAssets, expoWebCapture, renderReactPreview, renderVuePreview, type ExpoPreviewRuntime, type LinkedPreviewListeners,
 } from '@jenzi/preview/server';
 import { listenTcp, type PortPlan } from '../../port-plan.ts';
 import { bindExpoPhoneRuntime } from '../phone-runtime.ts';
@@ -21,6 +21,14 @@ import type { WorkspacePreviewHost, WorkspacePreviewPort } from '../../projects.
 export { buildCheck, ExpoSetupRequired, expoRegistry, InvalidBoardCommand, observePreview, type LinkedPreviewListeners } from '@jenzi/preview/server';
 
 const linkedTemplate = fileURLToPath(new URL('../../../../../examples/linked-task-list/', import.meta.url));
+
+/** Phone shots build from the mobile entry, even when an unrelated web face is available. */
+export async function phoneCaptureHtml(expo: ExpoPreviewRuntime<Board>, files: Record<string, string>, screen?: string) {
+  const legacy = sourceLayout(Object.keys(files)) === 'src';
+  const { mobile, core } = linkedLayout(files);
+  return expoWebCapture({ files, modules: await expo.linked.sdkModules(), screen,
+    entry: legacy ? 'src/App.tsx' : mobile + '/src/App.tsx', core: legacy ? 'src/rules/' : core + '/' });
+}
 const shellRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const vueRuntime = new URL('../../assets/vue/vue.runtime.esm-browser.prod.js', import.meta.url);
 export const provisionLinkedStarter = () => linkedStarterFiles(linkedTemplate);

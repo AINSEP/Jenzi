@@ -17,7 +17,7 @@ import { integrationToolCatalog, type bindIntegrations } from './composition/sli
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { LocalAccessPolicy } from './local-access.ts';
 import { randomBytes } from 'node:crypto';
-import { bindExpoPreview, bindWorkspacePreview, buildCheck, ExpoSetupRequired, InvalidBoardCommand, stopLivePhonePreview, type LinkedPreviewListeners } from './composition/slices/preview.ts';
+import { bindExpoPreview, bindWorkspacePreview, buildCheck, ExpoSetupRequired, InvalidBoardCommand, phoneCaptureHtml, stopLivePhonePreview, type LinkedPreviewListeners } from './composition/slices/preview.ts';
 import { bindAppDirectory } from './composition/slices/apps.ts';
 import { bindSecrets } from './composition/slices/secrets.ts';
 import { createAppearance } from './composition/slices/appearance.ts';
@@ -412,6 +412,29 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     return apps.create(name, platform(input.platform) ?? 'react');
   }
 
+  /** Bind the shot to trusted workspace state, never a model-provided URL, revision or window. */
+  async function captureDesignPreview(id: string, input: Record<string, unknown>, signal: AbortSignal, scope?: AgentToolScope) {
+    if (scope && !scope.windowId) throw new BadRequest('Use the chat in this app’s desktop window to capture Preview.');
+    if (input.face !== undefined && input.face !== 'web' && input.face !== 'phone') throw new BadRequest('Choose web or phone.');
+    const screen = input.screen === undefined ? undefined : string(input.screen, 64);
+    if (screen !== undefined && !/^[a-zA-Z0-9_-]{1,64}$/.test(screen)) throw new BadRequest('Use an app screen ID, never a URL.');
+    const source = await projects.readSource(id, signal);
+    if (scope?.workspace && !sameRepairRevision(source.revision, scope.workspace.snapshot.revision)) {
+      throw new BadRequest('The source changed. Use workspace.read before capturing it.');
+    }
+    const phone = input.face === 'phone';
+    if (!appFaces(source.platform, source.files)[phone ? 'mobile' : 'web']) throw new BadRequest('This app has no such face.');
+    if (!phone && asksToStay(scope?.userMessage ?? '') && scope?.pageContext?.tab !== 'preview') {
+      throw new BadRequest('Capture requires opening Preview. The owner asked to stay on this page.');
+    }
+    const phoneHtml = phone ? await phoneCaptureHtml(expo, source.files, screen) : undefined;
+    signal.throwIfAborted();
+    return design.dispatch('design.preview.capture', id, input, signal, scope?.designTurn, {
+      windowId: scope?.windowId, revision: source.revision.revisionId, phoneHtml, screen,
+      current: async () => sameRepairRevision((await projects.readSource(id, signal)).revision, source.revision),
+    });
+  }
+
   function dispatch<K extends keyof Operations>(tool: K, input: Operations[K]['input'], signal: AbortSignal): Promise<Operations[K]['output']>;
   function dispatch(tool: unknown, input: Record<string, unknown>, signal: AbortSignal): Promise<unknown>;
   async function dispatch(tool: unknown, input: Record<string, unknown>, signal: AbortSignal) {
@@ -419,6 +442,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (isShippingTool(tool)) return shipping.dispatch(tool, input, signal);
     if (isPluginsTool(tool)) return plugins.dispatch(tool, input);
     if (isAgentPluginTool(tool)) return agentPlugins.dispatch(tool, input);
+    if (tool === 'design.preview.capture') return captureDesignPreview(designId(input.id, 'app'), input, signal);
     if (typeof tool === 'string' && tool.startsWith('design.')) return design.dispatch(tool, designId(input.id, 'app'), input, signal);
     switch (tool) {
       case 'observability.status': return observability.status();
@@ -689,6 +713,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       }
       return { status: status === 'stopped' ? 'pending' : status, route: workspacePhonePath(id) };
     }
+    if (tool === 'design.preview.capture') return captureDesignPreview(workspace.id, input, signal, scope);
     if (tool === 'design.screen.read') return design.readForAgent(workspace.id, args, signal);
     if (typeof tool === 'string' && isDesignTool(tool)) return design.dispatch(tool, workspace.id, args, signal, scope.designTurn);
     const scopedInput = { ...input, id: workspace.id, revision: workspace.snapshot.revision };

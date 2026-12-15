@@ -26,10 +26,38 @@ async function setup() {
 test('design.preview.capture is an agent tool and design.preview.poll is not', () => {
   const tool = designCapabilities['design.preview.capture'];
   expect(tool.risk).toBe('write');
-  expect(Object.keys(tool.properties).sort()).toEqual(['boardId', 'name']);
+  expect(Object.keys(tool.properties).sort()).toEqual(['boardId', 'face', 'name', 'screen']);
+  expect(tool.properties.face.enum).toEqual(['web', 'phone']);
   expect(tool.required).toEqual(['boardId']);
   expect(tool.description).toMatch(/Preview/);
   expect('design.preview.poll' in designCapabilities).toBe(false);
+});
+
+test('only the initiating window can claim an auto-open job and a changed revision prevents storage', async () => {
+  const { tools, signal, boardId } = await setup();
+  const target = { windowId: 'window-one', revision: 'first', current: async () => false };
+  const result = tools.previewShots.request(appId, boardId, 'Stale', signal, target);
+  expect(tools.previewShots.poll(appId, 'other', false, 'window-two')).toBeNull();
+  expect(tools.previewShots.poll('app-two', 'other', false, target.windowId)).toBeNull();
+  const work = tools.previewShots.poll(appId, 'right', false, target.windowId);
+  expect(work?.revision).toBe('first');
+  await tools.previewShots.complete(work!.requestId, 'wrong', Readable.from([png]), signal);
+  await tools.previewShots.complete(work!.requestId, 'right', Readable.from([png]), signal);
+  await expect(result).rejects.toThrow(/changed/);
+  const board = await tools.dispatch('design.board.open', appId, { boardId }, signal) as { assets?: unknown[] };
+  expect(board.assets ?? []).toEqual([]);
+});
+
+test('a phone capture rejects a non-phone PNG without adding a board asset', async () => {
+  const { tools, signal, boardId } = await setup();
+  const target = { windowId: 'window-one', revision: 'first', phoneHtml: '<div>Phone</div>', current: async () => true };
+  const result = tools.previewShots.request(appId, boardId, 'Phone', signal, target);
+  const work = tools.previewShots.poll(appId, 'desktop', false, target.windowId);
+  expect(work?.phoneHtml).toBe(target.phoneHtml);
+  await tools.previewShots.complete(work!.requestId, 'desktop', Readable.from([png]), signal);
+  await expect(result).rejects.toThrow(/390 × 844/);
+  const board = await tools.dispatch('design.board.open', appId, { boardId }, signal) as { assets?: unknown[] };
+  expect(board.assets ?? []).toEqual([]);
 });
 
 test('without an open preview it tells the agent to open the preview first', async () => {

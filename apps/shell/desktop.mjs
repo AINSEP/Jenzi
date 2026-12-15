@@ -6,6 +6,7 @@ import { bindMemoryHost } from './composition/desktop/memory-host.ts';
 import { bindDesktopMemory } from './composition/desktop/memory-sampler.ts';
 import { bindSpeechHost } from './composition/desktop/speech-host.ts';
 import { bundleOwnerPreload } from './composition/desktop/owner-preload.mjs';
+import { capturePhone } from './composition/desktop/phone-capture.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { createAppWindow } from '@jini-ai/desktop-host/electron/windows';
@@ -155,6 +156,13 @@ function bindPreviewWindows(shell, { ownerPreload, speechPort, isQuitting }) {
   ipcMain.handle('jenzi:preview:current', (event) => {
     if (!fromOwner(event)) throw new Error('Invalid preview request.');
     return preview?.appId;
+  });
+  ipcMain.handle('jenzi:preview:capture-phone', async (event, appId, html, screen) => {
+    const ownsApp = () => fromOwner(event) && new URL(event.sender.getURL()).searchParams.get('app') === appId;
+    if (typeof appId !== 'string' || !appIdPattern.test(appId) || !ownsApp()) throw new Error('Invalid phone capture window.');
+    const png = await capturePhone(html, screen);
+    if (!ownsApp()) throw new Error('The active app changed.');
+    return png;
   });
   // The agent's Design screenshot of the preview: real pixels from the window that shows it.
   ipcMain.handle('jenzi:preview:capture', async (event, rect) => {

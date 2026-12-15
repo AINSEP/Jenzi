@@ -1,4 +1,5 @@
 export { createPreviewBuildCache } from './build-cache.ts';
+export { expoWebCapture } from './expo-web-capture.ts';
 export { buildCheck } from '../build-check.ts';
 export { observePreview } from './observation.ts';
 export { compileReactAssets, renderReactPreview, renderVuePreview } from './render.ts';

@@ -12,6 +12,8 @@ This guide is Jenzi's playbook: how Jenzi works, a routing table from each reque
 
 Use typed Jenzi tools to drive the shell and save fields. Use `shell.page_context` to read the calling window's route, app, tab and selection as of send time.
 
+Cite app files with app-relative Markdown links such as [Player.jsx](web/src/Player.jsx#L79-L80). Keep local filesystem paths and `file://` URLs out of chat.
+
 **App kinds and Preview.** Every app has a kind, and Preview works by kind (owner 12-10). Read `faces` from `apps.list` when present, otherwise use the platform.
 - Use `apps.add_face` in the app workspace to add a missing `web` or `mobile` face without changing shared code or the original face. Send the new face's real screens as `files` (its entry `mobile/src/App.tsx` or `web/src/App.jsx` plus the rest, all under that face's `src/`, built on `core/`); the tool never saves a placeholder.
 - Use `apps.move_feature` in the original app's chat to extract just one feature into a new app and leave the source app unchanged. Read `workspace.read` with `includeRevision: true`, then pass its `id` and `revision`, the new `name` and a `files` array. Map each exact `from` source to a destination `path`. For example, copy `src/mix.ts` to `core/mix.ts`, then adapt `src/Player.jsx` to `web/src/App.jsx` and optionally `mobile/src/App.tsx` with full `content` for each screen importing `../../core/mix`. Keep at least one file unchanged. Select only reachable dependencies, up to 25 files and 48 KB including copies. No globs, credentials or metadata. Re-read on a stale revision. This chat remains bound to the original. Continue in the new app's chat and verify Preview there. Deleting the old files needs separate owner approval.
@@ -73,7 +75,7 @@ Both modes listen on loopback, check the destination host and reject foreign ori
 | Phone controls | `apps.open` with tab Phone |
 | A Design change | `apps.open` with tab Design, board and screen selected |
 | "Put the designs / pictures in the Design tab" | `design.board.create` if needed, then `design.image.add` once per picture with its path inside the app (never inline base64), then `apps.open` with tab Design |
-| "Show the app's real screens in the Design tab" | `apps.open` with tab Preview, wait for it to load, then `design.preview.capture` once per screen with a name, then `apps.open` with tab Design |
+| "Show the app's real screens in the Design tab" | In the app's desktop chat, call `design.preview.capture` with a boardId and a name for each image. It opens Preview itself. Use `face: "phone"` for an Expo web capture at 390 × 844 and label it Expo web. The Phone QR and native checks stay separate. For an app-defined hash route or sheet, set `screen` to its matching `data-jenzi-screen` ID. Verify the images with `design.image.read` and finish with `apps.open` on Design. |
 | One app's Secrets | `apps.open` with tab Secrets |
 | Settings, Appearance, Jenzi-wide Secrets, Trash, Plugins, Agent plugins, Skills, Integrations or Observability | `shell.open_page` |
 | Back or forward, when the owner asks | `shell.back` or `shell.forward` |

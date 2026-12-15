@@ -127,7 +127,8 @@ export function PreviewFrame({ artifact, updating, reportScope, loaded, empty, h
     errorFrame={errorFrame} storageStatus={storageStatus} onLoad={() => onLoad?.(artifact.key)} />;
   return <div className="preview-render" data-revision={artifact?.revision} data-app={reportScope.id}>
     {storageStatus}
-    {artifact && srcDoc ? <iframe ref={errorFrame} key={artifact.key} title={platform === 'vue' ? 'Vue app preview' : 'React app preview'} srcDoc={srcDoc} onLoad={() => {
+    {artifact && srcDoc ? <iframe ref={errorFrame} key={artifact.key} title={platform === 'vue' ? 'Vue app preview' : 'React app preview'} srcDoc={srcDoc} onLoad={event => {
+      event.currentTarget.dataset.loaded = artifact.revision;
       loaded(artifact.key);
       onLoad?.(artifact.key);
     }}
@@ -152,7 +153,10 @@ function LinkedPreviewSurface({ appId, artifact, webUrl, errorFrame, storageStat
       </div>
       <section aria-label="React web preview" className="linked-pane">
         <div className="linked-pane-label">React web preview</div>
-        <iframe ref={errorFrame} key={artifact.key + '-web'} title="React web preview" onLoad={onLoad} src={webUrl} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer"/>
+        <iframe ref={errorFrame} key={artifact.key + '-web'} title="React web preview" onLoad={event => {
+          event.currentTarget.dataset.loaded = artifact.revision;
+          onLoad();
+        }} src={webUrl} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer"/>
       </section>
     </div>;
 }

@@ -22,6 +22,21 @@ export function redactPreviewMessage(text, limit) {
  * @param {string} renderMessage
  */
 function installReporter(type, clean, limit, renderMessage) {
+  // Only the embedding shell can request an app-defined hash route. Never click controls or visit another origin.
+  window.addEventListener('message', event => {
+    if (event.source !== window.parent || event.data?.type !== 'jenzi:preview-shot' || !event.ports[0]) return;
+    const { screen } = event.data;
+    if (screen !== undefined && (typeof screen !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(screen))) return;
+    if (screen) location.hash = screen;
+    const until = Date.now() + 3500;
+    const ready = () => {
+      const view = document.querySelector(screen ? '[data-jenzi-screen="' + screen + '"]' : '#root');
+      if (view?.getClientRects().length && view.childNodes.length && getComputedStyle(view).visibility === 'visible') {
+        requestAnimationFrame(() => event.ports[0].postMessage('ready'));
+      } else if (Date.now() < until) setTimeout(ready, 50);
+    };
+    requestAnimationFrame(ready);
+  });
   let started = 0;
   let count = 0;
   const recovered = new WeakSet();

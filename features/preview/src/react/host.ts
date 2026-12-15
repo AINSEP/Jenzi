@@ -10,6 +10,7 @@ export type DesktopPreview = {
   returnToJenzi: () => Promise<void>;
   /** PNG pixels of a rectangle of this window, in CSS pixels. Desktop app only. */
   capture?: (rect: { x: number; y: number; width: number; height: number }) => Promise<Uint8Array>;
+  capturePhone?: (appId: string, html: string, screen?: string) => Promise<Uint8Array>;
   onClosed: (callback: (appId: string) => void) => () => void;
 };
 
