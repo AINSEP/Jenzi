@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@jini-ai/admin": "0.7.23",
-    "@jini-ai/core": "0.7.20",
+    "@jini-ai/core": "0.7.23",
     "@jini-ai/ui": "0.7.23"
   }
 }

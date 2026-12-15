@@ -28,7 +28,7 @@ importers:
     devDependencies:
       '@jini-ai/agent-plugins':
         specifier: 0.7.21
-        version: 0.7.21(@jini-ai/core@0.7.20)(react@19.3.0)
+        version: 0.7.21(@jini-ai/core@0.7.23)(react@19.3.0)
       oxlint:
         specifier: 1.95.0
         version: 1.95.0
@@ -118,16 +118,16 @@ importers:
         version: link:../../features/voice-input
       '@jini-ai/admin':
         specifier: 0.7.23
-        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.20)(react@19.3.0))(@jini-ai/core@0.7.20)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.23)(react@19.3.0))(@jini-ai/core@0.7.23)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@jini-ai/agent-plugins':
         specifier: 0.7.21
-        version: 0.7.21(@jini-ai/core@0.7.20)(react@19.3.0)
+        version: 0.7.21(@jini-ai/core@0.7.23)(react@19.3.0)
       '@jini-ai/agent-runtime':
         specifier: 0.7.20
         version: 0.7.20(kysely@0.29.9)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3)
       '@jini-ai/agentic':
         specifier: 0.7.20
-        version: 0.7.20(@jini-ai/core@0.7.20)(react@19.3.0)
+        version: 0.7.20(@jini-ai/core@0.7.23)(react@19.3.0)
       '@jini-ai/canvas':
         specifier: 0.7.12
         version: 0.7.12(@excalidraw/excalidraw@0.18.1(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(@jini-ai/ui@0.7.23(@dnd-kit/core@6.3.1(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(@dnd-kit/sortable@10.0.0(@dnd-kit/core@6.3.1(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(@dnd-kit/utilities@3.2.2(react@19.3.0))(@tanstack/react-query@5.102.8(react@19.3.0))(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(zod@4.6.7))(grapesjs@0.23.4)(html2canvas-pro@2.4.0)(kysely@0.29.9)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -138,8 +138,8 @@ importers:
         specifier: 0.7.20
         version: 0.7.20(express@5.3.0)(kysely@0.29.9)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@jini-ai/core':
-        specifier: 0.7.20
-        version: 0.7.20
+        specifier: 0.7.23
+        version: 0.7.23
       '@jini-ai/daemon':
         specifier: 0.7.20
         version: 0.7.20(express@5.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3)
@@ -169,7 +169,7 @@ importers:
         version: 0.7.20(kysely@0.29.9)(react@19.3.0)
       '@jini-ai/provider-plugins':
         specifier: 0.7.20
-        version: 0.7.20(@jini-ai/core@0.7.20)(@jini-ai/protocol@0.7.20)
+        version: 0.7.20(@jini-ai/core@0.7.23)(@jini-ai/protocol@0.7.20)
       '@jini-ai/registry':
         specifier: 0.7.12
         version: 0.7.12
@@ -272,13 +272,13 @@ importers:
     dependencies:
       '@jini-ai/admin':
         specifier: 0.7.23
-        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.20)(react@19.3.0))(@jini-ai/core@0.7.20)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.23)(react@19.3.0))(@jini-ai/core@0.7.23)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@jini-ai/agent-plugins':
         specifier: 0.7.21
-        version: 0.7.21(@jini-ai/core@0.7.20)(react@19.3.0)
+        version: 0.7.21(@jini-ai/core@0.7.23)(react@19.3.0)
       '@jini-ai/core':
-        specifier: 0.7.20
-        version: 0.7.20
+        specifier: 0.7.23
+        version: 0.7.23
       '@jini-ai/node-adapters':
         specifier: 0.7.12
         version: 0.7.12(kysely@0.29.9)
@@ -315,7 +315,7 @@ importers:
     dependencies:
       '@jini-ai/admin':
         specifier: 0.7.23
-        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.20)(react@19.3.0))(@jini-ai/core@0.7.20)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.23)(react@19.3.0))(@jini-ai/core@0.7.23)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@jini-ai/agent-runtime':
         specifier: 0.7.20
         version: 0.7.20(kysely@0.29.9)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3)
@@ -323,8 +323,8 @@ importers:
         specifier: 0.7.20
         version: 0.7.20(express@5.3.0)(kysely@0.29.9)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@jini-ai/core':
-        specifier: 0.7.20
-        version: 0.7.20
+        specifier: 0.7.23
+        version: 0.7.23
       '@jini-ai/db':
         specifier: 0.7.12
         version: 0.7.12(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -351,13 +351,13 @@ importers:
     dependencies:
       '@jini-ai/admin':
         specifier: 0.7.23
-        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.20)(react@19.3.0))(@jini-ai/core@0.7.20)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.23)(react@19.3.0))(@jini-ai/core@0.7.23)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@jini-ai/cms':
         specifier: 0.7.20
         version: 0.7.20(express@5.3.0)(kysely@0.29.9)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@jini-ai/core':
-        specifier: 0.7.20
-        version: 0.7.20
+        specifier: 0.7.23
+        version: 0.7.23
       '@jini-ai/db':
         specifier: 0.7.12
         version: 0.7.12(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -421,10 +421,10 @@ importers:
         version: 5.3.1
       '@jini-ai/admin':
         specifier: 0.7.23
-        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.20)(react@19.3.0))(@jini-ai/core@0.7.20)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.23)(react@19.3.0))(@jini-ai/core@0.7.23)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@jini-ai/core':
-        specifier: 0.7.20
-        version: 0.7.20
+        specifier: 0.7.23
+        version: 0.7.23
       '@jini-ai/platform':
         specifier: 0.7.12
         version: 0.7.12(kysely@0.29.9)
@@ -466,7 +466,7 @@ importers:
     dependencies:
       '@jini-ai/admin':
         specifier: 0.7.23
-        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.20)(react@19.3.0))(@jini-ai/core@0.7.20)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.23)(react@19.3.0))(@jini-ai/core@0.7.23)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@jini-ai/agent-runtime':
         specifier: 0.7.20
         version: 0.7.20(kysely@0.29.9)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3)
@@ -474,8 +474,8 @@ importers:
         specifier: 0.7.20
         version: 0.7.20(@jini-ai/ui@0.7.23(@dnd-kit/core@6.3.1(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(@dnd-kit/sortable@10.0.0(@dnd-kit/core@6.3.1(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(@dnd-kit/utilities@3.2.2(react@19.3.0))(@tanstack/react-query@5.102.8(react@19.3.0))(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(zod@4.6.7))(@radix-ui/react-checkbox@1.4.4(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(@radix-ui/react-label@2.1.20(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(@radix-ui/react-radio-group@1.5.4(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(@radix-ui/react-select@2.4.4(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(@radix-ui/react-slot@1.5.3(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3)
       '@jini-ai/core':
-        specifier: 0.7.20
-        version: 0.7.20
+        specifier: 0.7.23
+        version: 0.7.23
       '@jini-ai/daemon':
         specifier: 0.7.20
         version: 0.7.20(express@5.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3)
@@ -516,8 +516,8 @@ importers:
         specifier: 0.7.12
         version: 0.7.12(@excalidraw/excalidraw@0.18.1(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(@jini-ai/ui@0.7.23(@dnd-kit/core@6.3.1(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(@dnd-kit/sortable@10.0.0(@dnd-kit/core@6.3.1(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(@dnd-kit/utilities@3.2.2(react@19.3.0))(@tanstack/react-query@5.102.8(react@19.3.0))(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(zod@4.6.7))(grapesjs@0.23.4)(html2canvas-pro@2.4.0)(kysely@0.29.9)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@jini-ai/core':
-        specifier: 0.7.20
-        version: 0.7.20
+        specifier: 0.7.23
+        version: 0.7.23
       '@jini-ai/platform':
         specifier: 0.7.12
         version: 0.7.12(kysely@0.29.9)
@@ -541,13 +541,13 @@ importers:
     dependencies:
       '@jini-ai/admin':
         specifier: 0.7.23
-        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.20)(react@19.3.0))(@jini-ai/core@0.7.20)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.23)(react@19.3.0))(@jini-ai/core@0.7.23)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@jini-ai/cms':
         specifier: 0.7.20
         version: 0.7.20(express@5.3.0)(kysely@0.29.9)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@jini-ai/core':
-        specifier: 0.7.20
-        version: 0.7.20
+        specifier: 0.7.23
+        version: 0.7.23
       '@jini-ai/db':
         specifier: 0.7.12
         version: 0.7.12(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -581,10 +581,10 @@ importers:
     dependencies:
       '@jini-ai/admin':
         specifier: 0.7.23
-        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.20)(react@19.3.0))(@jini-ai/core@0.7.20)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.23)(react@19.3.0))(@jini-ai/core@0.7.23)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@jini-ai/core':
-        specifier: 0.7.20
-        version: 0.7.20
+        specifier: 0.7.23
+        version: 0.7.23
       '@jini-ai/ui':
         specifier: 0.7.23
         version: 0.7.23(@dnd-kit/core@6.3.1(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(@dnd-kit/sortable@10.0.0(@dnd-kit/core@6.3.1(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(@dnd-kit/utilities@3.2.2(react@19.3.0))(@tanstack/react-query@5.102.8(react@19.3.0))(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(zod@4.6.7)
@@ -606,13 +606,13 @@ importers:
     dependencies:
       '@jini-ai/admin':
         specifier: 0.7.23
-        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.20)(react@19.3.0))(@jini-ai/core@0.7.20)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.23)(react@19.3.0))(@jini-ai/core@0.7.23)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@jini-ai/agent-plugins':
         specifier: 0.7.21
-        version: 0.7.21(@jini-ai/core@0.7.20)(react@19.3.0)
+        version: 0.7.21(@jini-ai/core@0.7.23)(react@19.3.0)
       '@jini-ai/core':
-        specifier: 0.7.20
-        version: 0.7.20
+        specifier: 0.7.23
+        version: 0.7.23
       '@jini-ai/db':
         specifier: 0.7.12
         version: 0.7.12(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -657,8 +657,8 @@ importers:
   features/preview:
     dependencies:
       '@jini-ai/core':
-        specifier: 0.7.20
-        version: 0.7.20
+        specifier: 0.7.23
+        version: 0.7.23
       '@jini-ai/platform':
         specifier: 0.7.12
         version: 0.7.12(kysely@0.29.9)
@@ -688,10 +688,10 @@ importers:
     dependencies:
       '@jini-ai/admin':
         specifier: 0.7.23
-        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.20)(react@19.3.0))(@jini-ai/core@0.7.20)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.23)(react@19.3.0))(@jini-ai/core@0.7.23)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@jini-ai/core':
-        specifier: 0.7.20
-        version: 0.7.20
+        specifier: 0.7.23
+        version: 0.7.23
       '@jini-ai/devops':
         specifier: 0.7.12
         version: 0.7.12(electron@43.8.13)(react@19.3.0)(typescript@5.9.3)(undici@7.30.5)
@@ -715,10 +715,10 @@ importers:
     dependencies:
       '@jini-ai/admin':
         specifier: 0.7.23
-        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.20)(react@19.3.0))(@jini-ai/core@0.7.20)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.23)(react@19.3.0))(@jini-ai/core@0.7.23)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@jini-ai/core':
-        specifier: 0.7.20
-        version: 0.7.20
+        specifier: 0.7.23
+        version: 0.7.23
       '@jini-ai/ui':
         specifier: 0.7.23
         version: 0.7.23(@dnd-kit/core@6.3.1(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(@dnd-kit/sortable@10.0.0(@dnd-kit/core@6.3.1(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(@dnd-kit/utilities@3.2.2(react@19.3.0))(@tanstack/react-query@5.102.8(react@19.3.0))(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(zod@4.6.7)
@@ -733,16 +733,16 @@ importers:
     dependencies:
       '@jini-ai/admin':
         specifier: 0.7.23
-        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.20)(react@19.3.0))(@jini-ai/core@0.7.20)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.23)(react@19.3.0))(@jini-ai/core@0.7.23)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@jini-ai/agent-plugins':
         specifier: 0.7.21
-        version: 0.7.21(@jini-ai/core@0.7.20)(react@19.3.0)
+        version: 0.7.21(@jini-ai/core@0.7.23)(react@19.3.0)
       '@jini-ai/cms':
         specifier: 0.7.20
         version: 0.7.20(express@5.3.0)(kysely@0.29.9)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@jini-ai/core':
-        specifier: 0.7.20
-        version: 0.7.20
+        specifier: 0.7.23
+        version: 0.7.23
       '@jini-ai/devops':
         specifier: 0.7.12
         version: 0.7.12(electron@43.8.13)(react@19.3.0)(typescript@5.9.3)(undici@7.30.5)
@@ -773,7 +773,7 @@ importers:
     dependencies:
       '@jini-ai/admin':
         specifier: 0.7.23
-        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.20)(react@19.3.0))(@jini-ai/core@0.7.20)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.23)(react@19.3.0))(@jini-ai/core@0.7.23)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@jini-ai/ui':
         specifier: 0.7.23
         version: 0.7.23(@dnd-kit/core@6.3.1(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(@dnd-kit/sortable@10.0.0(@dnd-kit/core@6.3.1(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(@dnd-kit/utilities@3.2.2(react@19.3.0))(@tanstack/react-query@5.102.8(react@19.3.0))(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(zod@4.6.7)
@@ -791,19 +791,19 @@ importers:
     dependencies:
       '@jini-ai/admin':
         specifier: 0.7.23
-        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.20)(react@19.3.0))(@jini-ai/core@0.7.20)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.23)(react@19.3.0))(@jini-ai/core@0.7.23)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@jini-ai/agent-plugins':
         specifier: 0.7.21
-        version: 0.7.21(@jini-ai/core@0.7.20)(react@19.3.0)
+        version: 0.7.21(@jini-ai/core@0.7.23)(react@19.3.0)
       '@jini-ai/agentic':
         specifier: 0.7.20
-        version: 0.7.20(@jini-ai/core@0.7.20)(react@19.3.0)
+        version: 0.7.20(@jini-ai/core@0.7.23)(react@19.3.0)
       '@jini-ai/cms':
         specifier: 0.7.20
         version: 0.7.20(express@5.3.0)(kysely@0.29.9)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@jini-ai/core':
-        specifier: 0.7.20
-        version: 0.7.20
+        specifier: 0.7.23
+        version: 0.7.23
       '@jini-ai/platform':
         specifier: 0.7.12
         version: 0.7.12(kysely@0.29.9)
@@ -846,7 +846,7 @@ importers:
     dependencies:
       '@jini-ai/agent-plugins':
         specifier: 0.7.21
-        version: 0.7.21(@jini-ai/core@0.7.20)(react@19.3.0)
+        version: 0.7.21(@jini-ai/core@0.7.23)(react@19.3.0)
       '@jini-ai/platform':
         specifier: 0.7.12
         version: 0.7.12(kysely@0.29.9)
@@ -873,8 +873,8 @@ importers:
   features/terminal:
     dependencies:
       '@jini-ai/core':
-        specifier: 0.7.20
-        version: 0.7.20
+        specifier: 0.7.23
+        version: 0.7.23
       '@jini-ai/daemon':
         specifier: 0.7.20
         version: 0.7.20(express@5.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3)
@@ -898,10 +898,10 @@ importers:
     dependencies:
       '@jini-ai/admin':
         specifier: 0.7.23
-        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.20)(react@19.3.0))(@jini-ai/core@0.7.20)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        version: 0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.23)(react@19.3.0))(@jini-ai/core@0.7.23)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@jini-ai/core':
-        specifier: 0.7.20
-        version: 0.7.20
+        specifier: 0.7.23
+        version: 0.7.23
       '@jini-ai/platform':
         specifier: 0.7.12
         version: 0.7.12(kysely@0.29.9)
@@ -1577,9 +1577,6 @@ packages:
         optional: true
       sharp:
         optional: true
-
-  '@jini-ai/core@0.7.20':
-    resolution: {integrity: sha512-IN2n5gHT5lRUYR55w0aHmILS9UNnvciN6jeEPSM6ckfm9GSbSEaNWwE4/kyrV3M92xD5atDuxjxHupKkoCBr6A==}
 
   '@jini-ai/core@0.7.23':
     resolution: {integrity: sha512-hnDi+iHRTeXW8NpptYEXi44nA2fnkGCcJZJ8Eh8gwmJQWXeqP0emubmfVSVwHfoKU8tpfyYQsktbip3BsEpiSQ==}
@@ -5576,18 +5573,18 @@ snapshots:
 
   '@isaacs/nonrecursive-glob-match@1.1.0': {}
 
-  '@jini-ai/admin@0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.20)(react@19.3.0))(@jini-ai/core@0.7.20)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@jini-ai/admin@0.7.23(@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.23)(react@19.3.0))(@jini-ai/core@0.7.23)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
     optionalDependencies:
-      '@jini-ai/agentic': 0.7.20(@jini-ai/core@0.7.20)(react@19.3.0)
+      '@jini-ai/agentic': 0.7.20(@jini-ai/core@0.7.23)(react@19.3.0)
       react: 19.3.0
       react-dom: 19.3.0(react@19.3.0)
 
-  '@jini-ai/agent-plugins@0.7.21(@jini-ai/core@0.7.20)(react@19.3.0)':
+  '@jini-ai/agent-plugins@0.7.21(@jini-ai/core@0.7.23)(react@19.3.0)':
     dependencies:
       '@cfworker/json-schema': 4.1.8
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
       js-yaml: 5.5.0
       semver: 7.8.5
       yauzl: 3.4.0
@@ -5596,7 +5593,7 @@ snapshots:
 
   '@jini-ai/agent-runtime@0.7.20(kysely@0.29.9)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3)':
     dependencies:
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
       '@jini-ai/integrations': 0.7.20(kysely@0.29.9)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3)
       '@jini-ai/oauth': 0.7.12
       '@jini-ai/platform': 0.7.12(kysely@0.29.9)
@@ -5610,9 +5607,9 @@ snapshots:
       - supports-color
       - typescript
 
-  '@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.20)(react@19.3.0)':
+  '@jini-ai/agentic@0.7.20(@jini-ai/core@0.7.23)(react@19.3.0)':
     dependencies:
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
       '@jini-ai/protocol': 0.7.20
       zod: 4.6.7
     optionalDependencies:
@@ -5620,7 +5617,7 @@ snapshots:
 
   '@jini-ai/canvas@0.7.12(@excalidraw/excalidraw@0.18.1(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(@jini-ai/ui@0.7.23(@dnd-kit/core@6.3.1(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(@dnd-kit/sortable@10.0.0(@dnd-kit/core@6.3.1(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(@dnd-kit/utilities@3.2.2(react@19.3.0))(@tanstack/react-query@5.102.8(react@19.3.0))(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(zod@4.6.7))(grapesjs@0.23.4)(html2canvas-pro@2.4.0)(kysely@0.29.9)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
       '@jini-ai/protocol': 0.7.20
       parse5: 7.3.0
       zod: 4.6.7
@@ -5638,7 +5635,7 @@ snapshots:
   : dependencies:
       '@ag-ui/core': 1.0.4(zod@4.6.7)
       '@jini-ai/agent-runtime': 0.7.20(kysely@0.29.9)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3)
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
       '@jini-ai/db': 0.7.12(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@jini-ai/diagnostics': 0.7.20(kysely@0.29.9)
       '@jini-ai/protocol': 0.7.20
@@ -5661,7 +5658,7 @@ snapshots:
   : dependencies:
       '@ag-ui/core': 1.0.4(zod@4.6.7)
       '@jini-ai/agent-runtime': 0.7.20(kysely@0.29.9)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3)
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
       '@jini-ai/db': 0.7.12(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@jini-ai/diagnostics': 0.7.20(kysely@0.29.9)
       '@jini-ai/protocol': 0.7.20
@@ -5683,7 +5680,7 @@ snapshots:
   '@jini-ai/cms@0.7.20(express@5.3.0)(kysely@0.29.9)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
       '@cfworker/json-schema': 4.1.8
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
       '@sindresorhus/slugify': 3.0.1
       dompurify: 3.5.1
       mammoth: 1.13.1
@@ -5697,15 +5694,13 @@ snapshots:
     transitivePeerDependencies:
       - '@napi-rs/canvas'
 
-  '@jini-ai/core@0.7.20': {}
-
   '@jini-ai/core@0.7.23': {}
 
   '@jini-ai/daemon@0.7.20(express@5.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3)':
     dependencies:
       '@cfworker/json-schema': 4.1.8
       '@jini-ai/agent-runtime': 0.7.20(kysely@0.29.9)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3)
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
       '@jini-ai/http-kit': 0.7.20(express@5.3.0)
       '@jini-ai/platform': 0.7.12(kysely@0.29.9)
       '@jini-ai/protocol': 0.7.20
@@ -5720,7 +5715,7 @@ snapshots:
 
   '@jini-ai/db@0.7.12(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
       kysely: 0.29.9
     optionalDependencies:
       react: 19.3.0
@@ -5728,11 +5723,11 @@ snapshots:
 
   '@jini-ai/desktop-host@0.7.20':
     dependencies:
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
 
   '@jini-ai/devops@0.7.12(electron@43.8.13)(react@19.3.0)(typescript@5.9.3)(undici@7.30.5)':
     dependencies:
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
       parse5: 7.3.0
     optionalDependencies:
       electron: 43.8.13
@@ -5742,7 +5737,7 @@ snapshots:
 
   '@jini-ai/diagnostics@0.7.20(kysely@0.29.9)':
     dependencies:
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
       js-tokens: 9.0.1
       jszip: 3.10.2
       parse5: 7.3.0
@@ -5751,7 +5746,7 @@ snapshots:
 
   '@jini-ai/http-kit@0.7.20(express@5.3.0)':
     dependencies:
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
       '@jini-ai/protocol': 0.7.20
       express: 5.3.0
       zod: 4.6.7
@@ -5759,7 +5754,7 @@ snapshots:
   '@jini-ai/integrations@0.7.20(kysely@0.29.9)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3)':
     dependencies:
       '@cfworker/json-schema': 4.1.8
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
       '@jini-ai/platform': 0.7.12(kysely@0.29.9)
     optionalDependencies:
       kysely: 0.29.9
@@ -5772,7 +5767,7 @@ snapshots:
   '@jini-ai/mcp@0.7.20(kysely@0.29.9)(react@19.3.0)(zod@4.6.7)':
     dependencies:
       '@cfworker/json-schema': 4.1.8
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
       '@jini-ai/protocol': 0.7.20
       '@modelcontextprotocol/sdk': 1.32.2(@cfworker/json-schema@4.1.8)(zod@4.6.7)
     optionalDependencies:
@@ -5784,7 +5779,7 @@ snapshots:
 
   '@jini-ai/node-adapters@0.7.12(kysely@0.29.9)':
     dependencies:
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
       '@jini-ai/platform': 0.7.12(kysely@0.29.9)
     transitivePeerDependencies:
       - kysely
@@ -5792,13 +5787,13 @@ snapshots:
 
   '@jini-ai/oauth@0.7.12':
     dependencies:
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
       oauth4webapi: 3.8.8
       openid-client: 6.8.8
 
   '@jini-ai/platform@0.7.12(kysely@0.29.9)':
     dependencies:
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
       hast-util-from-parse5: 8.0.4
       hast-util-to-mdast: 10.1.4
       mdast-util-gfm-table: 2.0.0
@@ -5814,7 +5809,7 @@ snapshots:
 
   '@jini-ai/plugins@0.7.20(kysely@0.29.9)(react@19.3.0)':
     dependencies:
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
       semver: 7.8.5
     optionalDependencies:
       kysely: 0.29.9
@@ -5824,20 +5819,20 @@ snapshots:
     dependencies:
       zod: 4.6.7
 
-  '@jini-ai/provider-plugins@0.7.20(@jini-ai/core@0.7.20)(@jini-ai/protocol@0.7.20)':
+  '@jini-ai/provider-plugins@0.7.20(@jini-ai/core@0.7.23)(@jini-ai/protocol@0.7.20)':
     dependencies:
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
       '@jini-ai/protocol': 0.7.20
 
   '@jini-ai/registry@0.7.12':
     dependencies:
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
       '@jini-ai/protocol': 0.7.20
 
   ? '@jini-ai/server@0.7.20(@jini-ai/chat@0.7.20(@jini-ai/ui@0.7.23(@dnd-kit/core@6.3.1(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(@dnd-kit/sortable@10.0.0(@dnd-kit/core@6.3.1(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0))(@dnd-kit/utilities@3.2.2(react@19.3.0))(@tanstack/react-query@5.102.8(react@19.3.0))(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(zod@4.6.7))(@radix-ui/react-checkbox@1.4.4(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(@radix-ui/react-label@2.1.20(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(@radix-ui/react-radio-group@1.5.4(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(@radix-ui/react-select@2.4.4(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(@radix-ui/react-slot@1.5.2(@types/react-dom@19.2.2(@types/react@19.2.2))(@types/react@19.2.2)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3))(express@5.3.0)(kysely@0.29.9)(node-pty@1.1.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3)'
   : dependencies:
       '@jini-ai/agent-runtime': 0.7.20(kysely@0.29.9)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3)
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
       '@jini-ai/daemon': 0.7.20(express@5.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3)
       '@jini-ai/db': 0.7.12(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@jini-ai/http-kit': 0.7.20(express@5.3.0)
@@ -5860,19 +5855,19 @@ snapshots:
 
   '@jini-ai/sidecar@0.7.12':
     dependencies:
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
 
   '@jini-ai/theming@0.7.12(react@19.3.0)':
     dependencies:
       '@asamuzakjp/css-color': 3.2.0
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
       fflate: 0.8.4
     optionalDependencies:
       react: 19.3.0
 
   '@jini-ai/ui-kit@0.7.12(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
       react: 19.3.0
       react-dom: 19.3.0(react@19.3.0)
 
@@ -5906,7 +5901,7 @@ snapshots:
 
   '@jini-ai/user-management@0.7.20(@jini-ai/ui-kit@0.7.12(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(argon2@0.44.0)(kysely@0.29.9)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
       '@simplewebauthn/browser': 14.0.0
       '@simplewebauthn/server': 14.0.3
       otplib: 13.6.0
@@ -5919,14 +5914,14 @@ snapshots:
 
   '@jini-ai/vibecoding@0.7.12(react@19.3.0)':
     dependencies:
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
       parse5: 7.3.0
     optionalDependencies:
       react: 19.3.0
 
   '@jini-ai/voice@0.7.20(electron@43.8.13)(react@19.3.0)':
     dependencies:
-      '@jini-ai/core': 0.7.20
+      '@jini-ai/core': 0.7.23
     optionalDependencies:
       electron: 43.8.13
       react: 19.3.0
