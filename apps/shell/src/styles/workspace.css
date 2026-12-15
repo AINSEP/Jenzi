@@ -62,24 +62,40 @@
 .expo-download-approval summary { cursor: pointer; font-size: var(--text-sm); color: var(--fg); }
 .expo-download-approval iframe { display: block; border: 0; width: 100%; color-scheme: normal; }
 .workbench-error { padding: var(--space-2) var(--space-3); white-space: pre-wrap; background: var(--danger-bg); }
-.code-pane { height: 100%; min-width: 0; display: grid; grid-template-columns: minmax(102px, 26%) minmax(0, 1fr); }
-.file-tree { padding: var(--space-2); border-inline-end: 1px solid var(--border); background: var(--surface-2); overflow: auto; }
+/* A long file list must scroll within its own column, leaving the editor in view. */
+.code-pane {
+  display: grid; height: 100%; min-width: 0; direction: ltr;
+  grid-template-columns: min(40%, clamp(15rem, 30%, 21rem)) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.file-tree {
+  min-width: 0; overflow: auto; overscroll-behavior: contain; scroll-padding-top: 48px;
+  padding: 0 var(--space-2) var(--space-2); border-inline-end: 1px solid var(--border); background: var(--surface-2);
+}
 .workbench-label {
   display: flex; align-items: center; gap: var(--space-2);
   font-size: var(--text-2xs); font-weight: var(--weight-heading); text-transform: uppercase; letter-spacing: 0.08em;
 }
-.file-tree h2, .file-tree p { margin: var(--space-1) var(--space-2) var(--space-2); color: var(--muted); }
+.file-tree h2 {
+  position: sticky; top: 0; min-height: 44px; margin: 0 0 var(--space-1); padding-inline: var(--space-2);
+  color: var(--muted); background: var(--surface-2); border-bottom: 1px solid var(--border);
+}
 .file-tree summary, .file-tree button {
   width: 100%; min-height: 32px; padding: var(--space-1) var(--space-2);
   border: 0; border-radius: var(--r-sm); background: transparent; text-align: start;
   font: var(--text-xs)/1.4 var(--font-ui); color: var(--fg-2); cursor: pointer;
 }
 .file-tree button { display: flex; align-items: center; gap: 6px; }
-.file-tree button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-tree button i { flex: none; color: var(--muted); }
+.file-tree button span { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .file-tree details button { padding-inline-start: var(--space-4); }
 .file-tree :is(button, summary):hover { background: var(--surface-3); }
-.file-tree button[aria-current] { color: var(--selected-text-on-tint); background: var(--accent-dim); font-weight: var(--weight-strong); }
-.file-tree p { font-size: var(--text-xs); }
+.file-tree button[aria-current] {
+  color: var(--selected-text-on-tint); background: var(--accent-dim); font-weight: var(--weight-strong);
+  box-shadow: inset 3px 0 var(--selected-ring);
+}
+.file-tree button[aria-current] i { color: inherit; }
+.file-tree p { margin: var(--space-2); color: var(--muted); font-size: var(--text-xs); }
 
 .panel-empty {
   display: flex; flex-direction: column; height: 100%; align-items: center; justify-content: center;
@@ -88,11 +104,11 @@
 .panel-empty p { margin: 0; }
 .editor { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .editor header {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+  display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2);
   min-height: 44px; padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--border);
 }
-.editor-path { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: var(--text-xs)/1.5 var(--font-mono); }
-.editor-actions { display: flex; gap: var(--space-1); }
+.editor-path { min-width: 0; overflow-wrap: anywhere; font: var(--text-xs)/1.5 var(--font-mono); }
+.editor-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .editor-status { flex: none; color: var(--muted); font-size: var(--text-xs); }
 .source-editor { flex: 1; min-height: 0; display: flex; }
 .source-editor pre, .source-editor textarea {
@@ -100,8 +116,16 @@
   font: var(--text-xs)/1.6 var(--font-mono); tab-size: 2;
 }
 .source-editor pre { min-width: 3ch; text-align: end; overflow: hidden; color: var(--muted); background: var(--surface); }
-.source-editor textarea { flex: 1; min-width: 0; resize: none; background: var(--surface); color: var(--fg); }
+.source-editor textarea { flex: 1; min-width: 0; min-height: 0; overflow: auto; resize: none; background: var(--surface); color: var(--fg); }
 .source-editor textarea:focus-visible { outline-offset: -2px; }
+@container admin-content (max-width: 30rem) {
+  .file-tree { padding-inline: var(--space-1); }
+  .file-tree :is(h2, summary, button) { padding-inline: var(--space-1); }
+  .file-tree details button { padding-inline-start: var(--space-2); }
+  .file-tree button { align-items: flex-start; gap: var(--space-1); }
+  .editor header { gap: var(--space-1); max-height: 45%; overflow: auto; }
+  .source-editor pre, .source-editor textarea { padding-inline: var(--space-1); }
+}
 .diff-pane { overflow: auto; height: 100%; padding: var(--space-3); }
 .diff-pane section + section { margin-top: var(--space-4); }
 .diff-pane h2 { margin: 0 0 var(--space-2); font: var(--weight-strong) var(--text-xs)/1.5 var(--font-mono); overflow-wrap: anywhere; }

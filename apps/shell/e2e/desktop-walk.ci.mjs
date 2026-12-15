@@ -84,6 +84,7 @@ test('Electron owner window navigates Jenzi and saves a real Preview capture alo
   await page.getByRole('group', { name: 'Design actions' }).waitFor();
   await verifyBoardImages({ page, t, shots, id, boardId, assets });
   await visit('/workspace?app=' + id);
+  await verifyCodeLayout({ page, workbench, call, shots });
   await workbench.getByRole('tab', { name: 'Diff', exact: true }).click();
   await workbench.getByRole('tabpanel', { name: 'Diff' }).waitFor();
   await captureExpoWeb(page, shots);
@@ -122,6 +123,34 @@ test('Electron owner window navigates Jenzi and saves a real Preview capture alo
   await chat.getByTestId('conversation-menu').waitFor();
   assert.deepEqual(errors, []);
 });
+
+async function verifyCodeLayout({ page, workbench, call, shots }) {
+  await workbench.getByRole('tab', { name: 'Code', exact: true }).click();
+  const code = workbench.getByRole('tabpanel', { name: 'Code' });
+  const files = code.getByRole('region', { name: 'Project files' });
+  const { files: source } = await call('workspace.read_source');
+  const row = name => files.getByRole('button', { name, exact: true });
+  for (const folder of ['unit', 'integration', 'e2e']) {
+    await row(`__tests__/${folder}/README.md`).waitFor();
+  }
+  const labels = await files.locator('button').allTextContents();
+  assert.deepEqual(labels.sort(), Object.keys(source).sort());
+  const path = '__tests__/integration/README.md';
+  await row(path).press('Enter');
+  const editor = code.getByRole('textbox', { name: `Editor for ${path}`, exact: true });
+  await editor.waitFor();
+  assert.equal(await row(path).getAttribute('aria-current'), 'true');
+  assert.equal(await code.locator('.editor-path').textContent(), path);
+  assert.equal(await editor.evaluate(node => node.readOnly), true);
+  assert.equal(await editor.inputValue(), source[path]);
+  assert.match(source[path], /components and services working together/);
+  const [panel, left, right, text] = await Promise.all([code, files, code.locator('.editor'), editor].map(node => node.boundingBox()));
+  assert.ok(Math.abs(left.x - panel.x) < 1 && left.width > 100, 'Files starts at the left edge');
+  assert.ok(Math.abs(left.x + left.width - right.x) < 1 && Math.abs(left.y - right.y) < 1, 'Editor sits beside Files');
+  assert.ok(Math.abs(right.x + right.width - panel.x - panel.width) < 1 && right.width > left.width, 'Editor fills the right column');
+  assert.ok(text.x >= right.x && text.width > 100 && text.height > 100 && text.y + text.height <= panel.y + panel.height + 1);
+  await page.screenshot({ path: join(shots, 'workspace-code.png') });
+}
 
 async function captureFixture({ page, workbench, call }) {
   const tile = await page.evaluate(() => {

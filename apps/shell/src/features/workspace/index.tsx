@@ -18,10 +18,9 @@ const tabIcons: Record<View, string> = { Code: 'code-s-slash-line', Diff: 'git-m
 const workbenchTabs = tabs.map((tab) => ({ id: tab, label: tab, icon: <RemixIcon name={tabIcons[tab]} size={16} /> }));
 
 function FileButton({ path, model }: { path: string; model: Model }) {
-  const fileName = path.replace(/^src\//, '');
   return <button type="button" aria-current={model.path === path ? 'true' : undefined}
     title={path} onClick={() => model.select(path)}>
-    <RemixIcon name="file-code-line" size={15} /><span>{fileName}</span>
+    <RemixIcon name="file-code-line" size={15} /><span>{path}</span>
   </button>;
 }
 

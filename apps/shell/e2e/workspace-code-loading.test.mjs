@@ -32,6 +32,9 @@ test('The Code tab says it is loading, not "No files yet", while the source is s
   const target = join(data, id, 'files', 'src/App.jsx');
   await mkdir(dirname(target), { recursive: true });
   await writeFile(target, 'export default function App() { return <h1>Hello</h1>; }\n');
+  const longPath = 'src/WorkspaceComponentWithAnUnbrokenNameWiderThanTheFilesPanel.jsx';
+  await writeFile(join(data, id, 'files', longPath), 'export default function Workspace() { return null; }\n');
+  for (let i = 0; i < 22; i++) await writeFile(join(dirname(target), `Row${i}.js`), 'export {};\n');
 
   browser = await chromium.launch({ executablePath: process.env.JENZI_E2E_CHROMIUM });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1024 } });
@@ -52,6 +55,28 @@ test('The Code tab says it is loading, not "No files yet", while the source is s
   assert.equal(await page.getByText('No files yet').count(), 0, 'A pane that is still reading must not claim there are no files');
   assert.equal(await page.getByText('Generated files appear here.').count(), 0, 'The empty-pane hint must wait for the read to finish');
   held.resolve();
-  await files.getByRole('button', { name: /App\.jsx/ }).waitFor();
+  await files.getByRole('button', { name: 'src/App.jsx', exact: true }).click();
   assert.equal(await page.getByText('Loading files…').count(), 0);
+
+  const code = page.getByRole('tabpanel', { name: 'Code' });
+  const app = code.getByRole('textbox', { name: 'Editor for src/App.jsx' });
+  const next = files.getByRole('button', { name: longPath, exact: true });
+  await app.fill('// unsaved edit');
+  await next.press('Enter');
+  await page.getByRole('alert').filter({ hasText: 'Save or discard your edit before switching files.' }).waitFor();
+  assert.equal(await app.inputValue(), '// unsaved edit');
+  await code.getByRole('button', { name: 'Discard', exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await next.scrollIntoViewIfNeeded();
+  await next.press('Enter');
+  const selected = code.getByRole('textbox', { name: `Editor for ${longPath}` });
+  await selected.waitFor();
+  assert.ok(await files.evaluate(node => node.scrollTop > 0 && node.scrollWidth <= node.clientWidth));
+  for (const label of [next.locator('span').last(), code.locator('.editor-path')]) {
+    assert.equal(await label.textContent(), longPath);
+    assert.ok(await label.evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'The full path wraps without clipping');
+  }
+  const [left, text, panel] = await Promise.all([files.boundingBox(), selected.boundingBox(), code.boundingBox()]);
+  assert.ok(panel.x >= 0 && panel.x + panel.width <= page.viewportSize().width, 'Both columns fit the narrow window');
+  assert.ok(left.x + left.width <= text.x && text.width > 80 && text.height > 100 && text.x + text.width <= panel.x + panel.width + 1);
 });
