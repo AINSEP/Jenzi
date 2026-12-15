@@ -99,6 +99,50 @@ test('shape, type-only cycle and complexity failures survive inline suppressions
     await assert.rejects(readFile(join(cwd, 'unexpected')), { code: 'ENOENT' });
   });
 
+test('Add code checks preserves an existing 48-file app and checks the expanded revision', { timeout: 110_000 }, async t => {
+  const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+  const { id } = await fx.call('apps.create', { name: 'Full project', platform: 'react' });
+  const cwd = join(fx.profile, id, 'files');
+  await mkdir(join(cwd, 'src'), { recursive: true });
+  const pkg = { name: 'full-project', scripts: { dev: 'vite' }, devDependencies: { vite: '7.2.4' } };
+  const sources = { 'src/main.jsx': 'export default function App() { return <main>Full project</main>; }',
+    ...Object.fromEntries(Array.from({ length: 46 }, (_, i) =>
+      ['src/section-' + i + '.ts', 'export const section = ' + i + ';\n'])) };
+  const original = { 'package.json': JSON.stringify(pkg), ...sources };
+  for (const [path, body] of Object.entries(original)) await writeFile(join(cwd, path), body);
+  const read = () => fx.call('workspace.read_source', { id });
+  const before = await read();
+  assert.equal(Object.keys(before.files).length, 48);
+  assert.deepEqual(before.files, original);
+  const page = await fx.page('/workspace?app=' + id + '&tab=code');
+  async function clickTool(name, tool) {
+    const [response] = await Promise.all([
+      page.waitForResponse(r => r.url() === fx.url + '/api/tools/call' && r.request().postDataJSON()?.tool === tool,
+        { timeout: 50_000 }),
+      page.getByRole('button', { name, exact: true }).click(),
+    ]);
+    const result = await response.json();
+    assert.equal(response.status(), 200, tool + ': ' + (result.error ?? response.statusText()));
+    return result;
+  }
+  const added = await clickTool('Add code checks', 'workspace.add_code_checks');
+  const after = await read();
+  assert.notEqual(after.revision.revisionId, before.revision.revisionId);
+  assert.equal(added.revision.revisionId, after.revision.revisionId);
+  assert.equal(Object.keys(after.files).length, 49);
+  const shell = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  const pins = ['eslint', 'eslint-plugin-sonarjs', '@typescript-eslint/parser', 'typescript', 'dependency-cruiser', 'oxlint'];
+  const devDependencies = { ...pkg.devDependencies, ...Object.fromEntries(pins.map(name => [name, shell.devDependencies[name]])) };
+  assert.deepEqual(JSON.parse(after.files['package.json']), { ...pkg, scripts: { ...pkg.scripts, check: 'node ' + script }, devDependencies });
+  const trusted = await readFile(new URL('../../../examples/linked-task-list/jenzi-check.mjs', import.meta.url), 'utf8');
+  assert.deepEqual(after.files, { ...sources, 'package.json': after.files['package.json'], [script]: trusted });
+  const checked = await clickTool('Check code', toolId);
+  assert.equal(checked.ok, true, checked.output);
+  assert.equal(checked.revision, after.revision.revisionId);
+  await page.locator('.code-check-result').filter({ hasText: /Code checks passed · 47 source files\./ }).waitFor();
+  assert.deepEqual((await read()).files, after.files);
+});
+
 test('legacy apps stay untouched until the owner adds code checks to the reviewed revision', { timeout: 95_000 }, async t => {
   const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
   const { id } = await fx.call('apps.create', { name: 'Existing', platform: 'react' });
