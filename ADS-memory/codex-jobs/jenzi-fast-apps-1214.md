@@ -100,7 +100,7 @@ Jenzi is not being sold, so these are parked:
 - Repository fields show a small grey example to the right, e.g. `EX: octocat/my-app`. That means owner/name, not an https URL. Accept a pasted https://github.com/owner/name URL too, and normalize it.
 - Owner questions whether the Ship page is needed at all. Today the agent can already ship from chat with shipping.push_plan/push, publish_plan/publish/publish_status and download, each behind an approval card. Only the owner-input setup lives on Ship: repo name (shipping.credential_save) and the Cloudflare token (shipping.cloudflare_save).
 - Owner idea: a GitHub agent plugin with sub-guides (source push, Pages), plus a Cloudflare Pages sub-guide. The user just asks the AI to publish, using tokens from Secrets.
-- Jini 0.7.20 is on npm: engines now preselect their reasoning level, and the picker's "Default" entry is removed. Bump all @jini-ai/* to 0.7.20 (Jini asked). 0.7.21 will add the guide plugins (react, expo-rn, design-taste, database, operations, ai-engineering, software-engineering 0.4.3). When it lands, drop the sibling-checkout guide fallback.
+- Jini 0.7.20 is on npm: engines now preselect their reasoning level, and the picker's "Default" entry is removed. Bump all @jini-ai/* to 0.7.20, then @jini-ai/agent-plugins, @jini-ai/ui and @jini-ai/plugin-catalog to 0.7.21 (guide plugins #89 + calendar grid fix).(Jini asked). 0.7.21 will add the guide plugins (react, expo-rn, design-taste, database, operations, ai-engineering, software-engineering 0.4.3). When it lands, drop the sibling-checkout guide fallback.
 - Owner OK (12-14): cut the Ship page. Move ZIP download and a "Published at <link>" line to the app's page. Publishing happens from chat through a GitHub agent plugin (sub-guides: push code, GitHub Pages) plus a Cloudflare Pages guide, with tokens from Secrets.
 - Design-to-app flow (owner wants it): the agent maps every screen of a new app onto a Design board, the owner reviews it, then the agent builds the app from the board. Tools exist and pass CI: design.screen.add (HTML mockups), design.image.add, design.preview.capture, design.board.arrange. Never tried with a real AI. Add it as Test App scenario 0: "plan the screens on a board, then build from the board", then capture the preview and compare it with the board.
 - Live try (12-14, Antigravity 4 Neon, Stillwave): "Stillwave covers" board (5 images plus a preview capture) took 3m. "Stillwave screens" board (14 screens, 7 web plus 7 phone, labelled, in rows) took 5m16s. Both succeeded. Gaps it hit:
@@ -121,7 +121,7 @@ Jenzi is not being sold, so these are parked:
   Owner reviews the doc before any build.
 
 ## Scope checklist (owner-approved 12-14)
-1. Base: CI green (3 failing tests + 1 rule check). Push the local commits with their fixes. Bump all @jini-ai/* to 0.7.20.
+1. Base: CI green (3 failing tests + 1 rule check). Push the local commits with their fixes. Bump all @jini-ai/* to 0.7.20, then @jini-ai/agent-plugins, @jini-ai/ui and @jini-ai/plugin-catalog to 0.7.21 (guide plugins #89 + calendar grid fix).
 2. Making apps:
    - Phone, both-face and add-face apps work end to end with a real AI.
    - Long turns stay alive, and truly stuck turns end.
