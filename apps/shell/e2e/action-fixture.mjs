@@ -79,10 +79,15 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     const response = await fetch(settingsUrl, { headers });
     assert.equal(response.status, 200, 'Read the fixture execution selection');
     const previous = await response.json();
-    const next = { ...previous, localCli: { ...previous.localCli, modelByAgentId: { claude: fixtureModel } } };
+    const next = { ...previous, localCli: { ...previous.localCli, agentId: 'claude', modelByAgentId: { claude: fixtureModel } } };
     const save = await fetch(settingsUrl, { method: 'POST', headers, body: JSON.stringify({ next, previous }) });
     assert.equal(save.status, 200, 'Select the fixture model instead of probing a native default');
     await save.json();
+    const saved = await fetch(settingsUrl, { headers });
+    assert.equal(saved.status, 200);
+    const { localCli } = await saved.json();
+    assert.equal(localCli.agentId, 'claude');
+    assert.equal(localCli.modelByAgentId?.claude, fixtureModel);
   }
   const session = { url: shell.url, sessionHeaders: () => shell.sessionHeaders() };
   const { request, call } = shellTools(session);
@@ -105,7 +110,7 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
       // still go through the real shell, native launcher and run-scoped MCP bridge.
       await tab.route('**/api/tools/call', route => route.request().postDataJSON()?.tool === 'agent.inventory'
         ? route.fulfill({ json: [{ id: 'claude', name: 'Claude Code', available: true, authStatus: 'ok',
-          models: [{ id: fixtureModel, label: 'Fixture Sonnet' }] }] })
+          supportsNativeToolAccess: true, supportsSubagents: true, models: [{ id: fixtureModel, label: 'Fixture Sonnet' }] }] })
         : route.fallback());
     }
     const executionReady = selectFixtureModel && tab.waitForResponse(response => response.ok()

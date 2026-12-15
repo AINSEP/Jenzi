@@ -117,8 +117,10 @@ async function until(read, predicate, label, attempts = 100) {
 }
 
 const fixtureAgents = [
-  { id: 'claude', name: 'Claude Code', available: true, authStatus: 'ok', models: [{ id: 'claude-sonnet-fixture', label: 'Fixture Sonnet' }] },
-  { id: 'codex', name: 'Codex', available: true, authStatus: 'ok', models: [{ id: 'codex-fixture', label: 'Fixture Codex' }] },
+  { id: 'claude', name: 'Claude Code', available: true, authStatus: 'ok', supportsSubagents: true,
+    supportsNativeToolAccess: true, models: [{ id: 'claude-sonnet-fixture', label: 'Fixture Sonnet' }] },
+  { id: 'codex', name: 'Codex', available: true, authStatus: 'ok', supportsSubagents: false,
+    supportsNativeToolAccess: true, models: [{ id: 'codex-fixture', label: 'Fixture Codex' }] },
 ];
 function stubInventory(page) {
   return page.route('**/api/tools/call', route => route.request().postDataJSON()?.tool === 'agent.inventory'

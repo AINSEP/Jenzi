@@ -7,7 +7,7 @@ import { actionFixture } from './action-fixture.mjs';
 
 test('antigravity is listed and selectable with no setup step, and a rescan finds it', { timeout: 60_000 }, async t => {
   const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT ?? join(homedir(), '.local/share/jenzi-test-scratch/fix-recent');
-  const { call, page, isolated, sessionHeaders, url } = await actionFixture(t, { scratchRoot, sandbox: true });
+  const { call, page, isolated, request } = await actionFixture(t, { scratchRoot, sandbox: true });
   const tab = await page();
   const picker = tab.getByRole('button', { name: 'Choose AI runtime' });
   await picker.click();
@@ -18,9 +18,7 @@ test('antigravity is listed and selectable with no setup step, and a rescan find
 
   const inventory = await call('agent.inventory', { rescan: true });
   assert.equal(inventory.find(agent => agent.id === 'antigravity')?.available, true);
-  const response = await fetch(url + '/api/tools/call', { method: 'POST',
-    headers: { ...sessionHeaders(), origin: url, 'content-type': 'application/json', accept: 'text/event-stream' },
-    body: JSON.stringify({ tool: 'agent.inventory', input: {} }) });
+  const response = await request('agent.inventory', {}, 'text/event-stream');
   assert.equal(response.status, 200);
   const completed = [];
   for await (const frame of decodeSseStream({ source: response.body })) {
