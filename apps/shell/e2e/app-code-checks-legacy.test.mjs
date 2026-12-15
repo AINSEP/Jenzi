@@ -66,8 +66,8 @@ test('Legacy src uses its own platform and partial checker output cannot hide a 
   for (const platform of ['react', 'expo']) {
     const timedOut = platform === 'react';
     interrupted = timedOut
-      ? { ok: false, stdout, stderr: '', error: Object.assign(new Error('deadline'), { killed: true, signal: 'SIGKILL' }) }
-      : { ok: true, stdout, stderr: '', error: null };
+      ? { ok: false, code: null, stdout, stderr: '', error: Object.assign(new Error('deadline'), { code: null, killed: true, signal: 'SIGKILL' }) }
+      : { ok: true, code: undefined, stdout, stderr: '', error: null };
     const source = { platform, files: { [entry]: current, 'src/value.ts': 'export const value = 42;' },
       revision: { generation: 1, revisionId: 'fixture' } };
     const result = await checkAppCode({ id: 'fixture', source, read: async () => source, signal: new AbortController().signal });
