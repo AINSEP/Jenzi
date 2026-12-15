@@ -221,7 +221,8 @@ export function usePreviewEntry({ id, host }: { id: string; host: PreviewHost })
 /** Starts an Expo cloud development build after the owner confirms, and shows its status and link. */
 export function useCloudBuild({ app, host }: { app: PreviewApp; host: PreviewHost }) {
   const [build, setBuild] = useState<CloudBuild>();
-  const [confirming, setConfirming] = useState(false);
+  const [usage, setUsage] = useState<Awaited<ReturnType<PreviewHost['cloudBuildUsage']>>>();
+  const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const failure = (reason: unknown) => reason instanceof DOMException && reason.name === 'AbortError'
@@ -233,14 +234,25 @@ export function useCloudBuild({ app, host }: { app: PreviewApp; host: PreviewHos
       .catch(reason => setError(failure(reason)));
     return () => abort.abort();
   }, [app.id, host]);
-  async function start() {
+  async function ask() {
+    setChecked(false);
     setBusy(true);
     setError('');
     try {
-      setBuild(await host.startCloudBuild(app.id, new AbortController().signal));
-      setConfirming(false);
+      // Read the local count on every approval, including builds submitted from another window.
+      setUsage(await host.cloudBuildUsage(app.id, AbortSignal.timeout(10_000)));
     } catch (reason) {
-      setConfirming(false);
+      setError(failure(reason));
+    } finally { setBusy(false); }
+  }
+  async function start() {
+    if (usage === undefined || busy || (usage.pending && !checked)) return;
+    setUsage(undefined);
+    setBusy(true);
+    setError('');
+    try {
+      setBuild(await host.startCloudBuild(app.id, new AbortController().signal, usage.pending));
+    } catch (reason) {
       setError(failure(reason));
     } finally {
       setBusy(false);
@@ -258,5 +270,5 @@ export function useCloudBuild({ app, host }: { app: PreviewApp; host: PreviewHos
       setBusy(false);
     }
   }
-  return { build, confirming, busy, error, ask: () => setConfirming(true), cancel: () => setConfirming(false), start, refresh };
+  return { build, usage, checked, setChecked, busy, error, ask, cancel: () => setUsage(undefined), start, refresh };
 }

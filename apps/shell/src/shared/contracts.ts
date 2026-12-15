@@ -132,7 +132,8 @@ export type Operations = DesignOperations & ChatOperations & {
   'workspace.expo_answer': { input: { id: string; token: string; decision: 'download' | 'cancel' }; output: object };
   'workspace.write_files': { input: { id: string; files: Files | FileWrite[]; revision: RevisionToken; platform?: AppPlatform }; output: WorkspaceSnapshot };
   'workspace.build': { input: { id: string }; output: PreviewView };
-  'expo.dev_build': { input: { id: string }; output: ExpoBuildStarted };
+  'expo.dev_build': { input: { id: string; acknowledged?: string }; output: ExpoBuildStarted };
+  'expo.dev_build_usage': { input: { id: string }; output: { used: number; pending?: string } };
   'expo.dev_build_status': { input: { id: string }; output: { started: false } | (ExpoBuildStarted & { started: true; status: string; installUrl?: string }) };
   'workspace.refresh_preview': { input: { id: string }; output: PreviewView };
   'workspace.offline_todo': { input: { id: string }; output: WorkspaceSnapshot };

@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { actionFixture } from './action-fixture.mjs';
+import { actionFixture, toolOutput } from './action-fixture.mjs';
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
+import { createFakeEas, prepareFakeEasApp } from './fixtures/fake-eas.mjs';
 
 test('the Expo page starts a cloud build only after the owner confirms, and says what is missing', { timeout: 120_000 }, async t => {
-  const f = await actionFixture(t, { sandbox: true });
+  const fake = createFakeEas();
+  const f = await actionFixture(t, { sandbox: true, shellOptions: { easRunner: fake.run } });
   const { id } = await f.call('apps.create', { name: 'Cloud', platform: 'expo' });
   const page = await f.page('/expo?app=' + id);
   page.setDefaultTimeout(15_000);
@@ -11,6 +14,8 @@ test('the Expo page starts a cloud build only after the owner confirms, and says
   await page.getByRole('button', { name: 'Start cloud build' }).click();
   const dialog = page.getByRole('dialog', { name: 'Start an Expo cloud build?' });
   await dialog.getByText(/build quota/).waitFor();
+  await dialog.getByText(/Builds used this month.*0/).waitFor();
+  assert.equal(await dialog.getByRole('button', { name: 'Cancel', exact: true }).count(), 1);
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   assert.equal(await dialog.count(), 0, 'Cancel closes the card without starting anything');
   await page.getByRole('button', { name: 'Start cloud build' }).click();
@@ -18,11 +23,92 @@ test('the Expo page starts a cloud build only after the owner confirms, and says
   // The fixture app has no android package and no Expo token, so nothing may start. The refusal names the fix.
   await page.getByRole('alert').filter({ hasText: /android\.package|expo-dev-client|Secrets page/ }).waitFor();
   assert.deepEqual(await f.call('expo.dev_build_status', { id }), { started: false });
+  assert.deepEqual(fake.calls, []);
   await page.close();
 });
 
 test('a raw or agent-supplied call cannot start a cloud build without the owner window', { timeout: 60_000 }, async t => {
-  const f = await actionFixture(t, { sandbox: true });
+  const fake = createFakeEas();
+  const f = await actionFixture(t, { sandbox: true, shellOptions: { easRunner: fake.run } });
   const { id } = await f.call('apps.create', { name: 'Cloud', platform: 'expo' });
-  assert.equal((await f.request('expo.dev_build', { id })).status, 403);
+  // shellTools.request always supplies same-origin window metadata. Omit it here to exercise the actual guard.
+  const request = headers => fetch(f.url + '/api/tools/call', { method: 'POST',
+    headers: { origin: f.url, 'content-type': 'application/json', ...headers },
+    body: JSON.stringify({ tool: 'expo.dev_build', input: { id } }) });
+  assert.equal((await request({ 'sec-fetch-site': 'same-origin' })).status, 403);
+  assert.equal((await request(f.sessionHeaders())).status, 403);
+  assert.equal((await request({ ...f.sessionHeaders(), 'sec-fetch-site': 'same-origin', authorization: 'Bearer fixture-untrusted' })).status, 403);
+  assert.deepEqual(fake.calls, []);
+});
+
+test('the Expo page and delegated build share approval counts and the fake runner uploads core with mobile', { timeout: 120_000 }, async t => {
+  const fake = createFakeEas();
+  const f = await actionFixture(t, { sandbox: true, selectFixtureModel: true, shellOptions: { easRunner: fake.run } });
+  const { id } = await f.call('apps.create', { name: 'Expo build', platform: 'linked' });
+  await prepareFakeEasApp({ profile: f.profile, id });
+  await f.call('secrets.save', { appId: id, name: 'EXPO_TOKEN', value: 'expo-fixture-no-egress' });
+  const page = await f.page('/expo?app=' + id);
+  await page.getByRole('tab', { name: 'Development builds' }).click();
+  const ask = page.getByRole('button', { name: 'Start cloud build' });
+  const dialog = page.getByRole('dialog', { name: 'Start an Expo cloud build?' });
+  await ask.click();
+  await dialog.getByText(/Builds used this month.*0/).waitFor();
+  assert.deepEqual(fake.calls, []);
+  await dialog.getByRole('button', { name: 'Start build' }).click();
+  await page.getByRole('link', { name: 'Open the build on Expo' }).waitFor();
+  const starts = () => fake.calls.filter(call => call.args[0] === 'build');
+  assert.equal(starts().length, 1);
+  assert.equal(starts()[0].hasCore, true);
+  assert.equal(starts()[0].cwd, starts()[0].projectRoot + '/mobile');
+  await ask.click();
+  await dialog.getByText(/Builds used this month.*1/).waitFor();
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  const start = { toolId: 'expo.dev_build', input: {} };
+  const status = { toolId: 'expo.dev_build_status', input: {}, read: true };
+  const denied = await f.turn([start], id, { onApproval: () => 'deny' });
+  assert.equal(denied.approvals, 1);
+  assert.equal(starts().length, 1);
+  const approved = await f.turn([start, status], id, { onApproval: ({ html }) => {
+    assert.match(html, /Builds used this month/);
+    assert.match(html, /1 in this Jenzi profile/);
+    assert.equal(starts().length, 1);
+    return 'approve';
+  } });
+  assert.equal(approved.approvals, 1);
+  assert.equal(starts().length, 2);
+  const built = toolOutput(approved.results[0], start.toolId);
+  const checked = toolOutput(approved.results[1], status.toolId);
+  assert.equal(built.buildId, 'fixture-build-2');
+  assert.equal(checked.buildId, built.buildId);
+  assert.equal(checked.status, 'FINISHED');
+  assert.doesNotMatch(JSON.stringify(approved), /expo-fixture-no-egress/);
+  proveTool(t, start.toolId, 'workspace');
+  proveTool(t, status.toolId, 'workspace');
+});
+
+test('a lost Expo receipt blocks delegated retries until the owner checks Expo and confirms a fresh launch', { timeout: 120_000 }, async t => {
+  const fake = createFakeEas();
+  let launches = 0;
+  const easRunner = async (args, options) => {
+    if (args[0] === 'build' && ++launches === 1) return { ok: true, stdout: '', stderr: '' };
+    return fake.run(args, options);
+  };
+  const f = await actionFixture(t, { sandbox: true, selectFixtureModel: true, shellOptions: { easRunner } });
+  const { id } = await f.call('apps.create', { name: 'Lost receipt', platform: 'linked' });
+  await prepareFakeEasApp({ profile: f.profile, id });
+  await f.call('secrets.save', { appId: id, name: 'EXPO_TOKEN', value: 'expo-fixture-no-egress' });
+  const attempt = () => f.turn([{ toolId: 'expo.dev_build', input: {} }], id, { onApproval: () => 'approve' });
+  assert.match(JSON.stringify((await attempt()).results[0]), /did not report/);
+  assert.match(JSON.stringify((await attempt()).results[0]), /check expo.dev/i);
+  assert.equal(launches, 1);
+  const page = await f.page('/expo?app=' + id);
+  await page.getByRole('tab', { name: 'Development builds' }).click();
+  await page.getByRole('button', { name: 'Start cloud build' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Start an Expo cloud build?' });
+  const submit = dialog.getByRole('button', { name: 'Start build' });
+  assert.equal(await submit.isDisabled(), true);
+  await dialog.getByRole('switch', { name: /I checked expo.dev/ }).click();
+  await submit.click();
+  await page.getByRole('link', { name: 'Open the build on Expo' }).waitFor();
+  assert.equal(launches, 2);
 });

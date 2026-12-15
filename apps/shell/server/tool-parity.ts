@@ -150,6 +150,7 @@ export const parity = {
   'workspace.build': { tool: 'workspace.build' },
   'expo.dev_build': { tool: 'expo.dev_build' },
   'expo.dev_build_status': { tool: 'expo.dev_build_status' },
+  'expo.dev_build_usage': { exempt: 'owner-approval', reason: 'The approval card displays the profile’s local monthly count before the owner can start a build.' },
   'workspace.refresh_preview': { tool: 'workspace.refresh_preview' },
   'workspace.offline_todo': { tool: 'workspace.apply_starter' },
   'agent.inventory': { exempt: 'owner-setting', reason: 'The owner selects the chat engine.' },

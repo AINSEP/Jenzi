@@ -10,7 +10,7 @@ import { executionToolCatalog, type ExecutionSettings } from './composition/slic
 import { isSkillsTool, skillsCapabilities, skillsEffects, type SkillsManagementTools } from './composition/slices/skills.ts';
 import { isPluginsTool, pluginsCapabilities, pluginsEffects, type bindPlugins } from './composition/slices/plugins.ts';
 import { agentPluginCapabilities, agentPluginEffects, isAgentPluginTool, type bindAgentPlugins } from './composition/slices/agent-plugins.ts';
-import { bindExpoBuild } from './composition/slices/expo-build.ts';
+import { bindExpoBuild, type EasRunner } from './composition/slices/expo-build.ts';
 import { bindShipping, isShippingTool, shippingCapabilities, type ShippingTransport } from './composition/slices/shipping.ts';
 import { appEntryRegistrations, appEntryToolCatalog, type bindAppBackend } from './composition/slices/app-backend.ts';
 import { integrationToolCatalog, type bindIntegrations } from './composition/slices/integrations.ts';
@@ -264,7 +264,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   plugins: Awaited<ReturnType<typeof bindPlugins>>, agentPlugins: Awaited<ReturnType<typeof bindAgentPlugins>>, observability: ShellObservability,
   execution: ExecutionSettings, skillsTools: SkillsManagementTools, appBackend: ReturnType<typeof bindAppBackend>,
   integrations: ReturnType<typeof bindIntegrations> | undefined, ownerId: string, access: LocalAccessPolicy, structureFor: (platform: string) => Promise<string>, shippingTransport?: ShippingTransport,
-  readMemorySnapshot?: ReadMemorySnapshot, fixtureStatus?: ReturnType<typeof bindStorePublishing>['registration']) {
+  readMemorySnapshot?: ReadMemorySnapshot, fixtureStatus?: ReturnType<typeof bindStorePublishing>['registration'], easRunner?: EasRunner) {
   const expo = bindExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview);
   const apps = bindAppDirectory(dataDir, message => { throw new BadRequest(message); });
   const projects = createProjects(apps, host => bindWorkspacePreview(apps.location, expo, host), onChanged, observability.reporter);
@@ -274,7 +274,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   const { designId } = design;
   const secrets = bindSecrets(dataDir, apps.list);
   const shipping = bindShipping({ projects: { location: apps.location, summary: apps.summary, readShippingSource: projects.readShippingSource }, appBackend, origin: shellOrigin, ownerId, secrets, transport: shippingTransport });
-  const expoBuild = bindExpoBuild({ dataDir, secrets });
+  const expoBuild = bindExpoBuild({ dataDir, secrets, run: easRunner });
   const appearance = createAppearance(dataDir);
   const trash = bindTrash(dataDir, { listApps: apps.list, readApp: apps.summary, design, clearProjectSecrets: secrets.clearProject,
     withAppRemoval: (target, move) => projects.withAppRemoval(target, async () => {
@@ -498,9 +498,13 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       case 'workspace.read_source': return projects.readSource(string(input.id, 36), signal);
       case 'expo.dev_build': {
         const id = string(input.id, 36);
-        return expoBuild.start({ id, files: (await projects.readSource(id, signal)).files, signal });
+        // Only the launched owner window can acknowledge a missing Expo receipt. The
+        // delegated handler below always starts without acknowledgement.
+        const acknowledged = input.acknowledged === undefined ? undefined : string(input.acknowledged, 36);
+        return expoBuild.start({ id, files: (await projects.readSource(id, signal)).files, signal, acknowledged });
       }
       case 'expo.dev_build_status': return expoBuild.status({ id: string(input.id, 36), signal });
+      case 'expo.dev_build_usage': return expoBuild.review(string(input.id, 36));
       case 'workspace.backend_admin': {
         const app = await apps.find(input.id);
         const section = input.section === undefined ? 'people' : appAdminSection(input.section);
@@ -865,7 +869,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (tool === 'expo.dev_build') {
       return { title: 'Start an Expo cloud build?',
         description: 'Expo builds this app’s mobile face in the cloud with your Expo access token. It uses your Expo build quota, and Expo may charge for it. Nothing is published to a store.',
-        details: [{ label: 'Platform', value: 'Android' }, { label: 'Build', value: 'Development build (APK)' }, { label: 'Account', value: 'Your Expo account, token from Secrets' }] };
+        details: [{ label: 'Platform', value: 'Android' }, { label: 'Build', value: 'Development build (APK)' },
+          { label: 'Builds used this month', value: `${await expoBuild.usage()} in this Jenzi profile (UTC), excluding other devices and tools` },
+          { label: 'Account', value: 'Your Expo account, token from Secrets' }] };
     }
     if (tool === 'workspace.add_package') {
       const { name, version } = packagePin(object(args));
@@ -974,7 +980,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
           // Ship uses the same window delegate inside its handler, after taking the exact reviewed plan.
           requiresConfirmation: tool !== 'shipping.push' && tool !== 'shipping.publish' &&
             (tool === 'workspace.terminal' || needsApproval(isDesignTool(tool) ? [designCapabilities[tool].risk] : effects[tool])),
-          timeoutMs: tool === 'shipping.push' || tool === 'shipping.publish' ? 275_000 : tool === 'shipping.publish_plan' || tool.startsWith('workspace.') ? 150_000 : 30_000 },
+          timeoutMs: tool === 'shipping.push' || tool === 'shipping.publish' ? 275_000
+            : tool === 'shipping.publish_plan' || tool.startsWith('workspace.') || tool === 'expo.dev_build' || tool === 'expo.dev_build_status'
+              ? 150_000 : 30_000 },
         policy: { async authorize({ principal, run, input }) {
           const scope = scoped(run.id);
           if (principal.id !== principalId || !scope) return 'deny';

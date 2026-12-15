@@ -97,7 +97,8 @@ function json(response: ServerResponse, status: number, value: unknown) {
 }
 
 /** Host browser actions and the PTY routes on the same loopback origin. */
-export async function createApi({ storeFixture, guideDirectory, scopedWorkspace, dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials, warmCliInventory }: {
+export async function createApi({ storeFixture, guideDirectory, easRunner, scopedWorkspace, dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials, warmCliInventory }: {
+  easRunner?: import('./composition/slices/expo-build.ts').EasRunner;
   dataDir: string; repoRoot: string; origin: string; folderPicker: NativeFolderPicker; portPlan: PortPlan;
   linkedPreview?: LinkedPreviewListeners; agyConfigHome?: string; pluginSurfaceHandlers?: PluginSurfaceHandlers; skillFetch?: typeof fetch;
   providerAdapters?: import('@jini-ai/agent-runtime/providers/tool-turn').ProviderTurnAdapters; externalMcpTestOrigin?: string; shippingTransport?: ShippingTransport; readMemorySnapshot?: ReadMemorySnapshot;
@@ -163,7 +164,7 @@ export async function createApi({ storeFixture, guideDirectory, scopedWorkspace,
   const { integrations, installedSkills, closeIntegrationsStore } = bindLocalIntegrations({ dataDir, origin,
     ownerId: operator.id, observability, skills: skills.service, guidance: guidanceSeed, testOrigin: externalMcpTestOrigin });
   const projects = createProjectTools(dataDir, origin, notifyWorkspace, portPlan, linkedPreview, previewObservation, plugins, agentPlugins, observability, execution,
-    skills.bindManagementTools(), appBackend, integrations, operator.id, access, installedSkills.structureFor, shippingTransport, readMemorySnapshot, stores?.registration);
+    skills.bindManagementTools(), appBackend, integrations, operator.id, access, installedSkills.structureFor, shippingTransport, readMemorySnapshot, stores?.registration, easRunner);
   await projects.reconcilePreview();
   const { designId } = projects.design;
   const { agents, history, attachments } = bindChat({ protectedRelease: Boolean(stores), dataDir, repoRoot, origin, projects, portPlan, observability,
@@ -1122,7 +1123,8 @@ export async function createApi({ storeFixture, guideDirectory, scopedWorkspace,
           await streamReply(input, response, signal, receivedAt, ownerCookie);
           return;
         }
-        if (tool === 'expo.dev_build' && (request.headers['sec-fetch-site'] !== 'same-origin' || request.headers.authorization !== undefined)) {
+        if ((tool === 'expo.dev_build' || tool === 'expo.dev_build_usage') &&
+          (!launcher || request.headers.origin !== origin || request.headers['sec-fetch-site'] !== 'same-origin' || request.headers.authorization !== undefined)) {
           // Only the owner's confirmation dialog in the local shell may start a build that spends Expo quota.
           return json(response, 403, { error: 'Start the build from the Expo page in the local Jenzi shell.' });
         }

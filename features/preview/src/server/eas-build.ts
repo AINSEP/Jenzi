@@ -1,31 +1,32 @@
+import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import { buildProfiles, expoReadiness } from '../expo-readiness.ts';
+import { easHistory, EasBuildInputError, type EasBuildStarted } from './eas-history.ts';
 
-/** A refusal the owner or agent can act on. The shell maps it to its normal tool-input error. */
-export class EasBuildInputError extends Error {}
+export { EasBuildInputError, type EasBuildStarted };
 
 export type EasRunner = (args: readonly string[], options: { cwd: string; env: Record<string, string>; signal: AbortSignal }) =>
   Promise<{ ok: boolean; stdout: string; stderr: string; missing?: boolean }>;
 
-export type EasBuildStarted = { buildId: string; url: string; startedAt: string; platform: 'android'; profile: 'development' };
 export type EasBuildStatus = { started: false } | ({ started: true; status: string; installUrl?: string } & EasBuildStarted);
 
 export const missingExpoToken = 'Add your Expo access token on the Secrets page first.';
 const missingCli = 'The Expo build tool (eas) is not installed on this computer, so Jenzi cannot start a cloud build here yet.';
 const expoUrl = /^https:\/\/expo\.dev\//;
+const timeoutMs = 150_000;
+const terminalStatuses = new Set(['FINISHED', 'ERRORED', 'CANCELED']);
+const unknownBuild = 'The previous build has no receipt. Check expo.dev for a running build, then confirm in the Expo page before trying again.';
 
 /** The real CLI. EAS reads the token from EXPO_TOKEN, so it never appears in an argument. */
 const runEas: EasRunner = async (args, { cwd, env, signal }) => {
-  const result = await execFileBuffered('eas', args, { cwd, env, signal, timeout: 180_000, maxBuffer: 4 * 1024 * 1024 });
+  const result = await execFileBuffered('eas', args, { cwd, env, signal, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 });
   return { ok: result.ok, stdout: result.stdout, stderr: result.stderr || result.error?.message || '',
     missing: (result.error as NodeJS.ErrnoException | null)?.code === 'ENOENT' };
 };
 
-type Saved = { projectId?: string; last?: EasBuildStarted };
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const text = (value: unknown, max = 300) => typeof value === 'string' && value.length > 0 && value.length <= max ? value : undefined;
 
@@ -44,16 +45,7 @@ function json(raw: string): unknown {
 export function createEasBuilds({ dataDir, openToken, run = runEas }: {
   dataDir: string; openToken: (appId: string) => Promise<string | undefined>; run?: EasRunner;
 }) {
-  const file = join(dataDir, 'expo', 'eas-builds.json');
-  const read = async (): Promise<Record<string, Saved>> => {
-    const value = json(await readFile(file, 'utf8').catch(() => '{}'));
-    return object(value) ? value as Record<string, Saved> : {};
-  };
-  const save = async (id: string, change: Saved) => {
-    const all = await read();
-    await mkdir(dirname(file), { recursive: true });
-    await writeJsonFileAtomicAsync({ filePath: file, data: { ...all, [id]: { ...all[id], ...change } } }, { mode: 0o600 });
-  };
+  const { read, save, exclusive, usage, review } = easHistory(dataDir);
   const environment = (token: string) => ({
     ...(process.env.PATH ? { PATH: process.env.PATH } : {}), ...(process.env.HOME ? { HOME: process.env.HOME } : {}),
     EXPO_TOKEN: token, CI: '1', EAS_NO_VCS: '1', EXPO_NO_TELEMETRY: '1',
@@ -70,8 +62,13 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
   };
 
   /** EAS prints its own error text. The token is removed from anything shown, and only the tail is kept. */
-  async function succeed(token: string, args: readonly string[], options: { cwd: string; signal: AbortSignal }, what: string) {
-    const result = await run(args, { ...options, env: environment(token) });
+  async function succeed(token: string, args: readonly string[], options: { cwd: string; signal: AbortSignal; stage?: string }, what: string) {
+    const { signal, cwd, stage } = options;
+    signal.throwIfAborted();
+    // Run EAS from the mobile manifest but archive the shared root containing core/ too.
+    const env = { ...environment(token), ...(stage ? { EAS_PROJECT_ROOT: stage } : {}) };
+    const result = await run(args, { cwd, signal, env });
+    if (!result.ok) signal.throwIfAborted();
     if (result.missing) throw new EasBuildInputError(missingCli);
     if (!result.ok) {
       const detail = (result.stderr || result.stdout).split(token).join('[token]').trim().slice(-400);
@@ -80,7 +77,24 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
     return result.stdout;
   }
 
-  async function start({ id, files, signal }: { id: string; files: Readonly<Record<string, string>>; signal: AbortSignal }): Promise<EasBuildStarted> {
+  type Start = { id: string; files: Readonly<Record<string, string>>; signal: AbortSignal; acknowledged?: string };
+  /** The status check, init and upload share one deadline. Keep the lock through staging cleanup. */
+  function start(input: Start) {
+    return exclusive(input.id, async () => {
+      input.signal.throwIfAborted();
+      const deadline = new AbortController();
+      const timer = setTimeout(() => deadline.abort(new EasBuildInputError(
+        'Expo did not respond within 150 seconds. Check expo.dev before retrying in case the build started.')), timeoutMs);
+      try {
+        return await submit({ ...input, signal: AbortSignal.any([input.signal, deadline.signal]) });
+      } catch (error) {
+        if (deadline.signal.aborted) throw deadline.signal.reason;
+        throw error;
+      } finally { clearTimeout(timer); }
+    });
+  }
+
+  async function submit({ id, files, signal, acknowledged }: Start): Promise<EasBuildStarted> {
     const readiness = expoReadiness(files);
     if (!readiness) throw new EasBuildInputError('This app has no mobile app yet. Add the Expo face first (apps.add_face, face mobile), then start the build.');
     if (!readiness.androidPackage) throw new EasBuildInputError(`Set expo.android.package in ${readiness.root === 'project root' ? 'app.json' : readiness.root + 'app.json'} (for example com.yourname.yourapp), save it, then start the build.`);
@@ -88,6 +102,13 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
     const token = await tokenOrRefuse(id);
     const prefix = readiness.root === 'project root' ? '' : readiness.root;
     const saved = (await read())[id] ?? {};
+    if (saved.pending !== acknowledged) throw new EasBuildInputError(unknownBuild);
+    if (saved.last) {
+      const previous = await checkBuild(saved.last, { token, signal });
+      if (!previous.started || !terminalStatuses.has(previous.status)) {
+        throw new EasBuildInputError('The previous Expo build is still running or its status is unknown. Check its status before starting another.');
+      }
+    }
     const stage = await mkdtemp(join(tmpdir(), 'jenzi-eas-'));
     try {
       for (const [path, content] of Object.entries(files)) {
@@ -112,14 +133,17 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
       let projectId = readiness.projectId ? undefined : saved.projectId;
       if (projectId) await withProject(projectId);
       else if (!readiness.projectId) {
-        await succeed(token, ['init', '--non-interactive', '--force'], { cwd, signal }, 'Expo could not link this app to an Expo project.');
+        await succeed(token, ['init', '--non-interactive', '--force'], { cwd, signal, stage }, 'Expo could not link this app to an Expo project.');
         const linked = JSON.parse(await readFile(appPath, 'utf8')).expo?.extra?.eas;
         projectId = object(linked) ? text(linked.projectId, 100) : undefined;
         if (projectId) await save(id, { projectId });
       }
       signal.throwIfAborted();
+      // Upload can succeed even if the CLI times out or this shell exits before saving the
+      // receipt. Only a matching owner acknowledgement may replace an unresolved launch.
+      await save(id, { pending: randomUUID() });
       const out = await succeed(token, ['build', '--platform', 'android', '--profile', 'development', '--non-interactive', '--no-wait', '--json'],
-        { cwd, signal }, 'Expo could not start the build.');
+        { cwd, signal, stage }, 'Expo could not start the build.');
       const parsed = json(out);
       const first = Array.isArray(parsed) ? parsed[0] : parsed;
       const buildId = object(first) ? text(first.id, 100) : undefined;
@@ -132,18 +156,24 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
   }
 
   async function status({ id, signal }: { id: string; signal: AbortSignal }): Promise<EasBuildStatus> {
-    const last = (await read())[id]?.last;
+    const saved = (await read())[id];
+    if (saved?.pending) throw new EasBuildInputError(unknownBuild);
+    const last = saved?.last;
     if (!last) return { started: false };
-    const token = await tokenOrRefuse(id);
+    return checkBuild(last, { token: await tokenOrRefuse(id), signal });
+  }
+
+  async function checkBuild(last: EasBuildStarted, { token, signal }: { token: string; signal: AbortSignal }): Promise<EasBuildStatus> {
     const cwd = await mkdtemp(join(tmpdir(), 'jenzi-eas-status-'));
     try {
       const parsed = json(await succeed(token, ['build:view', last.buildId, '--json'], { cwd, signal }, 'Expo could not read the build status.'));
       const build = object(parsed) ? parsed : {};
+      if (build.id !== last.buildId) throw new EasBuildInputError('Expo did not identify the saved build. Check expo.dev before retrying.');
       const artifacts = object(build.artifacts) ? build.artifacts : {};
       const installUrl = text(artifacts.buildUrl, 400);
       return { started: true, ...last, status: text(build.status, 40) ?? 'UNKNOWN', ...(installUrl && expoUrl.test(installUrl) ? { installUrl } : {}) };
     } finally { await rm(cwd, { recursive: true, force: true }); }
   }
 
-  return { start, status };
+  return { start, status, usage, review };
 }
