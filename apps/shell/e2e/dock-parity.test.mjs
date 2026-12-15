@@ -464,6 +464,29 @@ test('the scope header creates a second app chat and history restores both after
   assert.deepEqual((await call('chat.messages', { appId: id, id: second }).then(r => r.json())).map(row => row.content), ['Second plan']);
 });
 
+test('a scripted file citation opens the exact app and inclusive lines without browsing a file URL', { timeout: 60_000 }, async t => {
+  const { page, id } = await workspace(t);
+  const path = 'web/src/main.jsx';
+  const lines = ["import { createRoot } from 'react-dom/client';", "const title = 'Target';",
+    "const root = createRoot(document.getElementById('root'));", 'root.render(<h1>{title}</h1>);'];
+  const steps = [{ toolId: 'workspace.write_files', input: { files: { [path]: lines.join('\n') } }, target: 'cited-file' }];
+  const links = page.waitForResponse(response => response.request().method() === 'POST' &&
+    response.request().postDataJSON()?.tool === 'chat.file_links');
+  void links.catch(() => {});
+  await send(page, 'Fixture cite workspace lines. Fixture tool calls ' + Buffer.from(JSON.stringify(steps)).toString('base64url'));
+  const chip = dock(page).getByRole('button', { name: 'main.jsx · lines 2–3', exact: true });
+  await chip.waitFor({ timeout: 25_000 });
+  assert.deepEqual(await (await links).json(), [{ path, start: 2, end: 3 }]);
+  assert.equal(await dock(page).locator('a[href^="file:"]').count(), 0);
+  assert.equal(await dock(page).getByText(/file:\/\//).count(), 0);
+  await chip.click();
+  await page.waitForURL(shell.url + '/workspace?app=' + id + '&tab=code&file=web%2Fsrc%2Fmain.jsx&lines=2-3');
+  const editor = page.getByRole('textbox', { name: 'Editor for ' + path, exact: true });
+  await visible(editor);
+  const selected = await editor.evaluate(field => field.value.slice(field.selectionStart, field.selectionEnd));
+  assert.equal(selected, lines.slice(1, 3).join('\n'));
+});
+
 test('dock title uses chat title, twenty characters including ellipsis, with full tooltip', async (t) => {
   const { page } = await workspace(t, { messages: [user(longTitle), assistant('First turn')] });
   await visible(dock(page).getByText('First turn'));

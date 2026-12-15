@@ -4,6 +4,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline';
 import { setTimeout as wait } from 'node:timers/promises';
 
@@ -217,6 +218,7 @@ if (prompt.includes('Fixture call rename tool')) {
 }
 if (prompt.includes('Fixture fail after tools.')) process.exit(9);
 const answer = prompt.includes('Fixture long reply') ? 'Fixture long response: ' + 'x'.repeat(70_000)
+  : prompt.includes('Fixture cite workspace lines.') ? '[main.jsx](' + pathToFileURL(join(process.cwd(), 'web/src/main.jsx')).href + '#L2-L3) [outside](file:///etc/passwd)'
   : prompt.includes('Fixture markdown depth') ? '#### Before Sending (Checklist)\n\n- Verify the preview'
   : 'Fixture engine replied.';
 emit({ type: 'assistant', session_id: session, message: {
