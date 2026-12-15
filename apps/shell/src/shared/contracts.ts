@@ -1,5 +1,5 @@
 import type { ChatOperations, EngineSelection, PreviewRepairIntent } from '../../composition/chat-contract.ts';
-export { engineNames, type AgentInventory, type EngineId, type EngineSelection, type WindowEvent } from '../../composition/chat-contract.ts';
+export { opencodeEngineId, type AgentInventory, type EngineId, type EngineSelection, type WindowEvent } from '../../composition/chat-contract.ts';
 import type { PreviewView, PreviewRuntimeReport, PreviewShownResult } from '../../composition/preview-contract.ts';
 export { buildCheck } from '../../composition/preview-contract.ts';
 export type { ActiveLinkedExport, BuiltPreview, PreviewView, PreviewArtifact, PreviewBuildStatus, PreviewObservation, PreviewRuntimeReport, PreviewStatus, PreviewRepairState } from '../../composition/preview-contract.ts';

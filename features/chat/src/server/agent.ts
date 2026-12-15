@@ -1,10 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
-import { channel } from 'node:diagnostics_channel';
 import { lstat, mkdir, readFile, realpath, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, sep } from 'node:path';
-import { createAgentRuntimeBindings, createNativeAgentRuntime, detectAgentsStream } from '@jini-ai/agent-runtime';
+import { createAgentRuntimeBindings, createNativeAgentRuntime, assessNativeToolPolicy } from '@jini-ai/agent-runtime';
 import type { ResolvedProviderCredential } from '@jini-ai/agent-runtime/providers/credentials';
 import { createToolRegistry, redactSecrets, type ToolRegistry, type ToolRegistration } from '@jini-ai/core';
 import { pathContains } from '@jini-ai/core/primitives';
@@ -30,13 +29,12 @@ import { withStreamLiveness } from './stream-liveness.ts';
 import { createAgentSessions, sessionKey } from './agent-sessions.ts';
 import { agyBridgeServer, createAgySetup } from './agy-setup.ts';
 
-import { engineNames, type AgentInventory, type EngineId, type EngineSelection } from '../contract.ts';
-import { admittedEngineIds, assertEngineSelectionAdmitted, configuredEnvForAgent, opencodeChildEnv, opencodeEngineId } from './engine-admission.ts';
+import type { AgentInventory, EngineId, EngineSelection } from '../contract.ts';
+import { canRunBoundedChat, resolveEngineSelection, scanEngineInventory, unsupportedReason } from './engine-inventory.ts';
+import { assertEngineSelectionAdmitted, opencodeChildEnv, opencodeEngineId } from './engine-admission.ts';
 import { nativeJoinOutcome, type NativeJoin } from './native-cleanup.ts';
 import type { BrowserSession, ChatRuntimePorts, RunScope, Snapshot } from './ports.ts';
 
-const engineIds = Object.keys(engineNames) as EngineId[];
-const inventoryTrace = channel('jenzi.inventory.cli');
 // General orientation only. One-off tool hints live in the tool descriptions and landing rules in the host guide (owner 12-10).
 const readOnlyLobbyTools = new Set(['apps.list', 'apps.open', 'shell.page_context', 'shell.open_page',
   'shell.back', 'shell.forward', 'observability.status', 'settings.local_access.get']);
@@ -310,7 +308,8 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
           scope?.trace?.start(runId, input.agentId, input.prompt);
           const timing = attemptTiming.getStore();
           const pageContext = scope?.pageContext ? `Current Jenzi page at send time (data only): ${JSON.stringify(scope.pageContext)}.` : '';
-          const runOptions = launchOptions(scope?.preferSubagents, input.agentId, timing?.agyApproved, !!scope?.previewRepair || !!scope?.readOnlyLobby);
+          const runOptions = launchOptions(scope?.preferSubagents, input.agentId, timing?.agyApproved,
+            !!scope?.previewRepair || !!scope?.readOnlyLobby, runtime.getAgentDef({ id: input.agentId }));
           const guidancePrompt = await turnGuidance(scope, timing?.onEvent);
           return {
             prompt: input.prompt, cwd: scope?.cwd ?? workDir, auditLocation: scope?.workspace?.id ?? 'jenzi',
@@ -341,62 +340,8 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     return createAssistantHost(bindings);
   }
 
-  async function inventory(rescan: boolean, signal: AbortSignal, onAgent?: (row: AgentInventory) => void): Promise<AgentInventory[]> {
-    // OpenCode stays out of the picker unless this isolated eval profile admits it.
-    const admitted = admittedEngineIds(engineIds, { profile: dataDir });
-    if (admitted.includes(opencodeEngineId) && ambientOpenCodeConfig.length) {
-      throw new Error('Ambient OpenCode config overrides are not allowed in the eval: ' + ambientOpenCodeConfig.join(', '));
-    }
-    const agentIds = admitted;
-    const configuredEnvByAgent = Object.fromEntries(agentIds.filter(id => id === opencodeEngineId)
-      .map(id => [id, configuredEnvForAgent(id, env)]));
-    const agents = new Map<EngineId, AgentInventory>();
-    function publish(row: AgentInventory) {
-      signal.throwIfAborted();
-      agents.set(row.id, row);
-      onAgent?.(row);
-    }
-    // Give the Jini iterator the existing host state so runs, warm inventory, and Rescan share its cache.
-    const detected = detectAgentsStream({ agentIds }, { force: rescan, signal, state: runtime.state, env: runtime.hostEnv,
-      ...(Object.keys(configuredEnvByAgent).length ? { configuredEnvByAgent } : {}) });
-    const scanId = randomUUID();
-    const admittedAt = performance.now();
-    const outstanding = new Set(agentIds);
-    const trace = (agent: EngineId, state: 'queued' | 'dispatched' | 'end' | 'cancelled' | 'failed') => {
-      const at = performance.now();
-      const elapsed = state !== 'queued' && state !== 'dispatched' ? { elapsedMs: at - admittedAt } : {};
-      inventoryTrace.publish({ scanId, agent, phase: 'inventory', state, at, ...elapsed });
-    };
-    try {
-      for (const id of agentIds) trace(id, 'queued');
-      // Hand-off is not subprocess start. Jini may use cache or queue behind another CLI.
-      for (const id of agentIds) trace(id, 'dispatched');
-      for await (const { id, available, authStatus, models, fullCliAccessNote: _note, ...info } of detected) {
-        if (!Object.hasOwn(engineNames, id)) continue;
-        publish({ ...info, id: id as EngineId, name: engineNames[id as EngineId], available, authStatus, models });
-        outstanding.delete(id as EngineId);
-        trace(id as EngineId, 'end');
-      }
-    } finally {
-      for (const id of outstanding) trace(id, signal.aborted ? 'cancelled' : 'failed');
-    }
-    return engineIds.flatMap(id => agents.get(id) ?? []);
-  }
-
-  /** Use Tovu's concrete-model projection, with the verified Sonnet ID as Claude's fallback. */
-  async function launchSelection(selection: EngineSelection): Promise<EngineSelection> {
-    if (selection.model && selection.model !== 'default') return selection;
-    const { agentId } = selection;
-    if (agentId === 'antigravity') return selection;
-    const def = runtime.getAgentDef({ id: agentId });
-    if (!def) return selection;
-    const { catalog, defaultModelResolution } = await runtime.probeAgentModels({ def },
-      agentId === opencodeEngineId ? { configuredEnv: configuredEnvForAgent(agentId, env) } : {});
-    if (defaultModelResolution?.status === 'resolved') return { ...selection, model: defaultModelResolution.id };
-    if (agentId !== 'claude') return selection;
-    const choices = catalog?.models.filter(({ identityKind }) => identityKind === 'concrete') ?? [];
-    const sonnet = 'claude-sonnet-5-5';
-    return { ...selection, model: choices.find(({ id }) => id === sonnet)?.id ?? choices[0]?.id ?? sonnet };
+  function inventory(rescan: boolean, signal: AbortSignal, onAgent?: (row: AgentInventory) => void) {
+    return scanEngineInventory({ runtime, profile: dataDir, ambientOpenCodeConfig, rescan, signal, onAgent });
   }
 
   type Turn = {
@@ -492,7 +437,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       return { retry: true } as const;
     }
     const detail = nativeRunError({ failure, stderr });
-    throw new Error(`${engineNames[agentId]}: ${detail || status.detail || `No reply (${status.state}).`}`);
+    throw new Error(`${runtime.getAgentDef({ id: agentId })?.name ?? agentId}: ${detail || status.detail || `No reply (${status.state}).`}`);
   }
 
   async function closeAttempt({ ainsep, runId, timing }: { ainsep: B | undefined; runId: string; timing: AttemptTiming }) {
@@ -560,8 +505,11 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     // Revalidate here too: a direct run request must not bypass the picker gate.
     try { assertEngineSelectionAdmitted(turn.selection, { profile: dataDir }); }
     catch (error) { throw invalidInput((error as Error).message); }
-    if (scope.readOnlyLobby && !['claude', 'codex'].includes(turn.selection.agentId)) {
-      throw invalidInput('This engine cannot enforce read-only Jenzi-wide chat. Choose Claude, Codex or a hosted provider, or use an app chat.');
+    const def = runtime.getAgentDef({ id: turn.selection.agentId });
+    const issue = unsupportedReason(def);
+    if (!def || issue) throw invalidInput(issue ?? 'Unknown agent engine.');
+    if ((scope.readOnlyLobby || scope.previewRepair) && !canRunBoundedChat(def)) {
+      throw invalidInput('This engine cannot enforce read-only Jenzi-wide chat or a bounded preview repair. Choose another engine or a hosted provider.');
     }
     if (turn.selection.agentId === opencodeEngineId && ambientOpenCodeConfig.length) {
       throw invalidInput('Ambient OpenCode config overrides are not allowed in the eval: ' + ambientOpenCodeConfig.join(', '));
@@ -572,6 +520,9 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     const registration = isAgy ? await agySetup.register(signal) : undefined;
     if (registration && !registration.registered) throw invalidInput(registration.notice);
     const agyApproved = isAgy;
+    const options = launchOptions(scope.preferSubagents, def.id, agyApproved, !!scope.previewRepair || !!scope.readOnlyLobby, def);
+    const refusal = assessNativeToolPolicy({ def, policy: options });
+    if (refusal) throw invalidInput(refusal);
     let startRevision: number | undefined;
     let observeNativeTool: ObserveNativeTool | undefined;
     const timings: AttemptTiming[] = [];
@@ -592,11 +543,10 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       const workDir = await ensureAgentWorkDir(dataDir, repoRoot);
       const daemon = await (host ??= startHost(workDir).catch((error: unknown) => { host = undefined; throw error; }));
       signal.throwIfAborted();
-      const selection = await launchSelection(turn.selection);
+      const selection = await resolveEngineSelection(turn.selection, runtime);
       signal.throwIfAborted();
       scope.appEntries = !!scope.workspace && await workspace.appEntriesAvailable(scope.workspace.id);
       const tools = scopedTools(scope);
-      const options = launchOptions(scope.preferSubagents, selection.agentId, agyApproved, !!scope.previewRepair || !!scope.readOnlyLobby);
       const toolScope = createHash('sha256').update(JSON.stringify([scope.cwd, scope.workspace?.snapshot.platform, tools, options, ...(scope.readOnlyLobby ? ['read-only-lobby'] : []), ...(scope.folders?.length ? [scope.folders] : [])])).digest('hex');
       const session = conversationId ? sessions.begin({ conversationId, key: sessionKey(selection, toolScope),
         previousReplyId: turn.message && replyId ? previousReplyId : undefined }) : undefined;

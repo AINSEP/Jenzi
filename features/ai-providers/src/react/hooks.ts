@@ -116,13 +116,18 @@ async function streamInventory(rescan: boolean, signal: AbortSignal, onAgent: (r
     return;
   }
   const source = response.body as ReadableStream<Uint8Array> & AsyncIterable<Uint8Array>;
-  let completed = false;
+  let order: Map<string, number> | undefined;
   for await (const frame of decodeSseStream({ source })) {
-    if (frame.event === 'end') completed = true;
+    if (frame.event === 'end') {
+      const { orderedIds = [] } = JSON.parse(frame.data);
+      if (!Array.isArray(orderedIds) || !orderedIds.every(id => typeof id === 'string')) throw new Error(failure);
+      order = new Map(orderedIds.map((id, index) => [id, index]));
+    }
     if (frame.event === 'error') throw new Error(JSON.parse(frame.data).message || failure);
     if (frame.event === 'agent') publish(JSON.parse(frame.data));
   }
-  if (!completed) throw new Error(failure);
+  if (!order) throw new Error(failure);
+  return order;
 }
 
 type Rows = readonly LocalAgent[];
@@ -157,9 +162,11 @@ export function useLocalAgentInventory(enabled: boolean) {
       const found = [...rows.values()];
       resolveFirst(found);
       setSnapshot({ scan, rows: found, pending: true });
-    }).then(() => {
+    }).then(order => {
       if (!stillCurrent()) return;
       const found = [...rows.values()];
+      // Live cards arrive as each CLI finishes. Use the final chat order only once the scan completes.
+      if (order?.size) found.sort((a, b) => (order.get(a.id) ?? order.size) - (order.get(b.id) ?? order.size));
       resolveFirst(found);
       setSnapshot({ scan, rows: found, pending: false });
     }, error => {

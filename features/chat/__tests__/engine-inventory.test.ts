@@ -7,7 +7,7 @@ import {
   type AgentDetectionModelOptions, type DetectedAgent, type detectAgentsStream,
 } from '@jini-ai/agent-runtime';
 import { opencodeEngineId, type AgentInventory } from '../src/contract.ts';
-import { canRunBoundedChat, resolveEngineSelection, scanEngineInventory } from '../src/server/engine-inventory.ts';
+import { canRunBoundedChat, resolveEngineSelection, resolveLocalAgentId, scanEngineInventory } from '../src/server/engine-inventory.ts';
 
 const row = (id: string, name: string): DetectedAgent => ({
   id, name, bin: id, versionArgs: ['--version'], streamFormat: 'plain', available: true,
@@ -44,6 +44,55 @@ test('inventory passes no ID filter, streams Hermes and a new detected ID, and n
   expect(rows[0]?.unsupportedReason).toMatch(/native|permission/i);
   expect(rows[1]?.unsupportedReason).toMatch(/registered|adapter/i);
   await runtime.dispose({});
+});
+
+test('Jini’s real iterator never dispatches OpenCode in an ordinary profile, including rescan', async () => {
+  const runtime = createNativeAgentRuntime({ env: { HOME: '/fixture/ordinary', PATH: '' } });
+  const seen: string[] = [];
+  const probe: NonNullable<AgentDetectionModelOptions['probeAgent']> = async ({ def }) => {
+    seen.push(def.id);
+    return row(def.id, def.name);
+  };
+  const options = { runtime, profile: '/fixture/ordinary', signal: new AbortController().signal, rescan: false };
+  try {
+    const first = await scanEngineInventory(options, { probe });
+    expect(seen).toContain('hermes');
+    expect(first.map(item => item.id)).not.toContain(opencodeEngineId);
+    const count = seen.length;
+    await scanEngineInventory(options, { probe });
+    expect(seen).toHaveLength(count);
+    await scanEngineInventory({ ...options, rescan: true }, { probe });
+    expect(seen).toHaveLength(count * 2);
+    expect(seen).not.toContain(opencodeEngineId);
+    await expect(scanEngineInventory({ ...options, signal: AbortSignal.abort(new Error('stopped')), rescan: true },
+      { probe })).rejects.toThrow('stopped');
+    expect(seen).toHaveLength(count * 2);
+  } finally { await runtime.dispose({}); }
+});
+
+test('the first supported registry entry wins a fresh pick regardless of completion order, without overriding explicit choices', async () => {
+  const runtime = createNativeAgentRuntime({ env: {} });
+  const detect: typeof detectAgentsStream = async function* () {
+    yield row('new-adapter', 'New CLI');
+    yield row('codex', 'Codex');
+    yield row('claude', 'Claude Code');
+  };
+  const streamed: string[] = [];
+  try {
+    const rows = await scanEngineInventory({ runtime, profile: '/fixture/ordinary', rescan: false,
+      signal: new AbortController().signal, onAgent: item => streamed.push(item.id) }, { detect });
+    expect(streamed).toEqual(['new-adapter', 'codex', 'claude']);
+    const expected = AGENT_DEFS.filter(def => streamed.includes(def.id)).map(def => def.id);
+    expect(rows.map(item => item.id)).toEqual([...expected, 'new-adapter']);
+    const inventory = vi.fn(async () => rows);
+    expect(await resolveLocalAgentId('codex', inventory)).toBe('codex');
+    expect(inventory).not.toHaveBeenCalled();
+    expect(await resolveLocalAgentId(null, inventory)).toBe(expected[0]);
+    rows[0]!.available = false;
+    expect(await resolveLocalAgentId(null, inventory)).toBe(expected[1]);
+    rows[1]!.available = false;
+    expect(await resolveLocalAgentId(null, inventory)).toBeUndefined();
+  } finally { await runtime.dispose({}); }
 });
 
 test('bounded repair and read-only chat require an enforceable scoped bridge, independent of subagent support', () => {

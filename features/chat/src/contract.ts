@@ -1,8 +1,8 @@
 import type { ChatMessage } from '@jini-ai/chat/core';
 import type { ChatConversation } from '@jini-ai/chat/store';
+import type { RuntimeAgentDef, RuntimeModelOption } from '@jini-ai/core/contracts/agents';
 
-export const engineNames = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' } as const;
-export type EngineId = keyof typeof engineNames;
+export type EngineId = RuntimeAgentDef['id'];
 /** OpenCode is admitted only by the isolated eval profile, with this exact model and no fallback. */
 export const opencodeEngineId = 'opencode' satisfies EngineId;
 export const opencodeEvalModel = 'subq/subq-savant-1.4';
@@ -18,9 +18,12 @@ export type WindowEvent = { type: 'terminal'; appId: string; action: 'open' | 'c
   | { type: 'navigate'; route: string; actor?: 'agent' }
   | { type: 'history'; direction: 'back' | 'forward'; actor: 'agent' }
   | { type: 'confirmation'; token: string; html?: string };
-export type AgentInventory = {
+export type AgentInventory = Pick<RuntimeAgentDef, 'supportsNativeToolAccess' | 'supportsSubagents' | 'fullCliAccessOnly'
+  | 'reasoningInModelId' | 'reasoningOptions' | 'defaultReasoning' | 'supportsConcreteModelSelection'> & {
   id: EngineId; name: string; available: boolean; authStatus?: 'ok' | 'missing' | 'unknown';
-  models?: { id: string; label: string }[];
+  models?: RuntimeModelOption[];
+  defaultModel?: string;
+  unsupportedReason?: string;
 };
 /** One chat from the Dashboard or any app, newest first; appId is null for the Dashboard's own chats. */
 export type RecentChat = { id: string; appId: string | null; title: string | null; updatedAt: number; running: boolean };

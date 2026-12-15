@@ -18,6 +18,8 @@ import type { attachInstalledSkills } from '../installed-extension-tools.ts';
 import { memoryToolDefinition, versions, type ShellObservability } from '../observability.ts';
 
 export { assertEngineSelectionAdmitted, opencodeProfileAdmitted };
+export { canRunBoundedChat, engineUnsupportedReason, resolveLocalAgentId } from '@jenzi/chat/server';
+export { getAgentDef } from '@jini-ai/agent-runtime';
 export type ChatScope = AgentToolScope & { trace?: TurnTrace; readOnlyLobby?: boolean };
 export const operator: Principal = { id: 'jenzi-operator', roles: ['owner'] };
 const invalidInput = (message: string) => new BadRequest(message);
@@ -41,7 +43,7 @@ export function bindChat({ protectedRelease = false, dataDir, repoRoot, origin, 
   const runtime = createAgentRuntime<WorkspaceSource, ReturnType<typeof ainsepRun>, ChatScope>(dataDir, repoRoot, {
     tracing: sqlite && { ...sqlite.ai, observability: outbound },
     operator, reporter, versions, invalidInput,
-    launchOptions: protectedRelease ? (_, agentId) => launchOptions(false, agentId, false, true) : launchOptions,
+    launchOptions: protectedRelease ? (_, agentId, _approved, _repair, def) => launchOptions(false, agentId, false, true, def) : launchOptions,
     installedSkills: !protectedRelease && installedSkills ? {
       prepare: installedSkills.prepare,
       guidancePrompt(platform, snapshot, onLoaded, turn) {

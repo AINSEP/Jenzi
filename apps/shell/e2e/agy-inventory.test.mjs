@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { decodeSseStream } from '@jini-ai/core/primitives';
 import { actionFixture } from './action-fixture.mjs';
 
 test('antigravity is listed and selectable with no setup step, and a rescan finds it', { timeout: 60_000 }, async t => {
   const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT ?? join(homedir(), '.local/share/jenzi-test-scratch/fix-recent');
-  const { call, page, isolated } = await actionFixture(t, { scratchRoot, sandbox: true });
+  const { call, page, isolated, sessionHeaders, url } = await actionFixture(t, { scratchRoot, sandbox: true });
   const tab = await page();
   const picker = tab.getByRole('button', { name: 'Choose AI runtime' });
   await picker.click();
@@ -17,6 +18,15 @@ test('antigravity is listed and selectable with no setup step, and a rescan find
 
   const inventory = await call('agent.inventory', { rescan: true });
   assert.equal(inventory.find(agent => agent.id === 'antigravity')?.available, true);
+  const response = await fetch(url + '/api/tools/call', { method: 'POST',
+    headers: { ...sessionHeaders(), origin: url, 'content-type': 'application/json', accept: 'text/event-stream' },
+    body: JSON.stringify({ tool: 'agent.inventory', input: {} }) });
+  assert.equal(response.status, 200);
+  const completed = [];
+  for await (const frame of decodeSseStream({ source: response.body })) {
+    if (frame.event === 'end') completed.push(JSON.parse(frame.data).orderedIds);
+  }
+  assert.deepEqual(completed, [inventory.map(row => row.id)], 'Settings and chat need the same final registry order');
   const calls = await isolated.agyCalls();
   assert.ok(calls.some(args => args[0] === '--version'), JSON.stringify(calls));
   assert.ok(calls.some(args => args[0] === 'models'), JSON.stringify(calls));
@@ -48,11 +58,12 @@ test('Settings keeps partial CLI discovery visible and saves the late Antigravit
       if (new Headers(init.headers).get('accept') !== 'text/event-stream') return original(url, init);
       return new Response(new ReadableStream({ start(controller) {
         const send = (event, data) => controller.enqueue(new TextEncoder().encode('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n'));
-        send('agent', agents[0]);
         send('agent', agents[1]);
+        send('agent', agents[0]);
         window.finishInventory = (available = true) => {
           send('agent', { ...agents[2], available });
-          send('end', {});
+          // An older host still sends the empty end frame on the final rescan.
+          send('end', available ? { orderedIds: agents.map(row => row.id) } : {});
           controller.close();
         };
       } }), { headers: { 'Content-Type': 'text/event-stream' } });
@@ -63,6 +74,9 @@ test('Settings keeps partial CLI discovery visible and saves the late Antigravit
   const pending = page.getByText('Still scanning for local CLIs…', { exact: true });
   await pending.waitFor();
   await page.evaluate(() => window.finishInventory());
+  await pending.waitFor({ state: 'hidden' });
+  await page.locator('[data-testid="jini-agent-select-claude"][aria-pressed="true"]').waitFor();
+  assert.equal(await page.getByTestId('jini-agent-select-codex').getAttribute('aria-pressed'), 'false');
   await page.getByTestId('jini-agent-select-antigravity').click();
   await pending.waitFor({ state: 'hidden' });
   const endpoint = fixture.url + '/api/ai-providers/settings';

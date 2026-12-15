@@ -1,5 +1,5 @@
 import type { ChatTracing, TurnTrace } from './turn-trace.ts';
-import type { RuntimeBuildOptions } from '@jini-ai/core/contracts/agents';
+import type { RuntimeAgentDef, RuntimeBuildOptions } from '@jini-ai/core/contracts/agents';
 import type { ChatMessage } from '@jini-ai/chat/core';
 import type { Principal, ToolDescriptor, ToolRegistration } from '@jini-ai/core';
 import type { ErrorReporter, ErrorReporterPorts } from '@jini-ai/core/errors/reporter';
@@ -52,7 +52,8 @@ export interface ChatRuntimePorts<S extends Snapshot, B extends BrowserSession, 
   tracing?: ChatTracing;
   versions: ErrorReporterPorts['versions'];
   invalidInput: (message: string) => Error;
-  launchOptions: (preferSubagents: boolean | undefined, agentId: string, agyApproved?: boolean, repair?: boolean) => RuntimeBuildOptions;
+  launchOptions: (preferSubagents: boolean | undefined, agentId: string, agyApproved?: boolean, repair?: boolean,
+    def?: RuntimeAgentDef | null) => RuntimeBuildOptions;
   /** Prompt lines every turn keeps: owner approval, and the pointer to the host guide that holds landing and Preview rules. */
   guidance: { ownerApprovalInstruction: string; guideInstruction: string };
   connectors: { bridge: Connector; legacyAgy: Connector };
