@@ -4,7 +4,7 @@ import type { ChatDockPorts } from './ports';
 export type { ChatDockPorts } from './ports';
 export { DockKit } from './kit';
 export { ToolConfirmationCard } from './tool-confirmation';
-import { createContext, useCallback, useContext, useRef } from 'react';
+import { createContext, useCallback, useContext, useRef, useState } from 'react';
 import { bindAssistantDockShell, type AssistantDockBinding } from '@jini-ai/admin/shell/components/AssistantDock/AssistantDock.binding';
 import { DockHeader } from '@jini-ai/admin/shell/components/AssistantDock/DockHeader';
 import { DockHeaderTip } from '@jini-ai/admin/shell/components/AssistantDock/DockHeaderTip';
@@ -19,6 +19,7 @@ import {
 } from '@jini-ai/chat/react';
 import { ChatPane, type ChatPaneProps, type UseChatPaneOptions } from '@jini-ai/chat/react/chat-pane';
 import { RemixIcon } from '@jini-ai/ui';
+import { Button } from '@jini-ai/ui-kit/react';
 import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import '@jini-ai/chat/react/styles/chat-settings.css';
 import { ToolConfirmationCard } from './tool-confirmation';
@@ -27,6 +28,7 @@ import { createRuntimeAccess } from './runtime-inventory';
 import { UnsupportedAgents } from './unsupported-agents';
 import { isDesktop, createNativeFolderPickerDeps, useScopedFolderDrop } from './folders';
 import { useElapsedTime, useTurnProgress } from './turn-progress';
+import { RetryTurnSlot, useRetryTurn, type RetryTurn } from './retry-turn';
 
 export type AssistantDockProps = {
   app?: { id: string; name: string }; open: boolean; close: () => void;
@@ -75,6 +77,7 @@ function useDockHost() {
 function useDockChatPane(options: UseChatPaneOptions) {
   const { appId, repairSender, chats, engine } = useDockHost();
   const pane = useScopedChatPane(appId, options, engine.waitForSave, repairSender, chats.opening);
+  useRetryTurn(pane, { appId, thread: chats.activeId, waitForSave: engine.waitForSave });
   // A saved unsupported selection must not silently become Jini's first available alternative.
   // A deliberate click can choose that alternative even when normalization would treat it as an echo.
   return engine.unavailable ? { ...pane, selectedAgent: undefined, selection: { agentId: '' },
@@ -108,8 +111,23 @@ function CitationChips({ message }: { message: ChatMessage }) {
     <button type="button" key={index} title={link.path} onClick={() => ports.openCode(appId, link)}>{citationLabel(link)}</button>)}</div>;
 }
 
+function RetryTurnNotice({ turn }: { turn: RetryTurn }) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  return <div className="jenzi-chat-retry">
+    <span role="status">{failed ? 'Couldn’t retry. Check the selected runtime.' : 'The last reply did not finish.'}</span>
+    <Button variant="secondary" agentHandle={false} disabled={busy} onPress={() => {
+      setBusy(true);
+      setFailed(false);
+      void turn.run().catch(() => setFailed(true)).finally(() => setBusy(false));
+    }}>Retry</Button>
+  </div>;
+}
+
 function ScopedChatPane(props: ChatPaneProps) {
   const { chats, engine, ports } = useDockHost();
+  const [retry, setRetry] = useState<RetryTurn | null>(null);
+  const disabled = props.disabled || !!chats.opening || !!engine.unavailable;
   const { update, progress } = useTurnProgress(props);
   const actions = useCallback((message: ChatMessage) => <>
     {props.renderMessageActions?.(message)}<CitationChips message={message} />
@@ -119,6 +137,7 @@ function ScopedChatPane(props: ChatPaneProps) {
     {engine.unavailable && <div role="alert">{engine.unavailable.name} is not supported yet. {engine.unavailable.reason} Choose another runtime.</div>}
     {engine.executionConfig.mode === 'local-cli' && !!engine.blocked.length &&
       <UnsupportedAgents rows={engine.blocked} createPortal={ports.createPortal} />}
+    {!disabled && retry && <RetryTurnNotice key={retry.replyId} turn={retry} />}
     {!chats.opening && (guides || step) && <div className="jenzi-turn-progress">
       {guides && <div className="jenzi-turn-guides">Guides · {guides}</div>}
       {step && <div className="jenzi-turn-live"><strong role="status">{step}</strong>
@@ -127,9 +146,10 @@ function ScopedChatPane(props: ChatPaneProps) {
         <li key={index}>✓ {label}</li>)}</ol>}
     </div>}
   </>;
-  return <ChatPane {...props} header={header} onMessagesChange={update}
-    renderMessageActions={actions}
-    disabled={props.disabled || !!chats.opening || !!engine.unavailable} useChatPaneHook={useDockChatPane} />;
+  return <RetryTurnSlot.Provider value={disabled || !engine.configLoaded ? null : setRetry}>
+    <ChatPane {...props} header={header} onMessagesChange={update}
+      renderMessageActions={actions} disabled={disabled} useChatPaneHook={useDockChatPane} />
+  </RetryTurnSlot.Provider>;
 }
 
 function DockTitle({ displayTitle, ...props }: Parameters<typeof ConversationTitle>[0]) {

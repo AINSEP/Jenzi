@@ -29,6 +29,12 @@
   font-family: var(--font-ui);
 }
 .admin-chat-dock .jini-chat-pane__body { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow: hidden; }
+.jenzi-chat-retry {
+  display: flex; flex: none; align-items: center; gap: 8px;
+  padding: 8px 12px; border-bottom: 1px solid var(--jini-chat-border);
+  background: var(--jini-chat-subtle); color: var(--jini-chat-text); font-size: var(--text-sm);
+}
+.jenzi-chat-retry > span { flex: 1 1 auto; min-width: 0; }
 /* Only replace the per-tool clock while the host is showing elapsed time for the turn. */
 .admin-chat-dock .jini-chat-pane:has(.jenzi-turn-live) .jini-run-activity { display: none; }
 .jenzi-turn-progress {
