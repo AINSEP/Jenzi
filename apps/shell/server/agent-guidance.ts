@@ -131,9 +131,22 @@ export type GuidanceSeed = {
   pinned: Map<string, { version: string; digest: string }>;
 };
 
+// Keep every package edge visible to the boundary checker. Resolve lazily so one absent
+// export can fall back to the checkout without preventing other guides from loading.
+const guideExports = {
+  'software-engineering': () => require.resolve('@jini-ai/agent-plugins/software-engineering'),
+  react: () => require.resolve('@jini-ai/agent-plugins/react'),
+  'expo-rn': () => require.resolve('@jini-ai/agent-plugins/expo-rn'),
+  'design-taste': () => require.resolve('@jini-ai/agent-plugins/design-taste'),
+  database: () => require.resolve('@jini-ai/agent-plugins/database'),
+  operations: () => require.resolve('@jini-ai/agent-plugins/operations'),
+  'ai-engineering': () => require.resolve('@jini-ai/agent-plugins/ai-engineering'),
+  'ui-ux-design': () => require.resolve('@jini-ai/agent-plugins/ui-ux-design'),
+};
+
 /** The folder in the published @jini-ai/agent-plugins package, if that package ships this guide. */
-function packagedGuide(pluginId: string) {
-  try { return dirname(require.resolve(`@jini-ai/agent-plugins/${pluginId}`)); } catch { return undefined; }
+function packagedGuide(pluginId: keyof typeof guideExports) {
+  try { return dirname(guideExports[pluginId]()); } catch { return undefined; }
 }
 
 /**
@@ -141,7 +154,7 @@ function packagedGuide(pluginId: string) {
  * expects wins; if none match, the first one that exists is used and the version found is logged by install().
  * TODO: remove the checkout fallback once @jini-ai/agent-plugins publishes every guide (Jini was asked to).
  */
-async function guideSource({ pluginId, version, checkout }: { pluginId: string; version: string; checkout?: string }) {
+async function guideSource({ pluginId, version, checkout }: { pluginId: keyof typeof guideExports; version: string; checkout?: string }) {
   const found: { dir: string; version: unknown }[] = [];
   for (const dir of [packagedGuide(pluginId), checkout && join(checkout, pluginId)]) {
     if (!dir) continue;
