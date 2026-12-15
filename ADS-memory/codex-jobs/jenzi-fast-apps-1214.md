@@ -169,9 +169,10 @@ Work through these in order. Commit as you go with `Root:` lines. Verify in clou
 
 ## Added by the owner, 12-14 (after send)
 10. The Code tab's Source list is flat: it shows full paths like `core/stillwave/assets/after…`, cut off. Make it a real folder tree like VS Code's, with collapsible folders, file icons and a full-path tooltip. Reuse Jini's tree: `useAgentPluginFileTree` from `@jini-ai/admin` react kit, the same one the plugin files viewer `PackageFilesModal.tsx` / `PackageFileTree` uses. Don't hand-roll one. If the hook only takes plugin files, generalize it in Jini and tell the Jini steward through the shared-lessons inbox.
-11. Each app gets its own tests:
-    - The app gets a `__tests__/` folder that mirrors the source tree (`__tests__/core/...`, `__tests__/web/...`, `__tests__/mobile/...`).
-    - When the owner says the app is "in a good place", the agent writes or refreshes tests for it with a tool such as `workspace.write_tests`.
-    - A "Run tests" button sits next to "Run build", and the agent gets a tool `workspace.run_tests`. Both use the app's own runner (vitest for web/core, jest-expo for mobile) and show pass/fail per file in the chat and the Code tab.
-    - The how-jenzi-works guide tells agents about this.
-    - PARKED, do not build: visual-regression screenshots.
+11. App tests: the structure only. Owner, revised 12-14: "I don't want to write tests… a waste of credits."
+    - Do NOT have the AI write tests for apps, and do not add a write_tests tool.
+    - Do NOT generate tests while someone is vibe coding.
+    - Each new app gets empty folders: `__tests__/unit/`, `__tests__/integration/` and `__tests__/e2e/`. Each holds a one-line README saying what goes there. Unit mirrors the source tree.
+    - Add a "Run tests" button next to "Run build" and a `workspace.run_tests` agent tool. They run whatever tests exist, with the app's own runner, and say "No tests yet" when there are none.
+    - At the point where an app is "finished", for example when it reaches the development-build / Expo build step, show ONE gentle suggestion: "Want tests before you build? (unit, integration, e2e)". Tests are written only when the user asks.
+    - PARKED: visual-regression tests.
