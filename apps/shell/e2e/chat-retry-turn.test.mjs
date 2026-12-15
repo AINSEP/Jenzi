@@ -51,8 +51,14 @@ test('a turn interrupted by a shell restart offers Retry and resends the same me
     if (!await dock.isVisible()) await toggle.click();
     await composer.waitFor({ timeout: 15_000 });
     await dock.getByRole('button', { name: 'Chats', exact: true }).click();
-    await tab.getByTestId('conversation-menu').waitFor();
-    await tab.getByTestId('conversation-select-' + key).click();
+    const menu = tab.getByTestId('conversation-menu');
+    await menu.waitFor();
+    await menu.getByTestId('conversation-select-' + key).click();
+    // Jini delays selection to allow double-click rename. A restored transcript can
+    // already be visible while the menu is still waiting to commit that click.
+    await menu.waitFor({ state: 'hidden' });
+    await tab.getByTestId('admin-chat-driver-root')
+      .and(tab.locator('[data-conversation-id="' + key + '"]')).waitFor({ state: 'attached' });
   }
   const failed = dock.locator('[data-run-status="failed"]');
   const retry = dock.locator('.jenzi-chat-retry').getByRole('button', { name: 'Retry', exact: true });
