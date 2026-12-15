@@ -304,6 +304,16 @@ function bindThreadScope(input: HistoryScope & { chatClient: ChatsClient; markRe
 export type AppChatLinks = { apps: { id: string; name: string }[]; open: (appId: string, threadId: string) => void };
 type DockChat = UseAssistantChats['conversations'][number];
 
+/** The header and history menu share the same durable creation and restore controller. */
+export function useNewChatAction({ activeId, create }: Pick<UseAssistantChats, 'activeId' | 'create'>) {
+  const [failedAt, setFailedAt] = useState<string | null>();
+  const start = useCallback(() => {
+    setFailedAt(undefined);
+    void create().catch(() => setFailedAt(activeId));
+  }, [create, activeId]);
+  return { start, failed: failedAt === activeId };
+}
+
 /** Dashboard list: its own chats plus the newest from every app, so work started inside an app is not hidden. */
 export function mergeAppChats({ own, recent, names }: {
   own: DockChat[]; recent: RecentChat[]; names: ReadonlyMap<string, string>;

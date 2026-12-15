@@ -441,6 +441,29 @@ test('history migrates the old chat and selects, renames, deletes without overwr
   assert.equal(preserved.messageCount, 2);
 });
 
+test('the scope header creates a second app chat and history restores both after reload', async t => {
+  const { page, id, legacyId } = await workspace(t, { name: 'Garden', messages: [user('Plan'), assistant('Earlier design')] });
+  const scope = dock(page).getByRole('group', { name: 'Chat scope' });
+  await visible(scope.getByText('App: Garden', { exact: true }));
+  await visible(dock(page).getByText('Earlier design', { exact: true }));
+  await scope.getByRole('button', { name: 'New chat', exact: true }).click();
+  const second = await until(() => active(page), value => value && value !== legacyId, 'Second conversation did not open');
+  await hidden(dock(page).getByText('Earlier design', { exact: true }));
+  const saved = await call('chat.save', { appId: id, id: second, message: user('Second plan') });
+  assert.equal(saved.status, 200);
+  await page.reload();
+  await visible(dock(page).locator('.jini-message-user').getByText('Second plan', { exact: true }));
+  assert.equal(await active(page), second);
+  await openChats(page);
+  await visible(page.getByTestId('conversation-select-' + second));
+  await page.getByTestId('conversation-select-' + legacyId).click();
+  await visible(dock(page).getByText('Earlier design', { exact: true }));
+  await page.reload();
+  await visible(dock(page).getByText('Earlier design', { exact: true }));
+  assert.equal(await active(page), legacyId);
+  assert.deepEqual((await call('chat.messages', { appId: id, id: second }).then(r => r.json())).map(row => row.content), ['Second plan']);
+});
+
 test('dock title uses chat title, twenty characters including ellipsis, with full tooltip', async (t) => {
   const { page } = await workspace(t, { messages: [user(longTitle), assistant('First turn')] });
   await visible(dock(page).getByText('First turn'));
@@ -662,6 +685,7 @@ test('the full-screen chat lists chats from every app', async (t) => {
   await page.goto(shell.url + '/chat');
   const chat = page.getByRole('region', { name: 'Chat', exact: true });
   await visible(chat);
+  await visible(chat.getByRole('group', { name: 'Chat scope' }).getByText('Jenzi', { exact: true }));
   await chat.getByRole('button', { name: 'Chats', exact: true }).click({ timeout: 3500 });
   await visible(page.getByTestId('conversation-menu').getByText(/Chat page app · /));
 });

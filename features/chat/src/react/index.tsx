@@ -22,7 +22,7 @@ import { RemixIcon } from '@jini-ai/ui';
 import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import '@jini-ai/chat/react/styles/chat-settings.css';
 import { ToolConfirmationCard } from './tool-confirmation';
-import { bindScopedThread, type AppChatLinks, createRuntimeAccess, useConfirmationOffer, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
+import { bindScopedThread, type AppChatLinks, createRuntimeAccess, useConfirmationOffer, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useNewChatAction, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
 import { isDesktop, createNativeFolderPickerDeps, useScopedFolderDrop } from './folders';
 import { useElapsedTime, useTurnProgress } from './turn-progress';
 
@@ -77,6 +77,21 @@ function useDockChatPane(options: UseChatPaneOptions) {
 
 function TurnClock({ startedAt }: { startedAt: number }) {
   return <span aria-live="off"> · {useElapsedTime(startedAt)} total</span>;
+}
+
+function ChatScopeHeader() {
+  const { appId, title, chats } = useDockHost();
+  const { start, failed } = useNewChatAction(chats);
+  const scope = appId ? `App: ${title}` : 'Jenzi';
+  return <>
+    <div className="jenzi-chat-scope" role="group" aria-label="Chat scope">
+      <strong title={scope}>{scope}</strong>
+      <button type="button" disabled={!!chats.opening} onClick={start}>
+        <RemixIcon name="add-line" size={15} />New chat
+      </button>
+    </div>
+    {failed && <div role="alert">Couldn’t open a new chat. Try again.</div>}
+  </>;
 }
 
 function CitationChips({ message }: { message: ChatMessage }) {
@@ -249,6 +264,7 @@ export function bindChatDock(ports: ChatDockPorts) {
         DockCleanupHeader: ({ chatCleanup: _cleanup, ChatCleanupSelectionActions: _actions, ...header }) => {
           const host = useDockHost();
           return <>
+            <ChatScopeHeader />
             {host.chats.opening
               ? <div className="jini-chat-pane__header" role="status">{host.chats.opening}</div>
               : <DockHeader {...header} runtime={header.runtime && { ...header.runtime,
