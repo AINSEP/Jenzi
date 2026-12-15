@@ -126,8 +126,9 @@ async function streamInventory(rescan: boolean, signal: AbortSignal, onAgent: (r
 
 type Rows = readonly ExecutionCardAgent[];
 type Scan = { controller: AbortController; firstRows: Promise<Rows> };
-type Snapshot = { scan: Scan } & ({ rows: Rows } | { error: unknown });
+type Snapshot = { scan: Scan } & ({ rows: Rows; pending: boolean } | { error: unknown });
 
+/** Show ready cards immediately, but keep the scan open until the last CLI has reported. */
 export function useLocalAgentInventory(enabled: boolean) {
   const active = useRef<Scan | null>(null);
   const [snapshot, setSnapshot] = useState<Snapshot>();
@@ -151,8 +152,13 @@ export function useLocalAgentInventory(enabled: boolean) {
       rows.set(row.id, row);
       const found = [...rows.values()];
       resolveFirst(found);
-      setSnapshot({ scan, rows: found });
-    }).then(() => resolveFirst([...rows.values()]), error => {
+      setSnapshot({ scan, rows: found, pending: true });
+    }).then(() => {
+      if (!stillCurrent()) return;
+      const found = [...rows.values()];
+      resolveFirst(found);
+      setSnapshot({ scan, rows: found, pending: false });
+    }, error => {
       rejectFirst(error);
       if (stillCurrent()) setSnapshot({ scan, error });
     });
@@ -161,7 +167,7 @@ export function useLocalAgentInventory(enabled: boolean) {
 
   // ExecutionTab refreshes its existing Jini cards when the port changes. Hand it the latest
   // snapshot without launching another probe, polling, or replacing any of its controls.
-  return useMemo((): Pick<ExecutionPort, 'detectLocalAgents' | 'rescanLocalAgents'> => ({
+  const inventory = useMemo((): Pick<ExecutionPort, 'detectLocalAgents' | 'rescanLocalAgents'> => ({
     detectLocalAgents() {
       const scan = active.current;
       if (!scan) return start(false);
@@ -170,4 +176,8 @@ export function useLocalAgentInventory(enabled: boolean) {
     },
     rescanLocalAgents: () => start(true),
   }), [snapshot, start]);
+  const current = enabled && snapshot && 'rows' in snapshot ? snapshot : undefined;
+  // Jini collapses uninstalled cards. Name those engines without making them selectable.
+  const unavailable = current?.rows.filter(row => !row.installed).map(row => row.label) ?? [];
+  return { inventory, pending: current?.pending, unavailable };
 }

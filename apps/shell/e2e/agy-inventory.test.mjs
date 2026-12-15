@@ -20,4 +20,60 @@ test('antigravity is listed and selectable with no setup step, and a rescan find
   const calls = await isolated.agyCalls();
   assert.ok(calls.some(args => args[0] === '--version'), JSON.stringify(calls));
   assert.ok(calls.some(args => args[0] === 'models'), JSON.stringify(calls));
+  await tab.goto(new URL('/settings?tab=agents', tab.url()).href);
+  await tab.getByTestId('jini-agent-select-antigravity').waitFor();
+  assert.equal(await tab.getByTestId('jini-agent-card-opencode').count(), 0);
+});
+
+test('Settings keeps partial CLI discovery visible and saves the late Antigravity effort as its exact model', { timeout: 60_000 }, async t => {
+  const fixture = await actionFixture(t, { sandbox: true });
+  const page = await fixture.page();
+  // Hold just the last inventory row. Saving and readback stay on the sandbox shell.
+  await page.addInitScript(() => {
+    const original = window.fetch;
+    const agents = [
+      { id: 'claude', name: 'Claude Code', available: true },
+      { id: 'codex', name: 'Codex', available: true },
+      { id: 'antigravity', name: 'Antigravity', available: true,
+        reasoningInModelId: { levels: [{ id: 'low', label: 'Low' }, { id: 'high', label: 'High' }] },
+        models: [{ id: 'native-neon-low', label: 'Gemini 4 Neon (Low)' }, { id: 'native-neon-high', label: 'Gemini 4 Neon (High)' }] },
+    ];
+    window.fetch = async (url, init) => {
+      if (!String(url).endsWith('/api/tools/call') || typeof init?.body !== 'string' ||
+          JSON.parse(init.body).tool !== 'agent.inventory') return original(url, init);
+      if (new Headers(init.headers).get('accept') !== 'text/event-stream') return Response.json(agents);
+      return new Response(new ReadableStream({ start(controller) {
+        const send = (event, data) => controller.enqueue(new TextEncoder().encode('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n'));
+        send('agent', agents[0]);
+        send('agent', agents[1]);
+        window.finishInventory = (available = true) => {
+          send('agent', { ...agents[2], available });
+          send('end', {});
+          controller.close();
+        };
+      } }), { headers: { 'Content-Type': 'text/event-stream' } });
+    };
+  });
+  await page.goto(fixture.url + '/settings?tab=agents');
+  await page.getByTestId('jini-agent-select-codex').waitFor();
+  const pending = page.getByText('Still scanning for local CLIs…', { exact: true });
+  await pending.waitFor();
+  await page.evaluate(() => window.finishInventory());
+  await page.getByTestId('jini-agent-select-antigravity').click();
+  await pending.waitFor({ state: 'hidden' });
+  await page.getByTestId('jini-agent-reasoning-antigravity').selectOption('high');
+  await page.waitForFunction(async () => {
+    const response = await fetch('/api/ai-providers/settings');
+    const { mode, localCli } = await response.json();
+    return response.ok && mode === 'local-cli' && localCli.agentId === 'antigravity'
+      && localCli.modelByAgentId?.antigravity === 'native-neon-high' && !localCli.reasoningByAgentId?.antigravity;
+  });
+  await page.goto(fixture.url + '/agent-chat');
+  await page.getByRole('button', { name: /^Model: Gemini 4 Neon \(High\)$/ }).waitFor();
+  assert.equal(await page.getByRole('button', { name: /^Reasoning:/ }).count(), 0);
+  await page.goto(fixture.url + '/settings?tab=agents');
+  await pending.waitFor();
+  await page.evaluate(() => window.finishInventory(false));
+  await page.getByText('Unavailable on this machine · Antigravity', { exact: true }).waitFor();
+  assert.equal(await page.getByTestId('jini-agent-select-antigravity').isDisabled(), true);
 });

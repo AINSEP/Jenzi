@@ -15,7 +15,9 @@ export function SettingsExecution({ value, onChange }: {
   const { config, change, credential, connected, disconnect, remove } = useSettingsCredential(value, onChange);
   const canDiscover = connected && !config.byok.apiKey.trim() && !disconnect.busy;
   const listModels = useByokModelDiscovery(config, change, canDiscover);
-  const inventory = useLocalAgentInventory(config.mode === 'local-cli');
+  const { inventory, pending, unavailable } = useLocalAgentInventory(config.mode === 'local-cli');
+  const scope = pending ? t('Still scanning for local CLIs…')
+    : unavailable.length ? t('Unavailable on this machine') + ' · ' + unavailable.join(', ') : undefined;
   // The Jini tab rechecks discovery when the port changes. Only a matching committed key (not the
   // draft) enables it. A keyless mount still uses the provider's normal local CLI controls.
   const port = useMemo(() => ({
@@ -29,7 +31,7 @@ export function SettingsExecution({ value, onChange }: {
     otherEndpoint: t('Your saved key is for a different provider.'), enterKey: t('Paste your key, then press Save key.'),
   } }, { storedKeyIsForOtherEndpoint });
   // AdminByokKeyFooter has no slot for Jenzi's Disconnect action. Reuse its Tovu footer/row classes.
-  return <ExecutionTab config={config} onConfigChange={change} port={port} presets={presets}
+  return <ExecutionTab config={config} onConfigChange={change} port={port} presets={presets} localCliScopeLabel={scope}
     renderAgentIcon={row => <AgentIcon id={row.id} size={24} />} cliEnvFields={[]}
     canDiscoverModels={canDiscover} apiKeyStoredExternally={connected} apiKeyPlaceholder={credential.apiKeyPlaceholder}
     formFooter={!config.byok.model.trim() && <span className="jini-field-hint" role="status">{t('Pick a model')}</span>}
