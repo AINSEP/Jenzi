@@ -1,7 +1,7 @@
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -583,3 +583,53 @@ test('publishes the approved static revision and reports only verified live', { 
   assert.deepEqual(github.unexpected, []);
   for (const tool of [planTool, publish, 'shipping.publish_status']) proveTool(t, tool, 'workspace');
 });
+
+for (const kind of ['linked', 'add-mobile', 'expo']) {
+  test(`GitHub commits all approved ${kind} sources through the fake transport`, { timeout: 180_000 }, async t => {
+    const { fx, id: webId, github, githubToken } = await fixture(t);
+    const id = kind === 'add-mobile' ? webId : (await fx.call('apps.create', { platform: kind, name: 'Source backup' })).id;
+    if (kind !== 'linked') {
+      const { revision } = await fx.call('workspace.read_source', { id });
+      const shared = { 'core/hooks.ts': 'export const marker = "Shared code";\n' };
+      const screen = { 'mobile/src/App.tsx': 'import { Text } from "react-native"; export default function App() { return <Text>Mobile</Text>; }' };
+      await fx.call('workspace.write_files', { id, revision, files: { ...shared, ...kind === 'expo' ? screen : entry('Web marker') } });
+      if (kind === 'add-mobile') await fx.call('apps.add_face', { id, face: 'mobile' });
+    }
+    const { files, revision } = await fx.call('workspace.read_source', { id });
+    const source = join(fx.profile, id, 'files');
+    await writeFile(join(source, '.env'), 'TOKEN=' + githubToken);
+    await mkdir(join(source, '.git'), { recursive: true });
+    await symlink(join(source, '.env'), join(source, '.git', 'config'));
+    github.folder = 'jenzi-' + id;
+    github.state.tip = 'a'.repeat(40);
+    await fx.call('shipping.credential_save', { id, providerId: 'github', repository: repo });
+    if (kind !== 'add-mobile') {
+      for (const tool of ['shipping.download', 'shipping.publish_plan']) {
+        assert.equal((await fx.request(tool, { id, windowId: randomUUID() })).status, 400, tool + ' retained its web-only gate');
+      }
+    }
+    const outcome = await fx.turn([
+      { toolId: 'shipping.push_plan', input: {}, read: true },
+      { toolId: 'shipping.push', input: { planId: '$step0.planId' } },
+    ], id, { onApproval: () => {
+      assert.deepEqual(github.writeRoutes(), [], 'No provider writes before the owner decision');
+      return 'approve';
+    } });
+    assert.equal(outcome.approvals, 1);
+    const plan = toolOutput(outcome.results[0], 'shipping.push_plan');
+    assert.equal(toolOutput(outcome.results[1], 'shipping.push').commitSha, github.commitSha);
+    const uploaded = path => github.files.get(github.folder + '/' + path)?.toString();
+    const manifest = JSON.parse(uploaded('jenzi-source.json'));
+    assert.equal(manifest.digest, plan.digest);
+    assert.equal(manifest.revision, revision.revisionId);
+    assert.ok(JSON.parse(uploaded('package.json')).dependencies.expo);
+    const expected = Object.keys(files).filter(path => path !== 'jenzi.json').sort();
+    assert.deepEqual(manifest.files.map(row => row.path), expected);
+    assert.ok(expected.includes('mobile/src/App.tsx') && expected.some(path => path.startsWith('core/')));
+    assert.equal(expected.some(path => path.startsWith('web/src/')), kind !== 'expo');
+    for (const path of expected) assert.equal(uploaded(path), files[path], path);
+    assert.deepEqual([...github.files.keys()].sort(), ['README.md', ...[...expected, 'jenzi-source.json'].map(path => github.folder + '/' + path)].sort());
+    assert.ok([...github.files.values()].every(bytes => !bytes.includes(githubToken)));
+    assert.deepEqual(github.unexpected, []);
+  });
+}

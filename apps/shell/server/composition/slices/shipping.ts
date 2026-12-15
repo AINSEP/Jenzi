@@ -29,11 +29,14 @@ export function bindShipping({ projects, appBackend, origin, ownerId, secrets, t
   projects: Pick<ReturnType<typeof createProjects>, 'readShippingSource'> & { location(id: string): string; summary: (id: string) => Promise<AppSummary> };
   appBackend: ReturnType<typeof bindAppBackend>; origin: string; ownerId: string;
 }): ShippingSlice {
-  async function app(value: unknown) {
-    if (typeof value !== 'string' || !appIdPattern.test(value)) throw new ToolInputError({ message: 'Choose a React web app to ship.' });
+  async function app(value: unknown, purpose?: 'github-source') {
+    if (typeof value !== 'string' || !appIdPattern.test(value)) throw new ToolInputError({ message: 'Choose an app to ship.' });
     const found = await projects.summary(value).catch(error => { if (error?.code !== 'ENOENT') throw error; });
-    if (!found || !hasReactWeb(found) || (await appBackend.status(value)).state !== 'disabled') {
-      throw new ToolInputError({ message: 'Shipping is available only for React web apps without a local backend.' });
+    const source = purpose === 'github-source';
+    const supported = found && (source ? !found.facesError && ['react', 'expo', 'linked'].includes(found.platform) : hasReactWeb(found));
+    if (!found || !supported || (await appBackend.status(value)).state !== 'disabled') {
+      throw new ToolInputError({ message: source ? 'Choose a Web, Mobile or Both app without a local backend.' :
+        'Shipping is available only for React web apps without a local backend.' });
     }
     return found;
   }
@@ -86,7 +89,7 @@ export function bindShipping({ projects, appBackend, origin, ownerId, secrets, t
     ownerDispatch: (...args) => shipping.ownerDispatch(...args).catch(rethrow),
     async watchReceipt(input) {
       const principalId = windowBinding(input.windowId);
-      const { id } = await app(input.id);
+      const { id } = await app(input.id, 'github-source');
       return (receive, receivePages) => shipping.watchReceipt(id, principalId, receive, receivePages);
     },
     download,

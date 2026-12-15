@@ -21,7 +21,7 @@ export const shippingCapabilities = {
   'shipping.publish': { description: 'Ask for separate owner approval and publish the exact reviewed Pages build once. Real Cloudflare deployments are disabled pending ownership checks.', risk: 'write',
     properties: { target: targetField, planId: { type: 'string' } }, required: ['planId'], inputExample: { planId: 'plan-example' } },
   'shipping.publish_status': { description: 'Check Pages deployment proof. Only live=true verifies a live site.', risk: 'read', properties: { target: targetField, requestId: { type: 'string' } } },
-  'shipping.push_plan': { description: 'Review a source push to the saved private GitHub repository and its existing default branch. Never writes to GitHub.', risk: 'read',
+  'shipping.push_plan': { description: 'Review all saved app source, including shared, web and mobile code, for the private GitHub repository and its existing default branch. Never writes to GitHub.', risk: 'read',
     properties: { repo: { type: 'string', description: 'Optional saved repository in owner/name form.' }, branch: { type: 'string' } } },
   'shipping.push': { description: 'Ask the owner to approve this exact plan in the current Jenzi window, then push it once. Never takes credentials or an approval flag.', risk: 'write',
     properties: { planId: { type: 'string' } }, required: ['planId'], inputExample: { planId: 'plan-example' } },
@@ -43,8 +43,8 @@ export type ShippingPorts = {
   location(id: string): string;
   ownerId: string;
   transport?: ShippingTransport;
-  resolveApp(value: unknown): Promise<{ id: string; name: string }>;
-  readSource(id: string, signal: AbortSignal, publish?: boolean | 'assets'): Promise<SavedWeb>;
+  resolveApp(value: unknown, purpose?: 'github-source'): Promise<{ id: string; name: string }>;
+  readSource(id: string, signal: AbortSignal, publish?: boolean | 'assets' | 'github-source'): Promise<SavedWeb>;
   windowBinding(windowId: unknown): string;
   isId(value: unknown): value is string;
   connectionPath(appId: string): string;
@@ -97,7 +97,7 @@ export function createShippingOperations(ports: ShippingPorts) {
     return () => { receiptEvents.off(key, receive); receiptEvents.off('pages-' + appId, receivePages); };
   }
   async function inventory(id: string, signal: AbortSignal) {
-    const saved = await readSource(id, signal);
+    const saved = await readSource(id, signal, 'github-source');
     return sourceInventory(saved.files, id, saved.revision);
   }
   async function planPush(id: string, input: Record<string, unknown>, signal: AbortSignal, scope?: ApprovalScope) {
@@ -161,7 +161,7 @@ export function createShippingOperations(ports: ShippingPorts) {
       filesTotal: plan.inventory.files.length, bytesTotal: plan.inventory.bytesTotal },
     run: async ({ signal: jobSignal, progress }) => {
       const active = AbortSignal.any([jobSignal, signal]);
-      await resolveApp(id);
+      await resolveApp(id, 'github-source');
       const credential = await secrets.openShipping(id, plan.credentialId, 'github');
       if (!credential || credential.connection.repository !== plan.repository || credential.connection.savedAt !== plan.savedAt) {
         return refuse('The GitHub source connection changed. Plan again.');
@@ -265,7 +265,9 @@ export function createShippingOperations(ports: ShippingPorts) {
   }
 
   async function dispatch(tool: ShippingTool, input: Record<string, unknown>, signal: AbortSignal, scope?: ApprovalScope) {
-    const { id, name } = await resolveApp(input.id);
+    const source = tool === 'shipping.push_plan' || tool === 'shipping.push' || tool === 'shipping.connect' ||
+      tool === 'shipping.connections' || (tool === 'shipping.verify' && input.providerId === 'github');
+    const { id, name } = await resolveApp(input.id, source ? 'github-source' : undefined);
     if (input.target !== undefined) {
       if (input.target !== cloudflareTarget) return refuse('Choose a supported Pages target.');
       if (tool === 'shipping.publish_plan') return pages.plan(id, windowBinding(scope ? scope.windowId : input.windowId), signal);
@@ -312,7 +314,8 @@ export function createShippingOperations(ports: ShippingPorts) {
       configured: true as const, isDefault: true, createdAt: row.savedAt, updatedAt: row.savedAt };
   }
   async function ownerDispatch(tool: OwnerShippingTool, input: Record<string, unknown>, signal: AbortSignal) {
-    const { id } = await resolveApp(input.id);
+    const source = tool === 'shipping.providers' || (tool === 'shipping.credential_save' && input.providerId === 'github');
+    const { id } = await resolveApp(input.id, source ? 'github-source' : undefined);
     if (tool === 'shipping.cloudflare_connection') {
       const registry = await pagesRegistry(id);
       return { targets: registry.list().map(({ descriptor }) => ({ id: descriptor.id, label: descriptor.label })),

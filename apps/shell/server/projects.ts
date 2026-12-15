@@ -238,10 +238,35 @@ export function createProjects({ location, summary, root, setPlatform }: {
     throw new Error('The app changed while reading files. Try again.');
   }
 
-  async function readShippingSource(id: string, signal: AbortSignal, publish: boolean | 'assets' = false) {
+  // Only private backups get the phone face. Reuse the revision-locked, guarded source snapshot
+  // and the app's layout policy instead of walking the profile or exporting generated directories.
+  function mobileBackup({ files, platform }: WorkspaceSource, pins: Record<string, string>): Files {
+    if (platform === 'linked') {
+      return Object.fromEntries(Object.entries(files).filter(([path]) =>
+        path !== facesManifestPath && (isLinkedScaffold(path) || isLinkedSourcePath(path, files))));
+    }
+    const layout = sourceLayout(Object.keys(files));
+    if (!files[sourceLayouts[layout].expo.app]) throw new ToolInputError({ message: 'Save the mobile app before pushing source.' });
+    const scaffold = layout === 'faces' ? facesScaffold(platform, files) : expoAppFiles;
+    const web = appFaces(platform, files).web;
+    const result = Object.fromEntries(Object.entries(files).filter(([path]) => path !== facesManifestPath &&
+      (Object.hasOwn(scaffold, path) || inSourceRoots('expo', layout, path) || web && inSourceRoots('react', layout, path))));
+    if (web && Object.keys(pins).length) {
+      const manifest = JSON.parse(result['package.json']);
+      manifest.dependencies = { ...pins, ...manifest.dependencies };
+      result['package.json'] = JSON.stringify(manifest, null, 2) + '\n';
+    }
+    return result;
+  }
+
+  async function readShippingSource(id: string, signal: AbortSignal, publish: boolean | 'assets' | 'github-source' = false) {
     const deps = join(location(id), 'deps');
     return withFileLock({ lockPath: deps + '.lock', run: async () => {
-      const { files, platform, revision } = await readSource(id, signal);
+      const snapshot = await readSource(id, signal);
+      const { files, platform, revision } = snapshot;
+      if (publish === 'github-source' && appFaces(platform, files).mobile) {
+        return { files: mobileBackup(snapshot, await dependencyPins(deps)), revision: revision.revisionId };
+      }
       const layout = sourceLayout(Object.keys(files));
       if (!hasReactWeb({ platform, faces: appFaces(platform, files) }) || !files[sourceLayouts[layout].react.entry]) throw new ToolInputError({ message: 'Save a React web app before shipping.' });
       const scaffold = { ...layout === 'faces' ? appFacesFiles : appFiles };
@@ -253,7 +278,7 @@ export function createProjects({ location, summary, root, setPlatform }: {
       const web = { ...scaffold, ...Object.fromEntries(Object.entries(files).filter(([name]) => inSourceRoots('react', layout, name))),
         'package.json': JSON.stringify(manifest, null, 2) + '\n' };
       return { files: web, revision: revision.revisionId, ...(publish === 'assets'
-        ? { assets: await preview.publicAssets(id, web) } : publish && { html: await preview.staticWeb(id, web) }) };
+        ? { assets: await preview.publicAssets(id, web) } : publish === true && { html: await preview.staticWeb(id, web) }) };
     } }, { sleep: ({ durationMs }) => setTimeout(durationMs, undefined, { signal }) });
   }
 
