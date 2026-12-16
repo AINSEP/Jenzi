@@ -24,7 +24,7 @@ import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import '@jini-ai/chat/react/styles/chat-settings.css';
 import { InlineConfirmation } from './tool-confirmation';
 import { useConfirmationOffer } from './approval-hooks';
-import { bindScopedThread, type AppChatLinks, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useNewChatAction, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
+import { bindScopedThread, type AppChatLinks, type DraftTarget, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useNewChatAction, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
 import { createRuntimeAccess } from './runtime-inventory';
 import { UnsupportedAgents } from './unsupported-agents';
 import { isDesktop, createNativeFolderPickerDeps, useScopedFolderDrop } from './folders';
@@ -37,6 +37,7 @@ export type AssistantDockProps = {
   page?: boolean;
   onTerminalAction: (event: Extract<WindowEvent, { type: 'terminal' }>) => void;
   onResult?: (kind: 'app' | 'workspace', data: string) => void; onSettled?: () => void;
+  draftTarget?: DraftTarget;
   repairSender?: { current: SendPreviewRepair | null };
   /** Dashboard only: the apps whose recent chats it lists, and how to open one. */
   appChats?: AppChatLinks;
@@ -67,6 +68,7 @@ const DockHost = createContext<{
   engine: ReturnType<typeof useEngineSelection>; byokConnected: boolean;
   transport: ReturnType<typeof useScopedTransport>;
   approvals: ReturnType<typeof useConfirmationOffer>;
+  draftTarget?: DraftTarget;
   repairSender?: { current: SendPreviewRepair | null };
 } | null>(null);
 
@@ -77,8 +79,8 @@ function useDockHost() {
 }
 
 function useDockChatPane(options: UseChatPaneOptions) {
-  const { appId, repairSender, chats, engine } = useDockHost();
-  const pane = useScopedChatPane(appId, options, engine.waitForSave, repairSender, chats.opening);
+  const { appId, repairSender, draftTarget, chats, engine } = useDockHost();
+  const pane = useScopedChatPane(appId, options, engine.waitForSave, repairSender, chats.opening, draftTarget);
   useRetryTurn(pane, { appId, thread: chats.activeId, waitForSave: engine.waitForSave });
   // A saved unsupported selection must not silently become Jini's first available alternative.
   // A deliberate click can choose that alternative even when normalization would treat it as an echo.
@@ -357,7 +359,7 @@ export function bindChatDock(ports: ChatDockPorts) {
   const BoundAssistantDock = bindAssistantDockShell(binding);
 
   /** Supply the active workspace's thread and transport to the same shared dock as Tovu. */
-  return function AssistantDock({ app, open, close, page = false, onResult, onSettled, onTerminalAction, repairSender, appChats }: AssistantDockProps) {
+  return function AssistantDock({ app, open, close, page = false, onResult, onSettled, onTerminalAction, repairSender, draftTarget, appChats }: AssistantDockProps) {
     const chats = useScopedThread(app?.id, appChats, open);
     const preferences = useDockPreferences();
     const engine = useEngineSelection(ports.execution, runtimeAccess);
@@ -367,7 +369,7 @@ export function bindChatDock(ports: ChatDockPorts) {
       runtimeAccess, unsupportedReason: engine.unavailable?.reason,
       replyLength: preferences.runtime.preferences.replyLength, preferSubagents: preferences.runtime.preferences.preferSubagents,
       onResult, onSettled, onConfirmation: approvals.onConfirmation, onTerminalAction } });
-    return <DockHost.Provider value={{ ports, title: app?.name ?? 'Assistant', appId: app?.id, open, close, page, chats, preferences, engine, transport, byokConnected, repairSender, approvals }}>
+    return <DockHost.Provider value={{ ports, title: app?.name ?? 'Assistant', appId: app?.id, open, close, page, chats, preferences, engine, transport, byokConnected, repairSender, draftTarget, approvals }}>
       <ChatSurfacesProvider surfaces={surfaces}>
         <BoundAssistantDock principalId="jenzi-operator" query={null} useConversationDeepLink={noop} />
       </ChatSurfacesProvider>

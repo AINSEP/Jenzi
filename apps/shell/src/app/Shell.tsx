@@ -6,7 +6,7 @@ import { IconButton } from '@jini-ai/ui-kit/react';
 import { AppRows, AppsPage } from '../composition/slices/apps';
 import { AssistantDock, DockKit } from '../composition/slices/chat';
 import { WorkspaceWithPreview } from '../composition/slices/workspace';
-import { ExpoPage, useShellPreviewWindow } from '../composition/slices/preview';
+import { ExpoPage, PhoneReportProvider, useShellPreviewWindow } from '../composition/slices/preview';
 import { SettingsPage, useInterfaceSettings } from '../composition/slices/settings';
 import { Secrets } from '../composition/slices/secrets';
 import { Trash } from '../composition/slices/trash';
@@ -25,7 +25,7 @@ import { panelNavigation, stepPageHistory, useHistoryNav } from './history.hooks
 import { PageHeader } from '../shared/PageHeader';
 import { hasReactWeb } from '../shared/contracts';
 import { appAdminSection } from '../shared/shell-pages';
-import { navigation, themeEnvironment, useAppChatLinks, useLocalSession, useRepairSender, useShell, useChatPage, useShellDock, useShellTheme, useSkipLinkFocus, useTranslatedNav, subscribePluginRefresh } from './hooks';
+import { navigation, themeEnvironment, useAppChatLinks, useLocalSession, usePhoneReport, useRepairSender, useShell, useChatPage, useShellDock, useShellTheme, useSkipLinkFocus, useTranslatedNav, subscribePluginRefresh } from './hooks';
 
 const shellLabels: AdminShellLabels = {
   navigation: 'Jenzi navigation', openNavigation: 'Open navigation', closeNavigation: 'Close navigation',
@@ -124,6 +124,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
   const chatPage = useChatPage(pathname, route, openRoute, openChat);
   const appChats = useAppChatLinks(apps.apps, openRoute);
   const repairSender = useRepairSender();
+  const { draftTarget, stageReport } = usePhoneReport(activeApp?.id, dockApp?.id, openChat);
   async function repairPreview(viewId: string, offer: string) {
     if (!activeApp || dockApp?.id !== activeApp.id || !repairSender.current) {
       throw new Error('Wait for this app’s assistant to open.');
@@ -206,7 +207,8 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
     { id: 'dashboard', description: 'Dashboard', nav: { label: 'Dashboard', order: 0 }, render: dashboard },
     { id: 'agent-chat', description: 'Chat with the Jenzi agent', render: dashboard },
   ];
-  return <AdminShell title="Jenzi" apiBase="/api" workspace={workspaceScope} adminBase=""
+  return <PhoneReportProvider value={stageReport}>
+  <AdminShell title="Jenzi" apiBase="/api" workspace={workspaceScope} adminBase=""
     defaultPanelId="dashboard" railStorageKey="jenzi-shell-sidebar" navigation={panelNavigation} panels={panels.map(recoverPanel)} labels={labels} translateNav={translateNav} colorScheme={colorMode}
     useHostSession={useLocalSession} useThemeHook={useShellTheme}
     themeEnvironment={themeEnvironment}
@@ -218,9 +220,9 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
           hidden={!chatOpen} inert={!chatOpen} tabIndex={-1} aria-label="Assistant" data-jini-tip-bounds="">
           <AssistantDock key={dockApp?.id ?? 'agent'} app={dockApp} open={chatOpen} close={closeChat}
             onReply={onReply} onSettled={onSettled} onTerminalAction={onTerminalAction} repairSender={repairSender}
-            appChats={dockApp ? undefined : appChats} />
+            draftTarget={draftTarget} appChats={dockApp ? undefined : appChats} />
         </aside>
         {(!chatOpen || !interfaceSettings.hideChatFabWhileOpen) && <ChatFab ref={fabRef} open={chatOpen} onToggle={chatOpen ? closeChat : openChat} positionStorageKey="jenzi-chat-fab" avoidBottomPx={0} avoidRightPx={0} />}
       </DockKit> }}
-  />;
+  /></PhoneReportProvider>;
 }

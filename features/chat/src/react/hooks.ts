@@ -11,7 +11,7 @@ import { useAssistantChats, type UseAssistantChats } from '@jini-ai/admin/shell/
 import { decodeSseFrames, decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
 import { createBrowserSessionStore } from '@jini-ai/chat/browser/session-store';
 import { buildTranscript, type AgentEvent, type ChatMessage, type ChatRunStatus, type ChatTransport, type RunHandlers, type StartRunInput, type TurnTerminalEvent } from '@jini-ai/chat/core';
-import { createAssistantChatsClient, createLastConversationStore, resolveChatPaneSelection, type ChatPaneAgentSelection } from '@jini-ai/chat/react';
+import { appendComposerDiscovery, createAssistantChatsClient, createLastConversationStore, resolveChatPaneSelection, type ChatPaneAgentSelection } from '@jini-ai/chat/react';
 import { useChatPane, type UseChatPaneOptions } from '@jini-ai/chat/react/chat-pane';
 import { failureForDisplay, withFailureNotice } from '../terminal-notice.ts';
 import { displayCitations } from '../workspace-citations.ts';
@@ -19,6 +19,7 @@ import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/tran
 
 const newChatDrafts = new Map<string, string>();
 export type SendPreviewRepair = (viewId: string, offer: string) => Promise<void>;
+export type DraftTarget = { current: ((text: string, image?: File) => Promise<void>) | null };
 const repairMessage = 'Fix the current Preview failure.';
 const legacyRunPrefix = 'preview-repair:';
 type FollowCall = { runId: string; threadId: string; handlers: RunHandlers; after: number };
@@ -46,7 +47,7 @@ const pauseReply = () => new Promise<void>(resolve => setTimeout(resolve, 300));
 /** Jini already caches saved conversations. Keep drafts that don't have a conversation ID yet
  * in this window, where they can survive the shell replacing the dock on a scope change. */
 export function useScopedChatPane(appId: string | undefined, options: UseChatPaneOptions,
-  waitForSave: () => Promise<void>, repairSender?: { current: SendPreviewRepair | null }, opening?: string) {
+  waitForSave: () => Promise<void>, repairSender?: { current: SendPreviewRepair | null }, opening?: string, draftTarget?: DraftTarget) {
   const scope = appId ?? 'agent';
   const startedWithoutId = useRef(options.conversationId == null);
   const { selection: requested, agents, onSelectionChange } = options;
@@ -74,6 +75,17 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
     ? newChatDrafts.get(scope) ?? options.initialDraft : options.initialDraft });
   const latest = useRef(pane);
   latest.current = pane;
+  useLayoutEffect(() => {
+    if (!appId || !draftTarget || opening) return;
+    // Keep the callback stable while the owner types. Switching threads invalidates pending captures.
+    const stage = async (text: string, image?: File) => {
+      const { composer, addAttachments } = latest.current;
+      composer.setDraft(appendComposerDiscovery({ draft: composer.draft, insertText: text }));
+      if (image) await addAttachments([image]);
+    };
+    draftTarget.current = stage;
+    return () => { if (draftTarget.current === stage) draftTarget.current = null; };
+  }, [appId, draftTarget, opening, threadId]);
   useLayoutEffect(() => {
     if (!appId || !repairSender) return;
     const sendRepair: SendPreviewRepair = async (viewId, offer) => {

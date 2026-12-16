@@ -29,6 +29,21 @@ export function useRepairSender() {
   return useRef<((viewId: string, offer: string) => Promise<void>) | null>(null);
 }
 
+/** A phone image belongs only to the app and thread selected at the click. */
+export function usePhoneReport(appId: string | undefined, dockId: string | undefined, openChat: () => void) {
+  const draftTarget = useRef<((text: string, image?: File) => Promise<void>) | null>(null);
+  async function stageReport(id: string, text: string, capture: () => Promise<File | undefined>) {
+    if (appId !== id || dockId !== id) throw new Error('Open the matching app first.');
+    openChat();
+    const stage = draftTarget.current;
+    if (!stage) throw new Error('Wait for this app’s assistant to open.');
+    const image = await capture();
+    if (draftTarget.current !== stage) throw new Error('The active conversation changed.');
+    await stage(text, image);
+  }
+  return { draftTarget, stageReport };
+}
+
 export function useOwnerSidebarAgent(userId: string) {
   return useMemo(() => {
     const isEnabled = () => userId === 'local' && window.top === window &&
