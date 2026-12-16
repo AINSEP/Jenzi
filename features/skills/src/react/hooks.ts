@@ -1,4 +1,6 @@
+import { useCallback } from 'react';
 import { createSkillsApi } from '@jini-ai/agentic/react/skills/api';
+import { useSkillsTranslator } from '@jini-ai/admin/screens/skills/Skills.hooks';
 import { useSkillFiles, useSkillFilesModal } from '@jini-ai/agentic/react/skills/use-skill-files.hooks';
 import { useSkillInstall } from '@jini-ai/agentic/react/skills/use-skill-install.hooks';
 import { useSkills } from '@jini-ai/agentic/react/skills/use-skills.hooks';
@@ -12,6 +14,16 @@ import { isProviderSettingRequired } from '@jini-ai/plugins/host';
 import { useFetchQuery, useFetchMutation, useCachedLoader, useInvalidate } from '@jini-ai/ui/fetch-query';
 import { ErrorNotice } from '@jini-ai/ui/panel-kit';
 import { skillsWorkspaceId } from '../scope.ts';
+
+/** Jenzi uses tool discovery, without Tovu's optional /sk composer picker. */
+export function useTranslator({ locale }: { locale: string }) {
+  const t = useSkillsTranslator({ locale });
+  return useCallback((key: string) => {
+    if (key === 'Instructions for your assistant. Type /sk in chat to use one.') return t('Instructions for your assistant.');
+    if (key === "Skills work with Claude Code, Codex and BYOK. Aider, Gemini CLI and Pi can't use them.") return t('Enabled skills are available to the assistant in chat.');
+    return t(key);
+  }, [t]);
+}
 
 export type SkillsRequest = Parameters<typeof createSkillsApi>[0]['request'];
 export type SkillsHooksBinding = Pick<SkillsScreenHooks<PackageFilesModalProps>, 'useSkills' | 'useSkillFilesModal'>

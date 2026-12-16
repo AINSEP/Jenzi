@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactEventHandler } from 'react';
 import { usePageDetails } from '../../app/page-context';
 import type { AppTestReview, WorkspaceTestPort } from './ports';
 import { appKind, buildCheck, changedFiles, isEditableSourcePath, appFaces, sourceLayout, sourceLayouts, type AgentReply, type AppSummary, type Invoke, type WorkspaceSource, type WorkspaceTurn } from '../../shared/contracts';
@@ -7,6 +7,25 @@ import { lineSelection, workspaceLandingPath, workbenchTab, workbenchTabId, work
 export { workbenchTabs as tabs };
 type Tab = typeof workbenchTabs[number];
 type Draft = { content: string; revision: WorkspaceSource['revision'] };
+
+/** The Code tab lists exactly the files in the current snapshot. */
+export function useFilePaths(files: WorkspaceSource['files'] | undefined) {
+  return useMemo(() => Object.keys(files ?? {}), [files]);
+}
+
+/** Any build action can land the owner on the Preview tab in one click. */
+export function useShowPreview(setTab: (tab: Tab) => void) {
+  return useCallback(() => setTab('Preview'), [setTab]);
+}
+
+/** Keep the gutter in sync with the native editor's vertical scroll. */
+export function useEditorGutter() {
+  const gutter = useRef<HTMLPreElement>(null);
+  const syncScroll: ReactEventHandler<HTMLTextAreaElement> = event => {
+    if (gutter.current) gutter.current.scrollTop = event.currentTarget.scrollTop;
+  };
+  return { gutter, syncScroll };
+}
 
 export function useCitedLines(lines?: string | null) {
   const editor = useRef<HTMLTextAreaElement>(null);

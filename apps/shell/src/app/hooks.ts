@@ -24,6 +24,11 @@ const localSession: AdminShellSessionController = {
 
 export function useLocalSession() { return localSession; }
 
+/** The open app chat registers its Preview repair sender for this window. */
+export function useRepairSender() {
+  return useRef<((viewId: string, offer: string) => Promise<void>) | null>(null);
+}
+
 export function useOwnerSidebarAgent(userId: string) {
   return useMemo(() => {
     const isEnabled = () => userId === 'local' && window.top === window &&

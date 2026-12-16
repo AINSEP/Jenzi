@@ -1,22 +1,15 @@
-import { lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react';
+import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
 import { useI18n } from '@jini-ai/ui';
 import { Login } from '@jini-ai/admin/screens/auth/Login';
 import { secretToggleLabels } from '@jini-ai/admin/shell/components/SecretInput/SecretInput';
 import type { AuthErrorNoticeProps, AuthSecretInputProps } from '@jini-ai/admin/screens/auth/auth-host-slots';
 import { Badge, Button, Dialog, Notice, SecretInput } from '@jini-ai/ui-kit/react';
-import type { AppBackendStatus } from '../index';
-import { useMembers, useOwnerAdmin, useOwnerLogin, type AdminRequest } from './hooks';
+import { useBackendStatus, useMembers, useOwnerAdmin, useOwnerLogin, type AdminRequest, type BackendControls } from './hooks';
 import './owner.css';
 
 type App = { id: string; name: string };
 export type Header = ComponentType<{ kicker?: string; title: string; description?: string; actions?: ReactNode }>;
 export type RecordsNavigation = { href: (entry?: string) => string; navigate: (url: string) => void };
-type BackendControls = {
-  status: (signal?: AbortSignal) => Promise<AppBackendStatus>;
-  open: (signal?: AbortSignal) => Promise<string>;
-  enable: () => Promise<unknown>;
-  stop: () => Promise<unknown>;
-};
 
 const RecordAdminPane = lazy(() => import('./records').then(({ RecordAdminPane }) => ({ default: RecordAdminPane })));
 
@@ -80,31 +73,7 @@ function OwnerSession({ app, section, sectionTitle, entry, records, request, Hea
 function BackendStatus({ app, section, sectionTitle, controls, Header }: {
   app: App; section: string; sectionTitle: string; controls: BackendControls; Header: Header;
 }) {
-  const [status, setStatus] = useState<AppBackendStatus>();
-  const [href, setHref] = useState<string>();
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
-  async function update(signal?: AbortSignal) {
-    if (signal?.aborted) return;
-    setFailed(false);
-    try {
-      const next = await controls.status(signal);
-      const target = next.state === 'ready' ? await controls.open(signal) : undefined;
-      if (!signal?.aborted) { setStatus(next); setHref(target); }
-    } catch { if (!signal?.aborted) setFailed(true); }
-  }
-  useEffect(() => {
-    const abort = new AbortController();
-    void update(abort.signal);
-    return () => abort.abort();
-  }, [app.id, section]);
-  async function change() {
-    if (busy || !status) return;
-    setBusy(true);
-    try { await (status.state === 'ready' ? controls.stop() : controls.enable()); await update(); }
-    catch { setFailed(true); }
-    finally { setBusy(false); }
-  }
+  const { status, href, busy, failed, change } = useBackendStatus({ appId: app.id, section, controls });
   return <section className="jini-page owner-backend">
     <Header kicker={app.name} title={sectionTitle} description="This app uses its own credentials and private local data." />
     {failed && <Notice tone="danger">The local backend status could not be updated.</Notice>}

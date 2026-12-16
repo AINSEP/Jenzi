@@ -1,4 +1,4 @@
-import { useCallback, type ComponentProps, type ComponentType } from 'react';
+import type { ComponentProps, ComponentType } from 'react';
 import { createPortal } from 'react-dom';
 import { bindChatDock, ToolConfirmationCard, type AssistantDockProps, type ChatDockPorts } from '@jenzi/chat/react';
 import { defaultExecution, useExecutionSettings, useSettingsCredential } from '@jenzi/ai-providers/react';
@@ -12,7 +12,8 @@ import { navigation } from '../../app/hooks';
 import { stepPageHistory } from '../../app/history.hooks';
 import { readPageContext } from '../../app/page-context';
 import { ApiError, invoke, shellWindowId } from '../../shared/api';
-import { appIdPattern, type AgentReply, type AppSummary, type WorkspaceSnapshot } from '../../shared/contracts';
+import { appIdPattern, type AgentReply } from '../../shared/contracts';
+import { useAssistantDockResult } from './chat.hooks';
 import { displayedLaunchOptions, nativeLaunchOptions, supportsMultiAgent } from '../../shared/engine-policy';
 import { appAdminPath, codeCitationPath } from '../../shared/shell-pages';
 
@@ -46,10 +47,7 @@ const ports: ChatDockPorts = {
 const Dock: ComponentType<AssistantDockProps> = bindChatDock(ports);
 
 export function AssistantDock({ onReply, ...props }: Omit<ComponentProps<typeof Dock>, 'onResult'> & { onReply?: (reply: AgentReply) => void }) {
-  const onResult = useCallback((kind: 'app' | 'workspace', data: string) => {
-    if (kind === 'app') onReply?.({ text: '', app: JSON.parse(data) as AppSummary });
-    else onReply?.({ text: '', workspace: JSON.parse(data) as WorkspaceSnapshot });
-  }, [onReply]);
+  const onResult = useAssistantDockResult(onReply);
   return <Dock {...props} onResult={onResult} />;
 }
 

@@ -1,4 +1,4 @@
-import { useCallback, type ComponentProps } from 'react';
+import type { ComponentProps } from 'react';
 import { bindExternalMcpSettingsPanel, type ExternalMcpSettingsPanelProps } from '@jini-ai/mcp/react/external-mcp/ExternalMcpSettingsPanel';
 import { useSavedAllowedToolNamesById } from '@jini-ai/mcp/react/external-mcp/ExternalMcpSettingsPanel.hooks';
 import { useT as useKitT } from '@jini-ai/admin/react/kit';
@@ -7,10 +7,10 @@ import {
 } from '@jini-ai/admin/screens/settings/external-mcp-settings-binding';
 import { useToolPickerFilter, useToolRowHandles } from '@jini-ai/admin/screens/settings/ExternalMcpToolPicker.hooks';
 import { ConfirmActionDialog } from '@jini-ai/admin/shell/components/ConfirmActionDialog';
-import { Icon, sourceDisplayLabel, SourceConfigAddForm, SourceConfigItemCard, useT, useWiredSourceConfigList } from '@jini-ai/ui';
+import { Icon, sourceDisplayLabel, SourceConfigAddForm, SourceConfigItemCard, useWiredSourceConfigList } from '@jini-ai/ui';
 import { InfoTip } from '@jini-ai/ui/admin-widgets';
 import { useFocusTrap } from '@jini-ai/ui/panel-kit';
-import { anonymousFieldSpecs, bindIntegrationsHooks, resolveAuthMode, resolveTransport, useAddForm, useDriftCopy,
+import { anonymousFieldSpecs, bindIntegrationsHooks, resolveAuthMode, resolveTransport, useAddForm, useAnonymousCopy, useDriftCopy,
   type IntegrationsRequest } from './hooks.ts';
 import './integrations-host.css';
 import './external-mcp-tool-picker.css';
@@ -22,11 +22,6 @@ const AnonymousAddForm = (props: ComponentProps<typeof SourceConfigAddForm>) => 
 const AnonymousCard = ({ capabilities, ...props }: ComponentProps<ExternalMcpSettingsPanelProps['kit']['SourceConfigItemCard']>) =>
   <SourceConfigItemCard {...props} capabilities={{ ...capabilities, canSetTrust: false }} />;
 type HostHooks = Omit<ExternalMcpSettingsPanelProps['hooks'], 'useKitT' | 'useExternalMcpToolsModalEscape' | 'useExternalMcpRemoveConfirm'>;
-function useAnonymousCopy() {
-  const t = useT();
-  return useCallback((key: string) => key === 'Click "Add server" to get started — pick a local command or a hosted server.'
-    ? 'Add a hosted MCP server that does not require sign-in.' : t(key), [t]);
-}
 
 export function bindIntegrationsPanel(request: IntegrationsRequest) {
   const { useRoster, useAdmissions, usePicker } = bindIntegrationsHooks(request);

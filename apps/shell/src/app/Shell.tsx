@@ -1,4 +1,4 @@
-import { Suspense, useRef, type ReactNode } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import { AdminShell, type AdminShellLabels, type AdminShellPanel, type AdminShellRenderArgs } from '@jini-ai/admin/react/shell';
 import { ChatFab } from '@jini-ai/admin/shell/components/ChatFab/ChatFab';
 import { KitErrorBoundary, RemixIcon, useT } from '@jini-ai/ui';
@@ -25,7 +25,7 @@ import { panelNavigation, stepPageHistory, useHistoryNav } from './history.hooks
 import { PageHeader } from '../shared/PageHeader';
 import { hasReactWeb } from '../shared/contracts';
 import { appAdminSection } from '../shared/shell-pages';
-import { navigation, themeEnvironment, useAppChatLinks, useLocalSession, useShell, useChatPage, useShellDock, useShellTheme, useSkipLinkFocus, useTranslatedNav, subscribePluginRefresh } from './hooks';
+import { navigation, themeEnvironment, useAppChatLinks, useLocalSession, useRepairSender, useShell, useChatPage, useShellDock, useShellTheme, useSkipLinkFocus, useTranslatedNav, subscribePluginRefresh } from './hooks';
 
 const shellLabels: AdminShellLabels = {
   navigation: 'Jenzi navigation', openNavigation: 'Open navigation', closeNavigation: 'Close navigation',
@@ -123,7 +123,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
     useShellDock(pathname, workspaceApp, apps.refresh);
   const chatPage = useChatPage(pathname, route, openRoute, openChat);
   const appChats = useAppChatLinks(apps.apps, openRoute);
-  const repairSender = useRef<((viewId: string, offer: string) => Promise<void>) | null>(null);
+  const repairSender = useRepairSender();
   async function repairPreview(viewId: string, offer: string) {
     if (!activeApp || dockApp?.id !== activeApp.id || !repairSender.current) {
       throw new Error('Wait for this app’s assistant to open.');

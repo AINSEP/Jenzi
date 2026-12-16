@@ -1,13 +1,12 @@
-import { useRef } from 'react';
 import { Button, SecretInput } from '@jini-ai/ui-kit/react';
 import { effects, type Store } from '../index.ts';
-import { useStore } from './hooks';
+import { useStore, useStoreKey } from './hooks';
 
 export { stores, type Store, type StoreView } from '../index.ts';
 
 export function StorePanel({ store, request }: { store: Store; request: Parameters<typeof useStore>[0] }) {
   const { view, busy, error, send } = useStore(request);
-  const key = useRef<HTMLInputElement>(null);
+  const key = useStoreKey();
   const title = store === 'google-play-publishing' ? 'Google Play' : 'Apple App Store';
   return <section className="site-transfer" aria-label={title}>
     <h2>{title}</h2>

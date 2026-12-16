@@ -759,3 +759,36 @@ export function useConfirmationOffer() {
     setConfirmation(current => html ? { token, html } : current?.token === token ? undefined : current), []);
   return { confirmation, onConfirmation };
 }
+
+/** Attach explanations only to the dialog identified by this pane's own runtime trigger. */
+export function useRuntimeMenu() {
+  const anchor = useRef<HTMLSpanElement>(null);
+  const [target, setTarget] = useState<Element | null>(null);
+  useLayoutEffect(() => {
+    const controls = anchor.current?.closest('.jini-chat-pane')?.querySelector('.jini-chat-pane__controls');
+    if (!controls) return;
+    let frame = 0;
+    function sync() {
+      cancelAnimationFrame(frame);
+      const trigger = controls?.querySelector('.jini-runtime-trigger');
+      const id = trigger?.getAttribute('aria-controls');
+      if (!trigger || !id || trigger.getAttribute('aria-expanded') !== 'true') {
+        setTarget(null);
+        return;
+      }
+      const dialog = trigger.ownerDocument.getElementById(id);
+      // The package measures the anchor before portalling an opened picker.
+      if (!dialog) {
+        frame = requestAnimationFrame(sync);
+        return;
+      }
+      setTarget(dialog.querySelector('[role="radiogroup"]') ?? dialog);
+    }
+    const observer = new MutationObserver(sync);
+    // The footer can mount after discovery or be replaced while switching chats.
+    observer.observe(controls, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-expanded', 'aria-controls'] });
+    sync();
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); };
+  }, []);
+  return { anchor, target };
+}

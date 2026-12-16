@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { GitBackupPort } from '@jini-ai/admin/screens/import-export/hooks/git-backup-port.hooks';
+import type { CloudflareConnection } from '../receipt';
 
 export function useSourceDownload(download: () => Promise<{ url: string; filename: string }>) {
   const [busy, setBusy] = useState(false);
@@ -66,4 +67,38 @@ export function useShippingConnections(port: ShippingConnectionsPort) {
   }
   return { rows, saved, drafts, setDraft: (providerId: SlotId, value: string) => setDrafts(current => ({ ...current, [providerId]: value })),
     busy, errors, save };
+}
+
+export type CloudflarePort = {
+  connection(signal: AbortSignal): Promise<{ connection?: CloudflareConnection; writable: boolean; targets: { id: string; label: string }[] }>;
+  save(input: { accountId: string; project: string; revision: number }): Promise<CloudflareConnection>;
+};
+
+/** Load the Pages connection once, then save a replacement for the same account. */
+export function useCloudflarePages(port: CloudflarePort) {
+  const [metadata, setMetadata] = useState<Awaited<ReturnType<CloudflarePort['connection']>>>();
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [load] = useState(() => port.connection);
+  useEffect(() => {
+    const controller = new AbortController();
+    load(controller.signal).then(setMetadata, () => {
+      if (!controller.signal.aborted) setError('Cloudflare Pages settings could not be loaded.');
+    });
+    return () => controller.abort();
+  }, [load]);
+  async function save(form: HTMLFormElement) {
+    if (busy || !metadata) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const fields = new FormData(form);
+      const connection = await port.save({ accountId: String(fields.get('accountId')).trim(),
+        project: String(fields.get('project')).trim(), revision: metadata.connection?.revision ?? 0 });
+      setMetadata({ ...metadata, connection });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not complete the Cloudflare Pages request.');
+    } finally { setBusy(false); }
+  }
+  return { metadata, error, busy, save };
 }

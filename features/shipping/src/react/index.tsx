@@ -1,8 +1,8 @@
 import { Button, Notice } from '@jini-ai/ui-kit/react';
-import { CloudflarePages, type CloudflarePort } from './cloudflare';
-import { useSourceDownload, useShippingConnections, githubSlots, type ShippingConnectionsPort } from './hooks';
+import { CloudflarePages } from './cloudflare';
+import { useSourceDownload, useShippingConnections, githubSlots, type CloudflarePort, type ShippingConnectionsPort } from './hooks';
 import type { CloudflareStatus, SourcePushReceipt } from '../receipt';
-export type { CloudflarePort } from './cloudflare';
+export type { CloudflarePort } from './hooks';
 export type { CloudflareConnection, CloudflarePlan, CloudflareStatus } from '../receipt';
 export type { ShippingBackupPort, ShippingConnectionsPort } from './hooks';
 export { watchSourcePushReceipt, type SourcePushReceipt } from '../receipt';

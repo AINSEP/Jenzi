@@ -1,17 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { RemixIcon, TabbedDialog, useFocusTrap } from '@jini-ai/ui';
-import { createResourceStop, ResourceTable, useResourceReadings, type ResourceProcessRow, type ResourceReadingsPorts,
+import { RemixIcon, TabbedDialog } from '@jini-ai/ui';
+import { createResourceStop, ResourceTable, type ResourceProcessRow, type ResourceReadingsPorts,
   type ResourceTableFormat, type ResourceTableGroup, type ResourceTableLabels } from '@jini-ai/ui/resource-monitor';
 import type { MemorySnapshot } from '../server/memory-snapshot.ts';
+import { useMemoryChip, useMemoryDialogFocus, type MemoryReading, type StopPreview } from './hooks.ts';
 import './memory-chip.css';
 
 type App = { id: string; name: string };
-type Reading = { snapshot: MemorySnapshot | null; pollIntervalMs: number };
 type GroupMetrics = Pick<MemorySnapshot['total'], 'cpuPercent' | 'memoryWarning' | 'cpuWarning'> & {
   rssBytes: number | null; memoryMetric?: string;
 };
-type StopPreview = (id: string) => Promise<void>;
 
 const labels: ResourceTableLabels = {
   caption: 'Resource use by app and preview', process: 'Process', pid: 'PID', memory: 'Memory', cpu: 'CPU', actions: 'Actions',
@@ -63,11 +61,7 @@ function MemoryDialog({ apps, snapshot, total, pendingId, stopError, onStop, onC
   apps: readonly App[]; snapshot: MemorySnapshot | null; total: string | null; pendingId: string | null;
   stopError: boolean; onStop?: (id: string) => void; onClose: () => void;
 }) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  useFocusTrap({ containerRef });
-  // Let Jini's trap record the opener, then move focus into the dialog.
-  const focusClose = () => containerRef.current?.querySelector<HTMLButtonElement>('.jini-tabbed-dialog-close')?.focus();
-  useEffect(focusClose, []);
+  const { containerRef, focusClose } = useMemoryDialogFocus();
   const groups = memoryGroups(snapshot, apps, !!onStop, pendingId);
   const projects = groups.filter(group => group.stop && !group.stop.disabled).map(({ id }) => ({ id, status: 'running' }));
   const stop = createResourceStop({ projects, power: { toggle({ id }) { focusClose(); onStop?.(id); } } });
@@ -80,17 +74,10 @@ function MemoryDialog({ apps, snapshot, total, pendingId, stopError, onStop, onC
     </> }]} /></div>;
 }
 
-/** One pull hook feeds both views. Only the phone preview's normal teardown can mutate state. */
 export function MemoryChip({ apps, ports, stopPreview }: {
-  apps: readonly App[]; ports: ResourceReadingsPorts<Reading>; stopPreview?: StopPreview;
+  apps: readonly App[]; ports: ResourceReadingsPorts<MemoryReading>; stopPreview?: StopPreview;
 }) {
-  const [open, setOpen] = useState(false);
-  const [refresh, setRefresh] = useState(0);
-  const pending = useRef<string | null>(null);
-  const [pendingId, setPendingId] = useState<string | null>(null);
-  const [stopError, setStopError] = useState(false);
-  const reading = useResourceReadings({ panelOpen: open, ports }, { refreshKey: String(refresh) });
-  const snapshot = reading?.snapshot ?? null;
+  const { open, setOpen, pendingId, stopError, stop, snapshot } = useMemoryChip({ ports, stopPreview });
   const bytes = snapshot?.status === 'available' ? snapshot.total.memoryBytes : null;
   const amount = bytes === null ? null : decimalGB(bytes);
   const total = amount && `${snapshot?.approximate ? '~' : ''}${amount}`;
@@ -98,20 +85,6 @@ export function MemoryChip({ apps, ports, stopPreview }: {
     cpuWarning: snapshot?.groups.some(group => group.cpuWarning) ?? false });
   const label = amount ? `Memory in use: ${snapshot?.approximate ? 'about ' : ''}${amount}` : 'Memory unavailable';
   const tip = `${label}${warning ? ` · ${warning}` : ''}`;
-
-  async function stop(id: string) {
-    if (!stopPreview || pending.current !== null) return;
-    pending.current = id;
-    setPendingId(id);
-    setStopError(false);
-    try { await stopPreview(id); }
-    catch { setStopError(true); }
-    finally {
-      setRefresh(value => value + 1);
-      pending.current = null;
-      setPendingId(null);
-    }
-  }
 
   return <>
     <button type="button" className="jenzi-page-button jenzi-memory-chip jini-tooltip" data-tooltip={tip}
