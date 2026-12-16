@@ -32,7 +32,15 @@ Owner: "log in once, and then if I do Higgsfield for one app, the stuff is there
 Owner: "If I have RevenueCat, or want to visualize data from the database, I want a canvas playground where I ask the AI agent to do A2UI and make charts as I please." Jini and Tovu already have this. Import it from Jini; don't build it.
 - A Playground in each app's view, plus one Jenzi-wide Playground for anything else.
 - The assistant draws A2UI pages there: charts, tables and dashboards from any data it can reach. Sources include the app's database (once the backend lands), plugins (RevenueCat, Higgsfield usage) and files.
-- Jini pieces: `@jini-ai/canvas/views` and `views/core` (versioned A2UI pages), `@jini-ai/agentic/a2ui`, `@jini-ai/ui/a2ui`, `@jini-ai/ui/interactive-ui` (charts and tables), and saved visualizations (`@jini-ai/agentic/core` ChartStore). Jini is extending canvas now, so ask jini-7a which exports are current before wiring.
+- Jini pieces (confirmed by jini-7a 12-16: all on Jini origin/main, none being replaced; check that the Jini version Jenzi installs has them, and bump if not):
+  - `@jini-ai/canvas/views/core`: the document model (CanvasDocument/CanvasNode, compileCanvas/validateCanvas, editCanvas drafts, rebaseCanvas), plus `createCanvasCatalog`, the component manifests the assistant searches.
+  - `@jini-ai/canvas/views`: `ViewCanvas` (view) and `CanvasEditor` (edit). Save and reopen go through `CanvasPageStorePort` (revisioned pages). Implement that port ONCE in Jenzi, scoped by app id, plus a `jenzi` scope for the Jenzi-wide canvas. Don't build a second store.
+  - `@jini-ai/ui/a2ui`: `A2uiSurfaceRenderer`, `useA2uiSurfaceRoot`, catalog from registry. There is no `@jini-ai/agentic/a2ui` subpath.
+  - `@jini-ai/ui/interactive-ui` (+ `/manifests`) for the components. `@jini-ai/ui/charts` (+ `/charts/react`) for chart specs and rendering.
+  - `@jini-ai/agentic/core`: `createSavedCharts` and `createSavedChartToolRegistrations` with Jenzi's own ChartStore. These are the assistant's save, list and reopen chart tools; don't write custom ones.
+  - Plugin data (RevenueCat and others) comes in through the plugin/connector tools; the canvas never knows the source.
+  - If a field is needed in the document shape or the page store (a refresh interval, a data-source binding), ask jini-7a to add it in Jini. Don't fork.
+  - Coming, no need to wait: an A2UI Diagram component (Jini PR #106), and SVG export (#139) for a later "export dashboard".
 - Pages save per app and reopen with their data.
 - **Failing test:** in a playground, asking "chart these numbers" gives a saved A2UI chart that reopens after a restart.
 
