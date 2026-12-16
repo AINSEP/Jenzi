@@ -7,6 +7,26 @@ type Event = Extract<WindowEvent, { type: 'confirmation' }>;
 type Offer = Event & { html: string; replyId: string };
 type Answer = ChatOperations['workspace.confirmation_answer']['input'];
 
+/** The streaming transcript can replace or split the owning reply while the card is open. */
+export function useInlineConfirmationTarget(replyId: string) {
+  const marker = useRef<HTMLSpanElement>(null);
+  const [target, setTarget] = useState<Element | null>(null);
+  useLayoutEffect(() => {
+    const pane = marker.current?.parentElement;
+    if (!pane) return;
+    const selector = '[data-agent-element="chat-transcript"] [data-message-id="' + CSS.escape(replyId) + '"]';
+    const update = () => {
+      const rows = pane.querySelectorAll(selector);
+      setTarget(rows.item(rows.length - 1));
+    };
+    const changes = new MutationObserver(update);
+    changes.observe(pane, { childList: true, subtree: true });
+    update();
+    return () => changes.disconnect();
+  }, [replyId]);
+  return { marker, target };
+}
+
 function inlineChoice({ token, card, packageChoice }: Offer, transport: ConfirmationTransport,
   close: (token: string) => void): ApprovalCardProps | undefined {
   // The radio renderer has plain facts only. Use Jini's full document in the

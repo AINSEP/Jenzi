@@ -1,5 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
-import { useToolConfirmation } from './approval-hooks';
+import { useInlineConfirmationTarget, useToolConfirmation } from './approval-hooks';
 import type { ChatDockPorts, ConfirmationTransport } from './ports';
 import './agy-approval.css';
 
@@ -24,20 +23,6 @@ export function ToolConfirmationCard({ inline, ...props }: ReviewProps & { inlin
 /** Jini's message action slot disappears during streaming. Mount live MCP-UI
  * documents under this pane's owning reply without saving them in its history. */
 export function InlineConfirmation({ replyId, ...props }: ReviewProps & { replyId: string; transport: ChatDockPorts }) {
-  const marker = useRef<HTMLSpanElement>(null);
-  const [target, setTarget] = useState<Element | null>(null);
-  useLayoutEffect(() => {
-    const pane = marker.current?.parentElement;
-    if (!pane) return;
-    const selector = '[data-agent-element="chat-transcript"] [data-message-id="' + CSS.escape(replyId) + '"]';
-    const update = () => {
-      const rows = pane.querySelectorAll(selector);
-      setTarget(rows.item(rows.length - 1));
-    };
-    const changes = new MutationObserver(update);
-    changes.observe(pane, { childList: true, subtree: true });
-    update();
-    return () => changes.disconnect();
-  }, [replyId]);
+  const { marker, target } = useInlineConfirmationTarget(replyId);
   return <><span hidden ref={marker} />{target && props.transport.createPortal(<ToolConfirmationCard {...props} inline />, target)}</>;
 }
