@@ -73,7 +73,7 @@ jobs:
   ios:
     needs: plan
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -102,9 +102,118 @@ jobs:
         run: |
           [ -x ~/.maestro/bin/maestro ] || curl -fsSL https://get.maestro.mobile.dev | bash
           ~/.maestro/bin/maestro --version
-      - name: Run apps on the iOS 26 simulator
-        run: bash development/phone-qa/device.sh ios ${{ matrix.apps }}
-      - if: always()
+      # Each stage is its own step with its own timeout, so the run page shows the stage it is on, a hang fails that
+      # stage within minutes, and every finished stage and screen leaves a ::notice:: with its time.
+      - id: boot
+        name: Boot the iOS 26 simulator
+        timeout-minutes: 6
+        run: bash development/phone-qa/device.sh ios --stage boot
+      - id: install-go
+        name: Install Expo Go
+        timeout-minutes: 5
+        run: bash development/phone-qa/device.sh ios --stage install-go
+      - id: p-prepare
+        name: 'Through Jenzi: stage the app'
+        if: ${{ contains(format(' {0} ', matrix.apps), ' probe ') }}
+        timeout-minutes: 10
+        run: bash development/phone-qa/device.sh ios --stage prepare probe
+      - id: p-serve
+        name: 'Through Jenzi: start Metro and build the bundle'
+        if: ${{ !cancelled() && steps.p-prepare.outcome == 'success' }}
+        timeout-minutes: 8
+        run: bash development/phone-qa/device.sh ios --stage serve probe
+      - id: p-open
+        name: 'Through Jenzi: open the URL in Expo Go'
+        if: ${{ !cancelled() && steps.p-serve.outcome == 'success' }}
+        timeout-minutes: 5
+        run: bash development/phone-qa/device.sh ios --stage open probe
+      - id: p-first
+        name: 'Through Jenzi: first screen (the probe list)'
+        if: ${{ !cancelled() && steps.p-open.outcome == 'success' }}
+        timeout-minutes: 4
+        run: bash development/phone-qa/device.sh ios --stage first-screen probe
+      - id: p-glass
+        name: 'Through Jenzi: screen glass (Liquid Glass)'
+        if: ${{ !cancelled() && steps.p-first.outcome == 'success' }}
+        timeout-minutes: 4
+        run: bash development/phone-qa/device.sh ios --stage screens probe glass
+      - id: p-swiftui
+        name: 'Through Jenzi: screen swiftui-glass (SwiftUI glass and sheet)'
+        if: ${{ !cancelled() && steps.p-first.outcome == 'success' }}
+        timeout-minutes: 4
+        run: bash development/phone-qa/device.sh ios --stage screens probe swiftui-glass
+      - id: p-rest
+        name: 'Through Jenzi: the other 16 screens'
+        if: ${{ !cancelled() && steps.p-first.outcome == 'success' }}
+        timeout-minutes: 20
+        run: bash development/phone-qa/device.sh ios --stage screens probe --rest glass swiftui-glass
+      - name: 'Through Jenzi: finish (device log, stop Metro, result)'
+        if: ${{ always() && contains(format(' {0} ', matrix.apps), ' probe ') }}
+        timeout-minutes: 3
+        run: bash development/phone-qa/device.sh ios --stage finish probe
+      - id: v-prepare
+        name: 'Plain Expo: stage the app'
+        if: ${{ !cancelled() && steps.install-go.outcome == 'success' && contains(format(' {0} ', matrix.apps), ' probe-vanilla ') }}
+        timeout-minutes: 10
+        run: bash development/phone-qa/device.sh ios --stage prepare probe-vanilla
+      - id: v-serve
+        name: 'Plain Expo: start Metro and build the bundle'
+        if: ${{ !cancelled() && steps.v-prepare.outcome == 'success' }}
+        timeout-minutes: 8
+        run: bash development/phone-qa/device.sh ios --stage serve probe-vanilla
+      - id: v-open
+        name: 'Plain Expo: open the URL in Expo Go'
+        if: ${{ !cancelled() && steps.v-serve.outcome == 'success' }}
+        timeout-minutes: 5
+        run: bash development/phone-qa/device.sh ios --stage open probe-vanilla
+      - id: v-first
+        name: 'Plain Expo: first screen (the probe list)'
+        if: ${{ !cancelled() && steps.v-open.outcome == 'success' }}
+        timeout-minutes: 4
+        run: bash development/phone-qa/device.sh ios --stage first-screen probe-vanilla
+      - id: v-glass
+        name: 'Plain Expo: screen glass (Liquid Glass)'
+        if: ${{ !cancelled() && steps.v-first.outcome == 'success' }}
+        timeout-minutes: 4
+        run: bash development/phone-qa/device.sh ios --stage screens probe-vanilla glass
+      - id: v-tabs
+        name: 'Plain Expo: native tabs over glass'
+        if: ${{ !cancelled() && steps.v-first.outcome == 'success' }}
+        timeout-minutes: 4
+        run: bash development/phone-qa/device.sh ios --stage tabs probe-vanilla
+      - id: v-swiftui
+        name: 'Plain Expo: screen swiftui-glass (SwiftUI glass and sheet)'
+        if: ${{ !cancelled() && steps.v-first.outcome == 'success' }}
+        timeout-minutes: 4
+        run: bash development/phone-qa/device.sh ios --stage screens probe-vanilla swiftui-glass
+      - id: v-rest
+        name: 'Plain Expo: the other screens'
+        if: ${{ !cancelled() && steps.v-first.outcome == 'success' }}
+        timeout-minutes: 25
+        run: bash development/phone-qa/device.sh ios --stage screens probe-vanilla --rest glass swiftui-glass
+      - name: 'Plain Expo: finish (device log, stop Metro, result)'
+        if: ${{ always() && contains(format(' {0} ', matrix.apps), ' probe-vanilla ') }}
+        timeout-minutes: 3
+        run: bash development/phone-qa/device.sh ios --stage finish probe-vanilla
+      - name: Other apps (each in stages, one after another)
+        if: ${{ !cancelled() && steps.install-go.outcome == 'success' }}
+        timeout-minutes: 45
+        run: |
+          d=development/phone-qa/device.sh
+          for a in ${{ matrix.apps }}; do
+            case $a in probe|probe-vanilla) continue ;; esac
+            if bash $d ios --stage prepare $a && bash $d ios --stage serve $a; then
+              bash $d ios --stage open $a && bash $d ios --stage first-screen $a
+              bash $d ios --stage flows $a
+            fi
+            bash $d ios --stage finish $a
+          done
+      - name: Save the simulator's system log
+        if: always() && steps.boot.outcome == 'success'
+        timeout-minutes: 3
+        run: bash development/phone-qa/device.sh ios --stage device-logs
+      - name: Upload screenshots and logs
+        if: always()
         uses: actions/upload-artifact@v4
         with: {name: 'phone-qa-ios-${{ strategy.job-index }}', path: out, if-no-files-found: warn}
 
