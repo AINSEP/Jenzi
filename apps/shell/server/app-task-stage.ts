@@ -14,7 +14,8 @@ export async function withAppTaskStage<T>({ files, signal }: { files: Record<str
   try {
     for (const [path, content] of Object.entries(files)) {
       signal.throwIfAborted();
-      if (path.split('/').some(part => !/^[\w@-][\w@.-]*$/.test(part) || /^node_modules$/i.test(part))) {
+      // Expo Router groups, parameters and special files are literal path components here.
+      if (path.split('/').some(part => !/^(?!\.)[\w@.()+[\]-]+$/.test(part) || /^node_modules$/i.test(part))) {
         throw new Error('Unsafe app task path.');
       }
       const target = join(cwd, path);

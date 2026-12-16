@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import ts from 'typescript';
 
-const roots = ['src', 'web/src', 'mobile/src', 'core', 'packages/core', 'apps/web/src', 'apps/mobile/src'];
+const roots = ['src', 'web/src', 'mobile/src', 'app', 'mobile/app', 'core', 'packages/core', 'apps/web/src', 'apps/mobile/src', 'apps/mobile/app'];
 const project = '/project/';
 const findingLimit = 20;
 let errors = 0;
@@ -18,7 +18,7 @@ function sourceFiles() {
   const files = new Map();
   for (const path of paths) {
     // The standalone entry may run outside Jenzi's already sanitized, symlink-free stage.
-    if (path.split('/').some(part => !/^[\w@-][\w@.-]*$/.test(part)) || realpathSync(path) !== resolve(path)) {
+    if (path.split('/').some(part => !/^(?!\.)[\w@.()+[\]-]+$/.test(part)) || realpathSync(path) !== resolve(path)) {
       throw new Error('Unsafe source path.');
     }
     if (statSync(path).isFile()) files.set(project + path, readFileSync(path, 'utf8'));

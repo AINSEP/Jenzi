@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { type AppTestOutcome, type AppTestReview, type WorkspaceSource } from '../src/shared/contracts.ts';
-import { testPaths } from './app-test-layout.ts';
+import { isAppTestPath, testPaths } from './app-test-layout.ts';
 import { appTestRunner, runAppTests } from './run-app-tests.ts';
 
 type Ports = {
@@ -24,8 +24,12 @@ export function createAppTests({ readSource, summary, root, run = runAppTests }:
   }
 
   async function review(id: string, signal: AbortSignal, windowId: string): Promise<AppTestOutcome | AppTestReview> {
-    const { tests, runner, revision, digest } = await snapshot(id, signal);
-    if (!tests.length) return { status: 'empty', message: 'No tests yet' };
+    const { tests, runner, revision, digest, files } = await snapshot(id, signal);
+    // The starter relies on discovery. A custom script can verify ordinary app files by any name.
+    if (!tests.length && (!runner || runner.script.trim() === 'node --test'
+      || !Object.keys(files).some(path => path !== 'package.json' && !isAppTestPath(path)))) {
+      return { status: 'empty', message: 'No tests yet' };
+    }
     if (!runner) return { status: 'unsupported', message: 'Tests found. Add a scripts.test command to package.json, for example node --test.' };
     const { name } = await summary(id);
     const token = randomUUID();

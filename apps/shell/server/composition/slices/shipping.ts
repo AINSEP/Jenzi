@@ -33,7 +33,7 @@ export function bindShipping({ projects, appBackend, origin, ownerId, secrets, t
     if (typeof value !== 'string' || !appIdPattern.test(value)) throw new ToolInputError({ message: 'Choose an app to ship.' });
     const found = await projects.summary(value).catch(error => { if (error?.code !== 'ENOENT') throw error; });
     const source = purpose === 'github-source';
-    const supported = found && (source ? !found.facesError && ['react', 'expo', 'linked'].includes(found.platform) : hasReactWeb(found));
+    const supported = found && (source ? !found.facesError : hasReactWeb(found));
     if (!found || !supported || (await appBackend.status(value)).state !== 'disabled') {
       throw new ToolInputError({ message: source ? 'Choose a Web, Mobile or Both app without a local backend.' :
         'Shipping is available only for React web apps without a local backend.' });

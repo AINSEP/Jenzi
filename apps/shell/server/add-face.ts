@@ -1,11 +1,12 @@
+import { posix } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
+import { buildSync } from 'esbuild';
 import { appFacesFiles, corePorts, expoFacesFiles } from './starter.ts';
 
 type Files = typeof appFacesFiles;
 type Face = 'web' | 'mobile';
 const coreSource = /^core\/(?:[\w.-]+\/)*[\w.-]+\.[jt]sx?$/;
 const notImportable = /\.(?:test|spec|d)\.[jt]sx?$/;
-const importsCore = /(?:from\s+|import\s+)['"](?:\.\.?\/)+core\//;
 const faceEntry: Record<Face, string> = { mobile: 'mobile/src/App.tsx', web: 'web/src/App.jsx' };
 const webScreen = `import React from 'react';
 
@@ -29,12 +30,28 @@ export default function App() {
 function mergePackages(base: string, addition: string) {
   const current = JSON.parse(base);
   const other = JSON.parse(addition);
-  // Adding a face must not change the app's existing test runner.
-  if (current.scripts?.test !== undefined && other.scripts) delete other.scripts.test;
+  // The new scaffold supplies missing defaults without changing existing commands or dependency ranges.
   for (const key of ['dependencies', 'devDependencies', 'scripts']) {
-    if (other[key]) current[key] = { ...current[key], ...other[key] };
+    if (other[key]) current[key] = { ...other[key], ...current[key] };
   }
   return JSON.stringify(current, null, 2) + '\n';
+}
+
+// Parse static and dynamic imports as data. No resolver directory, app plugins or host files are available.
+function importsCore([path, contents]: [string, string]) {
+  if (!/\.(?:[cm]?[jt]s|[jt]sx)$/.test(path)) return false;
+  const loader = path.endsWith('.tsx') ? 'tsx' : path.endsWith('ts') ? 'ts' : 'jsx';
+  try {
+    const { metafile } = buildSync({ stdin: { contents, sourcefile: path, loader },
+      tsconfigRaw: { compilerOptions: { verbatimModuleSyntax: true } },
+      bundle: true, format: 'esm', external: ['*'], write: false, metafile: true, logLevel: 'silent' });
+    return Object.values(metafile.inputs).some(input => input.imports.some(edge => {
+      const name = edge.original ?? edge.path;
+      return name.startsWith('.') && posix.join(posix.dirname(path), name).startsWith('core/');
+    }));
+  } catch {
+    throw new ToolInputError({ message: 'Cannot read the imports in ' + path + '. Check its syntax.' });
+  }
 }
 
 /** The agent hands over the new face's real screens, so no placeholder is saved over shared logic it never uses. */
@@ -43,7 +60,7 @@ function faceScreens(face: Face, screens: Files): Files {
   const stray = Object.keys(screens).find(path => !path.startsWith(face + '/src/'));
   if (stray) throw new ToolInputError({ message: `${stray} is outside ${face}/src. A new ${face} face takes only files under ${face}/src; shared code stays in core/.` });
   if (!Object.hasOwn(screens, entry)) throw new ToolInputError({ message: `Send ${entry} too: it is the new ${face} face's entry screen.` });
-  if (!Object.values(screens).some(content => importsCore.test(content))) {
+  if (!Object.entries(screens).some(importsCore)) {
     throw new ToolInputError({ message: `None of these screens imports from core/. Build the ${face} face on the shared rules in core/ (for example import from '../../core/...'), not on logic copied into ${face}/src.` });
   }
   return screens;

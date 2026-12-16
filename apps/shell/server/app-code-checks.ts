@@ -13,9 +13,12 @@ import { sanitizedAppEnv, withAppTaskStage } from './app-task-stage.ts';
 export const checkEntry = 'jenzi-check.mjs';
 const script = 'node ' + checkEntry;
 const trusted = readFileSync(new URL('../../../examples/linked-task-list/jenzi-check.mjs', import.meta.url), 'utf8');
-// Recognize the previous Jenzi scaffold without updating existing apps or running their copy.
-const previousChecker = '01b560a605fe4c4de8f528e4bccb8d77e2192ab28e645d6599a6ae690c23add7';
-const knownChecker = (text: string) => text === trusted || createHash('sha256').update(text).digest('hex') === previousChecker;
+// Recognize prior Jenzi scaffolds without updating existing apps or running their copies.
+const previousCheckers = new Set([
+  '01b560a605fe4c4de8f528e4bccb8d77e2192ab28e645d6599a6ae690c23add7',
+  'ddd64d671a93c21b90baa1c3cb328c147e4a0ed02badb7e332392e461e7aaae6',
+]);
+const knownChecker = (text: string) => text === trusted || previousCheckers.has(createHash('sha256').update(text).digest('hex'));
 const toolchain = fileURLToPath(new URL('../node_modules/', import.meta.url));
 const tools = ['eslint', 'eslint-plugin-sonarjs', '@typescript-eslint/parser', 'typescript', 'dependency-cruiser', 'oxlint'];
 const pins = shell.devDependencies as Record<string, string>;
@@ -83,7 +86,7 @@ export async function checkAppCode({ id, source, read, signal }: {
   const revision = source.revision.revisionId;
   if (!Object.hasOwn(source.files, checkEntry)) return { ok: false, revision, output: 'Choose Add code checks in the workspace first.' };
   if (!knownChecker(source.files[checkEntry]!)) return { ok: false, revision, output: 'The saved checker differs from the Jenzi version. Review it before continuing.' };
-  const files = Object.fromEntries(Object.entries(source.files).filter(([path]) => isEditableSourcePath(path) && /\.[jt]sx?$/.test(path)));
+  const files = Object.fromEntries(Object.entries(source.files).filter(([path]) => isEditableSourcePath(path) && /\.(?:[cm]?[jt]s|[jt]sx)$/.test(path)));
   if (!Object.keys(files).length) return { ok: false, revision, output: 'Save some source code first.' };
   // Never start the app's script, import its config, or run an install. Even the entry bytes come from Jenzi.
   const result = await withAppTaskStage({ files: { ...files, [checkEntry]: trusted }, signal }, async cwd => {

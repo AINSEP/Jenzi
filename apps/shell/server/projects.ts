@@ -312,8 +312,19 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     return withFileLock({ lockPath: deps + '.lock', run: async () => {
       const snapshot = await readSource(id, signal);
       const { files, platform, revision } = snapshot;
-      if (publish === 'github-source' && appFaces(platform, files).mobile) {
-        return { files: mobileBackup(snapshot, await dependencyPins(deps)), revision: revision.revisionId };
+      if (publish === 'github-source') {
+        const pins = await dependencyPins(deps);
+        if (appFaces(platform, files).mobile) return { files: mobileBackup(snapshot, pins), revision: revision.revisionId };
+        if (!files['package.json']) throw new ToolInputError({ message: 'Save the app before pushing source.' });
+        // Private backups preserve the guarded snapshot. Only add approved dependencies missing from the manifest.
+        const backup = { ...files };
+        delete backup[facesManifestPath];
+        if (Object.keys(pins).length) {
+          const manifest = JSON.parse(files['package.json']);
+          manifest.dependencies = { ...pins, ...manifest.dependencies };
+          backup['package.json'] = JSON.stringify(manifest, null, 2) + '\n';
+        }
+        return { files: backup, revision: revision.revisionId };
       }
       const layout = sourceLayout(Object.keys(files));
       if (!hasReactWeb({ platform, faces: appFaces(platform, files) }) || !files[sourceLayouts[layout].react.entry]) throw new ToolInputError({ message: 'Save a React web app before shipping.' });
@@ -325,7 +336,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
       // Built-ins resolve from the shell first in Preview. Export those same exact versions.
       manifest.dependencies = { ...pins, ...manifest.dependencies };
       const web = { ...scaffold, ...Object.fromEntries(Object.entries(files).filter(([name]) =>
-        inSourceRoots('react', layout, name) || publish === 'github-source' && isAppTestPath(name))),
+        inSourceRoots('react', layout, name))),
         'package.json': JSON.stringify(manifest, null, 2) + '\n' };
       return { files: web, revision: revision.revisionId, ...(publish === 'assets'
         ? { assets: await preview.publicAssets(id, web) } : publish === true && { html: await preview.staticWeb(id, web) }) };
@@ -478,12 +489,8 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         const files = { ...previous, ...updates };
         for (const path of deletePaths) delete files[path];
         checkProposedTree(files, platform);
-        const mobile = sourceLayouts[layout].expo;
+        // The manifest checks face entries. Expo resolves the selected app, including Router and custom hooks.
         const next = appFaces(platform, files);
-        if (platform !== 'linked' && next.mobile && (!Object.hasOwn(files, mobile.app) ||
-          (platform === 'expo' || Object.hasOwn(previous, mobile.hooks)) && !Object.hasOwn(files, mobile.hooks))) {
-          throw new ToolInputError({ message: `An Expo app needs ${mobile.app} and ${mobile.hooks}.` });
-        }
         const changes = Object.entries(updates).filter(([path, after]) => previous[path] !== after)
           .map(([path, after]) => ({ path, before: previous[path] ?? null, after }));
         const removals = deletePaths.map(path => ({ path, before: previous[path], after: null }));

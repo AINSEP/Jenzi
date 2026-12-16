@@ -1,8 +1,9 @@
-import { appIdPattern } from '../src/shared/contracts.ts';
+import { appIdPattern, isEditableSourcePath, maxSourcePathLength } from '../src/shared/contracts.ts';
 import { appAdminSection, carriesAppId, isAppPage, settingsTab, shellPage, workbenchTab, workbenchTabId, type PageContext } from '../src/shared/shell-pages.ts';
 
 const id = (value: unknown) => typeof value === 'string' && appIdPattern.test(value) ? value : undefined;
-const file = (value: unknown) => typeof value === 'string' && /^[\w./-]{1,150}$/.test(value) ? value : undefined;
+const file = (value: unknown) => typeof value === 'string' && value.length <= maxSourcePathLength &&
+  (isEditableSourcePath(value) || /^[\w./-]+$/.test(value)) ? value : undefined;
 
 /** A caller-supplied snapshot, not authority to access another workspace or navigate. */
 export function turnPageContext(value: unknown): PageContext | null {

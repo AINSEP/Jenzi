@@ -66,7 +66,7 @@ it('offers the app\'s own test script for review, and never launches without tes
 });
 
 it('runs the app\'s own npm test in a staged copy and reports its exit code', { timeout: 60_000 }, async () => {
-  const pass = "import test from 'node:test'; test('one', () => {});\n";
+  const pass = "const { test } = await import('node:test'); test('one', () => {});\n";
   const files = (script: string, extra: Record<string, string> = {}) => ({ ...extra,
     'package.json': JSON.stringify({ scripts: { test: script } }), [path]: pass });
   const root = await mkdtemp(join(tmpdir(), 'jenzi-app-'));
