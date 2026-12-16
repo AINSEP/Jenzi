@@ -280,10 +280,10 @@ test('phone repair seed keeps the checked snapshot, repairs once and restarts fr
   const fixture = await actionFixture(t, { sandbox: true, previewListeners: true, selectFixtureModel: 'claude-sonnet-4-5' });
   const cli = `
     const port = Number(process.argv[process.argv.indexOf('--port') + 1]);
-    const source = require('node:fs').readFileSync('src/App.tsx', 'utf8');
     require('node:http').createServer((req, res) => {
       if (req.url === '/') return res.end(JSON.stringify({launchAsset:{url:'http://127.0.0.1:'+port+'/index.bundle'}}));
-      if (req.url === '/index.bundle') {
+      if (new URL(req.url, 'http://127.0.0.1').pathname === '/index.bundle') {
+        const source = require('node:fs').readFileSync('src/App.tsx', 'utf8');
         if (source.endsWith('}\\n}')) { res.statusCode = 500; return res.end('Unexpected brace in mobile/src/App.tsx'); }
         return res.end(source);
       }
