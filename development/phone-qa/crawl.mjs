@@ -16,9 +16,11 @@ const { values: args } = parseArgs({ options: {
 const android = args.platform === 'android';
 if (args.shots) await mkdir(args.shots, { recursive: true });
 
-function maestro(rest, timeout = 240_000) {
+// On iOS, --no-reinstall-driver keeps Maestro's XCUITest runner up between commands (device.sh does the same).
+const keepDriver = args.platform === 'ios' ? ['--no-reinstall-driver'] : [];
+function maestro([command, ...rest], timeout = 240_000) {
   return new Promise((resolve) => {
-    execFile('maestro', ['--device', args.device, ...rest], { timeout, maxBuffer: 64 * 1024 * 1024, cwd: args.shots ?? process.cwd() },
+    execFile('maestro', ['--device', args.device, command, ...keepDriver, ...rest], { timeout, maxBuffer: 64 * 1024 * 1024, cwd: args.shots ?? process.cwd() },
       (error, stdout, stderr) => resolve({ ok: !error, stdout: String(stdout), stderr: String(stderr) }));
   });
 }
@@ -38,7 +40,8 @@ function bounds(value) {
 const label = (node) => String(node.accessibilityText || node.text || node['content-desc'] || '').trim();
 
 async function hierarchy() {
-  const result = await maestro(['hierarchy', '--compact']);
+  // Plain `hierarchy` prints the tree as JSON; `--compact` prints CSV, which never parsed here.
+  const result = await maestro(['hierarchy']);
   const start = result.stdout.indexOf('{');
   try { return start < 0 ? undefined : JSON.parse(result.stdout.slice(start)); }
   catch { return undefined; }

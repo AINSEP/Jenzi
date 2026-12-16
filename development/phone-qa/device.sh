@@ -16,8 +16,11 @@ data=${QA_DATA:-$repo/.phone-qa/data}
 cache=${QA_CACHE:-$repo/.phone-qa/cache}
 work=${QA_WORK:-$repo/.phone-qa/work}
 mkdir -p "$out_root" "$data" "$cache" "$work"
-export PATH="$HOME/.maestro/bin:$PATH" MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true
+export PATH="$HOME/.maestro/bin:$PATH" MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true MAESTRO_DISABLE_UPDATE_CHECK=true
 if [ "$platform" = ios ]; then app_id=host.exp.Exponent; else app_id=host.exp.exponent; fi
+# On iOS every Maestro command otherwise uninstalls and reinstalls its XCUITest runner, about a minute each time.
+# With --no-reinstall-driver the runner stays up between commands and the next command reuses it.
+mflags=(); [ "$platform" = ios ] && mflags=(--no-reinstall-driver)
 log() { echo "[phone-qa $(date +%H:%M:%S)] $*"; }
 
 # ---- Device helpers -------------------------------------------------------------------------------------------------
@@ -26,7 +29,9 @@ shot() { # shot <file.png>
   else adb -s "$DEVICE" exec-out screencap -p > "$1" 2>/dev/null; fi
 }
 open_url() {
-  if [ "$platform" = ios ]; then xcrun simctl openurl "$DEVICE" "$1"
+  # iOS first asks "Open in Expo Go?" and simctl openurl waits for the answer (it timed out after 90s in CI),
+  # so it runs in the background while the dismiss flow taps Open.
+  if [ "$platform" = ios ]; then (perl -e 'alarm shift; exec @ARGV' 120 xcrun simctl openurl "$DEVICE" "$1" >/dev/null 2>&1 &)
   else adb -s "$DEVICE" shell am start -a android.intent.action.VIEW -d "$1" "$app_id" >/dev/null; fi
 }
 stop_go() {
@@ -53,6 +58,14 @@ install_expo_go() {
     tar -xzf "$file" -C "$work/ExpoGo/Expo Go.app"
     local nested; nested=$(find "$work/ExpoGo/Expo Go.app" -maxdepth 2 -name '*.app' -type d | head -1)
     xcrun simctl install "$DEVICE" "${nested:-$work/ExpoGo/Expo Go.app}"
+    # Skip Expo Go's first-run developer menu sheet and hide its floating gear button, which cover the app's screens.
+    # The keys are Expo Go's own (apps/expo-go/ios/Exponent/DevMenu/DevMenuPreferences.swift); they live in the app's
+    # data container, so Expo Go is launched once to create it.
+    xcrun simctl launch "$DEVICE" "$app_id" >/dev/null 2>&1; sleep 5; stop_go
+    local prefs; prefs="$(xcrun simctl get_app_container "$DEVICE" "$app_id" data)/Library/Preferences/$app_id.plist"
+    for key in EXDevMenuIsOnboardingFinished:YES EXDevMenuShowFloatingActionButton:NO EXDevMenuShowsAtLaunch:NO; do
+      xcrun simctl spawn "$DEVICE" defaults write "$prefs" "${key%%:*}" -bool "${key##*:}" || log "could not set ${key%%:*}"
+    done
   else
     url=$(node -e 'try{console.log(JSON.parse(process.argv[1]).data.sdkVersions["58.0.0"].androidClientUrl||"")}catch{console.log("")}' "$versions")
     url=${url:-https://github.com/expo/expo-go-releases/releases/download/Expo-Go-58.0.7/Expo-Go-58.0.7.apk}
@@ -68,7 +81,13 @@ maestro_test() { # maestro_test <flow> <shots dir> [env...] ; returns maestro's 
   local flow=$1 dir=$2; shift 2
   local envs=(-e "APP_ID=$app_id")
   for kv in "$@"; do envs+=(-e "$kv"); done
-  (cd "$dir" && perl -e 'alarm shift; exec @ARGV' 300 maestro --device "$DEVICE" test "${envs[@]}" "$flow" >> "$dir/maestro.log" 2>&1)
+  (cd "$dir" && perl -e 'alarm shift; exec @ARGV' 300 maestro --device "$DEVICE" test ${mflags[@]+"${mflags[@]}"} "${envs[@]}" "$flow" > "$dir/.last.log" 2>&1)
+  local code=$?
+  cat "$dir/.last.log" >> "$dir/maestro.log"
+  return $code
+}
+common() { # common <back|dismiss> <shots dir> : run a shared flow from flows/common
+  (cd "$2" && perl -e 'alarm shift; exec @ARGV' 300 maestro --device "$DEVICE" test ${mflags[@]+"${mflags[@]}"} -e "APP_ID=$app_id" "$qa/flows/common/$1.yaml" >> "$2/maestro.log" 2>&1)
 }
 
 # ---- Serving ----------------------------------------------------------------------------------------------------------
@@ -137,12 +156,18 @@ run_probe() { # run_probe <dir> <shots> <screens files...>
   local dir=$1 shots=$2; shift 2
   local results=$dir/probe.jsonl; : > "$results"
   for id in $(probe_screens "$@"); do
-    local flow=$work/probe-$id.yaml
+    # The flow lives in the shots folder, so its screenshots land there whether Maestro resolves them from the flow or
+    # from the working directory. It reads the screen's OK/FAILED line itself: copyTextFrom, then a no-op assert whose
+    # label carries the copied text, which Maestro prints as "VERDICT <text>... COMPLETED".
+    local flow=$shots/.probe-$id.yaml
     {
       echo "appId: $app_id"; echo '---'
       echo '- scrollUntilVisible:'; echo "    element: { id: \"open-$id\" }"; echo '    direction: DOWN'; echo '    timeout: 20000'
       echo "- tapOn: { id: \"open-$id\" }"
       echo '- extendedWaitUntil:'; echo '    visible: "(OK|FAILED).*"'; echo '    timeout: 15000'; echo '    optional: true'
+      echo '- setClipboard: "none"'
+      echo '- copyTextFrom: { text: "(OK|FAILED).*", optional: true }'
+      echo '- assertTrue: { condition: "${true}", label: "VERDICT ${maestro.copiedText}" }'
       echo '- waitForAnimationToEnd: { timeout: 4000 }'
       echo "- takeScreenshot: probe-$id"
       if [ "$id" = swiftui-glass ] && [ "$platform" = ios ]; then
@@ -156,17 +181,30 @@ run_probe() { # run_probe <dir> <shots> <screens files...>
       fi
     } > "$flow"
     maestro_test "$flow" "$shots"; local code=$?
-    local status; status=$(node "$qa/crawl.mjs" --device "$DEVICE" --read-status 2>/dev/null | tail -1)
+    local status; status=$(node -e '
+      const lines = require("fs").readFileSync(process.argv[1], "utf8").split("\n").map((l) => l.trim()).filter((l) => l.startsWith("VERDICT "));
+      const text = lines.length ? lines[lines.length - 1].slice(8).replace(/\.\.\. *(COMPLETED|WARNED|FAILED|SKIPPED)\s*$/, "").trim() : "";
+      console.log(JSON.stringify({ verdict: /^(OK|FAILED)/.test(text) ? text : null }));' "$shots/.last.log" 2>/dev/null)
     [ -n "$status" ] || status='{"verdict":null}'
     echo "{\"id\":\"$id\",\"maestro\":$code,\"status\":$status}" >> "$results"
     log "probe $id: maestro=$code $(echo "$status" | cut -c1-160)"
+    write_result "$dir" partial
     # Back to the list. A screen that crashed Expo Go gets a fresh open instead.
-    if ! (cd "$shots" && maestro --device "$DEVICE" test -e "APP_ID=$app_id" "$qa/flows/common/back.yaml" >> "$shots/maestro.log" 2>&1); then
-      stop_go; open_url "$url"; sleep 4
-      (cd "$shots" && maestro --device "$DEVICE" test -e "APP_ID=$app_id" "$qa/flows/common/dismiss.yaml" >> "$shots/maestro.log" 2>&1)
-      sleep 20
+    if ! common back "$shots"; then
+      stop_go; open_url "$url"; sleep 6
+      common dismiss "$shots"
+      sleep 15
     fi
   done
+}
+
+write_result() { # write_result <dir> <partial|done> : result.json for the report, also mid-run so a timeout keeps it
+  node -e '
+    const fs = require("fs"), [dir, app, platform, url, seconds, state] = process.argv.slice(1);
+    const lines = (file) => { try { return fs.readFileSync(dir + "/" + file, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse); } catch { return []; } };
+    let status = {}; try { status = JSON.parse(fs.readFileSync(dir + "/status.json", "utf8")); } catch {}
+    fs.writeFileSync(dir + "/result.json", JSON.stringify({ app, platform, served: true, finished: state === "done", url, seconds: Number(seconds), status,
+      flows: lines("flows.jsonl"), probe: lines("probe.jsonl") }, null, 2));' "$1" "$app" "$platform" "$url" "$(( $(date +%s) - began ))" "$2"
 }
 
 run_app() {
@@ -203,9 +241,9 @@ run_app() {
   open_url "$url"
   # iOS asks "Open in Expo Go?" first. Then give Expo Go time to fetch and run the bundle.
   sleep 4; shot "$shots/00-open-prompt.png"
-  (cd "$shots" && maestro --device "$DEVICE" test -e "APP_ID=$app_id" "$qa/flows/common/dismiss.yaml" >> "$shots/maestro.log" 2>&1)
+  common dismiss "$shots"
   sleep 25; shot "$shots/01-opened-30s.png"
-  (cd "$shots" && maestro --device "$DEVICE" test -e "APP_ID=$app_id" "$qa/flows/common/dismiss.yaml" >> "$shots/maestro.log" 2>&1)
+  common dismiss "$shots"
   sleep 5; shot "$shots/02-ready.png"
 
   local flows_json=$dir/flows.jsonl; : > "$flows_json"
@@ -214,7 +252,7 @@ run_app() {
     probe-vanilla)
       run_probe "$dir" "$shots" "$work/vanilla/blocked/screens.ts" "$work/vanilla/probe/screens.ts"
       # expo-router native tabs: open the Glass tab, which shows the tab bar over the glass screen.
-      local tabs=$work/tabs.yaml
+      local tabs=$shots/.tabs.yaml
       printf 'appId: %s\n---\n- tapOn: { text: "Glass" }\n- waitForAnimationToEnd: { timeout: 4000 }\n- takeScreenshot: vanilla-native-tabs-glass\n- tapOn: { text: "Probe" }\n' "$app_id" > "$tabs"
       maestro_test "$tabs" "$shots"; echo "{\"flow\":\"native-tabs\",\"exit\":$?}" >> "$flows_json" ;;
     *)
@@ -227,7 +265,7 @@ run_app() {
       fi
       # Then the generic crawler: tap every labeled control and record which changed nothing.
       stop_go; open_url "$url"; sleep 4
-      (cd "$shots" && maestro --device "$DEVICE" test -e "APP_ID=$app_id" "$qa/flows/common/dismiss.yaml" >> "$shots/maestro.log" 2>&1)
+      common dismiss "$shots"
       sleep 20
       node "$qa/crawl.mjs" --device "$DEVICE" --platform "$platform" --app-id "$app_id" --shots "$shots" --json "$dir/crawl.json" --prefix crawl || true ;;
   esac
@@ -238,13 +276,8 @@ run_app() {
   if [ "$app" = probe-vanilla ] && [ -d "$work/vanilla/node_modules" ]; then rm -rf "$cache/vanilla-node_modules"; mv "$work/vanilla/node_modules" "$cache/vanilla-node_modules"; fi
   # Maestro writes screenshots relative to where it runs; gather any it left next to the flows.
   find "$qa/flows" "$work" "$HOME/.maestro/tests" -maxdepth 4 -name '*.png' -newer "$dir/log_start" -exec mv {} "$shots/" \; 2>/dev/null || true
-  rm -f "$shots"/.*.yaml
-  node -e '
-    const fs = require("fs"), [dir, app, platform, url, seconds] = process.argv.slice(1);
-    const lines = (file) => { try { return fs.readFileSync(dir + "/" + file, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse); } catch { return []; } };
-    let status = {}; try { status = JSON.parse(fs.readFileSync(dir + "/status.json", "utf8")); } catch {}
-    fs.writeFileSync(dir + "/result.json", JSON.stringify({ app, platform, served: true, url, seconds: Number(seconds), status,
-      flows: lines("flows.jsonl"), probe: lines("probe.jsonl") }, null, 2));' "$dir" "$app" "$platform" "$url" "$(( $(date +%s) - began ))"
+  rm -f "$shots"/.*.yaml "$shots/.last.log"
+  write_result "$dir" done
   log "=== $platform $app done in $(( $(date +%s) - began ))s"
 }
 
