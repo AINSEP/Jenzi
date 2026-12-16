@@ -1,3 +1,16 @@
+import type { PhoneDiagnostics } from './phone-diagnostics.ts';
+
+export type PhoneDevice = {
+  id: string; name: string; platform: 'ios' | 'android' | 'unknown'; diagnostics: PhoneDiagnostics;
+};
+export type PhoneRuntimeUpdate = { type: 'devices'; devices: PhoneDevice[] };
+export type PhoneControl = {
+  id: string; sessionId: string;
+  action: 'reload' | 'devMenu' | 'toggleElementInspector' | 'togglePerformanceMonitor' | 'openDebugger' | 'capture';
+  target?: string;
+};
+export type PhoneControlResult = { screenshot?: string };
+
 export type ReactPreviewArtifact = { key: string; revision: string; html: string };
 export type PreviewArtifact = ReactPreviewArtifact | { key: string; revision: string; webUrl: string; nativeCommand?: string };
 export type PreviewRuntimeReport = { kind: 'error' | 'unhandledrejection' | 'render'; message: string };
