@@ -61,7 +61,7 @@ it('keeps the creation excerpts inline without truncating the full guide on late
 });
 
 const guideFile = (path: string) => readFileSync(new URL(`../server/guides/how-jenzi-works/${path}`, import.meta.url), 'utf8');
-const toolsSource = readFileSync(new URL('../server/project-tools.ts', import.meta.url), 'utf8');
+const toolsSource = readFileSync(new URL('../server/project-tools/catalog.ts', import.meta.url), 'utf8');
 
 it('no longer tells an older src/ app to keep its paths, and says how to move it onto core/', () => {
   for (const text of [toolsSource, guideFile('skills/how-jenzi-works/references/code.json')]) {

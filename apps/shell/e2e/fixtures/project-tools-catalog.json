@@ -1,0 +1,3618 @@
+{
+  "workspace": [
+    {
+      "name": "apps.move_feature",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "object",
+            "properties": {
+              "generation": {
+                "type": "integer"
+              },
+              "revisionId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "generation",
+              "revisionId"
+            ],
+            "additionalProperties": false
+          },
+          "files": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 25,
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "content": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "revision",
+          "files"
+        ]
+      }
+    },
+    {
+      "name": "shipping.connect",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "shipping.connections",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "shipping.verify",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "providerId": {
+            "type": "string",
+            "enum": [
+              "github",
+              "github-pages"
+            ]
+          }
+        },
+        "required": [
+          "providerId"
+        ]
+      }
+    },
+    {
+      "name": "shipping.download",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "shipping.publish_plan",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "type": "string",
+            "enum": [
+              "cloudflare-pages"
+            ],
+            "description": "Set for Cloudflare Pages. Omit for GitHub Pages."
+          }
+        }
+      }
+    },
+    {
+      "name": "shipping.publish",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "type": "string",
+            "enum": [
+              "cloudflare-pages"
+            ],
+            "description": "Set for Cloudflare Pages. Omit for GitHub Pages."
+          },
+          "planId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "planId"
+        ]
+      }
+    },
+    {
+      "name": "shipping.publish_status",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "type": "string",
+            "enum": [
+              "cloudflare-pages"
+            ],
+            "description": "Set for Cloudflare Pages. Omit for GitHub Pages."
+          },
+          "requestId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "shipping.push_plan",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "repo": {
+            "type": "string",
+            "description": "Optional saved repository in owner/name form."
+          },
+          "branch": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "shipping.push",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "planId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "planId"
+        ]
+      }
+    },
+    {
+      "name": "design.board.list",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "design.board.create",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      }
+    },
+    {
+      "name": "design.board.add_sample",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "design.board.remove",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "boardId"
+        ]
+      }
+    },
+    {
+      "name": "design.board.open",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "navigate": {
+            "type": "boolean",
+            "description": "Legacy input, ignored."
+          }
+        },
+        "required": [
+          "boardId"
+        ]
+      }
+    },
+    {
+      "name": "design.screen.add",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "frame": {
+            "type": "string",
+            "enum": [
+              "phone",
+              "tablet",
+              "desktop"
+            ]
+          },
+          "html": {
+            "type": "string",
+            "description": "Editable plain HTML and CSS in a style block. No scripts or remote resources."
+          }
+        },
+        "required": [
+          "boardId",
+          "title",
+          "frame",
+          "html"
+        ]
+      }
+    },
+    {
+      "name": "design.screen.update",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "screenId": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "frame": {
+            "type": "string",
+            "enum": [
+              "phone",
+              "tablet",
+              "desktop"
+            ]
+          },
+          "html": {
+            "type": "string",
+            "description": "Editable plain HTML and CSS in a style block. No scripts or remote resources."
+          }
+        },
+        "required": [
+          "boardId",
+          "screenId",
+          "revision"
+        ]
+      }
+    },
+    {
+      "name": "design.screen.duplicate",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "screenId": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "boardId",
+          "screenId",
+          "revision"
+        ]
+      }
+    },
+    {
+      "name": "design.screen.remove",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "screenId": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "boardId",
+          "screenId",
+          "revision"
+        ]
+      }
+    },
+    {
+      "name": "design.screen.read",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "screenId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "boardId",
+          "screenId"
+        ]
+      }
+    },
+    {
+      "name": "design.image.read",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "assetId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetId"
+        ]
+      }
+    },
+    {
+      "name": "design.image.add",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "File path inside this app."
+          },
+          "name": {
+            "type": "string",
+            "description": "Optional label. Defaults to the file name."
+          }
+        },
+        "required": [
+          "boardId",
+          "path"
+        ]
+      }
+    },
+    {
+      "name": "design.preview.capture",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "Optional label, for example the screen name."
+          },
+          "face": {
+            "type": "string",
+            "enum": [
+              "web",
+              "phone"
+            ]
+          },
+          "screen": {
+            "type": "string",
+            "description": "A screen or sheet id, for example player. Letters, digits, underscores and dashes only."
+          }
+        },
+        "required": [
+          "boardId"
+        ]
+      }
+    },
+    {
+      "name": "design.screen.capture",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "screenId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screenId"
+        ]
+      }
+    },
+    {
+      "name": "design.undo_turn",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "turnId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "boardId",
+          "turnId"
+        ]
+      }
+    },
+    {
+      "name": "design.sketch.add",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "note",
+              "arrow",
+              "box"
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "boardId",
+          "kind",
+          "x",
+          "y"
+        ]
+      }
+    },
+    {
+      "name": "design.board.arrange",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "scale": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "x",
+                "y"
+              ]
+            }
+          }
+        },
+        "required": [
+          "boardId",
+          "items"
+        ]
+      }
+    },
+    {
+      "name": "plugins.list",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "plugins.install",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    },
+    {
+      "name": "plugins.enable",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "plugins.disable",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "plugins.remove",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "agent_plugins.list",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "agent_plugins.read_skill",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The plugin id from agent_plugins.list."
+          },
+          "skill": {
+            "type": "string",
+            "description": "A declared skill name. Omit to read the default skill."
+          },
+          "file": {
+            "type": "string",
+            "description": "A supporting text file relative to the skill folder. Omit to read SKILL.md."
+          }
+        }
+      }
+    },
+    {
+      "name": "agent_plugins.install",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "zipBase64": {
+            "type": "string",
+            "description": "The .zip contents, base64. Used by the Add button; prefer path."
+          }
+        }
+      }
+    },
+    {
+      "name": "agent_plugins.enable",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The plugin id from agent_plugins.list."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "agent_plugins.disable",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The plugin id from agent_plugins.list."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "agent_plugins.uninstall",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The plugin id from agent_plugins.list."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "skills.list",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "skills.files",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "toolId": {
+            "type": "string",
+            "pattern": "^skill_[a-z0-9_]{1,64}$"
+          }
+        },
+        "required": [
+          "toolId"
+        ]
+      }
+    },
+    {
+      "name": "skills_install",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "githubUrl": {
+            "type": "string",
+            "minLength": 1,
+            "description": "HTTPS github.com repository URL, optionally ending in /tree/<ref>/<skill-folder>, e.g. https://github.com/owner/repo/tree/main/skills/my-skill."
+          }
+        },
+        "required": [
+          "githubUrl"
+        ]
+      }
+    },
+    {
+      "name": "skills.set_enabled",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "toolId": {
+            "type": "string",
+            "pattern": "^skill_[a-z0-9_]{1,64}$"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "toolId",
+          "enabled"
+        ]
+      }
+    },
+    {
+      "name": "skills.remove",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "toolId": {
+            "type": "string",
+            "pattern": "^skill_[a-z0-9_]{1,64}$"
+          }
+        },
+        "required": [
+          "toolId"
+        ]
+      }
+    },
+    {
+      "name": "settings.local_access.get",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "settings.local_access.set",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "open",
+              "locked"
+            ]
+          }
+        },
+        "required": [
+          "mode"
+        ]
+      }
+    },
+    {
+      "name": "observability.status",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "apps.open",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "appId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "description": "Legacy alias for appId."
+          },
+          "page": {
+            "type": "string",
+            "enum": [
+              "workspace",
+              "design",
+              "secrets"
+            ]
+          },
+          "tab": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "boardId": {
+            "type": "string"
+          },
+          "screenId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "shell.page_context",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "shell.open_page",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "page": {
+            "type": "string",
+            "enum": [
+              "settings",
+              "appearance",
+              "secrets",
+              "trash",
+              "plugins",
+              "agent-plugins",
+              "skills",
+              "integrations",
+              "observability"
+            ]
+          },
+          "tab": {
+            "type": "string",
+            "enum": [
+              "agents"
+            ]
+          }
+        },
+        "required": [
+          "page"
+        ]
+      }
+    },
+    {
+      "name": "appearance.get",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "appearance.set",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "theme": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "light",
+              "dark",
+              "system"
+            ]
+          },
+          "font": {
+            "type": "string",
+            "enum": [
+              "theme",
+              "inter-tight",
+              "geist",
+              "manrope",
+              "dm-sans"
+            ]
+          },
+          "accent": {
+            "type": "string",
+            "description": "#rrggbb, or an empty string for the design system’s own accent."
+          }
+        }
+      }
+    },
+    {
+      "name": "appearance.export",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "appearance.import",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "package": {
+            "type": "object",
+            "properties": {
+              "manifest": {
+                "type": "object"
+              },
+              "css": {
+                "type": "string"
+              },
+              "fonts": {
+                "type": "object",
+                "description": "Base64 WOFF2 data keyed by paths listed in the manifest."
+              }
+            },
+            "required": [
+              "manifest",
+              "css"
+            ],
+            "additionalProperties": false
+          },
+          "css": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "shell.back",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "shell.forward",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "apps.trash",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "secrets.list",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "secrets.delete",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "trash.list",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "trash.restore",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "entityType": {
+                  "type": "string"
+                },
+                "entityId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "entityType",
+                "entityId"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      }
+    },
+    {
+      "name": "trash.purge",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 500
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      }
+    },
+    {
+      "name": "apps.add_face",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "face": {
+            "type": "string",
+            "enum": [
+              "web",
+              "mobile"
+            ]
+          },
+          "files": {
+            "type": "array",
+            "description": "Complete source files. Each entry has a project source path and its full text content.",
+            "minItems": 1,
+            "maxItems": 25,
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "content": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "content"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "face",
+          "files"
+        ]
+      }
+    },
+    {
+      "name": "workspace.rename_app",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    },
+    {
+      "name": "workspace.read",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "includeRevision": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "name": "workspace.write_files",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "type": "array",
+            "description": "Complete source files. Each entry has a project source path and its full text content.",
+            "minItems": 1,
+            "maxItems": 25,
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "content": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "content"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "react",
+              "vue",
+              "expo",
+              "linked"
+            ]
+          }
+        },
+        "required": [
+          "files"
+        ]
+      }
+    },
+    {
+      "name": "workspace.terminal",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "open",
+              "close",
+              "interrupt"
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "workspace.turns",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "workspace.undo_turn",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "turnId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "turnId"
+        ]
+      }
+    },
+    {
+      "name": "workspace.delete_files",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "paths": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 48,
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "paths"
+        ]
+      }
+    },
+    {
+      "name": "workspace.add_package",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "version"
+        ]
+      }
+    },
+    {
+      "name": "workspace.apply_starter",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "starter": {
+            "type": "string",
+            "enum": [
+              "offline-todo"
+            ]
+          }
+        },
+        "required": [
+          "starter"
+        ]
+      }
+    },
+    {
+      "name": "workspace.board",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "name": "workspace.phone_qr",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "show",
+              "status",
+              "stop"
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "workspace.preview_status",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "workspace.backend_status",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "workspace.backend_enable",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "workspace.backend_stop",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "workspace.backend_admin",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "section": {
+            "type": "string",
+            "enum": [
+              "people",
+              "content",
+              "database",
+              "settings"
+            ]
+          },
+          "entry": {
+            "type": "string",
+            "description": "Content only. Omit for the records list, pass an empty string for a new record, or pass the saved record slug to open it."
+          }
+        }
+      }
+    },
+    {
+      "name": "workspace.build",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "workspace.check_code",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "workspace.run_tests",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "workspace.refresh_preview",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "expo.dev_build",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "expo.dev_build_status",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "settings_list_definitions",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "search": {
+            "type": "string",
+            "description": "Case-insensitive text filter over the full 'namespace.key' name."
+          },
+          "namespace": {
+            "type": "string",
+            "description": "Only definitions in this exact namespace."
+          }
+        }
+      }
+    },
+    {
+      "name": "settings_get_effective",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "namespace"
+        ],
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The settings namespace to enumerate, e.g. 'core.presentation'."
+          },
+          "principalId": {
+            "type": "string",
+            "description": "Read another principal's user-layer value instead of the caller's own. Requires the settings.user.read permission when it names a principal other than the caller. Omit to read the caller's own user layer."
+          }
+        }
+      }
+    },
+    {
+      "name": "settings_set_value",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "namespace",
+          "key",
+          "value"
+        ],
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A registered settings namespace; call settings_list_definitions first."
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A registered key inside the namespace."
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "workspace",
+              "user"
+            ],
+            "default": "workspace",
+            "description": "Workspace override, or only the calling operator's own user override."
+          },
+          "value": {
+            "description": "Any JSON matching the definition schema returned by settings_list_definitions."
+          }
+        }
+      }
+    },
+    {
+      "name": "external_mcp_list",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "external_mcp_save",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Lowercase letters, digits and dashes. An id that already names a configured server UPDATES it (replacing its stored row, the same PUT semantics Add-ons → Integrations itself uses); a new id creates one."
+          },
+          "label": {
+            "type": "string",
+            "description": "Display name shown in Settings. Optional — defaults to the id."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "For an existing source, approve turning its access on or off without changing its connection or stored credentials."
+          },
+          "url": {
+            "type": "string",
+            "description": "Required when transport is 'streamable_http'. The server's absolute https:// URL."
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "streamable_http"
+            ]
+          },
+          "authMode": {
+            "type": "string",
+            "enum": [
+              "none"
+            ]
+          },
+          "allowedToolNames": {
+            "type": "string",
+            "description": "Comma-separated remote tool names this connection may call. Nothing runs unless it is listed here — an empty value is a legitimate, meaningful choice (contributes zero tools), not an oversight to flag back to the human."
+          },
+          "writeAllowedToolNames": {
+            "type": "string",
+            "description": "Comma-separated remote tool names SEPARATELY authorized to write (the remote's own readOnlyHint:false is otherwise refused elsewhere). A name here must also be in allowedToolNames, or the save is rejected. For an UPDATE, call external_mcp_list first if you want to preserve an existing connection's write grants — an id that no longer names any row (e.g. recreating one that was deleted) has nothing to prefill from, so leaving this unset there means zero write access, not a carry-over of what used to be granted. An empty value is otherwise a legitimate, meaningful choice (no write access), not an oversight to flag back to the human."
+          }
+        }
+      }
+    },
+    {
+      "name": "external_mcp_probe_connection",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "A saved hosted server id from external_mcp_list."
+          }
+        }
+      }
+    },
+    {
+      "name": "external_mcp_get_admissions",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "external_mcp_delete",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "serverId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The saved external-mcp id to permanently delete."
+          }
+        },
+        "required": [
+          "serverId"
+        ]
+      }
+    },
+    {
+      "name": "collections_entry_list",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "Narrow the list to one content type's entries (its 'key'). Omit to list every type."
+          }
+        }
+      }
+    },
+    {
+      "name": "collections_entry_create",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "slug",
+          "title"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The owning content type's key. Must be an ACTIVE content type already registered in this workspace."
+          },
+          "slug": {
+            "type": "string",
+            "minLength": 1,
+            "description": "URL-safe slug, unique per (type). A second entry with the same (type, slug) is rejected as a conflict."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Human-readable title."
+          },
+          "fieldsJson": {
+            "type": "object",
+            "description": "The entry's field-extension bag, wrapped as { ext: { site: {...} } } envelope. Must conform to the owning content type's CURRENT field schema — an unrecognized key, a wrong-kind value, or a missing required field is rejected with every failing field named, before anything is written. Omit for an empty { ext: { site: {} } } envelope."
+          }
+        }
+      }
+    },
+    {
+      "name": "collections_entry_update",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "expectedVersion"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The entry's id, as returned by collections_entry_create or collections_entry_list."
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "description": "The entry's current 'version', for optimistic concurrency. Read it first (collections_entry_list, or the previous write's own response) — a stale value is rejected with a version conflict naming the current version."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "New title. Omit to leave the current title unchanged."
+          },
+          "fieldsJson": {
+            "type": "object",
+            "description": "COMPLETE replacement field-extension bag. The entry's field-extension bag, wrapped as { ext: { site: {...} } } envelope. Must conform to the owning content type's CURRENT field schema — an unrecognized key, a wrong-kind value, or a missing required field is rejected with every failing field named, before anything is written. Omit to leave fields unchanged."
+          }
+        }
+      }
+    },
+    {
+      "name": "collections_entry_publish",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "expectedVersion"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The entry's id, as returned by collections_entry_create or collections_entry_list."
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "description": "The entry's current 'version', for optimistic concurrency. Read it first (collections_entry_list, or the previous write's own response) — a stale value is rejected with a version conflict naming the current version."
+          }
+        }
+      }
+    },
+    {
+      "name": "collections_entry_unpublish",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "expectedVersion"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The entry's id, as returned by collections_entry_create or collections_entry_list."
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "description": "The entry's current 'version', for optimistic concurrency. Read it first (collections_entry_list, or the previous write's own response) — a stale value is rejected with a version conflict naming the current version."
+          }
+        }
+      }
+    },
+    {
+      "name": "system_read_server_logs",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "level": {
+            "type": "string",
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "error"
+            ]
+          },
+          "sinceIso": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "contains": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "clamp": true
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnostics.memory.get",
+      "schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    }
+  ],
+  "lobby": [
+    {
+      "name": "apps.move_feature",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "object",
+            "properties": {
+              "generation": {
+                "type": "integer"
+              },
+              "revisionId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "generation",
+              "revisionId"
+            ],
+            "additionalProperties": false
+          },
+          "files": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 25,
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "content": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "revision",
+          "files"
+        ]
+      }
+    },
+    {
+      "name": "shipping.connect",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "shipping.connections",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "shipping.verify",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "providerId": {
+            "type": "string",
+            "enum": [
+              "github",
+              "github-pages"
+            ]
+          }
+        },
+        "required": [
+          "providerId"
+        ]
+      }
+    },
+    {
+      "name": "shipping.download",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "shipping.publish_plan",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "type": "string",
+            "enum": [
+              "cloudflare-pages"
+            ],
+            "description": "Set for Cloudflare Pages. Omit for GitHub Pages."
+          }
+        }
+      }
+    },
+    {
+      "name": "shipping.publish",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "type": "string",
+            "enum": [
+              "cloudflare-pages"
+            ],
+            "description": "Set for Cloudflare Pages. Omit for GitHub Pages."
+          },
+          "planId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "planId"
+        ]
+      }
+    },
+    {
+      "name": "shipping.publish_status",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "type": "string",
+            "enum": [
+              "cloudflare-pages"
+            ],
+            "description": "Set for Cloudflare Pages. Omit for GitHub Pages."
+          },
+          "requestId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "shipping.push_plan",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "repo": {
+            "type": "string",
+            "description": "Optional saved repository in owner/name form."
+          },
+          "branch": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "shipping.push",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "planId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "planId"
+        ]
+      }
+    },
+    {
+      "name": "design.board.list",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "design.board.create",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      }
+    },
+    {
+      "name": "design.board.add_sample",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "design.board.remove",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "boardId"
+        ]
+      }
+    },
+    {
+      "name": "design.board.open",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "navigate": {
+            "type": "boolean",
+            "description": "Legacy input, ignored."
+          }
+        },
+        "required": [
+          "boardId"
+        ]
+      }
+    },
+    {
+      "name": "design.screen.add",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "frame": {
+            "type": "string",
+            "enum": [
+              "phone",
+              "tablet",
+              "desktop"
+            ]
+          },
+          "html": {
+            "type": "string",
+            "description": "Editable plain HTML and CSS in a style block. No scripts or remote resources."
+          }
+        },
+        "required": [
+          "boardId",
+          "title",
+          "frame",
+          "html"
+        ]
+      }
+    },
+    {
+      "name": "design.screen.update",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "screenId": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "frame": {
+            "type": "string",
+            "enum": [
+              "phone",
+              "tablet",
+              "desktop"
+            ]
+          },
+          "html": {
+            "type": "string",
+            "description": "Editable plain HTML and CSS in a style block. No scripts or remote resources."
+          }
+        },
+        "required": [
+          "boardId",
+          "screenId",
+          "revision"
+        ]
+      }
+    },
+    {
+      "name": "design.screen.duplicate",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "screenId": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "boardId",
+          "screenId",
+          "revision"
+        ]
+      }
+    },
+    {
+      "name": "design.screen.remove",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "screenId": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "boardId",
+          "screenId",
+          "revision"
+        ]
+      }
+    },
+    {
+      "name": "design.screen.read",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "screenId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "boardId",
+          "screenId"
+        ]
+      }
+    },
+    {
+      "name": "design.image.read",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "assetId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetId"
+        ]
+      }
+    },
+    {
+      "name": "design.image.add",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "File path inside this app."
+          },
+          "name": {
+            "type": "string",
+            "description": "Optional label. Defaults to the file name."
+          }
+        },
+        "required": [
+          "boardId",
+          "path"
+        ]
+      }
+    },
+    {
+      "name": "design.preview.capture",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "Optional label, for example the screen name."
+          },
+          "face": {
+            "type": "string",
+            "enum": [
+              "web",
+              "phone"
+            ]
+          },
+          "screen": {
+            "type": "string",
+            "description": "A screen or sheet id, for example player. Letters, digits, underscores and dashes only."
+          }
+        },
+        "required": [
+          "boardId"
+        ]
+      }
+    },
+    {
+      "name": "design.screen.capture",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "screenId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screenId"
+        ]
+      }
+    },
+    {
+      "name": "design.undo_turn",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "turnId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "boardId",
+          "turnId"
+        ]
+      }
+    },
+    {
+      "name": "design.sketch.add",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "note",
+              "arrow",
+              "box"
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "boardId",
+          "kind",
+          "x",
+          "y"
+        ]
+      }
+    },
+    {
+      "name": "design.board.arrange",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "boardId": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "scale": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "x",
+                "y"
+              ]
+            }
+          }
+        },
+        "required": [
+          "boardId",
+          "items"
+        ]
+      }
+    },
+    {
+      "name": "plugins.list",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "plugins.install",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    },
+    {
+      "name": "plugins.enable",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "plugins.disable",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "plugins.remove",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "agent_plugins.list",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "agent_plugins.read_skill",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The plugin id from agent_plugins.list."
+          },
+          "skill": {
+            "type": "string",
+            "description": "A declared skill name. Omit to read the default skill."
+          },
+          "file": {
+            "type": "string",
+            "description": "A supporting text file relative to the skill folder. Omit to read SKILL.md."
+          }
+        }
+      }
+    },
+    {
+      "name": "agent_plugins.install",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "zipBase64": {
+            "type": "string",
+            "description": "The .zip contents, base64. Used by the Add button; prefer path."
+          }
+        }
+      }
+    },
+    {
+      "name": "agent_plugins.enable",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The plugin id from agent_plugins.list."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "agent_plugins.disable",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The plugin id from agent_plugins.list."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "agent_plugins.uninstall",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The plugin id from agent_plugins.list."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "skills.list",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "skills.files",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "toolId": {
+            "type": "string",
+            "pattern": "^skill_[a-z0-9_]{1,64}$"
+          }
+        },
+        "required": [
+          "toolId"
+        ]
+      }
+    },
+    {
+      "name": "skills_install",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "githubUrl": {
+            "type": "string",
+            "minLength": 1,
+            "description": "HTTPS github.com repository URL, optionally ending in /tree/<ref>/<skill-folder>, e.g. https://github.com/owner/repo/tree/main/skills/my-skill."
+          }
+        },
+        "required": [
+          "githubUrl"
+        ]
+      }
+    },
+    {
+      "name": "skills.set_enabled",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "toolId": {
+            "type": "string",
+            "pattern": "^skill_[a-z0-9_]{1,64}$"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "toolId",
+          "enabled"
+        ]
+      }
+    },
+    {
+      "name": "skills.remove",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "toolId": {
+            "type": "string",
+            "pattern": "^skill_[a-z0-9_]{1,64}$"
+          }
+        },
+        "required": [
+          "toolId"
+        ]
+      }
+    },
+    {
+      "name": "settings.local_access.get",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "settings.local_access.set",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "open",
+              "locked"
+            ]
+          }
+        },
+        "required": [
+          "mode"
+        ]
+      }
+    },
+    {
+      "name": "observability.status",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "apps.list",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "apps.open",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "appId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "description": "Legacy alias for appId."
+          },
+          "page": {
+            "type": "string",
+            "enum": [
+              "workspace",
+              "design",
+              "secrets"
+            ]
+          },
+          "tab": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "boardId": {
+            "type": "string"
+          },
+          "screenId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "shell.page_context",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "shell.open_page",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "page": {
+            "type": "string",
+            "enum": [
+              "settings",
+              "appearance",
+              "secrets",
+              "trash",
+              "plugins",
+              "agent-plugins",
+              "skills",
+              "integrations",
+              "observability"
+            ]
+          },
+          "tab": {
+            "type": "string",
+            "enum": [
+              "agents"
+            ]
+          }
+        },
+        "required": [
+          "page"
+        ]
+      }
+    },
+    {
+      "name": "appearance.get",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "appearance.set",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "theme": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "light",
+              "dark",
+              "system"
+            ]
+          },
+          "font": {
+            "type": "string",
+            "enum": [
+              "theme",
+              "inter-tight",
+              "geist",
+              "manrope",
+              "dm-sans"
+            ]
+          },
+          "accent": {
+            "type": "string",
+            "description": "#rrggbb, or an empty string for the design system’s own accent."
+          }
+        }
+      }
+    },
+    {
+      "name": "appearance.export",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "appearance.import",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "package": {
+            "type": "object",
+            "properties": {
+              "manifest": {
+                "type": "object"
+              },
+              "css": {
+                "type": "string"
+              },
+              "fonts": {
+                "type": "object",
+                "description": "Base64 WOFF2 data keyed by paths listed in the manifest."
+              }
+            },
+            "required": [
+              "manifest",
+              "css"
+            ],
+            "additionalProperties": false
+          },
+          "css": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "shell.back",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "shell.forward",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "apps.delete",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "apps.trash",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "secrets.list",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "secrets.delete",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "trash.list",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "trash.restore",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "entityType": {
+                  "type": "string"
+                },
+                "entityId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "entityType",
+                "entityId"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      }
+    },
+    {
+      "name": "trash.purge",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 500
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      }
+    },
+    {
+      "name": "apps.add_face",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "face": {
+            "type": "string",
+            "enum": [
+              "web",
+              "mobile"
+            ]
+          },
+          "files": {
+            "type": "array",
+            "description": "Complete source files. Each entry has a project source path and its full text content.",
+            "minItems": 1,
+            "maxItems": 25,
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "content": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "content"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "face",
+          "files"
+        ]
+      }
+    },
+    {
+      "name": "apps.create",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "react",
+              "vue",
+              "expo",
+              "linked"
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    },
+    {
+      "name": "workspace.rename_app",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    },
+    {
+      "name": "workspace.read",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "includeRevision": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "name": "workspace.write_files",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "type": "array",
+            "description": "Complete source files. Each entry has a project source path and its full text content.",
+            "minItems": 1,
+            "maxItems": 25,
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "content": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "content"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "react",
+              "vue",
+              "expo",
+              "linked"
+            ]
+          }
+        },
+        "required": [
+          "files"
+        ]
+      }
+    },
+    {
+      "name": "workspace.terminal",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "open",
+              "close",
+              "interrupt"
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "workspace.turns",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "workspace.undo_turn",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "turnId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "turnId"
+        ]
+      }
+    },
+    {
+      "name": "workspace.delete_files",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "paths": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 48,
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "paths"
+        ]
+      }
+    },
+    {
+      "name": "workspace.add_package",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "version"
+        ]
+      }
+    },
+    {
+      "name": "workspace.apply_starter",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "starter": {
+            "type": "string",
+            "enum": [
+              "offline-todo"
+            ]
+          }
+        },
+        "required": [
+          "starter"
+        ]
+      }
+    },
+    {
+      "name": "workspace.board",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "name": "workspace.phone_qr",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "show",
+              "status",
+              "stop"
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "workspace.preview_status",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "workspace.backend_status",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "workspace.backend_enable",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "workspace.backend_stop",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "workspace.backend_admin",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "section": {
+            "type": "string",
+            "enum": [
+              "people",
+              "content",
+              "database",
+              "settings"
+            ]
+          },
+          "entry": {
+            "type": "string",
+            "description": "Content only. Omit for the records list, pass an empty string for a new record, or pass the saved record slug to open it."
+          }
+        }
+      }
+    },
+    {
+      "name": "workspace.build",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "workspace.check_code",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "workspace.run_tests",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "workspace.refresh_preview",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "expo.dev_build",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "expo.dev_build_status",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "settings_list_definitions",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "search": {
+            "type": "string",
+            "description": "Case-insensitive text filter over the full 'namespace.key' name."
+          },
+          "namespace": {
+            "type": "string",
+            "description": "Only definitions in this exact namespace."
+          }
+        }
+      }
+    },
+    {
+      "name": "settings_get_effective",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "namespace"
+        ],
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The settings namespace to enumerate, e.g. 'core.presentation'."
+          },
+          "principalId": {
+            "type": "string",
+            "description": "Read another principal's user-layer value instead of the caller's own. Requires the settings.user.read permission when it names a principal other than the caller. Omit to read the caller's own user layer."
+          }
+        }
+      }
+    },
+    {
+      "name": "settings_set_value",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "namespace",
+          "key",
+          "value"
+        ],
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A registered settings namespace; call settings_list_definitions first."
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A registered key inside the namespace."
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "workspace",
+              "user"
+            ],
+            "default": "workspace",
+            "description": "Workspace override, or only the calling operator's own user override."
+          },
+          "value": {
+            "description": "Any JSON matching the definition schema returned by settings_list_definitions."
+          }
+        }
+      }
+    },
+    {
+      "name": "external_mcp_list",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "external_mcp_save",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Lowercase letters, digits and dashes. An id that already names a configured server UPDATES it (replacing its stored row, the same PUT semantics Add-ons → Integrations itself uses); a new id creates one."
+          },
+          "label": {
+            "type": "string",
+            "description": "Display name shown in Settings. Optional — defaults to the id."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "For an existing source, approve turning its access on or off without changing its connection or stored credentials."
+          },
+          "url": {
+            "type": "string",
+            "description": "Required when transport is 'streamable_http'. The server's absolute https:// URL."
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "streamable_http"
+            ]
+          },
+          "authMode": {
+            "type": "string",
+            "enum": [
+              "none"
+            ]
+          },
+          "allowedToolNames": {
+            "type": "string",
+            "description": "Comma-separated remote tool names this connection may call. Nothing runs unless it is listed here — an empty value is a legitimate, meaningful choice (contributes zero tools), not an oversight to flag back to the human."
+          },
+          "writeAllowedToolNames": {
+            "type": "string",
+            "description": "Comma-separated remote tool names SEPARATELY authorized to write (the remote's own readOnlyHint:false is otherwise refused elsewhere). A name here must also be in allowedToolNames, or the save is rejected. For an UPDATE, call external_mcp_list first if you want to preserve an existing connection's write grants — an id that no longer names any row (e.g. recreating one that was deleted) has nothing to prefill from, so leaving this unset there means zero write access, not a carry-over of what used to be granted. An empty value is otherwise a legitimate, meaningful choice (no write access), not an oversight to flag back to the human."
+          }
+        }
+      }
+    },
+    {
+      "name": "external_mcp_probe_connection",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "A saved hosted server id from external_mcp_list."
+          }
+        }
+      }
+    },
+    {
+      "name": "external_mcp_get_admissions",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "name": "external_mcp_delete",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "serverId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The saved external-mcp id to permanently delete."
+          }
+        },
+        "required": [
+          "serverId"
+        ]
+      }
+    },
+    {
+      "name": "system_read_server_logs",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "level": {
+            "type": "string",
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "error"
+            ]
+          },
+          "sinceIso": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "contains": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "clamp": true
+          }
+        }
+      }
+    },
+    {
+      "name": "diagnostics.memory.get",
+      "schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    }
+  ]
+}

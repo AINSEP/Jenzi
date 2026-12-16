@@ -11,7 +11,7 @@ import { defaultFederationMessages, parseFederatedConnectionId } from '@jini-ai/
 import { createFederatedCallConfirmer } from '@jini-ai/mcp/federation/approvals';
 import { askIntegrationOwner } from './integration-confirmation.ts';
 import { formatRequiredGuides, loadJenziGuidance, requiredGuideReads, type GuidanceSeed } from '../agent-guidance.ts';
-import type { AgentToolScope } from '../project-tools.ts';
+import type { AgentToolScope } from '../project-tools/index.ts';
 
 type LiveSkillRegistry = ToolRegistry & { refreshInstalledSkills?: () => Promise<boolean> };
 

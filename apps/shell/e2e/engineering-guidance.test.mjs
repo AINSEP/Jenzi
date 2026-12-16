@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { createRequire } from 'node:module';
 import { startShell } from '../server/start.mjs';
 import { needsApproval } from '../src/shared/engine-policy.ts';
-import { engineToolCatalog } from '../server/project-tools.ts';
+import { engineToolCatalog } from '../server/project-tools/index.ts';
 import { frontmatterField, platformGuidancePrompt } from '../server/agent-guidance.ts';
 import { shellTools } from './shell-tools.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';

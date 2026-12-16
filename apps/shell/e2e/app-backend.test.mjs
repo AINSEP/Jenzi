@@ -485,7 +485,7 @@ test('publish one record from the right app', { timeout: 150_000 }, async t => {
   const sibling = await fx.send(bAdmin, [{ toolId: list, input: {}, read: true }], 'List the records in this app.');
   assert.deepEqual(toolOutput(sibling.results[0], list).items, []);
   const [{ appBackendParity, checkParity }, { engineToolCatalog }] = await Promise.all([
-    import('../server/tool-parity.ts'), import('../server/project-tools.ts'),
+    import('../server/tool-parity.ts'), import('../server/project-tools/index.ts'),
   ]);
   const guide = await readFile(new URL('../server/guides/how-jenzi-works/skills/how-jenzi-works/references/app-backend.json', import.meta.url), 'utf8');
   const actions = engineToolCatalog(true, true).filter(({ tool }) => tool.startsWith('collections_entry_') || tool === 'workspace.backend_admin');

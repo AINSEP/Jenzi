@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { readFile, readdir } from 'node:fs/promises';
 import { test } from 'node:test';
-import { engineToolCatalog } from '../server/project-tools.ts';
+import { engineToolCatalog } from '../server/project-tools/index.ts';
 import { workspacePhonePath } from '../src/shared/shell-pages.ts';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
