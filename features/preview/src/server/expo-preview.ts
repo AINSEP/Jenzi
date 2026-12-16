@@ -24,7 +24,6 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
   const work = join(dataDir, 'expo');
   const sdk = join(work, 'sdk-' + expoDependencies.expo);
   const cache = createExpoCache(work, isAppId, hostPorts.shellStaticRoot);
-  const linked = createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, listeners: linkedPreview, expoVersion: expoDependencies.expo, host: hostPorts });
   const phone = createPhonePreview({ dataDir, expoModules: join(sdk, 'node_modules'), expoDependencies,
     metroConfig, runPhone, expoAppFiles, expoFacesFiles });
   const shutdown = new AbortController();
@@ -51,8 +50,16 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
     }
     return packages;
   }
-  const installed = async () => await exists(marker) && await exists(join(nodeModules, 'expo', 'bin', 'cli'))
-    && dependenciesInstalled(nodeModules, [...core, ...await goModules()]);
+  async function sdkReady() {
+    if (!await exists(join(nodeModules, 'expo', 'bin', 'cli'))) return false;
+    const bundled = await readBundledModules(nodeModules);
+    // A missing catalog must not make an interrupted install look like a complete SDK with zero modules.
+    if (!bundled || typeof bundled !== 'object' || Array.isArray(bundled) || !Object.keys(bundled).length) return false;
+    return dependenciesInstalled(nodeModules, [...core, ...Object.keys(expoGoDependencies(bundled, core))]);
+  }
+  const installed = async () => await exists(marker) && sdkReady();
+  const linked = createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, listeners: linkedPreview,
+    expoVersion: expoDependencies.expo, host: hostPorts, sharedSdk: { installed, installApproved } });
 
   async function install(signal: AbortSignal) {
     if (await installed()) return;
@@ -78,6 +85,7 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
     // Expo Go ships the native side of these. Cache the JS packages at the versions the installed SDK lists.
     const bundled = await readBundledModules(nodeModules);
     await npm({ ...expoDependencies, ...expoGoDependencies(bundled, core) }, 'skip');
+    if (!await sdkReady()) throw new Error('Expo preview setup did not install all required Expo Go packages.');
     signal.throwIfAborted();
     await writeFile(marker, '');
   }

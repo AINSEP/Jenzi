@@ -88,7 +88,7 @@ const capabilities = {
     properties: { mode: { type: 'string', enum: ['open', 'locked'] } }, required: ['mode'] },
   'observability.status': { description: 'Read local incident capture and export status without reading any credentials.', risk: 'read', properties: {} },
   'apps.list': { description: 'List existing Jenzi apps with their IDs, names, platforms and declared faces.', risk: 'read', properties: {}, required: [], additionalProperties: false },
-  'apps.open': { description: 'Finish by opening the result in the calling Jenzi window. Use appId and tab (Code, Diff, Preview, Design, Phone, or Secrets). Secrets opens the app tab’s Secrets page, scoped to that app. Use file with Code or boardId and screenId with Design. Returns the validated route and selection and queues one landing for the end of the turn. Without a caller window it only returns the destination. On a Mobile (Expo) app, Preview is only the phone QR code. Tell the owner to press Start phone preview, then scan it with Expo Go, and never to check the app in Preview (owner 12-06, 97c2c14). On a Both app, Preview has a Web | Phone switch.',
+  'apps.open': { description: 'Finish by opening the result in the calling Jenzi window. Use appId and tab (Code, Diff, Preview, Design, Phone, or Secrets). Secrets opens the app tab’s Secrets page, scoped to that app. Use file with Code or boardId and screenId with Design. Returns the validated route and selection and queues one landing for the end of the turn. Without a caller window it only returns the destination. On a Mobile (Expo) app, Preview is only the phone QR code. Tell the owner to press Start phone preview if needed, then scan the QR with Expo Go. On a Both app, Preview has a Web | Phone switch.',
     risk: 'write', properties: {
       appId: { type: 'string' }, id: { type: 'string', description: 'Legacy alias for appId.' },
       page: { type: 'string', enum: ['workspace', 'design', 'secrets'] },
@@ -1192,10 +1192,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   async function openPhonePreview(id: string, signal: AbortSignal, send: (url: string, revision: string, notice?: string) => void,
     lastGood?: string, { approved, session }: { approved?: { action: 'start' | 'restart'; source: WorkspaceSource }; session?: number } = {}) {
     let source: WorkspaceSource | undefined;
-    await expo.phone.open({ id, signal, assistant: approved?.action,
-      joinShare: !approved && !lastGood ? { session, send } : undefined,
-      onEnd: approved ? () => onChanged(id) : undefined,
-      send(url, notice) {
+    const joinShare = !approved && !lastGood ? { session, send } : undefined;
+    const onEnd = approved ? () => onChanged(id) : undefined;
+    await expo.phone.open({ id, signal, assistant: approved?.action, joinShare, onEnd, send(url, notice) {
       // Metro publishes only after both native bundles have compiled.
       if (!source) throw new BadRequest('No phone source was staged.');
       if (!lastGood) projects.rememberPhone(id, source.revision.revisionId, source.files);

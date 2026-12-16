@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, realpathSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { isAbsolute, join } from 'node:path';
 import { mock, test } from 'node:test';
@@ -47,15 +47,20 @@ function lookup(context, name) {
 }
 
 const resolved = [];
+const runtimes = [];
 mock.module(new URL('../server/composition/phone-runtime.ts', import.meta.url).href, { namedExports: {
   bindExpoPhoneRuntime: () => async ({ stage, signal, send }) => {
-    const { cwd } = await stage({ signal });
+    const { cwd, cli } = await stage({ signal });
     const originModulePath = join(cwd, 'src/App.tsx');
     assert.ok((await readFile(originModulePath, 'utf8')).includes(native));
     const { resolver } = createRequire(originModulePath)(join(cwd, 'metro.config.cjs'));
     for (const os of ['android', 'ios']) {
-      const context = { ...resolver, resolveRequest: lookup, originModulePath };
-      resolved.push((resolver.resolveRequest ?? lookup)(context, native, os).filePath);
+      const resolve = (name, origin = originModulePath) =>
+        (resolver.resolveRequest ?? lookup)({ ...resolver, resolveRequest: lookup, originModulePath: origin }, name, os).filePath;
+      resolved.push(resolve(native));
+      // The starter still has its own React on disk. Its UI must use the same copy as the phone app.
+      const starter = resolve('@jini-ai/ui');
+      runtimes.push({ os, cli: realpathSync(cli), starter, appReact: resolve('react'), starterReact: resolve('react', starter) });
     }
     send('exp://192.0.2.10:8081');
   },
@@ -110,6 +115,18 @@ test('one linked approval stages the shared Expo Go version for both phone platf
     assert.equal(receipt.revision, before.revision.revisionId);
     const entry = realpathSync(join(profile, 'expo', 'sdk-' + expoDependencies.expo, 'node_modules', native, 'index.js'));
     assert.deepEqual(resolved, [entry, entry]);
+    const sdk = join(profile, 'expo', 'sdk-' + expoDependencies.expo, 'node_modules');
+    const starter = realpathSync(join(profile, 'expo', 'linked-sdk-' + expoDependencies.expo, 'node_modules/@jini-ai/ui/index.js'));
+    const react = realpathSync(join(sdk, 'react/index.js'));
+    assert.deepEqual(runtimes, ['android', 'ios'].map(os => ({
+      os, cli: realpathSync(join(sdk, 'expo/bin/cli')), starter, appReact: react, starterReact: react,
+    })));
+    // A later partial SDK must prompt again, even though the locked starter is still complete.
+    const count = installs.length;
+    await rm(join(sdk, native, 'package.json'));
+    assert.equal((await call('workspace.preview', { id })).needsExpoSdk, true);
+    assert.match((await call('workspace.expo_offer', { id })).html, /Expo Go/);
+    assert.equal(installs.length, count);
     assert.equal(await readFile(starterLock, 'utf8'), lock);
     assert.deepEqual(await read(), before);
   });

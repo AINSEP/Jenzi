@@ -12,6 +12,44 @@ const prepare = async () => ({ app: { name: 'Fieldnotes' }, files: {} });
 const phonePreview = () => createPhonePreview({ dataDir: '/nonexistent', expoModules: '', metroConfig: '', runPhone, expoAppFiles: {} });
 
 describe('one phone preview at a time', () => {
+  it('an approved share survives the tool signal and panels attach only to that session', async () => {
+    const phone = phonePreview();
+    const turn = new AbortController();
+    let prepares = 0;
+    const request = { id: 'app-1', signal: turn.signal, send() {}, prepare: async () => {
+      prepares++;
+      return { ...await prepare(), revision: 'reviewed' };
+    } };
+    await phone.open({ ...request, assistant: 'start' });
+    turn.abort();
+    const session = phone.assistantSession(request.id);
+    expect(session).toBeDefined();
+    const links: string[][] = [];
+    const panel = { ...request, signal: new AbortController().signal,
+      joinShare: { session, send: (url: string, revision: string) => links.push([url, revision]) } };
+    await expect(phone.open({ ...panel, id: 'app-2' })).rejects.toThrow('stopped');
+    await phone.stop('app-2');
+    const reading = phone.open(panel);
+    await vi.waitFor(() => expect(links).toEqual([['exp://192.0.2.10:8081', 'reviewed']]));
+    expect(phone.checkedRevision(request.id)).toBe('reviewed');
+    await phone.stop(request.id);
+    await reading;
+    await expect(phone.open(panel)).rejects.toThrow('stopped');
+    expect(prepares).toBe(1);
+  });
+
+  it('an explicit stop cancels a restart waiting for the previous Metro to exit', async () => {
+    const phone = phonePreview();
+    const links: string[] = [];
+    const request = { id: 'app-1', signal: new AbortController().signal, prepare, send: (url: string) => links.push(url) };
+    await phone.open({ ...request, assistant: 'start' });
+    const replacing = phone.open({ ...request, assistant: 'restart' });
+    await phone.stop(request.id);
+    await replacing;
+    expect(phone.status(request.id)).toBe('stopped');
+    expect(links).toHaveLength(1);
+  });
+
   // Codex verify (slice 1): the page cancels a start and asks again at once (React re-runs its effects,
   // or the owner reloads). The server can get the second request before it notices the first was cancelled.
   it('reopening the same app replaces its own earlier start instead of failing', async () => {

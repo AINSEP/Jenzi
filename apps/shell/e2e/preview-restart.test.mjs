@@ -69,8 +69,11 @@ async function fixture(t, { scriptedStatus = false, profileParent = scratch, por
     await writeFile(join(data, 'discovery-bin', 'claude'), script.replace(/'__LAUNCH_LOG__'/, JSON.stringify(launches)), { mode: 0o700 });
     await mkdir(fixtureRepo);
   }
-  const sdk = join(data, 'expo', 'linked-sdk-' + expoDependencies.expo);
-  await fakeExpoInstall(sdk, { linked: true, cli: 'throw new Error("Unexpected real Expo invocation");' });
+  // Restart exercises a fully provisioned Both app. The locked starter alone now leaves Phone awaiting setup.
+  for (const linked of [true, false]) {
+    const sdk = join(data, 'expo', (linked ? 'linked-sdk-' : 'sdk-') + expoDependencies.expo);
+    await fakeExpoInstall(sdk, { linked, cli: 'throw new Error("Unexpected real Expo invocation");' });
+  }
   const builds = [];
   const capture = event => builds.push(event.appId);
   buildChannel.subscribe(capture);

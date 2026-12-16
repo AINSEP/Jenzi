@@ -205,9 +205,10 @@ async function previewTitleLimit(files: Files): Promise<number> {
   throw fail();
 }
 
-export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>({ dataDir, shellOrigin, cache, portPlan, listeners, expoVersion, host }: {
+export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>({ dataDir, shellOrigin, cache, portPlan, listeners, expoVersion, host, sharedSdk }: {
   dataDir: string; shellOrigin: string; cache: Cache; portPlan: PreviewPortPlan;
   listeners?: LinkedPreviewListeners; expoVersion: string; host: ExpoHost<Board>;
+  sharedSdk: { installed: () => Promise<boolean>; installApproved: (signal: AbortSignal) => Promise<void> };
 }) {
   const { linkedTemplate: template, linkedBoard, listenTcp, serveStatic, enableStaticPreviewStorage, previewErrorScript } = host;
   const { initialBoard, maxTitleLength, reduceBoard } = linkedBoard;
@@ -230,9 +231,9 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
       && await dependenciesInstalled(modules, await starterDependencies(template))) return modules;
   }
 
-  function installApproved(requestSignal: AbortSignal) {
+  async function installApproved(requestSignal: AbortSignal) {
     const signal = AbortSignal.any([requestSignal, shutdown.signal]);
-    return waitForExpoLock({ lockPath: batch + '.lock', signal, timeoutMs: Infinity, async run() {
+    await waitForExpoLock({ lockPath: batch + '.lock', signal, timeoutMs: Infinity, async run() {
       if (await installedModules()) return;
       signal.throwIfAborted();
       await mkdir(batch, { recursive: true });
@@ -246,6 +247,9 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
       if (!result.ok) throw new Error('Could not install linked preview dependencies. ' + (result.stderr.trim().slice(-700) || result.error?.message || ''));
       await writeFile(join(batch, '.installed'), '');
     } });
+    // The starter's frozen lock cannot supply every package in Expo Go. Reuse the mobile SDK
+    // after releasing the starter lock, so the two installs never write into the same tree.
+    await sharedSdk.installApproved(signal);
   }
 
   function boardFor(id: string) {
@@ -449,7 +453,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     if (required.includes(false)) throw new Error('This linked preview builds with the starter\'s packages, so its package.json and package-lock.json must match the starter. Restore those files before building.');
   }
 
-  /** The phone face runs from the approved Expo download. */
+  /** Web builds and captures only need the locked starter, even while Phone needs setup. */
   async function sdkModules() {
     const modules = await installedModules();
     if (!modules) throw new ExpoSetupRequired();
@@ -471,6 +475,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
   async function phone(id: string, files: Files) {
     await assertPinned(files);
     const modules = await sdkModules();
+    if (!await sharedSdk.installed()) throw new ExpoSetupRequired();
     // The QR serves a source snapshot, even if the desktop has not published that revision.
     const titleLimit = await previewTitleLimit(files);
     const record = boardFor(id);
@@ -553,7 +558,8 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     } finally { await rm(stage, { recursive: true, force: true }); }
   }
 
-  return { render, reconcile, phone, board, revoke, installApproved, sdkModules, installed: async () => Boolean(await installedModules()), async close() {
+  return { render, reconcile, phone, board, revoke, installApproved, sdkModules,
+    installed: async () => Boolean(await installedModules()) && sharedSdk.installed(), async close() {
     shutdown.abort();
     if (pair) await pair.then((listeners) => listeners.close(), () => {});
   } };
