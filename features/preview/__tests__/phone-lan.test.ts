@@ -15,6 +15,8 @@ writeFileSync('started.json', JSON.stringify({ argv: process.argv.slice(2), env:
   REACT_NATIVE_PACKAGER_HOSTNAME: process.env.REACT_NATIVE_PACKAGER_HOSTNAME,
   EXPO_PACKAGER_PROXY_URL: process.env.EXPO_PACKAGER_PROXY_URL,
   EXPO_PUBLIC_BOARD_API: process.env.EXPO_PUBLIC_BOARD_API,
+  EXPO_OFFLINE: process.env.EXPO_OFFLINE, HOME: process.env.HOME, EXPO_TOKEN: process.env.EXPO_TOKEN,
+  CI: process.env.CI, EXPO_HOME_OVERRIDE: process.env.__UNSAFE_EXPO_HOME_DIRECTORY,
 } }));
 // Like Metro: the manifest at / names the platform's bundle, and a bundle that fails to compile answers 500.
 const failing = existsSync('bundle-fails.txt') ? readFileSync('bundle-fails.txt', 'utf8').trim() : '';
@@ -54,7 +56,9 @@ const listenTcp = (server: Server, port: number, host: string) => new Promise<vo
 type Board = (req: IncomingMessage, res: ServerResponse, origin: string) => Promise<void>;
 
 /** Starts the phone preview against the fake Expo CLI, without waiting for its QR. */
-async function launchPhone(board?: Board, { failingBundle }: { failingBundle?: 'android' | 'ios' } = {}) {
+async function launchPhone(board?: Board, { failingBundle, hostLogin = () => undefined }: {
+  failingBundle?: 'android' | 'ios'; hostLogin?: () => { home: string } | undefined;
+} = {}) {
   const cwd = await mkdtemp(join(process.env.JENZI_TEST_TMP ?? tmpdir(), 'jenzi-phone-lan-'));
   const cli = join(cwd, 'fake-expo-cli.mjs');
   await writeFile(cli, fakeExpoCli);
@@ -64,7 +68,7 @@ async function launchPhone(board?: Board, { failingBundle }: { failingBundle?: '
   let sent!: (url: string) => void;
   const qr = new Promise<string>((resolve) => { sent = resolve; });
   const run = runPhonePreview({
-    signal: controller.signal, listenTcp, send: sent,
+    signal: controller.signal, listenTcp, send: sent, hostLogin,
     portPlan: { bind: async <T,>(role: string, start: (port: number) => T | Promise<T>) => {
       roles.push(role);
       const port = await freePort();
@@ -77,8 +81,8 @@ async function launchPhone(board?: Board, { failingBundle }: { failingBundle?: '
   return { cwd, roles, run, qr, stop };
 }
 
-async function startPhone(board?: Board) {
-  const { cwd, roles, run, qr, stop } = await launchPhone(board);
+async function startPhone(board?: Board, options?: Parameters<typeof launchPhone>[1]) {
+  const { cwd, roles, run, qr, stop } = await launchPhone(board, options);
   const url = await Promise.race([qr, run.then(() => { throw new Error('The phone preview stopped before it was ready'); })]);
   const started = JSON.parse(await readFile(join(cwd, 'started.json'), 'utf8')) as { argv: string[]; env: Record<string, string | undefined> };
   const requests = async () => (await readFile(join(cwd, 'requests.log'), 'utf8')).split('\n').filter(Boolean);
@@ -86,6 +90,23 @@ async function startPhone(board?: Board) {
 }
 
 describe('phone preview on the LAN', () => {
+  // iPhone Expo Go only opens a manifest signed by the same Expo account as the phone. Only the real
+  // Expo CLI, online and seeing the owner's login, signs it. Android does not care either way.
+  it('starts Expo online with the owner\'s own Expo home when the Mac is signed in to Expo', async () => {
+    const { started } = await startPhone(undefined, { hostLogin: () => ({ home: '/Users/owner' }) });
+    expect(started.env.EXPO_OFFLINE, 'Offline Expo cannot sign the manifest').toBeUndefined();
+    expect(started.env.EXPO_HOME_OVERRIDE, 'An isolated Expo home hides the login').toBeUndefined();
+    expect(started.env.HOME).toBe('/Users/owner');
+    expect(started.env.CI).toBe('1');
+  }, 30_000);
+
+  it('keeps the offline, isolated start when the Mac is not signed in to Expo', async () => {
+    const { started } = await startPhone();
+    expect(started.env.EXPO_OFFLINE).toBe('1');
+    expect(started.env.EXPO_HOME_OVERRIDE).toMatch(/\.expo-home$/);
+    expect(started.env.HOME).toBeUndefined();
+  }, 30_000);
+
   it('starts Metro with expo start --lan and puts the plain exp://host:port URL in the QR code', async () => {
     const { url, started, roles } = await startPhone();
     const port = started.argv[started.argv.indexOf('--port') + 1];
