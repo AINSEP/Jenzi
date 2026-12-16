@@ -240,6 +240,19 @@ export function createTurnChanges(location: (id: string) => string, maxTreeBytes
       changes = [...turn.recorded.values()].sort((a, b) => a.path.localeCompare(b.path)).flatMap(change =>
         turn.foreign.has(change.path) ? [{ ...change, interleaved: true as const }] :
           change.before === change.after ? [] : [change]);
+      if (turn.untrackedNativeEdit) {
+        // An engine wrote files without a usable receipt (blind shell, path-less patch, oversize
+        // snapshot). Rebuild the revision from the real bytes: turn start versus turn end. They are
+        // unverified (no receipt vouches for authorship), so Undo asks first, and any path the owner
+        // or another turn also saved stays interleaved and conflicts instead of being clobbered.
+        const known = new Set(changes.map(change => change.path));
+        const actual = changedFiles(turn.initial, source.files).filter(change => !known.has(change.path)).map(change =>
+          ({ ...change, unverified: true as const, ...(turn.foreign.has(change.path) ? { interleaved: true as const } : {}) }));
+        if (actual.length) {
+          changes = [...changes, ...actual].sort((a, b) => a.path.localeCompare(b.path));
+          delete turn.untrackedNativeEdit;
+        }
+      }
     } catch (error) {
       if (turn.untrackedNativeEdit || turn.nativeWrites.size || turn.pendingShells) {
         await locked(id, async () => persist(id, [{ turnId, at: turn.at, changes: [], untrackedNativeEdit: true }, ...await list(id)]));

@@ -127,6 +127,24 @@ test('the 3,424,000-byte snapshot budget counts the lock and UTF-8 bytes across 
   await assert.rejects(projects.undoTurn('fixture', overflow.turnId, signal), /outside Jenzi's tracking/);
 });
 
+test('an engine edit with no usable receipt still lands as a restorable history entry from the real file changes', async t => {
+  const { files, projects, signal } = await budgetFixture(t);
+  const file = 'core/engine.ts';
+  await writeFile(join(files, file), 'export const v = 1;');
+  const before = await projects.readSource('fixture');
+  const turn = projects.beginTurn('fixture', before, await realpath(files));
+  // The engine reports success without naming a path, then the bytes change on disk.
+  turn.observeNativeTool({ type: 'tool_use', id: 'blind', name: 'apply_patch', input: {} });
+  await writeFile(join(files, file), 'export const v = 2;');
+  turn.observeNativeTool({ type: 'tool_result', toolUseId: 'blind', isError: false });
+  const finished = await projects.finishTurn('fixture', turn.turnId, signal);
+  assert.equal(finished.untrackedNativeEdit, undefined, 'a diffable edit must not be marked untracked');
+  assert.deepEqual(finished.changes, [{ path: file, before: 'export const v = 1;', after: 'export const v = 2;', unverified: true }]);
+  const undone = await projects.undoTurn('fixture', turn.turnId, signal, undefined, paths => paths.includes(file));
+  assert.equal(undone.conflicts.length, 0);
+  assert.equal(await readFile(join(files, file), 'utf8'), 'export const v = 1;');
+});
+
 test('feature extraction checks the complete proposed tree before any preview or commit', async t => {
   const { files, projects, signal, builds } = await budgetFixture(t);
   const sources = Object.fromEntries(Array.from({ length: 54 }, (_, index) => ['core/' + index + '.ts', '//'.padEnd(64_000)]));

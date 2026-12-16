@@ -171,16 +171,16 @@ test('native edit receipts drive Undo without taking ownership of later saves', 
     assert.equal((await read()).files[file], owner);
   });
 
-  await t.test('a successful receipt without a path is visible in Diff but cannot be undone', async () => {
+  await t.test('a successful receipt without a path is rebuilt from the real file changes and can be undone after confirmation', async () => {
     const { id, read, history } = await createApp('Untracked native edit');
     const events = await reply(id, 'codex', 'missing path');
     assert.equal(events.at(-1)?.kind, 'end', JSON.stringify(events));
     assert.equal((await read()).files[file], patched);
     const [entry] = await history();
-    assert.equal(entry?.untrackedNativeEdit, true, 'The successful edit with no attributable bytes must not disappear from Diff');
+    assert.equal(entry?.untrackedNativeEdit, undefined);
+    assert.deepEqual(entry?.changes, [{ path: file, before: initial, after: patched, unverified: true }]);
     const tab = await page('/workspace?app=' + id + '&tab=diff');
     const summary = tab.getByRole('region', { name: 'Recent AI turns' });
-    await summary.getByText("Can't undo: edited outside Jenzi's tracking", { exact: true }).waitFor();
-    assert.equal(await summary.getByRole('button', { name: 'Undo', exact: true }).count(), 0);
+    await summary.getByRole('button', { name: 'Undo', exact: true }).waitFor();
   });
 });

@@ -79,8 +79,12 @@ test('Undo never clobbers a save before a path-only receipt', { timeout: 150_000
       assert.equal(await readFile(app.saved, 'utf8'), owner,
         'Undo clobbered the owner save made before the path-only success receipt');
       if (engine === 'claude') {
-        assert.equal(entry.untrackedNativeEdit, true, 'Claude Write must still check declared contents');
-        assert.equal(unsafe.status, 400);
+        // The declared bytes disagree with disk, so the turn is rebuilt from the real file changes:
+        // restorable, but only after confirmation or as a conflict, never a silent clobber.
+        assert.equal(entry.untrackedNativeEdit, undefined, 'Claude Write mismatch must still land as a history entry');
+        assert.ok(entry.changes.some(change => change.path === file), 'the file change must be recorded');
+        assert.equal(unsafe.status, 200);
+        assert.ok(body.confirmationRequired?.includes(file) || body.conflicts?.includes(file), JSON.stringify(body));
         return;
       }
       assert.equal(unsafe.status, 200);
