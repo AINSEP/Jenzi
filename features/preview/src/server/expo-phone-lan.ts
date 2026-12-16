@@ -1,6 +1,8 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { networkInterfaces } from 'node:os';
+import { readFileSync } from 'node:fs';
+import { homedir, networkInterfaces } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { ListenTcp, PreviewPortPlan } from './expo-host.ts';
 
@@ -12,6 +14,18 @@ export type PhoneBuild = {
   cwd: string; cli: string;
   board?: (req: IncomingMessage, res: ServerResponse, origin: string) => Promise<void>;
 };
+
+/**
+ * The owner's Expo CLI login on this computer (`npx expo login` writes it to ~/.expo/state.json).
+ * iPhone Expo Go only opens a manifest signed by the same Expo account, and only an online Expo CLI
+ * that can see this login signs it.
+ */
+export function hostExpoLogin(home = homedir()): { home: string } | undefined {
+  try {
+    const state = JSON.parse(readFileSync(join(home, '.expo', 'state.json'), 'utf8')) as { auth?: unknown };
+    return state.auth && typeof state.auth === 'object' ? { home } : undefined;
+  } catch { return undefined; }
+}
 
 /** The computer's private Wi-Fi or Ethernet address, which the phone on the same network can reach. */
 function lanAddress() {
@@ -89,7 +103,8 @@ export async function checkPhoneBundles({ metroOrigin, signal }: { metroOrigin: 
  * The URL is sent only after the Android and iPhone bundles compile (see checkPhoneBundles).
  * Aborting the signal stops Metro and the linked Board route.
  */
-export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage, onMetro }: {
+export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage, onMetro, hostLogin = hostExpoLogin }: {
+  hostLogin?: () => { home: string } | undefined;
   signal: AbortSignal; portPlan: PreviewPortPlan; listenTcp: ListenTcp; send: (url: string) => void;
   onMetro?: (child: MetroChild) => void;
   stage: (input: { signal: AbortSignal }) => Promise<PhoneBuild>;
@@ -119,13 +134,19 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
     }
     await close(reserve);
     const cwd = build.cwd;
+    // Signed in: start Expo the normal way, online with the owner's own Expo home, so it signs the manifest for iPhone.
+    // Not signed in: stay offline with an isolated home (Android, CI), so Expo never prompts or writes to the real one.
+    const login = hostLogin();
+    const expoAccount = login
+      ? { HOME: login.home }
+      : { EXPO_OFFLINE: '1', __UNSAFE_EXPO_HOME_DIRECTORY: cwd + '/.expo-home' };
     child = spawn(process.execPath, [build.cli, 'start', '--go', '--lan', '--port', String(metroPort), '--max-workers', '2'], {
       cwd, env: { PATH: process.env.PATH, TMPDIR: cwd, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
-        CI: '1', EXPO_OFFLINE: '1', EXPO_NO_DOTENV: '1', EXPO_NO_TELEMETRY: '1', EXPO_NO_METRO_LAZY: '1',
+        CI: '1', ...expoAccount, EXPO_NO_DOTENV: '1', EXPO_NO_TELEMETRY: '1', EXPO_NO_METRO_LAZY: '1',
         // Generated TSX is transpiled by Metro. Do not let CLI start offer extra npm downloads.
         EXPO_NO_TYPESCRIPT_SETUP: '1',
         // Expo's documented override for the LAN address it advertises, so it matches the QR code.
-        REACT_NATIVE_PACKAGER_HOSTNAME: lan, __UNSAFE_EXPO_HOME_DIRECTORY: cwd + '/.expo-home',
+        REACT_NATIVE_PACKAGER_HOSTNAME: lan,
         EXPO_PUBLIC_BOARD_API: boardApi,
       }, stdio: ['ignore', 'pipe', 'pipe'],
     });
