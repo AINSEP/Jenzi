@@ -1,0 +1,9 @@
+appId: ${APP_ID}
+name: Starter opens with its Quiet mode switch
+---
+- runFlow: ../common/dismiss.yaml
+- extendedWaitUntil:
+    visible: "Quiet mode"
+    timeout: 60000
+- takeScreenshot: starter-01-open
+- assertVisible: "Sounds on"

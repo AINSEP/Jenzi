@@ -1,0 +1,134 @@
+// Phone QA harness: tap every labeled control on the open screen, one at a time, with Maestro.
+// Before and after each tap it reads Maestro's view hierarchy, so the report can say which taps changed nothing
+// (a dead button) and which raised an error screen. Each tap leaves a screenshot.
+//
+//   node development/phone-qa/crawl.mjs --device <id> --platform ios|android --app-id <bundle> --shots <dir> --json <file>
+//   node development/phone-qa/crawl.mjs --device <id> --read-status   (prints the probe screen's OK/FAILED line)
+import { execFile } from 'node:child_process';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
+
+const { values: args } = parseArgs({ options: {
+  device: { type: 'string' }, platform: { type: 'string' }, 'app-id': { type: 'string' }, shots: { type: 'string' },
+  json: { type: 'string' }, max: { type: 'string', default: '24' }, prefix: { type: 'string', default: 'crawl' }, 'read-status': { type: 'boolean', default: false },
+} });
+const android = args.platform === 'android';
+if (args.shots) await mkdir(args.shots, { recursive: true });
+
+function maestro(rest, timeout = 240_000) {
+  return new Promise((resolve) => {
+    execFile('maestro', ['--device', args.device, ...rest], { timeout, maxBuffer: 64 * 1024 * 1024, cwd: args.shots ?? process.cwd() },
+      (error, stdout, stderr) => resolve({ ok: !error, stdout: String(stdout), stderr: String(stderr) }));
+  });
+}
+
+const errorScreen = /Render Error|Uncaught|Unable to resolve|TypeError|ReferenceError|Invariant Violation|There was a problem|Something went wrong|couldn.t open|Error:/i;
+const systemLabel = /^(?:\d{1,2}:\d{2}.*|Battery.*|.*Wi-?Fi.*|.*signal.*|Cellular.*|Location.*|No SIM.*|Airplane.*|Do Not Disturb.*|Android System.*|space|return|shift|delete|Next keyboard|Dictate|emoji|.)$/i;
+
+function flatten(tree, list = []) {
+  if (tree?.attributes) list.push(tree.attributes);
+  for (const child of tree?.children ?? []) flatten(child, list);
+  return list;
+}
+function bounds(value) {
+  const match = /\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]/.exec(value ?? '');
+  return match ? match.slice(1).map(Number) : undefined;
+}
+const label = (node) => String(node.accessibilityText || node.text || node['content-desc'] || '').trim();
+
+async function hierarchy() {
+  const result = await maestro(['hierarchy', '--compact']);
+  const start = result.stdout.indexOf('{');
+  try { return start < 0 ? undefined : JSON.parse(result.stdout.slice(start)); }
+  catch { return undefined; }
+}
+
+function screenOf(tree) {
+  const nodes = flatten(tree);
+  const boxes = nodes.map((node) => bounds(node.bounds)).filter(Boolean);
+  const width = Math.max(1, ...boxes.map((box) => box[2]));
+  const height = Math.max(1, ...boxes.map((box) => box[3]));
+  const visible = nodes.filter((node) => {
+    const box = bounds(node.bounds);
+    return box && box[3] > height * 0.06 && box[1] < height * 0.97;
+  });
+  const texts = [...new Set(visible.map(label).filter((text) => text && !systemLabel.test(text)))];
+  const signature = visible.map((node) => [label(node), node.checked, node.selected, node.enabled, node.value].join('|')).filter((row) => !systemLabel.test(row.split('|')[0])).join('\n');
+  return { nodes: visible, texts, signature, width, height, error: texts.find((text) => errorScreen.test(text)) };
+}
+
+function candidates(screen) {
+  const seen = new Set();
+  const picked = [];
+  for (const node of screen.nodes) {
+    const text = label(node);
+    const box = bounds(node.bounds);
+    if (!text || text.length > 60 || seen.has(text) || systemLabel.test(text) || !box) continue;
+    const area = (box[2] - box[0]) * (box[3] - box[1]);
+    if (area > screen.width * screen.height * 0.5 || area < 40) continue;
+    // Android says which nodes take taps. iPhone's hierarchy does not, so every labeled element is tried there.
+    if (android && String(node.clickable) !== 'true') continue;
+    seen.add(text);
+    picked.push({ text, input: Boolean(node.hintText) || /EditText|TextField/.test(String(node.class ?? node['class'] ?? '')),
+      center: [Math.round((box[0] + box[2]) / 2), Math.round((box[1] + box[3]) / 2)] });
+  }
+  // Text fields open the keyboard, which covers later controls. Tap them last.
+  return picked.sort((a, b) => Number(a.input) - Number(b.input)).slice(0, Number(args.max));
+}
+
+const yaml = (value) => JSON.stringify(value);
+async function tapFlow(index, target) {
+  const shot = `${args.prefix}-${String(index).padStart(2, '0')}-${target.text.replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'item'}`;
+  const flow = join(args.shots, `.${shot}.yaml`);
+  await writeFile(flow, [
+    `appId: ${args['app-id']}`, '---',
+    `- tapOn:`, `    point: ${yaml(target.center.join(','))}`,
+    `- waitForAnimationToEnd:`, `    timeout: 3000`,
+    `- takeScreenshot: ${yaml(shot)}`, '',
+  ].join('\n'));
+  const result = await maestro(['test', flow]);
+  return { shot: shot + '.png', ok: result.ok, log: (result.stdout + result.stderr).slice(-1500) };
+}
+
+// --read-status: print the probe screen's own verdict ("OK: ..." or "FAILED: ...") from the view hierarchy.
+if (args['read-status']) {
+  const tree = await hierarchy();
+  const texts = tree ? flatten(tree).map(label) : [];
+  const verdict = texts.find((text) => /^(?:OK|FAILED): /.test(text)) ?? texts.find((text) => /^(?:OK|FAILED)/.test(text));
+  console.log(JSON.stringify({ verdict: verdict ?? null, hierarchy: Boolean(tree), texts: texts.filter(Boolean).slice(0, 40) }));
+  process.exit(0);
+}
+
+const report = { platform: args.platform, startedAt: new Date().toISOString(), taps: [], notes: [] };
+let before = await hierarchy();
+if (!before) {
+  report.notes.push('Maestro could not read the view hierarchy, so no controls were tapped.');
+} else {
+  const first = screenOf(before);
+  report.initialTexts = first.texts;
+  report.initialError = first.error;
+  const targets = candidates(first);
+  report.targets = targets.map((target) => target.text);
+  let index = 1;
+  for (const target of targets) {
+    const tap = await tapFlow(index++, target);
+    const after = await hierarchy();
+    const was = screenOf(before);
+    const now = after ? screenOf(after) : undefined;
+    report.taps.push({ label: target.text, input: target.input, point: target.center, tapped: tap.ok, screenshot: tap.shot,
+      changed: now ? now.signature !== was.signature : undefined,
+      appeared: now ? now.texts.filter((text) => !was.texts.includes(text)).slice(0, 12) : [],
+      vanished: now ? was.texts.filter((text) => !now.texts.includes(text)).slice(0, 12) : [],
+      error: now?.error, log: tap.ok ? undefined : tap.log });
+    if (after) before = after;
+  }
+}
+// Scroll the screen once and capture it, so long lists show their lower half.
+const scrollFlow = join(args.shots, '.scroll.yaml');
+await writeFile(scrollFlow, [`appId: ${args['app-id']}`, '---', '- scroll', '- waitForAnimationToEnd', `- takeScreenshot: ${yaml(args.prefix + '-99-scrolled')}`, ''].join('\n'));
+const scrolled = await maestro(['test', scrollFlow]);
+report.scroll = { ok: scrolled.ok, screenshot: args.prefix + '-99-scrolled.png' };
+report.finishedAt = new Date().toISOString();
+await writeFile(args.json, JSON.stringify(report, null, 2));
+console.log(`[phone-qa] crawl ${args.platform}: ${report.taps.length} taps, ${report.taps.filter((tap) => tap.changed === false).length} changed nothing`);

@@ -1,0 +1,18 @@
+appId: ${APP_ID}
+name: Appearance buttons switch the theme
+---
+- scrollUntilVisible:
+    element: "Pastel"
+    direction: DOWN
+- tapOn: "Light"
+- waitForAnimationToEnd
+- takeScreenshot: fieldnotes-08-theme-light
+- tapOn: "Bold"
+- waitForAnimationToEnd
+- takeScreenshot: fieldnotes-09-theme-bold
+- tapOn: "Pastel"
+- waitForAnimationToEnd
+- takeScreenshot: fieldnotes-10-theme-pastel
+- tapOn: "Dark"
+- waitForAnimationToEnd
+- takeScreenshot: fieldnotes-11-theme-dark

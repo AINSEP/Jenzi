@@ -1,0 +1,12 @@
+appId: ${APP_ID}
+---
+# Expo Go's first-run sheets and the iOS "Open in Expo Go?" prompt, if they show.
+- tapOn:
+    text: "Open"
+    optional: true
+- tapOn:
+    text: "Continue"
+    optional: true
+- tapOn:
+    text: "Got it"
+    optional: true

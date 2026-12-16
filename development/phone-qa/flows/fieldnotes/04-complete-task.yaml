@@ -1,0 +1,8 @@
+appId: ${APP_ID}
+name: Tick a task and the progress count moves
+---
+- tapOn: "Write the launch brief"
+- extendedWaitUntil:
+    visible: "2 of .+ complete"
+    timeout: 10000
+- takeScreenshot: fieldnotes-07-task-ticked

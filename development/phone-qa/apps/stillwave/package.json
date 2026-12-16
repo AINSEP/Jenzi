@@ -1,0 +1,29 @@
+{
+  "name": "jenzi-react-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite web",
+    "build": "vite build web",
+    "start": "cd mobile && expo start",
+    "check": "node jenzi-check.mjs"
+  },
+  "dependencies": {
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "@jini-ai/ui": "0.7.12",
+    "expo": "58.1.1",
+    "@expo/metro-runtime": "58.0.18",
+    "react-native": "0.88.1",
+    "@expo/ui": "~58.1.0"
+  },
+  "devDependencies": {
+    "vite": "7.2.4",
+    "eslint": "10.8.0",
+    "eslint-plugin-sonarjs": "4.2.0",
+    "@typescript-eslint/parser": "8.65.0",
+    "typescript": "5.9.3",
+    "dependency-cruiser": "18.1.0",
+    "oxlint": "1.95.0"
+  }
+}
