@@ -26,7 +26,7 @@ export function createAppTests({ readSource, summary, root, run = runAppTests }:
   async function review(id: string, signal: AbortSignal, windowId: string): Promise<AppTestOutcome | AppTestReview> {
     const { tests, runner, revision, digest } = await snapshot(id, signal);
     if (!tests.length) return { status: 'empty', message: 'No tests yet' };
-    if (!runner) return { status: 'unsupported', message: 'Tests found. Set scripts.test to node --test, vitest run or jest in package.json. Custom commands cannot run here.' };
+    if (!runner) return { status: 'unsupported', message: 'Tests found. Add a scripts.test command to package.json, for example node --test.' };
     const { name } = await summary(id);
     const token = randomUUID();
     for (const [key, offer] of offers) if (offer.expires <= Date.now()) offers.delete(key);

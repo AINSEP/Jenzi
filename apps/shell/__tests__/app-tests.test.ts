@@ -1,9 +1,11 @@
-import { access, readFile } from 'node:fs/promises';
+import { access, mkdtemp, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { sanitizedAppEnv, withAppTaskStage } from '../server/app-task-stage.ts';
 import { createAppTests } from '../server/app-tests.ts';
 import { addAppTestLayout, testPaths } from '../server/app-test-layout.ts';
+import { runAppTests } from '../server/run-app-tests.ts';
 import { appFacesFiles, appFiles, expoAppFiles, expoFacesFiles, vueAppFiles } from '../server/starter.ts';
 
 const signal = new AbortController().signal;
@@ -34,8 +36,8 @@ it('stages only safe relative inputs without inheriting the shell environment an
   expect(work).not.toHaveBeenCalled();
 });
 
-function fixture(script = 'node --test') {
-  const files = addAppTestLayout({ 'package.json': JSON.stringify({ scripts: { test: script }, devDependencies: { vitest: '4' } }) });
+function fixture(script: string | null = 'node --test') {
+  const files = addAppTestLayout({ 'package.json': JSON.stringify({ scripts: script === null ? {} : { test: script }, devDependencies: { vitest: '4' } }) });
   const run = vi.fn(async () => ({ status: 'passed' as const, message: 'passed' }));
   const actions = createAppTests({
     readSource: async () => ({ files, revision: { generation: 1, revisionId: 'r1' } }),
@@ -44,17 +46,37 @@ function fixture(script = 'node --test') {
   return { actions, files, run };
 }
 
-it('uses a fixed declared runner and never launches empty, unapproved or arbitrary scripts', async () => {
+// Owner 2026-12-16: the app's own `npm test` runs, whatever it says, after the owner sees the script on the card.
+it('offers the app\'s own test script for review, and never launches without tests, a script or approval', async () => {
   for (const starter of [appFiles, appFacesFiles, expoAppFiles, expoFacesFiles, vueAppFiles]) {
     expect(JSON.parse(starter['package.json']!).scripts.test).toBe('node --test');
   }
-  for (const script of ['node --test && echo bad', 'vitest --watch', 'node --test --import bad', 'npm test']) {
+  for (const script of ['node --test && echo ok', 'vitest --run --coverage', 'node --test --import ./setup.mjs', 'jest --ci', 'npm run lint && node --test']) {
     const { actions, files, run } = fixture(script);
     expect(await actions.review('a', signal, 'owner')).toMatchObject({ status: 'empty', message: 'No tests yet' });
     files[path] = 'example';
-    expect(await actions.review('a', signal, 'owner')).toMatchObject({ status: 'unsupported' });
+    expect(await actions.review('a', signal, 'owner')).toMatchObject({ status: 'approval', script });
     expect(run).not.toHaveBeenCalled();
   }
+  for (const script of ['', 'echo "Error: no test specified" && exit 1', null]) {
+    const { actions, files } = fixture(script);
+    files[path] = 'example';
+    expect(await actions.review('a', signal, 'owner')).toMatchObject({ status: 'unsupported' });
+  }
+});
+
+it('runs the app\'s own npm test in a staged copy and reports its exit code', { timeout: 60_000 }, async () => {
+  const pass = "import test from 'node:test'; test('one', () => {});\n";
+  const files = (script: string, extra: Record<string, string> = {}) => ({ ...extra,
+    'package.json': JSON.stringify({ scripts: { test: script } }), [path]: pass });
+  const root = await mkdtemp(join(tmpdir(), 'jenzi-app-'));
+  const outcome = (script: string, extra?: Record<string, string>) =>
+    runAppTests({ runner: { script }, tests: [path], files: files(script, extra), signal, root });
+  expect(await outcome('node --test')).toMatchObject({ status: 'passed' });
+  expect(await outcome('node check.mjs && node --test', { 'check.mjs': "if (process.env.HOME !== process.cwd()) process.exit(3);\n" }))
+    .toMatchObject({ status: 'passed' });
+  expect(await outcome('node check.mjs', { 'check.mjs': "console.error('boom'); process.exit(1);\n" }))
+    .toMatchObject({ status: 'failed', message: expect.stringContaining('boom') });
 });
 
 it('binds owner consent to this app, saved bytes, discovered paths and one use only', async () => {

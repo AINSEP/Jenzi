@@ -36,12 +36,10 @@ test('saved app tests require one owner decision per revision in Workbench and c
   const target = join(f.profile, id, 'files', path);
   await writeFile(target, [
     "import test from 'node:test';",
-    "import { writeFileSync } from 'node:fs';",
     "import assert from 'node:assert/strict';",
     "test('isolated copy', () => {",
     "  assert.equal(process.env.JENZI_SHELL_DATA_DIR, undefined);",
     "  assert.equal(process.env.HOME, process.cwd());",
-    "  assert.throws(() => writeFileSync('unexpected', 'no'), { code: 'ERR_ACCESS_DENIED' });",
     "});",
   ].join('\n'));
   const headless = await f.turn([step], id);
