@@ -33,3 +33,12 @@ Owner 12-16: adding Kuinetic to Stillwave raised five approval popups in a row, 
 - Fix: let add_package take a list of packages and show ONE card with a checkbox per package (all checked), Approve and Deny, and an "Something else" choice that sends the owner's typed note back to the AI. Reuse Jini, do not hand-roll: `@jini-ai/mcp/tools/ask-choice` (multiSelect + actions, bound answer tickets) and `@jini-ai/chat` core/ag-ui/approval-cards (inline approval cards). Install only the checked packages in one npm run.
 - Show the card inline in the chat where the AI asked, not as a modal. Apply the same inline card to the other approvals (delete files, terminal, Expo build) unless a reason to keep the modal is written down.
 - Failing test first: an AI turn that needs three packages raises exactly one card; unchecking one installs the other two.
+
+## 4. Chat edits never reach the phone (no fast refresh)
+Owner 12-16: an edit made in chat should show up on the phone by itself. Today it never does.
+- Why the files are stale: `stage()` in features/preview/src/server/expo-phone.ts copies the app once at start into workspace/expo/phone/session-*/. mobile/, web/ and core/ are real copies, not links, and nothing copies later revisions in.
+- Why it wouldn't reload anyway (check against Expo docs and CLI source): features/preview/src/server/expo-phone-lan.ts:173 starts `expo start` with `CI: '1'`. Expo's CI mode turns off Metro's watching and reloads. stdin is already ignored (:179), so CI=1 isn't needed to keep it non-interactive.
+- Today's UI workaround: phone-preview.tsx:24-49 shows "Earlier version in Expo Go" and a "Restart phone preview" button.
+- Fix: write each new revision's changed files (and deletes) into the running session folder, and run Metro with watching on. Keep the "Earlier version" banner only as a fallback.
+- Failing test first: start the phone preview, change one screen file through the assistant, and assert Metro serves the new bundle text with no restart.
+- Root: the phone preview was built as a start-time snapshot (Layer: app, features/preview).
