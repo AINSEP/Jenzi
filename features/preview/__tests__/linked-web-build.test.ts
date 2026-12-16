@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { coreImportError, corePlatformImport } from '../src/server/core-boundary.ts';
-import { linkedWebBuildArgs } from '../src/server/linked.ts';
-import { linkedImportResolver } from '../src/server/linked-web-imports.mjs';
+import { linkedCssEscape, linkedWebBuildArgs } from '../src/server/linked.ts';
+import { linkedImportResolver, manifestPackages } from '../src/server/linked-web-imports.mjs';
 
 // CI run 48711689644: a Both app's Web face could not build at all, because the core/ ban's message went to the
 // builder through argv with a NUL placeholder, and Node refuses NUL bytes in child-process arguments.
@@ -33,5 +33,31 @@ describe('the Both web build', () => {
     expect(() => resolve('left-pad', '/stage/web/src/App.tsx')).toThrow(/Unsupported linked web import: left-pad/);
     expect(resolve('react', '/stage/web/src/App.tsx')).toBeUndefined();
     expect(resolve('./ports.ts', '/stage/core/logic.ts')).toBeUndefined();
+  });
+
+  // Owner 2026-12-16: the app's own package.json decides, not a hand list. Any package it lists, and its sub-paths, may
+  // be imported; Vite reports a package that is not installed.
+  it('allows every package the app\'s package.json lists, with sub-paths', () => {
+    const fromManifest = linkedImportResolver({ sources: ['/stage/web/src/'], core: '/stage/core/',
+      allowed: manifestPackages(['{"dependencies":{"lucide-react":"1","@jini-ai/ui":"1"}}', '{"dependencies":{"date-fns":"4"}}', '{']) });
+    for (const name of ['lucide-react', 'lucide-react/icons/x', '@jini-ai/ui/theme', 'date-fns/format', 'react', 'react-dom/client']) {
+      expect(fromManifest(name, '/stage/web/src/App.tsx'), name).toBeUndefined();
+    }
+    expect(() => fromManifest('left-pad', '/stage/web/src/App.tsx')).toThrow(/Unsupported linked web import: left-pad.*package\.json/);
+  });
+
+  // Owner 2026-12-16: stylesheets may @import packages and their own files and use web URLs. Only a path that leaves
+  // the app is refused, because Vite would copy that host file into the build.
+  it('lets linked CSS import packages, its own files and web URLs, and refuses only paths that leave the app', () => {
+    const app = { 'web/src/theme.css': '', 'web/src/fonts/inter.css': '', 'web/src/App.tsx': '' };
+    for (const css of ["@import 'lucide-react/dist/style.css';", '@import "./theme.css";', "@import url('./fonts/inter.css');",
+      'a { background: url(https://example.com/x.png) }', 'a { background: url("data:image/svg+xml,<svg/>") }', 'a { mask: url(#m) }']) {
+      expect(linkedCssEscape({ ...app, 'web/src/index.css': css }), css).toBeUndefined();
+    }
+    for (const [css, target] of [['a { background: url(../../../../etc/passwd) }', '../../../../etc/passwd'],
+      ["@import '/etc/hosts';", '/etc/hosts'], ['a { background: url(file:///etc/passwd) }', 'file:///etc/passwd'],
+      ["@import '../../outside.css';", '../../outside.css']]) {
+      expect(linkedCssEscape({ ...app, 'web/src/index.css': css }), css).toBe(target);
+    }
   });
 });

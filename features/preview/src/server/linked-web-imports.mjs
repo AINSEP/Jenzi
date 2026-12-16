@@ -13,8 +13,28 @@ export function linkedImportResolver({ sources, core, coreBan, coreBanMessage = 
     if (name.startsWith('\0') || !importer || importer.startsWith('\0')) return;
     if (!sources.some((src) => importer.startsWith(src))) return;
     if (platformImport && importer.startsWith(core) && platformImport.test(name)) throw new Error(coreBanMessage.replace('\0', () => name));
-    if (allowed.has(name)) return;
+    if (allowed.has(packageOf(name))) return;
     if (/^\.{1,2}\//.test(name) && sources.some((src) => resolve(importer, '..', name).startsWith(src))) return;
-    throw new Error('Unsupported linked web import: ' + name + '. The web face can import ' + [...allowed].join(', ') + ' and its own files.');
+    throw new Error('Unsupported linked web import: ' + name + '. The web face can import packages in the app\'s package.json ('
+      + [...allowed].join(', ') + ') and its own files.');
   };
+}
+
+/** The package an import names: lucide-react/icons/x → lucide-react, @scope/pkg/sub → @scope/pkg. */
+function packageOf(name) {
+  return name.split('/').slice(0, name.startsWith('@') ? 2 : 1).join('/');
+}
+
+/**
+ * The packages a linked app's own package.json files list, plus the React runtime Jenzi builds the web face with.
+ * Unreadable manifests add nothing.
+ * @param {string[]} manifests
+ * @returns {Set<string>}
+ */
+export function manifestPackages(manifests) {
+  const names = new Set(['react', 'react-dom']);
+  for (const text of manifests) {
+    try { for (const name of Object.keys(JSON.parse(text).dependencies ?? {})) names.add(name); } catch { /* not JSON: nothing */ }
+  }
+  return names;
 }

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, posix, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import { transform } from 'esbuild';
@@ -86,6 +86,14 @@ export function linkedLayout(files: Files): LinkedLayout {
 export function isLinkedSourcePath(path: string, layout?: LinkedLayout) {
   return (layout ? [layout] : [faces, legacy]).some(({ source }) => source.test(path));
 }
+/**
+ * The scaffold files a linked preview still requires to match the starter: the package manifests and lockfile, since
+ * they describe the node_modules Jenzi builds with (linked apps cannot install their own packages yet). The other
+ * scaffold files (entry points, app.json, index.html, tsconfig, oxlint) are the app's own to change (owner 2026-12-16).
+ */
+export function linkedLockedFiles({ pinned }: Pick<LinkedLayout, 'pinned'>) {
+  return pinned.filter((path) => /(?:^|\/)package(?:-lock)?\.json$/.test(path));
+}
 export function isLinkedScaffold(path: string) { return faces.pinned.includes(path) || legacy.pinned.includes(path); }
 
 /** The starter's runtime dependencies, from its package.json. */
@@ -114,6 +122,27 @@ export async function linkedStarterFiles(template: string): Promise<Files> {
  * The web builder's command line. The core/ ban goes as JSON: its message holds a NUL placeholder for the import
  * name, and Node refuses NUL bytes in child-process arguments (CI run 48711689644).
  */
+/**
+ * The first stylesheet target that would leave the app, or undefined. CSS may @import packages and its own files and
+ * use web, data and fragment URLs. An absolute path, another scheme, or a relative path to a file the app does not
+ * have is refused: Vite would copy that host file into the build (path escape, kept by the owner 2026-12-16).
+ */
+export function linkedCssEscape(files: Readonly<Record<string, string>>): string | undefined {
+  const reference = /(@import\s+(?:url\(\s*)?|url\(\s*)(?:"([^"]*)"|'([^']*)'|([^)'"\s;]*))/gi;
+  for (const [path, source] of Object.entries(files)) {
+    if (!path.endsWith('.css')) continue;
+    for (const [, kind, double, single, bare] of source.matchAll(reference)) {
+      const target = (double ?? single ?? bare ?? '').trim();
+      if (!target || /^(?:https?:|data:|#)/i.test(target)) continue;
+      if (target.startsWith('/') || target.includes('\\') || /^[a-z][\w+.-]*:/i.test(target)) return target;
+      // A bare @import names a package, which resolves from node_modules. Everything else is a file of the app.
+      if (kind!.startsWith('@') && !target.startsWith('.') && !kind!.includes('url(')) continue;
+      const local = posix.normalize(posix.join(posix.dirname(path), target.split(/[?#]/)[0]!));
+      if (local.startsWith('../') || !Object.hasOwn(files, local)) return target;
+    }
+  }
+}
+
 export function linkedWebBuildArgs({ stage, outDir, base, api, previewErrorScript, web, core, extraImports }: {
   stage: string; outDir: string; base: string; api: string; previewErrorScript: string; web: string; core: string; extraImports: string;
 }) {
@@ -407,8 +436,9 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
   }
 
   async function assertPinned(files: Files) {
-    const { pinned, pinnedDigests, earlierDigests } = linkedLayout(files);
-    const required = await Promise.all(pinned.map(async (path) => {
+    const layout = linkedLayout(files);
+    const { pinnedDigests, earlierDigests } = layout;
+    const required = await Promise.all(linkedLockedFiles(layout).map(async (path) => {
       const file = files[path];
       if (file === undefined) return false;
       const digest = () => createHash('sha256').update(file).digest('hex');
@@ -416,7 +446,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
       if (expected) return digest() === expected;
       return file === await readFile(join(template, path), 'utf8') || Boolean(earlierDigests?.[path]?.includes(digest()));
     }));
-    if (required.includes(false)) throw new Error('This linked preview uses the pinned starter manifest, lockfile and entry points. Restore those files before building.');
+    if (required.includes(false)) throw new Error('This linked preview builds with the starter\'s packages, so its package.json and package-lock.json must match the starter. Restore those files before building.');
   }
 
   /** The phone face runs from the approved Expo download. */
@@ -455,9 +485,8 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
   async function render(id: string, files: Files, signal: AbortSignal) {
     const layout = linkedLayout(files);
     const { modules, extraImports } = await webModules(files, layout);
-    if (Object.entries(files).some(([path, source]) => path.endsWith('.css') && /(?:@import|url\s*\()/i.test(source))) {
-      throw new Error('Web build failed: linked stylesheet imports and file URLs are not supported.');
-    }
+    const escape = linkedCssEscape(files);
+    if (escape) throw new Error(`Web build failed: the stylesheet points at ${escape}, which is outside this app. Use a package, a file of the app or a web URL.`);
     const { staticOrigin, apiOrigin, listeners: endpoints } = await (pair ??= listen(restoredEndpoints ?? listeners).catch((error: unknown) => {
       pair = undefined;
       throw restoredEndpoints ? new Error(conflict) : error;

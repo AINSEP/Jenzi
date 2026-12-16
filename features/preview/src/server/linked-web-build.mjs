@@ -1,6 +1,7 @@
 import { resolve, sep } from 'node:path';
 import { build } from 'vite';
-import { linkedImportResolver } from './linked-web-imports.mjs';
+import { readFileSync } from 'node:fs';
+import { linkedImportResolver, manifestPackages } from './linked-web-imports.mjs';
 
 // The core/ ban arrives as one JSON argument: its message holds a NUL placeholder, and argv cannot carry NUL bytes.
 const [stage, outDir, base, api, previewErrorScript, webDir, coreDir, coreBanJson = '{}', extraImports = ''] = process.argv.slice(2);
@@ -11,8 +12,12 @@ const core = resolve(stage, coreDir) + sep;
 const sources = [resolve(root, 'src') + sep, core];
 // The shared core is also bundled for the phone, so it may not import react-dom, React Native or Expo.
 const { pattern: coreBan, message: coreBanMessage } = JSON.parse(coreBanJson);
-// Jenzi's own packages. A web face that imports lucide-react builds from the Expo download, which carries it (extraImports).
-const allowed = new Set(['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom/client', '@jini-ai/ui/theme', ...extraImports.split(',').filter(Boolean)]);
+// The app's own package.json files decide which packages the web face may import (owner 2026-12-16); Vite reports any
+// that is not installed. A web face that imports lucide-react builds from the Expo download, which carries it (extraImports).
+const manifests = [resolve(stage, 'package.json'), resolve(root, 'package.json')].map((path) => {
+  try { return readFileSync(path, 'utf8'); } catch { return ''; }
+});
+const allowed = new Set([...manifestPackages(manifests), ...extraImports.split(',').filter(Boolean)]);
 const checkImport = linkedImportResolver({ sources, core, coreBan, coreBanMessage, allowed });
 await build({
   configFile: false, root, base, envDir: false, publicDir: false, esbuild: { jsx: 'automatic' },

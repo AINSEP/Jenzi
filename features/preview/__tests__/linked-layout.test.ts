@@ -7,7 +7,7 @@ import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { corePlatformImport } from '../src/server/core-boundary.ts';
 import { dependenciesInstalled } from '../src/server/expo-cache.ts';
-import { isLinkedScaffold, isLinkedSourcePath, linkedLayout, linkedLayouts, linkedMetroConfig, linkedStarterFiles, templateModulesReady } from '../src/server/linked.ts';
+import { isLinkedScaffold, isLinkedSourcePath, linkedLayout, linkedLayouts, linkedLockedFiles, linkedMetroConfig, linkedStarterFiles, templateModulesReady } from '../src/server/linked.ts';
 
 const template = fileURLToPath(new URL('../../../examples/linked-task-list/', import.meta.url));
 const starter = () => linkedStarterFiles(template);
@@ -141,5 +141,12 @@ describe('existing Both apps', () => {
     expect(sources).toContain('apps/mobile/src/App.tsx');
     for (const path of sources) expect(isLinkedSourcePath(path, layout), path).toBe(true);
     expect(linkedMetroConfig(layout)).toContain("'packages/core'");
+  });
+
+  // Owner 2026-12-16: only the manifests stay locked, because they describe the node_modules Jenzi supplies. The
+  // entry points, app.json, index.html and tsconfig files are the app's own to change.
+  it('locks only the package manifests and lockfile, in both layouts', () => {
+    expect([...linkedLockedFiles(linkedLayouts.faces)].sort()).toEqual(['mobile/package.json', 'package-lock.json', 'package.json']);
+    expect([...linkedLockedFiles(linkedLayouts.legacy)].sort()).toEqual(['apps/mobile/package.json', 'package-lock.json', 'package.json']);
   });
 });
