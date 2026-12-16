@@ -28,7 +28,7 @@ import { routeHost } from './daemon-http.ts';
 import { createObservability, type MemoryPreviews, type ReadMemorySnapshot } from './composition/observability.ts';
 import { createObservabilityRoutes } from './composition/observability-routes.ts';
 import { staleCode, isShippingTool, watchSourcePushReceipt, type ShippingTransport } from './composition/slices/shipping.ts';
-import { BadRequest, createProjectTools, object, string, type AgentToolScope } from './project-tools.ts';
+import { BadRequest, createProjectTools, object, string, type AgentToolScope } from './project-tools/index.ts';
 import { turnPageContext } from './page-context.ts';
 import type { PortPlan } from './port-plan.ts';
 import { expoDependencies } from './starter.ts';

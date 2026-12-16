@@ -6,7 +6,7 @@ import { hasReactWeb, appIdPattern, type AppSummary, type Operations } from '../
 import { shippingPath } from '../../../src/shared/shell-pages.ts';
 import type { createProjects } from '../../projects.ts';
 import type { bindAppBackend } from './app-backend.ts';
-import type { AgentToolScope } from '../../project-tools.ts';
+import type { AgentToolScope } from '../../project-tools/index.ts';
 
 export { staleCode, isShippingTool, shippingCapabilities, watchSourcePushReceipt, type ShippingTransport } from '@jenzi/shipping/server';
 

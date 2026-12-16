@@ -6,7 +6,7 @@ import { askThenReport, createSurfaceExchangeStore, SURFACE_DISMISSED_PARAM } fr
 import { approvalToolHandler, notConfirmedResult, requireAccessApprover } from '@jini-ai/daemon/surface-exchanges/human-confirm';
 import { createRandomUuidGenerator, createSystemClock } from '@jini-ai/platform/system';
 import { defineSecretCardTool } from '@jini-ai/ui/mcp-ui/secret-card';
-import type { AgentToolScope } from '../project-tools.ts';
+import type { AgentToolScope } from '../project-tools/index.ts';
 
 type Confirmation = Parameters<NonNullable<AgentToolScope['onConfirm']>>[0];
 const display = (details: readonly SurfaceDetail[]) => details.map(({ label, value }) => ({
