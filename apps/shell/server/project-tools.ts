@@ -42,6 +42,7 @@ import { maxPreviewErrorLength, redactPreviewMessage } from '../src/shared/previ
 import { createProjects, isSourcePath, maxSourceBytes } from './projects.ts';
 import { phoneLogsResult } from './phone-logs.ts';
 import { offlineTodoFiles, phoneSwitch } from './starter.ts';
+import { whileToolRuns } from './turn-limit.ts';
 
 export class BadRequest extends Error {}
 
@@ -986,8 +987,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       handler: (input, options) => {
         const scope = scopeOf({ runId: input.run.id });
         if (!scope) throw new ToolInputError({ message: 'No active Jenzi chat.' });
-        scope.onToolActivity?.();
-        return readScope.run({ appId: scope.workspace?.id }, () => published!.handler(input, options));
+        return whileToolRuns(scope.onToolActivity, async () => readScope.run({ appId: scope.workspace?.id }, () => published!.handler(input, options)));
       },
     };
     const settings = execution.toolRegistrations(async ({ ctx, key, scope: level, value, reason }) => {
@@ -1017,8 +1017,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       async handler(input, options) {
         const scope = scopeOf({ runId: input.run.id });
         if (!scope) throw new ToolInputError({ message: 'No active Jenzi chat.' });
-        scope.onToolActivity?.();
-        const result = await registration.handler(input, options);
+        const result = await whileToolRuns(scope.onToolActivity, async () => registration.handler(input, options));
         if (registration.descriptor.id === 'settings_set_value') scope.onExecutionSettingsChanged?.();
         return result;
       },
@@ -1030,8 +1029,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       handler: (input, options) => {
         const scope = scopeOf({ runId: input.run.id });
         if (!scope) throw new ToolInputError({ message: 'No active Jenzi chat.' });
-        scope.onToolActivity?.();
-        return registration.handler(input, options);
+        return whileToolRuns(scope.onToolActivity, async () => registration.handler(input, options));
       },
     }));
     const entryTools = appEntryRegistrations(runId => {
@@ -1085,11 +1083,10 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
           const { run, input, signal } = context;
           const scope = scoped(run.id);
           if (!scope) throw new BadRequest('Tool unavailable in this chat.');
-          scope.onToolActivity?.();
           try {
             const app = scope.workspace;
-            return await observability.withApp(app && { appId: app.id, revision: app.snapshot.revision.revisionId },
-              () => isSkillsTool(tool) ? skillsTools.execute(tool, context) : callFromAgent(tool, object(input), scope, signal));
+            return await whileToolRuns(scope.onToolActivity, async () => observability.withApp(app && { appId: app.id, revision: app.snapshot.revision.revisionId },
+              () => isSkillsTool(tool) ? skillsTools.execute(tool, context) : callFromAgent(tool, object(input), scope, signal)));
           } catch (error) {
             if (error instanceof BadRequest || error instanceof FacesManifestError) throw new ToolInputError({ message: error.message });
             throw error;

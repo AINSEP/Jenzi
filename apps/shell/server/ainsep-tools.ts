@@ -4,6 +4,7 @@ import { connectMcpStdioSession, spawnMcpStdioChannel } from '@jini-ai/mcp/feder
 import { createSearchEnricher } from '@jini-ai/core/tool-catalog-memory';
 import { buildToolCatalogQuery, createMemoryCatalogStoreFactory } from '@jini-ai/registry/tool-catalog-builder';
 import { ainsepInstall, discoverAinsep } from './ainsep-discovery.mjs';
+import { whileToolRuns } from './turn-limit.ts';
 
 type Companion = NonNullable<Awaited<ReturnType<typeof discoverAinsep>>>;
 const discoveryTimeoutMs = 5_000;
@@ -230,8 +231,8 @@ export function ainsepRegistrations(scopeOf: (input: { runId: string }) =>
       if (!scope?.ainsep || !browserObject(input) || typeof input.id !== 'string') {
         throw new ToolInputError({ message: 'AINSEP is unavailable in this run.' });
       }
-      scope.onToolActivity?.();
-      return scope.ainsep.call(input.id, input.arguments, readOnly, signal);
+      const { ainsep } = scope, { id, arguments: args } = input;
+      return whileToolRuns(scope.onToolActivity, async () => ainsep.call(id, args, readOnly, signal));
     },
   }));
 }

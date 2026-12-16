@@ -3,7 +3,10 @@ import { createInactivityWatchdog } from '@jini-ai/daemon';
 export const defaultTurnLimitMinutes = 30;
 const maxTurnLimitMinutes = 24 * 60;
 
-/** Overall time limit for one chat turn, on top of the three-minute stream-silence watchdog. Owner can set JENZI_TURN_LIMIT_MINUTES. */
+const idleLimitMs = 3 * 60_000;
+const toolHeartbeatMs = 60_000;
+
+/** Overall time limit for one chat turn, on top of the three-minute no-progress watchdog. Owner can set JENZI_TURN_LIMIT_MINUTES. */
 export function turnLimitMs(env: Record<string, string | undefined>): number {
   const minutes = Number(env.JENZI_TURN_LIMIT_MINUTES);
   const valid = Number.isFinite(minutes) && minutes > 0 && minutes <= maxTurnLimitMinutes;
@@ -14,7 +17,7 @@ export function turnLimitMs(env: Record<string, string | undefined>): number {
 export function startTurnWatchdog({ requestSignal, turnLimit }: { requestSignal: AbortSignal; turnLimit: number }) {
   const deadline = new AbortController();
   const signal = AbortSignal.any([requestSignal, deadline.signal]);
-  const watchdog = createInactivityWatchdog({ timeoutMs: 180_000,
+  const watchdog = createInactivityWatchdog({ timeoutMs: idleLimitMs,
     onTimeout: () => deadline.abort(new Error('The engine made no progress for three minutes.')) });
   const timer = setTimeout(() => deadline.abort(new Error(`This turn ran longer than ${Math.round(turnLimit / 60_000)} minutes and was stopped.`)), turnLimit);
   return {
@@ -22,4 +25,17 @@ export function startTurnWatchdog({ requestSignal, turnLimit }: { requestSignal:
     onProgress() { if (!signal.aborted) watchdog.noteActivity({}); },
     stop() { watchdog.cancel({}); clearTimeout(timer); },
   };
+}
+
+/**
+ * While a Jenzi tool the engine called is still working (an npm test, a package install, a card the owner has
+ * not answered yet), the engine is waiting on Jenzi, not stuck. Count that as progress until the tool settles;
+ * the overall turn deadline still bounds it.
+ */
+export async function whileToolRuns<T>(onProgress: (() => void) | undefined, work: () => Promise<T>): Promise<T> {
+  onProgress?.();
+  if (!onProgress) return work();
+  const beat = setInterval(onProgress, toolHeartbeatMs);
+  (beat as { unref?: () => void }).unref?.();
+  try { return await work(); } finally { clearInterval(beat); }
 }

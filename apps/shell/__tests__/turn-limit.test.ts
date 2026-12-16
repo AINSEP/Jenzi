@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { defaultTurnLimitMinutes, startTurnWatchdog, turnLimitMs } from '../server/turn-limit';
+import { defaultTurnLimitMinutes, startTurnWatchdog, turnLimitMs, whileToolRuns } from '../server/turn-limit';
 
 test('a chat turn is limited to 30 minutes by default', () => {
   expect(defaultTurnLimitMinutes).toBe(30);
@@ -32,6 +32,8 @@ test('progress extends the idle window but cannot move the absolute turn deadlin
   }
 });
 
+const idleLimit = 3 * 60_000;
+
 test('silence aborts an idle turn while a finished turn ignores late activity', () => {
   vi.useFakeTimers();
   const options = { requestSignal: new AbortController().signal, turnLimit: turnLimitMs({}) };
@@ -40,12 +42,32 @@ test('silence aborts an idle turn while a finished turn ignores late activity', 
   try {
     done.stop();
     done.onProgress();
-    vi.advanceTimersByTime(180_000);
+    vi.advanceTimersByTime(idleLimit - 1);
+    expect(idle.signal.aborted).toBe(false);
+    vi.advanceTimersByTime(1);
     expect(idle.signal.reason.message).toMatch(/no progress for three minutes/);
     expect(done.signal.aborted).toBe(false);
   } finally {
     idle.stop();
     done.stop();
+    vi.useRealTimers();
+  }
+});
+
+test('a Jenzi tool still running (an npm test, an install, an owner card) keeps the turn alive until it settles', async () => {
+  vi.useFakeTimers();
+  const turn = startTurnWatchdog({ requestSignal: new AbortController().signal, turnLimit: turnLimitMs({}) });
+  try {
+    let finish!: (value: string) => void;
+    const running = whileToolRuns(turn.onProgress, () => new Promise<string>(resolve => { finish = resolve; }));
+    vi.advanceTimersByTime(4 * idleLimit);
+    expect(turn.signal.aborted).toBe(false);
+    finish('done');
+    await expect(running).resolves.toBe('done');
+    vi.advanceTimersByTime(idleLimit);
+    expect(turn.signal.reason.message).toMatch(/no progress/);
+  } finally {
+    turn.stop();
     vi.useRealTimers();
   }
 });
