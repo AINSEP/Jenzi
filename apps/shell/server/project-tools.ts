@@ -625,7 +625,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (creating.has(scope)) throw new BadRequest('This turn already started creating an app. Check the app list before retrying.');
     creating.add(scope);
     try {
-      const files = await planFeature(snapshot.files, input.files, await expo.goModules());
+      const files = await planFeature(snapshot.files, input.files);
       const faces = appFaces('react', files);
       const phone = faces.mobile ? await structureFor('mobile-ui') : '';
       const app = await apps.create(name, 'react', async (newId, root) => {

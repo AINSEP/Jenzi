@@ -3,8 +3,8 @@ import { ToolInputError } from '@jini-ai/core';
 import { build, type Loader } from 'esbuild';
 import { appFaces, facesManifestPath, isEditableSourcePath, sourceLayout, type Files } from '../src/shared/contracts.ts';
 import { createFacePlanner } from './add-face.ts';
-import { isExpoGoImport } from '@jenzi/preview/server';
-import { appFacesFiles, corePorts, expoDependencies } from './starter.ts';
+import { coreImportError, isCorePlatformImport } from '@jenzi/preview/server';
+import { appFacesFiles, corePorts } from './starter.ts';
 import { agentWriteBatchError, maxAgentBatchFiles } from './write-batch.ts';
 
 export const moveFeatureCapability = {
@@ -60,13 +60,17 @@ function selectFiles(source: Files, mappings: unknown): Files {
 // Match the managed React preview's extension order so the graph we validate is the graph it builds.
 const extensions = ['.jsx', '.js', '.tsx', '.ts', '.css', '.json'];
 
-/** Resolve only inside the selected virtual files. No project imports can reach the host filesystem. */
-function featureImport(files: Files, importer: string, path: string, mobile: boolean, expoGo: ReadonlySet<string>) {
+/**
+ * Resolve relative imports only inside the selected virtual files, so no project import reaches the host filesystem.
+ * Package imports stay external: the new app's package.json, Metro and Vite decide whether a package exists.
+ * core/ keeps the shared architecture rule (no platform runtime), the same rule the preview bundlers apply.
+ */
+function featureImport(files: Files, importer: string, path: string, mobile: boolean) {
   const core = importer.startsWith('core/');
   if (!path.startsWith('.')) {
-    const allowed = core ? path === 'react' : mobile ? Object.hasOwn(expoDependencies, path) || isExpoGoImport(expoGo, path) : !path.startsWith('/');
-    if (allowed) return { path, external: true };
-    return invalid(`Unsupported import ${path} in ${importer}. Keep platform code in its own face.`);
+    if (path.startsWith('/')) return invalid(`Use a relative or package import instead of ${path} in ${importer}.`);
+    if (core && isCorePlatformImport(path)) return invalid(coreImportError(path));
+    return { path, external: true };
   }
   const relative = posix.join(posix.dirname(importer), path);
   const candidates = [relative, ...extensions.map(ext => relative + ext), ...extensions.map(ext => relative + '/index' + ext)];
@@ -78,14 +82,14 @@ function featureImport(files: Files, importer: string, path: string, mobile: boo
 }
 
 /** Parse each entry's actual import graph with esbuild. This checks the split, not a native Metro build. */
-async function reachable(files: Files, entry: string, expoGo: ReadonlySet<string>) {
+async function reachable(files: Files, entry: string) {
   const loaded = new Set<string>();
   if (!Object.hasOwn(files, entry)) return invalid(`Include the entry screen ${entry}.`);
   try {
     const result = await build({ entryPoints: [entry], outdir: 'feature', bundle: true, write: false, format: 'esm',
       logLevel: 'silent', metafile: true, plugins: [{ name: 'feature', setup(builder) {
         builder.onResolve({ filter: /.*/ }, ({ path, importer, kind }) => kind === 'entry-point'
-          ? { path: entry, namespace: 'feature' } : featureImport(files, importer, path, entry === phoneEntry, expoGo));
+          ? { path: entry, namespace: 'feature' } : featureImport(files, importer, path, entry === phoneEntry));
         builder.onLoad({ filter: /.*/, namespace: 'feature' }, ({ path }) => {
           loaded.add(path);
           return { contents: files[path]!, loader: (path.endsWith('.js') ? 'jsx' : posix.extname(path).slice(1)) as Loader };
@@ -101,11 +105,11 @@ async function reachable(files: Files, entry: string, expoGo: ReadonlySet<string
 }
 
 /** Build a bounded, dependency-closed feature from the selected files and fresh Jenzi scaffolds. */
-export async function planFeature(source: Files, mappings: unknown, expoGo: ReadonlySet<string>) {
+export async function planFeature(source: Files, mappings: unknown) {
   const files = selectFiles(source, mappings);
   const paths = Object.keys(files);
-  const web = await reachable(files, webEntry, expoGo);
-  const mobile = paths.some(path => path.startsWith('mobile/src/')) ? await reachable(files, phoneEntry, expoGo) : undefined;
+  const web = await reachable(files, webEntry);
+  const mobile = paths.some(path => path.startsWith('mobile/src/')) ? await reachable(files, phoneEntry) : undefined;
   if (!paths.some(path => /^core\/.+\.[jt]s$/.test(path) && web.has(path) && (!mobile || mobile.has(path)))) {
     return invalid('Each face must import the same shared rule from core/.');
   }

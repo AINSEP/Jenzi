@@ -94,14 +94,12 @@ it.each([
   expect(() => planFaceAddition('react', withCore, 'mobile', screens)).toThrow(message);
 });
 
-it('lets a phone screen import any Expo Go package the staged SDK lists, such as expo-glass-effect', async () => {
+it('lets a phone screen import Expo packages such as expo-glass-effect; Metro decides whether the app has them', async () => {
   const source = {
     'core/mix.ts': 'export const mix = 1;\n',
     'web/src/App.jsx': "import { mix } from '../../core/mix';\nexport default function App() { return mix; }\n",
     'mobile/src/App.tsx': "import { mix } from '../../core/mix';\nimport { GlassView } from 'expo-glass-effect';\nimport { useAudioPlayer } from 'expo-audio';\nexport default function App() { return [mix, GlassView, useAudioPlayer]; }\n",
   };
   const files = Object.keys(source).map(path => ({ from: path, path }));
-  await expect(planFeature(source, files, new Set(['expo-glass-effect', 'expo-audio']))).resolves.toHaveProperty(['mobile/src/App.tsx']);
-  // The same import fails before the SDK is staged or when Expo does not list the package.
-  await expect(planFeature(source, files, new Set(['expo-audio']))).rejects.toThrow(/expo-glass-effect/);
+  await expect(planFeature(source, files)).resolves.toHaveProperty(['mobile/src/App.tsx']);
 });
