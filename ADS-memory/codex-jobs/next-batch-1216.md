@@ -16,3 +16,11 @@ the false block, remove the rule, and show the test pass. Rules that live in Jin
 
 ## 2. App version history keeps only the current version
 See ADS-memory/TASKS.md (12-15, for Codex).
+
+## 3. One approval card for many packages, shown inside the chat
+Owner 12-16: adding Kuinetic to Stillwave raised five approval popups in a row, one per peer package, each over the whole window.
+- Why one per package: `workspace.add_package` takes one package (apps/shell/server/project-tools.ts:132), so the AI calls it once per package and each call mints its own card.
+- Why a popup: `ToolConfirmationCard` (features/chat/src/react/tool-confirmation.tsx) is a modal `<dialog>` over the window, not a card in the chat transcript.
+- Fix: let add_package take a list of packages and show ONE card with a checkbox per package (all checked), Approve and Deny, and an "Something else" choice that sends the owner's typed note back to the AI. Reuse Jini, do not hand-roll: `@jini-ai/mcp/tools/ask-choice` (multiSelect + actions, bound answer tickets) and `@jini-ai/chat` core/ag-ui/approval-cards (inline approval cards). Install only the checked packages in one npm run.
+- Show the card inline in the chat where the AI asked, not as a modal. Apply the same inline card to the other approvals (delete files, terminal, Expo build) unless a reason to keep the modal is written down.
+- Failing test first: an AI turn that needs three packages raises exactly one card; unchecking one installs the other two.
