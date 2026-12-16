@@ -1,0 +1,40 @@
+# Open bugs, 2026-12-16
+
+ORDER (owner 12-16): build the dev-mode agent door FIRST (items 16-17: any outside agent can chat with the running app, answer cards and drive the desktop window; on by default in dev only). Design asked of jini-7a. Then Codex fixes the rest.
+
+(Owner asked for the full list before the next Codex batch; do not start Codex until the owner says)
+
+Each fix: failing test first, 5 Whys with a Root: line, no local tsc (tsrs + scoped oxlint only; full checks in CI).
+
+## A. Phone apps (Expo Go)
+1. Two copies of react-native-worklets/reanimated in one bundle: Stillwave on Android red-screens "[Worklets] Tried to synchronously call a Remote Function". @expo/ui resolves the SDK copy, kuinetic resolves the app's deps/node_modules copy (metro config puts app_modules first, features/preview/src/server/expo-phone.ts:84). Fix: packages Expo Go ships (bundledNativeModules) resolve only from the shared SDK copy; add_package does not install them into app deps.
+2. iPhone Expo Go: "UNIQUE constraint failed: updates.scope_key, updates.commit_time". Suspect: every Jenzi phone app has slug "jenzi-expo-app", so Expo Go mixes their update records. Fix: a unique slug per app.
+3. Phone scaffold overwrites the app's own app.json/package.json/index.js parts (plugins, permissions, scheme, icons lost), expo-phone.ts:63-73.
+4. Stillwave Android: no button responds (suspect a full-screen Expo UI Host, NowPlaying.tsx:17). Recheck after #1.
+5. Stillwave Library shows 1 of 4 tracks (Expo UI layout).
+6. Both-type (linked) apps stage from the linked-sdk template lockfile and may lack the Expo Go packages.
+7. The "Download Expo for Phone?" card says Download when it is updating an older copy.
+8. Nothing runs a Jenzi app on a phone before the owner: the cloud phone test (phone-qa.yml) has not passed on iPhone yet.
+
+## B. Approvals and chat
+9. Approval cards open as a popup (modal dialog, features/chat/src/react/tool-confirmation.tsx), not inside the chat like Tovu. All approvals move inline.
+10. One card per package (add_package takes one). One card with a checkbox per package plus "Something else" (next-batch-1216.md item 3).
+11. The chat's running "total time" clock was dropped (Jini ChatPane has no in-progress slot).
+
+## C. Tools Jenzi's assistant is missing
+12. Remove, update and list packages (add only today).
+13. Screenshot and click through the web preview.
+14. Screenshot of the phone screen.
+15. Start the phone preview, and restart it with a cleared Metro cache.
+
+## D. Outside agents cannot test Jenzi
+16. Jenzi's MCP bridge is per chat run, for its own agents only (apps/shell/server/daemon-http.ts). No outside MCP/A2A way to send a chat message, read the reply or answer a card. Tovu (tovu-61, 12-16) has none either: outside agents drive the real chat UI with Playwright/CDP (development/e2e/journeys/assistant-live.pins.journey.ts, development/scripts/dev-desktop.mjs:75), plain class selectors, a fake model server for fixed replies. An outside-agent chat MCP/A2A would be new Jini work for both apps (owner to decide).
+17. Owner decision 12-16: Jenzi starts with the debug port open by default (loopback only), so Claude/Codex can drive it like the e2e tests do (JENZI_CDP_PORT, apps/shell/desktop.mjs:55).
+
+## E. Other
+18. App version history keeps only the current version (Stillwave history/manifests has 1 file).
+19. Kuinetic's phone animations were never tested on a device, and the package has no short agent guide (llms.txt); agents read dist files instead.
+20. Restriction removal (gatekeeper agent): built, CI not passed yet. Each docs push cancels the branch CI (cancel-in-progress), so batch doc commits.
+
+## Agent door design (jini-7a, 12-16; waiting on the owner's go)
+@jini-ai/mcp ./agent-door subpath + `jini-mcp door` stdio shim. MCP over streamable HTTP on the app's loopback daemon. Tools: chat.send/read/list, approvals.list/answer (same confirmation port as the card buttons), ui.navigate/click/type/read/snapshot/screenshot (renderer page tools via @jini-ai/agentic model-context, no CDP). Apps implement a port: sendChat, readEvents(runId,cursor), listApprovals, answerApproval. Gating: agentDoor on in dev builds, off in prod (explicit opt-in, locked). Always a per-launch bearer token in a 0600 agent-door.json in the app data dir; every action traced as door:<client>; the host can bar approval kinds. A2A agent card later (~200 lines); the existing jini mailbox covers local Claude/Codex. Size: Jini ~1.8-2.5K lines, ~1 day of Codex in 3 units; each app ~150-250 lines. JENZI_CDP_PORT stays for e2e only.
