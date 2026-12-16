@@ -28,7 +28,10 @@ it('bundles a private phone entry, resolves Expo UI and web variants, and keeps 
     });
     for (const marker of ['web-view', 'expo-host-web', 'web-screen']) expect(html).toContain(marker);
     expect(html).not.toMatch(/wrong-host|wrong-screen/);
-    for (const name of ['jenzi-phone-entry', 'jenzi-phone-launcher', 'not-allowed', 'node:fs', '../../web/src/App']) {
+    // Owner 2026-12-16: any package the SDK has bundles (no allowlist); a missing one fails with the bundler's own error.
+    expect(await capture("import { value } from 'not-allowed'; export default () => value;")).toContain('host-only');
+    await expect(capture("import 'not-installed-anywhere'; export default () => null;")).rejects.toThrow(/not-installed-anywhere/);
+    for (const name of ['jenzi-phone-entry', 'jenzi-phone-launcher', '../../web/src/App']) {
       await expect(capture(`import '${name}'; export default () => null;`, { 'web/src/App.tsx': 'export {};' }))
         .rejects.toThrow('Unsupported Expo web import: ' + name);
     }

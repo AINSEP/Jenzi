@@ -3,12 +3,14 @@ import { build, type Loader } from 'esbuild';
 import { ToolInputError } from '@jini-ai/core';
 import { coreImportError, isCorePlatformImport } from './core-boundary.ts';
 
-const allowed = /^(?:react|react\/jsx-runtime|react\/jsx-dev-runtime|react-native|react-native-safe-area-context|@expo\/ui)$/;
+// Jenzi's own synthetic module names. Any other bare import is a package: the SDK's node_modules decides (owner 2026-12-16).
+const internal = /^jenzi-phone-(?:entry|launcher)$/;
+const isPackage = (path: string) => !internal.test(path) && !path.startsWith('.') && !path.startsWith('/');
 const extensions = ['.web.tsx', '.web.ts', '.web.jsx', '.web.js', '.tsx', '.ts', '.jsx', '.js', '.json'];
 
 /**
- * Build the app's actual Expo screen for a phone-sized browser. Resolve only editable virtual
- * modules and the host's pinned React Native Web runtime, never app config, plugins or scripts.
+ * Build the app's actual Expo screen for a phone-sized browser. Resolve the app's virtual modules and packages from
+ * the installed SDK with React Native Web, never app config, plugins or scripts.
  */
 export async function expoWebCapture({ files, modules, entry, core, screen }: {
   files: Record<string, string>; modules: string; entry: string; core: string; screen?: string;
@@ -35,7 +37,7 @@ export async function expoWebCapture({ files, modules, entry, core, screen }: {
       builder.onResolve({ filter: /.*/, namespace: 'phone' }, ({ path, importer, kind }) => {
         const shared = importer.startsWith(core);
         if (shared && isCorePlatformImport(path)) return { errors: [{ text: coreImportError(path) }] };
-        if (allowed.test(path)) return builder.resolve(path, { kind, resolveDir: dirname(modules) });
+        if (isPackage(path)) return builder.resolve(path, { kind, resolveDir: dirname(modules) });
         const local = posix.join(posix.dirname(importer), path);
         if (path.startsWith('.') && (local.startsWith(core) || !shared && local.startsWith(root))) {
           const candidates = [local, ...extensions.map(ext => local + ext), ...extensions.map(ext => local + '/index' + ext)];
