@@ -5,6 +5,32 @@ import { test } from 'node:test';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
+test('a custom test script without conventionally named files still requires review and reports the real exit', async t => {
+  const f = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+  const { id } = await f.call('apps.create', { name: 'Explicit checks', platform: 'vue' });
+  const root = join(f.profile, id, 'files');
+  const { files } = await f.call('workspace.read_source', { id });
+  const pkg = JSON.parse(files['package.json']);
+  pkg.scripts.test = 'node src/verify.js';
+  await writeFile(join(root, 'package.json'), JSON.stringify(pkg));
+  await writeFile(join(root, 'src/verify.js'), "console.error('fixture verification failed'); process.exitCode = 1;");
+  const toolId = 'workspace.run_tests';
+  const run = async decision => {
+    const outcome = await f.turn([{ toolId, input: {} }], id, { onApproval: ({ html }) => {
+      assert.match(html, /node src\/verify\.js/);
+      return decision;
+    } });
+    assert.equal(outcome.approvals, 1);
+    return toolOutput(outcome.results[0], toolId);
+  };
+  assert.equal((await run('deny')).status, 'declined');
+  const failed = await run('approve');
+  assert.equal(failed.status, 'failed');
+  assert.match(failed.message, /fixture verification failed/);
+  await writeFile(join(root, 'src/verify.js'), "import assert from 'node:assert/strict'; assert.equal(1 + 1, 2);");
+  assert.equal((await run('approve')).status, 'passed');
+});
+
 test('saved app tests require one owner decision per revision in Workbench and chat', { timeout: 120_000 }, async t => {
   const f = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
   const { id } = await f.call('apps.create', { name: 'Reviewed app', platform: 'react' });

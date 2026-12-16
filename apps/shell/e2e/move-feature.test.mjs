@@ -66,6 +66,20 @@ test('Stillwave extraction creates one independent Both app and keeps the old wo
   proveTool(t, toolId, 'workspace');
 });
 
+test('both extracted faces can use the same unchanged platform-neutral rule with a .tsx extension', async t => {
+  const { fx, id, original, input } = await stillwave(t);
+  const mappings = [{ ...files[0], path: 'core/mix.tsx' }, files[1], files[2]];
+  const { results } = await fx.turn([{ toolId, input: { ...input, files: mappings } }], id);
+  const created = toolOutput(results[0], toolId);
+  assert.notEqual(created.id, id);
+  const { files: extracted } = await fx.call('workspace.read_source', { id: created.id });
+  assert.equal(extracted['core/mix.tsx'], original.files['src/mix.ts']);
+  assert.equal(extracted['web/src/App.jsx'], web);
+  assert.equal(extracted['mobile/src/App.tsx'], mobile);
+  assert.doesNotMatch(JSON.stringify(extracted), /calendar only/);
+  assert.deepEqual(await fx.call('workspace.read_source', { id }), original);
+});
+
 test('a failed extraction never publishes a partial app or edits the source', { timeout: 90_000 }, async t => {
   const { fx, id, original, input } = await stillwave(t);
   const requests = [

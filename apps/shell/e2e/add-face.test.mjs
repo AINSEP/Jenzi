@@ -5,6 +5,58 @@ import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 
+test('adding a phone face accepts a real dynamic import of the shared web rule', async t => {
+  const f = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+  const { id } = await f.call('apps.create', { name: 'Dynamic greeting', platform: 'react' });
+  const read = () => f.call('workspace.read_source', { id });
+  const original = {
+    'core/greeting.ts': 'export const greeting = "Shared greeting";',
+    'web/src/App.jsx': "import { greeting } from '../../core/greeting'; export default function App(){ return <h1>{greeting}</h1>; }",
+  };
+  await f.call('workspace.write_files', { id, revision: (await read()).revision, files: original });
+  const path = 'mobile/src/App.tsx';
+  const content = [
+    "import { useState, useEffect } from 'react';",
+    "import { Text } from 'react-native';",
+    'export default function App() {',
+    "  const [title, setTitle] = useState('');",
+    "  useEffect(() => { void import('../../core/greeting').then(m => setTitle(m.greeting)); }, []);",
+    '  return <Text>{title}</Text>;',
+    '}',
+  ].join('\n');
+  const toolId = 'apps.add_face';
+  const { results } = await f.turn([{ toolId, input: { id, face: 'mobile', files: [{ path, content }] } }], id);
+  assert.deepEqual(toolOutput(results[0], toolId).faces, { web: true, mobile: true });
+  const { files } = await read();
+  assert.equal(files[path], content);
+  for (const [file, body] of Object.entries(original)) assert.equal(files[file], body);
+});
+
+test('adding a phone face preserves the owner’s start command and compatible React range', async t => {
+  const f = await actionFixture(t, { sandbox: true });
+  const { id } = await f.call('apps.create', { name: 'Existing web commands', platform: 'react' });
+  const read = () => f.call('workspace.read_source', { id });
+  const web = await f.call('workspace.write_files', { id, revision: (await read()).revision, files: {
+    'web/src/App.jsx': 'export default function App(){ return <h1>Existing</h1>; }',
+    'core/rule.ts': 'export const value = 1;',
+  } });
+  const manifest = JSON.parse(web.files['package.json']);
+  manifest.scripts.start = 'vite web --host 127.0.0.1';
+  manifest.scripts.test = 'node --test --test-reporter=spec';
+  manifest.dependencies.react = '^' + manifest.dependencies.react;
+  await writeFile(join(f.profile, id, 'files/package.json'), JSON.stringify(manifest));
+  const before = await read();
+  await f.call('apps.add_face', { id, face: 'mobile' });
+  const after = await read();
+  const next = JSON.parse(after.files['package.json']);
+  assert.equal(next.scripts.start, manifest.scripts.start);
+  assert.equal(next.scripts.test, manifest.scripts.test);
+  assert.equal(next.dependencies.react, manifest.dependencies.react);
+  assert.ok(next.dependencies.expo && after.files['mobile/index.js']);
+  await f.call('apps.remove_added_face', { id, revision: after.revision });
+  assert.deepEqual((await read()).files, before.files);
+});
+
 test('Greeting grows in either direction, keeping its original face and shared code', { timeout: 90_000 }, async t => {
   const f = await actionFixture(t, { sandbox: true });
   for (const platform of ['react', 'expo']) {

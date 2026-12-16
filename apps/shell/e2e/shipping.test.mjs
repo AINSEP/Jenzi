@@ -566,6 +566,45 @@ test('publishes the approved static revision and reports only verified live', { 
   for (const tool of [planTool, publish, 'shipping.publish_status']) proveTool(t, tool, 'workspace');
 });
 
+for (const platform of ['react', 'vue']) {
+  test(`private ${platform} backup keeps app-owned manifest and HTML in the approved fake GitHub tree`, async t => {
+    const { fx, id: webId, github, githubToken } = await fixture(t);
+    const id = platform === 'react' ? webId : (await fx.call('apps.create', { platform, name: 'Vue backup' })).id;
+    const read = () => fx.call('workspace.read_source', { id });
+    if (platform === 'react') {
+      await fx.call('workspace.write_files', { id, revision: (await read()).revision, files: entry('Archive') });
+    }
+    const root = join(fx.profile, id, 'files');
+    const { files } = await read();
+    const html = platform === 'react' ? 'web/index.html' : 'index.html';
+    const manifest = JSON.parse(files['package.json']);
+    manifest.scripts.verify = 'node --version';
+    await writeFile(join(root, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
+    await writeFile(join(root, html), '<!-- owner markup -->\n' + files[html]);
+    await writeFile(join(root, '.env'), 'TOKEN=' + githubToken);
+    const saved = await read();
+    github.folder = 'jenzi-' + id;
+    github.state.tip = 'a'.repeat(40);
+    await fx.call('shipping.credential_save', { id, providerId: 'github', repository: repo });
+    const outcome = await fx.turn([
+      { toolId: 'shipping.push_plan', input: {}, read: true },
+      { toolId: 'shipping.push', input: { planId: '$step0.planId' } },
+    ], id, { onApproval: () => {
+      assert.deepEqual(github.writeRoutes(), []);
+      return 'approve';
+    } });
+    assert.equal(outcome.approvals, 1);
+    assert.equal(toolOutput(outcome.results[1], 'shipping.push').commitSha, github.commitSha);
+    const uploaded = path => github.files.get(github.folder + '/' + path)?.toString();
+    assert.equal(JSON.parse(uploaded('jenzi-source.json')).revision, saved.revision.revisionId);
+    assert.equal(uploaded(html), saved.files[html]);
+    assert.deepEqual(JSON.parse(uploaded('package.json')), manifest);
+    assert.equal(uploaded('.env'), undefined);
+    assert.ok([...github.files.values()].every(bytes => !bytes.includes(githubToken)));
+    assert.deepEqual(github.unexpected, []);
+  });
+}
+
 for (const kind of ['linked', 'add-mobile', 'expo']) {
   test(`GitHub commits all approved ${kind} sources through the fake transport`, { timeout: 180_000 }, async t => {
     const { fx, id: webId, github, githubToken } = await fixture(t);
