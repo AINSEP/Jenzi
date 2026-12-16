@@ -194,3 +194,12 @@ export function useLocalAgentInventory(enabled: boolean) {
   const firstAvailable = current?.rows.find(row => row.installed)?.id;
   return { inventory, pending: current?.pending, unavailable, unsupported, firstAvailable };
 }
+
+/** The Jini tab rechecks discovery when the port changes. Only a matching committed key (not the draft) enables it. */
+export function useExecutionPort(inventory: ReturnType<typeof useLocalAgentInventory>['inventory'],
+  listModels: ReturnType<typeof useByokModelDiscovery>) {
+  return useMemo(() => ({
+    ...inventory, testConnection: providerProbes.testConnection,
+    ...(listModels ? { listModels } : {}),
+  }), [inventory, listModels]);
+}

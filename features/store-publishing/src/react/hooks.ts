@@ -21,3 +21,8 @@ export function useStore(request: (input: Record<string, string>) => Promise<Sto
   useEffect(() => { void send('status'); return () => { sequence.current++; }; }, []);
   return { view, busy, error, send };
 }
+
+/** The key field is a React key for the selected store, so it is never replayed on render. */
+export function useStoreKey() {
+  return useRef<HTMLInputElement>(null);
+}

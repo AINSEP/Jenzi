@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AppPlatform, AppSummary } from '../contract';
 
 export interface AppsPort {
@@ -6,6 +6,17 @@ export interface AppsPort {
   create(name: string, platform: AppPlatform): Promise<AppSummary>;
   rename(id: string, name: string): Promise<AppSummary>;
   remove(id: string): Promise<unknown>;
+}
+
+/** The New app button returns focus after Cancel, and the name field opens ready to type. */
+export function useAppsPageControls() {
+  const createButton = useRef<HTMLButtonElement>(null);
+  const prepareNameField = useCallback((input: HTMLInputElement | null) => {
+    if (!input) return;
+    input.maxLength = 80;
+    input.focus();
+  }, []);
+  return { createButton, prepareNameField };
 }
 
 export function useApps({ port, openApp, route }: { port: AppsPort; openApp: (id: string) => void; route: string }) {

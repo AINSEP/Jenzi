@@ -1,11 +1,6 @@
-import { useEffect, useState } from 'react';
 import { Notice } from '@jini-ai/ui-kit/react';
-import type { CloudflareConnection, CloudflareStatus } from '../receipt';
-
-export type CloudflarePort = {
-  connection(signal: AbortSignal): Promise<{ connection?: CloudflareConnection; writable: boolean; targets: { id: string; label: string }[] }>;
-  save(input: { accountId: string; project: string; revision: number }): Promise<CloudflareConnection>;
-};
+import type { CloudflareStatus } from '../receipt';
+import { useCloudflarePages, type CloudflarePort } from './hooks.ts';
 const phases: Record<CloudflareStatus['phase'], string> = {
   none: 'No Cloudflare deployment recorded.', cancelled: 'Publication cancelled.', running: 'Publishing the approved build…',
   reconcile: 'Deployment unconfirmed. Check status before another publish.', uploaded: 'Uploaded, not verified live.',
@@ -13,32 +8,8 @@ const phases: Record<CloudflareStatus['phase'], string> = {
 };
 
 export function CloudflarePages({ port, receipt }: { port: CloudflarePort; receipt?: CloudflareStatus }) {
-  const [metadata, setMetadata] = useState<Awaited<ReturnType<CloudflarePort['connection']>>>();
+  const { metadata, error, busy, save } = useCloudflarePages(port);
   const result = receipt;
-  const [error, setError] = useState<string>();
-  const [busy, setBusy] = useState(false);
-  const [load] = useState(() => port.connection);
-  useEffect(() => {
-    const controller = new AbortController();
-    load(controller.signal).then(setMetadata, () => {
-      if (!controller.signal.aborted) setError('Cloudflare Pages settings could not be loaded.');
-    });
-    return () => controller.abort();
-  }, [load]);
-
-  async function save(form: HTMLFormElement) {
-    if (busy || !metadata) return;
-    setBusy(true);
-    setError(undefined);
-    try {
-      const fields = new FormData(form);
-      const connection = await port.save({ accountId: String(fields.get('accountId')).trim(),
-        project: String(fields.get('project')).trim(), revision: metadata.connection?.revision ?? 0 });
-      setMetadata({ ...metadata, connection });
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not complete the Cloudflare Pages request.');
-    } finally { setBusy(false); }
-  }
   const saved = metadata?.connection;
   return <section aria-labelledby="ship-cloudflare" className="site-transfer">
     <h2 id="ship-cloudflare" className="site-transfer-subtitle">Cloudflare Pages</h2>

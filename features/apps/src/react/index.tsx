@@ -1,9 +1,9 @@
-import { useCallback, useId, useRef, type ComponentType, type ReactNode } from 'react';
+import { useId, type ComponentType, type ReactNode } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
 import { SiteCard } from '@jini-ai/ui/site-card';
 import { Button, IconButton, TextField } from '@jini-ai/ui-kit/react';
 import { appKind, appKindLabels, summaryFaces, type AppPlatform } from '../contract';
-import type { useApps } from './hooks';
+import { useAppsPageControls, type useApps } from './hooks';
 
 export { useApps, type AppsPort } from './hooks';
 const platformOptions = [
@@ -53,12 +53,7 @@ export function AppsPage({ useAppsHook, appHref, Header }: {
   Header: ComponentType<{ title: string; description?: string; actions?: ReactNode }>;
 }) {
   const model = useAppsHook();
-  const createButton = useRef<HTMLButtonElement>(null);
-  const prepareNameField = useCallback((input: HTMLInputElement | null) => {
-    if (!input) return;
-    input.maxLength = 80;
-    input.focus();
-  }, []);
+  const { createButton, prepareNameField } = useAppsPageControls();
   return (
     <section className="jini-page overview-page apps-page">
       <Header title="Apps" description="Open a project or start a new React, Vue, or Expo app."

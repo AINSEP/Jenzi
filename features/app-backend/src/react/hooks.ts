@@ -3,6 +3,7 @@ import { formatIncidentCopy, isIncidentId } from '@jini-ai/core/errors/reporter'
 import { formatUserFacingError } from '@jini-ai/core';
 import type { AdminUser } from '@jini-ai/core/contracts/site/user-management-react';
 import { useLogin } from '@jini-ai/user-management/react';
+import type { AppBackendStatus } from '../index';
 
 type OwnerView = 'loading' | 'setup' | 'login' | 'owner' | 'unavailable';
 
@@ -129,4 +130,43 @@ export function useMembers(request: AdminRequest) {
     } finally { setBusy(false); }
   }
   return { emails, open, busy, error, add, show: () => { setError(''); setOpen(true); }, close: () => { setError(''); setOpen(false); } };
+}
+
+export type BackendControls = {
+  status: (signal?: AbortSignal) => Promise<AppBackendStatus>;
+  open: (signal?: AbortSignal) => Promise<string>;
+  enable: () => Promise<unknown>;
+  stop: () => Promise<unknown>;
+};
+
+/** Read the local backend once per app section, and let the owner start or stop it. */
+export function useBackendStatus({ appId, section, controls }: {
+  appId: string; section: string; controls: BackendControls;
+}) {
+  const [status, setStatus] = useState<AppBackendStatus>();
+  const [href, setHref] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  async function update(signal?: AbortSignal) {
+    if (signal?.aborted) return;
+    setFailed(false);
+    try {
+      const next = await controls.status(signal);
+      const target = next.state === 'ready' ? await controls.open(signal) : undefined;
+      if (!signal?.aborted) { setStatus(next); setHref(target); }
+    } catch { if (!signal?.aborted) setFailed(true); }
+  }
+  useEffect(() => {
+    const abort = new AbortController();
+    void update(abort.signal);
+    return () => abort.abort();
+  }, [appId, section]);
+  async function change() {
+    if (busy || !status) return;
+    setBusy(true);
+    try { await (status.state === 'ready' ? controls.stop() : controls.enable()); await update(); }
+    catch { setFailed(true); }
+    finally { setBusy(false); }
+  }
+  return { status, href, busy, failed, change };
 }

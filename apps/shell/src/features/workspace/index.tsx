@@ -1,10 +1,11 @@
-import { memo, useCallback, useMemo, useRef, type ComponentType, type ReactNode } from 'react';
+import { memo, type ComponentType, type ReactNode } from 'react';
 import { FileTree, formatRevisionTimestamp, RemixIcon, useFileTree } from '@jini-ai/ui';
 import { fileDiff, type DiffRow } from './file-diff';
 import { TabBar } from '@jini-ai/ui/tab-strip';
 import { Button, Dialog, TextField } from '@jini-ai/ui-kit/react';
 import { isEditableSourcePath, unverifiedUndoTitle, unverifiedUndoDescription, type AppSummary } from '../../shared/contracts';
-import { tabs, useAgentWorkspaceUpdate, useAppNameEditor, useCitedLines, useUndoDialog, type AgentWorkspaceUpdate, type useWorkspace } from './hooks';
+import { tabs, useAgentWorkspaceUpdate, useAppNameEditor, useCitedLines, useEditorGutter, useFilePaths, useShowPreview, useUndoDialog,
+  type AgentWorkspaceUpdate, type useWorkspace } from './hooks';
 
 type Model = ReturnType<typeof useWorkspace>;
 type View = typeof tabs[number];
@@ -19,23 +20,22 @@ const workbenchTabs = tabs.map((tab) => ({ id: tab, label: tab, icon: <RemixIcon
 
 const treeHooks = { useFileTree };
 
-/** Keep the gutter in sync with the native editor's vertical scroll. */
 function SourceEditor({ model, source, readOnly }: { model: Model; source: string; readOnly: boolean }) {
-  const gutter = useRef<HTMLPreElement>(null);
+  const { gutter, syncScroll } = useEditorGutter();
   const editor = useCitedLines(model.lines);
   const lineNumbers = source.split('\n').map((_, index) => index + 1).join('\n');
   return <div className="source-editor">
     <pre ref={gutter} aria-hidden="true">{lineNumbers}</pre>
     <textarea ref={editor} aria-label={`Editor for ${model.path}`} spellCheck={false} wrap="off"
       readOnly={readOnly || model.saving} value={source}
-      onScroll={(event) => { if (gutter.current) gutter.current.scrollTop = event.currentTarget.scrollTop; }}
+      onScroll={syncScroll}
       onChange={(event) => model.setDraft(event.target.value)} />
   </div>;
 }
 
 function Code({ model, EmptyPane }: { model: Model; EmptyPane: EmptyPane }) {
   const files = model.snapshot?.files;
-  const paths = useMemo(() => Object.keys(files ?? {}), [files]);
+  const paths = useFilePaths(files);
   const content = files?.[model.path];
   const readOnly = !isEditableSourcePath(model.path);
   const { loading } = model;
@@ -152,7 +152,7 @@ export function Workspace({ app, agentUpdate, renameApp, useWorkspaceHook, usePr
 }) {
   const model = useWorkspaceHook();
   const { onReply, setTab, phonePrompted } = model;
-  const showPreview = useCallback(() => setTab('Preview'), [setTab]);
+  const showPreview = useShowPreview(setTab);
   const preview = usePreview({ faceControls: model.faceControls, active: model.tab === 'Preview', phonePrompted,
     platform: model.snapshot?.platform ?? app.platform, showPreview });
   useAgentWorkspaceUpdate({ agentUpdate, onReply });
