@@ -7,6 +7,8 @@ Ports: studio `:5273` · admin `:5373` · server `:5473`.
 
 ---
 
+- [ ] Codex batch 12-15 (owner OK): Jenzi takes agents/models/BYOK providers from Jini (Hermes etc. in Local CLI), FileTree 0.7.23, land Savant PRs #5/#6 onto live branch, Check code real type check, old real fixes. Brief ADS-memory/codex-jobs/jenzi-jini-dynamic-1215.md; audit ADS-memory/.local-artifacts/hardcoded-audit-1215/findings.md.
+
 ## Now (2026-12-10): Web, Mobile or Both apps (branch `jenzi/backlog-1210`)
 Spec: `ADS-memory/specs/web-mobile-both/spec.md`. The owner approved it on 2026-12-10. Claude builds each step, and Codex checks it.
 - [ ] Slice 1: kind label, Preview by kind, Expo row only for phone apps, remove the Expo web export.
@@ -683,3 +685,7 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
 - Owner rule 12-10: AI under test = Sonnet 5.5 medium; Codex may run tests, Claude builds fixes.
 
 - [ ] (owner 12-14) Once the Codex job jenzi-fast-apps-1214 comes back, a PEER session (not Coordinator cf7bdc7f) runs a live demo of the per-app checks (tests, style checks, oxlint, tsrs, complexity, no cycles) on an app.
+- [ ] (12-15, for Codex) App version history keeps only the current version: Stillwave history/manifests has 1 file, so the owner has nothing older to restore. The subagent says the Jini revision store prunes everything outside each short-lived open's in-memory history. Unverified: find the store, confirm with a failing test, and fix it, or file it to the Jini inbox if the cause is in Jini. Related: 25e32ab makes engine edits record changes from now on.
+- [ ] (12-15 night) Claude stopped for credits. Backlog: ADS-memory/bugs-open-1215.md; combined list: Jini/ADS-memory/.local-artifacts/handoff/overnight-candidates-1215.md. Phone QA (777f3d4, run 49743558407) unproven; owner wants glass screenshots on qa/phone-screenshots. phone-qa.yml was pushed straight to main (d66421d) without approval.
+- 2026-12-16: when the gatekeeper-removal work is pushed, lift the hold on Savant jenzi item 21 (redo of PR 10, the project-tools split) by deleting the `[hold: …]` part of its heading in /Users/la/Programming/Jini/ADS-memory/.local-artifacts/handoff/savant-overnight-1214/jenzi.md.
+- [ ] (owner 12-16) Next Codex batch is collecting in ADS-memory/codex-jobs/next-batch-1216.md (item 1: Codex independently re-checks for unnecessary restrictions after the Opus gatekeeper agent). Send only after the iPhone cloud run works.
