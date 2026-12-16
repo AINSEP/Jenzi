@@ -83,8 +83,10 @@ function noteReceipt(turn: ActiveTurn, path: string, after: string | null, unver
   else turn.observed[path] = after;
 }
 
-function noteShellChanges(turn: ActiveTurn, files: Files) {
-  for (const { path, after } of changedFiles(turn.observed, files)) noteReceipt(turn, path, after, true);
+function noteUnverifiedChanges(turn: ActiveTurn, files: Files) {
+  const changes = changedFiles(turn.observed, files);
+  for (const { path, after } of changes) noteReceipt(turn, path, after, true);
+  return changes.length;
 }
 
 export function createTurnChanges(location: (id: string) => string, maxTreeBytes: number) {
@@ -116,7 +118,7 @@ export function createTurnChanges(location: (id: string) => string, maxTreeBytes
     if (!group) active.set(id, group = new Set());
     group.add(turn);
     const pending = new Map<string, Pending>();
-    function shellReceipt() {
+    function snapshotReceipt() {
       // A completion-only adapter may emit tool_use after the command ran.
       // Compare with the last source/receipt checkpoint, never claim authorship.
       const files: Files = {};
@@ -133,7 +135,7 @@ export function createTurnChanges(location: (id: string) => string, maxTreeBytes
         turn.untrackedNativeEdit = true;
         return;
       }
-      noteShellChanges(turn, files);
+      return noteUnverifiedChanges(turn, files);
     }
     return { turnId: turn.turnId, observeNativeTool(event: NativeToolEvent) {
       if (event.type === 'tool_use') {
@@ -150,10 +152,17 @@ export function createTurnChanges(location: (id: string) => string, maxTreeBytes
       // A command that exits nonzero can still have changed source.
       if (edit.kind === 'shell') {
         turn.pendingShells--;
-        return shellReceipt();
+        snapshotReceipt();
+        return;
       }
       if (event.isError !== false) return;
-      if (!edit.paths.length) turn.untrackedNativeEdit = true;
+      if (!edit.paths.length) {
+        // Capture a pathless patch now so reconciliation can distinguish these unverified
+        // bytes from a later save. Malformed paths or no observed change remain untracked.
+        const malformed = edit.fields.paths !== undefined && !Array.isArray(edit.fields.paths);
+        if (malformed || !snapshotReceipt()) turn.untrackedNativeEdit = true;
+        return;
+      }
       for (const rawPath of edit.paths) {
         const path = typeof rawPath === 'string' && rawPath ? relative(cwd, resolve(cwd, rawPath)) : '';
         const key = path.split(sep).join('/');
@@ -212,7 +221,7 @@ export function createTurnChanges(location: (id: string) => string, maxTreeBytes
       // saved batch only to its author. Other turns and the owner are foreign.
       // An unfinished command can have changed files before this save. Capture
       // those bytes separately so advancing the checkpoint doesn't lose them.
-      if (turn.pendingShells) noteShellChanges(turn, before);
+      if (turn.pendingShells) noteUnverifiedChanges(turn, before);
       reconcileDisk(turn, before, group.size === 1);
       for (const change of result.changes) observe(turn, change, turn.turnId === actor);
       turn.last = result.files;
@@ -231,7 +240,7 @@ export function createTurnChanges(location: (id: string) => string, maxTreeBytes
       source = await read();
       for (const running of group) {
         if (source.revision.generation < running.generation) continue;
-        if (running.pendingShells) noteShellChanges(running, source.files);
+        if (running.pendingShells) noteUnverifiedChanges(running, source.files);
         reconcileDisk(running, source.files, group.size === 1);
         running.last = source.files;
         running.observed = { ...source.files };
