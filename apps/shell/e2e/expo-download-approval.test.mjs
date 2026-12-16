@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { startShell } from '../server/start.mjs';
-import { expoDependencies } from '../server/starter.ts';
+import { expoDependencies, expoGoModules } from '../server/starter.ts';
 import { unseal } from './action-fixture.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';
 
@@ -25,8 +25,10 @@ test('cold Expo preview never starts npm until the owner confirms the download c
   await writeFile(join(bin, 'npm'), `#!${process.execPath}\n${[
     "import * as fs from 'node:fs';",
     `fs.appendFileSync(${JSON.stringify(receipt)}, JSON.stringify(process.argv.slice(2)) + '\\n');`,
-    `for (const name of ${JSON.stringify(Object.keys(expoDependencies))}) { fs.mkdirSync('node_modules/' + name, { recursive: true }); fs.writeFileSync('node_modules/' + name + '/package.json', JSON.stringify({ name, version: '0.0.0-fixture' })); }`,
+    `for (const name of ${JSON.stringify([...Object.keys(expoDependencies), ...expoGoModules])}) { fs.mkdirSync('node_modules/' + name, { recursive: true }); fs.writeFileSync('node_modules/' + name + '/package.json', JSON.stringify({ name, version: '0.0.0-fixture' })); }`,
     "fs.mkdirSync('node_modules/expo/bin', { recursive: true });",
+    // Real Expo ships this list; Jenzi reads each Expo Go package's version from it.
+    `fs.writeFileSync('node_modules/expo/bundledNativeModules.json', ${JSON.stringify(JSON.stringify(Object.fromEntries(expoGoModules.map(name => [name, '~1.0.0']))))});`,
     `fs.writeFileSync('node_modules/expo/bin/cli', ${JSON.stringify(`import * as fs from 'node:fs'; fs.appendFileSync(${JSON.stringify(expoReceipt)}, JSON.stringify(process.argv.slice(2)) + '\\n');`)});`,
   ].join('\n')}\n`, { mode: 0o700 });
   process.env.PATH = `${bin}:${isolatedPath}`;
@@ -86,7 +88,8 @@ test('cold Expo preview never starts npm until the owner confirms the download c
   // After approval the phone panel starts by itself (owner 12-10), so its button reads Stop or, if Expo stopped, Show.
   const show = page.locator('button:enabled').filter({ hasText: /^(?:Show|Stop) phone preview$/ }).first();
   await show.waitFor({ timeout: 15_000 });
-  assert.equal((await runs()).length, 1, 'One approval must run npm exactly once');
+  // One approval installs Expo, then the Expo Go packages at the versions Expo lists (two npm runs).
+  assert.equal((await runs()).length, 2, 'One approval must run npm once for Expo and once for its Expo Go packages');
   assert.equal((await call('workspace.build', { id })).status, 200);
   // A Mobile app has only its phone preview: no web artifact, and no Expo web export.
   const { body: warm } = await call('workspace.preview', { id });
@@ -97,6 +100,6 @@ test('cold Expo preview never starts npm until the owner confirms the download c
   const reloaded = await (await warmPreview).json();
   assert.deepEqual([reloaded.artifact, reloaded.needsExpoSdk], [null, undefined]);
   await show.waitFor({ timeout: 15_000 });
-  assert.equal((await runs()).length, 1, 'Warm builds must not download or ask again');
+  assert.equal((await runs()).length, 2, 'Warm builds must not download or ask again');
   assert.deepEqual((await calls(expoReceipt)).filter(args => args.includes('export')), [], 'Jenzi must not export the app for the web');
 });

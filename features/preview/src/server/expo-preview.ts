@@ -1,8 +1,9 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import type { ExpoHost, PreviewPortPlan } from './expo-host.ts';
 import { createExpoCache, dependenciesInstalled, exists, expoRegistry, waitForExpoLock } from './expo-cache.ts';
+import { expoGoDependencies } from './expo-go-modules.ts';
 import { createPhonePreview } from './expo-phone.ts';
 import { createLinkedPreview, type LinkedPreviewListeners } from './linked.ts';
 type Files = Record<string, string>;
@@ -17,7 +18,9 @@ const metroConfig = [
 
 /** Install the approved Expo SDK once and serve phone previews from it. Jenzi never exports Expo apps for the web. */
 export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(dataDir: string, shellOrigin: string, portPlan: PreviewPortPlan,
-  { expoAppFiles, expoFacesFiles, expoDependencies }: { expoAppFiles: Files; expoFacesFiles: Files; expoDependencies: Record<string, string> & { expo: string } },
+  { expoAppFiles, expoFacesFiles, expoDependencies, expoGoModules = [] }: {
+    expoAppFiles: Files; expoFacesFiles: Files; expoDependencies: Record<string, string> & { expo: string }; expoGoModules?: readonly string[];
+  },
   hostPorts: ExpoHost<Board>, linkedPreview?: LinkedPreviewListeners) {
   const { runPhone, isAppId } = hostPorts;
   const work = join(dataDir, 'expo');
@@ -29,7 +32,7 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
 
   const marker = join(sdk, '.installed');
   const installed = async () => await exists(marker) && await exists(join(sdk, 'node_modules', 'expo', 'bin', 'cli'))
-    && dependenciesInstalled(join(sdk, 'node_modules'), Object.keys(expoDependencies));
+    && dependenciesInstalled(join(sdk, 'node_modules'), [...Object.keys(expoDependencies), ...expoGoModules]);
 
   async function install(signal: AbortSignal) {
     if (await installed()) return;
@@ -37,14 +40,22 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
     await mkdir(sdk, { recursive: true });
     // An older SDK (before @expo/ui) stays unusable until this install finishes.
     await rm(marker, { force: true });
-    await writeFile(join(sdk, 'package.json'), JSON.stringify({ name: 'jenzi-expo-preview', private: true, dependencies: expoDependencies }));
-    const result = await execFileBuffered('npm', ['install', '--registry', expoRegistry, '--ignore-scripts', '--no-audit', '--no-fund', '--cache', join(work, 'npm-cache')], {
-      cwd: sdk, signal, timeout: 90_000,
-    });
-    if (!result.ok) {
-      const detail = result.error && 'code' in result.error && result.error.code === 'ENOENT'
-        ? 'Install Node.js with npm and make npm available on PATH.' : result.stderr.trim().slice(-1000) || result.error?.message;
-      throw new Error('Could not install Expo preview dependencies. ' + detail);
+    const npm = async (dependencies: Record<string, string>) => {
+      await writeFile(join(sdk, 'package.json'), JSON.stringify({ name: 'jenzi-expo-preview', private: true, dependencies }));
+      const result = await execFileBuffered('npm', ['install', '--registry', expoRegistry, '--ignore-scripts', '--no-audit', '--no-fund', '--cache', join(work, 'npm-cache')], {
+        cwd: sdk, signal, timeout: 180_000,
+      });
+      if (!result.ok) {
+        const detail = result.error && 'code' in result.error && result.error.code === 'ENOENT'
+          ? 'Install Node.js with npm and make npm available on PATH.' : result.stderr.trim().slice(-1000) || result.error?.message;
+        throw new Error('Could not install Expo preview dependencies. ' + detail);
+      }
+    };
+    await npm(expoDependencies);
+    if (expoGoModules.length) {
+      // Expo Go ships the native side of these. Install the JS packages at the versions the installed SDK lists.
+      const bundled = JSON.parse(await readFile(join(sdk, 'node_modules', 'expo', 'bundledNativeModules.json'), 'utf8'));
+      await npm({ ...expoDependencies, ...expoGoDependencies(bundled, expoGoModules) });
     }
     signal.throwIfAborted();
     await writeFile(marker, '');

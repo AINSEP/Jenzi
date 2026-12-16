@@ -56,6 +56,28 @@ export const expoDependencies = {
   '@expo/ui': '~58.1.0',
 };
 
+/**
+ * Public JS packages whose native side Expo Go already ships. Generated phone code imports these instead of calling
+ * requireNativeModule by raw name. Only names live here: the preview install reads each version from the staged
+ * expo/bundledNativeModules.json, as `npx expo install` does.
+ */
+export const expoGoModules = [
+  'expo-asset', 'expo-audio', 'expo-blur', 'expo-brightness', 'expo-clipboard', 'expo-constants', 'expo-crypto',
+  'expo-device', 'expo-document-picker', 'expo-file-system', 'expo-font', 'expo-haptics', 'expo-image',
+  'expo-image-picker', 'expo-keep-awake', 'expo-linear-gradient', 'expo-linking', 'expo-localization', 'expo-location',
+  'expo-media-library', 'expo-network', 'expo-notifications', 'expo-print', 'expo-secure-store', 'expo-sensors', 'expo-sharing',
+  'expo-speech', 'expo-sqlite', 'expo-status-bar', 'expo-video', 'expo-web-browser', '@expo/vector-icons',
+  '@react-native-async-storage/async-storage', 'react-native-safe-area-context', 'react-native-svg',
+] as const;
+
+/** The package a phone import names, so 'expo-audio' and '@expo/vector-icons/Ionicons' both resolve. */
+export function isExpoSdkImport(path: string) {
+  if (Object.hasOwn(expoDependencies, path)) return true;
+  const parts = path.split('/');
+  const name = path.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0]!;
+  return (expoGoModules as readonly string[]).includes(name);
+}
+
 export const expoAppFiles: Files = {
   'package.json': JSON.stringify({ name: 'jenzi-expo-app', private: true, main: 'index.js',
     scripts: { start: 'expo start', test: 'node --test' }, dependencies: expoDependencies }, null, 2) + '\n',

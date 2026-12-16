@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { appFaces, facesManifestPath, sourceLayout } from '../composition/app-catalog.ts';
 import { createFacePlanner } from '../server/add-face.ts';
-import { appFacesFiles, appFiles, expoDependencies, expoFacesFiles } from '../server/starter.ts';
+import { appFacesFiles, appFiles, expoDependencies, expoFacesFiles, expoGoModules, isExpoSdkImport } from '../server/starter.ts';
 
 const { planFaceAddition, facesScaffold } = createFacePlanner({ appFaces, facesManifestPath, sourceLayout });
 
@@ -91,4 +91,15 @@ it.each([
   ['screens that never use core/', { 'mobile/src/App.tsx': 'export default function App() { return null; }' }, /core\//],
 ])('refuses %s', (_name, screens, message) => {
   expect(() => planFaceAddition('react', withCore, 'mobile', screens)).toThrow(message);
+});
+
+it('resolves public Expo Go packages for phone code, with versions left to Expo bundledNativeModules.json', () => {
+  for (const name of ['expo-audio', 'expo-file-system', 'expo-document-picker', 'expo-haptics', 'expo-image', 'expo-linear-gradient', '@expo/vector-icons/Ionicons']) {
+    expect(isExpoSdkImport(name), name).toBe(true);
+  }
+  expect(isExpoSdkImport('expo-modules-core')).toBe(false);
+  expect(isExpoSdkImport('react-native/Libraries/Foo')).toBe(false);
+  expect(isExpoSdkImport('react-dom')).toBe(false);
+  expect(expoGoModules.filter(name => Object.hasOwn(expoDependencies, name))).toEqual([]);
+  expect(JSON.stringify(expoDependencies)).not.toContain('expo-audio');
 });

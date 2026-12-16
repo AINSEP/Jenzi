@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expoDependencies } from '../server/starter.ts';
+import { expoDependencies, expoGoModules } from '../server/starter.ts';
 
 const linkedStarter = new URL('../../../examples/linked-task-list/package.json', import.meta.url);
 
@@ -14,7 +14,7 @@ const linkedStarter = new URL('../../../examples/linked-task-list/package.json',
 export async function fakeExpoInstall(dir, { linked = false, cli }) {
   const names = linked
     ? Object.keys(JSON.parse(await readFile(linkedStarter, 'utf8')).dependencies)
-    : Object.keys(expoDependencies);
+    : [...Object.keys(expoDependencies), ...expoGoModules];
   for (const name of names) {
     await mkdir(join(dir, 'node_modules', name), { recursive: true });
     await writeFile(join(dir, 'node_modules', name, 'package.json'), JSON.stringify({ name, version: '0.0.0-fixture' }));

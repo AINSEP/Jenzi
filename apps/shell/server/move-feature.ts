@@ -3,7 +3,7 @@ import { ToolInputError } from '@jini-ai/core';
 import { build, type Loader } from 'esbuild';
 import { appFaces, facesManifestPath, isEditableSourcePath, sourceLayout, type Files } from '../src/shared/contracts.ts';
 import { createFacePlanner } from './add-face.ts';
-import { appFacesFiles, corePorts, expoDependencies } from './starter.ts';
+import { appFacesFiles, corePorts, isExpoSdkImport } from './starter.ts';
 import { agentWriteBatchError, maxAgentBatchFiles } from './write-batch.ts';
 
 export const moveFeatureCapability = {
@@ -63,7 +63,7 @@ const extensions = ['.jsx', '.js', '.tsx', '.ts', '.css', '.json'];
 function featureImport(files: Files, importer: string, path: string, mobile: boolean) {
   const core = importer.startsWith('core/');
   if (!path.startsWith('.')) {
-    const allowed = core ? path === 'react' : mobile ? Object.hasOwn(expoDependencies, path) : !path.startsWith('/');
+    const allowed = core ? path === 'react' : mobile ? isExpoSdkImport(path) : !path.startsWith('/');
     if (allowed) return { path, external: true };
     return invalid(`Unsupported import ${path} in ${importer}. Keep platform code in its own face.`);
   }
