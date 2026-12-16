@@ -65,17 +65,23 @@ test('one inline approval installs just the two checked packages in one npm invo
     const { tool, input } = route.request().postDataJSON();
     if (tool !== answer) return route.fallback();
     const { token, windowId } = input;
+    const brush = packages[0].name;
     for (const invalid of [{ ...input, windowId: randomUUID() }, { token, windowId, decision: 'approve' },
-      { ...input, selections: [] }, { ...input, selections: ['not-offered'] }]) {
+      { ...input, selections: [] }, { ...input, selections: [brush, 'not-offered'] },
+      { ...input, selections: [brush, brush] }, { ...input, selections: [brush, 1] },
+      { ...input, selections: brush }, { ...input, customAnswer: true },
+      { ...input, selections: [brush, '__somethingElse'], customAnswer: '  ' }]) {
       const rejected = await fx.request(answer, invalid);
       statuses.push(rejected.status);
       await rejected.text();
     }
-    await route.continue();
+    // Continue through the owner session binding, which adds the launcher credential.
+    await route.fallback();
   });
   const { result, input } = await pending.finish('Approve');
   toolOutput(result, add.toolId);
-  assert.deepEqual(statuses, [400, 400, 400, 400]);
+  assert.deepEqual(statuses, Array(9).fill(400));
+  assert.deepEqual(input.selections, [packages[0].name, packages[2].name]);
   assert.equal((await fx.request(answer, input)).status, 400, 'A used ticket cannot authorize another install');
   const commands = await calls();
   assert.equal(commands.length, 1);

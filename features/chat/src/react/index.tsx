@@ -22,8 +22,9 @@ import { RemixIcon } from '@jini-ai/ui';
 import { Button } from '@jini-ai/ui-kit/react';
 import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import '@jini-ai/chat/react/styles/chat-settings.css';
-import { ToolConfirmationCard } from './tool-confirmation';
-import { bindScopedThread, type AppChatLinks, useConfirmationOffer, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useNewChatAction, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
+import { InlineConfirmation } from './tool-confirmation';
+import { useConfirmationOffer } from './approval-hooks';
+import { bindScopedThread, type AppChatLinks, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useNewChatAction, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
 import { createRuntimeAccess } from './runtime-inventory';
 import { UnsupportedAgents } from './unsupported-agents';
 import { isDesktop, createNativeFolderPickerDeps, useScopedFolderDrop } from './folders';
@@ -65,6 +66,7 @@ const DockHost = createContext<{
   preferences: ReturnType<typeof useDockPreferences>;
   engine: ReturnType<typeof useEngineSelection>; byokConnected: boolean;
   transport: ReturnType<typeof useScopedTransport>;
+  approvals: ReturnType<typeof useConfirmationOffer>;
   repairSender?: { current: SendPreviewRepair | null };
 } | null>(null);
 
@@ -121,7 +123,7 @@ function RetryTurnNotice({ turn }: { turn: RetryTurn }) {
 }
 
 function ScopedChatPane(props: ChatPaneProps) {
-  const { chats, engine, ports } = useDockHost();
+  const { chats, engine, ports, approvals } = useDockHost();
   const [retry, setRetry] = useState<RetryTurn | null>(null);
   const disabled = props.disabled || !!chats.opening || !!engine.unavailable;
   const { update, progress } = useTurnProgress(props);
@@ -130,6 +132,8 @@ function ScopedChatPane(props: ChatPaneProps) {
   </>, [props.renderMessageActions]);
   const { guides } = progress;
   const header = <>{props.header}
+    {approvals.documents.map(offer => <InlineConfirmation key={offer.token} {...offer}
+      transport={ports} onClose={() => approvals.close(offer.token)} />)}
     {engine.unavailable && <div role="alert">{engine.unavailable.name} is not supported yet. {engine.unavailable.reason} Choose another runtime.</div>}
     {engine.executionConfig.mode === 'local-cli' && !!engine.blocked.length &&
       <UnsupportedAgents rows={engine.blocked} createPortal={ports.createPortal} />}
@@ -140,6 +144,7 @@ function ScopedChatPane(props: ChatPaneProps) {
   </>;
   return <RetryTurnSlot.Provider value={disabled || !engine.configLoaded ? null : setRetry}>
     <ChatPane {...props} header={header} onMessagesChange={update}
+      approvalCardsByMessageId={approvals.cards}
       renderMessageActions={actions} disabled={disabled} useChatPaneHook={useDockChatPane} />
   </RetryTurnSlot.Provider>;
 }
@@ -339,16 +344,14 @@ export function bindChatDock(ports: ChatDockPorts) {
     const preferences = useDockPreferences();
     const engine = useEngineSelection(ports.execution, runtimeAccess);
     const byokConnected = ports.execution.useCredentialConnected(engine.executionConfig, engine.setExecutionConfig);
-    const { confirmation, onConfirmation } = useConfirmationOffer();
+    const approvals = useConfirmationOffer(ports);
     const transport = useScopedTransport({ ports, config: { appId: app?.id, chats, executionMode: engine.executionConfig.mode, configLoaded: engine.configLoaded,
       runtimeAccess, unsupportedReason: engine.unavailable?.reason,
       replyLength: preferences.runtime.preferences.replyLength, preferSubagents: preferences.runtime.preferences.preferSubagents,
-      onResult, onSettled, onConfirmation, onTerminalAction } });
-    return <DockHost.Provider value={{ ports, title: app?.name ?? 'Assistant', appId: app?.id, open, close, page, chats, preferences, engine, transport, byokConnected, repairSender }}>
+      onResult, onSettled, onConfirmation: approvals.onConfirmation, onTerminalAction } });
+    return <DockHost.Provider value={{ ports, title: app?.name ?? 'Assistant', appId: app?.id, open, close, page, chats, preferences, engine, transport, byokConnected, repairSender, approvals }}>
       <ChatSurfacesProvider surfaces={surfaces}>
         <BoundAssistantDock principalId="jenzi-operator" query={null} useConversationDeepLink={noop} />
-        {confirmation && <ToolConfirmationCard key={confirmation.token} {...confirmation} transport={ports} onClose={() =>
-          onConfirmation({ type: 'confirmation', token: confirmation.token })} />}
       </ChatSurfacesProvider>
     </DockHost.Provider>;
   };

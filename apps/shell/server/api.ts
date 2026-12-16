@@ -29,6 +29,7 @@ import { createObservability, type MemoryPreviews, type ReadMemorySnapshot } fro
 import { createObservabilityRoutes } from './composition/observability-routes.ts';
 import { staleCode, isShippingTool, watchSourcePushReceipt, type ShippingTransport } from './composition/slices/shipping.ts';
 import { BadRequest, createProjectTools, object, string, type AgentToolScope } from './project-tools.ts';
+import { createPackageChoices } from './package-confirmation.ts';
 import { turnPageContext } from './page-context.ts';
 import type { PortPlan } from './port-plan.ts';
 import { expoDependencies } from './starter.ts';
@@ -191,10 +192,13 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
   const activeRuns = new Map<string, string | undefined>();
   const chatRuns = createChatRuns(history.runs, shutdown.signal, error =>
     reporter.record({ error, step: 'Checkpoint chat reply', operation: 'jenzi.chat' }));
-  const workspaceApprovalTokens = createConfirmationStore({ randomToken: randomUUID, ttlMs: 90_000 });
-  const workspaceApprovals = new Map<string, { windowId: string; binding: Readonly<Record<string, string | number>>;
-    answer: (approved: boolean) => void }>();
-  function workspaceConfirmation(windowId: string, signal: AbortSignal, emit: (event: WindowEvent) => void): NonNullable<AgentToolScope['onConfirm']> {
+  const approvalTtl = 90_000;
+  const workspaceApprovalTokens = createConfirmationStore({ randomToken: randomUUID, ttlMs: approvalTtl });
+  const packageChoice = createPackageChoices(approvalTtl);
+  const workspaceApprovals = new Map<string, { windowId: string; requiresLauncher: boolean;
+    answer: (input: Record<string, unknown>) => void }>();
+  function workspaceConfirmation(windowId: string, signal: AbortSignal, emit: (event: WindowEvent) => void,
+    inline = false): NonNullable<AgentToolScope['onConfirm']> {
     return async ({ binding: review, ...card }) => {
       const { title } = card;
       const binding = { ...review, windowId, ownerId: operator.id };
@@ -202,10 +206,13 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
       const params = { token, windowId };
       const toolName = 'workspace.confirmation_answer';
       try {
-        const answer = await resolveApproval({ signal: AbortSignal.any([signal, AbortSignal.timeout(90_000)]), askHuman: () => new Promise(resolve => {
-          workspaceApprovals.set(token, { windowId, binding, answer: approved =>
-            resolve(approved ? { confirmed: true } : { confirmed: false, reason: 'declined' }) });
-          emit({ type: 'confirmation', token, html: renderConfirmationDocument({ ...card,
+        const answer = await resolveApproval({ signal: AbortSignal.any([signal, AbortSignal.timeout(approvalTtl)]), askHuman: () => new Promise(resolve => {
+          workspaceApprovals.set(token, { windowId, requiresLauncher: review?.operation === 'workspace.run_tests', answer(input) {
+            if (input.selections !== undefined || input.customAnswer !== undefined) throw new BadRequest('This card has no package choices.');
+            if (!workspaceApprovalTokens.redeem({ token, binding }).ok) throw new BadRequest('This approval expired or was already answered.');
+            resolve(input.decision === 'approve' ? { confirmed: true } : { confirmed: false, reason: 'declined' });
+          } });
+          emit({ type: 'confirmation', token, ...(inline && { card }), html: renderConfirmationDocument({ ...card,
             confirm: { label: 'Allow once', toolName, params: { ...params, decision: 'approve' } },
             cancel: { label: 'Deny', toolName, params: { ...params, decision: 'deny' } },
           }) });
@@ -213,6 +220,32 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
         return answer.confirmed ? 'confirm' : 'deny';
       } finally {
         workspaceApprovalTokens.redeem({ token, binding });
+        if (workspaceApprovals.delete(token)) emit({ type: 'confirmation', token });
+      }
+    };
+  }
+  function packageConfirmation(windowId: string, signal: AbortSignal, emit: (event: WindowEvent) => void,
+    replyId?: string): NonNullable<AgentToolScope['onConfirmPackages']> {
+    return async (offer, toolSignal) => {
+      // A single tool may be cancelled while its chat continues. Its ticket must expire with it.
+      const waiting = AbortSignal.any([signal, toolSignal, AbortSignal.timeout(approvalTtl)]);
+      waiting.throwIfAborted();
+      const choice = packageChoice(offer, operator.id, windowId, replyId);
+      const { token } = choice;
+      const result: { value?: ReturnType<typeof choice.answer> } = {};
+      try {
+        const answer = await resolveApproval({ signal: waiting, askHuman: () => new Promise(resolve => {
+          workspaceApprovals.set(token, { windowId, requiresLauncher: true, answer(input) {
+            if (waiting.aborted) throw new BadRequest('This package request is no longer active.');
+            result.value = choice.answer(input);
+            resolve(result.value.decision === 'approve' ? { confirmed: true } : { confirmed: false, reason: 'declined' });
+          } });
+          emit({ type: 'confirmation', token, packageChoice: true, html: choice.html() });
+        }) });
+        if (result.value && (answer.confirmed || answer.reason === 'declined')) return result.value;
+        return { decision: 'deny', selections: [] };
+      } finally {
+        choice.close();
         if (workspaceApprovals.delete(token)) emit({ type: 'confirmation', token });
       }
     };
@@ -563,7 +596,11 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
       pageContext: windowId ? turnPageContext(input.pageContext) : null, preferSubagents: !repair && input.preferSubagents !== false,
       previewRepair: repair?.turn };
     const attachmentRunId = randomUUID();
-    if (windowId && onWindowEvent) scope.onConfirm = workspaceConfirmation(windowId, signal, onWindowEvent);
+    if (windowId && onWindowEvent) {
+      const emit = (event: WindowEvent) => onWindowEvent(event.type === 'confirmation' ? { ...event, replyId } : event);
+      scope.onConfirm = workspaceConfirmation(windowId, signal, emit, true);
+      scope.onConfirmPackages = packageConfirmation(windowId, signal, emit, replyId);
+    }
     const page = scope.pageContext;
     const adminQuery = page?.page === 'app-admin' ? new URL(page.route, origin).searchParams : undefined;
     if (id && ownerCookie && scope.onConfirm && page?.page === 'app-admin' && page.appId === id &&
@@ -1088,15 +1125,12 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
           const token = string(input.token, 36);
           const offer = workspaceApprovals.get(token);
           if (!offer || offer.windowId !== input.windowId) throw new BadRequest('This approval is not active in this window.');
-          if (offer.binding.operation === 'workspace.run_tests' && (!launcher || request.headers.origin !== origin)) {
-            return json(response, 403, { error: 'Approve app tests in the owner window.' });
+          if (offer.requiresLauncher && (!launcher || request.headers.origin !== origin)) {
+            return json(response, 403, { error: 'Approve this request in the owner window.' });
           }
           if (input.decision !== 'approve' && input.decision !== 'deny') throw new BadRequest('Choose Allow once or Deny.');
           signal.throwIfAborted();
-          if (!workspaceApprovalTokens.redeem({ token, binding: offer.binding }).ok)
-            throw new BadRequest('This approval expired or was already answered.');
-          workspaceApprovals.delete(token);
-          offer.answer(input.decision === 'approve');
+          offer.answer(input);
           return json(response, 200, {});
         }
         if (tool === 'workspace.expo_offer' || tool === 'workspace.expo_answer') {

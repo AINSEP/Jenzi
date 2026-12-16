@@ -31,6 +31,26 @@ export function packageRequest({ name, version }: Record<string, unknown>): { na
   return { name, version: version || undefined };
 }
 
+export type PackageRequest = ReturnType<typeof packageRequest>;
+
+/** Approval choices identify packages by name, so every offered name must identify one spec. */
+export function packageRequests(input: Record<string, unknown>): PackageRequest[] {
+  if (!Object.hasOwn(input, 'packages')) return [packageRequest(input)];
+  if (Object.hasOwn(input, 'name') || Object.hasOwn(input, 'version') || !Array.isArray(input.packages) || !input.packages.length) {
+    throw new ToolInputNormalizationError({ message: 'Provide one nonempty packages list or a single name and optional version.' });
+  }
+  const names = new Set<string>();
+  return input.packages.map(item => {
+    if (!record(item) || Object.keys(item).some(key => key !== 'name' && key !== 'version')) {
+      throw new ToolInputNormalizationError({ message: 'Each package needs a name and optional version only.' });
+    }
+    const request = packageRequest(item);
+    if (names.has(request.name)) throw new ToolInputNormalizationError({ message: 'Request each package name only once.' });
+    names.add(request.name);
+    return request;
+  });
+}
+
 /** Why this app cannot add this package, or undefined. Only real conflicts: a phone app keeps the SDK's single React and Expo. */
 export function packageRefusal(name: string, app: { platform: string; faces: { web: boolean; mobile: boolean } }) {
   if (app.platform === 'linked') return 'Linked apps keep their own pinned package.json and lockfile; Jenzi cannot add packages to them yet.';
@@ -85,13 +105,13 @@ function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
-function verifyPackageLock(text: string, registry: string, name?: string) {
+function verifyPackageLock(text: string, registry: string, requests: readonly PackageRequest[] = []) {
   let lock: unknown;
   try { lock = JSON.parse(text); } catch { /* Report an invalid npm tree below. */ }
-  if (!record(lock) || !record(lock.packages) || (name !== undefined && !Object.hasOwn(lock.packages, 'node_modules/' + name))) {
+  const packages = record(lock) && record(lock.packages) ? lock.packages : undefined;
+  if (!record(lock) || !packages || requests.some(({ name }) => !Object.hasOwn(packages, 'node_modules/' + name))) {
     throw new ToolInputError({ message: 'npm did not write a preview package lockfile with a verifiable package tree.' });
   }
-  const packages = lock.packages;
   const approved = new URL(registry);
   const prefix = approved.pathname.endsWith('/') ? approved.pathname : approved.pathname + '/';
   function check(path: string, entry: unknown, allowUnresolved = false) {
@@ -128,10 +148,13 @@ function verifyPackageLock(text: string, registry: string, name?: string) {
 
 /** Stage npm with app-local config/cache. Publish only a verified dependency
  * tree, preserving the previous install on failure. */
-export function installPackage(app: string, { name, version }: ReturnType<typeof packageRequest>, registry: string, signal: AbortSignal,
-  shared?: Readonly<Record<string, string>>): Promise<{ name: string; version: string; shared?: true }> {
+export function installPackages(app: string, requests: readonly PackageRequest[], registry: string, signal: AbortSignal,
+  shared?: Readonly<Record<string, string>>): Promise<{ name: string; version: string; shared?: true }[]> {
   signal.throwIfAborted();
-  if (shared && Object.hasOwn(shared, name)) return Promise.resolve({ name, version: shared[name]!, shared: true });
+  const local = requests.filter(({ name }) => !shared || !Object.hasOwn(shared, name));
+  const pins = (versions: Record<string, string>) => requests.map(({ name }) => shared && Object.hasOwn(shared, name)
+    ? { name, version: shared[name], shared: true as const } : { name, version: versions[name] });
+  if (!local.length) return Promise.resolve(pins({}));
   const live = join(app, 'deps');
   const staging = live + '.tmp';
   const previous = live + '.previous';
@@ -159,7 +182,7 @@ export function installPackage(app: string, { name, version }: ReturnType<typeof
         'install', '--ignore-scripts', '--no-audit', '--no-fund', '--save-exact', '--global=false',
         '--registry', registry, '--cache', join(staging, '.npm-cache'),
         '--userconfig', join(staging, '.npmrc-user'), '--globalconfig', join(staging, '.npmrc-global'),
-        '--', name + '@' + (version ?? 'latest'),
+        '--', ...local.map(({ name, version }) => name + '@' + (version ?? 'latest')),
       ], { cwd: staging, env, signal, timeout: 90_000 });
       signal.throwIfAborted();
       if (!result.ok) {
@@ -168,13 +191,15 @@ export function installPackage(app: string, { name, version }: ReturnType<typeof
       }
       // Check the entire registry graph before dropping SDK nodes. Ordinary npm peers stay installed.
       const verified = await readIfPresent(join(staging, 'package-lock.json')) ?? '';
-      verifyPackageLock(verified, registry, name);
+      verifyPackageLock(verified, registry, local);
       if (shared) await removeSharedPackages(staging, verified, shared);
       const saved = JSON.parse(await readFile(join(staging, 'package.json'), 'utf8'));
-      const installed = JSON.parse(await readFile(join(staging, 'node_modules', name, 'package.json'), 'utf8'));
-      const pinned = installed.version;
-      if (!validVersion(pinned) || saved.dependencies?.[name] !== pinned || validVersion(version) && pinned !== version) {
-        throw new ToolInputError({ message: 'npm did not install the exact approved version.' });
+      for (const { name, version } of local) {
+        const installed = JSON.parse(await readFile(join(staging, 'node_modules', name, 'package.json'), 'utf8'));
+        const pinned = installed.version;
+        if (installed.name !== name || !validVersion(pinned) || saved.dependencies?.[name] !== pinned || validVersion(version) && pinned !== version) {
+          throw new ToolInputError({ message: 'npm did not install the exact approved version of ' + name + '.' });
+        }
       }
       await rm(join(staging, '.npm-cache'), { recursive: true, force: true });
       await rm(previous, { recursive: true, force: true });
@@ -186,7 +211,7 @@ export function installPackage(app: string, { name, version }: ReturnType<typeof
         throw error;
       }
       await rm(previous, { recursive: true, force: true }).catch(() => {});
-      return { name, version: pinned };
+      return pins(saved.dependencies);
     } finally {
       await rm(staging, { recursive: true, force: true });
     }

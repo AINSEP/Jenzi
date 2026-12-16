@@ -1,3 +1,4 @@
+import { answerApproval, approvalCard } from './fixtures/chat-approval.mjs';
 import assert from 'node:assert/strict';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -105,12 +106,12 @@ test('Undo never clobbers a save before a path-only receipt', { timeout: 150_000
       // The chat gateway must offer the same decision, not silently run the inverse.
       const step = { toolId: 'workspace.undo_turn', input: undoInput };
       const review = send(tab, [step], 'Undo the latest AI turn');
-      const chat = tab.frameLocator('iframe[title="Confirm action"]');
+      const chat = approvalCard(tab);
       await Promise.race([chat.getByText(file, { exact: true }).waitFor({ timeout: 20_000 }),
         review.then(() => assert.fail('Chat Undo finished without a confirmation card'))]);
       assert.deepEqual(await app.read(), before);
       const denied = toolResponse(tab, 'workspace.confirmation_answer');
-      await chat.getByRole('button', { name: 'Deny', exact: true }).click();
+      await answerApproval(tab, 'Deny');
       assert.ok((await review).results[0].isError);
       assert.deepEqual(await app.read(), before);
       await assertChatAnswerCannotBeReplayed(app, await denied);
@@ -119,7 +120,7 @@ test('Undo never clobbers a save before a path-only receipt', { timeout: 150_000
         const approve = send(tab, [step], 'Undo after reviewing the files');
         await chat.getByText(file, { exact: true }).waitFor({ timeout: 20_000 });
         const approved = toolResponse(tab, 'workspace.confirmation_answer');
-        await chat.getByRole('button', { name: 'Allow once', exact: true }).click();
+        await answerApproval(tab, 'Allow once');
         assert.deepEqual(toolOutput((await approve).results[0], step.toolId).conflicts, []);
         await assertChatAnswerCannotBeReplayed(app, await approved);
       } else {

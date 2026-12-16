@@ -1,3 +1,4 @@
+import { answerApproval, approvalOption } from './fixtures/chat-approval.mjs';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import assert from 'node:assert/strict';
 import { promises as dns } from 'node:dns';
@@ -545,8 +546,7 @@ test('Selected model handles the next Jenzi tool turn', { timeout: 120_000 }, as
   });
   await dock.getByPlaceholder('Message Jenzi…').fill('Remove the FIXTURE_TOKEN secret after approval and rename this project to Updated provider project.');
   await dock.getByRole('button', { name: 'Send', exact: true }).click(visible);
-  const frame = tab.frameLocator('iframe[title="Confirm action"]');
-  const allow = frame.getByRole('button', { name: 'Allow once' });
+  const allow = approvalOption(tab, 'Allow once');
   await allow.waitFor(visible).catch(async error => {
     const detail = await Promise.race([replyResponse?.text().catch(() => '') ?? Promise.resolve('No response'),
       new Promise(resolve => setTimeout(() => resolve('Stream still in progress'), 1000))]);
@@ -557,7 +557,7 @@ test('Selected model handles the next Jenzi tool turn', { timeout: 120_000 }, as
   assert.equal(received[0].model, model);
   assert.equal((await call('secrets.list', { appId: app.id })).some(row => row.id === secret.id), true);
   await screenshot(tab, 'hosted-tool-approval.png');
-  await allow.click();
+  await answerApproval(tab, 'Allow once');
   await tab.waitForFunction(async id => {
     const call = async (tool, input) => (await fetch('/api/tools/call', { method: 'POST',
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tool, input }) })).json();
@@ -643,7 +643,7 @@ test('An agent changes execution settings only after owner approval', { timeout:
     throw error;
   });
   assert.equal(started.status(), 202, await started.text());
-  const allow = tab.frameLocator('iframe[title="Confirm action"]').getByRole('button', { name: 'Allow once' });
+  const allow = approvalOption(tab, 'Allow once');
   await allow.waitFor(visible).catch(error => {
     assert.ok(advertised, 'The hosted fixture received no request and could not inspect the tool roster.');
     assert.ok(advertised.includes(selectTool.name), 'The hosted tool roster has no protected execution settings action.');
@@ -652,7 +652,7 @@ test('An agent changes execution settings only after owner approval', { timeout:
   assert.deepEqual(advertised.sort(), Object.values(META_TOOLS).sort());
   assert.equal((await read()).byok.model, currentModel);
   await screenshot(tab, 'execution-change-approval.png');
-  await allow.click();
+  await answerApproval(tab, 'Allow once');
   await tab.waitForURL('**/settings?tab=agents', visible);
   assert.equal((await read()).byok.model, proposedModel);
   proveTool(t, 'settings_set_value', 'lobby');

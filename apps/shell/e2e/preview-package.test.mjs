@@ -40,7 +40,7 @@ test('approved exact package renders in React Preview', { timeout: 200_000 }, as
   assert.deepEqual(await read(), before);
   assert.deepEqual(requests, []);
 
-  const approved = await decide('Allow once');
+  const approved = await decide('Approve');
   toolOutput(approved.results[0], 'workspace.add_package');
   assert.ok(requests.includes('/' + name) && requests.includes('/label.tgz'), JSON.stringify(requests));
   assert.equal(JSON.parse(await readFile(join(deps, 'package.json'), 'utf8')).dependencies[name], version);
@@ -79,7 +79,7 @@ test('approved package cannot publish a dependency from another registry host', 
     await Promise.race([card.getByText(packageName + '@' + version, { exact: true }).waitFor({ timeout: 45_000 }),
       result.then(({ results }) => assert.fail('Package approval card was not shown: ' + JSON.stringify(results)))]);
     await card.getByText(registry, { exact: true }).waitFor();
-    await card.getByRole('button', { name: 'Allow once', exact: true }).click();
+    await card.getByRole('button', { name: 'Approve', exact: true }).click();
     return (await result).results[0];
   }
   toolOutput(await approve(name), 'workspace.add_package');
@@ -109,7 +109,7 @@ test('approval for /approved/ cannot publish a same-origin /other/ tarball', { t
     await Promise.race([card.getByText(packageName + '@' + version, { exact: true }).waitFor({ timeout: 45_000 }),
       result.then(({ results }) => assert.fail('Package approval card was not shown: ' + JSON.stringify(results)))]);
     await card.getByText(approved, { exact: true }).waitFor();
-    await card.getByRole('button', { name: 'Allow once', exact: true }).click();
+    await card.getByRole('button', { name: 'Approve', exact: true }).click();
     return (await result).results[0];
   }
   const deps = join(profile, id, 'deps');
@@ -152,7 +152,7 @@ async function phonePackages(t, { cold = false } = {}) {
   const { id } = await call('apps.create', { name: 'Motion', platform: 'expo' });
   async function request(input, app = id) {
     const step = { toolId: 'workspace.add_package', input };
-    const result = await turn([step], app, { onApproval: () => 'approve' });
+    const result = await turn([step], app, { onApproval: () => ({ decision: 'approve', selections: [input.name] }) });
     return { approvals: result.approvals, output: toolOutput(result.results[0], step.toolId) };
   }
   return { request, requests, deps: join(profile, id, 'deps'), call, profile };

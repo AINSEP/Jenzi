@@ -1,6 +1,7 @@
 import type { ChatMessage } from '@jini-ai/chat/core';
 import type { ChatConversation } from '@jini-ai/chat/store';
 import type { RuntimeAgentDef, RuntimeModelOption } from '@jini-ai/core/contracts/agents';
+import type { ConfirmationSurfaceSpec } from '@jini-ai/ui/mcp-ui/surfaces';
 
 export type EngineId = RuntimeAgentDef['id'];
 /** OpenCode is admitted only by the isolated eval profile, with this exact model and no fallback. */
@@ -17,7 +18,8 @@ export type WindowEvent = { type: 'terminal'; appId: string; action: 'open' | 'c
   | { type: 'local-access'; mode: 'open' | 'locked' }
   | { type: 'navigate'; route: string; actor?: 'agent' }
   | { type: 'history'; direction: 'back' | 'forward'; actor: 'agent' }
-  | { type: 'confirmation'; token: string; html?: string };
+  | { type: 'confirmation'; token: string; replyId?: string; html?: string; packageChoice?: true;
+    card?: Pick<ConfirmationSurfaceSpec, 'title' | 'description' | 'details' | 'detailDisclosure'> };
 export type AgentInventory = Pick<RuntimeAgentDef, 'supportsNativeToolAccess' | 'supportsSubagents' | 'fullCliAccessOnly'
   | 'reasoningInModelId' | 'reasoningOptions' | 'defaultReasoning' | 'supportsConcreteModelSelection'> & {
   id: EngineId; name: string; available: boolean; authStatus?: 'ok' | 'missing' | 'unknown';
@@ -41,7 +43,8 @@ export type ChatOperations = {
   'folders.probe': { input: Record<string, never>; output: { available: boolean } };
   'folders.pick': { input: Record<string, never>; output: { path: string | null } };
   'folders.validate': { input: { path: string }; output: { path: string } };
-  'workspace.confirmation_answer': { input: { windowId: string; token: string; decision: 'approve' | 'deny' }; output: object };
+  'workspace.confirmation_answer': { input: { windowId: string; token: string; decision: 'approve' | 'deny';
+    selections?: string[]; customAnswer?: string }; output: object };
   'agent.inventory': { input: { rescan?: boolean }; output: AgentInventory[] };
 };
 export type ChatInvoke = <K extends keyof ChatOperations>(

@@ -279,11 +279,12 @@ test('push approval is one unclipped card with a plain summary and optional tech
   const tab = await page();
   await tab.setViewportSize({ width: 800, height: 500 });
   const { plan, pending } = await reviewSource(fx, tab);
-  const dialog = tab.getByRole('dialog', { name: 'Confirm action' });
-  const frame = dialog.frameLocator('iframe');
+  const review = tab.locator('[data-agent-element="chat-transcript"]').getByRole('group', { name: 'Confirm action' });
+  const frame = review.frameLocator('iframe');
   const allow = frame.getByRole('button', { name: 'Allow once', exact: true });
   await allow.waitFor();
-  const singleCard = await dialog.evaluate(el => {
+  assert.equal(await tab.getByRole('dialog', { name: 'Confirm action' }).count(), 0);
+  const singleCard = await review.evaluate(el => {
     const style = getComputedStyle(el);
     return style.backgroundColor === 'rgba(0, 0, 0, 0)' && parseFloat(style.borderTopWidth) === 0;
   });
@@ -295,7 +296,7 @@ test('push approval is one unclipped card with a plain summary and optional tech
   await shot(tab, 'approval-polish-summary');
   if (hasDetails) await disclosure.locator('summary').click();
   const expanded = await body.innerText();
-  const frameElement = dialog.locator('iframe');
+  const frameElement = review.locator('iframe');
   const frameHandle = await (await frameElement.elementHandle()).contentFrame();
   const fits = await frameHandle.waitForFunction(() =>
     document.body.getBoundingClientRect().height <= window.innerHeight + 1, undefined, { timeout: 2_000 }).then(() => true, () => false);

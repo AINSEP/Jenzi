@@ -1,3 +1,4 @@
+import { answerApproval, approvalCard } from './fixtures/chat-approval.mjs';
 import assert from 'node:assert/strict';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -77,10 +78,10 @@ test("undo reverses only the AI turn and keeps the owner's edit", { timeout: 200
 
   const deleteStep = { toolId: 'workspace.delete_files', input: { paths: [c] } };
   const deletion = send(owner, [deleteStep], 'Delete the file created by the AI');
-  const card = owner.frameLocator('iframe[title="Confirm action"]');
+  const card = approvalCard(owner);
   await Promise.race([card.getByText(c, { exact: true }).waitFor({ timeout: 25_000 }),
     deletion.then(() => assert.fail('Delete completed without an owner confirmation card'))]);
-  await card.getByRole('button', { name: 'Deny', exact: true }).click();
+  await answerApproval(owner, 'Deny');
   await deletion;
   assert.deepEqual(await read(), restored, 'Denying deletion must not change files or revision');
 
@@ -132,9 +133,9 @@ test("undo reverses only the AI turn and keeps the owner's edit", { timeout: 200
   await caller.getByRole('tabpanel', { name: 'Diff' }).getByText('Final AI edit', { exact: false }).waitFor();
   const beforeDelete = await read();
   const approved = send(caller, [deleteStep], 'Delete the file after reviewing its path');
-  const deleteCard = caller.frameLocator('iframe[title="Confirm action"]');
+  const deleteCard = approvalCard(caller);
   await deleteCard.getByText(c, { exact: true }).waitFor({ timeout: 25_000 });
-  await deleteCard.getByRole('button', { name: 'Allow once', exact: true }).click();
+  await answerApproval(caller, 'Allow once');
   assert.deepEqual(toolOutput((await approved).results[0], deleteStep.toolId).deleted, [c]);
   const afterDelete = await read();
   assert.equal(afterDelete.revision.generation, beforeDelete.revision.generation + 1);

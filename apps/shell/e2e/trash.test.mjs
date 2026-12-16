@@ -1,3 +1,4 @@
+import { answerApproval, approvalCard } from './fixtures/chat-approval.mjs';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -110,10 +111,10 @@ test('Trash restores apps, boards and screens and gates an agent’s permanent d
   const { items: [{ id: trashId }] } = await call('trash.list', {});
   const turn = send(tab, [{ toolId: 'trash.purge', input: { ids: [trashId] } }]);
   void turn.catch(() => {});
-  const card = tab.getByRole('dialog', { name: 'Confirm action' });
+  const card = approvalCard(tab);
   await card.waitFor();
   assert.equal((await call('trash.list', {})).items.length, 1);
-  await tab.frameLocator('iframe[title="Confirm action"]').getByRole('button', { name: 'Allow once' }).click();
+  await answerApproval(tab, 'Allow once');
   assert.equal(toolOutput((await turn).results[0], 'trash.purge').purged, 1);
   await tab.reload();
   assert.deepEqual((await call('trash.list', {})).items, []);

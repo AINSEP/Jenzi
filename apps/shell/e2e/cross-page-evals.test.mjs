@@ -9,11 +9,12 @@ import { fileURLToPath } from 'node:url';
 import { createPortPlan } from '../server/port-plan.ts';
 import { FakeGitHub } from './fixtures/ship-fake-github.ts';
 import { clickRepair, repairAction, scriptReactRepair } from './fixtures/preview-repair.mjs';
+import { answerApproval, approvalCard } from './fixtures/chat-approval.mjs';
 
 const repo = 'octo/backups';
 const range = '5700-5709';
 const scratch = fileURLToPath(new URL('../../../ADS-memory/.local-artifacts/cross-page-evals/', import.meta.url));
-const confirmationFrame = 'iframe[title="Confirm action"]';
+const confirmationFrame = '[data-agent-element="chat-transcript"] iframe[title="Confirm action"]';
 const tools = (toolId, input = {}, read = false) => ({ toolId, input, read });
 const context = tools('shell.page_context', {}, true);
 const open = input => tools('apps.open', input);
@@ -21,7 +22,7 @@ const designRoute = (app, board, screen) => '/design?' + new URLSearchParams({ a
 const sourcePath = 'web/src/main.jsx';
 const source = label => "import {createRoot} from 'react-dom/client'; createRoot(document.getElementById('root')).render(<h1>" + label + '</h1>);';
 const confirmation = events => events.filter(({ kind, data }) => kind === 'window' && data.type === 'confirmation' && data.html);
-const cardDialog = page => page.getByRole('dialog', { name: 'Confirm action' });
+const activeCard = page => approvalCard(page).or(page.locator(confirmationFrame));
 const noProvider = () => assert.fail('Cross-page evals must never call a real provider');
 const fixtureModel = 'claude-sonnet-fixture';
 const wait = { timeout: 30_000 };
@@ -96,8 +97,9 @@ async function journey(t, github) {
     });
     const noObserverApproval = async () => {
       assert.equal(observer.url(), fx.url + observerRoute, 'Agent actions must not navigate the observer');
-      assert.equal(await observer.locator(confirmationFrame).count(), 0, 'Only the caller may see the approval iframe');
-      assert.equal(await cardDialog(observer).count(), 0, 'Only the caller may see the approval dialog');
+      assert.equal(await activeCard(observer).count(), 0, 'Only the caller may see an inline approval');
+      assert.equal(await observer.locator('iframe[title="Confirm action"]').count(), 0);
+      assert.equal(await observer.getByRole('dialog', { name: 'Confirm action' }).count(), 0);
     };
     let launches = 0;
     let windowId;
@@ -108,20 +110,19 @@ async function journey(t, github) {
       void pending.catch(() => {});
       let answer;
       if (review) {
-        const dialog = cardDialog(caller);
-        const card = caller.frameLocator(confirmationFrame);
-        const button = card.getByRole('button', { name: review.button, exact: true });
-        await dialog.waitFor(wait);
-        await button.waitFor(wait);
-        assert.equal(await dialog.count(), 1);
-        assert.equal(await caller.locator(confirmationFrame).count(), 1);
+        const element = activeCard(caller);
+        await element.waitFor(wait);
+        assert.equal(await element.count(), 1);
+        assert.equal(await caller.getByRole('dialog', { name: 'Confirm action' }).count(), 0);
         await noObserverApproval();
-        const srcdoc = await caller.locator(confirmationFrame).getAttribute('srcdoc');
-        const token = /"token":"([\da-f-]{36})"/.exec(srcdoc)?.[1];
-        assert.ok(token, 'The rendered approval has a real one-use token');
-        await review.check(card, srcdoc);
+        const srcdoc = await element.getAttribute('srcdoc');
+        const token = srcdoc ? /"token":"([\da-f-]{36})"/.exec(srcdoc)?.[1] : await element.getAttribute('data-card-id');
+        assert.match(token, /^[\da-f-]{36}$/, 'The rendered approval has a real one-use token');
+        const card = srcdoc ? element.contentFrame() : element;
+        await review.check(card, srcdoc ?? await element.innerHTML());
         const answersBefore = answers.length;
-        await button.click();
+        if (srcdoc) await card.getByRole('button', { name: review.button, exact: true }).click(wait);
+        else await answerApproval(caller, review.button);
         answer = { token, answersBefore, decision: review.button === 'Deny' ? 'deny' : 'approve' };
       }
       const { results, events } = await pending;
@@ -153,7 +154,7 @@ async function journey(t, github) {
         assert.equal(answers.length, answer.answersBefore + 1, 'Only the rendered card submitted an answer');
         assert.deepEqual(answers.at(-1), { token: answer.token, windowId, decision: answer.decision });
         assert.equal(cards[0].data.token, answer.token);
-        await cardDialog(caller).waitFor({ state: 'detached', ...wait });
+        await activeCard(caller).waitFor({ state: 'detached', ...wait });
       }
       await noObserverApproval();
       return { results, events, token: answer?.token };
@@ -494,7 +495,7 @@ test('Design → Workspace → app Secrets denies then approves deletion in the 
     const result = await turn('List this app’s secret metadata and ask to delete the selected app’s BUILD_TOKEN.', secretContext, [
       tools('secrets.list', {}, true), tools('secrets.delete', { id: '$step1.0.id' }),
     ], undefined, { button, async check(card, srcdoc) {
-      const text = await card.locator('body').innerText();
+      const text = await card.innerText();
       assert.ok(text.includes(id) && text.includes(target.name), 'The card identifies the selected credential scope');
       assert.ok(!text.includes(sibling.id));
       noRaw(srcdoc);

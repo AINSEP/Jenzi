@@ -1,3 +1,4 @@
+import { answerApproval, approvalCard } from './fixtures/chat-approval.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -97,10 +98,10 @@ test('Secrets are write-only in the UI, scoped to app or project and require age
   const [{ id: secretId }] = (await call('secrets.list', {})).filter(row => row.name === 'BUILD_TOKEN');
   const turn = send(tab, [{ toolId: 'secrets.delete', input: { id: secretId } }]);
   void turn.catch(() => {});
-  const card = tab.getByRole('dialog', { name: 'Confirm action' });
+  const card = approvalCard(tab);
   await card.waitFor();
   assert.equal((await call('secrets.list', {})).some(row => row.id === secretId), true);
-  await tab.frameLocator('iframe[title="Confirm action"]').getByRole('button', { name: 'Allow once' }).click();
+  await answerApproval(tab, 'Allow once');
   toolOutput((await turn).results[0], 'secrets.delete');
   assert.equal((await call('secrets.list', {})).some(row => row.id === secretId), false);
   await tab.getByRole('row', { name: /BUILD_TOKEN/ }).waitFor({ state: 'detached' });

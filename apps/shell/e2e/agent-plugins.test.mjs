@@ -1,3 +1,4 @@
+import { answerApproval, approvalCard } from './fixtures/chat-approval.mjs';
 import assert from 'node:assert/strict';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import test from 'node:test';
@@ -362,9 +363,9 @@ test('Agent plugins installs a ZIP, rejects unsafe archives and requires approva
   const toolId = 'agent_plugins.uninstall';
   const pending = app.send(tab, [{ toolId, input: { id } }]);
   void pending.catch(() => {});
-  await tab.getByRole('dialog', { name: 'Confirm action' }).waitFor();
+  await approvalCard(tab).waitFor();
   assert.ok((await app.call('agent_plugins.list', {})).some(row => row.id === id));
-  await tab.frameLocator('iframe[title="Confirm action"]').getByRole('button', { name: 'Allow once' }).click();
+  await answerApproval(tab, 'Allow once');
   assert.equal(toolOutput((await pending).results[0], toolId).removed, id);
   assert.ok(!(await app.call('agent_plugins.list', {})).some(row => row.id === id));
   await row.waitFor({ state: 'detached' });

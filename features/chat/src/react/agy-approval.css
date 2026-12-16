@@ -1,19 +1,5 @@
-.jenzi-agy-approval {
-  width: min(32rem, calc(100vw - 2rem));
-  padding: 1.25rem;
-  border: 1px solid GrayText;
-  border-radius: .75rem;
-  background: Canvas;
-  color: CanvasText;
-}
-
-.jenzi-agy-approval::backdrop { background: var(--overlay); }
-.jenzi-agy-approval h2 { margin-top: 0; }
-.jenzi-agy-approval code { overflow-wrap: anywhere; }
-.jenzi-agy-approval-actions { display: flex; justify-content: flex-end; gap: .5rem; }
-
-/* The Jini surface paints the only card. Let the modal scroll on short windows, not the iframe. */
-.jenzi-tool-confirmation {
+/* Only Settings and store publishing open a review outside a conversation. */
+dialog.jenzi-tool-confirmation {
   width: min(42rem, calc(100vw - 2rem));
   max-height: calc(100dvh - 2rem);
   padding: 0;
@@ -22,5 +8,42 @@
   color: var(--fg);
   overflow: auto;
 }
-.jenzi-tool-confirmation::backdrop { background: var(--overlay); }
+dialog.jenzi-tool-confirmation::backdrop { background: var(--overlay); }
 .jenzi-tool-confirmation iframe { display: block; border: 0; width: 100%; color-scheme: normal; }
+[data-agent-element="chat-transcript"] .jenzi-tool-confirmation {
+  width: 100%;
+  min-width: 0;
+  margin-block: .75rem;
+}
+
+.jini-chat-pane .jini-approval-card {
+  min-width: 0;
+  margin-block: .75rem;
+  padding: 12px;
+  border: 1px solid var(--jini-chat-border-strong);
+  border-radius: var(--jini-chat-radius-lg);
+  background: var(--jini-chat-panel);
+  color: var(--jini-chat-text);
+  overflow-wrap: anywhere;
+}
+.jini-approval-card > p { margin: 0 0 8px; }
+.jini-approval-card dl { display: grid; gap: 6px; margin: 0 0 12px; }
+.jini-approval-card dt, .jini-approval-card .jini-qf-hint { font-size: 12px; color: var(--jini-chat-muted); }
+.jini-approval-card dd { margin: 0; white-space: pre-wrap; }
+.jini-approval-card .jini-question-form-title { font-weight: 600; margin-bottom: 8px; }
+.jini-approval-card .jini-question-form-icon { display: none; }
+.jini-approval-card .qf-options, .jini-approval-card .jini-question-form-foot {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px;
+}
+.jini-approval-card .qf-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 7px 10px; cursor: pointer;
+  border: 1px solid var(--jini-chat-border); border-radius: var(--jini-chat-radius);
+}
+.jini-approval-card .qf-chip-on { background: var(--jini-chat-accent-soft); border-color: var(--jini-chat-accent); }
+.jini-approval-card input[type="radio"] { width: auto; margin: 0; accent-color: var(--jini-chat-accent); }
+.jini-approval-card .jini-question-recommended { font-size: 11px; color: var(--jini-chat-muted); }
+.jini-approval-card .jini-question-form-foot { justify-content: space-between; }
+.jini-approval-card .jini-question-form-foot button {
+  padding: 7px 12px; border-radius: var(--jini-chat-radius); background: var(--primary); color: var(--primary-ink);
+}
+.jini-approval-card .jini-question-form-foot button:disabled { opacity: .55; cursor: default; }

@@ -1,3 +1,4 @@
+import { answerApproval, approvalOption } from './fixtures/chat-approval.mjs';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -467,12 +468,11 @@ test('publish one record from the right app', { timeout: 150_000 }, async t => {
 
   async function answer(button) {
     const turn = fx.send(aAdmin, [action], 'Publish the keyboard record.');
-    const card = aAdmin.frameLocator('iframe[title="Confirm action"]');
-    const control = card.getByRole('button', { name: button, exact: true });
+    const control = approvalOption(aAdmin, button);
     await Promise.race([control.waitFor(), turn.then(() => assert.fail('Publish completed without owner approval'))]);
     assert.deepEqual(await ownerRecords(aAdmin), beforeApproval, 'The record was published before approval');
     if (button === 'Allow once') await shot(aAdmin, 'agent-publish-confirm');
-    await control.click();
+    await answerApproval(aAdmin, button);
     const { events, results: [result] } = await turn;
     assert.equal(events.filter(({ kind, data }) => kind === 'window' && data.type === 'confirmation' && data.html).length, 1);
     return result;
@@ -506,10 +506,10 @@ test('publish one record from the right app', { timeout: 150_000 }, async t => {
   const published = toolOutput(approved, publish).entry;
   const withdrawal = fx.send(aAdmin, [{ toolId: unpublish, input: { id: entry.id, expectedVersion: published.version } }],
     'Unpublish the keyboard record.');
-  const allow = aAdmin.frameLocator('iframe[title="Confirm action"]').getByRole('button', { name: 'Allow once', exact: true });
+  const allow = approvalOption(aAdmin, 'Allow once');
   await Promise.race([allow.waitFor(), withdrawal.then(() => assert.fail('Unpublish finished without approval'))]);
   assert.deepEqual(await ownerRecords(aAdmin), [['published', 'Agent keyboard', 7]]);
-  await allow.click();
+  await answerApproval(aAdmin, 'Allow once');
   const withdrawn = toolOutput((await withdrawal).results[0], unpublish).entry;
   assert.equal(withdrawn.status, 'unpublished');
   assert.equal(withdrawn.id, entry.id);

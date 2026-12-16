@@ -26,7 +26,7 @@ import { bindAppDirectory, newPhoneStarter, workspaceScaffold } from './composit
 import { bindSecrets } from './composition/slices/secrets.ts';
 import { createAppearance } from './composition/slices/appearance.ts';
 import { bindDesignTools, bindTrash, designCapabilities, type DesignTools, type DesignTurn } from './composition/slices/trash.ts';
-import { dependencyPins, packageRefusal, packageRequest, packageRegistry } from './dependencies.ts';
+import { dependencyPins, packageRefusal, packageRequests, packageRegistry } from './dependencies.ts';
 import { ToolInputError, ToolInputNormalizationError, type AgentToolDefinition, type ToolRegistration } from '@jini-ai/core';
 import { sanitizeCustomModel } from '@jini-ai/agent-runtime';
 import { findCapabilityInputError, type CapabilityDef, type CapabilityInputSchema } from '@jini-ai/core/contracts/capabilities';
@@ -59,6 +59,9 @@ export function string(value: unknown, max: number): string {
 /** Jenzi-wide pages shell.open_page can reach; each is a key of pagePaths. */
 const openablePages = ['settings', 'appearance', 'secrets', 'trash', 'plugins', 'agent-plugins', 'skills', 'integrations', 'observability'] as const satisfies readonly (keyof typeof pagePaths)[];
 const platformInput = { type: 'string', enum: Object.keys(appPlatforms) } as const;
+const packageFields = { name: { type: 'string' }, version: { type: 'string' } } as const;
+const packagesInput = { type: 'array', minItems: 1,
+  items: { type: 'object', properties: packageFields, required: ['name'], additionalProperties: false } } as const;
 const filesInput = {
   type: 'array',
   description: 'Complete source files. Each entry has a project source path and its full text content.',
@@ -129,8 +132,9 @@ const capabilities = {
   'workspace.turns': { description: 'List up to ten recent AI turns with source changes, newest first, to find a turnId for undo.', risk: 'read', properties: {} },
   'workspace.undo_turn': { description: 'Restore source edited in a recent AI turn in one build-gated revision. Requires owner confirmation for unverified edits. Reports conflicts without writing anything and returns created paths as needsDelete. After a successful undo, use apps.open with tab Diff to show the result unless the owner asks to stay.', risk: 'write', properties: { turnId: { type: 'string' } }, required: ['turnId'], inputExample: { turnId: 'turn-example' } },
   'workspace.delete_files': { description: 'Delete specific editable source paths in one build-gated revision, only after owner approval. Use after undo only if the owner wants the created files removed.', risk: 'write', properties: { paths: pathsInput }, required: ['paths'] },
-  'workspace.add_package': { description: 'Request owner approval to install one npm registry package for this app (React, Vue or Expo). Pass the package name and, optionally, a version: exact, a range such as ^1.2.0, or a tag. Without a version an Expo app gets the version its SDK lists (like npx expo install), otherwise the latest. Returns the exact version installed. Does not edit app source. Linked apps are not supported yet.',
-    risk: 'write', properties: { name: { type: 'string' }, version: { type: 'string' } }, required: ['name'] },
+  'workspace.add_package': { description: 'Request all needed npm packages together in one packages array for React, Vue or Expo. Each entry has a name and optional version (exact, range or tag, default latest). A single name and optional version also work alone. Import Expo Go modules from the shared SDK directly. Only the packages selected by the owner are added. Check returned versions or freeText before editing source. Linked apps keep their own lockfile.',
+    risk: 'write', properties: { ...packageFields, packages: packagesInput },
+    inputExample: { packages: [{ name: 'date-fns', version: '^4.0.0' }, { name: 'zod' }] } },
   'workspace.apply_starter': { description: 'Apply the offline todo starter to an empty React workspace.', risk: 'write',
     properties: { starter: { type: 'string', enum: ['offline-todo'] } }, required: ['starter'] },
   'workspace.board': { description: 'Read the linked sample app’s task data, or update it with a command such as {type:"theme",id:"pastel"}, {type:"add",title:"Task"}, or {type:"toggle",id:"task-id"}. Does not edit source.',
@@ -212,7 +216,10 @@ export type WorkspaceScope = { id: string; snapshot: WorkspaceSource; updated?: 
 type Confirmation = Pick<ConfirmationSurfaceSpec, 'title' | 'description' | 'details' | 'detailDisclosure'> & {
   binding?: Readonly<Record<string, string | number>> };
 const repairTools = new Set(['workspace.preview_status', 'workspace.read', 'workspace.write_files']);
-export type AgentToolScope = { previewRepair?: PreviewRepairTurn; ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; designTurn?: DesignTurn; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; onTerminal?: (event: Extract<WindowEvent, { type: 'terminal' }>) => void; onLocalAccessChanged?: (mode: 'open' | 'locked') => void; onExecutionSettingsChanged?: () => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[]; appEntries?: boolean; ownerEntries?: ReturnType<ReturnType<typeof bindAppBackend>['ownerEntries']> };
+type PackageConfirmation = (offer: {
+  title: string; description: string; registry: string; packages: { name: string; version?: string }[];
+}, toolSignal: AbortSignal) => Promise<{ decision: 'approve' | 'deny'; selections: string[]; freeText?: string }>;
+export type AgentToolScope = { previewRepair?: PreviewRepairTurn; ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; designTurn?: DesignTurn; onConfirmPackages?: PackageConfirmation; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; onTerminal?: (event: Extract<WindowEvent, { type: 'terminal' }>) => void; onLocalAccessChanged?: (mode: 'open' | 'locked') => void; onExecutionSettingsChanged?: () => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[]; appEntries?: boolean; ownerEntries?: ReturnType<ReturnType<typeof bindAppBackend>['ownerEntries']> };
 
 /** Honor direct stay-put instructions even if the model still calls apps.open. */
 function asksToStay(message: string) {
@@ -686,6 +693,30 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     return Boolean(row && (!row.appId || row.appId === scope.workspace?.id));
   }
 
+  async function requestPackages(args: Record<string, unknown>, scope: AgentToolScope, id: string, signal: AbortSignal) {
+    const { windowId, onConfirmPackages } = scope;
+    if (!windowId || !onConfirmPackages) throw new BadRequest('Package approval requires the active owner window.');
+    const requested = packageRequests(args);
+    const reviewedRegistry = packageRegistry(registry);
+    const answer = await onConfirmPackages({
+      title: 'Add packages to this app?',
+      description: 'Select packages to add. npm may download dependencies. Installation scripts are disabled and app source stays unchanged. Expo Go modules use the shared SDK version.',
+      registry: reviewedRegistry, packages: requested.map(request => ({ ...request })),
+    }, signal);
+    signal.throwIfAborted();
+    if (scope.windowId !== windowId || scope.workspace?.id !== id) throw new BadRequest('Package approval belongs to another workspace.');
+    if (answer.decision === 'deny' && answer.freeText && !answer.selections.length) return { packages: [], freeText: answer.freeText };
+    if (answer.decision !== 'approve' || answer.freeText !== undefined || !Array.isArray(answer.selections) || !answer.selections.length) {
+      throw new BadRequest('Package approval denied.');
+    }
+    // Only the original specs can reach npm. The card supplies names, never versions or a registry.
+    const selected = new Set(answer.selections);
+    const approved = requested.filter(({ name }) => selected.has(name));
+    if (approved.length !== answer.selections.length) throw new BadRequest('Invalid package approval selection.');
+    const pins = await projects.addPackages(id, approved, reviewedRegistry, signal, expo.sharedPackages);
+    return Object.hasOwn(args, 'packages') ? { packages: pins } : pins[0];
+  }
+
   async function callFromAgent(tool: ProjectTool, args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal) {
     signal.throwIfAborted();
     const workspace = scope.workspace;
@@ -858,7 +889,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         packages: await dependencyPins(join(apps.location(workspace.id), 'deps')) });
     }
     if (tool === 'expo.dev_build_status') return expoBuild.status({ id: workspace.id, signal });
-    if (tool === 'workspace.add_package') return projects.addPackage(workspace.id, packageRequest(args), packageRegistry(registry), signal, expo.sharedPackages);
+    if (tool === 'workspace.add_package') return requestPackages(args, scope, workspace.id, signal);
     if (tool === 'apps.move_feature') return extractFeature(input, workspace, scope, signal);
     if (tool === 'apps.add_face') {
       if (args.id !== undefined && args.id !== workspace.id) throw new BadRequest('Open this app before adding a face.');
@@ -951,13 +982,6 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         details: [{ label: 'Platform', value: 'Android' }, { label: 'Build', value: 'Development build (APK)' },
           { label: 'Builds used this month', value: `${await expoBuild.usage()} in this Jenzi profile (UTC), excluding other devices and tools` },
           { label: 'Account', value: 'Your Expo account, token from Secrets' }] };
-    }
-    if (tool === 'workspace.add_package') {
-      const { name, version } = packageRequest(object(args));
-      return { title: 'Download this package for the app?',
-        description: 'npm may download dependencies. Installation scripts are disabled and app source is not changed.',
-        details: [{ label: 'Package', value: version ? name + '@' + version : name + ' (the version the app’s Expo SDK lists, otherwise the latest)' },
-          { label: 'Registry', value: packageRegistry(registry) }] };
     }
     if (tool !== 'workspace.delete_files') return;
     return { title: 'Delete these source files?', description: 'Jenzi checks the build before saving this deletion.',
@@ -1054,10 +1078,11 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
             ] } },
           } : capability.inputSchema,
           readOnly: capability.risk === 'read', inputExample: capability.inputExample,
-          // Ship uses the same window delegate inside its handler, after taking the exact reviewed plan.
-          requiresConfirmation: tool !== 'shipping.push' && tool !== 'shipping.publish' &&
+          // Shipping and package selection require their own window-bound review inside the handler.
+          requiresConfirmation: tool !== 'shipping.push' && tool !== 'shipping.publish' && tool !== 'workspace.add_package' &&
             (tool === 'workspace.terminal' || needsApproval(isDesignTool(tool) ? [designCapabilities[tool].risk] : effects[tool])),
-          timeoutMs: tool === 'shipping.push' || tool === 'shipping.publish' ? 275_000
+          // A package request can spend 90s waiting for the owner and another 90s in npm.
+          timeoutMs: tool === 'shipping.push' || tool === 'shipping.publish' || tool === 'workspace.add_package' ? 275_000
             : tool === 'shipping.publish_plan' || tool.startsWith('workspace.') || tool === 'expo.dev_build' || tool === 'expo.dev_build_status'
               ? 150_000 : 30_000 },
         ...(tool === 'workspace.write_files' || tool === 'apps.add_face' ? { normalizeInput: normalizeWriteBatch } : {}),
@@ -1071,11 +1096,15 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
           if (tool === 'secrets.delete' && !await canDeleteSecret(object(input).id, scope)) return 'deny';
           if (tool === 'workspace.delete_files') deletionPaths(object(input).paths);
           if (tool === 'workspace.add_package') {
-            const { name } = packageRequest(object(input));
+            const requests = packageRequests(object(input));
             packageRegistry(registry);
             const app = scope.workspace && await apps.summary(scope.workspace.id);
-            const refusal = app ? packageRefusal(name, { platform: app.platform, faces: summaryFaces(app) }) : 'Open an app before adding a package.';
-            if (refusal) throw new ToolInputNormalizationError({ message: refusal });
+            if (!app) throw new ToolInputNormalizationError({ message: 'Open an app before adding a package.' });
+            const faces = summaryFaces(app);
+            for (const { name } of requests) {
+              const refusal = packageRefusal(name, { platform: app.platform, faces });
+              if (refusal) throw new ToolInputNormalizationError({ message: refusal });
+            }
           }
           return 'allow';
         } },

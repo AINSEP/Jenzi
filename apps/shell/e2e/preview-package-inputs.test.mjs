@@ -34,7 +34,7 @@ async function fixture(t, platform, packages) {
     const step = { toolId: 'workspace.add_package', input: { name: pkg, version: spec } };
     const turn = await f.turn([step], id, { onApproval: () => {
       assert.deepEqual(requests, []);
-      return 'approve';
+      return { decision: 'approve', selections: [pkg] };
     } });
     const output = toolOutput(turn.results[0], step.toolId);
     assert.equal(turn.approvals, 1);

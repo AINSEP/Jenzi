@@ -8,7 +8,7 @@ import { createGuardedFileReader, createNodeGuardedReaderFilesystem, withFileLoc
 import { openFileTreeProject, ProjectError, type FileChange, type FileTreeProject, type ProjectFilesystemPort, type RevisionToken } from '@jini-ai/vibecoding/node';
 import { appFaces, facesManifestPath, hasReactWeb, summaryFaces, inSourceRoots, isEditableSourcePath, isExpoProjectPath, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
-import { dependencyPins, installPackage, packageRefusal, type packageRequest } from './dependencies.ts';
+import { dependencyPins, installPackages, packageRefusal, type PackageRequest } from './dependencies.ts';
 import { createFacePlanner } from './add-face.ts';
 import { createTurnChanges } from './turn-changes.ts';
 import { appFacesFiles, appFiles, expoAppFiles, expoFacesFiles, vueAppFiles } from './starter.ts';
@@ -532,26 +532,30 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     finally { writes.delete(id); }
   }
 
-  /** Install a registry package into this app's deps. Web previews bundle from there; the phone preview resolves there first. */
-  async function addPackage(id: string, request: ReturnType<typeof packageRequest>, registry: string, signal: AbortSignal,
+  /** Recheck the selected packages against the current app under a single workspace write. */
+  async function addPackages(id: string, requests: readonly PackageRequest[], registry: string, signal: AbortSignal,
     sharedPackages: (names: readonly string[]) => Promise<Record<string, string>>) {
     if (writes.has(id)) throw new ToolInputError({ message: 'Wait for the current workspace write to finish.' });
     const building = preview.pendingBuild(id);
-    let pinned: Awaited<ReturnType<typeof installPackage>> | undefined;
+    let pinned: Awaited<ReturnType<typeof installPackages>> | undefined;
+    let changed = false;
     const writing = Promise.resolve().then(async () => {
       if (building) await waitForWork(building.catch(() => {}), signal);
       const app = await summary(id);
       const faces = summaryFaces(app);
-      const refusal = packageRefusal(request.name, { platform: app.platform, faces });
-      if (refusal) throw new ToolInputError({ message: refusal });
-      const shared = faces.mobile ? await sharedPackages([request.name]) : undefined;
-      pinned = await installPackage(location(id), request, registry, signal, shared);
-      if (!pinned.shared) preview.invalidate(id);
+      for (const { name } of requests) {
+        const refusal = packageRefusal(name, { platform: app.platform, faces });
+        if (refusal) throw new ToolInputError({ message: refusal });
+      }
+      const shared = faces.mobile ? await sharedPackages(requests.map(request => request.name)) : undefined;
+      pinned = await installPackages(location(id), requests, registry, signal, shared);
+      changed = pinned.some(pin => !pin.shared);
+      if (changed) preview.invalidate(id);
     });
     writes.set(id, writing);
     try { await writing; }
     finally { writes.delete(id); }
-    if (!pinned!.shared) onChanged(id);
+    if (changed) onChanged(id);
     return pinned!;
   }
 
@@ -611,7 +615,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     } catch { return false; }
   }
 
-  return { withAppRemoval, changeFace, initializeFeature, readWorkspace, readSource, readShippingSource, readPreview: preview.readPreview, update, addPackage,
+  return { withAppRemoval, changeFace, initializeFeature, readWorkspace, readSource, readShippingSource, readPreview: preview.readPreview, update, addPackages,
     reconcilePreview: () => preview.reconcile(async id => {
       const app = await summary(id).catch(() => undefined);
       return app?.id === id && app.platform === 'linked';

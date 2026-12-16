@@ -24,7 +24,7 @@ async function installedApp(t) {
   const deps = join(profile, id, 'deps');
   async function add(pkg) {
     const step = { toolId: 'workspace.add_package', input: { name: pkg, version } };
-    const result = await turn([step], id, { onApproval: () => 'approve' });
+    const result = await turn([step], id, { onApproval: () => ({ decision: 'approve', selections: [pkg] }) });
     assert.equal(result.approvals, 1);
     assert.equal(toolOutput(result.results[0], step.toolId).version, version);
   }

@@ -1,6 +1,6 @@
 import type { ChatInvoke, PreviewRepairIntent, RecentChat, WindowEvent } from '../contract.ts';
 import type { RuntimeAccess } from './runtime-inventory';
-import type { ChatDockPorts, ConfirmationTransport, Landing } from './ports';
+import type { ChatDockPorts, Landing } from './ports';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { CHAT_DISPLAY_KEYS, readChatDisplayPreferences } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
@@ -688,76 +688,6 @@ export function useScopedTransport({ ports, config }: { ports: ChatDockPorts; co
   return useMemo(() => bindScopedTransport({ ports, config, activeThread }),
     [ports, appId, ensureConversationId, persistUserTurn, executionMode, configLoaded, runtimeAccess, unsupportedReason,
       replyLength, preferSubagents, onResult, onSettled, onConfirmation, onTerminalAction]);
-}
-
-function confirmationSender({ frame, event }: { frame: { current: HTMLIFrameElement | null }; event: MessageEvent }) {
-  const sender = frame.current?.contentWindow;
-  if (!sender || event.source !== sender || event.origin !== 'null' || event.data?.jsonrpc !== '2.0') return;
-  return sender;
-}
-
-function confirmationDecision({ params, token, windowId }: {
-  params?: { name?: string; arguments?: { token?: string; windowId?: string; decision?: unknown } };
-  token: string; windowId: string;
-}) {
-  if (params?.name !== 'workspace.confirmation_answer' || params.arguments?.token !== token || params.arguments?.windowId !== windowId) return;
-  const decision = params.arguments.decision;
-  return decision === 'approve' || decision === 'deny' ? decision : undefined;
-}
-
-export function useToolConfirmation({ token, onClose, transport }: { token: string; onClose: () => void; transport: ConfirmationTransport }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const frame = useRef<HTMLIFrameElement>(null);
-  const answer = useRef<(decision: 'approve' | 'deny') => void>(() => {});
-  const closed = useRef(onClose);
-  closed.current = onClose;
-  const [height, setHeight] = useState(300);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    const element = dialog.current!;
-    const controller = new AbortController();
-    const windowId = transport.shellWindowId();
-    let ready = false;
-    let busy = false;
-    answer.current = decision => {
-      if (busy) return;
-      busy = true;
-      void transport.invoke('workspace.confirmation_answer', { token, windowId, decision }, controller.signal)
-        .then(() => closed.current()).catch((failure: Error) => {
-          if (controller.signal.aborted) return;
-          setError(failure.message);
-          busy = false;
-        });
-    };
-    function receive(event: MessageEvent) {
-      const sender = confirmationSender({ frame, event });
-      if (!sender) return;
-      const { method, params, id } = event.data;
-      if (method === 'ui/initialize') {
-        sender.postMessage({ jsonrpc: '2.0', id, result: {
-          protocolVersion: params?.protocolVersion, hostCapabilities: {}, hostInfo: { name: 'Jenzi', version: '1' },
-        } }, '*');
-      } else if (method === 'ui/notifications/initialized') ready = true;
-      else if (method === 'ui/notifications/size-changed' && ready && Number.isSafeInteger(params?.height) && params.height > 0) {
-        setHeight(params.height);
-      } else if (method === 'tools/call' && ready) {
-        const decision = confirmationDecision({ params, token, windowId });
-        if (decision) answer.current(decision);
-      }
-    }
-    window.addEventListener('message', receive);
-    element.showModal();
-    return () => { controller.abort(); window.removeEventListener('message', receive); element.close(); };
-  }, [token, transport]);
-  return { dialog, frame, answer, height, error };
-}
-
-export function useConfirmationOffer() {
-  const [confirmation, setConfirmation] = useState<{ token: string; html: string }>();
-  const onConfirmation = useCallback(({ token, html }: Extract<WindowEvent, { type: 'confirmation' }>) =>
-    setConfirmation(current => html ? { token, html } : current?.token === token ? undefined : current), []);
-  return { confirmation, onConfirmation };
 }
 
 /** Attach explanations only to the dialog identified by this pane's own runtime trigger. */
