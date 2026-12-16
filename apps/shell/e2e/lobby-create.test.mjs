@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { useFixturePorts } from './sandbox-shell.mjs';
 import { launchOptions } from '../src/shared/engine-policy.ts';
-import { engineToolCatalog } from '../server/project-tools.ts';
+import { engineToolCatalog } from '../server/project-tools/index.ts';
 
 const create = platform => ({ toolId: 'apps.create', input: { name: 'Orchard', platform } });
 const read = { toolId: 'workspace.read', input: {}, read: true };

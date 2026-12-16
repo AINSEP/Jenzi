@@ -40,7 +40,7 @@ function featureOwner(file, pkg) {
     const name = file.slice(server.length);
     if (jiniBound.has(name) || name.startsWith('design/samples/')) return undefined;
     if (name.startsWith('design/')) return 'design';
-    // Mixed composition files such as project-tools.ts and api.ts remain unowned.
+    // Mixed composition files such as project-tools/index.ts and api.ts remain unowned.
     return serverOwners.get(name);
   }
 }

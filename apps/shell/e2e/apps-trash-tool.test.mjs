@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { engineToolCatalog } from '../server/project-tools.ts';
+import { engineToolCatalog } from '../server/project-tools/index.ts';
 
 // Owner 12-14: asked inside an app chat to "delete 'my app'", the agent found no tool. apps.delete is lobby-only,
 // so an app chat had no way to move the app to Trash. apps.trash is available in both chats and asks first.

@@ -146,7 +146,7 @@ fixTest('delegated export preserves the font bytes and the package re-imports un
 
 fixTest('agent import is delegated in both contexts and activates the design system', async t => {
   const { call, turn } = await actionFixture(t, { scratchRoot });
-  const { engineToolCatalog } = await import('../server/project-tools.ts');
+  const { engineToolCatalog } = await import('../server/project-tools/index.ts');
   const { parity } = await import('../server/tool-parity.ts');
   const { results } = await turn([{ toolId: 'appearance.import', input: { package: themePackage('Agent Paper') } }]);
   const look = toolOutput(results[0], 'appearance.import');

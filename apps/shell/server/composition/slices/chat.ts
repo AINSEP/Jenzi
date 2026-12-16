@@ -13,7 +13,7 @@ import { ainsepRegistrations, ainsepRun, browserGate, loadAinsepTools, releaseRe
 import { bindCommands } from '../../commands.ts';
 import { createAssistantBridge, routeHost } from '../../daemon-http.ts';
 import type { PortPlan } from '../../port-plan.ts';
-import { BadRequest, object, string, type AgentToolScope, type createProjectTools } from '../../project-tools.ts';
+import { BadRequest, object, string, type AgentToolScope, type createProjectTools } from '../../project-tools/index.ts';
 import type { attachInstalledSkills } from '../installed-extension-tools.ts';
 import { memoryToolDefinition, versions, type ShellObservability } from '../observability.ts';
 
