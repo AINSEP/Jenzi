@@ -136,14 +136,14 @@ test('approved exact package renders in React Preview', { timeout: 200_000 }, as
   assert.match(JSON.stringify(unlisted), /Unsupported import: react-dom/);
   assert.deepEqual(await read(), built);
 
-  const invalid = (await turn([add('^1.2.3')], id)).results[0];
-  assert.match(JSON.stringify(invalid), /exact semver/i);
-  for (const platform of ['expo', 'linked']) {
-    const app = await call('apps.create', { name: platform + ' package fixture', platform });
-    const refused = (await turn([add()], app.id)).results[0];
-    assert.match(JSON.stringify(refused), /not yet/i);
-    await assert.rejects(stat(join(profile, app.id, 'deps')), { code: 'ENOENT' });
-  }
+  // Ranges and tags are fine (npm resolves them); only non-registry sources are refused.
+  const invalid = (await turn([add('git+https://example.com/label.git')], id)).results[0];
+  assert.match(JSON.stringify(invalid), /registry version/i);
+  // Expo and Vue apps add packages too (owner 2026-12-16). Linked apps keep their own pinned lockfile.
+  const app = await call('apps.create', { name: 'linked package fixture', platform: 'linked' });
+  const refused = (await turn([add()], app.id)).results[0];
+  assert.match(JSON.stringify(refused), /Linked apps/);
+  await assert.rejects(stat(join(profile, app.id, 'deps')), { code: 'ENOENT' });
   t.diagnostic('Denial changed nothing. The exact package installed from loopback, scripts stayed off, and the browser rendered it. Unlisted imports and unsupported platforms were refused.');
 });
 

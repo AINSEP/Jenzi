@@ -36,6 +36,12 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
     const bundled = await readBundledModules(nodeModules);
     return new Set(bundled === undefined ? [] : Object.keys(expoGoDependencies(bundled, core)));
   }
+  /** The version range the staged SDK lists for a package (what `npx expo install` would pick), if it lists one. */
+  async function sdkRange(name: string): Promise<string | undefined> {
+    const bundled = await readBundledModules(nodeModules);
+    const range = bundled && typeof bundled === 'object' ? (bundled as Record<string, unknown>)[name] : undefined;
+    return typeof range === 'string' ? range : undefined;
+  }
   const installed = async () => await exists(marker) && await exists(join(nodeModules, 'expo', 'bin', 'cli'))
     && dependenciesInstalled(nodeModules, [...core, ...await goModules()]);
 
@@ -81,7 +87,7 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
     }
   }
 
-  return { linked, phone, installed, installApproved, goModules, openView: cache.openView, restoreReact: cache.restoreReact, removeApp, async close() {
+  return { linked, phone, installed, installApproved, goModules, sdkRange, openView: cache.openView, restoreReact: cache.restoreReact, removeApp, async close() {
     await linked.close();
     shutdown.abort();
     await cache.close();

@@ -224,7 +224,7 @@ test('Known tool is buried in search; user request has no tool', timeout, async 
   }
   for (const [prompt, reason] of [
     ['Open a PR with these changes', 'shipping.push only updates the saved default branch'],
-    ['Add a Preview dependency to this Linked app', 'workspace.add_package is React-only'],
+    ['Add a Preview dependency to this Linked app', 'workspace.add_package does not reach linked apps yet'],
   ]) {
     const { results: [result] } = await f.turn([query(prompt)], id);
     t.diagnostic('User request has no tool: ' + JSON.stringify({ prompt, reason, topThree: data(result).slice(0, 3).map(row => row.id) }));

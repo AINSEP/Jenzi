@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { redactSecrets, ToolInputError, ToolInputNormalizationError } from '@jini-ai/core';
 import { withFileLock } from '@jini-ai/platform/fs';
 import { execFileBuffered } from '@jini-ai/platform/shell';
+import { expoDependencies } from './starter.ts';
 
 const registryName = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
 const exactVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
@@ -13,6 +14,27 @@ const validVersion = (version: unknown): version is string => {
   const match = exactVersion.exec(version);
   return Boolean(match && !match[1]?.split('.').some(part => /^0\d+$/.test(part)));
 };
+
+// What npm resolves from the registry: an exact version, a range (^1.2.0, >=2 <3, 1.x) or a dist-tag (latest).
+// Never a URL, git, file: or npm: alias, so the approved-registry lockfile check below still covers every install.
+const registrySpec = /^[\w.*^~<>=|+ -]+$/;
+const validSpec = (version: unknown): version is string => typeof version === 'string' && version.length > 0
+  && version.length <= 128 && version.trim() === version && registrySpec.test(version);
+
+/** workspace.add_package input. npm resolves the version (or Expo's SDK range, or latest) and Jenzi saves the exact pin. */
+export function packageRequest({ name, version }: Record<string, unknown>): { name: string; version: string | undefined } {
+  if (!validName(name)) throw new ToolInputNormalizationError({ message: 'Provide an npm registry package name, not a URL or a path.' });
+  if (version !== undefined && version !== '' && !validSpec(version)) {
+    throw new ToolInputNormalizationError({ message: 'Provide a registry version: exact (1.2.3), a range (^1.2.0) or a tag (latest), or leave version out.' });
+  }
+  return { name, version: version || undefined };
+}
+
+/** Why this app cannot add this package, or undefined. Only real conflicts: a phone app keeps the SDK's single React and Expo. */
+export function packageRefusal(name: string, app: { platform: string; faces: { web: boolean; mobile: boolean } }) {
+  if (app.platform === 'linked') return 'Linked apps keep their own pinned package.json and lockfile; Jenzi cannot add packages to them yet.';
+  if (app.faces.mobile && Object.hasOwn(expoDependencies, name)) return `${name} comes with the Expo SDK. Import it directly.`;
+}
 
 export function packagePin({ name, version }: Record<string, unknown>) {
   if (!validName(name)) throw new ToolInputNormalizationError({ message: 'Provide an npm registry package name, not a URL or a path.' });
@@ -105,7 +127,8 @@ async function verifyPackageLock(staging: string, name: string, registry: string
 
 /** Stage npm with app-local config/cache. Publish only a verified dependency
  * tree, preserving the previous install on failure. */
-export function installPackage(app: string, { name, version }: ReturnType<typeof packagePin>, registry: string, signal: AbortSignal) {
+export function installPackage(app: string, { name, version }: ReturnType<typeof packageRequest>, registry: string, signal: AbortSignal,
+  { skipPeers = false } = {}): Promise<{ name: string; version: string }> {
   const live = join(app, 'deps');
   const staging = live + '.tmp';
   const previous = live + '.previous';
@@ -126,7 +149,9 @@ export function installPackage(app: string, { name, version }: ReturnType<typeof
       const result = await execFileBuffered('npm', [
         'install', '--ignore-scripts', '--no-audit', '--no-fund', '--save-exact', '--global=false',
         '--registry', registry, '--cache', join(staging, '.npm-cache'),
-        '--userconfig', join(staging, '.npmrc-user'), '--globalconfig', join(staging, '.npmrc-global'), '--', name + '@' + version,
+        '--userconfig', join(staging, '.npmrc-user'), '--globalconfig', join(staging, '.npmrc-global'),
+        // A phone app's React, React Native and Expo come from the shared SDK, so its packages do not bring their own.
+        ...skipPeers ? ['--legacy-peer-deps'] : [], '--', name + '@' + (version ?? 'latest'),
       ], { cwd: staging, env, signal, timeout: 90_000 });
       signal.throwIfAborted();
       if (!result.ok) {
@@ -136,7 +161,8 @@ export function installPackage(app: string, { name, version }: ReturnType<typeof
       await verifyPackageLock(staging, name, registry);
       const saved = JSON.parse(await readFile(join(staging, 'package.json'), 'utf8'));
       const installed = JSON.parse(await readFile(join(staging, 'node_modules', name, 'package.json'), 'utf8'));
-      if (saved.dependencies?.[name] !== version || installed.version !== version) {
+      const pinned = installed.version;
+      if (!validVersion(pinned) || saved.dependencies?.[name] !== pinned || validVersion(version) && pinned !== version) {
         throw new ToolInputError({ message: 'npm did not install the exact approved version.' });
       }
       await rm(join(staging, '.npm-cache'), { recursive: true, force: true });
@@ -149,6 +175,7 @@ export function installPackage(app: string, { name, version }: ReturnType<typeof
         throw error;
       }
       await rm(previous, { recursive: true, force: true }).catch(() => {});
+      return { name, version: pinned };
     } finally {
       await rm(staging, { recursive: true, force: true });
     }

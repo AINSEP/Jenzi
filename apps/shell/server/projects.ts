@@ -8,7 +8,7 @@ import { createGuardedFileReader, createNodeGuardedReaderFilesystem, withFileLoc
 import { openFileTreeProject, ProjectError, type FileChange, type FileTreeProject, type ProjectFilesystemPort, type RevisionToken } from '@jini-ai/vibecoding/node';
 import { appFaces, facesManifestPath, hasReactWeb, summaryFaces, inSourceRoots, isEditableSourcePath, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
-import { dependencyPins, installPackage, type packagePin } from './dependencies.ts';
+import { dependencyPins, installPackage, packageRefusal, type packageRequest } from './dependencies.ts';
 import { createFacePlanner } from './add-face.ts';
 import { createTurnChanges } from './turn-changes.ts';
 import { appFacesFiles, appFiles, expoAppFiles, expoFacesFiles, vueAppFiles } from './starter.ts';
@@ -293,10 +293,12 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     const web = appFaces(platform, files).web;
     const result = Object.fromEntries(Object.entries(files).filter(([path]) => path !== facesManifestPath &&
       (path === checkEntry || isAppTestPath(path) || Object.hasOwn(scaffold, path) || inSourceRoots('expo', layout, path) || web && inSourceRoots('react', layout, path))));
-    if (web && Object.keys(pins).length) {
-      const manifest = JSON.parse(result['package.json']);
+    // The app's added packages go in the phone project's package.json (and the web one), so a clone installs them.
+    const manifests = [...new Set([...web ? ['package.json'] : [], layout === 'faces' ? 'mobile/package.json' : 'package.json'])];
+    for (const path of Object.keys(pins).length ? manifests : []) {
+      const manifest = JSON.parse(result[path] ?? scaffold[path] ?? '{}');
       manifest.dependencies = { ...pins, ...manifest.dependencies };
-      result['package.json'] = JSON.stringify(manifest, null, 2) + '\n';
+      result[path] = JSON.stringify(manifest, null, 2) + '\n';
     }
     return result;
   }
@@ -525,22 +527,28 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     finally { writes.delete(id); }
   }
 
-  async function addPackage(id: string, pin: ReturnType<typeof packagePin>, registry: string, signal: AbortSignal) {
+  /** Install a registry package into this app's deps. Web previews bundle from there; the phone preview resolves there first. */
+  async function addPackage(id: string, request: ReturnType<typeof packageRequest>, registry: string, signal: AbortSignal,
+    sdkRange: (name: string) => Promise<string | undefined> = async () => undefined) {
     if (writes.has(id)) throw new ToolInputError({ message: 'Wait for the current workspace write to finish.' });
     const building = preview.pendingBuild(id);
+    let pinned: { name: string; version: string } | undefined;
     const writing = Promise.resolve().then(async () => {
       if (building) await waitForWork(building.catch(() => {}), signal);
-      if (!hasReactWeb(await summary(id))) {
-        throw new ToolInputError({ message: 'Preview packages are only supported for React web apps.' });
-      }
-      await installPackage(location(id), pin, registry, signal);
+      const app = await summary(id);
+      const faces = summaryFaces(app);
+      const refusal = packageRefusal(request.name, { platform: app.platform, faces });
+      if (refusal) throw new ToolInputError({ message: refusal });
+      // As `npx expo install` does: a phone app takes the version its Expo SDK lists, unless the AI asked for one.
+      const version = request.version ?? (faces.mobile ? await sdkRange(request.name) : undefined);
+      pinned = await installPackage(location(id), { ...request, version }, registry, signal, { skipPeers: faces.mobile });
       preview.invalidate(id);
     });
     writes.set(id, writing);
     try { await writing; }
     finally { writes.delete(id); }
     onChanged(id);
-    return pin;
+    return pinned!;
   }
 
   async function finishTurn(id: string, turnId: string, signal: AbortSignal) {

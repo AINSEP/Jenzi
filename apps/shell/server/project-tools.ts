@@ -26,7 +26,7 @@ import { bindAppDirectory, newPhoneStarter, workspaceScaffold } from './composit
 import { bindSecrets } from './composition/slices/secrets.ts';
 import { createAppearance } from './composition/slices/appearance.ts';
 import { bindDesignTools, bindTrash, designCapabilities, type DesignTools, type DesignTurn } from './composition/slices/trash.ts';
-import { packagePin, packageRegistry } from './dependencies.ts';
+import { packageRefusal, packageRequest, packageRegistry } from './dependencies.ts';
 import { ToolInputError, ToolInputNormalizationError, type AgentToolDefinition, type ToolRegistration } from '@jini-ai/core';
 import { sanitizeCustomModel } from '@jini-ai/agent-runtime';
 import { findCapabilityInputError, type CapabilityDef, type CapabilityInputSchema } from '@jini-ai/core/contracts/capabilities';
@@ -128,8 +128,8 @@ const capabilities = {
   'workspace.turns': { description: 'List up to ten recent AI turns with source changes, newest first, to find a turnId for undo.', risk: 'read', properties: {} },
   'workspace.undo_turn': { description: 'Restore source edited in a recent AI turn in one build-gated revision. Requires owner confirmation for unverified edits. Reports conflicts without writing anything and returns created paths as needsDelete. After a successful undo, use apps.open with tab Diff to show the result unless the owner asks to stay.', risk: 'write', properties: { turnId: { type: 'string' } }, required: ['turnId'], inputExample: { turnId: 'turn-example' } },
   'workspace.delete_files': { description: 'Delete specific editable source paths in one build-gated revision, only after owner approval. Use after undo only if the owner wants the created files removed.', risk: 'write', properties: { paths: pathsInput }, required: ['paths'] },
-  'workspace.add_package': { description: 'Request owner approval to download one exact npm package for this React app’s Preview. Pass a registry package name and exact semver version. Does not edit app source. Mobile-only, Vue and linked apps are not yet supported.',
-    risk: 'write', properties: { name: { type: 'string' }, version: { type: 'string' } }, required: ['name', 'version'] },
+  'workspace.add_package': { description: 'Request owner approval to install one npm registry package for this app (React, Vue or Expo). Pass the package name and, optionally, a version: exact, a range such as ^1.2.0, or a tag. Without a version an Expo app gets the version its SDK lists (like npx expo install), otherwise the latest. Returns the exact version installed. Does not edit app source. Linked apps are not supported yet.',
+    risk: 'write', properties: { name: { type: 'string' }, version: { type: 'string' } }, required: ['name'] },
   'workspace.apply_starter': { description: 'Apply the offline todo starter to an empty React workspace.', risk: 'write',
     properties: { starter: { type: 'string', enum: ['offline-todo'] } }, required: ['starter'] },
   'workspace.board': { description: 'Read the linked sample app’s task data, or update it with a command such as {type:"theme",id:"pastel"}, {type:"add",title:"Task"}, or {type:"toggle",id:"task-id"}. Does not edit source.',
@@ -854,7 +854,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }
     if (tool === 'expo.dev_build') return expoBuild.start({ id: workspace.id, files: workspace.snapshot.files, signal });
     if (tool === 'expo.dev_build_status') return expoBuild.status({ id: workspace.id, signal });
-    if (tool === 'workspace.add_package') return projects.addPackage(workspace.id, packagePin(args), packageRegistry(registry), signal);
+    if (tool === 'workspace.add_package') return projects.addPackage(workspace.id, packageRequest(args), packageRegistry(registry), signal, expo.sdkRange);
     if (tool === 'apps.move_feature') return extractFeature(input, workspace, scope, signal);
     if (tool === 'apps.add_face') {
       if (args.id !== undefined && args.id !== workspace.id) throw new BadRequest('Open this app before adding a face.');
@@ -949,10 +949,11 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
           { label: 'Account', value: 'Your Expo account, token from Secrets' }] };
     }
     if (tool === 'workspace.add_package') {
-      const { name, version } = packagePin(object(args));
-      return { title: 'Download this React Preview package?',
+      const { name, version } = packageRequest(object(args));
+      return { title: 'Download this package for the app?',
         description: 'npm may download dependencies. Installation scripts are disabled and app source is not changed.',
-        details: [{ label: 'Package', value: name + '@' + version }, { label: 'Registry', value: packageRegistry(registry) }] };
+        details: [{ label: 'Package', value: version ? name + '@' + version : name + ' (the version the app’s Expo SDK lists, otherwise the latest)' },
+          { label: 'Registry', value: packageRegistry(registry) }] };
     }
     if (tool !== 'workspace.delete_files') return;
     return { title: 'Delete these source files?', description: 'Jenzi checks the build before saving this deletion.',
@@ -1069,11 +1070,11 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
           if (tool === 'secrets.delete' && !await canDeleteSecret(object(input).id, scope)) return 'deny';
           if (tool === 'workspace.delete_files') deletionPaths(object(input).paths);
           if (tool === 'workspace.add_package') {
-            packagePin(object(input));
+            const { name } = packageRequest(object(input));
             packageRegistry(registry);
-            if (!scope.workspace || !hasReactWeb(await apps.summary(scope.workspace.id))) {
-              throw new ToolInputNormalizationError({ message: 'Preview packages are not yet supported for this app. They require a standard React web face.' });
-            }
+            const app = scope.workspace && await apps.summary(scope.workspace.id);
+            const refusal = app ? packageRefusal(name, { platform: app.platform, faces: summaryFaces(app) }) : 'Open an app before adding a package.';
+            if (refusal) throw new ToolInputNormalizationError({ message: refusal });
           }
           return 'allow';
         } },
