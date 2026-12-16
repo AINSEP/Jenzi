@@ -8,6 +8,7 @@ import { defaultAdminTheme } from '@jini-ai/ui/theme';
 import { chromium } from 'playwright';
 import { actionFixture, toolOutput, unseal } from './action-fixture.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';
+import { pageTool } from './shell-tools.mjs';
 import { startShell } from '../server/start.mjs';
 import { themeConfig } from '@jenzi/appearance/contract';
 
@@ -288,29 +289,53 @@ test('Appearance audit rejects a non-UTF-8 theme upload before populating the ed
 });
 
 test('Appearance audit migrates the old local dark-mode choice once and persists it', { timeout: 85_000 }, async t => {
-  const { page, call, restartShell } = await actionFixture(t, { scratchRoot });
+  const { page, call, restartShell, url } = await actionFixture(t, { scratchRoot });
+  const cached = (target, mode) => waitFor(target, expected =>
+    localStorage.getItem('jenzi-shell-color-scheme') === null &&
+    JSON.parse(localStorage.getItem('jenzi-appearance'))?.mode === expected, mode);
+  const isMigration = request => request.url() === url + '/api/tools/call' && request.method() === 'POST'
+    && request.postDataJSON()?.tool === 'appearance.migrate_mode';
+  async function confirmMigration(target, expected) {
+    const response = await target.waitForResponse(r => isMigration(r.request()), { timeout: 8000 });
+    assert.equal(response.request().postDataJSON().input.mode, 'dark');
+    assert.equal(response.status(), 200);
+    assert.equal((await response.json()).mode, expected);
+    await cached(target, expected);
+  }
   const tab = await page('/appearance');
   await tab.emulateMedia({ colorScheme: 'light' });
+  // Finish the initial read before replacing its cache with a legacy-only profile.
+  await cached(tab, 'system');
   await tab.evaluate(() => {
     localStorage.removeItem('jenzi-appearance');
     localStorage.setItem('jenzi-shell-color-scheme', 'dark');
   });
-  await tab.reload();
-  await tab.getByRole('radiogroup', { name: 'Color mode' }).waitFor();
-  assert.equal(await checked(tab, 'Color mode'), 'Dark', 'Legacy Dark preference reset to System');
-  await waitFor(tab, () => document.documentElement.dataset.colorScheme === 'dark');
-  await waitFor(tab, async () => {
-    const response = await fetch('/api/tools/call', { method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ tool: 'appearance.get', input: {} }) });
-    return response.ok && (await response.json()).mode === 'dark';
+  // The first render must use the legacy preference before the server can supply Dark.
+  const gate = Promise.withResolvers();
+  await tab.route('**/api/tools/call', async route => {
+    if (isMigration(route.request())) await gate.promise;
+    await route.fallback();
   });
+  async function checkFirstPaint() {
+    try {
+      await tab.reload();
+      await tab.getByRole('radiogroup', { name: 'Color mode' }).waitFor();
+      assert.equal(await checked(tab, 'Color mode'), 'Dark', 'Legacy Dark preference reset to System');
+      await waitFor(tab, () => document.documentElement.dataset.colorScheme === 'dark');
+    } finally { gate.resolve(); }
+  }
+  await Promise.all([confirmMigration(tab, 'dark'), checkFirstPaint()]);
+  assert.equal((await pageTool(tab, 'appearance.get', {})).mode, 'dark');
+  await tab.context().close();
   await restartShell();
   assert.equal((await call('appearance.get', {})).mode, 'dark');
   // A stale legacy key in a second profile cannot overwrite a newer explicit System choice.
+  const fresh = await page('/appearance');
+  await cached(fresh, 'dark');
   await call('appearance.set', { mode: 'system' });
-  await tab.evaluate(() => localStorage.setItem('jenzi-shell-color-scheme', 'dark'));
-  await tab.reload();
-  await waitFor(tab, () => document.querySelector('input[name="appearance-mode"][value="system"]')?.checked);
+  await fresh.evaluate(() => localStorage.setItem('jenzi-shell-color-scheme', 'dark'));
+  await Promise.all([confirmMigration(fresh, 'system'), fresh.reload()]);
+  await waitFor(fresh, () => document.querySelector('input[name="appearance-mode"][value="system"]')?.checked);
   assert.equal((await call('appearance.get', {})).mode, 'system');
 });
 
