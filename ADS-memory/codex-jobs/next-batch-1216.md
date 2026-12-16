@@ -64,3 +64,11 @@ Why: today the owner emails themselves phone screenshots and drops them into the
 ## 8. Connected phones list (owner-approved 12-16)
 Show which devices are connected to the running Metro (device name, iPhone or Android), from Metro's own connection data.
 - Failing test first: a connected test client appears in the list with its platform.
+
+## 9-13. Plugins per app, media library, keys, store publishing, playground canvas (owner-approved 12-16)
+Full write-up: ADS-memory/reports/plans/app-plugins-media-playground-1216.md. Not part of the running turn 01a2804b; send as the next Codex turn.
+9. Plugins: log in once for all of Jenzi, a per-app on/off list, and the assistant switches a plugin on by itself (never refuses with "not switched on").
+10. Media library per app: a folder, plus Jini's media page.
+11. Per-app keys: already per app; move to SQLite when the backend lands.
+12. Store publishing step 2: Google Play and App Store, real EAS Submit.
+13. Playground canvas per app and Jenzi-wide: Jini A2UI canvas and charts.
