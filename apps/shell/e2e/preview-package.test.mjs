@@ -2,13 +2,15 @@ import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
+import { fakeExpoInstall } from './fake-expo-install.mjs';
+import { expoDependencies } from '../server/starter.ts';
 
 const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT ?? join(homedir(), '.local/share/jenzi-test-scratch/fix-job2');
 const registryPort = Number(process.env.JENZI_PORT_RANGE?.split('-').at(-1) ?? 5459);
@@ -20,7 +22,7 @@ const withForeignDependency = '@jenzi-fixture/with-foreign-dependency';
 const add = (version = '1.2.3') => ({ toolId: 'workspace.add_package', input: { name, version } });
 const main = path => `import {createRoot} from 'react-dom/client'; import label from '${path}'; createRoot(document.getElementById('root')).render(<h1>{label}</h1>);`;
 
-async function registryFixture(t, { foreign = false, prefix = false } = {}) {
+async function registryFixture(t, { foreign = false, prefix = false, packages = [] } = {}) {
   const approved = registry + (prefix ? '/approved/' : '/');
   await mkdir(scratchRoot, { recursive: true });
   const work = await mkdtemp(join(scratchRoot, 'registry-'));
@@ -38,6 +40,16 @@ async function registryFixture(t, { foreign = false, prefix = false } = {}) {
     return { tarball, published };
   }
   const label = await pack({ name, version, main: 'index.js', scripts: { postinstall: 'touch ignored-script-ran' } }, approved, 'label.tgz');
+  const metadataByPath = new Map(), tarballs = new Map();
+  for (const manifest of packages) {
+    const file = 'fixture-' + tarballs.size + '.tgz';
+    const { published, tarball } = await pack(manifest, approved, file);
+    const path = '/' + manifest.name;
+    const metadata = metadataByPath.get(path) ?? { name: manifest.name, 'dist-tags': { latest: manifest.version }, versions: {} };
+    metadata.versions[manifest.version] = published;
+    metadataByPath.set(path, metadata);
+    tarballs.set('/' + file, tarball);
+  }
   const unexpectedRequests = [];
   async function listen(port, handler) {
     const server = createServer(handler);
@@ -65,7 +77,12 @@ async function registryFixture(t, { foreign = false, prefix = false } = {}) {
     requests.push(path);
     const metadata = path === pathname + name ? label : path === pathname + withForeignDependency ? withForeign
       : path === pathname + withSiblingDependency ? withSibling : path === pathname + 'sibling-leaf' ? sibling : undefined;
-    if (metadata) {
+    if (metadataByPath.has(path)) {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify(metadataByPath.get(path)));
+    } else if (tarballs.has(path)) {
+      res.end(tarballs.get(path));
+    } else if (metadata) {
       const { published } = metadata;
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify({ name: published.name, 'dist-tags': { latest: version }, versions: { [version]: published } }));
@@ -205,3 +222,85 @@ test('approval for /approved/ cannot publish a same-origin /other/ tarball', { t
   await assert.rejects(stat(join(deps, 'node_modules/sibling-alias')), { code: 'ENOENT' });
   await assert.rejects(stat(deps + '.tmp'), { code: 'ENOENT' });
 });
+
+const worklets = 'react-native-worklets', library = '@jenzi-fixture/motion', native = '@jenzi-fixture/sdk-native';
+const sdkWorklets = '0.13.0';
+
+async function phonePackages(t, { cold = false } = {}) {
+  const { requests } = await registryFixture(t, { packages: [
+    { name: worklets, version }, { name: worklets, version: sdkWorklets },
+    { name: native, version },
+    { name: library, version, dependencies: { [worklets]: sdkWorklets, [native]: version } },
+  ] });
+  const { call, profile, turn } = await actionFixture(t, { scratchRoot });
+  if (!cold) {
+    const sdk = join(profile, 'expo', 'sdk-' + expoDependencies.expo);
+    await fakeExpoInstall(sdk, { cli: '' });
+    const modules = join(sdk, 'node_modules');
+    const list = join(modules, 'expo', 'bundledNativeModules.json');
+    const bundled = JSON.parse(await readFile(list, 'utf8'));
+    // A newly listed scoped package must work without updating any Jenzi allowlist.
+    for (const [pkg, pin] of [[worklets, sdkWorklets], [native, '1.2.0']]) {
+      await mkdir(join(modules, pkg), { recursive: true });
+      await writeFile(join(modules, pkg, 'package.json'), JSON.stringify({ name: pkg, version: pin }));
+    }
+    await writeFile(list, JSON.stringify({ ...bundled, [worklets]: sdkWorklets, [native]: '~1.2.0' }));
+  }
+  const { id } = await call('apps.create', { name: 'Motion', platform: 'expo' });
+  async function request(input, app = id) {
+    const step = { toolId: 'workspace.add_package', input };
+    const result = await turn([step], app, { onApproval: () => 'approve' });
+    return { approvals: result.approvals, output: toolOutput(result.results[0], step.toolId) };
+  }
+  return { request, requests, deps: join(profile, id, 'deps'), call, profile };
+}
+
+for (const { input, cold, pin } of [
+  { input: { name: worklets, version }, cold: true, pin: sdkWorklets },
+  { input: { name: native }, cold: false, pin: '1.2.0' },
+]) {
+  test('Expo Go uses the shared ' + input.name + (cold ? ' before SDK download' : ' from the staged SDK'), { timeout: 90_000 }, async t => {
+    const { request, requests, deps } = await phonePackages(t, { cold });
+    const { output } = await request(input);
+    assert.deepEqual(requests, [], 'A bundled module must never reach npm');
+    assert.equal(output.name, input.name);
+    assert.equal(output.version, pin);
+    await assert.rejects(stat(deps), { code: 'ENOENT' });
+  });
+}
+
+for (const stale of [false, true]) {
+  test('Expo Go keeps transitive SDK copies out of ' + (stale ? 'an upgraded lockfile' : 'a fresh install'), { timeout: 150_000 }, async t => {
+    const { request, deps, call, profile } = await phonePackages(t);
+    const lock = async () => JSON.parse(await readFile(join(deps, 'package-lock.json'), 'utf8')).packages;
+    if (stale) {
+      // Generate the legacy manifest and real npm lock in an unrestricted web app. The conflicting
+      // pins force npm to install a second Worklets under the library as well as at the root.
+      const web = await call('apps.create', { name: 'Legacy fixture', platform: 'react' });
+      await request({ name: worklets, version }, web.id);
+      await request({ name: library, version }, web.id);
+      await rename(join(profile, web.id, 'deps'), deps);
+      const before = await lock();
+      assert.equal(before['node_modules/' + worklets].version, version);
+      assert.equal(before['node_modules/' + library + '/node_modules/' + worklets].version, sdkWorklets);
+    }
+    const added = stale ? name : library;
+    const { approvals, output } = await request({ name: added, version });
+    assert.equal(approvals, 1);
+    assert.equal(output.version, version);
+    const pins = { [library]: version, ...(stale && { [name]: version }) };
+    const packages = await lock();
+    assert.deepEqual(JSON.parse(await readFile(join(deps, 'package.json'), 'utf8')).dependencies, pins);
+    assert.deepEqual(packages[''].dependencies, pins);
+    for (const pkg of Object.keys(pins)) {
+      assert.equal(packages['node_modules/' + pkg].version, version);
+      assert.ok((await stat(join(deps, 'node_modules', pkg, 'index.js'))).isFile());
+    }
+    for (const pkg of [worklets, native]) {
+      assert.deepEqual(Object.keys(packages).filter(path => path.endsWith('node_modules/' + pkg)), []);
+      for (const parent of [deps, join(deps, 'node_modules', library)]) {
+        await assert.rejects(stat(join(parent, 'node_modules', pkg)), { code: 'ENOENT' });
+      }
+    }
+  });
+}

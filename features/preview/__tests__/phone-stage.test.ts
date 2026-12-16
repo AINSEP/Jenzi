@@ -4,6 +4,7 @@ import { join, relative } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createPhonePreview } from '../src/server/expo-phone.ts';
 import type { PreviewPhoneRunner } from '../src/server/expo-host.ts';
+import { linkedLayouts, linkedMetroConfig } from '../src/server/linked.ts';
 
 const expoAppFiles = {
   'package.json': JSON.stringify({ name: 'jenzi-expo-app', main: 'index.js', dependencies: { expo: '58.1.1' } }),
@@ -27,22 +28,26 @@ async function listFiles(root: string, dir = root): Promise<string[]> {
 }
 
 /** Start a phone preview for these files and report what Metro would have been given. */
-async function stage(files: Record<string, string>, layout: 'src' | 'faces', appModules?: string) {
+async function stage(files: Record<string, string>, layout: 'src' | 'faces', appModules?: string,
+  { id = 'app-1', name = 'Pocket Steps', linkedLayout }: { id?: string; name?: string; linkedLayout?: keyof typeof linkedLayouts } = {}) {
   const dataDir = await mkdtemp(join(tmpdir(), 'jenzi-phone-stage-'));
   dirs.push(dataDir);
-  let seen: { core?: string[]; cwd: string; root: string; files: string[]; appJson: unknown; packageJson: unknown; metro: string; appModules?: string } | undefined;
+  let seen: { core?: string[]; cwd: string; root: string; files: string[]; appJson: { expo: { slug: string } };
+    packageJson: unknown; index: string; metro: string; appModules?: string } | undefined;
   const runPhone: PreviewPhoneRunner = async ({ stage: prepareStage, send }) => {
     const { cwd } = await prepareStage({ signal: new AbortController().signal });
     const root = join(dataDir, 'expo', 'phone', (await readdir(join(dataDir, 'expo', 'phone')))[0]!);
     const base = relative(root, cwd);
     seen = { core: layout === 'faces' ? await readdir(join(root, 'core')) : undefined, cwd: base, root, files: await listFiles(root), appJson: JSON.parse(await readFile(join(cwd, 'app.json'), 'utf8')),
-      packageJson: JSON.parse(await readFile(join(cwd, 'package.json'), 'utf8')),
+      packageJson: JSON.parse(await readFile(join(cwd, 'package.json'), 'utf8')), index: await readFile(join(cwd, 'index.js'), 'utf8'),
       metro: await readFile(join(cwd, 'metro.config.cjs'), 'utf8'), appModules: await realpath(join(root, 'app_modules')).catch(() => undefined) };
     send('exp://192.0.2.10:8081');
   };
   const phone = createPhonePreview({ dataDir, expoModules: join(dataDir, 'sdk'), metroConfig: '// metro', runPhone, expoAppFiles, expoFacesFiles });
-  await phone.open({ id: 'app-1', signal: new AbortController().signal, send: () => {},
-    prepare: async () => ({ app: { name: 'Pocket Steps' }, files, layout, appModules }) });
+  const linked = linkedLayout && { files, modules: join(dataDir, 'linked-sdk'), mobile: linkedLayouts[linkedLayout].mobile,
+    metroConfig: linkedMetroConfig(linkedLayouts[linkedLayout]), board: async () => {} };
+  await phone.open({ id, signal: new AbortController().signal, send: () => {},
+    prepare: async () => ({ app: { name }, files, layout, appModules, linked }) });
   return seen!;
 }
 
@@ -80,6 +85,46 @@ describe('a Mobile app on the phone', () => {
     expect(seen.cwd).toBe('');
     expect(seen.files).toEqual(['app.json', 'index.js', 'metro.config.cjs', 'package.json', 'src/App.tsx', 'src/hooks.ts']);
     expect(seen.metro).toContain('config.watchFolders = [phoneModules];');
+  });
+
+  it.each(['src', 'faces', 'linked', 'linked-legacy'] as const)('keeps the Expo Go slug stable per app and distinct for same-name apps (%s)', async kind => {
+    const linkedLayout = kind === 'linked' ? 'faces' : kind === 'linked-legacy' ? 'legacy' : undefined;
+    const face = linkedLayout ? linkedLayouts[linkedLayout].mobile + '/' : kind === 'src' ? '' : 'mobile/';
+    const config = linkedLayout
+      ? await readFile(new URL('../../../examples/linked-task-list/mobile/app.json', import.meta.url), 'utf8')
+      : expoAppFiles['app.json'];
+    const files = {
+      ...(linkedLayout && { [linkedLayouts[linkedLayout].core + '/hooks.ts']: 'export {};' }),
+      [face + 'app.json']: config, [face + 'package.json']: expoAppFiles['package.json'],
+      [face + 'index.js']: expoAppFiles['index.js'], [face + 'src/App.tsx']: 'export default () => null;',
+    };
+    const slug = async (id: string, name?: string) => {
+      const result = await stage(files, face === 'mobile/' ? 'faces' : 'src', undefined, { id, name, linkedLayout });
+      return result.appJson.expo.slug;
+    };
+    const first = await slug('a5f4db62-2867-423a-84ad-191500000001');
+    const second = await slug('a5f4db62-2867-423a-84ad-191500000002');
+    expect(first).toMatch(/^[a-zA-Z0-9_-]+$/);
+    expect(second).toMatch(/^[a-zA-Z0-9_-]+$/);
+    expect(second).not.toBe(first);
+    expect(await slug('a5f4db62-2867-423a-84ad-191500000001', 'Renamed')).toBe(first);
+    expect(files[face + 'app.json']).toBe(config);
+  });
+
+  it.each(['faces', 'legacy'] as const)('keeps linked app settings and entry code when staging %s', async linkedLayout => {
+    const face = linkedLayouts[linkedLayout].mobile + '/';
+    const appJson = { expo: { name: 'Field Notes', slug: 'field-notes', scheme: 'fieldnotes', plugins: ['expo-camera'],
+      android: { permissions: ['CAMERA'] }, ios: { icon: './icon.png' } } };
+    const manifest = await readFile(new URL('../../../examples/linked-task-list/mobile/package.json', import.meta.url), 'utf8');
+    const entry = "import './src/init';\n" + expoAppFiles['index.js'];
+    const seen = await stage({
+      [linkedLayouts[linkedLayout].core + '/hooks.ts']: 'export {};',
+      [face + 'app.json']: JSON.stringify(appJson), [face + 'package.json']: manifest,
+      [face + 'index.js']: entry, [face + 'src/init.js']: 'export {};', [face + 'src/App.tsx']: 'export default () => null;',
+    }, linkedLayout === 'faces' ? 'faces' : 'src', undefined, { linkedLayout });
+    expect(seen.appJson).toEqual(appJson);
+    expect(seen.packageJson).toEqual(JSON.parse(manifest));
+    expect(seen.index).toBe(entry);
   });
 
   // Owner 2026-12-16: the app's own Expo config decides. Jenzi's scaffold only fills files the app does not have.

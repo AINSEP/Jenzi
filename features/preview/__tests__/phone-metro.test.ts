@@ -1,0 +1,98 @@
+import { existsSync, realpathSync } from 'node:fs';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, isAbsolute, join } from 'node:path';
+import { expect, it } from 'vitest';
+import { createExpoPreview } from '../src/server/expo-preview.ts';
+
+const load = createRequire(import.meta.url);
+type Context = {
+  originModulePath: string; nodeModulesPaths: string[]; disableHierarchicalLookup?: boolean;
+  resolveRequest: typeof lookup;
+};
+type Resolver = {
+  nodeModulesPaths: string[]; disableHierarchicalLookup?: boolean;
+  resolveRequest?: (context: Context, name: string, platform: string) => { filePath: string };
+};
+
+// Metro searches the importing package's ancestors before its configured extra paths.
+// Keep the two copies on disk so changing only the order of the extra paths cannot pass.
+function lookup(context: Context, name: string, _platform: string) {
+  const ancestors = context.disableHierarchicalLookup ? [] : createRequire(context.originModulePath).resolve.paths(name) ?? [];
+  const candidates = isAbsolute(name) ? [name] : [...ancestors, ...context.nodeModulesPaths].map(dir => join(dir, name));
+  for (const candidate of candidates) {
+    for (const file of [candidate, candidate + '.js', join(candidate, 'index.js')]) {
+      if (file.endsWith('.js') && existsSync(file)) return { type: 'sourceFile', filePath: realpathSync(file) };
+    }
+  }
+  throw new Error('Could not resolve ' + name);
+}
+
+async function put(dir: string, path: string, contents = '') {
+  const file = join(dir, path);
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, contents);
+}
+
+it.each(['src', 'faces'] as const)('resolves Expo Go packages to one SDK copy from either importer (%s)', async layout => {
+  const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'jenzi-metro-')));
+  const sdk = join(dataDir, 'expo', 'sdk-58.1.1', 'node_modules');
+  const appModules = join(dataDir, 'deps', 'node_modules');
+  const bundled = { 'react-native-worklets': '~1.0.0', 'react-native-reanimated': '~2.0.0', '@fixture/new-native': '~3.0.0' };
+  const imports = ['react-native-worklets', 'react-native-worklets/runtime', 'react-native-reanimated',
+    '@fixture/new-native', '@fixture/new-native/runtime'];
+  const unexpected = () => { throw new Error('Phone staging must not start a server'); };
+  const preview = createExpoPreview(dataDir, 'http://127.0.0.1:5410', { bind: unexpected }, {
+    expoDependencies: { expo: '58.1.1' }, expoAppFiles: { 'app.json': '{"expo":{}}' },
+    expoFacesFiles: { 'mobile/app.json': '{"expo":{}}' },
+  }, {
+    linkedTemplate: dataDir, linkedWebModules: sdk, isAppId: () => true,
+    linkedBoard: { initialBoard: { tasks: [] }, maxTitleLength: 100, reduceBoard: unexpected },
+    listenTcp: unexpected, serveStatic: unexpected, enableStaticPreviewStorage: unexpected, previewErrorScript: '',
+    async runPhone({ stage, signal, send }) {
+      const { cwd } = await stage({ signal });
+      const { resolver }: { resolver: Resolver } = load(join(cwd, 'metro.config.cjs'));
+      const resolve = (originModulePath: string, name: string) => {
+        const context = { ...resolver, originModulePath, resolveRequest: lookup };
+        return (resolver.resolveRequest ?? lookup)(context, name, 'android').filePath;
+      };
+      const fromApp = join(appModules, 'consumer/index.js');
+      const fromSdk = join(sdk, '@expo/ui/index.js');
+      for (const name of imports) {
+        const expected = join(sdk, name, 'index.js');
+        expect(resolve(fromSdk, name), name).toBe(expected);
+        expect(resolve(fromApp, name), name).toBe(expected);
+      }
+      for (const name of ['react-native-worklets-extra', '@fixture/new-native-extra']) {
+        expect(resolve(fromApp, name)).toBe(join(appModules, name, 'index.js'));
+      }
+      expect(resolve(join(cwd, 'src/App.tsx'), 'consumer')).toBe(fromApp);
+      if (layout === 'faces') {
+        expect(() => resolve(join(cwd, '../core/hooks.ts'), 'react-native-worklets')).toThrow(/core\/ cannot import/);
+      }
+      send('exp://192.0.2.10:8081');
+    },
+  });
+  try {
+    await put(sdk, 'expo/metro-config.js', 'exports.getDefaultConfig = () => ({ resolver: {} });');
+    await put(sdk, 'expo/bundledNativeModules.json', JSON.stringify(bundled));
+    await put(sdk, '@expo/ui/index.js');
+    await put(appModules, 'consumer/index.js');
+    for (const dir of [sdk, appModules]) {
+      for (const name of Object.keys(bundled)) {
+        await put(dir, name + '/package.json', JSON.stringify({ name, main: 'index.js' }));
+      }
+      for (const name of [...imports, 'react-native-worklets-extra', '@fixture/new-native-extra']) {
+        await put(dir, name + '/index.js');
+      }
+    }
+    const entry = layout === 'faces' ? 'mobile/src/App.tsx' : 'src/App.tsx';
+    const sent: string[] = [];
+    await preview.phone.open({ id: 'app-1', signal: new AbortController().signal, send: url => sent.push(url),
+      prepare: async () => ({ app: { name: 'Pocket Steps' }, layout, files: { [entry]: 'export default () => null;' }, appModules }) });
+    expect(sent).toEqual(['exp://192.0.2.10:8081']);
+  } finally {
+    try { await preview.close(); } finally { await rm(dataDir, { recursive: true, force: true }); }
+  }
+});
