@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import type { PhoneRuntimeUpdate } from '../contract.ts';
 import type { PreviewHost } from './host.ts';
 
-type PhonePreview = { state: 'idle' | 'starting' } | { state: 'ready'; url: string; revision: string; previous?: string; notice?: string } | { state: 'stopped' | 'error'; message: string; lastGood?: string };
+type PhonePreview = { state: 'idle' | 'starting' } | { state: 'ready'; sessionId: string; url: string;
+  revision: string; restartRequired?: boolean; devices?: PhoneRuntimeUpdate['devices']; previous?: string; notice?: string }
+  | { state: 'stopped' | 'error'; message: string; lastGood?: string };
 const stopped = 'Phone preview stopped. Open a new QR code to reconnect.';
 /**
  * Apps whose phone preview the owner stopped, per surface, for the life of the page. The panel remounts when the
@@ -56,10 +59,21 @@ export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'
           pending = lines.pop()!;
           for (const line of lines) {
             if (!line) continue;
-            const { url, revision, notice, session: share } = JSON.parse(line);
+            const frame = JSON.parse(line);
+            if (started) {
+              // Late events from a previous share cannot replace the current QR or its devices.
+              setPreview(value => {
+                if (value.state !== 'ready' || value.sessionId !== frame.sessionId) return value;
+                if (frame.type === 'devices') return { ...value, devices: frame.devices };
+                if (frame.type === 'revision') return { ...value, revision: frame.revision, restartRequired: frame.restartRequired };
+                return value;
+              });
+              continue;
+            }
+            const { url, revision, notice, session: share, sessionId } = frame;
             started = true;
             if (share) attached.current = share;
-            setPreview({ state: 'ready', url, revision, previous: lastGood, notice });
+            setPreview({ state: 'ready', sessionId, url, revision, previous: lastGood, notice });
           }
         }
       } finally { reader.releaseLock(); }

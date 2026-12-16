@@ -164,6 +164,7 @@ export const parity = {
   'shell.pop_out': { exempt: 'ui-layout', reason: 'Places an existing pane in another window.' },
   'shell.sidebar': { exempt: 'ui-layout', reason: 'Changes only the shell layout.' },
   'workspace.phone_panel': { tool: 'workspace.phone_qr' },
+  'workspace.phone_control': { exempt: 'owner-input', reason: 'Only the owner can operate a connected phone or request a screenshot.' },
   [phonePreviewOperation]: { exempt: 'owner-input', reason: 'Only the owner panel receives the live LAN URL. Assistant starts need owner approval.' },
   'workspace.preview_status': { tool: 'workspace.preview_status' },
   'workspace.undo': { tool: 'workspace.undo_turn' },

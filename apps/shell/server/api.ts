@@ -1090,6 +1090,26 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
           }
           return;
         }
+        // Debugger access and phone logs stay in the launched owner frame. A delegated
+        // bearer or a local client fabricating browser headers cannot operate a device.
+        const phoneOwner = launcher && request.headers.origin === origin && request.headers.authorization === undefined
+          && request.headers['sec-fetch-site'] === 'same-origin';
+        if (tool === 'workspace.phone_control') {
+          if (!phoneOwner) return json(response, 403, { error: 'Use phone controls in the launched Jenzi window.' });
+          const id = string(input.id, 36);
+          const sessionId = string(input.sessionId, 36);
+          if (!appIdPattern.test(id) || !appIdPattern.test(sessionId)) throw new BadRequest('Invalid phone session.');
+          const runtime = projects.phoneRuntime(id, sessionId);
+          if (!runtime) throw new BadRequest('This phone preview has stopped.');
+          response.setHeader('Cache-Control', 'no-store');
+          try {
+            const result = await runtime.control(input.action, input.target, signal);
+            if (!response.destroyed) json(response, 200, result);
+          } catch {
+            if (!response.destroyed) json(response, 400, { error: 'Could not reach that phone. Check the connection in Expo Go.' });
+          }
+          return;
+        }
         if (tool === phonePreviewOperation) {
           if (request.headers['sec-fetch-site'] !== 'same-origin') return json(response, 403, { error: 'Open the QR in the local preview.' });
           const id = string(input.id, 36);
@@ -1101,8 +1121,16 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
           try {
             await projects.openPhonePreview(id, signal, (url, revision, notice) => {
               if (!response.headersSent) response.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
-              response.write(JSON.stringify({ url, revision, notice, session: projects.assistantPhoneSession(id) }) + '\n');
-            }, input.lastGood === undefined ? undefined : string(input.lastGood, 100), { session });
+              response.write(JSON.stringify({ url, revision, notice, session: projects.assistantPhoneSession(id),
+                sessionId: phoneOwner ? projects.phoneSessionId(id) : undefined }) + '\n');
+            }, input.lastGood === undefined ? undefined : string(input.lastGood, 100), {
+              session, update(frame) {
+                if (!phoneOwner && frame.type === 'devices') return;
+                // Keep revision receipts usable on read-only surfaces that received no control session id.
+                const receipt = phoneOwner ? frame : { ...frame, sessionId: undefined };
+                if (!response.destroyed && !signal.aborted) response.write(JSON.stringify(receipt) + '\n');
+              },
+            });
             if (!response.destroyed) response.end();
           } catch (error) {
             if (error instanceof ExpoSetupRequired) throw new BadRequest(error.message);

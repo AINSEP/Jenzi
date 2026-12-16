@@ -200,6 +200,12 @@
 .expo-page-steps li + li { margin-top: var(--space-1); }
 .expo-page .jini-page-actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
 .phone-share-body strong { color: var(--fg); }
+.phone-diagnostics { display: grid; gap: var(--space-2); min-width: 0; }
+.phone-diagnostics pre {
+  white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; max-height: 12rem;
+  margin: 0; padding: var(--space-2); border-radius: var(--r-sm); background: var(--surface-2);
+}
+.phone-diagnostics [role="alert"] { color: var(--danger); }
 
 [data-jenzi-wrap-tabs="false"] .workbench .jini-ui-tab-bar { flex-wrap: nowrap; overflow-x: auto; }
 

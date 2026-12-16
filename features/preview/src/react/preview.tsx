@@ -77,7 +77,7 @@ function WorkspacePhonePreview({ input, model }: { input: WorkspacePreviewInput;
   const { app, host, active, phonePrompted } = input;
   if (!active || (model.poppedOut && !phonePrompted)) return null;
   if (model.face.face !== 'phone') return null;
-  return <PhonePreview setupPending={model.preview.setupPending} sourceRevision={model.preview.sourceRevision} startPhone={host.startPhone} key={app.id} id={app.id}
+  return <PhonePreview setupPending={model.preview.setupPending} sourceRevision={model.preview.sourceRevision} host={host} key={app.id} id={app.id}
     assistantPhoneSession={model.preview.assistantPhoneSession}
     needsExpoSdk={model.preview.needsExpoSdk} prompted={phonePrompted} autoStart={!model.preview.updating && !phonePrompted} />;
 }
@@ -184,7 +184,7 @@ function LivePreviewWindow({ app, host }: { app: PreviewApp; host: PreviewHost }
     {(face.face === 'phone' || app.platform === 'linked') && preview.needsExpoSdk && <ExpoDownloadApproval host={host} key={app.id} id={app.id}
       compact={face.face === 'web' && !!preview.artifact && !preview.error} />}
     <PreviewFaceSwitch face={face} />
-    {face.face === 'phone' && <PhonePreview setupPending={preview.setupPending} sourceRevision={preview.sourceRevision} startPhone={host.startPhone} key={app.id} id={app.id} needsExpoSdk={preview.needsExpoSdk}
+    {face.face === 'phone' && <PhonePreview setupPending={preview.setupPending} sourceRevision={preview.sourceRevision} host={host} key={app.id} id={app.id} needsExpoSdk={preview.needsExpoSdk}
       assistantPhoneSession={preview.assistantPhoneSession}
       autoStart={!preview.updating} />}
     {face.face === 'web' && <PreviewFrame host={host} {...preview} platform={app.platform} empty="Build an app in Jenzi to see a preview." />}

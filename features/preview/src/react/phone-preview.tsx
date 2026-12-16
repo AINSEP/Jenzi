@@ -2,6 +2,7 @@ import { RemixIcon } from '@jini-ai/ui';
 import { Button, Spinner } from '@jini-ai/ui-kit/react';
 import { QRCodeCanvas } from 'qrcode.react';
 import type { PreviewHost } from './host.ts';
+import { PhoneDev } from './phone-dev';
 import { usePhonePreview } from './phone-preview.hooks';
 
 const expoGoStores = [
@@ -13,16 +14,17 @@ const expoGoStores = [
  * The phone QR panel. With `autoStart`, it starts the phone preview on its own once the Expo download is approved.
  * `prompted` marks an agent landing: the panel offers Start and the owner decides whether to share on the network.
  */
-export function PhonePreview({ id, sourceRevision, assistantPhoneSession, setupPending, needsExpoSdk, prompted, showStatus, autoStart, startPhone, surface }: {
+export function PhonePreview({ id, sourceRevision, assistantPhoneSession, setupPending, needsExpoSdk, prompted, showStatus, autoStart, host, surface }: {
   assistantPhoneSession?: number;
   id: string; sourceRevision?: string; setupPending?: boolean; needsExpoSdk?: boolean; prompted?: boolean; showStatus?: boolean; autoStart?: boolean;
-  startPhone: PreviewHost['startPhone']; surface?: 'preview' | 'expo';
+  host: PreviewHost; surface?: 'preview' | 'expo';
 }) {
-  const { preview, open, close, restart, link } = usePhonePreview(id, startPhone, Boolean(autoStart && !setupPending && !needsExpoSdk), surface, assistantPhoneSession);
+  const { preview, open, close, restart, link } = usePhonePreview(id, host.startPhone, Boolean(autoStart && !setupPending && !needsExpoSdk), surface, assistantPhoneSession);
   const starting = preview.state === 'starting';
   const showing = starting || preview.state === 'ready';
   const ready = preview.state === 'ready';
-  const stale = ready && sourceRevision && preview.revision && preview.revision !== sourceRevision;
+  const stale = ready && (preview.restartRequired || preview.previous && preview.revision !== sourceRevision);
+  const refreshing = ready && !stale && sourceRevision && preview.revision && preview.revision !== sourceRevision;
   return <section data-checked-revision={ready ? preview.revision : undefined} className="phone-share phone-share-main" aria-label="Real phone preview">
     <h2>Preview on your phone</h2>
     {showStatus && <p className="phone-share-status" aria-live="polite">{`Phone link: ${stale ? 'earlier revision' : link}`}</p>}
@@ -37,6 +39,7 @@ export function PhonePreview({ id, sourceRevision, assistantPhoneSession, setupP
       {needsExpoSdk && !showing && <span>Approve the Expo download first.</span>}
     </div>
     {stale && !preview.previous && <p role="status">This QR opens an earlier revision. Restart to check your latest edits.</p>}
+    {refreshing && <p role="status">Checking your latest edits on Android and iPhone…</p>}
     {starting && <div role="status" className="phone-share-starting">
       <Spinner label="Starting phone preview" />
       <div>
@@ -59,6 +62,7 @@ export function PhonePreview({ id, sourceRevision, assistantPhoneSession, setupP
         <p>Allow Jenzi or Node if the macOS firewall asks. Closing this panel stops the phone preview.</p>
       </div>
     </div>
+    {ready && preview.sessionId && <PhoneDev key={preview.sessionId} id={id} sessionId={preview.sessionId} devices={preview.devices ?? []} host={host} />}
     {(preview.state === 'stopped' || preview.state === 'error') && <p role="alert" className="page-error">{preview.message}</p>}
   </section>;
 }

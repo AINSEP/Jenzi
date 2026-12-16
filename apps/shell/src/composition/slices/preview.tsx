@@ -8,6 +8,7 @@ import { appIdPattern, appKind, phonePreviewOperation, platformFaces, type AppSu
 import { livePreviewPath, livePreviewRoute, workspacePath } from '../../shared/paths';
 import { maxPreviewErrorLength, previewRuntimeEvent } from '../../shared/preview-errors.mjs';
 import { bindPreviewStorage } from '../../shared/preview-storage';
+export { PhoneReportProvider } from '@jenzi/preview/react';
 
 declare global {
   interface Window { jenziPreview?: DesktopPreview }
@@ -33,6 +34,7 @@ export const previewHost: PreviewHost = {
   listApps: signal => invoke('apps.list', {}, signal),
   workspacePath,
   desktop: () => window.jenziPreview,
+  phoneControl: (input, signal) => invoke('workspace.phone_control', input, signal),
   async startPhone(id, signal, lastGood, session) {
     const reply = await fetch('/api/tools/call', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
