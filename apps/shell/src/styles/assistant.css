@@ -35,14 +35,10 @@
   background: var(--jini-chat-subtle); color: var(--jini-chat-text); font-size: var(--text-sm);
 }
 .jenzi-chat-retry > span { flex: 1 1 auto; min-width: 0; }
-/* Only replace the per-tool clock while the host is showing elapsed time for the turn. */
-.admin-chat-dock .jini-chat-pane:has(.jenzi-turn-live) .jini-run-activity { display: none; }
 .jenzi-turn-progress {
   flex: none; padding: 6px 12px; border-bottom: 1px solid var(--jini-chat-border);
   color: var(--jini-chat-muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere;
 }
-.jenzi-turn-live { color: var(--jini-chat-text); font-variant-numeric: tabular-nums; }
-.jenzi-turn-progress ol { display: flex; flex-wrap: wrap; gap: 0 10px; margin: 0; padding: 0; list-style: none; }
 .jenzi-code-chips { display: flex; gap: 4px; flex-wrap: wrap; min-width: 0; }
 .jenzi-code-chips button {
   color: var(--jini-chat-accent); border: 1px solid var(--jini-chat-border);

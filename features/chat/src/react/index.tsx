@@ -27,7 +27,7 @@ import { bindScopedThread, type AppChatLinks, useConfirmationOffer, useDockPrefe
 import { createRuntimeAccess } from './runtime-inventory';
 import { UnsupportedAgents } from './unsupported-agents';
 import { isDesktop, createNativeFolderPickerDeps, useScopedFolderDrop } from './folders';
-import { useElapsedTime, useTurnProgress } from './turn-progress';
+import { useTurnProgress } from './turn-progress';
 import { RetryTurnSlot, useRetryTurn, type RetryTurn } from './retry-turn';
 
 export type AssistantDockProps = {
@@ -84,10 +84,6 @@ function useDockChatPane(options: UseChatPaneOptions) {
     setSelection: engine.handleLocalCliSelectionChange, canSend: false, sendBlocker: 'agent-unavailable' as const } : pane;
 }
 
-function TurnClock({ startedAt }: { startedAt: number }) {
-  return <span aria-live="off"> · {useElapsedTime(startedAt)} total</span>;
-}
-
 function ChatScopeHeader() {
   const { appId, title, chats } = useDockHost();
   const { start, failed } = useNewChatAction(chats);
@@ -132,18 +128,14 @@ function ScopedChatPane(props: ChatPaneProps) {
   const actions = useCallback((message: ChatMessage) => <>
     {props.renderMessageActions?.(message)}<CitationChips message={message} />
   </>, [props.renderMessageActions]);
-  const { guides, step, startedAt, recent } = progress;
+  const { guides } = progress;
   const header = <>{props.header}
     {engine.unavailable && <div role="alert">{engine.unavailable.name} is not supported yet. {engine.unavailable.reason} Choose another runtime.</div>}
     {engine.executionConfig.mode === 'local-cli' && !!engine.blocked.length &&
       <UnsupportedAgents rows={engine.blocked} createPortal={ports.createPortal} />}
     {!disabled && retry && <RetryTurnNotice key={retry.replyId} turn={retry} />}
-    {!chats.opening && (guides || step) && <div className="jenzi-turn-progress">
-      {guides && <div className="jenzi-turn-guides">Guides · {guides}</div>}
-      {step && <div className="jenzi-turn-live"><strong role="status">{step}</strong>
-        {startedAt !== undefined && <TurnClock key={startedAt} startedAt={startedAt} />}</div>}
-      {!!recent.length && <ol aria-label="Completed steps">{recent.map((label, index) =>
-        <li key={index}>✓ {label}</li>)}</ol>}
+    {!chats.opening && guides && <div className="jenzi-turn-progress">
+      <div className="jenzi-turn-guides">Guides · {guides}</div>
     </div>}
   </>;
   return <RetryTurnSlot.Provider value={disabled || !engine.configLoaded ? null : setRetry}>
