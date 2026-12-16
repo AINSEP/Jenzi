@@ -42,3 +42,16 @@ Owner 12-16: an edit made in chat should show up on the phone by itself. Today i
 - Fix: write each new revision's changed files (and deletes) into the running session folder, and run Metro with watching on. Keep the "Earlier version" banner only as a fallback.
 - Failing test first: start the phone preview, change one screen file through the assistant, and assert Metro serves the new bundle text with no restart.
 - Root: the phone preview was built as a start-time snapshot (Layer: app, features/preview).
+- Same fix covers the slow QR (owner 12-16: 1-2 minutes after every change). Every change means "Restart phone preview". Each restart makes a new mkdtemp folder (expo-phone.ts:61), deleted on stop (:109). Metro starts cold with TMPDIR set to that folder, so its cache is lost. EXPO_NO_METRO_LAZY=1 (expo-phone-lan.ts:173) bundles the whole app before the QR appears. Keep ONE Metro per app running across edits, with a lasting cache, and write the edits into it. The QR stays the same and the phone fast-refreshes. Restart only for native package changes. Measure the QR time and the refresh time before and after. Check whether lazy bundling can safely come back.
+
+## 5. Expo dev controls in Jenzi's phone panel (owner-approved 12-16)
+Buttons: Reload, Element inspector, Performance monitor, Open dev menu, Open dev tools (the debugger opens on the computer).
+- Reuse Expo's own route, no new protocol. Expo's terminal sends these from @expo/cli build/src/start/interface/interactiveActions.js:222-280 over Metro's message socket: `broadcastMessage('reload')`, `broadcastMessage('devMenu')`, `broadcastMessage('sendDevCommand', {name: 'toggleElementInspector' | 'togglePerformanceMonitor'})`. Jenzi runs that Metro.
+- The Fast Refresh toggle stays phone-only.
+- Failing test first: with a phone preview running, the Reload button makes Metro broadcast `reload` to a connected test client.
+
+## 6. Phone logs the owner can see (owner-approved 12-16)
+Today only the assistant can read them: workspace.phone_logs (apps/shell/server/phone-logs.ts) returns the last ~4000 characters of Metro output. Add a logs panel in the phone preview with the phone's console output and errors, updating live.
+- Failing test first: a console.log from the running app appears in the panel.
+
+## (owner decision pending, don't build yet) 7. Red error screen mirrored in Jenzi with "send to assistant"; 8. connected-phones list (device, iPhone/Android) from Metro.
