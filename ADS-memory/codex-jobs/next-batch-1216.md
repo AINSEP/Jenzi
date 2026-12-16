@@ -54,4 +54,13 @@ Buttons: Reload, Element inspector, Performance monitor, Open dev menu, Open dev
 Today only the assistant can read them: workspace.phone_logs (apps/shell/server/phone-logs.ts) returns the last ~4000 characters of Metro output. Add a logs panel in the phone preview with the phone's console output and errors, updating live.
 - Failing test first: a console.log from the running app appears in the panel.
 
-## (owner decision pending, don't build yet) 7. Red error screen mirrored in Jenzi with "send to assistant"; 8. connected-phones list (device, iPhone/Android) from Metro.
+## 7. Phone problems reach the chat in one click (owner-approved 12-16: "absolutely all of that")
+Why: today the owner emails themselves phone screenshots and drops them into the chat by hand.
+- Show the phone's red error screen (message and stack) in Jenzi's phone panel when the app crashes.
+- Carry the phone screenshot into Jenzi (bug 14 in bugs-open-1216.md; reuse the agent door's page tools if they've landed, otherwise Metro/Expo's own route).
+- One "Send to assistant" click attaches the error, the recent phone logs (item 6) and the screenshot to the chat.
+- Failing test first: a thrown error in the running app shows in the panel, and one click puts the error and logs into the chat composer.
+
+## 8. Connected phones list (owner-approved 12-16)
+Show which devices are connected to the running Metro (device name, iPhone or Android), from Metro's own connection data.
+- Failing test first: a connected test client appears in the list with its platform.
