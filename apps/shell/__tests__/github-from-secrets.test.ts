@@ -101,6 +101,28 @@ describe('Ship reads the GitHub token from Secrets', () => {
   });
 });
 
+describe('Ship accepts the GitHub token and repository the owner chose', () => {
+  it('saves with a classic personal access token, not only a fine-grained one', async () => {
+    const { ops } = setup({ token: 'ghp_classic_token_from_the_secrets_page' });
+    await expect(save(ops)).resolves.toMatchObject({ providerId: 'github', repository: 'octo/backups' });
+  });
+
+  it('saves a public source repository with a warning instead of refusing it', async () => {
+    const { ops, github, rows } = setup();
+    github.state.visibility = 'public';
+    const saved = await save(ops) as { warning?: string };
+    expect(saved).toMatchObject({ providerId: 'github', repository: 'octo/backups' });
+    expect(saved.warning).toMatch(/public/);
+    expect(JSON.stringify(rows)).not.toContain('warning');
+  });
+
+  it('still refuses a repository the token cannot write to', async () => {
+    const { ops, github } = setup();
+    github.state.push = false;
+    await expect(save(ops)).rejects.toThrow(/Contents write permission/);
+  });
+});
+
 describe('Ship works with an empty GitHub repository', () => {
   it('plans an empty repository, makes the first commit after approval, then pushes the app', async () => {
     const { ops, github } = setup();

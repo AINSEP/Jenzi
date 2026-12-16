@@ -114,7 +114,7 @@ export type Operations = DesignOperations & ChatOperations & {
   'apps.list': { input: Record<string, never>; output: AppSummary[] };
   'apps.rename': { input: { id: string; name: string }; output: AppSummary };
   'shipping.connect': { input: { id: string }; output: { href: string } };
-  'shipping.verify': { input: { id: string; providerId: string }; output: { verified: true; providerId: string; account: string; repository: string } };
+  'shipping.verify': { input: { id: string; providerId: string }; output: { verified: true; providerId: string; account: string; repository: string; warning?: string } };
   'shipping.connections': { input: { id: string }; output: Awaited<ReturnType<ShippingPort['listCredentials']>> };
   'shipping.providers': { input: { id: string }; output: Awaited<ReturnType<ShippingPort['listProviders']>> };
   'shipping.credential_save': { input: { id: string; credentialId?: string; providerId?: string; repository?: string };

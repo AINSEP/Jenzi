@@ -322,8 +322,8 @@ export function createShippingOperations(ports: ShippingPorts) {
       const saved = (await secrets.shippingRows(id)).find(row => row.providerId === providerId);
       const opened = saved && await openGitHub(id, saved.id, providerId);
       if (!opened) throw new ToolInputError({ message: 'Save a verified GitHub connection in Secrets first.' });
-      const { account, repository } = await github.verify(providerId, opened.connection.repository, opened.token);
-      return { verified: true as const, providerId, account, repository };
+      const { account, repository, warning } = await github.verify(providerId, opened.connection.repository, opened.token);
+      return { verified: true as const, providerId, account, repository, ...(warning ? { warning } : {}) };
     }
     if (tool === 'shipping.download') {
       const { files: source, revision } = await readSource(id, signal);
@@ -357,9 +357,10 @@ export function createShippingOperations(ports: ShippingPorts) {
     const current = (await secrets.shippingRows(id)).find(row => row.providerId === providerId);
     if (current?.id !== expectedId) throw new ToolInputError({ message: 'The saved connection changed. Reopen Secrets and try again.' });
     const selected = await githubSecret(id, providerId);
-    const { token: _token, ...verified } = await github.verify(providerId, input.repository, selected.value);
+    const { token: _token, warning, ...verified } = await github.verify(providerId, input.repository, selected.value);
     signal.throwIfAborted();
-    return summary(await secrets.saveShipping(id, expectedId, selected.id, { ...verified, savedAt: new Date().toISOString() }, signal));
+    const saved = summary(await secrets.saveShipping(id, expectedId, selected.id, { ...verified, savedAt: new Date().toISOString() }, signal));
+    return warning ? { ...saved, warning } : saved;
   }
   return {
     dispatch,

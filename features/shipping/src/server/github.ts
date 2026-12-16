@@ -26,10 +26,10 @@ const secretFields = <Field extends { secret: boolean }>(fields: Field[]) =>
   fields.map(({ secret, ...field }) => ({ ...field, ...(secret ? { secret: true as const } : {}) }));
 export const shippingProviders: AdminSourceControlProviderDescriptor[] = [
   { ...git!, label: 'GitHub source', credential: { ...git!.credential,
-    help: 'Use a fine-grained token for just this private repository, with Contents set to Read and write.',
+    help: 'A fine-grained token for just this repository, with Contents set to Read and write, is safest. A classic token with repo scope also works.',
     fields: [...secretFields(git!.credential.fields), repoField] } },
   { id: pages!.id, label: pages!.label, credential: { ...pages!.credential, tokenField: 'token',
-    help: 'Use a different fine-grained token for the public Pages repository, with Contents and Pages read/write access.',
+    help: 'A separate fine-grained token for the Pages repository, with Contents and Pages read/write access, is safest. A classic token also works.',
     fields: [...secretFields(pages!.credential.fields), repoField] } },
 ];
 const refuse = (message: string): never => { throw new ToolInputError({ message }); };
@@ -81,10 +81,11 @@ export function createShippingGitHub(transport?: ShippingTransport) {
   async function verify(providerId: ProviderId, repository: unknown, value: unknown) {
     let token: string;
     try { token = normalizeCredentialToken({ value, hosted: true }); }
-    catch { return refuse('Enter a valid fine-grained GitHub access token.'); }
-    if (!token.startsWith('github_pat_')) return refuse('Use a fine-grained GitHub access token.');
+    catch { return refuse('Enter a valid GitHub access token.'); }
+    // GitHub decides what a token may do: classic and fine-grained tokens both pass when GitHub grants push below.
     const destination = await target(repository, token);
     let account: string | null | undefined;
+    let warning: string | undefined;
     try {
       if (providerId === 'github') account = await (await source()).readAccountLabel(token);
       else {
@@ -103,15 +104,21 @@ export function createShippingGitHub(transport?: ShippingTransport) {
       const verified = await send({ method: 'GET', url: baseUrl + '/repos/' + owner + '/' + repo,
         headers: { Authorization: authorization, Accept: 'application/vnd.github+json' }, timeoutMs: 10_000 });
       const data = JSON.parse(verified.bodyText);
+      if (verified.status !== 200 || data.permissions?.push !== true) {
+        return refuse('Verify access to the selected repository with Contents write permission.');
+      }
+      // The owner picks the repository; a visibility other than the usual one is their call, so warn, never refuse.
       const visibility = providerId === 'github' ? 'private' : 'public';
-      if (verified.status !== 200 || data.visibility !== visibility || data.permissions?.push !== true) {
-        return refuse('Verify access to the selected ' + visibility + ' repository with Contents write permission.');
+      if (typeof data.visibility === 'string' && data.visibility !== visibility) {
+        warning = providerId === 'github'
+          ? 'This repository is ' + data.visibility + ', so anyone who can see it can read the app source.'
+          : 'This repository is ' + data.visibility + '. GitHub Pages may need a public repository on your plan.';
       }
     } catch (error) {
       if (error instanceof ToolInputError) throw error;
       return refuse('GitHub credential verification could not finish.');
     }
-    return { token, repository: destination.owner + '/' + destination.repo, account, providerId };
+    return { token, repository: destination.owner + '/' + destination.repo, account, providerId, ...(warning ? { warning } : {}) };
   }
   /** The published GitHub provider owns Git Data writes. This port only admits its exact destination. */
   async function backup({ repository, token, folder, appId, signal }: {
