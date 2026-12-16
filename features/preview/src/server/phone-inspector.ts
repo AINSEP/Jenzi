@@ -1,0 +1,92 @@
+import { randomUUID } from 'node:crypto';
+import type { PhoneDevice } from '../contract.ts';
+import { createPhoneDiagnostics } from './phone-diagnostics.ts';
+
+type Fields = Record<string, unknown>;
+const object = (value: unknown): value is Fields => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+type Target = { page: string; name: string; socket?: string };
+
+/** RN InspectorProxy derives the debugger URL from the request and a remote device's page id.
+ * Rebuild the path on our own loopback listener. Never follow a supplied host or arbitrary URL. */
+export async function phoneTargets(origin: string, signal: AbortSignal) {
+  const reply = await fetch(origin + '/json/list', { signal, redirect: 'error' });
+  if (!reply.ok) {
+    await reply.body?.cancel();
+    throw new Error('Metro inspector unavailable.');
+  }
+  const pages: unknown = await reply.json();
+  const targets = new Map<string, Target>();
+  if (!Array.isArray(pages)) return targets;
+  for (const page of pages) {
+    if (!object(page) || !object(page.reactNative) || typeof page.id !== 'string') continue;
+    const { logicalDeviceId: device, capabilities } = page.reactNative;
+    if (typeof device !== 'string' || !/^[\w.-]{1,160}$/.test(device) || !page.id.startsWith(device + '-')) continue;
+    const number = page.id.slice(device.length + 1);
+    if (!/^\d{1,16}$/.test(number) || !object(capabilities) || capabilities.nativePageReloads !== true) continue;
+    const url = origin.replace('http:', 'ws:') + '/inspector/debug?device=' + device + '&page=' + number;
+    // A second debugger on an older JS engine would silently evict the owner's debugger.
+    const socket = capabilities.supportsMultipleDebuggers === true && page.webSocketDebuggerUrl === url ? url : undefined;
+    const name = typeof page.deviceName === 'string' ? page.deviceName.trim().slice(0, 120) : '';
+    if (!targets.has(device)) targets.set(device, { page: page.id, name: name || 'Phone', socket });
+  }
+  return targets;
+}
+
+/** One connection per selected RN runtime. No expression evaluation or general debugger command proxy. */
+export function observePhone(target: Target, changed: () => void) {
+  const diagnostics = createPhoneDiagnostics();
+  const id = randomUUID();
+  let platform: PhoneDevice['platform'] = 'unknown';
+  const socket = target.socket ? new WebSocket(target.socket) : undefined;
+  let serial = 2;
+  let pending: { id: number; finish: (value: Fields) => void } | undefined;
+  const expiry = socket && setTimeout(() => socket.close(), 5_000);
+  const close = () => {
+    clearTimeout(expiry);
+    pending?.finish({});
+    socket?.close();
+  };
+  socket?.addEventListener('close', close, { once: true });
+  socket?.addEventListener('error', close, { once: true });
+  socket?.addEventListener('open', () => {
+    clearTimeout(expiry);
+    socket.send(JSON.stringify({ id: 1, method: 'ReactNativeApplication.enable' }));
+    socket.send(JSON.stringify({ id: 2, method: 'Runtime.enable' }));
+  });
+  socket?.addEventListener('message', ({ data }) => {
+    if (typeof data !== 'string' || data.length > (pending ? 5_400_000 : 256_000)) return;
+    let frame: unknown;
+    try { frame = JSON.parse(data); } catch { return; }
+    if (!object(frame)) return;
+    if (pending && frame.id === pending.id) return pending.finish(object(frame.result) ? frame.result : {});
+    if (!object(frame.params) || typeof frame.method !== 'string') return;
+    if (frame.method === 'ReactNativeApplication.metadataUpdated') {
+      const os = String(frame.params.platform).toLowerCase();
+      platform = os === 'ios' || os === 'android' ? os : 'unknown';
+    } else if (frame.method.startsWith('Runtime.')) {
+      diagnostics.event(frame.method, frame.params);
+    } else return;
+    changed();
+  });
+
+  function image(signal: AbortSignal) {
+    return new Promise<Fields>(resolve => {
+      if (signal.aborted || pending || !socket || socket.readyState !== WebSocket.OPEN) return resolve({});
+      const abort = () => finish({});
+      function finish(value: Fields) {
+        signal.removeEventListener('abort', abort);
+        pending = undefined;
+        resolve(value);
+      }
+      pending = { id: ++serial, finish };
+      signal.addEventListener('abort', abort, { once: true });
+      socket.send(JSON.stringify({ id: serial, method: 'Page.captureScreenshot', params: { format: 'png' } }));
+    });
+  }
+  return {
+    id, target, close,
+    disconnected: () => socket?.readyState === WebSocket.CLOSED,
+    snapshot: (): PhoneDevice => ({ id, name: target.name, platform, diagnostics: diagnostics.snapshot() }),
+    capture: (signal: AbortSignal) => diagnostics.capture(() => image(signal)),
+  };
+}
