@@ -3,7 +3,8 @@ import { createInterface } from 'node:readline';
 import { setTimeout } from 'node:timers/promises';
 
 let media;
-const { chrome, firefox, mediaFixture } = JSON.parse(readFileSync(new URL('./catalog.json', import.meta.url), 'utf8'));
+// pageSize opts a test into MCP cursor pagination for tools/list; other tests keep one page.
+const { chrome, firefox, mediaFixture, pageSize } = JSON.parse(readFileSync(new URL('./catalog.json', import.meta.url), 'utf8'));
 let platform = 'chrome';
 const handoffWaiters = new Set();
 const send = (id, result) => console.log(JSON.stringify({ jsonrpc: '2.0', id, result }));
@@ -17,8 +18,12 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (method === 'initialize') {
     send(id, { protocolVersion: params.protocolVersion, capabilities: { tools: { listChanged: true } },
       serverInfo: { name: 'isolated-ainsep-stub', version: '1' } });
-  } else if (method === 'tools/list') send(id, { tools: platform === 'firefox' ? firefox : chrome });
-  else if (method === 'tools/call') {
+  } else if (method === 'tools/list') {
+    const tools = platform === 'firefox' ? firefox : chrome;
+    const start = pageSize ? Number(params?.cursor ?? 0) : 0;
+    const end = pageSize ? start + pageSize : tools.length;
+    send(id, { tools: tools.slice(start, end), ...(end < tools.length ? { nextCursor: String(end) } : {}) });
+  } else if (method === 'tools/call') {
     const { name, arguments: args } = params;
     let structuredContent;
     if (name === 'list_connected_browsers') {
