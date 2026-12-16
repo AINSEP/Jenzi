@@ -2,6 +2,15 @@
 
 Follow RULES-every-job.md. No local tsc, typecheck or recursive builds; use tsrs + scoped oxlint only, full checks in CI.
 
+## 0. FIRST (owner 12-16): wire Jini's agent door into Jenzi
+Start only when Jini ships `@jini-ai/mcp/agent-door` in a release (jini-7a is building it on jini/agent-door; design: /Users/la/Programming/Jini/ADS-memory/reports/agent-door-design-2026-12-16.md). Implement `AgentDoorHost` and mount the route pack on apps/shell/server/daemon-http.ts; keep createAssistantBridge and JENZI_CDP_PORT (e2e only) as they are.
+- sendChat / readEvents: reuse chatRuns.launch and chatRuns.follow (apps/shell/server/api.ts:687, :711) and the jenzi_chat_run_frames log (features/chat/src/server/chat-history.ts:116). `done` when the run settles.
+- listConversations: the chat history store.
+- listApprovals / answerApproval: Jenzi has THREE confirmation stores: workspaceApprovals (api.ts:194, answered by workspace.confirmation_answer), sdkApprovals for the Expo download card (api.ts:220), and app-backend approvals (composition/slices/app-backend.ts:60). Combine them with Jini's mergeApprovalSources([{ source, list, answer }]) (ids namespaced by source); answer through each store's existing answer call, never a second path.
+- Renderer: register the page tools (navigate, click, type, read, snapshot) through @jini-ai/agentic model-context; screenshot through the desktop host.
+- On by default in dev (unpackaged), off in packaged builds; token file agent-door.json (0600) in the app data dir.
+- Failing test first: an outside MCP client reads agent-door.json, sends "add the package left-pad", gets the approval card from approvals.list, approves it, and chat.read reaches done with the package installed.
+
 ## 1. Independent check: unnecessary restrictions Jenzi adds on top of Expo, npm, Vite and Vue
 An Opus agent removed Jenzi's home-made gatekeepers on 12-16 (commits a46860f..22a4793 and after on
 jenzi/real-ai-evals-1211; audit list in ADS-memory/bugs-open-1215.md "Gatekeeper audit"). Do not trust that list.
