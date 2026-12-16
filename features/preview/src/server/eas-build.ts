@@ -77,7 +77,8 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
     return result.stdout;
   }
 
-  type Start = { id: string; files: Readonly<Record<string, string>>; signal: AbortSignal; acknowledged?: string };
+  /** packages: exact pins the app installed with workspace.add_package; the cloud build installs them too. */
+  type Start = { id: string; files: Readonly<Record<string, string>>; signal: AbortSignal; acknowledged?: string; packages?: Readonly<Record<string, string>> };
   /** The status check, init and upload share one deadline. Keep the lock through staging cleanup. */
   function start(input: Start) {
     return exclusive(input.id, async () => {
@@ -94,7 +95,7 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
     });
   }
 
-  async function submit({ id, files, signal, acknowledged }: Start): Promise<EasBuildStarted> {
+  async function submit({ id, files, signal, acknowledged, packages = {} }: Start): Promise<EasBuildStarted> {
     // An empty planning workspace has no manifest yet, and adding another face requires saved source.
     if (Object.keys(files).length === 0) {
       throw new EasBuildInputError('Save the mobile app in the workspace first. Then set expo.android.package in mobile/app.json before starting a build.');
@@ -124,6 +125,12 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
       // The owner's eas.json is never opened. Only when there is none does the staged copy get a minimal development profile.
       if (!Object.hasOwn(files, prefix + 'eas.json')) {
         await writeFile(join(cwd, 'eas.json'), JSON.stringify({ build: { development: buildProfiles.development } }, null, 2));
+      }
+      if (Object.keys(packages).length) {
+        const manifestPath = join(cwd, 'package.json');
+        const manifest = JSON.parse(await readFile(manifestPath, 'utf8').catch(() => '{}'));
+        manifest.dependencies = { ...packages, ...object(manifest.dependencies) ? manifest.dependencies : {} };
+        await writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
       }
       await writeFile(join(stage, '.easignore'), 'node_modules\n');
       const appPath = join(cwd, 'app.json');

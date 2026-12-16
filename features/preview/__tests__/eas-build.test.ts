@@ -14,7 +14,7 @@ const mobile = {
 };
 const build = { id: 'b-1', status: 'NEW', project: { slug: 'demo', ownerAccount: { name: 'octo' } } };
 
-type Call = { args: string[]; cwd: string; env: Record<string, string>; easJson?: string; appJson?: string; core?: string };
+type Call = { args: string[]; cwd: string; env: Record<string, string>; easJson?: string; appJson?: string; packageJson?: string; core?: string };
 let dir: string;
 let calls: Call[];
 beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'eas-build-')); calls = []; });
@@ -26,6 +26,7 @@ function fake(answer: (call: Call) => { stdout?: string; stderr?: string; ok?: b
     const call: Call = { args: [...args], cwd, env: { ...env } };
     call.easJson = await readFile(join(cwd, 'eas.json'), 'utf8').catch(() => undefined);
     call.appJson = await readFile(join(cwd, 'app.json'), 'utf8').catch(() => undefined);
+    call.packageJson = await readFile(join(cwd, 'package.json'), 'utf8').catch(() => undefined);
     if (env.EAS_PROJECT_ROOT) call.core = await readFile(join(env.EAS_PROJECT_ROOT, 'core/rules.ts'), 'utf8').catch(() => undefined);
     calls.push(call);
     const result = answer(call);
@@ -90,6 +91,12 @@ describe('Expo cloud development build', () => {
     expect(JSON.parse(start.easJson ?? '{}')).toEqual({ build: { development: { developmentClient: true, distribution: 'internal', android: { buildType: 'apk' } } } });
     // The staged copy is gone afterwards and the owner's source is untouched.
     await expect(readFile(join(start.cwd, 'app.json'))).rejects.toThrow();
+  });
+
+  // Packages the app added with workspace.add_package live outside the source; the cloud build must install them too.
+  it('adds the app\'s installed packages to the staged package.json, keeping versions the app already set', async () => {
+    await builds(fake()).start({ id: 'a1', files: mobile, signal, packages: { 'date-fns': '4.1.0', expo: '9.9.9' } });
+    expect(JSON.parse(calls.at(-1)!.packageJson ?? '{}').dependencies).toEqual({ 'date-fns': '4.1.0', expo: '1', 'expo-dev-client': '1' });
   });
 
   it('keeps an existing eas.json exactly as it is', async () => {

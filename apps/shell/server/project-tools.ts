@@ -26,7 +26,7 @@ import { bindAppDirectory, newPhoneStarter, workspaceScaffold } from './composit
 import { bindSecrets } from './composition/slices/secrets.ts';
 import { createAppearance } from './composition/slices/appearance.ts';
 import { bindDesignTools, bindTrash, designCapabilities, type DesignTools, type DesignTurn } from './composition/slices/trash.ts';
-import { packageRefusal, packageRequest, packageRegistry } from './dependencies.ts';
+import { dependencyPins, packageRefusal, packageRequest, packageRegistry } from './dependencies.ts';
 import { ToolInputError, ToolInputNormalizationError, type AgentToolDefinition, type ToolRegistration } from '@jini-ai/core';
 import { sanitizeCustomModel } from '@jini-ai/agent-runtime';
 import { findCapabilityInputError, type CapabilityDef, type CapabilityInputSchema } from '@jini-ai/core/contracts/capabilities';
@@ -852,7 +852,10 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       }
       return { ...output, revision: restored?.revision };
     }
-    if (tool === 'expo.dev_build') return expoBuild.start({ id: workspace.id, files: workspace.snapshot.files, signal });
+    if (tool === 'expo.dev_build') {
+      return expoBuild.start({ id: workspace.id, files: workspace.snapshot.files, signal,
+        packages: await dependencyPins(join(apps.location(workspace.id), 'deps')) });
+    }
     if (tool === 'expo.dev_build_status') return expoBuild.status({ id: workspace.id, signal });
     if (tool === 'workspace.add_package') return projects.addPackage(workspace.id, packageRequest(args), packageRegistry(registry), signal, expo.sdkRange);
     if (tool === 'apps.move_feature') return extractFeature(input, workspace, scope, signal);
