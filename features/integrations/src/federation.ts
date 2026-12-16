@@ -2,14 +2,14 @@ import { ToolInputError, type ToolRegistry } from '@jini-ai/core';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { ToolAccessLoweringError } from '@jini-ai/core/tool-access-change';
 import {
-  attachFederatedMcpTools, connectMcpHttpSession, createFederationReloadCoordinator, createFederationRuntime,
-  createFetchMcpHttpExchange, createMcpRosterChangeBus, defaultFederationMessages, readFrozenFederationToolNames,
+  attachFederatedMcpTools, createFederationReloadCoordinator, createFederationRuntime,
+  createMcpRosterChangeBus, defaultFederationMessages, readFrozenFederationToolNames,
   type FederationDeps, type McpSessionPort,
 } from '@jini-ai/mcp/federation';
 import { createServerAdmissionsReader } from '@jini-ai/mcp/federation/external-mcp-admissions';
 import { createExternalMcpProbe } from '@jini-ai/mcp/federation/external-mcp-probe';
-import { createHostedMcpConnectionGate, toResolvedFederatedConnections, type ExternalMcpProbeSessionFactory } from '@jini-ai/mcp/federation/hosted';
-import { createHttpClient, createNodeGuardedHttpPorts, guardedFetch } from '@jini-ai/platform/http/guarded';
+import { createHostedMcpConnectionGate, toResolvedFederatedConnections } from '@jini-ai/mcp/federation/hosted';
+import { mcpHttpSession } from './mcp-http-session.ts';
 import { integrationsClock, integrationsWorkspaceId, type openIntegrationsStore } from './store.ts';
 
 type Store = ReturnType<typeof openIntegrationsStore>;
@@ -17,37 +17,12 @@ const settings = '/addons/integrations';
 const messages = defaultFederationMessages;
 const authError = () => new ToolInputError({ message: 'This integration requires sign-in and cannot run in this version.' });
 
-// Tovu's pinned outbound policy, connected to Jini's fetch projection and MCP exchange.
-function guardedSession(testOrigin?: string): ExternalMcpProbeSessionFactory {
-  const makeClient = (devHostAllowlist: string[]) => createHttpClient({
-    ...createNodeGuardedHttpPorts({}), userAgent: 'Jenzi/0.1.0',
-    policy: { allowedSchemes: ['https', 'http'], denyPrivateAddresses: true, devHostAllowlist,
-      maxRedirects: 0, connectTimeoutMs: 5000, maxResponseBytes: 4 * 1024 * 1024, maxDecompressedBytes: 4 * 1024 * 1024 },
-  });
-  if (testOrigin && !/^http:\/\/127\.0\.0\.1:\d+$/.test(testOrigin)) throw new Error('Invalid MCP test origin.');
-  const production = makeClient([]);
-  const fixture = testOrigin ? makeClient(['127.0.0.1']) : undefined;
-  return ({ spec, requestTimeoutMs }) => {
-    const exchange = createFetchMcpHttpExchange({ fetch: async (input, init) => {
-      if (typeof input !== 'string' || (init?.method !== 'POST' && init?.method !== 'DELETE') ||
-          (init.body != null && typeof init.body !== 'string')) throw new Error('Unsupported MCP request.');
-      const client = fixture && new URL(input).origin === testOrigin ? fixture : production;
-      return guardedFetch({ client, url: input, timeoutMs: requestTimeoutMs }, {
-        method: init.method, headers: init.headers, body: init.body ?? undefined,
-        signal: init.signal ?? undefined, totalDeadlineMs: requestTimeoutMs, redirect: 'error',
-      });
-    } });
-    return connectMcpHttpSession({ exchange, spec, requestTimeoutMs, messages, clientInfo: { name: 'Jenzi', version: '0.1.0' },
-      bearerToken: () => undefined });
-  };
-}
-
 /** Tovu's extension runtime and roster bus, scoped to this local shell/profile. */
 export function bindMcpFederation({ registry, store, ownerId, reporter, testOrigin, after, onAdmitted, confirmCall }: {
   registry: ToolRegistry; store: Store; ownerId: string; reporter: ErrorReporter; testOrigin?: string;
   after: Promise<void>; onAdmitted?: () => void; confirmCall?: FederationDeps['confirmCall'];
 }) {
-  const session = guardedSession(testOrigin);
+  const session = mcpHttpSession(testOrigin);
   // Third-party URLs and response bodies are not needed to diagnose a host error.
   const reportFailure = ({ error }: { error: unknown }) => {
     reporter.record({
