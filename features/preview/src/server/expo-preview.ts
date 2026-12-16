@@ -31,7 +31,7 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
   const marker = join(sdk, '.installed');
   const core = Object.keys(expoDependencies);
   const nodeModules = join(sdk, 'node_modules');
-  /** Every Expo Go package the staged SDK's own list names. Empty until Expo itself is installed. */
+  /** Every package the staged SDK's own list names (the shared cache). Empty until Expo itself is installed. */
   async function goModules(): Promise<ReadonlySet<string>> {
     const bundled = await readBundledModules(nodeModules);
     return new Set(bundled === undefined ? [] : Object.keys(expoGoDependencies(bundled, core)));
@@ -45,9 +45,12 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
     await mkdir(sdk, { recursive: true });
     // An older SDK (before @expo/ui) stays unusable until this install finishes.
     await rm(marker, { force: true });
-    const npm = async (dependencies: Record<string, string>) => {
+    const npm = async (dependencies: Record<string, string>, peers: 'strict' | 'skip') => {
       await writeFile(join(sdk, 'package.json'), JSON.stringify({ name: 'jenzi-expo-preview', private: true, dependencies }));
-      const result = await execFileBuffered('npm', ['install', '--registry', expoRegistry, '--ignore-scripts', '--no-audit', '--no-fund', '--cache', join(work, 'npm-cache')], {
+      // Expo's list includes tooling (jest-expo, react-server-dom-webpack) whose peer ranges disagree with the SDK's own
+      // React pin. Every listed package is installed at Expo's version; npm just does not re-resolve their peers.
+      const result = await execFileBuffered('npm', ['install', '--registry', expoRegistry, '--ignore-scripts', '--no-audit', '--no-fund',
+        ...peers === 'skip' ? ['--legacy-peer-deps'] : [], '--cache', join(work, 'npm-cache')], {
         cwd: sdk, signal, timeout: 180_000,
       });
       if (!result.ok) {
@@ -56,10 +59,10 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
         throw new Error('Could not install Expo preview dependencies. ' + detail);
       }
     };
-    await npm(expoDependencies);
-    // Expo Go ships the native side of these. Install the JS packages at the versions the installed SDK lists.
+    await npm(expoDependencies, 'strict');
+    // Expo Go ships the native side of these. Cache the JS packages at the versions the installed SDK lists.
     const bundled = await readBundledModules(nodeModules);
-    await npm({ ...expoDependencies, ...expoGoDependencies(bundled, core) });
+    await npm({ ...expoDependencies, ...expoGoDependencies(bundled, core) }, 'skip');
     signal.throwIfAborted();
     await writeFile(marker, '');
   }

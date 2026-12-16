@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { expoGoDependencies, expoGoExcluded, isExpoGoImport } from '../src/server/expo-go-modules.ts';
+import { expoGoDependencies } from '../src/server/expo-go-modules.ts';
 
 const core = ['expo', 'react', 'react-native', '@expo/ui'];
 const bundled = {
@@ -14,25 +14,19 @@ describe('Expo Go modules staged with the phone SDK', () => {
     expect(staged).toMatchObject({ 'expo-audio': '~58.0.12', 'expo-file-system': '~58.0.16', 'expo-document-picker': '~58.0.5', '@expo/vector-icons': '^15.0.2' });
   });
 
-  it('allows a module newly added to bundledNativeModules.json with no code change', () => {
+  it('caches a module newly added to bundledNativeModules.json with no code change', () => {
     const staged = expoGoDependencies({ ...bundled, 'expo-brand-new': '~58.0.1' }, core);
     expect(staged['expo-brand-new']).toBe('~58.0.1');
-    expect(isExpoGoImport(new Set(Object.keys(staged)), 'expo-brand-new')).toBe(true);
   });
 
-  it('keeps Jenzi core pins, the explicit exclusions and the web runtime out of the staged set', () => {
+  // Owner 2026-12-16: no hand-written exclusions. Expo's list is the cache; only Jenzi's own core pins are skipped.
+  it('caches every listed package, including expo-camera, jest-expo and react-dom, and skips only Jenzi core pins', () => {
     const staged = expoGoDependencies(bundled, core);
-    for (const name of ['expo', '@expo/ui', 'expo-camera', 'jest-expo', 'react-dom']) expect(staged, name).not.toHaveProperty(name);
-    expect(expoGoExcluded.has('expo-glass-effect')).toBe(false);
+    for (const name of ['expo-camera', 'jest-expo', 'react-dom']) expect(staged, name).toHaveProperty([name]);
+    for (const name of ['expo', '@expo/ui']) expect(staged, name).not.toHaveProperty([name]);
   });
 
   it('fails loudly when the SDK list is unreadable', () => {
     expect(() => expoGoDependencies(undefined, core)).toThrow(/bundledNativeModules/);
-  });
-
-  it('resolves a package or any subpath of it, and nothing the SDK did not stage', () => {
-    const staged = new Set(Object.keys(expoGoDependencies(bundled, core)));
-    for (const path of ['expo-glass-effect', 'expo-audio', 'expo-file-system', '@expo/vector-icons/Ionicons']) expect(isExpoGoImport(staged, path), path).toBe(true);
-    for (const path of ['expo-camera', 'react-dom', 'not-an-expo-package', '@expo']) expect(isExpoGoImport(staged, path), path).toBe(false);
   });
 });
