@@ -91,8 +91,13 @@
 .file-tree .jini-ui-file-tree__row { min-height: 32px; }
 .file-tree .jini-ui-file-tree__indent { max-width: 25%; }
 .file-tree .jini-ui-file-tree__label { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
-.file-tree .jini-ui-file-tree__row[aria-selected="true"] {
-  font-weight: var(--weight-strong); box-shadow: inset 3px 0 var(--selected-ring);
+/* The open file keeps a short pill in the theme's selection color inside its tinted row. An inset edge shadow followed the
+   rounded corners and read as a dark bracket. */
+.file-tree .jini-ui-file-tree__row { position: relative; }
+.file-tree .jini-ui-file-tree__row[aria-selected="true"] { font-weight: var(--weight-strong); }
+.file-tree .jini-ui-file-tree__row[aria-selected="true"]::before {
+  content: ''; position: absolute; inset-block: 8px; inset-inline-start: 2px; width: 3px;
+  border-radius: 3px; background: var(--selected-ring);
 }
 .file-tree p { margin: var(--space-2); color: var(--muted); font-size: var(--text-xs); }
 
