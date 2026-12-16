@@ -21,6 +21,18 @@ async function waitUntil(done, timeout) {
   while (!done() && performance.now() < deadline) await sleep(50);
 }
 
+async function checkedPanelMs(page, panel, revision, start) {
+  const checked = panel.and(page.locator('[data-checked-revision=' + JSON.stringify(revision) + ']'));
+  try {
+    await checked.waitFor({ timeout: 15_000 });
+    return elapsed(start);
+  } catch (error) {
+    if (error.name !== 'TimeoutError') throw error;
+    // Preserve the reopen measurement even when the live panel never catches up.
+    return null;
+  }
+}
+
 async function bundle(url, platform) {
   const response = await fetch(url, { headers: nativeHeaders(platform), signal: AbortSignal.timeout(65_000) });
   const text = await response.text();
@@ -57,10 +69,12 @@ test('a scripted assistant screen edit reaches real Metro HMR and both original 
     const { id } = await f.call('apps.create', { name: 'Metro refresh', platform: 'linked' });
     const read = () => f.call('workspace.read_source', { id });
     const first = await f.call('workspace.save_file', { id, path, content: screen(before), revision: (await read()).revision });
-    const page = await f.page('/live-preview?app=' + id);
+    // The scripted model fixture waits for shell provider settings. The detached preview skips that boot.
+    const page = await f.page('/workspace?app=' + id + '&tab=preview');
     const setup = page.locator('.expo-download-approval');
     await setup.locator('summary').click();
     const download = setup.frameLocator('iframe').getByRole('button', { name: 'Download once' });
+    await download.waitFor();
     const setupStart = performance.now();
     const answer = page.waitForResponse(response => response.url().endsWith('/api/tools/call')
       && response.request().postDataJSON()?.tool === 'workspace.expo_answer', { timeout: 380_000 });
@@ -100,6 +114,7 @@ test('a scripted assistant screen edit reaches real Metro HMR and both original 
       .map(([platform, url]) => [platform, url.searchParams.get('lazy')])) };
     try {
       await waitUntil(() => events.registered || events.error, 10_000);
+      measurements.registeredBeforeEdit = events.registered;
       const start = performance.now();
       const toolId = 'workspace.write_files';
       const edit = await f.turn([{ toolId, input: { files: { [path]: screen(after) } } }], id);
@@ -109,15 +124,20 @@ test('a scripted assistant screen edit reaches real Metro HMR and both original 
       assert.equal(toolOutput(edit.results[0], toolId).revision, revision);
       assert.notEqual(revision, first.revision.revisionId);
       assert.equal(saved.files[path], screen(after));
-      await waitUntil(() => events.updatedAt || events.error, 15_000);
-      measurements.editToHmrMs = events.updatedAt === null ? null : Math.round(events.updatedAt - start);
-      measurements.hmrRegistered = events.registered;
-      measurements.hmrError = events.error;
-      measurements.hmrConnected = socket.readyState === WebSocket.OPEN;
-      for (const platform of ['android', 'ios']) {
-        measurements[platform] = await bundle(urls[platform], platform);
+      // The phone may receive a delta before Jenzi finishes both native bundle checks.
+      async function observeBundles() {
+        await waitUntil(() => events.updatedAt || events.error, 15_000);
+        measurements.editToHmrMs = events.updatedAt === null ? null : Math.round(events.updatedAt - start);
+        measurements.hmrRegistered = events.registered;
+        measurements.hmrError = events.error;
+        measurements.hmrConnected = socket.readyState === WebSocket.OPEN;
+        for (const platform of ['android', 'ios']) {
+          measurements[platform] = await bundle(urls[platform], platform);
+        }
+        measurements.editToBundleCheckMs = elapsed(start);
       }
-      measurements.editToBundleCheckMs = elapsed(start);
+      const [panelMs] = await Promise.all([checkedPanelMs(page, panel, revision, start), observeBundles()]);
+      measurements.editToCheckedPanelMs = panelMs;
       measurements.sameQr = (await readQr(page, 5000)).href === qr.href;
       measurements.startsAcrossEdit = starts;
       measurements.currentPanel = await panel.getAttribute('data-checked-revision') === revision;
@@ -136,9 +156,11 @@ test('a scripted assistant screen edit reaches real Metro HMR and both original 
     await panel.getByRole('button', { name: 'Stop phone preview' }).click();
     assert.deepEqual(measurements.android, expected, 'Android still serves the old screen after a chat edit');
     assert.deepEqual(measurements.ios, expected, 'iOS still serves the old screen after a chat edit');
+    assert.ok(measurements.registeredBeforeEdit, 'Metro must register the existing Android bundle before the edit');
     assert.ok(measurements.hmrRegistered && measurements.hmrConnected);
     assert.equal(measurements.hmrError, null);
     assert.ok(measurements.editToHmrMs !== null, 'No live Metro delta contained the edited screen');
     assert.equal(measurements.startsAcrossEdit, 1);
+    assert.notEqual(measurements.editToCheckedPanelMs, null, 'The checked panel did not reach the edited revision');
     assert.ok(measurements.sameQr && measurements.currentPanel, 'The original QR must report the synced revision');
   });
