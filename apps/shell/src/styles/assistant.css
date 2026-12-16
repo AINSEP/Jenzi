@@ -39,6 +39,10 @@
   flex: none; padding: 6px 12px; border-bottom: 1px solid var(--jini-chat-border);
   color: var(--jini-chat-muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere;
 }
+.jenzi-turn-total {
+  flex: none; padding: 4px 12px; color: var(--jini-chat-muted);
+  font-size: 12px; font-variant-numeric: tabular-nums; text-align: end;
+}
 .jenzi-code-chips { display: flex; gap: 4px; flex-wrap: wrap; min-width: 0; }
 .jenzi-code-chips button {
   color: var(--jini-chat-accent); border: 1px solid var(--jini-chat-border);

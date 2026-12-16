@@ -4,13 +4,13 @@ import type { ChatDockPorts } from './ports';
 export type { ChatDockPorts } from './ports';
 export { DockKit } from './kit';
 export { ToolConfirmationCard } from './tool-confirmation';
-import { createContext, useCallback, useContext, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { bindAssistantDockShell, type AssistantDockBinding } from '@jini-ai/admin/shell/components/AssistantDock/AssistantDock.binding';
 import { DockHeader } from '@jini-ai/admin/shell/components/AssistantDock/DockHeader';
 import { DockHeaderTip } from '@jini-ai/admin/shell/components/AssistantDock/DockHeaderTip';
 import { emptyComposerCapabilityProjection } from '@jini-ai/admin/screens/plugins/composer-capabilities';
 import { interpolate } from '@jini-ai/core/text';
-import { conversationTitleForDisplay, isTerminalRunStatus, type ChatMessage } from '@jini-ai/chat/core';
+import { conversationTitleForDisplay, formatActivityClock, isTerminalRunStatus, type ChatMessage } from '@jini-ai/chat/core';
 import { citationLabel } from '../workspace-citations.ts';
 import { useCitationChips } from './citation-hooks';
 import {
@@ -122,11 +122,29 @@ function RetryTurnNotice({ turn }: { turn: RetryTurn }) {
   </div>;
 }
 
+function TurnTimer({ startedAt }: { startedAt: number }) {
+  // Jini's activity clock restarts for each tool. Anchor the whole reply once, including time before reattachment.
+  const [origin] = useState(() => performance.now() - Math.max(0, Date.now() - startedAt));
+  const [seconds, setSeconds] = useState(() => Math.floor((performance.now() - origin) / 1000));
+  useEffect(() => {
+    const tick = setInterval(() => setSeconds(Math.floor((performance.now() - origin) / 1000)), 1000);
+    return () => clearInterval(tick);
+  }, [origin]);
+  return <div className="jenzi-turn-total" role="timer" aria-label="Total time">
+    Total time {formatActivityClock({ totalSeconds: seconds })}
+  </div>;
+}
+
 function ScopedChatPane(props: ChatPaneProps) {
   const { chats, engine, ports, approvals } = useDockHost();
   const [retry, setRetry] = useState<RetryTurn | null>(null);
   const disabled = props.disabled || !!chats.opening || !!engine.unavailable;
-  const { update, progress } = useTurnProgress(props);
+  const { update, progress, activeReply } = useTurnProgress(props);
+  const startedAt = activeReply?.startedAt ?? activeReply?.createdAt;
+  const footer = <>{props.footer}
+    {!chats.opening && activeReply && startedAt !== undefined && Number.isFinite(startedAt) &&
+      <TurnTimer key={`${props.conversationId}:${activeReply.id}`} startedAt={startedAt} />}
+  </>;
   const actions = useCallback((message: ChatMessage) => <>
     {props.renderMessageActions?.(message)}<CitationChips message={message} />
   </>, [props.renderMessageActions]);
@@ -143,7 +161,7 @@ function ScopedChatPane(props: ChatPaneProps) {
     </div>}
   </>;
   return <RetryTurnSlot.Provider value={disabled || !engine.configLoaded ? null : setRetry}>
-    <ChatPane {...props} header={header} onMessagesChange={update}
+    <ChatPane {...props} header={header} footer={footer} onMessagesChange={update}
       approvalCardsByMessageId={approvals.cards}
       renderMessageActions={actions} disabled={disabled} useChatPaneHook={useDockChatPane} />
   </RetryTurnSlot.Provider>;

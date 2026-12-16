@@ -1,7 +1,7 @@
 import type { ChatMessage } from '@jini-ai/chat/core';
 import { useCallback, useState } from 'react';
 
-/** Only the guides live in the header. The running step and clock are Jini's inline line under the latest message, as in Tovu. */
+/** Only the guides live in the header. Jini displays the current step and its own clock inline. */
 export function progressForTurn(message?: ChatMessage) {
   const events = message?.role === 'assistant' ? message.events ?? [] : [];
   let guides: string | undefined;
@@ -18,5 +18,8 @@ export function useTurnProgress({ conversationId, initialMessages, onMessagesCha
     setLatest(previous => previous.conversationId === conversationId && previous.reply === reply ? previous : { conversationId, reply });
     onMessagesChange?.(messages);
   }, [conversationId, onMessagesChange]);
-  return { update, progress: progressForTurn(latest.conversationId === conversationId ? latest.reply : initialMessages?.at(-1)) };
+  const reply = latest.conversationId === conversationId ? latest.reply : initialMessages?.at(-1);
+  const activeReply = reply?.role === 'assistant' && reply.endedAt === undefined &&
+    (reply.runStatus === 'queued' || reply.runStatus === 'running') ? reply : undefined;
+  return { update, progress: progressForTurn(reply), activeReply };
 }
