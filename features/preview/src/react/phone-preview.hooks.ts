@@ -48,6 +48,10 @@ export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'
     setPreview({ state: 'starting' });
     let started = false;
     try {
+      // StrictMode replays mount effects synchronously. Let cleanup cancel the first
+      // controller before a request can start Metro or attach to an approved share.
+      await Promise.resolve();
+      if (signal.aborted) return;
       const body = await startPhone(id, signal, lastGood, session);
       const reader = body.pipeThrough(new TextDecoderStream()).getReader();
       try {
