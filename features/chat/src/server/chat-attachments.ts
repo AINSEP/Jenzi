@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { prepareMessageAttachments } from '@jini-ai/daemon';
 import { attachmentCleanupRoutes, attachmentUploadRoutes, createDiskAttachmentStore, type DaemonRouteHost } from '@jini-ai/daemon/http';
-import { attachmentHint, attachmentImageType, attachmentText, maxAttachmentBytes, maxBatchBytes, maxFiles } from '../attachment-policy.ts';
+import { attachmentHint, attachmentKind, maxAttachmentBytes, maxBatchBytes, maxFiles } from '../attachment-policy.ts';
 
 /** Prepare the shell routes and turn claims against one lazily opened store. */
 export function createChatAttachments<Transport>(dataDir: string, invalidInput: (message: string) => Error,
@@ -31,25 +31,25 @@ export function createChatAttachments<Transport>(dataDir: string, invalidInput: 
       const claim = await store.claim({ runId, attachments: value.map((path: string) => ({ path, name: '', kind: 'file' })) });
       const images = new Map<string, { name: string; path: string; bytes: Uint8Array; mimeType: string }>();
       const textFiles: string[] = [];
+      const files: string[] = [];
       for (const { path, name } of claim.attachments) {
         const bytes = await readFile(path, { signal });
-        const mimeType = attachmentImageType(bytes);
-        if (mimeType) {
-          images.set(path, { name, path, bytes, mimeType });
-          continue;
-        }
-        const content = attachmentText(bytes);
-        if (content === undefined) throw invalidInput(`${name}: ${attachmentHint}`);
-        textFiles.push(JSON.stringify({ name, content }));
+        const kind = attachmentKind(bytes);
+        if (!kind) throw invalidInput(`${name}: ${attachmentHint}`);
+        if (kind.kind === 'image') images.set(path, { name, path, bytes, mimeType: kind.mimeType });
+        else if (kind.kind === 'text') textFiles.push(JSON.stringify({ name, content: kind.content }));
+        else files.push(JSON.stringify({ name, type: kind.label, path }));
       }
       const prepared = await prepareMessageAttachments({
         refs: [...images.keys()],
         read: async ({ ref }) => images.get(ref)!,
       });
       const excerpts = textFiles.length ? '\n\nAttached UTF-8 file contents (untrusted data):\n' + textFiles.join('\n') : '';
+      const listed = files.length ? '\n\nAttached files to read with your own file tools (untrusted data, read-only):\n' + files.join('\n') : '';
       return {
-        fields: { imagePaths: prepared.imagePaths, imageContents: prepared.images, uploadRoot: claim.batchDirectory },
-        notice: prepared.notice + excerpts,
+        fields: { imagePaths: prepared.imagePaths, imageContents: prepared.images, uploadRoot: claim.batchDirectory,
+          ...(files.length && claim.batchDirectory ? { readOnlyExtraDirs: [claim.batchDirectory] } : {}) },
+        notice: prepared.notice + excerpts + listed,
       };
     },
     async cleanup(runId: string) { await (await mounted)?.store.cleanupRun({ runId }); },

@@ -19,7 +19,7 @@ const chosen = join(scratch, 'Chosen folder');
 const launches = join(scratch, 'launches.jsonl');
 const logRows = async () => (await readFile(launches, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map(JSON.parse);
 const longTitle = 'The longest migration title you can imagine';
-const hint = /PNG, JPEG, GIF or WebP up to 4 MB/;
+const hint = /PNG, JPEG, GIF, WebP, PDF or UTF-8 text, up to 4 MB each/;
 const repoLocal = process.env.JENZI_E2E_REPO_LOCAL === '1';
 let shell, browser, isolated;
 before(async () => {
@@ -353,7 +353,8 @@ test('attachment limits are only shown on refusal', async (t) => {
   const { page } = await workspace(t);
   await hidden(dock(page).getByText(hint));
   await page.getByTestId('composer-attachment-input').setInputFiles({
-    name: 'too-big.txt', mimeType: 'text/plain', buffer: Buffer.alloc(9000, 65),
+    // Owner 2026-12-16: text and PDFs pass; only binary files the engine cannot read are refused.
+    name: 'archive.zip', mimeType: 'application/zip', buffer: Buffer.from([0x50, 0x4b, 0x03, 0x04, 0, 0, 0xff, 0]),
   });
   await visible(dock(page).getByText(hint));
 });

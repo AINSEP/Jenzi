@@ -1,5 +1,5 @@
 import type { WindowEvent } from '../contract.ts';
-import { attachmentHint, attachmentImageType, attachmentText, maxAttachmentBytes, maxBatchBytes, maxFiles, maxTextBytes } from '../attachment-policy.ts';
+import { attachmentHint, attachmentImageType, attachmentKind, maxAttachmentBytes, maxBatchBytes, maxFiles } from '../attachment-policy.ts';
 import type { ChatDockPorts } from './ports';
 export type { ChatDockPorts } from './ports';
 export { DockKit } from './kit';
@@ -170,7 +170,7 @@ export function bindChatDock(ports: ChatDockPorts) {
       options?.signal?.throwIfAborted();
       if (file.size > maxAttachmentBytes) throw new Error(`${file.name}: ${attachmentHint}`);
       if (attachmentImageType(new Uint8Array(await file.slice(0, 12).arrayBuffer()))) continue;
-      if (file.size > maxTextBytes || attachmentText(new Uint8Array(await file.arrayBuffer())) === undefined) {
+      if (!attachmentKind(new Uint8Array(await file.arrayBuffer()))) {
         throw new Error(`${file.name}: ${attachmentHint}`);
       }
     }
