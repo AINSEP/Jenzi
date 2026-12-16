@@ -92,6 +92,10 @@ jobs:
         run: node apps/shell/node_modules/electron/install.js
       - name: Walk the Electron owner window and verify stored web and Expo web captures
         run: xvfb-run -a --server-args="-screen 0 1600x1000x24" node --test apps/shell/e2e/desktop-walk.ci.mjs
+      # Reuse only the linked starter's locked Expo install. The test has its own
+      # home and app cache, so neither QR measurement reuses a runner's profile.
+      - name: Check real Metro hot updates and record cold and reopened QR times
+        run: node --test apps/shell/e2e/phone-refresh.ci.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with:

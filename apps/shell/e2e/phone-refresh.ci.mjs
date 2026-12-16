@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { actionFixture, toolOutput } from './action-fixture.mjs';
+import { assertPlainExpoUrl, assertQrPort, nativeHeaders, openManifest, readQr } from './phone-preview.mjs';
+import { useFixturePorts } from './sandbox-shell.mjs';
+
+// The desktop CI job installs the linked starter's locked Expo SDK. Use its real
+// CLI and Metro with a disposable home. No Expo account, simulator or phone.
+const path = 'mobile/src/App.tsx';
+const before = 'JenziRefreshOriginal';
+const after = 'JenziRefreshUpdated';
+const screen = marker => `import { Text } from 'react-native';
+export default function App() { return <Text>${marker}</Text>; }`;
+const elapsed = start => Math.round(performance.now() - start);
+
+async function waitUntil(done, timeout) {
+  const deadline = performance.now() + timeout;
+  while (!done() && performance.now() < deadline) await sleep(50);
+}
+
+async function bundle(url, platform) {
+  const response = await fetch(url, { headers: nativeHeaders(platform), signal: AbortSignal.timeout(65_000) });
+  const text = await response.text();
+  assert.equal(response.status, 200, text.slice(0, 500));
+  return { original: text.includes(before), updated: text.includes(after) };
+}
+
+// Register the actual bundle URL just as React Native's HMRClient does. Keep the
+// socket open across the edit so a restarted process on the same port cannot pass.
+function observe(qr, entry) {
+  const socket = new WebSocket('ws://' + qr.host + '/hot');
+  const events = { registered: false, error: null, updatedAt: null };
+  socket.onopen = () => socket.send(JSON.stringify({ type: 'register-entrypoints', entryPoints: [entry.href] }));
+  socket.onmessage = ({ data }) => {
+    const frame = JSON.parse(data);
+    if (frame.type === 'bundle-registered') events.registered = true;
+    if (frame.type === 'error') events.error = frame.body?.type ?? 'Metro error';
+    if (events.registered && frame.type === 'update' && data.includes(after)) events.updatedAt ??= performance.now();
+  };
+  socket.onerror = () => { events.error ??= 'HMR connection failed'; };
+  socket.onclose = () => { events.error ??= 'HMR connection closed'; };
+  return { events, socket };
+}
+
+test('a scripted assistant screen edit reaches real Metro HMR and both original native bundle URLs',
+  { timeout: 570_000 }, async t => {
+    assert.equal(process.env.GITHUB_ACTIONS, 'true');
+    assert.equal(process.platform, 'linux');
+    useFixturePorts(t, '5810-5819');
+    const f = await actionFixture(t, { scratchRoot: process.env.RUNNER_TEMP, sandbox: true,
+      selectFixtureModel: true, previewListeners: true });
+    const { id } = await f.call('apps.create', { name: 'Metro refresh', platform: 'linked' });
+    const read = () => f.call('workspace.read_source', { id });
+    const first = await f.call('workspace.save_file', { id, path, content: screen(before), revision: (await read()).revision });
+    const page = await f.page('/live-preview?app=' + id);
+    const panel = page.getByRole('region', { name: 'Real phone preview' });
+    const phone = page.getByRole('tablist', { name: 'Preview face' }).getByRole('tab', { name: 'Phone', exact: true });
+    await phone.waitFor();
+    let starts = 0;
+    page.on('request', request => {
+      if (request.url().endsWith('/api/tools/call') && request.method() === 'POST'
+        && request.postDataJSON()?.tool === 'workspace.phone_preview') starts++;
+    });
+    async function timedQr(button, stage) {
+      const start = performance.now();
+      await button.click();
+      const qr = await readQr(page, 240_000);
+      assertPlainExpoUrl(qr);
+      assertQrPort(qr);
+      t.diagnostic(JSON.stringify({ stage, qrMs: elapsed(start), starts }));
+      return qr;
+    }
+    const qr = await timedQr(phone, 'cold');
+    assert.equal(await panel.getAttribute('data-checked-revision'), first.revision.revisionId);
+    const urls = {};
+    for (const platform of ['android', 'ios']) {
+      const { bundleUrl } = await openManifest(qr, platform);
+      urls[platform] = bundleUrl;
+      assert.deepEqual(await bundle(bundleUrl, platform), { original: true, updated: false });
+    }
+    const { socket, events } = observe(qr, urls.android);
+    const measurements = { lazy: Object.fromEntries(Object.entries(urls)
+      .map(([platform, url]) => [platform, url.searchParams.get('lazy')])) };
+    try {
+      await waitUntil(() => events.registered || events.error, 10_000);
+      const start = performance.now();
+      const toolId = 'workspace.write_files';
+      const edit = await f.turn([{ toolId, input: { files: { [path]: screen(after) } } }], id);
+      measurements.turnMs = elapsed(start);
+      const saved = await read();
+      const revision = saved.revision.revisionId;
+      assert.equal(toolOutput(edit.results[0], toolId).revision, revision);
+      assert.notEqual(revision, first.revision.revisionId);
+      assert.equal(saved.files[path], screen(after));
+      await waitUntil(() => events.updatedAt || events.error, 15_000);
+      measurements.editToHmrMs = events.updatedAt === null ? null : Math.round(events.updatedAt - start);
+      measurements.hmrRegistered = events.registered;
+      measurements.hmrError = events.error;
+      measurements.hmrConnected = socket.readyState === WebSocket.OPEN;
+      for (const platform of ['android', 'ios']) {
+        measurements[platform] = await bundle(urls[platform], platform);
+      }
+      measurements.editToBundleCheckMs = elapsed(start);
+      measurements.sameQr = (await readQr(page, 5000)).href === qr.href;
+      measurements.startsAcrossEdit = starts;
+      measurements.currentPanel = await panel.getAttribute('data-checked-revision') === revision;
+      t.diagnostic(JSON.stringify({ stage: 'edit', ...measurements }));
+    } finally { socket.close(); }
+
+    // Also measure the owner's former workaround on both red and green. Capture
+    // the live result above first. A successful restart never counts as refresh.
+    await panel.getByRole('button', { name: 'Stop phone preview' }).click();
+    const show = panel.getByRole('button', { name: 'Show phone preview' });
+    await show.waitFor();
+    const reopened = await timedQr(show, 'reopen');
+    const { bundleUrl } = await openManifest(reopened, 'android');
+    const expected = { original: false, updated: true };
+    assert.deepEqual(await bundle(bundleUrl, 'android'), expected);
+    await panel.getByRole('button', { name: 'Stop phone preview' }).click();
+    assert.deepEqual(measurements.android, expected, 'Android still serves the old screen after a chat edit');
+    assert.deepEqual(measurements.ios, expected, 'iOS still serves the old screen after a chat edit');
+    assert.ok(measurements.hmrRegistered && measurements.hmrConnected);
+    assert.equal(measurements.hmrError, null);
+    assert.ok(measurements.editToHmrMs !== null, 'No live Metro delta contained the edited screen');
+    assert.equal(measurements.startsAcrossEdit, 1);
+    assert.ok(measurements.sameQr && measurements.currentPanel, 'The original QR must report the synced revision');
+  });
