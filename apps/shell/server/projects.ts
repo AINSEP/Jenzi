@@ -6,7 +6,7 @@ import { dirname, join, sep } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
 import { createGuardedFileReader, createNodeGuardedReaderFilesystem, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { openFileTreeProject, ProjectError, type FileChange, type FileTreeProject, type ProjectFilesystemPort, type RevisionToken } from '@jini-ai/vibecoding/node';
-import { appFaces, facesManifestPath, hasReactWeb, summaryFaces, inSourceRoots, isEditableSourcePath, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { appFaces, facesManifestPath, hasReactWeb, summaryFaces, inSourceRoots, isEditableSourcePath, isExpoProjectPath, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { dependencyPins, installPackage, packageRefusal, type packageRequest } from './dependencies.ts';
 import { createFacePlanner } from './add-face.ts';
@@ -154,7 +154,8 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     const vue = Object.hasOwn(vueAppFiles, relativePath) || src;
     // Web and Mobile apps list both layouts. Saves check the one the app's files use (sourceLayout).
     const single = [appFiles, expoAppFiles, appFacesFiles, expoFacesFiles].some(scaffold => Object.hasOwn(scaffold, relativePath))
-      || src || editable && (inSourceRoots('react', 'faces', relativePath) || inSourceRoots('expo', 'faces', relativePath));
+      || src || editable && (inSourceRoots('react', 'faces', relativePath) || inSourceRoots('expo', 'faces', relativePath)
+        || isExpoProjectPath(relativePath, 'faces') || isExpoProjectPath(relativePath, 'src'));
     return platform === undefined ? linked || single || vue : platform === 'linked' ? linked : platform === 'vue' ? vue : single;
   };
 
@@ -288,11 +289,14 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         path !== facesManifestPath && (path === checkEntry || isAppTestPath(path) || isLinkedScaffold(path) || isLinkedSourcePath(path, files))));
     }
     const layout = sourceLayout(Object.keys(files));
-    if (!files[sourceLayouts[layout].expo.app]) throw new ToolInputError({ message: 'Save the mobile app before pushing source.' });
+    const routes = (layout === 'faces' ? 'mobile/' : '') + 'app/';
+    if (!files[sourceLayouts[layout].expo.app] && !Object.keys(files).some(path => path.startsWith(routes))) {
+      throw new ToolInputError({ message: 'Save the mobile app before pushing source.' });
+    }
     const scaffold = layout === 'faces' ? facesScaffold(platform, files) : expoAppFiles;
     const web = appFaces(platform, files).web;
     const result = Object.fromEntries(Object.entries(files).filter(([path]) => path !== facesManifestPath &&
-      (path === checkEntry || isAppTestPath(path) || Object.hasOwn(scaffold, path) || inSourceRoots('expo', layout, path) || web && inSourceRoots('react', layout, path))));
+      (path === checkEntry || isAppTestPath(path) || Object.hasOwn(scaffold, path) || inSourceRoots('expo', layout, path) || isExpoProjectPath(path, layout) || web && inSourceRoots('react', layout, path))));
     // The app's added packages go in the phone project's package.json (and the web one), so a clone installs them.
     const manifests = [...new Set([...web ? ['package.json'] : [], layout === 'faces' ? 'mobile/package.json' : 'package.json'])];
     for (const path of Object.keys(pins).length ? manifests : []) {
@@ -448,7 +452,8 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         } else if (addition) patch = addition.patch;
         const editable = (path: string) => isSourcePath(path) && (platform === 'linked' ? isLinkedSourcePath(path, previous)
           : platform === 'vue' ? path.startsWith('src/')
-            : present.web && inSourceRoots('react', layout, path) || present.mobile && inSourceRoots('expo', layout, path));
+            : present.web && inSourceRoots('react', layout, path)
+              || present.mobile && (inSourceRoots('expo', layout, path) || isExpoProjectPath(path, layout)));
         if (!face && (Object.hasOwn(patch, facesManifestPath) || deletePaths.includes(facesManifestPath))) {
           throw new ToolInputError({ message: 'Jenzi manages jenzi.json. Change faces in Preview.' });
         }

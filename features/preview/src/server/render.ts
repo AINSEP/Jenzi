@@ -98,7 +98,7 @@ async function compileWebBundle({ root, resolveRuntime, dependencyNames, package
         return unsupported(path);
       });
       builder.onLoad({ filter: /.*/, namespace: 'workspace' }, ({ path }) => ({
-        contents: files[path], loader: (path.endsWith('.js') ? 'jsx' : posix.extname(path).slice(1)) as 'jsx' | 'tsx' | 'ts' | 'css' | 'json',
+        contents: files[path], loader: (path.endsWith('.js') ? 'jsx' : path.endsWith('.svg') ? 'dataurl' : posix.extname(path).slice(1)) as 'jsx' | 'tsx' | 'ts' | 'css' | 'json' | 'dataurl',
       }));
     } }],
   }).catch((error: BuildFailure) => {

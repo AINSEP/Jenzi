@@ -24,9 +24,25 @@ export type { AppTestReview, AppTestOutcome };
 export type Files = Record<string, string>;
 export const appTestWarning = 'Only run code you trust. Tests and dependencies run locally in a temporary copy and can use the network. This is not a security sandbox.';
 export type FileWrite = { path: string; content: string };
-const sourcePath = /^(?:src\/|(?:apps\/)?(?:web|mobile)\/src\/|(?:packages\/)?core\/)(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:jsx?|tsx?|css|json)$/;
+const sourcePath = /^(?:src\/|(?:apps\/)?(?:web|mobile)\/src\/|(?:packages\/)?core\/)(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:jsx?|tsx?|css|json|svg)$/;
+// Expo's own project files (owner 2026-12-16: Expo decides): app config, entry, expo-router routes under app/ with
+// their (group), [param], [...rest] and +special names, and text assets. Binary images and fonts need a byte store.
+const expoConfig = /^(?:app\.json|package\.json|index\.[jt]sx?|babel\.config\.js)$/;
+const routeDirectory = /^(?:\([\w-]+\)|\[(?:\.\.\.)?[\w-]+\]|[\w-]+)$/;
+const routeFile = /^(?:\[(?:\.\.\.)?[\w-]+\]|\+?[\w-]+)(?:\.[\w-]+)*\.(?:jsx?|tsx?|css|json)$/;
+const assetFile = /^[\w@-]+(?:\.[\w-]+)*\.(?:svg|json|txt|md|csv|html|css)$/;
+/** An Expo project path for this layout: faces apps keep the phone project in mobile/, single-face apps at the root. */
+export function isExpoProjectPath(path: string, layout: 'src' | 'faces') {
+  const prefix = layout === 'faces' ? 'mobile/' : '';
+  if (!path.startsWith(prefix)) return false;
+  const [top, ...rest] = path.slice(prefix.length).split('/');
+  if (!rest.length) return expoConfig.test(top!);
+  const file = rest.pop()!;
+  if (top === 'app') return rest.every(segment => routeDirectory.test(segment)) && routeFile.test(file);
+  return top === 'assets' && rest.every(segment => /^[\w-]+$/.test(segment)) && assetFile.test(file);
+}
 export function isEditableSourcePath(path: string) {
-  return path.length <= 150 && sourcePath.test(path)
+  return path.length <= 150 && (sourcePath.test(path) || isExpoProjectPath(path, 'faces') || isExpoProjectPath(path, 'src'))
     && !path.split('/').some((segment) => /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(segment));
 }
 
