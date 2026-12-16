@@ -13,7 +13,7 @@ type WebRenderHost = {
 };
 /** Where a web app's code lives: src/, or (spec web-mobile-both, slice 2b) Both's web/src plus a shared core/. */
 export type WebLayout = 'src' | 'faces';
-type WebEntry = { platform: 'react'; deps?: string; layout: WebLayout; standalone?: boolean } | { platform: 'vue'; runtimeAsset: URL };
+type WebEntry = { platform: 'react'; deps?: string; layout: WebLayout; standalone?: boolean } | { platform: 'vue'; runtimeAsset: URL; deps?: string };
 const webRoots: Record<WebLayout, readonly string[]> = { src: ['src/'], faces: ['web/src/', 'core/'] };
 
 const bundledImports = new Set(['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom/client', '@jini-ai/ui']);
@@ -30,15 +30,16 @@ export function renderReactPreview(host: WebRenderHost, files: Record<string, st
   return renderWebPreview(host, files, { platform: 'react', deps, layout, standalone });
 }
 
-export function renderVuePreview(host: WebRenderHost, files: Record<string, string>, runtimeAsset: URL) {
-  return renderWebPreview(host, files, { platform: 'vue', runtimeAsset });
+/** Vue apps bundle their own installed packages (deps/) too; every import of vue gets the host runtime. */
+export function renderVuePreview(host: WebRenderHost, files: Record<string, string>, runtimeAsset: URL, deps?: string) {
+  return renderWebPreview(host, files, { platform: 'vue', runtimeAsset, deps });
 }
 
 // Compile once through the same virtual filesystem and pinned import policy for all web outputs.
 async function compileWebBundle({ root, resolveRuntime, dependencyNames, packageNameForImport }: WebRenderHost,
   files: Record<string, string>, entry: WebEntry) {
   if (!Object.keys(files).length) return null;
-  const deps = entry.platform === 'react' ? entry.deps : undefined;
+  const { deps } = entry;
   const names = deps ? await dependencyNames(deps) : new Set<string>();
   const modules = deps && names.size ? await realpath(join(deps, 'node_modules')).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') throw error;
@@ -58,7 +59,7 @@ async function compileWebBundle({ root, resolveRuntime, dependencyNames, package
       const resolvingDependency = Symbol();
       if (entry.platform === 'vue') {
         // Read via the host so this works for assets inside Electron's ASAR too.
-        builder.onResolve({ filter: /^vue$/, namespace: 'workspace' }, () => ({ path: 'vue', namespace: 'host-vue' }));
+        builder.onResolve({ filter: /^vue$/ }, () => ({ path: 'vue', namespace: 'host-vue' }));
         builder.onLoad({ filter: /^vue$/, namespace: 'host-vue' }, async () => ({
           contents: await readFile(entry.runtimeAsset), loader: 'js',
         }));

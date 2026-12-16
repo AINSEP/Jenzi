@@ -67,7 +67,7 @@ export function bindWorkspacePreview(location: (id: string) => string, expo: Exp
     async build(id, platform, files, signal) {
       if (Object.keys(files).length) previewBuilds.publish({ appId: id, platform });
       if (platform === 'linked') return { preview: null, reservation: await expo.linked.render(id, files, signal) };
-      if (platform === 'vue') return { preview: await renderVuePreview(webRenderHost, files, vueRuntime) };
+      if (platform === 'vue') return { preview: await renderVuePreview(webRenderHost, files, vueRuntime, join(location(id), 'deps')) };
       if (appFaces(platform, files).web) {
         return { preview: await renderReactPreview(webRenderHost, files, join(location(id), 'deps'), sourceLayout(Object.keys(files))) };
       }
