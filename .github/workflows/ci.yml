@@ -72,6 +72,8 @@ jobs:
     timeout-minutes: 20
     env:
       EXPO_NO_TELEMETRY: '1'
+      # The Metro fixture has an isolated HOME. Keep the browser path shared with setup.sh.
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci/chromium
       JENZI_CI_PLAYWRIGHT_DEPS: '1'
       JENZI_DESKTOP_SHOTS: ${{ github.workspace }}/.ci/desktop-walk
     defaults:
@@ -92,8 +94,8 @@ jobs:
         run: node apps/shell/node_modules/electron/install.js
       - name: Walk the Electron owner window and verify stored web and Expo web captures
         run: xvfb-run -a --server-args="-screen 0 1600x1000x24" node --test apps/shell/e2e/desktop-walk.ci.mjs
-      # Reuse only the linked starter's locked Expo install. The test has its own
-      # home and app cache, so neither QR measurement reuses a runner's profile.
+      # Keep the locked starter and approve the shared Expo Go SDK in the test's
+      # disposable profile before timing either QR start.
       - name: Check real Metro hot updates and record cold and reopened QR times
         run: node --test apps/shell/e2e/phone-refresh.ci.mjs
       - if: always()
