@@ -101,6 +101,7 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
     finally {
       linked.revoke(id, permanent);
       await cache.removeApp(id);
+      if (permanent) await phone.removeCache(id);
     }
   }
 

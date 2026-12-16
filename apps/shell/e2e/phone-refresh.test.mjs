@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -43,6 +44,10 @@ require('node:http').createServer((req, res) => {
     launchAsset: { url: 'http://127.0.0.1:' + port + '/index.bundle?platform=' + platform },
   }));
   if (req.url === '/index.bundle?platform=' + platform) return res.end(JSON.stringify(image));
+  if (req.url === '/index.bundle?platform=' + platform + '&resolver.jenziCheck=1') {
+    fs.appendFileSync(${JSON.stringify(join(scratch, 'rechecks'))}, platform + '\\n');
+    return res.end(JSON.stringify(image));
+  }
   res.writeHead(404).end();
 }).listen(port, '127.0.0.1', () => console.log('Waiting on http'));
 `;
@@ -92,6 +97,8 @@ test('a chat edit and an approved deletion reach one watched phone session, incl
       const before = await image();
       assert.equal(before.screen, initial);
       assert.equal(before.old, base.files[old]);
+      const rechecks = join(f.scratch, 'rechecks');
+      await assert.rejects(readFile(rechecks), { code: 'ENOENT' }, 'Startup must fetch the original bundle URLs');
       const files = {
         [screen]: "import { label } from './cards/detail/label'; export default function App(){ return label; }",
         [added]: "export { label } from '../../../../core/messages/label';",
@@ -120,6 +127,8 @@ test('a chat edit and an approved deletion reach one watched phone session, incl
       }
       assert.deepEqual(next, { ...before, watching: true, screen: files[screen], added: files[added], shared: files[shared], old: null });
       assert.deepEqual(await action('status'), { status: 'ready', stale: false, revision: saved.revision.revisionId });
+      assert.deepEqual((await readFile(rechecks, 'utf8')).trim().split('\n').slice(-2), ['android', 'ios'],
+        'Recheck both native bundles independently of the phone HMR graph');
     } finally { await action('stop'); }
   });
 

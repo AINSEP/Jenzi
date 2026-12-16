@@ -314,7 +314,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   const expo = bindExpoPreview(dataDir, shellOrigin, portPlan, linkedPreview);
   const apps = bindAppDirectory(dataDir, message => { throw new BadRequest(message); });
   const projects = createProjects({ ...apps, scaffold: workspaceScaffold },
-    host => bindWorkspacePreview(apps.location, expo, host), onChanged, observability.reporter);
+    host => ({ ...bindWorkspacePreview(apps.location, expo, host), syncPhone: expo.phone.sync }), onChanged, observability.reporter);
   const openPreviewView = (id: string): PreviewViewLease => expo.openView(id, projects.isLiveReact);
   const undoOffers = new Map<string, { id: string; turnId: string; paths: string[]; expiresAt: number }>();
   const design: DesignTools = bindDesignTools(dataDir);
@@ -825,10 +825,11 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         return requestPhoneShare(scope, workspace, args.action, signal);
       }
       if (args.action === 'status') {
+        await expo.phone.settled(id);
         const revision = expo.phone.checkedRevision(id);
         if (!revision) return { status };
         const current = (await projects.readSource(id, signal)).revision.revisionId;
-        return { status, revision, stale: revision !== current };
+        return { status, revision, stale: revision !== current || expo.phone.restartRequired(id) };
       }
       return { status: status === 'stopped' ? 'pending' : status, route: workspacePhonePath(id) };
     }
@@ -1197,28 +1198,41 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   }
 
   async function openPhonePreview(id: string, signal: AbortSignal, send: (url: string, revision: string, notice?: string) => void,
-    lastGood?: string, { approved, session }: { approved?: { action: 'start' | 'restart'; source: WorkspaceSource }; session?: number } = {}) {
+    lastGood?: string, { approved, session, update }: { approved?: { action: 'start' | 'restart'; source: WorkspaceSource };
+      session?: number; update?: Parameters<typeof expo.phone.open>[0]['update'] } = {}) {
     let source: WorkspaceSource | undefined;
     const joinShare = !approved && !lastGood ? { session, send } : undefined;
     const onEnd = approved ? () => onChanged(id) : undefined;
-    await expo.phone.open({ id, signal, assistant: approved?.action, joinShare, onEnd, send(url, notice) {
-      // Metro publishes only after both native bundles have compiled.
-      if (!source) throw new BadRequest('No phone source was staged.');
-      if (!lastGood) projects.rememberPhone(id, source.revision.revisionId, source.files);
-      send(url, lastGood ?? source.revision.revisionId, notice);
-      onChanged(id);
-    }, async prepare(signal) {
-      const app = await apps.summary(id);
-      if (!summaryFaces(app).mobile) throw new BadRequest('This app does not use Expo.');
-      source = approved?.source ?? await projects.readSource(id, signal);
-      const previous = lastGood && projects.lastPhone(id);
-      if (lastGood && (!previous || lastGood !== previous.revision)) throw new BadRequest('That checked phone version is no longer available.');
-      const files = previous ? previous.files : source.files;
-      if (app.platform !== 'linked' && !await expo.installed()) throw new ExpoSetupRequired();
-      const linked = app.platform === 'linked' ? await expo.linked.phone(id, files) : undefined;
-      return { app, files, linked, revision: lastGood ?? source.revision.revisionId, layout: sourceLayout(Object.keys(files)),
-        appModules: join(apps.location(id), 'deps', 'node_modules') };
-    } }).catch(error => {
+    await expo.phone.open({ id, signal, assistant: approved?.action, joinShare, onEnd, update,
+      // An owner who opened a previous working version deliberately pinned that revision.
+      onChecked: lastGood ? undefined : (revision, files) => {
+        projects.rememberPhone(id, revision, files);
+        onChanged(id);
+      },
+      onFailure(revision, error) {
+        projects.rememberBuildFailure(id, revision, error, 'mobile');
+        onChanged(id);
+      },
+      send(url, notice) {
+        // Metro publishes only after both native bundles have compiled.
+        if (!source) throw new BadRequest('No phone source was staged.');
+        if (!lastGood) projects.rememberPhone(id, source.revision.revisionId, source.files);
+        send(url, lastGood ?? source.revision.revisionId, notice);
+        onChanged(id);
+      },
+      async prepare(signal, refresh) {
+        const app = await apps.summary(id);
+        if (!summaryFaces(app).mobile) throw new BadRequest('This app does not use Expo.');
+        source = !refresh && approved ? approved.source : await projects.readSource(id, signal);
+        const previous = lastGood && projects.lastPhone(id);
+        if (lastGood && (!previous || lastGood !== previous.revision)) throw new BadRequest('That checked phone version is no longer available.');
+        const files = previous ? previous.files : source.files;
+        if (!refresh && app.platform !== 'linked' && !await expo.installed()) throw new ExpoSetupRequired();
+        const linked = app.platform === 'linked' ? await expo.linked.phone(id, files) : undefined;
+        return { app, files, linked, revision: lastGood ?? source.revision.revisionId, layout: sourceLayout(Object.keys(files)),
+          appModules: join(apps.location(id), 'deps', 'node_modules') };
+      },
+    }).catch(error => {
       if (source && !lastGood && !signal.aborted) {
         projects.rememberBuildFailure(id, source.revision.revisionId, error, 'mobile');
         onChanged(id);
@@ -1235,6 +1249,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       return failed && !failed.ok && previous && previous.revision !== failed.revision ? previous.revision : undefined;
     },
     checkedPhoneRevision: expo.phone.checkedRevision, assistantPhoneSession: expo.phone.assistantSession, liveMetro: expo.phone.liveMetro,
+    phoneRuntime: expo.phone.runtime, phoneSessionId: expo.phone.sessionId,
     stopPhonePreview: (id: string) => stopLivePhonePreview(expo.phone, id),
     engineToolCatalog: (workspace: boolean, appEntries?: boolean, repair?: boolean) =>
       [...engineToolCatalog(workspace, appEntries, !!readMemorySnapshot),

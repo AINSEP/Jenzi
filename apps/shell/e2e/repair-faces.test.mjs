@@ -78,11 +78,11 @@ test('linked Web Fix it recovers the shown saved revision and preserves Mobile',
 // The fake Metro sees the real staged files. Only the iOS bundle fails.
 const cli = `
 const port = Number(process.argv[process.argv.indexOf('--port') + 1]);
-const source = require('node:fs').readFileSync('src/App.tsx','utf8');
 require('node:http').createServer((req, res) => {
   const os = req.headers['expo-platform'];
   if (req.url === '/' && os) return res.end(JSON.stringify({launchAsset:{url:'http://127.0.0.1:'+port+'/index.bundle?platform='+os}}));
   if (req.url.includes('bundle')) {
+    const source = require('node:fs').readFileSync('src/App.tsx','utf8');
     if (os === 'ios' && source.includes('BROKEN')) { res.statusCode = 500; return res.end('BROKEN in mobile/src/App.tsx'); }
     return res.end(source);
   }

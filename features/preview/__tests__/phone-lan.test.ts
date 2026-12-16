@@ -127,7 +127,7 @@ describe('phone preview on the LAN', () => {
     expect(started.env.EXPO_OFFLINE, 'Offline Expo cannot sign the manifest').toBeUndefined();
     expect(started.env.EXPO_HOME_OVERRIDE, 'An isolated Expo home hides the login').toBeUndefined();
     expect(started.env.HOME).toBe('/Users/owner');
-    expect(started.env.CI).toBe('1');
+    expect(started.env.CI, 'CI disables Metro watching and Fast Refresh').toBeUndefined();
   }, 30_000);
 
   it('starts offline and isolated, and tells the owner, when the saved Expo sign-in has expired', async () => {

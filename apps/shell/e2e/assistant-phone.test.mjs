@@ -78,7 +78,12 @@ test('the assistant starts and restarts one owner-approved phone preview, cleari
       assert.equal((await action('start', 'approve')).status, 'ready');
       assert.deepEqual(await action('status'), { status: 'ready', revision: first.revision.revisionId, stale: false });
       const nextSource = source + '\n// Saved after the first QR';
-      await f.call('workspace.save_file', { id, path, content: nextSource, revision: first.revision });
+      // Ordinary edits now refresh in place. A native dependency change still needs a restart.
+      const manifest = JSON.parse(first.files['mobile/package.json']);
+      manifest.dependencies = { 'react-native': expoDependencies['react-native'] };
+      await f.call('workspace.write_files', { id, revision: first.revision, files: {
+        [path]: nextSource, 'mobile/package.json': JSON.stringify(manifest),
+      } });
       const current = await read();
       assert.notEqual(current.revision.revisionId, first.revision.revisionId);
       assert.equal((await action('restart', 'deny')).status, 'declined');

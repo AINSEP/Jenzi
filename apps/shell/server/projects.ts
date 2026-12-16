@@ -82,6 +82,7 @@ export type WorkspacePreviewHost = {
   waitForWork: <T>(work: Promise<T>, signal: AbortSignal) => Promise<T>;
 };
 export type WorkspacePreviewPort = {
+  syncPhone?: (id: string, packagesChanged?: boolean) => void;
   publicAssets: (id: string, files: Files) => Promise<{ script: string; style: string } | null>;
   staticWeb: (id: string, files: Files) => Promise<string | null>;
   reconcile: (isLinkedApp: (id: string) => Promise<boolean>, isLiveReact: (id: string) => Promise<boolean>) => Promise<void>;
@@ -369,6 +370,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           // Opening the Jini project captures external source changes without rewriting them.
           void withProject(id, (project) => project.getRevision()).then((next) => {
             const changed = next.generation !== generation || captureFailed;
+            if (changed && !signal.aborted) preview.syncPhone?.(id);
             if (!signal.aborted && generation !== undefined && next.generation !== generation) preview.sourceChanged(id);
             generation = next.generation;
             captureFailed = false;
@@ -524,6 +526,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           const source = { files, platform, ...(addition && { canRemoveAddedFace: true }), changes: [...changes, ...removals], revision: result.revision };
           turns.committed(id, previous, source, turnId);
           if (!next.mobile) preview.forgetPhone(id);
+          else preview.syncPhone?.(id);
           if (!next.web && present.web) preview.evict(id);
           else if (next.web && !editorSave && !addChecks && !awaitingSetup) await preview.rememberBuild(id, result.revision, projectPreview);
           else preview.sourceChanged(id);
@@ -557,7 +560,10 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
       const shared = faces.mobile ? await sharedPackages(change.requests.map(request => request.name)) : undefined;
       pinned = await changePackages(location(id), change, registry, signal, shared);
       changed = pinned.some(pin => !pin.shared);
-      if (changed) preview.invalidate(id);
+      if (changed) {
+        preview.invalidate(id);
+        preview.syncPhone?.(id, true);
+      }
     });
     writes.set(id, writing);
     try { await writing; }
@@ -572,7 +578,10 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
       if (writing) await waitForWork(writing.catch(() => {}), signal);
       return readSource(id, signal);
     });
-    if (result?.changes.length || result?.untrackedNativeEdit) onChanged(id);
+    if (result?.changes.length || result?.untrackedNativeEdit) {
+      preview.syncPhone?.(id);
+      onChanged(id);
+    }
     return result;
   }
 

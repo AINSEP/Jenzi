@@ -1,5 +1,9 @@
-import { mkdir, mkdtemp, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, realpath, rm, stat, symlink } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { PhoneRuntimeUpdate } from '../contract.ts';
+import { createPhoneRuntime } from './phone-dev.ts';
+import { needsPhoneRestart, phoneMirror, phoneRefreshQueue, recheckPhone } from './phone-sync.ts';
 type Files = Record<string, string>;
 import type { MetroChild, PhoneBuild } from './expo-phone-lan.ts';
 import type { PreviewPhoneRunner } from './expo-host.ts';
@@ -7,6 +11,10 @@ import { sdkPackages } from './expo-go-modules.ts';
 import { linkedMetroConfig } from './linked.ts';
 
 type LinkedPhone = { files: Files; modules: string; metroConfig: string; mobile: string; board: NonNullable<PhoneBuild['board']> };
+type PhoneSource = { revision?: string; app: { name: string }; files: Files; linked?: LinkedPhone;
+  layout?: 'src' | 'faces'; appModules?: string };
+type Update = (PhoneRuntimeUpdate | { type: 'revision'; revision: string; restartRequired?: true }) & { sessionId: string };
+type Listener = (update: Update) => void;
 
 /** A Mobile app on Both's layout (spec web-mobile-both, slice 2b): the phone face in mobile/, shared code in core/. */
 const faces = { core: 'core', mobile: 'mobile' };
@@ -58,41 +66,54 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
   expoFacesFiles?: Files;
 }) {
   type Session = { id: string; signal: AbortSignal; controller: AbortController; assistant?: number;
+    sessionId: string; listeners: Set<Listener>; runtime?: ReturnType<typeof createPhoneRuntime>;
+    queue?: ReturnType<typeof phoneRefreshQueue>; dirty?: boolean; restartRequired?: boolean; failed?: boolean;
     link?: { url: string; notice?: string; revision?: string }; ready: Promise<void>; done: Promise<void>; metro?: MetroChild };
   let session: Session | undefined;
   let sequence = 0;
   let closed = false;
   let stops = 0;
+  const cacheRoot = (id: string) => join(dataDir, 'expo', 'metro-cache', createHash('sha256').update(id).digest('hex'));
+  const removeCache = (id: string) => rm(cacheRoot(id), { recursive: true, force: true });
   /** Raw tail of each app's last Metro output; the tool boundary redacts it. Kept after the session ends. */
   const tails = new Map<string, string>();
   const tailLimit = 16_000;
 
   // An approved assistant start outlives the turn. A panel joining that share
   // receives the exact checked link and takes over the normal browser lifetime.
-  async function follow(current: Session, signal: AbortSignal, send: (url: string, revision: string, notice?: string) => void) {
+  async function follow(current: Session, signal: AbortSignal, send: (url: string, revision: string, notice?: string) => void, update?: Listener) {
     const stop = () => current.controller.abort();
     signal.addEventListener('abort', stop, { once: true });
     try {
       await Promise.race([current.ready, current.done]);
-      if (current.signal.aborted || !current.link?.revision) return;
+      if (signal.aborted || current.signal.aborted || !current.link?.revision) return;
       send(current.link.url, current.link.revision, current.link.notice);
+      if (update) {
+        current.listeners.add(update);
+        if (current.runtime) update({ ...current.runtime.snapshot(), sessionId: current.sessionId });
+        if (current.restartRequired || current.failed) update({ type: 'revision', sessionId: current.sessionId, revision: current.link.revision, restartRequired: true });
+      }
       await current.done;
-    } finally { signal.removeEventListener('abort', stop); }
+    } finally {
+      if (update) current.listeners.delete(update);
+      signal.removeEventListener('abort', stop);
+    }
   }
 
-  async function open({ id, signal: requestSignal, send, prepare, assistant, joinShare, onEnd }: {
+  async function open({ id, signal: requestSignal, send, prepare, assistant, joinShare, onEnd, update, onChecked, onFailure }: {
     id: string; signal: AbortSignal; send: (url: string, notice?: string) => void;
     assistant?: 'start' | 'restart'; onEnd?: () => void;
     joinShare?: { session?: number; send: (url: string, revision: string, notice?: string) => void };
-    prepare: (signal: AbortSignal) => Promise<{ revision?: string; app: { name: string }; files: Files; linked?: LinkedPhone; layout?: 'src' | 'faces';
-      /** node_modules of the packages this app installed itself (workspace.add_package), if any. */
-      appModules?: string }>;
+    prepare: (signal: AbortSignal, refresh?: boolean) => Promise<PhoneSource>;
+    update?: Listener;
+    onChecked?: (revision: string, files: Files) => void;
+    onFailure?: (revision: string | null, error: unknown) => void;
   }) {
     requestSignal.throwIfAborted();
     if (closed) throw new Error('The phone preview is closing.');
     if (joinShare && session?.id === id && session.assistant && !session.signal.aborted &&
         (joinShare.session === undefined || session.assistant === joinShare.session)) {
-      return follow(session, requestSignal, joinShare.send);
+      return follow(session, requestSignal, joinShare.send, update);
     }
     // A delayed request from the panel must never start a new LAN share.
     if (joinShare?.session !== undefined) throw new Error('That phone preview has stopped.');
@@ -123,17 +144,36 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
     const signal = controller.signal;
     let ready!: () => void;
     const active: Session = { id, signal, controller, assistant: assistant && ++sequence,
+      sessionId: randomUUID(), listeners: new Set(),
       ready: new Promise<void>(resolve => { ready = resolve; }), done: Promise.resolve() };
+    const emit = (event: PhoneRuntimeUpdate | { type: 'revision'; revision: string; restartRequired?: true }) => {
+      if (signal.aborted || session !== active) return;
+      for (const listener of active.listeners) listener({ ...event, sessionId: active.sessionId });
+    };
+    let refresh: ((origin: string) => Promise<void>) | undefined;
+    let attempted: string | null = null;
     session = active;
     tails.set(id, '');
     active.done = prepare(signal).then(({ app, files, linked, layout, revision, appModules }) => runPhone({
       signal, clearCache: assistant === 'restart',
       onMetro(child) { active.metro = child; },
       onLog(chunk) { tails.set(id, ((tails.get(id) ?? '') + chunk).slice(-tailLimit)); },
-      send(url, notice) {
+      send(url, notice, origin) {
         signal.throwIfAborted();
         active.link = { url, revision, notice };
         send(url, notice);
+        if (update) active.listeners.add(update);
+        if (origin) {
+          active.runtime = createPhoneRuntime({ origin, signal, emit });
+          if (onChecked && refresh) {
+            active.queue = phoneRefreshQueue(signal, () => refresh!(origin), error => {
+              active.failed = true;
+              if (active.link?.revision) emit({ type: 'revision', revision: active.link.revision, restartRequired: true });
+              onFailure?.(attempted, error);
+            });
+            if (active.dirty) active.queue.request();
+          }
+        }
         if (assistant) requestSignal.removeEventListener('abort', abort);
         ready();
       },
@@ -146,17 +186,6 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
         const appPath = face + 'app.json';
         const configPath = face + 'metro.config.cjs';
         const scaffold = onFaces ? expoFacesFiles : expoAppFiles;
-        // The app's own files win: its app.json (plugins, permissions, scheme, icons), package.json (main, e.g.
-        // expo-router/entry) and index.js. Keep Markdown assets while excluding project documentation.
-        const projectFiles = linked ? linked.files : {
-          ...scaffold, ...Object.fromEntries(Object.entries(files).filter(([path]) =>
-            !/\.md$/i.test(path) || path.startsWith(face + 'assets/'))),
-        };
-        const settings = phoneSettings(projectFiles[appPath]!, linked ? undefined : scaffold[appPath], app.name, id);
-        // A classic entry (src/App.tsx) or an expo-router app (app/ routes) both run.
-        if (!projectFiles[face + 'src/App.tsx'] && !Object.keys(projectFiles).some(path => path.startsWith(face + 'app/'))) {
-          throw new Error('Build an Expo app in this workspace before opening the phone preview.');
-        }
         // A faces app gets a Both app's Metro config: it watches core/ and keeps core/ off platform imports.
         // Linked apps run Expo and React from the same SDK as Mobile. Keep starter-only packages
         // reachable without letting a starter importer pick a second React from its ancestors.
@@ -164,26 +193,72 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
           + "const phoneModules = require('node:fs').realpathSync(resolve(__dirname, 'node_modules'));\n"
           + 'config.watchFolders = [phoneModules]; config.resolver.nodeModulesPaths = [phoneModules];\n')
           + phoneResolver(Object.keys(await sdkPackages(expoModules, expoDependencies)), '../'.repeat(face.split('/').length - 1), linked?.modules);
-        const staged = { ...projectFiles, [appPath]: settings, [configPath]: metro };
+        // Preserve the app's settings, entry and assets on every revision, omitting Markdown documentation.
+        function stageFiles(input: PhoneSource): Files {
+          const projectFiles = input.linked ? input.linked.files : {
+            ...scaffold, ...Object.fromEntries(Object.entries(input.files).filter(([path]) =>
+              !/\.md$/i.test(path) || path.startsWith(face + 'assets/'))),
+          };
+          const settings = phoneSettings(projectFiles[appPath]!, linked ? undefined : scaffold[appPath], input.app.name, id);
+          if (!projectFiles[face + 'src/App.tsx'] && !Object.keys(projectFiles).some(path => path.startsWith(face + 'app/'))) {
+            throw new Error('Build an Expo app in this workspace before opening the phone preview.');
+          }
+          return { ...projectFiles, [appPath]: settings, [configPath]: metro };
+        }
+        let staged = stageFiles({ app, files, linked });
         // A pre-ports Web app may have no shared files yet. Metro requires every watch folder to exist.
         if (onFaces) await mkdir(join(root, faces.core), { recursive: true });
         await symlink(expoModules, join(root, 'node_modules'), 'dir');
         if (appModules && await stat(appModules).then(entry => entry.isDirectory(), () => false)) {
           await symlink(appModules, join(root, 'app_modules'), 'dir');
         }
-        await Promise.all(Object.entries(staged).map(async ([path, content]) => {
-          const dest = join(root!, path);
-          await mkdir(dirname(dest), { recursive: true });
-          await writeFile(dest, content);
-        }));
+        const mirror = phoneMirror(root);
+        await mirror(staged, signal);
+        let board = linked?.board;
+        refresh = async origin => {
+          if (active.restartRequired || !active.link) return;
+          attempted = null;
+          const input = await prepare(signal, true);
+          signal.throwIfAborted();
+          if (!input.revision || active.restartRequired || (!active.failed && input.revision === active.link.revision)) return;
+          attempted = input.revision;
+          const next = stageFiles(input);
+          if (input.layout !== layout || input.linked?.mobile !== linked?.mobile || needsPhoneRestart(staged, next, face)) {
+            requireRestart(active);
+            return;
+          }
+          try {
+            await mirror(next, signal);
+            await recheckPhone(origin, signal);
+            signal.throwIfAborted();
+          } catch (error) {
+            // A failed edit must not replace the checked snapshot or the Board bound to this QR.
+            if (!signal.aborted) await mirror(staged, signal).catch(() => requireRestart(active));
+            throw error;
+          }
+          if (active.restartRequired) return;
+          staged = next;
+          active.failed = false;
+          board = input.linked?.board;
+          active.link.revision = input.revision;
+          onChecked?.(input.revision, input.files);
+          emit({ type: 'revision', revision: input.revision });
+        };
+        // Sessions are disposable. Keep only Metro transforms, scoped to this profile, app and SDK.
+        const cache = join(cacheRoot(id), createHash('sha256').update(expoModules).digest('hex'));
+        await mkdir(cache, { recursive: true });
         signal.throwIfAborted();
-        return { cwd, cli: join(expoModules, 'expo/bin/cli'), board: linked?.board };
+        const serveBoard: PhoneBuild['board'] = board ? (request, response, origin) => board!(request, response, origin) : undefined;
+        return { cwd, cli: join(expoModules, 'expo/bin/cli'), cache, board: serveBoard };
       },
     })).catch(error => {
       // Agent stop also works during startup. End the owner's stream normally in that case.
       if (!controller.signal.aborted || requestSignal.aborted) throw error;
     }).finally(async () => {
       requestSignal.removeEventListener('abort', abort);
+      controller.abort();
+      active.listeners.clear();
+      await active.queue?.settled();
       try { if (root) await rm(root, { recursive: true, force: true }); }
       finally {
         if (session === active) session = undefined;
@@ -196,6 +271,29 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
   function status(id: string) {
     return session?.id === id && !session.signal.aborted ? session.link ? 'ready' : 'pending' : 'stopped';
   }
+
+  function requireRestart(active: Session) {
+    if (active.signal.aborted || active.restartRequired) return;
+    active.restartRequired = true;
+    if (!active.link?.revision) return;
+    for (const notify of active.listeners) notify({ type: 'revision', sessionId: active.sessionId,
+      revision: active.link.revision, restartRequired: true });
+  }
+
+  function sync(id: string, packagesChanged = false) {
+    if (session?.id !== id || session.signal.aborted) return;
+    if (packagesChanged) requireRestart(session);
+    else if (session.queue) session.queue.request();
+    else session.dirty = true;
+  }
+
+  function runtime(id: string, sessionId: string) {
+    if (session?.id === id && session.sessionId === sessionId && !session.signal.aborted) return session.runtime;
+  }
+
+  const sessionId = (id: string) => session?.id === id && !session.signal.aborted ? session.sessionId : undefined;
+  const settled = (id: string) => session?.id === id ? session.queue?.settled() : undefined;
+  const restartRequired = (id: string) => session?.id === id && Boolean(session.restartRequired);
 
   async function stop(id: string) {
     if (session?.id !== id) return;
@@ -226,5 +324,5 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
 
   const logs = (id: string) => tails.get(id) ?? '';
 
-  return { open, status, stop, close, liveMetro, checkedRevision, assistantSession, logs };
+  return { open, status, stop, close, liveMetro, checkedRevision, assistantSession, logs, sync, runtime, sessionId, settled, restartRequired, removeCache };
 }

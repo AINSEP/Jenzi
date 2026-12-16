@@ -12,6 +12,7 @@ const loopback = '127.0.0.1';
 
 export type PhoneBuild = {
   cwd: string; cli: string;
+  cache?: string;
   board?: (req: IncomingMessage, res: ServerResponse, origin: string) => Promise<void>;
 };
 
@@ -100,7 +101,7 @@ export function missingCoreHint(line: string) {
  * the bundle it names. Both must compile. This proves the code bundles, not that it runs on a device.
  * @complexity Two manifest and two bundle requests, run one OS after the other so Metro shares its transform cache.
  */
-export async function checkPhoneBundles({ metroOrigin, signal }: { metroOrigin: string; signal: AbortSignal }) {
+export async function checkPhoneBundles({ metroOrigin, signal, recheck }: { metroOrigin: string; signal: AbortSignal; recheck?: boolean }) {
   for (const { platform, label } of bundlePlatforms) {
     const headers = { 'expo-platform': platform, 'expo-protocol-version': '0', accept: 'application/expo+json, application/json' };
     const manifest = await fetch(metroOrigin + '/', { headers, signal });
@@ -110,8 +111,11 @@ export async function checkPhoneBundles({ metroOrigin, signal }: { metroOrigin: 
     try { launch = (JSON.parse(body) as { launchAsset: { url: string } }).launchAsset.url; }
     catch { throw new Error(`Expo did not describe the ${label} bundle, so Jenzi could not check it.`); }
     // Expo advertises the LAN host for the phone. Jenzi fetches the same path from Metro on this computer.
-    const { pathname, search } = new URL(launch);
-    const bundle = await fetch(metroOrigin + pathname + search, { headers, signal });
+    const url = new URL(launch);
+    // A bundle request can consume a pending HMR delta. Metro keys graphs by resolver options,
+    // so use a separate graph on recheck without changing the entry, exports or transform options.
+    if (recheck) url.searchParams.set('resolver.jenziCheck', '1');
+    const bundle = await fetch(metroOrigin + url.pathname + url.search, { headers, signal });
     const source = await bundle.text();
     if (!bundle.ok) throw new PhoneBundleError(`The ${label} bundle did not compile: ${metroError(source)}`);
   }
@@ -127,7 +131,7 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
   clearCache?: boolean;
   hostLogin?: () => { home: string } | undefined;
   verifyLogin?: (input: { cli: string; home: string; cwd: string; signal: AbortSignal }) => Promise<'signed-in' | 'expired'>;
-  signal: AbortSignal; portPlan: PreviewPortPlan; listenTcp: ListenTcp; send: (url: string, notice?: string) => void;
+  signal: AbortSignal; portPlan: PreviewPortPlan; listenTcp: ListenTcp; send: (url: string, notice?: string, metroOrigin?: string) => void;
   onMetro?: (child: MetroChild) => void;
   /** Every chunk of Metro's output. Expo Go forwards the phone's console and red-box errors there. */
   onLog?: (chunk: string) => void;
@@ -173,7 +177,8 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
     child = spawn(process.execPath, [build.cli, 'start', '--go', '--lan', '--port', String(metroPort), '--max-workers', '2',
       ...(clearCache ? ['--clear'] : [])], {
       cwd, env: { PATH: process.env.PATH, TMPDIR: cwd, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
-        CI: '1', ...expoAccount, EXPO_NO_DOTENV: '1', EXPO_NO_TELEMETRY: '1', EXPO_NO_METRO_LAZY: '1',
+        // CI disables Metro's watcher. Keep stdin closed and check async imports before sharing the QR.
+        ...expoAccount, EXPO_METRO_CACHE_OUTPUT_DIR: build.cache, EXPO_NO_DOTENV: '1', EXPO_NO_TELEMETRY: '1', EXPO_NO_METRO_LAZY: '1',
         // Generated TSX is transpiled by Metro. Do not let CLI start offer extra npm downloads.
         EXPO_NO_TYPESCRIPT_SETUP: '1',
         // Expo's documented override for the LAN address it advertises, so it matches the QR code.
@@ -215,7 +220,7 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
         throw error;
       });
     lifetime.throwIfAborted();
-    send('exp://' + lan + ':' + metroPort, notice);
+    send('exp://' + lan + ':' + metroPort, notice, 'http://' + loopback + ':' + metroPort);
     await new Promise<void>((resolve) => {
       if (lifetime.aborted) resolve();
       else lifetime.addEventListener('abort', () => resolve(), { once: true });
