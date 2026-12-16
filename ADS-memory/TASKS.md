@@ -699,3 +699,4 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
   - Stillwave Android: owner to confirm the worklets crash is gone after the duplicate move, then send the cause and whether the animations play to kuinetic-83. deps/package-lock.json still lists the moved packages (Codex bug 1 must stop a reinstall from bringing them back).
   - Screenshot bugs 13-14 wait for the agent door's page tools. Agent door = item 0 of next-batch-1216.md and replaces bug 17 (dev backdoor).
   - After Codex's batch: Codex verifies its own work, then the Coordinator checks Codex.
+- [ ] (owner 12-16) Phone driver: Jini builds it as an agent-door unit (simulator, emulator, real Android over adb; no real iPhone). Lets agents open, screenshot, tap and read Expo Go. Jenzi uses phone.screenshot for bug 14 and one-click send to the assistant. Bump when jini-7a publishes.
