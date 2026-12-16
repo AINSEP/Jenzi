@@ -3,7 +3,7 @@ import { ToolInputError } from '@jini-ai/core';
 import { build, type Loader } from 'esbuild';
 import { appFaces, facesManifestPath, isEditableSourcePath, sourceLayout, type Files } from '../src/shared/contracts.ts';
 import { createFacePlanner } from './add-face.ts';
-import { coreImportError, isCorePlatformImport } from '@jenzi/preview/server';
+import { coreImportError, isCorePlatformImport } from './composition/slices/preview.ts';
 import { appFacesFiles, corePorts } from './starter.ts';
 import { agentWriteBatchError, maxAgentBatchFiles } from './write-batch.ts';
 
@@ -110,7 +110,7 @@ export async function planFeature(source: Files, mappings: unknown) {
   const paths = Object.keys(files);
   const web = await reachable(files, webEntry);
   const mobile = paths.some(path => path.startsWith('mobile/src/')) ? await reachable(files, phoneEntry) : undefined;
-  if (!paths.some(path => /^core\/.+\.[jt]s$/.test(path) && web.has(path) && (!mobile || mobile.has(path)))) {
+  if (!paths.some(path => /^core\/.+\.[jt]sx?$/.test(path) && web.has(path) && (!mobile || mobile.has(path)))) {
     return invalid('Each face must import the same shared rule from core/.');
   }
   const unused = paths.find(path => !web.has(path) && !mobile?.has(path));

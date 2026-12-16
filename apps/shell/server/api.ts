@@ -28,7 +28,7 @@ import { routeHost } from './daemon-http.ts';
 import { createObservability, type MemoryPreviews, type ReadMemorySnapshot } from './composition/observability.ts';
 import { createObservabilityRoutes } from './composition/observability-routes.ts';
 import { staleCode, isShippingTool, watchSourcePushReceipt, type ShippingTransport } from './composition/slices/shipping.ts';
-import { BadRequest, createProjectTools, object, string, type AgentToolScope } from './project-tools.ts';
+import { BadRequest, createProjectTools, isLocalModelSelection, object, string, type AgentToolScope } from './project-tools.ts';
 import { createPackageChoices } from './package-confirmation.ts';
 import { expoApprovalDocument, hasExpoCopy } from './expo-approval.ts';
 import { turnPageContext } from './page-context.ts';
@@ -57,7 +57,8 @@ async function readJson(request: IncomingMessage): Promise<unknown> {
 function engineSelection(value: unknown): EngineSelection {
   const { agentId, model, reasoning } = object(value);
   if (typeof agentId !== 'string' || !getAgentDef({ id: agentId })) throw new BadRequest('Unknown agent engine.');
-  return { agentId, model: model === undefined ? undefined : string(model, 130),
+  if (model !== undefined && !isLocalModelSelection(model)) throw new BadRequest('Invalid local model ID.');
+  return { agentId, model,
     reasoning: reasoning === undefined ? undefined : string(reasoning, 40) };
 }
 
@@ -454,7 +455,6 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
   }
 
   function repairCandidate(id: string, { platform, files, revision }: WorkspaceSource, view: PreviewConnection) {
-    if (platform === 'vue') return;
     const faces = appFaces(platform, files);
     const shown = view.shown!;
     if (shown.phone) {
@@ -479,7 +479,7 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
     if (!shownRepairView(viewId, id, windowId)) return {};
     const source = await projects.readSource(id, signal);
     const view = shownRepairView(viewId, id, windowId);
-    if (source.platform === 'vue' || !view || view.shown?.version !== input.leaseVersion) return {};
+    if (!view || view.shown?.version !== input.leaseVersion) return {};
     const { revision } = source;
     const shown = view.shown!;
     if (input.observed === true && shown.artifact.key) view.observedKey = shown.artifact.key;

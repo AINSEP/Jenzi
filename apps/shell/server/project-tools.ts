@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { agentWriteBatchError, maxAgentBatchFiles } from './write-batch.ts';
 import { createAppTests } from './app-tests.ts';
 import { testPaths } from './app-test-layout.ts';
-import { appTestWarning } from '../src/shared/contracts.ts';
+import { appTestWarning, maxSourcePathLength } from '../src/shared/contracts.ts';
 import { moveFeatureCapability, planFeature } from './move-feature.ts';
 import { storeReadiness, type bindStorePublishing } from './composition/slices/store-publishing.ts';
 import { bindMemoryReadTool, memoryToolDefinition, type ReadMemorySnapshot, type ShellObservability } from './composition/observability.ts';
@@ -54,6 +54,11 @@ export function object(value: unknown): Record<string, unknown> {
 export function string(value: unknown, max: number): string {
   if (typeof value !== 'string' || value.length > max) throw new BadRequest('Invalid text value.');
   return value;
+}
+
+/** Empty restores the engine default. Jini owns the CLI ID syntax and length for both settings and launch. */
+export function isLocalModelSelection(value: unknown): value is string {
+  return value === '' || (typeof value === 'string' && sanitizeCustomModel({ id: value }) === value);
 }
 
 /** Jenzi-wide pages shell.open_page can reach; each is a key of pagePaths. */
@@ -126,13 +131,13 @@ const capabilities = {
   'apps.create': { description: 'Create a Jenzi project and bind workspace tools to it for the rest of this turn. Use react or vue for browser, expo for mobile, or linked for the paired Web + Expo task template.', risk: 'write', properties: { name: { type: 'string' }, platform: platformInput }, required: ['name'] },
   'workspace.rename_app': { description: 'Rename the current Jenzi app. This updates its displayed name without moving or rebuilding the project.', risk: 'write', properties: { name: { type: 'string' } }, required: ['name'] },
   'workspace.read': { description: 'List the current project files. Set includeRevision:true on the listing to get the app id and revision for apps.move_feature. Pass a path to read that file.', risk: 'read', properties: { path: { type: 'string' }, includeRevision: { type: 'boolean' } } },
-  'workspace.write_files': { description: 'Save full source files as one revision. For a Both app, use core/ for shared rules, web/src for the web face and mobile/src for the phone face; core/ never imports react-dom, react-native or expo, so pass platform services in through core/ports.ts. A Both app made before that layout keeps packages/core, apps/web/src and apps/mobile/src. Send files as an array of {path, content}. Existing callers may also send a path-to-content object. This replaces whole files, so if you also edited files natively this turn, list them with workspace.read first (owner 12-04: native edits and typed writes share one revision). Keep the app\'s platform on follow-up edits. Only in an empty workspace does platform select react or expo, for example expo to switch a new app from React to Expo. A new React (Web) app uses Both\'s layout: default-export a component from web/src/App.jsx and import React for JSX; Jenzi supplies web/index.html and the recovery entry web/src/main.jsx unless you provide your own. A new Expo (Mobile) app needs a default component in mobile/src/App.tsx using React Native views, and core/hooks.ts re-exporting the feature hooks; Jenzi supplies the pinned Expo package, mobile/app.json and mobile/index.js. Put shared logic in core/, which never imports react-dom, react-native or expo. A Web or Mobile app made before this layout (src/App.jsx with src/main.jsx, or src/App.tsx with src/hooks.ts) can only save into src/, and has no core/. Writing core/ there is refused, so never guess a core/ path. Keep its rules and logic in plain files under src/rules/ that import no react, react-dom, react-native or expo, so they move unchanged. Tell the owner the app has no core/, and offer to move it onto the faces layout (how-jenzi-works, Moving an older src/ app); do not add a phone face until it has moved. Vue apps use src/main.js with the bundled vue import. Use relative imports for local files. The build must pass before saving. One call takes at most 25 files and about 48 KB of text in total; save a big app in several batches (core/ and the smallest screen first), keeping one component per file and never merging screens into one file, because one huge call looks like a stalled run.', risk: 'write', properties: { files: filesInput, platform: platformInput }, required: ['files'] },
+  'workspace.write_files': { description: 'Save full source files as one revision. For a Both app, use core/ for shared rules, web/src for the web face and mobile/src for the phone face; core/ never imports react-dom, react-native or expo, so pass platform services in through core/ports.ts. A Both app made before that layout keeps packages/core, apps/web/src and apps/mobile/src. Send files as an array of {path, content}. Existing callers may also send a path-to-content object. This replaces whole files, so if you also edited files natively this turn, list them with workspace.read first (owner 12-04: native edits and typed writes share one revision). Keep the app\'s platform on follow-up edits. Only in an empty workspace does platform select react or expo, for example expo to switch a new app from React to Expo. A new React (Web) app uses Both\'s layout: default-export a component from web/src/App.jsx and import React for JSX; Jenzi supplies web/index.html and the recovery entry web/src/main.jsx unless you provide your own. A new Expo (Mobile) app needs a default component in mobile/src/App.tsx using React Native views, and core/hooks.ts re-exporting the feature hooks; Jenzi supplies the pinned Expo package, mobile/app.json and mobile/index.js. Put shared logic in core/, which never imports react-dom, react-native or expo. A Web or Mobile app made before this layout (src/App.jsx with src/main.jsx, or src/App.tsx with src/hooks.ts) can only save into src/, and has no core/. Writing core/ there is refused, so never guess a core/ path. Keep its rules and logic in plain files under src/rules/ that import no react, react-dom, react-native or expo, so they move unchanged. Tell the owner the app has no core/, and offer to move it onto the faces layout (how-jenzi-works, Moving an older src/ app); do not add a phone face until it has moved. For Vue, follow the entry in index.html (default src/main.js). Import vue from the app’s approved version or the bundled fallback. Use relative imports for local files. The build must pass before saving. One call takes at most 25 files and about 48 KB of text in total; save a big app in several batches (core/ and the smallest screen first), keeping one component per file and never merging screens into one file, because one huge call looks like a stalled run.', risk: 'write', properties: { files: filesInput, platform: platformInput }, required: ['files'] },
   'workspace.terminal': { description: 'Ask the owner to open, close or interrupt the terminal on the current visible Workbench. No shell command, cwd, stdin or output is available through this tool.',
     risk: 'write', properties: { action: { type: 'string', enum: ['open', 'close', 'interrupt'] } }, required: ['action'] },
   'workspace.turns': { description: 'List up to ten recent AI turns with source changes, newest first, to find a turnId for undo.', risk: 'read', properties: {} },
   'workspace.undo_turn': { description: 'Restore source edited in a recent AI turn in one build-gated revision. Requires owner confirmation for unverified edits. Reports conflicts without writing anything and returns created paths as needsDelete. After a successful undo, use apps.open with tab Diff to show the result unless the owner asks to stay.', risk: 'write', properties: { turnId: { type: 'string' } }, required: ['turnId'], inputExample: { turnId: 'turn-example' } },
   'workspace.delete_files': { description: 'Delete specific editable source paths in one build-gated revision, only after owner approval. Use after undo only if the owner wants the created files removed.', risk: 'write', properties: { paths: pathsInput }, required: ['paths'] },
-  'workspace.add_package': { description: 'Request all needed npm packages together in one packages array for React, Vue or Expo. Each entry has a name and optional version (exact, range or tag, default latest). A single name and optional version also work alone. Import Expo Go modules from the shared SDK directly. Only the packages selected by the owner are added. Check returned versions or freeText before editing source. Linked apps keep their own lockfile.',
+  'workspace.add_package': { description: 'Request all needed npm packages together in one packages array for React, Vue, Expo or Both (linked). Each entry has a name and optional version (exact, range or tag, default latest). A single name and optional version also work alone. Import Expo Go modules from the shared SDK directly. Only the packages selected by the owner are added. Check returned versions or freeText before editing source. Both faces can use approved packages without editing the linked starter manifest or lockfile.',
     risk: 'write', properties: { ...packageFields, packages: packagesInput },
     inputExample: { packages: [{ name: 'date-fns', version: '^4.0.0' }, { name: 'zod' }] } },
   'workspace.list_packages': { description: 'List this app’s direct npm packages and exact pinned versions. Excludes transitive dependencies and shared Expo SDK packages. Does not run npm.',
@@ -400,7 +405,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   async function workspaceDestination({ id, args, name, faces, nav, signal }: {
     id: string; args: Record<string, unknown>; name: string; faces: AppFaces; nav: ReturnType<typeof appOpenTab>; signal: AbortSignal;
   }) {
-    const file = args.file === undefined ? undefined : string(args.file, 150);
+    const file = args.file === undefined ? undefined : string(args.file, maxSourcePathLength);
     if (file !== undefined && !Object.hasOwn((await projects.readSource(id, signal)).files, file)) throw new BadRequest('File not found in this project.');
     const landingTab = nav.tab ?? (file ? 'Code' : undefined);
     // A Mobile app's Preview is its phone panel. Agent landings use the phone route, where the owner clicks Start.
@@ -560,7 +565,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         // Only the launched owner window can acknowledge a missing Expo receipt. The
         // delegated handler below always starts without acknowledgement.
         const acknowledged = input.acknowledged === undefined ? undefined : string(input.acknowledged, 36);
-        return expoBuild.start({ id, files: (await projects.readSource(id, signal)).files, signal, acknowledged });
+        return expoBuild.start({ id, files: (await projects.readSource(id, signal)).files, signal, acknowledged,
+          packages: await dependencyPins(join(apps.location(id), 'deps')) });
       }
       case 'expo.dev_build_status': return expoBuild.status({ id: string(input.id, 36), signal });
       case 'expo.dev_build_usage': {
@@ -1051,8 +1057,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const scope = scopeOf({ runId: ctx.run.id });
       if (!scope?.onConfirm) return false;
       if (level !== (key.startsWith('localCli.') ? 'user' : 'workspace') ||
-        typeof value !== 'string' || value.length > 130 ||
-        key === 'localCli.model' && value && !sanitizeCustomModel({ id: value })) {
+        typeof value !== 'string' || (key === 'localCli.model' ? !isLocalModelSelection(value) : value.length > 130)) {
         throw new ToolInputError({ message: 'Choose a valid mode or model at its listed scope.' });
       }
       const previous = await execution.load();
@@ -1116,7 +1121,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
             (tool === 'workspace.terminal' || needsApproval(isDesignTool(tool) ? [designCapabilities[tool].risk] : effects[tool])),
           // A package request can spend 90s waiting for the owner and another 90s in npm.
           // A share can wait for the 90s approval, Metro startup and both native bundle checks.
-          timeoutMs: tool === 'workspace.phone_qr' ? 360_000
+          // Test review and npm already have separate deadlines. A shared descriptor timer cuts into the runner's budget.
+          timeoutMs: tool === 'workspace.run_tests' ? undefined
+            : tool === 'workspace.phone_qr' ? 360_000
             : tool === 'shipping.push' || tool === 'shipping.publish' || tool === 'workspace.add_package' ? 275_000
             : tool === 'shipping.publish_plan' || tool.startsWith('workspace.') || tool === 'expo.dev_build' || tool === 'expo.dev_build_status'
               ? 150_000 : 30_000 },

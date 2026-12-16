@@ -100,7 +100,7 @@ export function createEasBuilds({ dataDir, openToken, run = runEas }: {
     if (Object.keys(files).length === 0) {
       throw new EasBuildInputError('Save the mobile app in the workspace first. Then set expo.android.package in mobile/app.json before starting a build.');
     }
-    const readiness = expoReadiness(files);
+    const readiness = expoReadiness(files, packages);
     if (!readiness) throw new EasBuildInputError('This app has no mobile app yet. Add the Expo face first (apps.add_face, face mobile), then start the build.');
     if (!readiness.androidPackage) throw new EasBuildInputError(`Set expo.android.package in ${readiness.root === 'project root' ? 'app.json' : readiness.root + 'app.json'} (for example com.yourname.yourapp), save it, then start the build.`);
     if (!readiness.development) throw new EasBuildInputError('Add expo-dev-client to the mobile app’s package.json dependencies, save it, then start the build. A development build needs it.');

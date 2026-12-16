@@ -10,7 +10,7 @@ import { listenTcp, type PortPlan } from '../../port-plan.ts';
 import { bindExpoPhoneRuntime } from '../phone-runtime.ts';
 import { startEmbeddedVite } from '../../embedded-vite.ts';
 import { expoAppFiles, expoDependencies, expoFacesFiles } from '../../starter.ts';
-import { dependencyNames, packageNameForImport } from '../../dependencies.ts';
+import { dependencyNames, dependencyPins, packageNameForImport } from '../../dependencies.ts';
 import { previewErrorScript } from '../../../src/shared/preview-errors.mjs';
 import { enableStaticPreviewStorage, previewStorageScript } from '../../../src/shared/preview-storage.ts';
 import { appFaces, FacesManifestError, appIdPattern, sourceLayout } from '../../../src/shared/contracts.ts';
@@ -18,7 +18,7 @@ import { initialBoard, maxTitleLength, reduceBoard } from '../../../../../exampl
 import type { Board, Command } from '../../../../../examples/linked-task-list/core/types.ts';
 import type { WorkspacePreviewHost, WorkspacePreviewPort } from '../../projects.ts';
 
-export { buildCheck, ExpoSetupRequired, expoRegistry, InvalidBoardCommand, observePreview, type LinkedPreviewListeners } from '@jenzi/preview/server';
+export { buildCheck, coreImportError, ExpoSetupRequired, expoRegistry, InvalidBoardCommand, isCorePlatformImport, observePreview, type LinkedPreviewListeners } from '@jenzi/preview/server';
 
 const linkedTemplate = fileURLToPath(new URL('../../../../../examples/linked-task-list/', import.meta.url));
 
@@ -66,7 +66,10 @@ export function bindWorkspacePreview(location: (id: string) => string, expo: Exp
     linkedPhoneInstalled: () => expo.linked.installed(),
     async build(id, platform, files, signal) {
       if (Object.keys(files).length) previewBuilds.publish({ appId: id, platform });
-      if (platform === 'linked') return { preview: null, reservation: await expo.linked.render(id, files, signal) };
+      if (platform === 'linked') {
+        const directory = join(location(id), 'deps');
+        return { preview: null, reservation: await expo.linked.render(id, files, signal, { directory, pins: await dependencyPins(directory) }) };
+      }
       if (platform === 'vue') return { preview: await renderVuePreview(webRenderHost, files, vueRuntime, join(location(id), 'deps')) };
       if (appFaces(platform, files).web) {
         return { preview: await renderReactPreview(webRenderHost, files, join(location(id), 'deps'), sourceLayout(Object.keys(files))) };

@@ -156,7 +156,6 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
       releases.push(boardLease.release);
       boardApi = 'http://' + lan + ':' + boardLease.port;
     }
-    await close(reserve);
     const cwd = build.cwd;
     // Signed in: start Expo the normal way, online with the owner's own Expo home, so it signs the manifest for iPhone.
     // Not signed in: stay offline with an isolated home (Android, CI), so Expo never prompts or writes to the real one.
@@ -169,6 +168,8 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
     const expoAccount = login
       ? { HOME: login.home }
       : { EXPO_OFFLINE: '1', __UNSAFE_EXPO_HOME_DIRECTORY: cwd + '/.expo-home' };
+    await close(reserve);
+    lifetime.throwIfAborted();
     child = spawn(process.execPath, [build.cli, 'start', '--go', '--lan', '--port', String(metroPort), '--max-workers', '2',
       ...(clearCache ? ['--clear'] : [])], {
       cwd, env: { PATH: process.env.PATH, TMPDIR: cwd, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
@@ -192,10 +193,11 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
     try {
       while (true) {
         starting.throwIfAborted();
-        if (log.includes('Waiting on http')) {
-          const probe = await fetch(`http://${loopback}:${metroPort}/status`, { signal: starting }).catch(() => undefined);
-          if (probe?.ok && await probe.text() === 'packager-status:running') break;
-        }
+        // CLI banners vary by Expo version. Metro's status response and both bundles establish readiness.
+        const probe = await fetch(`http://${loopback}:${metroPort}/status`, { signal: starting, redirect: 'error' }).catch(() => undefined);
+        if (probe?.ok) {
+          if (await probe.text().catch(() => '') === 'packager-status:running') break;
+        } else await probe?.body?.cancel().catch(() => {});
         await sleep(200, undefined, { signal: starting });
       }
     } catch {

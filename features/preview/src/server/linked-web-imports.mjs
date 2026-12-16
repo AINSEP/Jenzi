@@ -1,5 +1,8 @@
 import { resolve } from 'node:path';
 
+// A Vite setup request crosses a subprocess boundary. Keep it distinct from syntax errors and build failures.
+export const starterRequiredExit = 42;
+
 /**
  * The Both web face's import rule, shared by linked-web-build.mjs and its unit test.
  * Returns undefined to let Vite resolve the import, or throws a build error.
@@ -13,14 +16,17 @@ export function linkedImportResolver({ sources, core, coreBan, coreBanMessage = 
     if (name.startsWith('\0') || !importer || importer.startsWith('\0')) return;
     if (!sources.some((src) => importer.startsWith(src))) return;
     if (platformImport && importer.startsWith(core) && platformImport.test(name)) throw new Error(coreBanMessage.replace('\0', () => name));
-    if (allowed.has(packageOf(name))) return;
+    if (allowed.has(packageOf(name)) && !name.includes('\\') && !name.split('/').includes('..')) return;
     if (/^\.{1,2}\//.test(name) && sources.some((src) => resolve(importer, '..', name).startsWith(src))) return;
     throw new Error('Unsupported linked web import: ' + name + '. The web face can import packages in the app\'s package.json ('
       + [...allowed].join(', ') + ') and its own files.');
   };
 }
 
-/** The package an import names: lucide-react/icons/x → lucide-react, @scope/pkg/sub → @scope/pkg. */
+/**
+ * The package an import names: lucide-react/icons/x → lucide-react, @scope/pkg/sub → @scope/pkg.
+ * @param {string} name
+ */
 function packageOf(name) {
   return name.split('/').slice(0, name.startsWith('@') ? 2 : 1).join('/');
 }

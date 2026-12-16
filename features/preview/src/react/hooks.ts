@@ -111,14 +111,14 @@ export function usePreviewFace(app: PreviewApp, host: PreviewHost, prompted = fa
   return { kind, face, select: (next: PreviewFace) => setPicked({ id: app.id, prompted, face: next }) };
 }
 
-export function useWorkspacePreviewState({ app, active, platform, faceControls, refreshApps, phonePrompted, showPreview, connection, previewWindow, host, onRepair }: WorkspacePreviewInput) {
+export function useWorkspacePreviewState({ app, active, faceControls, refreshApps, phonePrompted, showPreview, connection, previewWindow, host, onRepair }: WorkspacePreviewInput) {
   const poppedOut = previewWindow.appId === app.id;
   const face = usePreviewFace(app, host, phonePrompted);
   const addFace = useAddFace(faceControls, refreshApps, face.select);
   const phoneVisible = active && !poppedOut && face.face === 'phone';
-  const preview = useLivePreview(app.id, connection, host, active && !poppedOut && face.face === 'web', phoneVisible);
-  const reactWorkspace = !poppedOut && platform !== 'vue' && face.face === 'web';
-  const repair = usePreviewRepair(active && reactWorkspace || phoneVisible, preview, host);
+  const webVisible = active && !poppedOut && face.face === 'web';
+  const preview = useLivePreview(app.id, connection, host, webVisible, phoneVisible);
+  const repair = usePreviewRepair(webVisible || phoneVisible, preview, host);
   const [skipped, setSkipped] = useState<string>();
   const [repairError, setRepairError] = useState<{ offer: string; message: string }>();
   const sending = useRef(false);
@@ -143,7 +143,7 @@ export function useWorkspacePreviewState({ app, active, platform, faceControls, 
     const frame = requestAnimationFrame(() => popoutButton.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, [poppedOut, showPreview]);
-  return { poppedOut, face, addFace, preview, reactWorkspace, repair, offer, skipped, setSkipped, repairError, sendingRepair, submitRepair, popoutButton };
+  return { poppedOut, face, addFace, preview, webVisible, repair, offer, skipped, setSkipped, repairError, sendingRepair, submitRepair, popoutButton };
 }
 
 export function usePreviewFrame({ artifact, reportScope, host, onReport }: {

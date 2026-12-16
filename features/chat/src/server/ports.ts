@@ -26,7 +26,7 @@ export type RunScope<S extends Snapshot, B extends BrowserSession> = {
   readOnlyLobby?: boolean;
   trace?: TurnTrace;
   workspace?: WorkspaceTurn<S>;
-  previewRepair?: { platform: 'react' | 'expo' | 'linked'; revision: { revisionId: string; generation: number } };
+  previewRepair?: { platform: 'react' | 'vue' | 'expo' | 'linked'; revision: { revisionId: string; generation: number } };
   cwd?: string;
   ainsep?: B;
   pageContext?: unknown;

@@ -106,7 +106,7 @@ Load only the relevant page with the read-only tool `agent_plugin_how_jenzi_work
 | Local App Admin | `references/app-backend.json` |
 | Memory in a web app you build | `references/app-memory.json` |
 
-For undo or source recovery, load the Diff reference. For npm packages, load the Preview reference and send all needed packages together in one `workspace.add_package` call. The owner chooses which to add. Wait for the returned versions before importing them.
+For undo or source recovery, load the Diff reference. For npm packages, load the Preview reference and send all needed packages together in one `workspace.add_package` call. The owner chooses which to add. Wait for the returned versions before importing them. In Both apps the web and phone faces share approved packages. Leave the linked starter manifests and lockfile unchanged. Import Expo Go modules directly from the shared SDK on mobile.
 
 For general engineering, load the appropriate `agent_plugin_software_engineering` skill. Use `agent_plugin_react` for React and `agent_plugin_expo_rn` for Expo and React Native. For observability error boundaries, use `agent_plugin_operations` with `{"skill":"jini-observability-boundaries"}`. Before building or restyling screens, read the `agent_plugin_ui_ux_design` router and its applicable skills, especially `interface-design` and `frontend-accessibility`.
 

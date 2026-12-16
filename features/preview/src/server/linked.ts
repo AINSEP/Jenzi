@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import { transform } from 'esbuild';
 import { parseAst } from 'vite';
+import { starterRequiredExit } from './linked-web-imports.mjs';
 import type { ActiveLinkedExport, LinkedPreviewListeners, PreviewArtifact } from '../contract.ts';
 import type { ExpoHost, PreviewPortPlan } from './expo-host.ts';
 import { coreImportError, corePlatformImport } from './core-boundary.ts';
@@ -25,7 +26,7 @@ function linkedBinding({ key, listeners, token, titleLimit }: Omit<ActiveLinkedE
   const { staticHost, staticPort, apiHost, apiPort } = listeners;
   return createHash('sha256').update(JSON.stringify([exportLayout, key, staticHost, staticPort, apiHost, apiPort, token, titleLimit])).digest('hex');
 }
-const sourceFile = String.raw`(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:jsx?|tsx?|css|json)$`;
+const sourceFile = String.raw`(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:[cm]?[jt]s|[jt]sx|css|json|svg)$`;
 export type LinkedLayout = {
   name: 'faces' | 'legacy'; core: string; web: string; mobile: string; pinned: readonly string[]; source: RegExp;
   /** Pinned files that no longer exist in the template are checked by digest. */
@@ -76,7 +77,6 @@ const legacy: LinkedLayout = {
   source: new RegExp(String.raw`^(?:apps\/(?:web|mobile)\/src\/|packages\/core\/)` + sourceFile),
 };
 export const linkedLayouts = { faces, legacy } as const;
-const lucideImport = /['"]lucide-react['"]/;
 
 /** The layout an app's files use. Only apps made before slice 2 have packages/core or apps/. */
 export function linkedLayout(files: Files): LinkedLayout {
@@ -84,11 +84,11 @@ export function linkedLayout(files: Files): LinkedLayout {
 }
 /** An editable source path, in the given layout or in either one. */
 export function isLinkedSourcePath(path: string, layout?: LinkedLayout) {
-  return (layout ? [layout] : [faces, legacy]).some(({ source }) => source.test(path));
+  return (layout ? [layout] : [faces, legacy]).some(({ source, mobile }) => source.test(path) || path === mobile + '/app.json');
 }
 /**
  * The scaffold files a linked preview still requires to match the starter: the package manifests and lockfile, since
- * they describe the node_modules Jenzi builds with (linked apps cannot install their own packages yet). The other
+ * they describe the locked starter independently of any packages added to this app's deps/. The other
  * scaffold files (entry points, app.json, index.html, tsconfig, oxlint) are the app's own to change (owner 2026-12-16).
  */
 export function linkedLockedFiles({ pinned }: Pick<LinkedLayout, 'pinned'>) {
@@ -131,7 +131,10 @@ export function linkedCssEscape(files: Readonly<Record<string, string>>): string
   const reference = /(@import\s+(?:url\(\s*)?|url\(\s*)(?:"([^"]*)"|'([^']*)'|([^)'"\s;]*))/gi;
   for (const [path, source] of Object.entries(files)) {
     if (!path.endsWith('.css')) continue;
-    for (const [, kind, double, single, bare] of source.matchAll(reference)) {
+    // Keep quoted URL contents intact while skipping disabled stylesheet rules.
+    const css = source.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\*[\s\S]*?\*\//g,
+      part => part.startsWith('/*') ? ' ' : part);
+    for (const [, kind, double, single, bare] of css.matchAll(reference)) {
       const target = (double ?? single ?? bare ?? '').trim();
       if (!target || /^(?:https?:|data:|#)/i.test(target)) continue;
       if (target.startsWith('/') || target.includes('\\') || /^[a-z][\w+.-]*:/i.test(target)) return target;
@@ -185,17 +188,18 @@ export class InvalidBoardCommand extends Error {
 type BoardRecord<Board> = { token?: string; board: Board; titleLimit: number };
 
 /** Read the starter's declared rule as data, without evaluating agent-editable source in Jenzi. */
-async function previewTitleLimit(files: Files): Promise<number> {
+async function previewTitleLimit(files: Files, fallback: number): Promise<number> {
   const logic = linkedLayout(files).core + '/logic.ts';
   const fail = () => new Error(`The linked board needs maxTitleLength exported as an integer literal from 1 to 1000 in ${logic}.`);
   const source = files[logic];
-  if (!source) throw fail();
+  if (!source || !source.includes('maxTitleLength')) return fallback;
   const { code } = await transform(source, { loader: 'ts', format: 'esm' });
   const { body } = parseAst(code);
   const exported = body.some((node) => node.type === 'ExportNamedDeclaration' && !node.source &&
     node.specifiers.some(({ local, exported }) => local.type === 'Identifier' && local.name === 'maxTitleLength' &&
       exported.type === 'Identifier' && exported.name === 'maxTitleLength'));
-  if (exported) for (const node of body) {
+  if (!exported) return fallback;
+  for (const node of body) {
     if (node.type !== 'VariableDeclaration' || node.kind !== 'const') continue;
     for (const { id, init } of node.declarations) {
       if (id.type !== 'Identifier' || id.name !== 'maxTitleLength' || init?.type !== 'Literal' || typeof init.value !== 'number') continue;
@@ -460,24 +464,12 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     return modules;
   }
 
-  /**
-   * The Web face builds from Jenzi's own React, react-dom and @jini-ai/ui (one React, Expo's), so it never waits
-   * for the phone's download. lucide-react comes only with the download (Both apps made before c4cc14e import it),
-   * so a web face that imports it builds from there.
-   */
-  async function webModules(files: Files, layout: LinkedLayout) {
-    await assertPinned(files);
-    const usesLucide = Object.entries(files).some(([path, source]) =>
-      (path.startsWith(layout.web + '/src/') || path.startsWith(layout.core + '/')) && lucideImport.test(source));
-    return usesLucide ? { modules: await sdkModules(), extraImports: 'lucide-react' } : { modules: host.linkedWebModules, extraImports: '' };
-  }
-
   async function phone(id: string, files: Files) {
     await assertPinned(files);
     const modules = await sdkModules();
     if (!await sharedSdk.installed()) throw new ExpoSetupRequired();
     // The QR serves a source snapshot, even if the desktop has not published that revision.
-    const titleLimit = await previewTitleLimit(files);
+    const titleLimit = await previewTitleLimit(files, maxTitleLength);
     const record = boardFor(id);
     const layout = linkedLayout(files);
     return { modules, metroConfig: linkedMetroConfig(layout), mobile: layout.mobile,
@@ -487,9 +479,9 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     };
   }
 
-  async function render(id: string, files: Files, signal: AbortSignal) {
+  async function render(id: string, files: Files, signal: AbortSignal, deps: { directory: string; pins: Record<string, string> }) {
     const layout = linkedLayout(files);
-    const { modules, extraImports } = await webModules(files, layout);
+    await assertPinned(files);
     const escape = linkedCssEscape(files);
     if (escape) throw new Error(`Web build failed: the stylesheet points at ${escape}, which is outside this app. Use a package, a file of the app or a web URL.`);
     const { staticOrigin, apiOrigin, listeners: endpoints } = await (pair ??= listen(restoredEndpoints ?? listeners).catch((error: unknown) => {
@@ -497,12 +489,12 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
       throw restoredEndpoints ? new Error(conflict) : error;
     }));
     const board = boardFor(id);
-    const titleLimit = await previewTitleLimit(files);
+    const titleLimit = await previewTitleLimit(files, maxTitleLength);
     const token = board.token ??= randomUUID();
     tokens.set(token, board);
     const api = apiOrigin + '/' + token;
     const webSources = Object.entries(files).filter(([path]) => !path.startsWith(layout.mobile + '/')).sort();
-    const hash = createHash('sha256').update(JSON.stringify([token, exportLayout, 'preview-storage-v1', webSources])).digest('hex').slice(0, 24);
+    const hash = createHash('sha256').update(JSON.stringify([token, exportLayout, 'preview-storage-v1', webSources, deps.pins])).digest('hex').slice(0, 24);
     const key = id + '/' + hash;
     const linked = { key, listeners: endpoints, token, titleLimit };
     const webUrl = staticOrigin + '/' + key + '/index.html';
@@ -524,12 +516,27 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     // Rollup resolves HTML entry paths through symlinks. Give the builder a canonical root.
     const stage = await realpath(await mkdtemp(join(dir, 'candidate-')));
     try {
-      await symlink(modules, join(stage, 'node_modules'), 'dir');
+      await symlink(host.linkedWebModules, join(stage, 'node_modules'), 'dir');
       await Promise.all(webSources.map(async ([path, content]) => {
         const dest = join(stage, path);
         await mkdir(dirname(dest), { recursive: true });
         await writeFile(dest, content);
       }));
+      // Overlay only validated direct pins under web/ and core/. Never write into the
+      // starter or the shared shell node_modules. Both roots must see the same packages.
+      const overlay = new Map(Object.keys(deps.pins).map(name => [name, join(deps.directory, 'node_modules', name)]));
+      if (!overlay.has('lucide-react')) {
+        const starter = await installedModules();
+        if (starter) overlay.set('lucide-react', join(starter, 'lucide-react'));
+      }
+      for (const [name, path] of overlay) {
+        for (const root of [layout.web, layout.core]) {
+          const dest = join(stage, root, 'node_modules', name);
+          await mkdir(dirname(dest), { recursive: true });
+          await symlink(path, dest, 'dir');
+        }
+      }
+      const extraImports = [...overlay.keys()].join(',');
       const web = join(stage, 'web-dist');
       const result = await execFileBuffered(process.execPath, linkedWebBuildArgs({ stage, outDir: web, base: '/' + key + '/', api,
         previewErrorScript, web: layout.web, core: layout.core, extraImports }), {
@@ -538,6 +545,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
         } });
       signal.throwIfAborted();
       if (!result.ok) {
+        if (result.code === starterRequiredExit) throw new ExpoSetupRequired();
         const log = result.stderr.replace(/\x1b\[[0-9;]*m/g, '').replaceAll(stage + '/', '');
         const line = log.split('\n').find((item) => /SyntaxError|Could not resolve|Unsupported|TransformError|cannot import/.test(item));
         throw new Error('Web build failed. ' + (line?.trim() || log.trim().slice(0, 700) || result.error?.message || 'No diagnostic.'));

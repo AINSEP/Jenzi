@@ -48,14 +48,16 @@ function dependency(manifest: Values | undefined, key: string) {
 }
 
 /** Project files are untrusted. Return only the scaffold location and presence checks for the selected face. */
-export function expoReadiness(files: Readonly<Record<string, string>>) {
+export function expoReadiness(files: Readonly<Record<string, string>>, packages: Readonly<Record<string, string>> = {}) {
   const root = ['mobile/', 'apps/mobile/', ''].find(path => Object.hasOwn(files, path + 'app.json'));
   if (root === undefined) return;
   const app = json(files[root + 'app.json'])?.expo;
   if (!object(app)) return;
   const local = json(files[root + 'package.json']);
   const shared = json(files['package.json']);
-  const has = (name: string) => dependency(local, name) || dependency(shared, name);
+  // The EAS staging copy adds approved direct pins unless the app has its own value.
+  const has = (name: string) => dependency(local, name) || dependency(shared, name)
+    || (!(object(local?.dependencies) && Object.hasOwn(local.dependencies, name)) && Boolean(packages[name]));
   return {
     root: root || 'project root',
     androidPackage: object(app.android) && typeof app.android.package === 'string' && app.android.package.length > 0,

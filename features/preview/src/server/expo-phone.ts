@@ -168,7 +168,7 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
         // A pre-ports Web app may have no shared files yet. Metro requires every watch folder to exist.
         if (onFaces) await mkdir(join(root, faces.core), { recursive: true });
         await symlink(expoModules, join(root, 'node_modules'), 'dir');
-        if (!linked && appModules && await stat(appModules).then(entry => entry.isDirectory(), () => false)) {
+        if (appModules && await stat(appModules).then(entry => entry.isDirectory(), () => false)) {
           await symlink(appModules, join(root, 'app_modules'), 'dir');
         }
         await Promise.all(Object.entries(staged).map(async ([path, content]) => {

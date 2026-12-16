@@ -52,19 +52,23 @@ test('approved exact package renders in React Preview', { timeout: 200_000 }, as
   await preview.getByRole('heading', { name: 'Rendered from the local npm fixture' }).waitFor();
   proveTool(t, 'workspace.add_package', 'workspace');
   const built = await read();
-  const unlisted = (await turn([edit('react-dom')], id)).results[0];
-  assert.match(JSON.stringify(unlisted), /Unsupported import: react-dom/);
+  // react-dom is declared by the starter. A private shell dependency remains unavailable.
+  const unlisted = (await turn([edit('@jini-ai/platform')], id)).results[0];
+  assert.match(JSON.stringify(unlisted), /Unsupported import: @jini-ai\/platform/);
   assert.deepEqual(await read(), built);
 
   // Ranges and tags are fine (npm resolves them); only non-registry sources are refused.
   const invalid = (await turn([add('git+https://example.com/label.git')], id)).results[0];
   assert.match(JSON.stringify(invalid), /registry version/i);
-  // Expo and Vue apps add packages too (owner 2026-12-16). Linked apps keep their own pinned lockfile.
+  // Linked apps can add helpers. Their SDK runtime and starter pins remain protected.
   const app = await call('apps.create', { name: 'linked package fixture', platform: 'linked' });
-  const refused = (await turn([add()], app.id)).results[0];
-  assert.match(JSON.stringify(refused), /Linked apps/);
+  const linked = await call('workspace.read_source', { id: app.id });
+  const refused = (await turn([{ toolId: 'workspace.add_package', input: { name: 'react', version } }], app.id)).results[0];
+  assert.match(JSON.stringify(refused), /comes with the Expo SDK/);
+  assert.match(JSON.stringify((await turn([add()], app.id)).results[0]), /approval|denied/i);
+  assert.deepEqual(await call('workspace.read_source', { id: app.id }), linked);
   await assert.rejects(stat(join(profile, app.id, 'deps')), { code: 'ENOENT' });
-  t.diagnostic('Denial changed nothing. The exact package installed from loopback, scripts stayed off, and the browser rendered it. Unlisted imports and unsupported platforms were refused.');
+  t.diagnostic('Denial changed nothing. The exact package installed from loopback, scripts stayed off, and the browser rendered it. Unlisted imports and SDK overrides were refused.');
 });
 
 test('approved package cannot publish a dependency from another registry host', { timeout: 150_000 }, async t => {

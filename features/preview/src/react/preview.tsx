@@ -84,14 +84,14 @@ function WorkspacePhonePreview({ input, model }: { input: WorkspacePreviewInput;
 
 function WorkspacePreviewSurface({ input, model }: { input: WorkspacePreviewInput; model: WorkspacePreviewModel }) {
   const { platform, host, previewWindow } = input;
-  const { poppedOut, preview, reactWorkspace, repair } = model;
+  const { poppedOut, preview, webVisible, repair } = model;
   if (poppedOut) return <PaneEmpty icon="external-link-line">
     <p>Preview is open in its own window.</p>
     <Button variant="secondary" onPress={() => void previewWindow.bringBack()}>Bring preview back</Button>
   </PaneEmpty>;
   if (model.face.face !== 'web') return null;
   return <PreviewFrame host={host} {...preview} platform={platform}
-    onReport={reactWorkspace ? repair.refresh : undefined} onLoad={reactWorkspace ? repair.loaded : undefined}
+    onReport={webVisible ? repair.refresh : undefined} onLoad={webVisible ? repair.loaded : undefined}
     empty="Build an app to see a preview." />;
 }
 
