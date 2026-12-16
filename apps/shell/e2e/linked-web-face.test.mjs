@@ -43,6 +43,7 @@ async function budgetFixture(t) {
       isLinkedScaffold, isLinkedSourcePath: (path, source) => isLinkedSourcePath(path, source && linkedLayout(source)),
       pendingBuild: () => undefined, pendingBuilds: () => [], close: async () => {}, sourceChanged: () => {},
       build: async () => { builds++; return { preview: null }; },
+      rememberBuild: async () => ({ artifact: null }),
     }), () => {});
   t.after(async () => {
     try { await projects.close(); }
