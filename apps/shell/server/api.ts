@@ -1068,9 +1068,9 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
           const id = string(input.id, 36);
           if (!appIdPattern.test(id)) throw new BadRequest('Invalid app ID.');
           try {
-            await projects.openPhonePreview(id, signal, (url, revision) => {
+            await projects.openPhonePreview(id, signal, (url, revision, notice) => {
               response.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
-              response.write(JSON.stringify({ url, revision }) + '\n');
+              response.write(JSON.stringify({ url, revision, notice }) + '\n');
             }, input.lastGood === undefined ? undefined : string(input.lastGood, 100));
             if (!response.destroyed) response.end();
           } catch (error) {

@@ -27,6 +27,26 @@ export function hostExpoLogin(home = homedir()): { home: string } | undefined {
   } catch { return undefined; }
 }
 
+export const expiredLoginNotice = 'Your Expo sign-in on this Mac has expired. Run npx expo login, then reopen the phone preview.';
+
+/**
+ * Asks the staged Expo CLI itself whether the saved login still works (`expo whoami`, the standard check).
+ * Only the CLI's own "Not logged in" answer counts as expired. A timeout or crash proves nothing, so it keeps the saved login.
+ */
+export function expoWhoami({ cli, home, cwd, signal }: { cli: string; home: string; cwd: string; signal: AbortSignal }): Promise<'signed-in' | 'expired'> {
+  return new Promise((resolve) => {
+    let output = '';
+    const child = spawn(process.execPath, [cli, 'whoami'], {
+      cwd, signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]), stdio: ['ignore', 'pipe', 'pipe'],
+      env: { PATH: process.env.PATH, HOME: home, TMPDIR: cwd, CI: '1', EXPO_NO_TELEMETRY: '1',
+        ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) },
+    });
+    for (const stream of [child.stdout, child.stderr]) stream?.on('data', (chunk) => { output = (output + chunk).slice(-2000); });
+    child.once('error', () => resolve('signed-in'));
+    child.once('close', () => resolve(/not logged in/i.test(output) ? 'expired' : 'signed-in'));
+  });
+}
+
 /** The computer's private Wi-Fi or Ethernet address, which the phone on the same network can reach. */
 function lanAddress() {
   const entries = Object.entries(networkInterfaces()).filter(([name]) => !/^(?:utun|tun|tap|awdl|llw|docker|veth|vmnet)/.test(name))
@@ -103,9 +123,10 @@ export async function checkPhoneBundles({ metroOrigin, signal }: { metroOrigin: 
  * The URL is sent only after the Android and iPhone bundles compile (see checkPhoneBundles).
  * Aborting the signal stops Metro and the linked Board route.
  */
-export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage, onMetro, hostLogin = hostExpoLogin }: {
+export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage, onMetro, hostLogin = hostExpoLogin, verifyLogin = expoWhoami }: {
   hostLogin?: () => { home: string } | undefined;
-  signal: AbortSignal; portPlan: PreviewPortPlan; listenTcp: ListenTcp; send: (url: string) => void;
+  verifyLogin?: (input: { cli: string; home: string; cwd: string; signal: AbortSignal }) => Promise<'signed-in' | 'expired'>;
+  signal: AbortSignal; portPlan: PreviewPortPlan; listenTcp: ListenTcp; send: (url: string, notice?: string) => void;
   onMetro?: (child: MetroChild) => void;
   stage: (input: { signal: AbortSignal }) => Promise<PhoneBuild>;
 }) {
@@ -136,7 +157,12 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
     const cwd = build.cwd;
     // Signed in: start Expo the normal way, online with the owner's own Expo home, so it signs the manifest for iPhone.
     // Not signed in: stay offline with an isolated home (Android, CI), so Expo never prompts or writes to the real one.
-    const login = hostLogin();
+    // A saved login can be dead: ask Expo's own whoami, and treat an expired one like no login.
+    const saved = hostLogin();
+    const verdict = saved ? await verifyLogin({ cli: build.cli, home: saved.home, cwd, signal: lifetime }) : undefined;
+    lifetime.throwIfAborted();
+    const login = verdict === 'expired' ? undefined : saved;
+    const notice = verdict === 'expired' ? expiredLoginNotice : undefined;
     const expoAccount = login
       ? { HOME: login.home }
       : { EXPO_OFFLINE: '1', __UNSAFE_EXPO_HOME_DIRECTORY: cwd + '/.expo-home' };
@@ -183,7 +209,7 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
         throw error;
       });
     lifetime.throwIfAborted();
-    send('exp://' + lan + ':' + metroPort);
+    send('exp://' + lan + ':' + metroPort, notice);
     await new Promise<void>((resolve) => {
       if (lifetime.aborted) resolve();
       else lifetime.addEventListener('abort', () => resolve(), { once: true });

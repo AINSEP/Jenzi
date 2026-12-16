@@ -1087,13 +1087,13 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     })];
   }
 
-  async function openPhonePreview(id: string, signal: AbortSignal, send: (url: string, revision: string) => void, lastGood?: string) {
+  async function openPhonePreview(id: string, signal: AbortSignal, send: (url: string, revision: string, notice?: string) => void, lastGood?: string) {
     let source: WorkspaceSource | undefined;
-    await expo.phone.open({ id, signal, send(url) {
+    await expo.phone.open({ id, signal, send(url, notice) {
       // Metro publishes only after both native bundles have compiled.
       if (!source) throw new BadRequest('No phone source was staged.');
       if (!lastGood) projects.rememberPhone(id, source.revision.revisionId, source.files);
-      send(url, lastGood ?? source.revision.revisionId);
+      send(url, lastGood ?? source.revision.revisionId, notice);
       onChanged(id);
     }, async prepare(signal) {
       const app = await apps.summary(id);

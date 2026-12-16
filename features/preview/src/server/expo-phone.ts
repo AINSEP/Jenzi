@@ -19,7 +19,7 @@ export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone
   let session: Session | undefined;
 
   async function open({ id, signal: requestSignal, send, prepare }: {
-    id: string; signal: AbortSignal; send: (url: string) => void;
+    id: string; signal: AbortSignal; send: (url: string, notice?: string) => void;
     prepare: (signal: AbortSignal) => Promise<{ revision?: string; app: { name: string }; files: Files; linked?: LinkedPhone; layout?: 'src' | 'faces' }>;
   }) {
     // The same app asking again (a reload, or the page re-running its effects) replaces its own earlier start,
@@ -43,11 +43,11 @@ export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone
     active.done = prepare(signal).then(({ app, files, linked, layout, revision }) => runPhone({
       signal,
       onMetro(child) { active.metro = child; },
-      send(url) {
+      send(url, notice) {
         signal.throwIfAborted();
         active.ready = true;
         active.revision = revision;
-        send(url);
+        send(url, notice);
       },
       async stage({ signal }) {
         await mkdir(dir, { recursive: true });
