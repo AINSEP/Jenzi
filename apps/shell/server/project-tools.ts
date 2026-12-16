@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { agentWriteBatchError, maxAgentBatchFiles } from './write-batch.ts';
 import { createAppTests } from './app-tests.ts';
 import { testPaths } from './app-test-layout.ts';
@@ -1111,7 +1112,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const files = previous ? previous.files : source.files;
       if (app.platform !== 'linked' && !await expo.installed()) throw new ExpoSetupRequired();
       const linked = app.platform === 'linked' ? await expo.linked.phone(id, files) : undefined;
-      return { app, files, linked, revision: lastGood ?? source.revision.revisionId, layout: sourceLayout(Object.keys(files)) };
+      return { app, files, linked, revision: lastGood ?? source.revision.revisionId, layout: sourceLayout(Object.keys(files)),
+        appModules: join(apps.location(id), 'deps', 'node_modules') };
     } }).catch(error => {
       if (source && !lastGood && !signal.aborted) {
         projects.rememberBuildFailure(id, source.revision.revisionId, error, 'mobile');

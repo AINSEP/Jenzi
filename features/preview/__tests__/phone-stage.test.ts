@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -27,21 +27,22 @@ async function listFiles(root: string, dir = root): Promise<string[]> {
 }
 
 /** Start a phone preview for these files and report what Metro would have been given. */
-async function stage(files: Record<string, string>, layout: 'src' | 'faces') {
+async function stage(files: Record<string, string>, layout: 'src' | 'faces', appModules?: string) {
   const dataDir = await mkdtemp(join(tmpdir(), 'jenzi-phone-stage-'));
   dirs.push(dataDir);
-  let seen: { core?: string[]; cwd: string; root: string; files: string[]; appJson: unknown; metro: string } | undefined;
+  let seen: { core?: string[]; cwd: string; root: string; files: string[]; appJson: unknown; packageJson: unknown; metro: string; appModules?: string } | undefined;
   const runPhone: PreviewPhoneRunner = async ({ stage: prepareStage, send }) => {
     const { cwd } = await prepareStage({ signal: new AbortController().signal });
     const root = join(dataDir, 'expo', 'phone', (await readdir(join(dataDir, 'expo', 'phone')))[0]!);
     const base = relative(root, cwd);
     seen = { core: layout === 'faces' ? await readdir(join(root, 'core')) : undefined, cwd: base, root, files: await listFiles(root), appJson: JSON.parse(await readFile(join(cwd, 'app.json'), 'utf8')),
-      metro: await readFile(join(cwd, 'metro.config.cjs'), 'utf8') };
+      packageJson: JSON.parse(await readFile(join(cwd, 'package.json'), 'utf8')),
+      metro: await readFile(join(cwd, 'metro.config.cjs'), 'utf8'), appModules: await realpath(join(root, 'app_modules')).catch(() => undefined) };
     send('exp://192.0.2.10:8081');
   };
   const phone = createPhonePreview({ dataDir, expoModules: join(dataDir, 'sdk'), metroConfig: '// metro', runPhone, expoAppFiles, expoFacesFiles });
   await phone.open({ id: 'app-1', signal: new AbortController().signal, send: () => {},
-    prepare: async () => ({ app: { name: 'Pocket Steps' }, files, layout }) });
+    prepare: async () => ({ app: { name: 'Pocket Steps' }, files, layout, appModules }) });
   return seen!;
 }
 
@@ -79,5 +80,34 @@ describe('a Mobile app on the phone', () => {
     expect(seen.cwd).toBe('');
     expect(seen.files).toEqual(['app.json', 'index.js', 'metro.config.cjs', 'package.json', 'src/App.tsx', 'src/hooks.ts']);
     expect(seen.metro).toContain('config.watchFolders = [phoneModules];');
+  });
+
+  // Owner 2026-12-16: the app's own Expo config decides. Jenzi's scaffold only fills files the app does not have.
+  it('keeps the app\'s own app.json, package.json and index.js and fills only what is missing', async () => {
+    const appJson = { expo: { name: 'Field Notes', slug: 'field-notes', scheme: 'fieldnotes', icon: './assets/icon.png',
+      plugins: [['expo-camera', { cameraPermission: 'Take photos of notes' }]] } };
+    const seen = await stage({
+      'mobile/app.json': JSON.stringify(appJson),
+      'mobile/package.json': JSON.stringify({ name: 'field-notes', private: true, main: 'expo-router/entry' }),
+      'mobile/app/_layout.tsx': "import { Stack } from 'expo-router';\nexport default function Layout() { return <Stack />; }\n",
+      'mobile/app/(tabs)/[id].tsx': 'export default function Note() { return null; }\n',
+      'mobile/assets/icon.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    }, 'faces');
+    expect(seen.appJson).toEqual(appJson);
+    expect(seen.packageJson).toMatchObject({ main: 'expo-router/entry' });
+    expect(seen.files).toEqual(expect.arrayContaining(['mobile/app/_layout.tsx', 'mobile/app/(tabs)/[id].tsx', 'mobile/assets/icon.svg',
+      'mobile/index.js', 'package.json']));
+  });
+
+  // Packages the app added itself (workspace.add_package) resolve before the shared Expo SDK cache.
+  it.each(['src', 'faces'] as const)('lets Metro resolve the app\'s own installed packages first (%s layout)', async layout => {
+    const deps = await mkdtemp(join(tmpdir(), 'jenzi-app-deps-'));
+    dirs.push(deps);
+    await mkdir(join(deps, 'node_modules'));
+    const entry = layout === 'faces' ? 'mobile/src/App.tsx' : 'src/App.tsx';
+    const seen = await stage({ [entry]: 'export default function App() { return null; }\n' }, layout, join(deps, 'node_modules'));
+    expect(seen.appModules).toBe(await realpath(join(deps, 'node_modules')));
+    expect(seen.metro).toContain('app_modules');
+    expect(seen.metro).toContain('nodeModulesPaths.unshift(appModules)');
   });
 });
