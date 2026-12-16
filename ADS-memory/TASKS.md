@@ -700,3 +700,4 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
   - Screenshot bugs 13-14 wait for the agent door's page tools. Agent door = item 0 of next-batch-1216.md and replaces bug 17 (dev backdoor).
   - After Codex's batch: Codex verifies its own work, then the Coordinator checks Codex.
 - [ ] (owner 12-16) Phone driver: Jini builds it as an agent-door unit (simulator, emulator, real Android over adb; no real iPhone). Lets agents open, screenshot, tap and read Expo Go. Jenzi uses phone.screenshot for bug 14 and one-click send to the assistant. Bump when jini-7a publishes.
+- [ ] (12-16) When Codex turn 01a2804b finishes (waker by7h4cgh5): run `touch /Users/la/Programming/.artifacts/go-rn-ai-plan` to release Jini's in-app AI module plan (Codex Cloud, jini/rn-ai-plan). Slices wait for the owner to pick the first app.
