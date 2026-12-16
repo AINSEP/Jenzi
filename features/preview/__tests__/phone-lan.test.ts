@@ -56,8 +56,9 @@ const listenTcp = (server: Server, port: number, host: string) => new Promise<vo
 type Board = (req: IncomingMessage, res: ServerResponse, origin: string) => Promise<void>;
 
 /** Starts the phone preview against the fake Expo CLI, without waiting for its QR. */
-async function launchPhone(board?: Board, { failingBundle, hostLogin = () => undefined }: {
+async function launchPhone(board?: Board, { failingBundle, hostLogin = () => undefined, verifyLogin = async () => 'signed-in' }: {
   failingBundle?: 'android' | 'ios'; hostLogin?: () => { home: string } | undefined;
+  verifyLogin?: () => Promise<'signed-in' | 'expired'>;
 } = {}) {
   const cwd = await mkdtemp(join(process.env.JENZI_TEST_TMP ?? tmpdir(), 'jenzi-phone-lan-'));
   const cli = join(cwd, 'fake-expo-cli.mjs');
@@ -65,10 +66,11 @@ async function launchPhone(board?: Board, { failingBundle, hostLogin = () => und
   if (failingBundle) await writeFile(join(cwd, 'bundle-fails.txt'), failingBundle);
   const controller = new AbortController();
   const roles: string[] = [];
+  const notices: (string | undefined)[] = [];
   let sent!: (url: string) => void;
   const qr = new Promise<string>((resolve) => { sent = resolve; });
   const run = runPhonePreview({
-    signal: controller.signal, listenTcp, send: sent, hostLogin,
+    signal: controller.signal, listenTcp, hostLogin, verifyLogin, send: (url: string, notice?: string) => { notices.push(notice); sent(url); },
     portPlan: { bind: async <T,>(role: string, start: (port: number) => T | Promise<T>) => {
       roles.push(role);
       const port = await freePort();
@@ -78,15 +80,15 @@ async function launchPhone(board?: Board, { failingBundle, hostLogin = () => und
   });
   const stop = async () => { controller.abort(); await run.catch(() => undefined); };
   cleanups.push(async () => { await stop(); await rm(cwd, { recursive: true, force: true }); });
-  return { cwd, roles, run, qr, stop };
+  return { cwd, roles, run, qr, stop, notices };
 }
 
 async function startPhone(board?: Board, options?: Parameters<typeof launchPhone>[1]) {
-  const { cwd, roles, run, qr, stop } = await launchPhone(board, options);
+  const { cwd, roles, run, qr, stop, notices } = await launchPhone(board, options);
   const url = await Promise.race([qr, run.then(() => { throw new Error('The phone preview stopped before it was ready'); })]);
   const started = JSON.parse(await readFile(join(cwd, 'started.json'), 'utf8')) as { argv: string[]; env: Record<string, string | undefined> };
   const requests = async () => (await readFile(join(cwd, 'requests.log'), 'utf8')).split('\n').filter(Boolean);
-  return { url, started, roles, requests, stop };
+  return { url, started, roles, requests, stop, notices };
 }
 
 describe('phone preview on the LAN', () => {
@@ -98,6 +100,20 @@ describe('phone preview on the LAN', () => {
     expect(started.env.EXPO_HOME_OVERRIDE, 'An isolated Expo home hides the login').toBeUndefined();
     expect(started.env.HOME).toBe('/Users/owner');
     expect(started.env.CI).toBe('1');
+  }, 30_000);
+
+  it('starts offline and isolated, and tells the owner, when the saved Expo sign-in has expired', async () => {
+    const { started, notices, url } = await startPhone(undefined, { hostLogin: () => ({ home: '/Users/owner' }), verifyLogin: async () => 'expired' });
+    expect(url, 'Android still gets its QR code').toMatch(/^exp:\/\//);
+    expect(started.env.EXPO_OFFLINE).toBe('1');
+    expect(started.env.EXPO_HOME_OVERRIDE).toMatch(/\.expo-home$/);
+    expect(started.env.HOME).toBeUndefined();
+    expect(notices).toEqual(['Your Expo sign-in on this Mac has expired. Run npx expo login, then reopen the phone preview.']);
+  }, 30_000);
+
+  it('says nothing extra when the saved Expo sign-in is valid', async () => {
+    const { notices } = await startPhone(undefined, { hostLogin: () => ({ home: '/Users/owner' }), verifyLogin: async () => 'signed-in' });
+    expect(notices).toEqual([undefined]);
   }, 30_000);
 
   it('keeps the offline, isolated start when the Mac is not signed in to Expo', async () => {
