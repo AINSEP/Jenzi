@@ -8,6 +8,13 @@ const saved = (version = '19.3.0') => ({ files: { 'package.json': JSON.stringify
   'web/src/main.jsx': 'export default 1;' }, revision: 'saved', assets: app });
 
 describe('public React web artifacts', () => {
+  it('preserves a public compiled asset above 4 MiB and still checks its tail for credentials', () => {
+    const script = '/*' + 'public catalog '.repeat(280_000) + '*/' + app.script;
+    const compile = (tail: string) => pagesArtifact('app', { ...saved(), assets: { ...app, script: script + tail } }, token);
+    const scriptFile = compile('').report('out').assets.succeeded.find(file => file.outputFile === 'app.js');
+    expect(scriptFile?.data.toString() === script).toBe(true);
+    expect(() => compile(token)).toThrow(/public web build/);
+  });
   it('freezes a deterministic executable artifact, pins and proof independently from the Preview wrapper', () => {
     const first = pagesArtifact('app', saved(), token);
     expect(first.digest).toEqual(pagesArtifact('app', saved(), token).digest);
