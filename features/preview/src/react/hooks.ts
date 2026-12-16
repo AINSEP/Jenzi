@@ -23,9 +23,11 @@ function cardHeight(height: unknown) {
   return typeof height === 'number' && Number.isFinite(height) ? Math.max(120, Math.min(520, height)) : undefined;
 }
 
-function connectExpoApproval({ id, host, frame, setHeight, setHtml, setError, setAttempt }: {
+type ExpoOffer = Awaited<ReturnType<PreviewHost['requestExpoApproval']>>;
+
+function connectExpoApproval({ id, host, frame, setHeight, setOffer, setError, setAttempt }: {
   id: string; host: PreviewHost; frame: RefObject<HTMLIFrameElement | null>;
-  setHeight: (height: number) => void; setHtml: (html?: string) => void;
+  setHeight: (height: number) => void; setOffer: (offer: ExpoOffer) => void;
   setError: (message: string) => void; setAttempt: (attempt: number) => void;
 }) {
   const controller = new AbortController();
@@ -39,11 +41,11 @@ function connectExpoApproval({ id, host, frame, setHeight, setHtml, setError, se
     busy = true;
     void host.answerExpoApproval(id, token, decision, signal).then(() => {
       result({});
-      setHtml(undefined);
+      setOffer({});
       setAttempt(0);
     }).catch((failure: Error) => {
       if (signal.aborted) return;
-      setHtml(undefined);
+      setOffer({});
       setAttempt(0);
       setError(failure.message);
     });
@@ -63,9 +65,10 @@ function connectExpoApproval({ id, host, frame, setHeight, setHtml, setError, se
     } else if (method === 'tools/call' && ready) answer({ params, result });
   }
   window.addEventListener('message', receive);
-  void host.requestExpoApproval(id, signal).then(({ html }) => {
-    setHtml(html);
-    if (!html) setAttempt(0);
+  void host.requestExpoApproval(id, signal).then(offer => {
+    if (signal.aborted) return;
+    setOffer(offer);
+    if (!offer.html) setAttempt(0);
   }).catch((failure: Error) => {
     if (signal.aborted) return;
     setError(failure.message);
@@ -77,14 +80,14 @@ function connectExpoApproval({ id, host, frame, setHeight, setHtml, setError, se
 export function useExpoDownloadApproval({ id, host }: { id: string; host: PreviewHost }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [attempt, setAttempt] = useState(1);
-  const [html, setHtml] = useState<string>();
+  const [offer, setOffer] = useState<ExpoOffer>({});
   const [height, setHeight] = useState(300);
   const [error, setError] = useState('');
   useEffect(() => {
-    if (attempt) return connectExpoApproval({ id, host, frame, setHeight, setHtml, setError, setAttempt });
+    if (attempt) return connectExpoApproval({ id, host, frame, setHeight, setOffer, setError, setAttempt });
   }, [host, id, attempt]);
   function retry() { setError(''); setAttempt(1); }
-  return { frame, html, height, error, canRetry: !attempt, retry };
+  return { frame, ...offer, height, error, canRetry: !attempt, retry };
 }
 
 export type WorkspacePreviewInput = {

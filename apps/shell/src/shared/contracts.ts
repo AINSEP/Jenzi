@@ -150,7 +150,7 @@ export type Operations = DesignOperations & ChatOperations & {
   'workspace.preview_shown': { input: { id: string; viewId: string; leaseVersion: number; phone?: boolean; visible?: boolean }; output: PreviewShownResult };
   'workspace.preview_errors': { input: { id: string; viewId: string; leaseVersion: number; revision: string; report: PreviewRuntimeReport }; output: object };
   'workspace.preview_repair_state': { input: { id: string; viewId: string; leaseVersion: number; windowId: string; observed?: true }; output: import('../../composition/preview-contract.ts').PreviewRepairState };
-  'workspace.expo_offer': { input: { id: string }; output: { html?: string } };
+  'workspace.expo_offer': { input: { id: string }; output: { html?: string; update?: boolean } };
   'workspace.expo_answer': { input: { id: string; token: string; decision: 'download' | 'cancel' }; output: object };
   'workspace.write_files': { input: { id: string; files: Files | FileWrite[]; revision: RevisionToken; platform?: AppPlatform }; output: WorkspaceSnapshot };
   'workspace.build': { input: { id: string }; output: PreviewView };

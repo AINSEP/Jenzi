@@ -30,6 +30,7 @@ import { createObservabilityRoutes } from './composition/observability-routes.ts
 import { staleCode, isShippingTool, watchSourcePushReceipt, type ShippingTransport } from './composition/slices/shipping.ts';
 import { BadRequest, createProjectTools, object, string, type AgentToolScope } from './project-tools.ts';
 import { createPackageChoices } from './package-confirmation.ts';
+import { expoApprovalDocument, hasExpoCopy } from './expo-approval.ts';
 import { turnPageContext } from './page-context.ts';
 import type { PortPlan } from './port-plan.ts';
 import { expoDependencies } from './starter.ts';
@@ -262,24 +263,6 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
     return { id, platform: app.platform === 'linked' ? 'linked' as const : 'expo' as const };
   }
 
-  function expoApprovalDocument({ id, platform, summary, token, webReady }: {
-    id: string; platform: 'expo' | 'linked'; summary: string; token: string; webReady: boolean;
-  }) {
-    return renderConfirmationDocument({
-      title: summary,
-      description: (webReady ? 'Web is ready. Only Phone needs these packages.'
-        : platform === 'linked' ? 'Jenzi needs these packages to build the web page and run the phone preview.'
-        : 'Jenzi needs these packages for the phone preview.') + ' This one-time download does not change your project files.',
-      details: [{ label: 'SDK', value: `Expo SDK ${expoDependencies.expo}` }, { label: 'Source', value: expoRegistry },
-        { label: 'Packages', value: platform === 'linked' ? 'Linked Web + Expo starter lockfile' :
-          Object.entries(expoDependencies).map(([name, version]) => `${name}@${version}`).join(', ')
-            + ', plus the Expo Go packages that Expo SDK ' + expoDependencies.expo + ' lists (expo-audio, expo-file-system and similar)' },
-        { label: 'Cost', value: 'No package fee. npm resolves transitive dependencies and uses your network and disk.' }],
-      confirm: { label: 'Download once', toolName: 'workspace.expo_answer', params: { id, token, decision: 'download' } },
-      cancel: { label: 'Cancel', toolName: 'workspace.expo_answer', params: { id, token, decision: 'cancel' } },
-    });
-  }
-
   async function expoSetup({ tool, input, signal }: { tool: string; input: Record<string, unknown>; signal: AbortSignal }) {
     const { id, platform } = await expoApprovalTarget(input.id);
     const binding = { appId: id, action: 'install-expo-preview-sdk:' + platform, version: expoDependencies.expo, registry: expoRegistry };
@@ -287,14 +270,15 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
       if (await projects.expoInstalled(platform)) return {};
       const build = projects.lastBuild(id);
       const webReady = !!build?.ok && build.revision === (await projects.readSource(id, signal)).revision.revisionId;
-      const summary = webReady ? 'Download Expo for Phone?' : 'Download Expo preview dependencies?';
+      const update = await hasExpoCopy(dataDir, platform);
+      const summary = (update ? 'Update' : 'Download') + (webReady ? ' Expo for Phone?' : ' Expo preview dependencies?');
       const { token } = sdkApprovals.mint({ binding, summary });
-      return { html: expoApprovalDocument({ id, platform, summary, token, webReady }) };
+      return { ...(update && { update }), html: expoApprovalDocument({ id, platform, summary, token, webReady, update }) };
     }
-    if (input.decision !== 'download' && input.decision !== 'cancel') throw new BadRequest('Choose Download once or Cancel.');
+    if (input.decision !== 'download' && input.decision !== 'cancel') throw new BadRequest('Approve Expo setup or choose Cancel.');
     signal.throwIfAborted();
     if (!sdkApprovals.redeem({ token: string(input.token, 64), binding }).ok) {
-      throw new BadRequest('This download request expired or was already answered. Open a new approval card.');
+      throw new BadRequest('This Expo setup request expired or was already answered. Open a new approval card.');
     }
     if (input.decision === 'download') {
       try { await projects.installApprovedExpo(platform, signal); }
