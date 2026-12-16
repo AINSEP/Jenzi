@@ -36,7 +36,7 @@ createServer((req, res) => {
   }
   res.end(bundle ? '__d(function bundle(){});' : 'metro');
 }).listen(port, '0.0.0.0', () => {
-  console.log('Waiting on http://localhost:' + port);
+  console.log(existsSync('alternate-banner') ? 'Metro started on port ' + port : 'Waiting on http://localhost:' + port);
   // What Expo Go forwards from the phone: a red-box error and a console line that carries a secret.
   console.error('ERROR  [TypeError: Cannot read property \'play\' of undefined] (android) at PlayButton');
   console.log('LOG  (android) sign-in used token ghp_' + 'a'.repeat(36));
@@ -61,13 +61,15 @@ const listenTcp = (server: Server, port: number, host: string) => new Promise<vo
 type Board = (req: IncomingMessage, res: ServerResponse, origin: string) => Promise<void>;
 
 /** Starts the phone preview against the fake Expo CLI, without waiting for its QR. */
-async function launchPhone(board?: Board, { failingBundle, hostLogin = () => undefined, verifyLogin = async () => 'signed-in' }: {
+async function launchPhone(board?: Board, { failingBundle, alternateBanner, hostLogin = () => undefined, verifyLogin = async () => 'signed-in' }: {
+  alternateBanner?: boolean;
   failingBundle?: 'android' | 'ios'; hostLogin?: () => { home: string } | undefined;
   verifyLogin?: () => Promise<'signed-in' | 'expired'>;
 } = {}) {
   const cwd = await mkdtemp(join(process.env.JENZI_TEST_TMP ?? tmpdir(), 'jenzi-phone-lan-'));
   const cli = join(cwd, 'fake-expo-cli.mjs');
   await writeFile(cli, fakeExpoCli);
+  if (alternateBanner) await writeFile(join(cwd, 'alternate-banner'), '');
   if (failingBundle) await writeFile(join(cwd, 'bundle-fails.txt'), failingBundle);
   const controller = new AbortController();
   const roles: string[] = [];
@@ -98,6 +100,19 @@ async function startPhone(board?: Board, options?: Parameters<typeof launchPhone
 }
 
 describe('phone preview on the LAN', () => {
+  it('checks a running Metro and both bundles even when the CLI changes its startup banner', async () => {
+    const phone = await launchPhone(undefined, { alternateBanner: true });
+    await vi.waitFor(() => expect(phone.logged.join('')).toContain('Metro started on port'), { timeout: 5000 });
+    await vi.waitFor(async () => {
+      const requests = await readFile(join(phone.cwd, 'requests.log'), 'utf8').catch(() => '');
+      expect(requests.split('\n')).toContain('/status');
+    }, { timeout: 5000 });
+    const url = await Promise.race([phone.qr, phone.run]);
+    expect(url).toMatch(/^exp:\/\//);
+    const requests = await readFile(join(phone.cwd, 'requests.log'), 'utf8');
+    for (const os of ['android', 'ios']) expect(requests).toContain('/index.bundle?platform=' + os + '&');
+  }, 20_000);
+
   // 12-15: dead buttons on Android left no trace, because Metro's output (where Expo Go forwards the phone's
   // console and red-box errors) was read only when startup failed.
   it('hands every Metro output chunk, including the phone\'s forwarded errors, to onLog', async () => {

@@ -1,8 +1,55 @@
 import assert from 'node:assert/strict';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { createFakeEas, prepareFakeEasApp } from './fixtures/fake-eas.mjs';
+
+for (const delegated of [false, true]) {
+  test((delegated ? 'assistant' : 'owner') + ' build checks and stages the app’s approved package pins', { timeout: 90_000 }, async t => {
+    const fake = createFakeEas();
+    const staged = [];
+    const easRunner = async (args, options) => {
+      if (args[0] === 'build') staged.push(JSON.parse(await readFile(join(options.cwd, 'package.json'), 'utf8')).dependencies);
+      return fake.run(args, options);
+    };
+    const f = await actionFixture(t, { sandbox: true, shellOptions: { easRunner } });
+    const { id } = await f.call('apps.create', { name: 'Build pins', platform: 'expo', phoneStarter: true });
+    const dir = join(f.profile, id);
+    const read = () => f.call('workspace.read_source', { id });
+    const starter = await read();
+    await prepareFakeEasApp({ profile: f.profile, id });
+    // Exercise readiness independently of staging. Only the delegated fixture needs the app pin to supply the client.
+    if (delegated) await writeFile(join(dir, 'files/mobile/package.json'), starter.files['mobile/package.json']);
+    const dependencies = { 'fixture-helper': '1.2.3', ...delegated && { 'expo-dev-client': '1.0.0' } };
+    await mkdir(join(dir, 'deps'), { recursive: true });
+    await writeFile(join(dir, 'deps/package.json'), JSON.stringify({ private: true, dependencies }));
+    await f.call('secrets.save', { appId: id, name: 'EXPO_TOKEN', value: 'expo-fixture-no-egress' });
+    const before = await read();
+    if (delegated) {
+      const step = { toolId: 'expo.dev_build', input: {} };
+      const turn = await f.turn([step], id, { onApproval: () => {
+        assert.deepEqual(fake.calls, []);
+        return 'approve';
+      } });
+      assert.equal(turn.approvals, 1);
+      assert.equal(toolOutput(turn.results[0], step.toolId).buildId, 'fixture-build-1');
+    } else {
+      const page = await f.page('/expo?app=' + id);
+      await page.getByRole('tab', { name: 'Development builds' }).click();
+      await page.getByRole('button', { name: 'Start cloud build' }).click();
+      assert.deepEqual(fake.calls, []);
+      const reply = page.waitForResponse(res => res.url().endsWith('/api/tools/call') &&
+        res.request().postDataJSON()?.tool === 'expo.dev_build');
+      await page.getByRole('dialog').getByRole('button', { name: 'Start build' }).click();
+      const response = await reply;
+      assert.equal(response.status(), 200, await response.text());
+    }
+    assert.deepEqual(staged, [{ 'fixture-helper': '1.2.3', 'expo-dev-client': '1.0.0' }]);
+    assert.deepEqual(await read(), before);
+  });
+}
 
 test('the Expo page starts a cloud build only after the owner confirms, and says what is missing', { timeout: 120_000 }, async t => {
   const fake = createFakeEas();

@@ -30,6 +30,21 @@ const host = {
 };
 
 describe('Vue Preview packages', () => {
+  it('uses the explicitly installed Vue for both app code and a dependency that imports Vue', async () => {
+    const deps = await appWith({
+      vue: 'export const version = "installed-vue";',
+      'vue-label': 'import { version } from "vue"; export const label = "label:" + version;',
+    });
+    const fallback = join(deps, 'host-vue.js');
+    await writeFile(fallback, 'export const version = "fallback-vue";');
+    const html = await renderVuePreview(host, {
+      'src/main.js': 'import { version } from "vue"; import { label } from "vue-label"; document.title = version + label;',
+    }, pathToFileURL(fallback), deps);
+    expect(html).toContain('installed-vue');
+    expect(html).toContain('label:');
+    expect(html).not.toContain('fallback-vue');
+  });
+
   it('bundles a package the Vue app installed, sharing the host Vue runtime', async () => {
     const runtimeFile = join(await mkdtemp(join(tmpdir(), 'jenzi-vue-runtime-')), 'vue.js');
     dirs.push(join(runtimeFile, '..'));

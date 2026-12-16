@@ -16,6 +16,41 @@ async function fixture(t, platform) {
   return { ...f, id, read, save, open: () => f.page('/workspace?app=' + id + '&tab=preview') };
 }
 
+test('Vue offers one owner-triggered Fix it for the shown runtime failure', { timeout: 95_000 }, async t => {
+  const f = await fixture(t, 'vue');
+  const path = 'src/main.js';
+  const working = (await f.read()).files[path];
+  await f.save(path, working + '\nthrow new Error("Vue fixture failed after mount");');
+  const failed = await f.read();
+  const tab = await f.page();
+  const report = tab.waitForResponse(res => res.url().endsWith('/api/tools/call') &&
+    res.request().postDataJSON()?.tool === 'workspace.preview_errors', { timeout: 15_000 });
+  await tab.goto(f.url + '/workspace?app=' + f.id + '&tab=preview');
+  const response = await report;
+  assert.ok(response.ok());
+  const input = response.request().postDataJSON().input;
+  assert.equal(input.revision, failed.revision.revisionId);
+  assert.match(input.report.message, /Vue fixture failed after mount/);
+  await repairAction(tab).waitFor({ timeout: 10_000 });
+  assert.deepEqual(await f.read(), failed);
+  const fixed = working.replace('Vue starter', 'Vue repaired');
+  await scriptReactRepair(f, f.id, path, fixed);
+  const request = await clickRepair(tab);
+  await tab.frameLocator('iframe[title="Vue app preview"]').getByRole('heading', { name: 'Vue repaired' }).waitFor();
+  assert.equal((await f.read()).files[path], fixed);
+  assert.equal((await f.request('agent.reply', request, 'text/event-stream')).status, 400);
+  await repairAction(tab).waitFor({ state: 'hidden', timeout: 5000 });
+  const view = { id: f.id, viewId: input.viewId };
+  const current = await f.call('workspace.preview', view);
+  assert.notEqual(current.artifact.revision, input.revision);
+  const shown = { ...view, leaseVersion: current.leaseVersion };
+  await f.call('workspace.preview_shown', { ...shown, visible: true });
+  await f.call('workspace.preview_errors', input);
+  const state = await f.call('workspace.preview_repair_state', { ...shown, windowId: request.windowId });
+  assert.equal(state.offer, undefined, 'An old frame cannot offer another repair');
+  assert.equal((await f.log()).filter(row => row.toolId === 'workspace.write_files').length, 1);
+});
+
 test('linked Web Fix it recovers the shown saved revision and preserves Mobile', { timeout: 95000 }, async t => {
   const f = await fixture(t, 'linked');
   const path = 'web/src/App.tsx';

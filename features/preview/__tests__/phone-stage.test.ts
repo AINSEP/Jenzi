@@ -33,13 +33,15 @@ async function stage(files: Record<string, string>, layout: 'src' | 'faces', app
   const dataDir = await mkdtemp(join(tmpdir(), 'jenzi-phone-stage-'));
   dirs.push(dataDir);
   let seen: { core?: string[]; cwd: string; root: string; files: string[]; appJson: { expo: { slug: string } };
-    packageJson: unknown; index: string; metro: string; appModules?: string } | undefined;
+    packageJson: unknown; index: string; metro: string; appModules?: string; help?: string } | undefined;
   const runPhone: PreviewPhoneRunner = async ({ stage: prepareStage, send }) => {
     const { cwd } = await prepareStage({ signal: new AbortController().signal });
     const root = join(dataDir, 'expo', 'phone', (await readdir(join(dataDir, 'expo', 'phone')))[0]!);
     const base = relative(root, cwd);
-    seen = { core: layout === 'faces' ? await readdir(join(root, 'core')) : undefined, cwd: base, root, files: await listFiles(root), appJson: JSON.parse(await readFile(join(cwd, 'app.json'), 'utf8')),
+    const staged = await listFiles(root);
+    seen = { core: layout === 'faces' ? await readdir(join(root, 'core')) : undefined, cwd: base, root, files: staged, appJson: JSON.parse(await readFile(join(cwd, 'app.json'), 'utf8')),
       packageJson: JSON.parse(await readFile(join(cwd, 'package.json'), 'utf8')), index: await readFile(join(cwd, 'index.js'), 'utf8'),
+      help: staged.includes(join(base, 'assets/help.md')) ? await readFile(join(cwd, 'assets/help.md'), 'utf8') : undefined,
       metro: await readFile(join(cwd, 'metro.config.cjs'), 'utf8'), appModules: await realpath(join(root, 'app_modules')).catch(() => undefined) };
     send('exp://192.0.2.10:8081');
   };
@@ -52,6 +54,18 @@ async function stage(files: Record<string, string>, layout: 'src' | 'faces', app
 }
 
 describe('a Mobile app on the phone', () => {
+  it.each(['src', 'faces'] as const)('keeps Markdown assets for Metro and excludes project docs (%s)', async layout => {
+    const prefix = layout === 'faces' ? 'mobile/' : '';
+    const help = '# On-device help\n\nPress **Start** to begin.\n';
+    const seen = await stage({
+      [prefix + 'src/App.tsx']: 'export default function App() { return null; }',
+      [prefix + 'assets/help.md']: help,
+      'README.md': 'developer notes',
+    }, layout);
+    expect(seen.files).not.toContain('README.md');
+    expect(seen.help).toBe(help);
+  });
+
   // Spec web-mobile-both, slice 2b: a new Mobile app keeps its phone face in mobile/ and shared code in core/.
   it('runs Metro from mobile/ with core/ beside it', async () => {
     const seen = await stage({
