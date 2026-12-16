@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { readFile, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { actionFixture, toolOutput } from './action-fixture.mjs';
+import { recordNpm, registryFixture, scratchRoot } from './package-registry-fixture.mjs';
+
+const packages = [
+  { name: '@jenzi-fixture/brush', version: '1.2.3' },
+  { name: '@jenzi-fixture/skip', version: '2.3.4' },
+  { name: '@jenzi-fixture/canvas', version: '3.4.5' },
+];
+const add = { toolId: 'workspace.add_package', input: { packages } };
+const answer = 'workspace.confirmation_answer';
+const transcript = '[data-agent-element="chat-transcript"]';
+
+async function waitForCard(tab, locator, turn) {
+  await Promise.race([
+    locator.waitFor({ timeout: 35_000 }),
+    turn.then(({ results }) => assert.fail('Turn ended before showing an inline approval: ' + JSON.stringify(results))),
+  ]);
+  assert.equal(await tab.locator('dialog[open], [aria-modal="true"]:visible').count(), 0);
+}
+
+async function offer(fx, tab) {
+  const turn = fx.send(tab, [add], 'Add the brush, skip and canvas packages together.');
+  const frames = tab.locator(transcript).locator('iframe[title="Confirm action"]');
+  const form = frames.contentFrame();
+  const check = name => form.getByRole('checkbox', { name, exact: true });
+  await waitForCard(tab, check('@jenzi-fixture/brush@1.2.3'), turn);
+  assert.equal(await frames.count(), 1);
+  for (const { name, version } of packages) assert.equal(await check(name + '@' + version).isChecked(), true);
+  assert.equal(await check('Something else').isChecked(), false);
+  async function finish(button) {
+    const response = tab.waitForResponse(res => res.url().endsWith('/api/tools/call') &&
+      res.request().method() === 'POST' && res.request().postDataJSON()?.tool === answer);
+    await form.getByRole('button', { name: button, exact: true }).click();
+    const received = await response;
+    assert.equal(received.status(), 200);
+    const { events, results } = await turn;
+    const offers = events.filter(({ kind, data }) => kind === 'window' && data.type === 'confirmation' && data.html);
+    assert.equal(offers.length, 1, 'One confirmation must cover the whole request');
+    await frames.waitFor({ state: 'detached' });
+    return { result: results[0], input: received.request().postDataJSON().input };
+  }
+  return { check, form, finish };
+}
+
+test('one inline approval installs just the two checked packages in one npm invocation', { timeout: 180_000 }, async t => {
+  const { requests } = await registryFixture(t, { packages });
+  const fx = await actionFixture(t, { scratchRoot, selectFixtureModel: true });
+  const calls = await recordNpm(fx.scratch);
+  const { id } = await fx.call('apps.create', { name: 'Package choices', platform: 'react' });
+  const deps = join(fx.profile, id, 'deps');
+  const tab = await fx.page('/workspace?app=' + id + '&tab=code');
+  const pending = await offer(fx, tab);
+  await pending.check('@jenzi-fixture/skip@2.3.4').uncheck();
+  assert.deepEqual(requests, []);
+  assert.deepEqual(await calls(), []);
+
+  // Hold the actual form post so the negative probes use a live ticket, not an already spent one.
+  const statuses = [];
+  await tab.route('**/api/tools/call', async route => {
+    const { tool, input } = route.request().postDataJSON();
+    if (tool !== answer) return route.fallback();
+    const { token, windowId } = input;
+    for (const invalid of [{ ...input, windowId: randomUUID() }, { token, windowId, decision: 'approve' },
+      { ...input, selections: [] }, { ...input, selections: ['not-offered'] }]) {
+      const rejected = await fx.request(answer, invalid);
+      statuses.push(rejected.status);
+      await rejected.text();
+    }
+    await route.continue();
+  });
+  const { result, input } = await pending.finish('Approve');
+  toolOutput(result, add.toolId);
+  assert.deepEqual(statuses, [400, 400, 400, 400]);
+  assert.equal((await fx.request(answer, input)).status, 400, 'A used ticket cannot authorize another install');
+  const commands = await calls();
+  assert.equal(commands.length, 1);
+  assert.equal(commands[0][0], 'install');
+  assert.ok(commands[0].includes('--ignore-scripts'));
+  assert.deepEqual(commands[0].slice(commands[0].indexOf('--') + 1), ['@jenzi-fixture/brush@1.2.3', '@jenzi-fixture/canvas@3.4.5']);
+  assert.equal(requests.includes('/@jenzi-fixture/skip'), false);
+  const pins = { '@jenzi-fixture/brush': '1.2.3', '@jenzi-fixture/canvas': '3.4.5' };
+  const read = async path => JSON.parse(await readFile(join(deps, path), 'utf8'));
+  assert.deepEqual((await read('package.json')).dependencies, pins);
+  assert.deepEqual((await read('package-lock.json')).packages[''].dependencies, pins);
+  for (const [name, version] of Object.entries(pins)) {
+    const installed = await read('node_modules/' + name + '/package.json');
+    assert.deepEqual([installed.name, installed.version], [name, version]);
+  }
+  await assert.rejects(stat(join(deps, 'node_modules/@jenzi-fixture/skip')), { code: 'ENOENT' });
+});
+
+test('no approval channel, Deny and Something else never install, and the note reaches the caller', { timeout: 150_000 }, async t => {
+  const { requests } = await registryFixture(t, { packages });
+  const fx = await actionFixture(t, { scratchRoot, selectFixtureModel: true });
+  const calls = await recordNpm(fx.scratch);
+  const { id } = await fx.call('apps.create', { name: 'Package refusal', platform: 'react' });
+  const read = () => fx.call('workspace.read_source', { id });
+  const before = await read();
+  const headless = await fx.turn([add], id);
+  assert.match(JSON.stringify(headless.results[0]), /denied|declined|approval|confirm/i);
+  const tab = await fx.page('/workspace?app=' + id + '&tab=code');
+  const denied = await offer(fx, tab);
+  await denied.finish('Deny');
+  const custom = await offer(fx, tab);
+  const note = 'Use the existing drawing API instead.';
+  await custom.check('Something else').check();
+  await custom.form.getByRole('textbox').fill(note);
+  const { result } = await custom.finish('Approve');
+  assert.equal(toolOutput(result, add.toolId).freeText, note);
+  assert.deepEqual(await calls(), []);
+  assert.deepEqual(requests, []);
+  await assert.rejects(stat(join(fx.profile, id, 'deps')), { code: 'ENOENT' });
+  assert.deepEqual(await read(), before);
+});
+
+test('a terminal request stays in the transcript and Deny sends no terminal action', { timeout: 75_000 }, async t => {
+  const fx = await actionFixture(t, { scratchRoot, selectFixtureModel: true });
+  const { id } = await fx.call('apps.create', { name: 'Workbench approval', platform: 'react' });
+  const tab = await fx.page('/workspace?app=' + id + '&tab=code');
+  const turn = fx.send(tab, [{ toolId: 'workspace.terminal', input: { action: 'open' } }], 'Open the terminal.');
+  const chat = tab.locator(transcript);
+  const deny = chat.getByRole('radio', { name: 'Deny', exact: true });
+  await waitForCard(tab, deny, turn);
+  const submit = chat.getByRole('button', { name: 'Continue', exact: true });
+  assert.equal(await submit.isDisabled(), true, 'This decision must start unanswered');
+  await deny.click();
+  const receipt = tab.waitForResponse(res => res.url().endsWith('/api/tools/call') &&
+    res.request().method() === 'POST' && res.request().postDataJSON()?.tool === answer);
+  await submit.click();
+  const response = await receipt;
+  assert.equal(response.status(), 200);
+  assert.equal(response.request().postDataJSON().input.decision, 'deny');
+  const { events } = await turn;
+  assert.deepEqual(events.filter(({ kind, data }) => kind === 'window' && data.type === 'terminal'), []);
+});
