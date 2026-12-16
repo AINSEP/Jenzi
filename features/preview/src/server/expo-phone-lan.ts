@@ -123,7 +123,8 @@ export async function checkPhoneBundles({ metroOrigin, signal }: { metroOrigin: 
  * The URL is sent only after the Android and iPhone bundles compile (see checkPhoneBundles).
  * Aborting the signal stops Metro and the linked Board route.
  */
-export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage, onMetro, onLog, hostLogin = hostExpoLogin, verifyLogin = expoWhoami }: {
+export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage, onMetro, onLog, clearCache, hostLogin = hostExpoLogin, verifyLogin = expoWhoami }: {
+  clearCache?: boolean;
   hostLogin?: () => { home: string } | undefined;
   verifyLogin?: (input: { cli: string; home: string; cwd: string; signal: AbortSignal }) => Promise<'signed-in' | 'expired'>;
   signal: AbortSignal; portPlan: PreviewPortPlan; listenTcp: ListenTcp; send: (url: string, notice?: string) => void;
@@ -168,7 +169,8 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
     const expoAccount = login
       ? { HOME: login.home }
       : { EXPO_OFFLINE: '1', __UNSAFE_EXPO_HOME_DIRECTORY: cwd + '/.expo-home' };
-    child = spawn(process.execPath, [build.cli, 'start', '--go', '--lan', '--port', String(metroPort), '--max-workers', '2'], {
+    child = spawn(process.execPath, [build.cli, 'start', '--go', '--lan', '--port', String(metroPort), '--max-workers', '2',
+      ...(clearCache ? ['--clear'] : [])], {
       cwd, env: { PATH: process.env.PATH, TMPDIR: cwd, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
         CI: '1', ...expoAccount, EXPO_NO_DOTENV: '1', EXPO_NO_TELEMETRY: '1', EXPO_NO_METRO_LAZY: '1',
         // Generated TSX is transpiled by Metro. Do not let CLI start offer extra npm downloads.

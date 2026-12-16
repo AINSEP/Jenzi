@@ -13,11 +13,12 @@ const expoGoStores = [
  * The phone QR panel. With `autoStart`, it starts the phone preview on its own once the Expo download is approved.
  * `prompted` marks an agent landing: the panel offers Start and the owner decides whether to share on the network.
  */
-export function PhonePreview({ id, sourceRevision, setupPending, needsExpoSdk, prompted, showStatus, autoStart, startPhone, surface }: {
+export function PhonePreview({ id, sourceRevision, assistantPhoneSession, setupPending, needsExpoSdk, prompted, showStatus, autoStart, startPhone, surface }: {
+  assistantPhoneSession?: number;
   id: string; sourceRevision?: string; setupPending?: boolean; needsExpoSdk?: boolean; prompted?: boolean; showStatus?: boolean; autoStart?: boolean;
   startPhone: PreviewHost['startPhone']; surface?: 'preview' | 'expo';
 }) {
-  const { preview, open, close, restart, link } = usePhonePreview(id, startPhone, Boolean(autoStart && !setupPending && !needsExpoSdk), surface);
+  const { preview, open, close, restart, link } = usePhonePreview(id, startPhone, Boolean(autoStart && !setupPending && !needsExpoSdk), surface, assistantPhoneSession);
   const starting = preview.state === 'starting';
   const showing = starting || preview.state === 'ready';
   const ready = preview.state === 'ready';

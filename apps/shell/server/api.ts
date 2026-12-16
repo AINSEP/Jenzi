@@ -199,15 +199,18 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
     answer: (input: Record<string, unknown>) => void }>();
   function workspaceConfirmation(windowId: string, signal: AbortSignal, emit: (event: WindowEvent) => void,
     inline = false): NonNullable<AgentToolScope['onConfirm']> {
-    return async ({ binding: review, ...card }) => {
+    return async ({ binding: review, toolSignal, ...card }) => {
       const { title } = card;
       const binding = { ...review, windowId, ownerId: operator.id };
       const { token } = workspaceApprovalTokens.mint({ binding, summary: title });
       const params = { token, windowId };
       const toolName = 'workspace.confirmation_answer';
       try {
-        const answer = await resolveApproval({ signal: AbortSignal.any([signal, AbortSignal.timeout(approvalTtl)]), askHuman: () => new Promise(resolve => {
-          workspaceApprovals.set(token, { windowId, requiresLauncher: review?.operation === 'workspace.run_tests', answer(input) {
+        const waiting = AbortSignal.any([signal, ...(toolSignal ? [toolSignal] : []), AbortSignal.timeout(approvalTtl)]);
+        const requiresLauncher = review?.operation === 'workspace.run_tests' || review?.operation === 'workspace.phone_qr';
+        const answer = await resolveApproval({ signal: waiting, askHuman: () => new Promise(resolve => {
+          workspaceApprovals.set(token, { windowId, requiresLauncher, answer(input) {
+            if (waiting.aborted) throw new BadRequest('This approval is no longer active.');
             if (input.selections !== undefined || input.customAnswer !== undefined) throw new BadRequest('This card has no package choices.');
             if (!workspaceApprovalTokens.redeem({ token, binding }).ok) throw new BadRequest('This approval expired or was already answered.');
             resolve(input.decision === 'approve' ? { confirmed: true } : { confirmed: false, reason: 'declined' });
@@ -426,7 +429,7 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
       // The app can be removed between the preview answer and this read. Keep the
       // answer (possibly artifact: null) so the open frame can still retire.
       const sourceRevision = (await projects.readSource(id, signal).catch(() => undefined))?.revision.revisionId;
-      return { ...preview, leaseVersion, sourceRevision };
+      return { ...preview, leaseVersion, sourceRevision, assistantPhoneSession: projects.assistantPhoneSession(id) };
     }
     const version = input.leaseVersion;
     if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) throw new BadRequest('Invalid preview version.');
@@ -1105,11 +1108,15 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
           if (request.headers['sec-fetch-site'] !== 'same-origin') return json(response, 403, { error: 'Open the QR in the local preview.' });
           const id = string(input.id, 36);
           if (!appIdPattern.test(id)) throw new BadRequest('Invalid app ID.');
+          const session = input.session;
+          if (session !== undefined && (typeof session !== 'number' || !Number.isSafeInteger(session) || session < 1 || input.lastGood !== undefined)) {
+            throw new BadRequest('Invalid phone session.');
+          }
           try {
             await projects.openPhonePreview(id, signal, (url, revision, notice) => {
-              response.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
-              response.write(JSON.stringify({ url, revision, notice }) + '\n');
-            }, input.lastGood === undefined ? undefined : string(input.lastGood, 100));
+              if (!response.headersSent) response.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
+              response.write(JSON.stringify({ url, revision, notice, session: projects.assistantPhoneSession(id) }) + '\n');
+            }, input.lastGood === undefined ? undefined : string(input.lastGood, 100), { session });
             if (!response.destroyed) response.end();
           } catch (error) {
             if (error instanceof ExpoSetupRequired) throw new BadRequest(error.message);

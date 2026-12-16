@@ -32,6 +32,8 @@ export function packageRequest({ name, version }: Record<string, unknown>): { na
 }
 
 export type PackageRequest = ReturnType<typeof packageRequest>;
+export type PackageChange = { action: 'add'; requests: readonly PackageRequest[] }
+  | { action: 'update' | 'remove'; requests: readonly [PackageRequest] };
 
 /** Approval choices identify packages by name, so every offered name must identify one spec. */
 export function packageRequests(input: Record<string, unknown>): PackageRequest[] {
@@ -63,7 +65,7 @@ export function packagePin({ name, version }: Record<string, unknown>) {
   return { name, version };
 }
 
-export function packageRegistry(value = process.env.JENZI_NPM_REGISTRY ?? 'https://registry.npmjs.org/') {
+export function packageRegistry(value = 'https://registry.npmjs.org/') {
   let url: URL | undefined;
   try { url = new URL(value); } catch { /* Report a fixed input error below. */ }
   if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
@@ -95,6 +97,12 @@ export async function dependencyPins(directory: string) {
     const pin = packagePin({ name, version });
     return [pin.name, pin.version];
   }));
+}
+
+/** Updates and removals are limited to direct, app-managed pins. A stale manifest cannot grant ownership of SDK packages. */
+export function packageEditRefusal(name: string, pins: Record<string, string>, shared?: Readonly<Record<string, string>>) {
+  if (shared && Object.hasOwn(shared, name)) return name + ' is managed by the shared Expo SDK.';
+  if (!Object.hasOwn(pins, name)) return name + ' is not a direct package of this app. Check workspace.list_packages.';
 }
 
 export async function dependencyNames(directory: string) {
@@ -144,17 +152,48 @@ function verifyPackageLock(text: string, registry: string, requests: readonly Pa
       for (const child of Object.entries(entry.dependencies)) legacy.push(child);
     }
   }
+  return packages;
+}
+
+/** npm can keep a removed package as a transitive dependency, but the direct pins must reflect only the approved changes. */
+async function verifyDirectPins(staging: string, before: Record<string, string>, packages: Record<string, unknown>,
+  local: readonly PackageRequest[], remove: boolean) {
+  const direct = await dependencyPins(staging);
+  const root = packages[''];
+  const locked = record(root) && record(root.dependencies) ? root.dependencies : {};
+  const expected = new Set(Object.keys(before));
+  for (const { name } of local) {
+    if (remove) expected.delete(name);
+    else expected.add(name);
+  }
+  if (expected.size !== Object.keys(direct).length || expected.size !== Object.keys(locked).length) {
+    throw new ToolInputError({ message: 'npm changed the set of direct packages beyond the approved request.' });
+  }
+  for (const name of expected) {
+    const version = direct[name];
+    const entry = packages['node_modules/' + name];
+    const request = local.find(pkg => pkg.name === name);
+    const installed = JSON.parse(await readFile(join(staging, 'node_modules', name, 'package.json'), 'utf8'));
+    if (!Object.hasOwn(direct, name) || locked[name] !== version || !record(entry) || entry.version !== version ||
+        installed.name !== name || installed.version !== version ||
+        (request ? validVersion(request.version) && request.version !== version : before[name] !== version)) {
+      throw new ToolInputError({ message: 'npm did not install the exact approved version of ' + name + '.' });
+    }
+  }
+  return direct;
 }
 
 /** Stage npm with app-local config/cache. Publish only a verified dependency
  * tree, preserving the previous install on failure. */
-export function installPackages(app: string, requests: readonly PackageRequest[], registry: string, signal: AbortSignal,
+export function changePackages(app: string, change: PackageChange, registry: string, signal: AbortSignal,
   shared?: Readonly<Record<string, string>>): Promise<{ name: string; version: string; shared?: true }[]> {
   signal.throwIfAborted();
+  const { requests, action } = change;
+  const remove = action === 'remove';
   const local = requests.filter(({ name }) => !shared || !Object.hasOwn(shared, name));
   const pins = (versions: Record<string, string>) => requests.map(({ name }) => shared && Object.hasOwn(shared, name)
     ? { name, version: shared[name], shared: true as const } : { name, version: versions[name] });
-  if (!local.length) return Promise.resolve(pins({}));
+  if (!local.length && action === 'add') return Promise.resolve(pins({}));
   const live = join(app, 'deps');
   const staging = live + '.tmp';
   const previous = live + '.previous';
@@ -170,6 +209,11 @@ export function installPackages(app: string, requests: readonly PackageRequest[]
     try {
       const source = manifest ?? JSON.stringify({ name: 'jenzi-preview-deps', private: true });
       await writeFile(join(staging, 'package.json'), shared ? appManifest(source, shared) : source);
+      const before = await dependencyPins(staging);
+      if (action !== 'add') {
+        const refusal = packageEditRefusal(requests[0].name, before, shared);
+        if (refusal) throw new ToolInputError({ message: refusal });
+      }
       const lock = await readIfPresent(join(live, 'package-lock.json'));
       if (lock !== undefined) {
         const retained = shared ? appLock(lock, shared).text : lock;
@@ -179,28 +223,21 @@ export function installPackages(app: string, requests: readonly PackageRequest[]
       }
       const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^npm_config_/i.test(key)));
       const result = await execFileBuffered('npm', [
-        'install', '--ignore-scripts', '--no-audit', '--no-fund', '--save-exact', '--global=false',
+        remove ? 'uninstall' : 'install', '--ignore-scripts', '--no-audit', '--no-fund', '--save-exact', '--global=false',
         '--registry', registry, '--cache', join(staging, '.npm-cache'),
         '--userconfig', join(staging, '.npmrc-user'), '--globalconfig', join(staging, '.npmrc-global'),
-        '--', ...local.map(({ name, version }) => name + '@' + (version ?? 'latest')),
+        '--', ...local.map(({ name, version }) => remove ? name : name + '@' + (version ?? 'latest')),
       ], { cwd: staging, env, signal, timeout: 90_000 });
       signal.throwIfAborted();
       if (!result.ok) {
         const detail = result.code === 'ENOENT' ? 'Make npm available on PATH.' : redactSecrets({ input: result.stderr }).slice(-800);
-        throw new ToolInputError({ message: 'Could not install the preview package. ' + detail });
+        throw new ToolInputError({ message: 'Could not ' + (remove ? 'remove' : 'install') + ' the preview package. ' + detail });
       }
       // Check the entire registry graph before dropping SDK nodes. Ordinary npm peers stay installed.
       const verified = await readIfPresent(join(staging, 'package-lock.json')) ?? '';
-      verifyPackageLock(verified, registry, local);
+      const packages = verifyPackageLock(verified, registry, remove ? [] : local);
       if (shared) await removeSharedPackages(staging, verified, shared);
-      const saved = JSON.parse(await readFile(join(staging, 'package.json'), 'utf8'));
-      for (const { name, version } of local) {
-        const installed = JSON.parse(await readFile(join(staging, 'node_modules', name, 'package.json'), 'utf8'));
-        const pinned = installed.version;
-        if (installed.name !== name || !validVersion(pinned) || saved.dependencies?.[name] !== pinned || validVersion(version) && pinned !== version) {
-          throw new ToolInputError({ message: 'npm did not install the exact approved version of ' + name + '.' });
-        }
-      }
+      const direct = await verifyDirectPins(staging, before, packages, local, remove);
       await rm(join(staging, '.npm-cache'), { recursive: true, force: true });
       await rm(previous, { recursive: true, force: true });
       signal.throwIfAborted();
@@ -211,7 +248,7 @@ export function installPackages(app: string, requests: readonly PackageRequest[]
         throw error;
       }
       await rm(previous, { recursive: true, force: true }).catch(() => {});
-      return pins(saved.dependencies);
+      return pins(remove ? before : direct);
     } finally {
       await rm(staging, { recursive: true, force: true });
     }

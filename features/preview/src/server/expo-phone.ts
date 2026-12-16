@@ -54,46 +54,81 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
   /** The faces layout's pinned package.json, mobile/package.json, mobile/app.json and mobile/index.js. */
   expoFacesFiles?: Files;
 }) {
-  type Session = { id: string; signal: AbortSignal; controller: AbortController; ready: boolean; revision?: string; done: Promise<void>; metro?: MetroChild };
+  type Session = { id: string; signal: AbortSignal; controller: AbortController; assistant?: number;
+    link?: { url: string; notice?: string; revision?: string }; ready: Promise<void>; done: Promise<void>; metro?: MetroChild };
   let session: Session | undefined;
+  let sequence = 0;
+  let closed = false;
   /** Raw tail of each app's last Metro output; the tool boundary redacts it. Kept after the session ends. */
   const tails = new Map<string, string>();
   const tailLimit = 16_000;
 
-  async function open({ id, signal: requestSignal, send, prepare }: {
+  // An approved assistant start outlives the turn. A panel joining that share
+  // receives the exact checked link and takes over the normal browser lifetime.
+  async function follow(current: Session, signal: AbortSignal, send: (url: string, revision: string, notice?: string) => void) {
+    const stop = () => current.controller.abort();
+    signal.addEventListener('abort', stop, { once: true });
+    try {
+      await Promise.race([current.ready, current.done]);
+      if (current.signal.aborted || !current.link?.revision) return;
+      send(current.link.url, current.link.revision, current.link.notice);
+      await current.done;
+    } finally { signal.removeEventListener('abort', stop); }
+  }
+
+  async function open({ id, signal: requestSignal, send, prepare, assistant, joinShare, onEnd }: {
     id: string; signal: AbortSignal; send: (url: string, notice?: string) => void;
+    assistant?: 'start' | 'restart'; onEnd?: () => void;
+    joinShare?: { session?: number; send: (url: string, revision: string, notice?: string) => void };
     prepare: (signal: AbortSignal) => Promise<{ revision?: string; app: { name: string }; files: Files; linked?: LinkedPhone; layout?: 'src' | 'faces';
       /** node_modules of the packages this app installed itself (workspace.add_package), if any. */
       appModules?: string }>;
   }) {
+    requestSignal.throwIfAborted();
+    if (closed) throw new Error('The phone preview is closing.');
+    if (joinShare && session?.id === id && session.assistant && !session.signal.aborted &&
+        (joinShare.session === undefined || session.assistant === joinShare.session)) {
+      return follow(session, requestSignal, joinShare.send);
+    }
+    // A delayed request from the panel must never start a new LAN share.
+    if (joinShare?.session !== undefined) throw new Error('That phone preview has stopped.');
     // The same app asking again (a reload, or the page re-running its effects) replaces its own earlier start,
     // even when that start's cancel hasn't reached the server yet. Overlapping requests take turns: each one
     // replaces whichever same-app session holds the slot when it wakes, so the latest request ends up sharing.
     // Another app still waits for the owner.
     while (session) {
       const current = session;
+      if (assistant === 'start' && current.id === id && !current.signal.aborted) {
+        return Promise.race([current.ready, current.done]);
+      }
       if (current.id === id) current.controller.abort();
       else if (!current.signal.aborted) throw new Error('Close the other phone preview in Jenzi before opening a new one.');
       await current.done.catch(() => {});
       requestSignal.throwIfAborted();
     }
     requestSignal.throwIfAborted();
+    if (closed) throw new Error('The phone preview is closing.');
     const dir = join(dataDir, 'expo', 'phone');
     let root: string | undefined;
     const controller = new AbortController();
-    const signal = AbortSignal.any([requestSignal, controller.signal]);
-    const active: Session = { id, signal, controller, ready: false, done: Promise.resolve() };
+    const abort = () => controller.abort();
+    requestSignal.addEventListener('abort', abort, { once: true });
+    const signal = controller.signal;
+    let ready!: () => void;
+    const active: Session = { id, signal, controller, assistant: assistant && ++sequence,
+      ready: new Promise<void>(resolve => { ready = resolve; }), done: Promise.resolve() };
     session = active;
     tails.set(id, '');
     active.done = prepare(signal).then(({ app, files, linked, layout, revision, appModules }) => runPhone({
-      signal,
+      signal, clearCache: assistant === 'restart',
       onMetro(child) { active.metro = child; },
       onLog(chunk) { tails.set(id, ((tails.get(id) ?? '') + chunk).slice(-tailLimit)); },
       send(url, notice) {
         signal.throwIfAborted();
-        active.ready = true;
-        active.revision = revision;
+        active.link = { url, revision, notice };
         send(url, notice);
+        if (assistant) requestSignal.removeEventListener('abort', abort);
+        ready();
       },
       async stage({ signal }) {
         await mkdir(dir, { recursive: true });
@@ -138,16 +173,20 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
       },
     })).catch(error => {
       // Agent stop also works during startup. End the owner's stream normally in that case.
-      if (!controller.signal.aborted) throw error;
+      if (!controller.signal.aborted || requestSignal.aborted) throw error;
     }).finally(async () => {
+      requestSignal.removeEventListener('abort', abort);
       try { if (root) await rm(root, { recursive: true, force: true }); }
-      finally { if (session === active) session = undefined; }
+      finally {
+        if (session === active) session = undefined;
+        onEnd?.();
+      }
     });
-    return active.done;
+    return assistant ? Promise.race([active.ready, active.done]) : active.done;
   }
 
   function status(id: string) {
-    return session?.id === id && !session.signal.aborted ? session.ready ? 'ready' : 'pending' : 'stopped';
+    return session?.id === id && !session.signal.aborted ? session.link ? 'ready' : 'pending' : 'stopped';
   }
 
   async function stop(id: string) {
@@ -164,10 +203,19 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
   }
 
   function checkedRevision(id: string) {
-    return session?.id === id && !session.signal.aborted ? session.revision : undefined;
+    return session?.id === id && !session.signal.aborted ? session.link?.revision : undefined;
+  }
+
+  function assistantSession(id: string) {
+    return session?.id === id && session.link && !session.signal.aborted ? session.assistant : undefined;
+  }
+
+  async function close() {
+    closed = true;
+    if (session) await stop(session.id);
   }
 
   const logs = (id: string) => tails.get(id) ?? '';
 
-  return { open, status, stop, liveMetro, checkedRevision, logs };
+  return { open, status, stop, close, liveMetro, checkedRevision, assistantSession, logs };
 }

@@ -26,7 +26,7 @@ import { bindAppDirectory, newPhoneStarter, workspaceScaffold } from './composit
 import { bindSecrets } from './composition/slices/secrets.ts';
 import { createAppearance } from './composition/slices/appearance.ts';
 import { bindDesignTools, bindTrash, designCapabilities, type DesignTools, type DesignTurn } from './composition/slices/trash.ts';
-import { dependencyPins, packageRefusal, packageRequests, packageRegistry } from './dependencies.ts';
+import { dependencyPins, packageEditRefusal, packageRefusal, packageRequest, packageRequests, packageRegistry } from './dependencies.ts';
 import { ToolInputError, ToolInputNormalizationError, type AgentToolDefinition, type ToolRegistration } from '@jini-ai/core';
 import { sanitizeCustomModel } from '@jini-ai/agent-runtime';
 import { findCapabilityInputError, type CapabilityDef, type CapabilityInputSchema } from '@jini-ai/core/contracts/capabilities';
@@ -135,12 +135,18 @@ const capabilities = {
   'workspace.add_package': { description: 'Request all needed npm packages together in one packages array for React, Vue or Expo. Each entry has a name and optional version (exact, range or tag, default latest). A single name and optional version also work alone. Import Expo Go modules from the shared SDK directly. Only the packages selected by the owner are added. Check returned versions or freeText before editing source. Linked apps keep their own lockfile.',
     risk: 'write', properties: { ...packageFields, packages: packagesInput },
     inputExample: { packages: [{ name: 'date-fns', version: '^4.0.0' }, { name: 'zod' }] } },
+  'workspace.list_packages': { description: 'List this app’s direct npm packages and exact pinned versions. Excludes transitive dependencies and shared Expo SDK packages. Does not run npm.',
+    risk: 'read', properties: {} },
+  'workspace.update_package': { description: 'Ask the owner to update one direct app package by name. Supply an exact version, range or tag, or omit version for latest. Returns the installed version. Shared SDK packages cannot be updated here.',
+    risk: 'write', properties: packageFields, required: ['name'], inputExample: { name: 'date-fns', version: '^4.0.0' } },
+  'workspace.remove_package': { description: 'Ask the owner to remove one direct package from this app. Check its imports first. Other dependencies may still need a transitive copy. Shared SDK packages cannot be removed here.',
+    risk: 'write', properties: { name: packageFields.name }, required: ['name'], inputExample: { name: 'date-fns' } },
   'workspace.apply_starter': { description: 'Apply the offline todo starter to an empty React workspace.', risk: 'write',
     properties: { starter: { type: 'string', enum: ['offline-todo'] } }, required: ['starter'] },
   'workspace.board': { description: 'Read the linked sample app’s task data, or update it with a command such as {type:"theme",id:"pastel"}, {type:"add",title:"Task"}, or {type:"toggle",id:"task-id"}. Does not edit source.',
     risk: 'write', properties: { command: { type: 'object' } } },
-  'workspace.phone_qr': { description: 'Get the route and status of this app’s phone preview panel (show), check its status, or stop its LAN session. Does not navigate. Use apps.open with tab Phone to show the panel. Only the owner can start sharing.',
-    risk: 'write', properties: { action: { type: 'string', enum: ['show', 'status', 'stop'] } }, required: ['action'] },
+  'workspace.phone_qr': { description: 'Start sharing this app over the local network with owner approval, or restart with approval to clear Metro’s cache. Never downloads the SDK. Use status, stop or show for the panel route. Use apps.open with tab Phone to display the QR.',
+    risk: 'write', properties: { action: { type: 'string', enum: ['show', 'status', 'stop', 'start', 'restart'] } }, required: ['action'] },
   'workspace.preview_status': { description: 'Read the last web and phone build results and this window’s shown Preview revision and observed web runtime errors without rebuilding.',
     risk: 'read', properties: {} },
   'workspace.phone_logs': { description: 'Read the tail of this app’s phone preview output (Metro), redacted. Expo Go forwards the phone’s console.log, console.warn, console.error and red-box errors there, so read it when the phone app misbehaves (dead buttons, a feature that silently does nothing) before guessing. Still readable after the preview stops.',
@@ -173,6 +179,7 @@ const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffect[]> =
   'appearance.get': ['read'], 'appearance.set': ['write'], 'appearance.export': ['read'], 'appearance.import': ['write'],
   'secrets.list': ['read'], 'secrets.delete': ['delete'], 'trash.list': ['read'], 'trash.restore': ['write'], 'trash.purge': ['delete'],
   'workspace.terminal': ['write'], 'workspace.add_package': ['download'], 'workspace.turns': ['read'], 'workspace.undo_turn': ['write'], 'workspace.delete_files': ['delete'],
+  'workspace.list_packages': ['read'], 'workspace.update_package': ['download'], 'workspace.remove_package': ['delete', 'download'],
   'workspace.run_tests': ['write'],
   'workspace.check_code': ['read'],
   'settings.local_access.get': ['read'], 'settings.local_access.set': ['write'],
@@ -214,7 +221,7 @@ export const engineToolCatalog = (workspace: boolean, appEntries = false, deskto
 
 export type WorkspaceScope = { id: string; snapshot: WorkspaceSource; updated?: WorkspaceSource; turnId?: string; renamedApp?: AppSummary };
 type Confirmation = Pick<ConfirmationSurfaceSpec, 'title' | 'description' | 'details' | 'detailDisclosure'> & {
-  binding?: Readonly<Record<string, string | number>> };
+  binding?: Readonly<Record<string, string | number>>; toolSignal?: AbortSignal };
 const repairTools = new Set(['workspace.preview_status', 'workspace.read', 'workspace.write_files']);
 type PackageConfirmation = (offer: {
   title: string; description: string; registry: string; packages: { name: string; version?: string }[];
@@ -713,7 +720,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     const selected = new Set(answer.selections);
     const approved = requested.filter(({ name }) => selected.has(name));
     if (approved.length !== answer.selections.length) throw new BadRequest('Invalid package approval selection.');
-    const pins = await projects.addPackages(id, approved, reviewedRegistry, signal, expo.sharedPackages);
+    const pins = await projects.editPackages(id, { action: 'add', requests: approved }, reviewedRegistry, signal, expo.sharedPackages);
     return Object.hasOwn(args, 'packages') ? { packages: pins } : pins[0];
   }
 
@@ -807,6 +814,10 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const installed = await (platform === 'linked' ? expo.linked.installed() : expo.installed());
       signal.throwIfAborted();
       const status: PhonePreviewStatus = installed ? expo.phone.status(id) : 'sdk-required';
+      if (args.action === 'start' || args.action === 'restart') {
+        if (!installed || (args.action === 'start' && status !== 'stopped')) return { status };
+        return requestPhoneShare(scope, workspace, args.action, signal);
+      }
       if (args.action === 'status') {
         const revision = expo.phone.checkedRevision(id);
         if (!revision) return { status };
@@ -890,6 +901,19 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }
     if (tool === 'expo.dev_build_status') return expoBuild.status({ id: workspace.id, signal });
     if (tool === 'workspace.add_package') return requestPackages(args, scope, workspace.id, signal);
+    if (tool === 'workspace.list_packages') {
+      const pins = await dependencyPins(join(apps.location(workspace.id), 'deps'));
+      const faces = summaryFaces(await apps.summary(workspace.id));
+      const shared = faces.mobile ? await expo.sharedPackages([]) : {};
+      return { packages: Object.entries(pins).filter(([name]) => !Object.hasOwn(shared, name))
+        .map(([name, version]) => ({ name, version })) };
+    }
+    if (tool === 'workspace.update_package' || tool === 'workspace.remove_package') {
+      const action = tool === 'workspace.update_package' ? 'update' : 'remove';
+      const [pin] = await projects.editPackages(workspace.id, { action, requests: [packageRequest(args)] },
+        packageRegistry(registry), signal, expo.sharedPackages);
+      return action === 'remove' ? { name: pin.name, removed: true } : pin;
+    }
     if (tool === 'apps.move_feature') return extractFeature(input, workspace, scope, signal);
     if (tool === 'apps.add_face') {
       if (args.id !== undefined && args.id !== workspace.id) throw new BadRequest('Open this app before adding a face.');
@@ -982,6 +1006,15 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         details: [{ label: 'Platform', value: 'Android' }, { label: 'Build', value: 'Development build (APK)' },
           { label: 'Builds used this month', value: `${await expoBuild.usage()} in this Jenzi profile (UTC), excluding other devices and tools` },
           { label: 'Account', value: 'Your Expo account, token from Secrets' }] };
+    }
+    if (tool === 'workspace.update_package' || tool === 'workspace.remove_package') {
+      const { name, version } = packageRequest(object(args));
+      const update = tool === 'workspace.update_package';
+      return { title: update ? 'Update this app package?' : 'Remove this app package?',
+        description: (update ? 'npm will save the resolved version.' : 'Imports in this app may stop working.') +
+          ' npm may download dependencies. Installation scripts are disabled and app source stays unchanged.',
+        details: [{ label: 'Package', value: name }, ...(update ? [{ label: 'Requested version', value: version ?? 'latest' }] : []),
+          { label: 'Registry', value: packageRegistry(registry) }] };
     }
     if (tool !== 'workspace.delete_files') return;
     return { title: 'Delete these source files?', description: 'Jenzi checks the build before saving this deletion.',
@@ -1082,7 +1115,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
           requiresConfirmation: tool !== 'shipping.push' && tool !== 'shipping.publish' && tool !== 'workspace.add_package' &&
             (tool === 'workspace.terminal' || needsApproval(isDesignTool(tool) ? [designCapabilities[tool].risk] : effects[tool])),
           // A package request can spend 90s waiting for the owner and another 90s in npm.
-          timeoutMs: tool === 'shipping.push' || tool === 'shipping.publish' || tool === 'workspace.add_package' ? 275_000
+          // A share can wait for the 90s approval, Metro startup and both native bundle checks.
+          timeoutMs: tool === 'workspace.phone_qr' ? 360_000
+            : tool === 'shipping.push' || tool === 'shipping.publish' || tool === 'workspace.add_package' ? 275_000
             : tool === 'shipping.publish_plan' || tool.startsWith('workspace.') || tool === 'expo.dev_build' || tool === 'expo.dev_build_status'
               ? 150_000 : 30_000 },
         ...(tool === 'workspace.write_files' || tool === 'apps.add_face' ? { normalizeInput: normalizeWriteBatch } : {}),
@@ -1095,14 +1130,20 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
           }
           if (tool === 'secrets.delete' && !await canDeleteSecret(object(input).id, scope)) return 'deny';
           if (tool === 'workspace.delete_files') deletionPaths(object(input).paths);
-          if (tool === 'workspace.add_package') {
-            const requests = packageRequests(object(input));
+          if (tool === 'workspace.add_package' || tool === 'workspace.update_package' || tool === 'workspace.remove_package') {
+            const requests = tool === 'workspace.add_package' ? packageRequests(object(input)) : [packageRequest(object(input))];
             packageRegistry(registry);
             const app = scope.workspace && await apps.summary(scope.workspace.id);
-            if (!app) throw new ToolInputNormalizationError({ message: 'Open an app before adding a package.' });
+            if (!app) throw new ToolInputNormalizationError({ message: 'Open an app before changing its packages.' });
             const faces = summaryFaces(app);
             for (const { name } of requests) {
               const refusal = packageRefusal(name, { platform: app.platform, faces });
+              if (refusal) throw new ToolInputNormalizationError({ message: refusal });
+            }
+            if (tool !== 'workspace.add_package') {
+              const shared = faces.mobile ? await expo.sharedPackages([]) : undefined;
+              const pins = await dependencyPins(join(apps.location(app.id), 'deps'));
+              const refusal = packageEditRefusal(requests[0].name, pins, shared);
               if (refusal) throw new ToolInputNormalizationError({ message: refusal });
             }
           }
@@ -1125,9 +1166,36 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     })];
   }
 
-  async function openPhonePreview(id: string, signal: AbortSignal, send: (url: string, revision: string, notice?: string) => void, lastGood?: string) {
+  async function requestPhoneShare(scope: AgentToolScope, workspace: WorkspaceScope, action: 'start' | 'restart', signal: AbortSignal) {
+    const { windowId, onConfirm } = scope;
+    if (!windowId || !onConfirm) return { status: 'declined' };
+    const { id, snapshot: { revision } } = workspace;
+    const app = await apps.summary(id);
+    const restart = action === 'restart';
+    const answer = await onConfirm({
+      title: restart ? 'Restart phone preview and clear the Metro cache?' : 'Start phone preview?',
+      description: 'Devices on the local network can load this app through Expo Go until sharing stops.',
+      details: [{ label: 'App', value: app.name }, { label: 'Revision', value: revision.revisionId }],
+      binding: { operation: 'workspace.phone_qr', appId: id, action, revision: revision.revisionId }, toolSignal: signal,
+    });
+    signal.throwIfAborted();
+    if (answer !== 'confirm' || scope.windowId !== windowId || scope.workspace?.id !== id) return { status: 'declined' };
+    const source = await projects.readSource(id, signal);
+    if (source.revision.revisionId !== revision.revisionId || source.revision.generation !== revision.generation) {
+      throw new BadRequest('The app changed during review. Please request phone sharing again.');
+    }
+    // The owner stream alone receives the URL. The tool waits for verified readiness, not Metro exit.
+    await openPhonePreview(id, signal, () => {}, undefined, { approved: { action, source } });
+    return { status: expo.phone.status(id) };
+  }
+
+  async function openPhonePreview(id: string, signal: AbortSignal, send: (url: string, revision: string, notice?: string) => void,
+    lastGood?: string, { approved, session }: { approved?: { action: 'start' | 'restart'; source: WorkspaceSource }; session?: number } = {}) {
     let source: WorkspaceSource | undefined;
-    await expo.phone.open({ id, signal, send(url, notice) {
+    await expo.phone.open({ id, signal, assistant: approved?.action,
+      joinShare: !approved && !lastGood ? { session, send } : undefined,
+      onEnd: approved ? () => onChanged(id) : undefined,
+      send(url, notice) {
       // Metro publishes only after both native bundles have compiled.
       if (!source) throw new BadRequest('No phone source was staged.');
       if (!lastGood) projects.rememberPhone(id, source.revision.revisionId, source.files);
@@ -1136,7 +1204,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }, async prepare(signal) {
       const app = await apps.summary(id);
       if (!summaryFaces(app).mobile) throw new BadRequest('This app does not use Expo.');
-      source = await projects.readSource(id, signal);
+      source = approved?.source ?? await projects.readSource(id, signal);
       const previous = lastGood && projects.lastPhone(id);
       if (lastGood && (!previous || lastGood !== previous.revision)) throw new BadRequest('That checked phone version is no longer available.');
       const files = previous ? previous.files : source.files;
@@ -1160,7 +1228,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const previous = projects.lastPhone(id);
       return failed && !failed.ok && previous && previous.revision !== failed.revision ? previous.revision : undefined;
     },
-    checkedPhoneRevision: expo.phone.checkedRevision, liveMetro: expo.phone.liveMetro,
+    checkedPhoneRevision: expo.phone.checkedRevision, assistantPhoneSession: expo.phone.assistantSession, liveMetro: expo.phone.liveMetro,
     stopPhonePreview: (id: string) => stopLivePhonePreview(expo.phone, id),
     engineToolCatalog: (workspace: boolean, appEntries?: boolean, repair?: boolean) =>
       [...engineToolCatalog(workspace, appEntries, !!readMemorySnapshot),

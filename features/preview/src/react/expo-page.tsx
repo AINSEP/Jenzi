@@ -186,6 +186,7 @@ function ExpoPhoneBody({ app, host }: { app: PreviewApp; host: PreviewHost }) {
       <li>Scan the QR code below: from Expo Go on Android, or with the Camera app on iPhone. It opens this app in Expo Go.</li>
     </ol>
     <PhonePreview setupPending={preview.setupPending} sourceRevision={preview.sourceRevision} startPhone={host.startPhone} key={app.id} id={app.id} surface="expo" showStatus needsExpoSdk={preview.needsExpoSdk}
+      assistantPhoneSession={preview.assistantPhoneSession}
       autoStart={!preview.updating} />
   </>;
 }

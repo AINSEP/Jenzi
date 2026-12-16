@@ -14,11 +14,12 @@ const ownerStopped = new Set<string>();
  * (owner 12-10: an Expo app's phone panel shows the QR without a click). After Stop it stays off until asked again,
  * even when the panel remounts. `surface` scopes that Stop: the Expo page is its own, deliberate request.
  */
-export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'], autoStart = false, surface = 'preview') {
+export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'], autoStart = false, surface = 'preview', assistantSession?: number) {
   const stopKey = surface + ':' + id;
   const [preview, setPreview] = useState<PhonePreview>({ state: 'idle' });
   const current = useRef<AbortController | null>(null);
   const autoStarted = useRef(false);
+  const attached = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     const disconnect = () => {
@@ -30,12 +31,12 @@ export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'
     return () => {
       window.removeEventListener('pagehide', pageHide);
       // A start cut off by an unmount (or React's dev double-run of effects) was not the owner's Stop: let it auto-start again.
-      if (current.current) { autoStarted.current = false; setPreview({ state: 'idle' }); }
+      if (current.current) { autoStarted.current = false; attached.current = undefined; setPreview({ state: 'idle' }); }
       disconnect();
     };
   }, [id]);
 
-  async function open(lastGood?: string) {
+  async function open(lastGood?: string, session?: number) {
     if (current.current) return;
     ownerStopped.delete(stopKey);
     const controller = new AbortController();
@@ -44,18 +45,22 @@ export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'
     setPreview({ state: 'starting' });
     let started = false;
     try {
-      const body = await startPhone(id, signal, lastGood);
+      const body = await startPhone(id, signal, lastGood, session);
       const reader = body.pipeThrough(new TextDecoderStream()).getReader();
       try {
         let pending = '';
         for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
-          if (started || signal.aborted) continue;
+          if (signal.aborted) continue;
           pending += chunk.value;
-          const newline = pending.indexOf('\n');
-          if (newline < 0) continue;
-          const { url, revision, notice } = JSON.parse(pending.slice(0, newline)) as { url: string; revision: string; notice?: string };
-          started = true;
-          if (!signal.aborted) setPreview({ state: 'ready', url, revision, previous: lastGood, notice });
+          const lines = pending.split('\n');
+          pending = lines.pop()!;
+          for (const line of lines) {
+            if (!line) continue;
+            const { url, revision, notice, session: share } = JSON.parse(line);
+            started = true;
+            if (share) attached.current = share;
+            setPreview({ state: 'ready', url, revision, previous: lastGood, notice });
+          }
         }
       } finally { reader.releaseLock(); }
       if (!signal.aborted) setPreview({ state: 'stopped', message: stopped });
@@ -71,10 +76,20 @@ export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'
   }
 
   useEffect(() => {
+    // A new owner-approved share can arrive while this panel is already open.
+    // Attach only to that session, never start another one from a stale event.
+    if (assistantSession !== undefined) {
+      if (!current.current && attached.current !== assistantSession) {
+        attached.current = assistantSession;
+        autoStarted.current = true;
+        void open(undefined, assistantSession);
+      }
+      return;
+    }
     if (!autoStart || autoStarted.current || ownerStopped.has(stopKey)) return;
     autoStarted.current = true;
     void open();
-  }, [autoStart, stopKey]);
+  }, [autoStart, stopKey, assistantSession, preview.state]);
 
   function close() {
     ownerStopped.add(stopKey);

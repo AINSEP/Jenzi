@@ -33,10 +33,10 @@ export const previewHost: PreviewHost = {
   listApps: signal => invoke('apps.list', {}, signal),
   workspacePath,
   desktop: () => window.jenziPreview,
-  async startPhone(id, signal, lastGood) {
+  async startPhone(id, signal, lastGood, session) {
     const reply = await fetch('/api/tools/call', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tool: phonePreviewOperation, input: { id, lastGood } }), signal,
+      body: JSON.stringify({ tool: phonePreviewOperation, input: { id, lastGood, session } }), signal,
     });
     if (!reply.ok) {
       const body = await reply.json();

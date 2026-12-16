@@ -97,6 +97,7 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
   }
 
   return { linked, phone, installed, installApproved, goModules, sharedPackages, openView: cache.openView, restoreReact: cache.restoreReact, removeApp, async close() {
+    await phone.close();
     await linked.close();
     shutdown.abort();
     await cache.close();

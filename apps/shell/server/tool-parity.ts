@@ -20,7 +20,8 @@ export type UiOnlyControl =
   | 'skills.set_enabled' | 'skills.remove'
   | 'external_mcp.open' | 'external_mcp.list' | 'external_mcp.save' | 'external_mcp.probe'
   | 'external_mcp.admissions' | 'external_mcp.set_access' | 'external_mcp.remove';
-type DelegatedOnlyOperation = 'workspace.add_package' | 'workspace.delete_files' | 'apps.move_feature';
+type DelegatedOnlyOperation = 'workspace.add_package' | 'workspace.list_packages' | 'workspace.update_package'
+  | 'workspace.remove_package' | 'workspace.delete_files' | 'apps.move_feature';
 
 type Entry = { tool: string } | { exempt: ExemptKind; reason: string };
 const chat = { exempt: 'owner-chat', reason: 'Manages the owner’s conversations.' } as const;
@@ -163,7 +164,7 @@ export const parity = {
   'shell.pop_out': { exempt: 'ui-layout', reason: 'Places an existing pane in another window.' },
   'shell.sidebar': { exempt: 'ui-layout', reason: 'Changes only the shell layout.' },
   'workspace.phone_panel': { tool: 'workspace.phone_qr' },
-  [phonePreviewOperation]: { exempt: 'owner-input', reason: 'The owner starts LAN sharing from the Preview control.' },
+  [phonePreviewOperation]: { exempt: 'owner-input', reason: 'Only the owner panel receives the live LAN URL. Assistant starts need owner approval.' },
   'workspace.preview_status': { tool: 'workspace.preview_status' },
   'workspace.undo': { tool: 'workspace.undo_turn' },
   'workspace.undo_turn': { tool: 'workspace.undo_turn' },
@@ -175,6 +176,9 @@ export const parity = {
   'terminal.events': transport,
   'workspace.confirmation_answer': { exempt: 'owner-approval', reason: 'Records the owner’s one-time answer in the calling window.' },
   'workspace.add_package': { tool: 'workspace.add_package' },
+  'workspace.list_packages': { tool: 'workspace.list_packages' },
+  'workspace.update_package': { tool: 'workspace.update_package' },
+  'workspace.remove_package': { tool: 'workspace.remove_package' },
   'workspace.delete_files': { tool: 'workspace.delete_files' },
   'design.board.list': { tool: 'design.board.list' },
   'design.board.create': { tool: 'design.board.create' },
