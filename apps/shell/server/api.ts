@@ -402,8 +402,12 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
       const preview = await projects.dispatch('workspace.preview', { id }, signal);
       const artifact: PreviewArtifact | null = preview.artifact;
       const url = artifact && 'webUrl' in artifact ? artifact.webUrl : undefined;
+      // Removal can race this read. Keep the answer so the open frame can still retire.
+      const source = await projects.readSource(id, signal).catch(() => undefined);
       const leaseVersion = await view.lease.offer(url, signal);
-      const react = artifact && 'html' in artifact ? artifact : undefined;
+      // Vue also renders HTML. Sending it through the React restart cache rejects the
+      // acknowledgement before the shown frame can own a runtime repair offer.
+      const react = artifact && 'html' in artifact && source?.platform !== 'vue' ? artifact : undefined;
       if (react) {
         if (view.lastReactOffer !== undefined && view.shown?.version !== view.lastReactOffer) view.offers.delete(view.lastReactOffer);
         view.lastReactOffer = leaseVersion;
@@ -411,9 +415,7 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
       view.offers.set(leaseVersion, { revision: artifact?.revision,
         key: artifact?.key, react,
         linked: artifact ? projects.linkedMarker(artifact) : undefined, reportsErrors: Boolean(artifact) });
-      // The app can be removed between the preview answer and this read. Keep the
-      // answer (possibly artifact: null) so the open frame can still retire.
-      const sourceRevision = (await projects.readSource(id, signal).catch(() => undefined))?.revision.revisionId;
+      const sourceRevision = source?.revision.revisionId;
       return { ...preview, leaseVersion, sourceRevision, assistantPhoneSession: projects.assistantPhoneSession(id) };
     }
     const version = input.leaseVersion;
