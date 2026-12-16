@@ -4,6 +4,7 @@ import { redactSecrets, ToolInputError, ToolInputNormalizationError } from '@jin
 import { withFileLock } from '@jini-ai/platform/fs';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import { expoDependencies } from './starter.ts';
+import { appLock, appManifest, removeSharedPackages } from './shared-package-tree.ts';
 
 const registryName = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
 const exactVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
@@ -84,10 +85,10 @@ function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
-async function verifyPackageLock(staging: string, name: string, registry: string) {
-  const lock: unknown = await readFile(join(staging, 'package-lock.json'), 'utf8')
-    .then(text => JSON.parse(text)).catch(() => undefined);
-  if (!record(lock) || !record(lock.packages) || !Object.hasOwn(lock.packages, 'node_modules/' + name)) {
+function verifyPackageLock(text: string, registry: string, name?: string) {
+  let lock: unknown;
+  try { lock = JSON.parse(text); } catch { /* Report an invalid npm tree below. */ }
+  if (!record(lock) || !record(lock.packages) || (name !== undefined && !Object.hasOwn(lock.packages, 'node_modules/' + name))) {
     throw new ToolInputError({ message: 'npm did not write a preview package lockfile with a verifiable package tree.' });
   }
   const packages = lock.packages;
@@ -128,7 +129,9 @@ async function verifyPackageLock(staging: string, name: string, registry: string
 /** Stage npm with app-local config/cache. Publish only a verified dependency
  * tree, preserving the previous install on failure. */
 export function installPackage(app: string, { name, version }: ReturnType<typeof packageRequest>, registry: string, signal: AbortSignal,
-  { skipPeers = false } = {}): Promise<{ name: string; version: string }> {
+  shared?: Readonly<Record<string, string>>): Promise<{ name: string; version: string; shared?: true }> {
+  signal.throwIfAborted();
+  if (shared && Object.hasOwn(shared, name)) return Promise.resolve({ name, version: shared[name]!, shared: true });
   const live = join(app, 'deps');
   const staging = live + '.tmp';
   const previous = live + '.previous';
@@ -142,23 +145,31 @@ export function installPackage(app: string, { name, version }: ReturnType<typeof
     await rm(staging, { recursive: true, force: true });
     await mkdir(staging);
     try {
-      await writeFile(join(staging, 'package.json'), manifest ?? JSON.stringify({ name: 'jenzi-preview-deps', private: true }));
+      const source = manifest ?? JSON.stringify({ name: 'jenzi-preview-deps', private: true });
+      await writeFile(join(staging, 'package.json'), shared ? appManifest(source, shared) : source);
       const lock = await readIfPresent(join(live, 'package-lock.json'));
-      if (lock !== undefined) await writeFile(join(staging, 'package-lock.json'), lock);
+      if (lock !== undefined) {
+        const retained = shared ? appLock(lock, shared).text : lock;
+        // An older lock can refer to another registry. Check it before npm follows any saved URLs.
+        verifyPackageLock(retained, registry);
+        await writeFile(join(staging, 'package-lock.json'), retained);
+      }
       const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^npm_config_/i.test(key)));
       const result = await execFileBuffered('npm', [
         'install', '--ignore-scripts', '--no-audit', '--no-fund', '--save-exact', '--global=false',
         '--registry', registry, '--cache', join(staging, '.npm-cache'),
         '--userconfig', join(staging, '.npmrc-user'), '--globalconfig', join(staging, '.npmrc-global'),
-        // A phone app's React, React Native and Expo come from the shared SDK, so its packages do not bring their own.
-        ...skipPeers ? ['--legacy-peer-deps'] : [], '--', name + '@' + (version ?? 'latest'),
+        '--', name + '@' + (version ?? 'latest'),
       ], { cwd: staging, env, signal, timeout: 90_000 });
       signal.throwIfAborted();
       if (!result.ok) {
         const detail = result.code === 'ENOENT' ? 'Make npm available on PATH.' : redactSecrets({ input: result.stderr }).slice(-800);
         throw new ToolInputError({ message: 'Could not install the preview package. ' + detail });
       }
-      await verifyPackageLock(staging, name, registry);
+      // Check the entire registry graph before dropping SDK nodes. Ordinary npm peers stay installed.
+      const verified = await readIfPresent(join(staging, 'package-lock.json')) ?? '';
+      verifyPackageLock(verified, registry, name);
+      if (shared) await removeSharedPackages(staging, verified, shared);
       const saved = JSON.parse(await readFile(join(staging, 'package.json'), 'utf8'));
       const installed = JSON.parse(await readFile(join(staging, 'node_modules', name, 'package.json'), 'utf8'));
       const pinned = installed.version;

@@ -125,6 +125,11 @@ jobs:
           cache-dependency-path: examples/linked-task-list/package-lock.json
       # Same flags Jenzi uses when it installs the starter's packages for a preview.
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify the offline Expo Go catalog against the installed shell SDK version
+        run: |
+          node --input-type=module -e "import { expoDependencies } from '../../apps/shell/server/starter.ts'; import expo from './node_modules/expo/package.json' with { type: 'json' }; if (expoDependencies.expo !== expo.version) throw Error('Jenzi and linked starter Expo SDK versions differ')"
+          cmp node_modules/expo/bundledNativeModules.json ../../features/preview/src/server/assets/expo/bundledNativeModules.json
+          cmp node_modules/expo/LICENSE ../../features/preview/src/server/assets/expo/LICENSE
       - name: Run the linked starter's code checks with its locked dev dependencies
         run: npm run check
       - name: Type-check core, web and mobile (tsrs)

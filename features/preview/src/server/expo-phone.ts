@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 type Files = Record<string, string>;
 import type { MetroChild, PhoneBuild } from './expo-phone-lan.ts';
 import type { PreviewPhoneRunner } from './expo-host.ts';
+import { sdkPackages } from './expo-go-modules.ts';
 import { linkedMetroConfig } from './linked.ts';
 
 type LinkedPhone = { files: Files; modules: string; metroConfig: string; mobile: string; board: NonNullable<PhoneBuild['board']> };
@@ -10,8 +11,46 @@ type LinkedPhone = { files: Files; modules: string; metroConfig: string; mobile:
 /** A Mobile app on Both's layout (spec web-mobile-both, slice 2b): the phone face in mobile/, shared code in core/. */
 const faces = { core: 'core', mobile: 'mobile' };
 
-export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone, expoAppFiles, expoFacesFiles = {} }: {
+/** Generated slugs must identify a project across renames, including copies of the linked
+ * Fieldnotes template. Keep explicit app settings and change only the staged JSON.
+ */
+function phoneSettings(source: string, starter: string | undefined, name: string, id: string) {
+  const config = JSON.parse(source);
+  const settings = config.expo ?? config;
+  const defaults = starter ? JSON.parse(starter).expo : { slug: 'jenzi-fieldnotes' };
+  if (!settings.name || settings.name === defaults?.name) settings.name = name;
+  if (!settings.slug || settings.slug === defaults?.slug) settings.slug = 'jenzi-' + id;
+  return JSON.stringify(config);
+}
+
+/** Metro searches the importer's ancestors before nodeModulesPaths. Pin only SDK packages, including
+ * subpaths, so a nested app dependency and Expo UI cannot load different native runtimes. Retain the
+ * existing resolver for shared-core checks and for Metro's ordinary platform and package exports logic.
+ */
+function phoneResolver(sdkNames: string[], root: string) {
+  return `
+const sdkNames = new Set(${JSON.stringify(sdkNames)});
+const sdkModules = config.resolver.nodeModulesPaths[0];
+const appModulesPath = require('node:path').resolve(__dirname, '${root}app_modules');
+if (require('node:fs').existsSync(appModulesPath)) {
+  const appModules = require('node:fs').realpathSync(appModulesPath);
+  config.watchFolders.push(appModules);
+  config.resolver.nodeModulesPaths.unshift(appModules);
+}
+const resolvePhone = config.resolver.resolveRequest;
+config.resolver.resolveRequest = (context, name, platform) => {
+  const [first, second] = name.split('/', 2);
+  const pkg = first.startsWith('@') ? first + '/' + second : first;
+  const lookup = sdkNames.has(pkg) ? { ...context, disableHierarchicalLookup: true,
+    nodeModulesPaths: [sdkModules], extraNodeModules: undefined } : context;
+  return (resolvePhone ?? context.resolveRequest)(lookup, name, platform);
+};
+`;
+}
+
+export function createPhonePreview({ dataDir, expoModules, expoDependencies, metroConfig, runPhone, expoAppFiles, expoFacesFiles = {} }: {
   dataDir: string; expoModules: string; metroConfig: string; runPhone: PreviewPhoneRunner; expoAppFiles: Files;
+  expoDependencies?: Readonly<Record<string, string>>;
   /** The faces layout's pinned package.json, mobile/package.json, mobile/app.json and mobile/index.js. */
   expoFacesFiles?: Files;
 }) {
@@ -67,13 +106,12 @@ export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone
         const modules = linked?.modules ?? expoModules;
         const scaffold = onFaces ? expoFacesFiles : expoAppFiles;
         // The app's own files win: its app.json (plugins, permissions, scheme, icons), package.json (main, e.g.
-        // expo-router/entry) and index.js. The scaffold only fills what the app does not have. Docs stay out.
+        // expo-router/entry) and index.js. Keep Markdown assets while excluding project documentation.
         const projectFiles = linked ? linked.files : {
-          ...scaffold, ...Object.fromEntries(Object.entries(files).filter(([path]) => !/\.md$/i.test(path))),
+          ...scaffold, ...Object.fromEntries(Object.entries(files).filter(([path]) =>
+            !/\.md$/i.test(path) || path.startsWith(face + 'assets/'))),
         };
-        const config = JSON.parse(projectFiles[appPath] ?? scaffold[appPath]!);
-        config.expo ??= {};
-        if (!config.expo.name || config.expo.name === JSON.parse(scaffold[appPath]!).expo?.name) config.expo.name = app.name;
+        const settings = phoneSettings(projectFiles[appPath]!, linked ? undefined : scaffold[appPath], app.name, id);
         // A classic entry (src/App.tsx) or an expo-router app (app/ routes) both run.
         if (!projectFiles[face + 'src/App.tsx'] && !Object.keys(projectFiles).some(path => path.startsWith(face + 'app/'))) {
           throw new Error('Build an Expo app in this workspace before opening the phone preview.');
@@ -82,12 +120,8 @@ export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone
         const metro = linked ? linked.metroConfig + '\n' : (onFaces ? linkedMetroConfig(faces) : metroConfig + '\n'
           + "const phoneModules = require('node:fs').realpathSync(resolve(__dirname, 'node_modules'));\n"
           + 'config.watchFolders = [phoneModules]; config.resolver.nodeModulesPaths = [phoneModules];\n')
-          // The app's own packages come first, then the shared Expo SDK. React and Expo stay single copies: the app
-          // install skips peers, so they always resolve from the SDK.
-          + `const appModulesPath = require('node:path').resolve(__dirname, '${face ? '../' : ''}app_modules');\n`
-          + "if (require('node:fs').existsSync(appModulesPath)) { const appModules = require('node:fs').realpathSync(appModulesPath);\n"
-          + '  config.watchFolders.push(appModules); config.resolver.nodeModulesPaths.unshift(appModules); }\n';
-        const staged = { ...projectFiles, [appPath]: JSON.stringify(config), [configPath]: metro };
+          + phoneResolver(Object.keys(await sdkPackages(expoModules, expoDependencies)), face ? '../' : '');
+        const staged = { ...projectFiles, [appPath]: settings, [configPath]: metro };
         // A pre-ports Web app may have no shared files yet. Metro requires every watch folder to exist.
         if (onFaces) await mkdir(join(root, faces.core), { recursive: true });
         await symlink(modules, join(root, 'node_modules'), 'dir');

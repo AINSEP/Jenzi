@@ -1,9 +1,9 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import type { ExpoHost, PreviewPortPlan } from './expo-host.ts';
 import { createExpoCache, dependenciesInstalled, exists, expoRegistry, waitForExpoLock } from './expo-cache.ts';
-import { expoGoDependencies, readBundledModules } from './expo-go-modules.ts';
+import { expoGoDependencies, readBundledModules, sdkPackages } from './expo-go-modules.ts';
 import { createPhonePreview } from './expo-phone.ts';
 import { createLinkedPreview, type LinkedPreviewListeners } from './linked.ts';
 type Files = Record<string, string>;
@@ -25,7 +25,8 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
   const sdk = join(work, 'sdk-' + expoDependencies.expo);
   const cache = createExpoCache(work, isAppId, hostPorts.shellStaticRoot);
   const linked = createLinkedPreview({ dataDir, shellOrigin, cache, portPlan, listeners: linkedPreview, expoVersion: expoDependencies.expo, host: hostPorts });
-  const phone = createPhonePreview({ dataDir, expoModules: join(sdk, 'node_modules'), metroConfig, runPhone, expoAppFiles, expoFacesFiles });
+  const phone = createPhonePreview({ dataDir, expoModules: join(sdk, 'node_modules'), expoDependencies,
+    metroConfig, runPhone, expoAppFiles, expoFacesFiles });
   const shutdown = new AbortController();
 
   const marker = join(sdk, '.installed');
@@ -36,11 +37,19 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
     const bundled = await readBundledModules(nodeModules);
     return new Set(bundled === undefined ? [] : Object.keys(expoGoDependencies(bundled, core)));
   }
-  /** The version range the staged SDK lists for a package (what `npx expo install` would pick), if it lists one. */
-  async function sdkRange(name: string): Promise<string | undefined> {
-    const bundled = await readBundledModules(nodeModules);
-    const range = bundled && typeof bundled === 'object' ? (bundled as Record<string, unknown>)[name] : undefined;
-    return typeof range === 'string' ? range : undefined;
+  /** Report installed versions for requested packages and keep the catalog ranges until setup. */
+  async function sharedPackages(names: readonly string[]) {
+    const packages = await sdkPackages(nodeModules, expoDependencies);
+    for (const name of names) {
+      if (!Object.hasOwn(packages, name)) continue;
+      try {
+        const { version } = JSON.parse(await readFile(join(nodeModules, name, 'package.json'), 'utf8'));
+        if (typeof version === 'string' && version) packages[name] = version;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
+    }
+    return packages;
   }
   const installed = async () => await exists(marker) && await exists(join(nodeModules, 'expo', 'bin', 'cli'))
     && dependenciesInstalled(nodeModules, [...core, ...await goModules()]);
@@ -87,7 +96,7 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
     }
   }
 
-  return { linked, phone, installed, installApproved, goModules, sdkRange, openView: cache.openView, restoreReact: cache.restoreReact, removeApp, async close() {
+  return { linked, phone, installed, installApproved, goModules, sharedPackages, openView: cache.openView, restoreReact: cache.restoreReact, removeApp, async close() {
     await linked.close();
     shutdown.abort();
     await cache.close();

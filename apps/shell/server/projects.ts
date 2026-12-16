@@ -534,25 +534,24 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
 
   /** Install a registry package into this app's deps. Web previews bundle from there; the phone preview resolves there first. */
   async function addPackage(id: string, request: ReturnType<typeof packageRequest>, registry: string, signal: AbortSignal,
-    sdkRange: (name: string) => Promise<string | undefined> = async () => undefined) {
+    sharedPackages: (names: readonly string[]) => Promise<Record<string, string>>) {
     if (writes.has(id)) throw new ToolInputError({ message: 'Wait for the current workspace write to finish.' });
     const building = preview.pendingBuild(id);
-    let pinned: { name: string; version: string } | undefined;
+    let pinned: Awaited<ReturnType<typeof installPackage>> | undefined;
     const writing = Promise.resolve().then(async () => {
       if (building) await waitForWork(building.catch(() => {}), signal);
       const app = await summary(id);
       const faces = summaryFaces(app);
       const refusal = packageRefusal(request.name, { platform: app.platform, faces });
       if (refusal) throw new ToolInputError({ message: refusal });
-      // As `npx expo install` does: a phone app takes the version its Expo SDK lists, unless the AI asked for one.
-      const version = request.version ?? (faces.mobile ? await sdkRange(request.name) : undefined);
-      pinned = await installPackage(location(id), { ...request, version }, registry, signal, { skipPeers: faces.mobile });
-      preview.invalidate(id);
+      const shared = faces.mobile ? await sharedPackages([request.name]) : undefined;
+      pinned = await installPackage(location(id), request, registry, signal, shared);
+      if (!pinned.shared) preview.invalidate(id);
     });
     writes.set(id, writing);
     try { await writing; }
     finally { writes.delete(id); }
-    onChanged(id);
+    if (!pinned!.shared) onChanged(id);
     return pinned!;
   }
 

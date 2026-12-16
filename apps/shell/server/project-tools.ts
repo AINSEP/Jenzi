@@ -858,7 +858,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         packages: await dependencyPins(join(apps.location(workspace.id), 'deps')) });
     }
     if (tool === 'expo.dev_build_status') return expoBuild.status({ id: workspace.id, signal });
-    if (tool === 'workspace.add_package') return projects.addPackage(workspace.id, packageRequest(args), packageRegistry(registry), signal, expo.sdkRange);
+    if (tool === 'workspace.add_package') return projects.addPackage(workspace.id, packageRequest(args), packageRegistry(registry), signal, expo.sharedPackages);
     if (tool === 'apps.move_feature') return extractFeature(input, workspace, scope, signal);
     if (tool === 'apps.add_face') {
       if (args.id !== undefined && args.id !== workspace.id) throw new BadRequest('Open this app before adding a face.');

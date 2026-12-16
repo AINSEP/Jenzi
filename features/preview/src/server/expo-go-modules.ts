@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import published from './assets/expo/bundledNativeModules.json' with { type: 'json' };
 
 /**
  * The shared phone SDK cache: every package the SDK's own expo/bundledNativeModules.json lists, at the versions it lists
@@ -23,6 +24,13 @@ export async function readBundledModules(nodeModules: string): Promise<unknown> 
     if ((error as NodeJS.ErrnoException).code === 'ENOENT' || error instanceof SyntaxError) return undefined;
     throw error;
   }
+}
+
+/** A phone may add packages before the owner downloads Expo. The linked-starter CI job checks
+ * the offline copy against the exact expo package. After setup the SDK's own catalog wins. */
+export async function sdkPackages(nodeModules: string, core: Readonly<Record<string, string>> = {}): Promise<Record<string, string>> {
+  const bundled = await readBundledModules(nodeModules);
+  return { ...expoGoDependencies(bundled ?? published, Object.keys(core)), ...core };
 }
 
 /**

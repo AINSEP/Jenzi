@@ -40,11 +40,11 @@ it.each(['src', 'faces'] as const)('resolves Expo Go packages to one SDK copy fr
   const sdk = join(dataDir, 'expo', 'sdk-58.1.1', 'node_modules');
   const appModules = join(dataDir, 'deps', 'node_modules');
   const bundled = { 'react-native-worklets': '~1.0.0', 'react-native-reanimated': '~2.0.0', '@fixture/new-native': '~3.0.0' };
-  const imports = ['react-native-worklets', 'react-native-worklets/runtime', 'react-native-reanimated',
+  const imports = ['react-native-worklets', 'react-native-worklets/runtime', 'react-native-reanimated', 'react', 'react/jsx-runtime',
     '@fixture/new-native', '@fixture/new-native/runtime'];
   const unexpected = () => { throw new Error('Phone staging must not start a server'); };
   const preview = createExpoPreview(dataDir, 'http://127.0.0.1:5410', { bind: unexpected }, {
-    expoDependencies: { expo: '58.1.1' }, expoAppFiles: { 'app.json': '{"expo":{}}' },
+    expoDependencies: { expo: '58.1.1', react: '19.3.0' }, expoAppFiles: { 'app.json': '{"expo":{}}' },
     expoFacesFiles: { 'mobile/app.json': '{"expo":{}}' },
   }, {
     linkedTemplate: dataDir, linkedWebModules: sdk, isAppId: () => true,
@@ -79,13 +79,15 @@ it.each(['src', 'faces'] as const)('resolves Expo Go packages to one SDK copy fr
     await put(sdk, 'expo/bundledNativeModules.json', JSON.stringify(bundled));
     await put(sdk, '@expo/ui/index.js');
     await put(appModules, 'consumer/index.js');
-    for (const dir of [sdk, appModules]) {
+    for (const dir of [sdk, appModules, join(appModules, 'consumer/node_modules')]) {
       for (const name of Object.keys(bundled)) {
         await put(dir, name + '/package.json', JSON.stringify({ name, main: 'index.js' }));
       }
-      for (const name of [...imports, 'react-native-worklets-extra', '@fixture/new-native-extra']) {
-        await put(dir, name + '/index.js');
-      }
+      for (const name of imports) await put(dir, name + '/index.js');
+    }
+    for (const name of ['react-native-worklets-extra', '@fixture/new-native-extra']) {
+      await put(sdk, name + '/index.js');
+      await put(appModules, name + '/index.js');
     }
     const entry = layout === 'faces' ? 'mobile/src/App.tsx' : 'src/App.tsx';
     const sent: string[] = [];
