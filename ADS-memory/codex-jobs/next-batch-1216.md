@@ -37,7 +37,7 @@ Owner 12-16: adding Kuinetic to Stillwave raised five approval popups in a row, 
 ## 4. Chat edits never reach the phone (no fast refresh)
 Owner 12-16: an edit made in chat should show up on the phone by itself. Today it never does.
 - Why the files are stale: `stage()` in features/preview/src/server/expo-phone.ts copies the app once at start into workspace/expo/phone/session-*/. mobile/, web/ and core/ are real copies, not links, and nothing copies later revisions in.
-- Why it wouldn't reload anyway (check against Expo docs and CLI source): features/preview/src/server/expo-phone-lan.ts:173 starts `expo start` with `CI: '1'`. Expo's CI mode turns off Metro's watching and reloads. stdin is already ignored (:179), so CI=1 isn't needed to keep it non-interactive.
+- Why it wouldn't reload anyway (confirmed in Expo's CLI: @expo/cli build/src/start/server/metro/instantiateMetro.js:636-639, `isWatchEnabled()` returns `!env.CI` and logs "Metro is running in CI mode, reloads are disabled"): features/preview/src/server/expo-phone-lan.ts:173 starts `expo start` with `CI: '1'`. Expo's CI mode turns off Metro's watching and reloads. stdin is already ignored (:179), so CI=1 isn't needed to keep it non-interactive.
 - Today's UI workaround: phone-preview.tsx:24-49 shows "Earlier version in Expo Go" and a "Restart phone preview" button.
 - Fix: write each new revision's changed files (and deletes) into the running session folder, and run Metro with watching on. Keep the "Earlier version" banner only as a fallback.
 - Failing test first: start the phone preview, change one screen file through the assistant, and assert Metro serves the new bundle text with no restart.
