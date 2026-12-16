@@ -1,19 +1,19 @@
 import { expect, test, vi } from 'vitest';
-import { defaultTurnLimitMinutes, startTurnWatchdog, turnLimitMs, whileToolRuns } from '../server/turn-limit';
+import { startTurnWatchdog, turnLimitMs, whileToolRuns } from '../server/turn-limit';
 
-test('a chat turn is limited to 30 minutes by default', () => {
-  expect(defaultTurnLimitMinutes).toBe(30);
-  expect(turnLimitMs({})).toBe(30 * 60_000);
+test('active work has no absolute cutoff unless the owner sets one', () => {
+  expect(turnLimitMs({})).toBeUndefined();
+  expect(turnLimitMs({ JENZI_TURN_LIMIT_MINUTES: '30' })).toBe(30 * 60_000);
 });
 
-test('JENZI_TURN_LIMIT_MINUTES sets the limit and bad values fall back to the default', () => {
+test('JENZI_TURN_LIMIT_MINUTES sets the limit and malformed explicit values keep the bounded fallback', () => {
   expect(turnLimitMs({ JENZI_TURN_LIMIT_MINUTES: '45' })).toBe(45 * 60_000);
   for (const bad of ['', '0', '-3', 'abc', 'NaN', '1e9']) expect(turnLimitMs({ JENZI_TURN_LIMIT_MINUTES: bad })).toBe(30 * 60_000);
 });
 
 test('progress extends the idle window but cannot move the absolute turn deadline', () => {
   vi.useFakeTimers();
-  const turn = startTurnWatchdog({ requestSignal: new AbortController().signal, turnLimit: turnLimitMs({}) });
+  const turn = startTurnWatchdog({ requestSignal: new AbortController().signal, turnLimit: turnLimitMs({ JENZI_TURN_LIMIT_MINUTES: '30' }) });
   try {
     for (let minute = 1; minute < 30; minute++) {
       vi.advanceTimersByTime(60_000);

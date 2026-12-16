@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { ToolInputError } from '@jini-ai/core';
 import type { ConfirmationSurfaceSpec } from '@jini-ai/ui/mcp-ui/surfaces';
 import { cloudflareTarget, pagesRegistry, saveCloudflareCredential, type CloudflareSecrets } from './cloudflare.ts';
-import type { SavedWeb } from './pages-artifact.ts';
+import { maxCompiledPageBytes, type SavedWeb } from './pages-artifact.ts';
 import { createPagesPublisher } from './publish.ts';
 import type { CloudflareStatus, SourcePushReceipt } from '../receipt.ts';
 import { createShippingGitHub, shippingProviders, slot, type ProviderId, type ShippingTransport } from './github.ts';
@@ -243,7 +243,7 @@ export function createShippingOperations(ports: ShippingPorts) {
     const { connection, secretId, site } = await pagesConnection(id, signal);
     const tip = await site.inspect();
     const { html, revision } = await readSource(id, signal, true);
-    if (!html || Buffer.byteLength(html) > 4 * 1024 * 1024) return refuse('Build a web page no larger than 4 MiB first.');
+    if (!html || Buffer.byteLength(html) > maxCompiledPageBytes) return refuse('Build a web page no larger than 8 MiB first.');
     const digest = createHash('sha256').update(html).digest('hex');
     return { site, html, content: { repository: connection.repository, revision, tip, digest, url: site.url,
       credentialId: connection.id, secretId, savedAt: connection.savedAt } };
