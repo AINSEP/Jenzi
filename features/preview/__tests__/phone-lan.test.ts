@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runPhonePreview } from '../src/server/expo-phone-lan.ts';
 
 // A stand-in for `expo start --lan`: Metro on every interface, answering any path and logging what it got.
@@ -35,7 +35,12 @@ createServer((req, res) => {
     return res.end(JSON.stringify({ type: 'UnableToResolveError', message: 'Unable to resolve module ./Missing from src/App.tsx' }));
   }
   res.end(bundle ? '__d(function bundle(){});' : 'metro');
-}).listen(port, '0.0.0.0', () => console.log('Waiting on http://localhost:' + port));
+}).listen(port, '0.0.0.0', () => {
+  console.log('Waiting on http://localhost:' + port);
+  // What Expo Go forwards from the phone: a red-box error and a console line that carries a secret.
+  console.error('ERROR  [TypeError: Cannot read property \'play\' of undefined] (android) at PlayButton');
+  console.log('LOG  (android) sign-in used token ghp_' + 'a'.repeat(36));
+});
 `;
 
 const cleanups: (() => Promise<unknown>)[] = [];
@@ -66,11 +71,12 @@ async function launchPhone(board?: Board, { failingBundle, hostLogin = () => und
   if (failingBundle) await writeFile(join(cwd, 'bundle-fails.txt'), failingBundle);
   const controller = new AbortController();
   const roles: string[] = [];
+  const logged: string[] = [];
   const notices: (string | undefined)[] = [];
   let sent!: (url: string) => void;
   const qr = new Promise<string>((resolve) => { sent = resolve; });
   const run = runPhonePreview({
-    signal: controller.signal, listenTcp, hostLogin, verifyLogin, send: (url: string, notice?: string) => { notices.push(notice); sent(url); },
+    signal: controller.signal, listenTcp, hostLogin, onLog: (text: string) => logged.push(text), verifyLogin, send: (url: string, notice?: string) => { notices.push(notice); sent(url); },
     portPlan: { bind: async <T,>(role: string, start: (port: number) => T | Promise<T>) => {
       roles.push(role);
       const port = await freePort();
@@ -80,18 +86,25 @@ async function launchPhone(board?: Board, { failingBundle, hostLogin = () => und
   });
   const stop = async () => { controller.abort(); await run.catch(() => undefined); };
   cleanups.push(async () => { await stop(); await rm(cwd, { recursive: true, force: true }); });
-  return { cwd, roles, run, qr, stop, notices };
+  return { cwd, roles, run, qr, stop, notices, logged };
 }
 
 async function startPhone(board?: Board, options?: Parameters<typeof launchPhone>[1]) {
-  const { cwd, roles, run, qr, stop, notices } = await launchPhone(board, options);
+  const { cwd, roles, run, qr, stop, notices, logged } = await launchPhone(board, options);
   const url = await Promise.race([qr, run.then(() => { throw new Error('The phone preview stopped before it was ready'); })]);
   const started = JSON.parse(await readFile(join(cwd, 'started.json'), 'utf8')) as { argv: string[]; env: Record<string, string | undefined> };
   const requests = async () => (await readFile(join(cwd, 'requests.log'), 'utf8')).split('\n').filter(Boolean);
-  return { url, started, roles, requests, stop, notices };
+  return { url, started, roles, requests, stop, notices, logged };
 }
 
 describe('phone preview on the LAN', () => {
+  // 12-15: dead buttons on Android left no trace, because Metro's output (where Expo Go forwards the phone's
+  // console and red-box errors) was read only when startup failed.
+  it('hands every Metro output chunk, including the phone\'s forwarded errors, to onLog', async () => {
+    const { logged } = await startPhone();
+    await vi.waitFor(() => expect(logged.join('')).toContain("Cannot read property 'play' of undefined] (android)"));
+  }, 30_000);
+
   // iPhone Expo Go only opens a manifest signed by the same Expo account as the phone. Only the real
   // Expo CLI, online and seeing the owner's login, signs it. Android does not care either way.
   it('starts Expo online with the owner\'s own Expo home when the Mac is signed in to Expo', async () => {

@@ -30,7 +30,7 @@ const design = {
   // Only the manifest, licenses and Markdown skills: no MCP or host entry points.
   allowPaths: ['plugin.json', 'skills', 'LICENSE', 'NOTICE'],
 } as const;
-const guide = { pluginId: 'how-jenzi-works', version: '1.12.13' } as const;
+const guide = { pluginId: 'how-jenzi-works', version: '1.12.14' } as const;
 const github = { pluginId: 'github', version: '0.1.0', enabled: true } as const;
 const cloudflare = { pluginId: 'cloudflare-pages', version: '0.1.0', enabled: true } as const;
 export const jiniGuidanceIds = [...jiniPins, design].map(({ pluginId }) => pluginId);

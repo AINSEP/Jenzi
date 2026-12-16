@@ -17,6 +17,9 @@ export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone
 }) {
   type Session = { id: string; signal: AbortSignal; controller: AbortController; ready: boolean; revision?: string; done: Promise<void>; metro?: MetroChild };
   let session: Session | undefined;
+  /** Raw tail of each app's last Metro output; the tool boundary redacts it. Kept after the session ends. */
+  const tails = new Map<string, string>();
+  const tailLimit = 16_000;
 
   async function open({ id, signal: requestSignal, send, prepare }: {
     id: string; signal: AbortSignal; send: (url: string, notice?: string) => void;
@@ -40,9 +43,11 @@ export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone
     const signal = AbortSignal.any([requestSignal, controller.signal]);
     const active: Session = { id, signal, controller, ready: false, done: Promise.resolve() };
     session = active;
+    tails.set(id, '');
     active.done = prepare(signal).then(({ app, files, linked, layout, revision }) => runPhone({
       signal,
       onMetro(child) { active.metro = child; },
+      onLog(chunk) { tails.set(id, ((tails.get(id) ?? '') + chunk).slice(-tailLimit)); },
       send(url, notice) {
         signal.throwIfAborted();
         active.ready = true;
@@ -115,5 +120,7 @@ export function createPhonePreview({ dataDir, expoModules, metroConfig, runPhone
     return session?.id === id && !session.signal.aborted ? session.revision : undefined;
   }
 
-  return { open, status, stop, liveMetro, checkedRevision };
+  const logs = (id: string) => tails.get(id) ?? '';
+
+  return { open, status, stop, liveMetro, checkedRevision, logs };
 }

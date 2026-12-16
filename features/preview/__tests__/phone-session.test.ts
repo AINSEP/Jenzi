@@ -82,3 +82,26 @@ describe('one phone preview at a time', () => {
     await running;
   });
 });
+
+describe('phone logs per app', () => {
+  const chatty = (lines: string[]): PreviewPhoneRunner => async ({ signal, send, onLog }) => {
+    for (const line of lines) onLog?.(line);
+    send('exp://192.0.2.10:8081');
+    await new Promise(resolve => signal.aborted ? resolve(undefined) : signal.addEventListener('abort', resolve, { once: true }));
+  };
+
+  it('keeps a bounded tail of the running app\'s Metro output and drops it for another app', async () => {
+    const phone = createPhonePreview({ dataDir: '/nonexistent', expoModules: '', metroConfig: '',
+      runPhone: chatty(['x'.repeat(30_000), 'ERROR (android) boom\n']), expoAppFiles: {} });
+    const owner = new AbortController();
+    const running = phone.open({ id: 'app-1', signal: owner.signal, send() {}, prepare });
+    await vi.waitFor(() => expect(phone.status('app-1')).toBe('ready'));
+    const tail = phone.logs('app-1');
+    expect(tail.endsWith('ERROR (android) boom\n')).toBe(true);
+    expect(tail.length).toBeLessThanOrEqual(16_000);
+    expect(phone.logs('app-2')).toBe('');
+    owner.abort();
+    await running;
+    expect(phone.logs('app-1'), 'The tail outlives the session so a crash can still be read').toContain('boom');
+  });
+});

@@ -123,11 +123,13 @@ export async function checkPhoneBundles({ metroOrigin, signal }: { metroOrigin: 
  * The URL is sent only after the Android and iPhone bundles compile (see checkPhoneBundles).
  * Aborting the signal stops Metro and the linked Board route.
  */
-export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage, onMetro, hostLogin = hostExpoLogin, verifyLogin = expoWhoami }: {
+export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage, onMetro, onLog, hostLogin = hostExpoLogin, verifyLogin = expoWhoami }: {
   hostLogin?: () => { home: string } | undefined;
   verifyLogin?: (input: { cli: string; home: string; cwd: string; signal: AbortSignal }) => Promise<'signed-in' | 'expired'>;
   signal: AbortSignal; portPlan: PreviewPortPlan; listenTcp: ListenTcp; send: (url: string, notice?: string) => void;
   onMetro?: (child: MetroChild) => void;
+  /** Every chunk of Metro's output. Expo Go forwards the phone's console and red-box errors there. */
+  onLog?: (chunk: string) => void;
   stage: (input: { signal: AbortSignal }) => Promise<PhoneBuild>;
 }) {
   signal.throwIfAborted();
@@ -177,7 +179,7 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
       }, stdio: ['ignore', 'pipe', 'pipe'],
     });
     let log = '';
-    for (const output of [child.stdout, child.stderr]) output?.on('data', (chunk) => { log = (log + chunk).slice(-4000); });
+    for (const output of [child.stdout, child.stderr]) output?.on('data', (chunk) => { log = (log + chunk).slice(-4000); onLog?.(String(chunk)); });
     const started = child;
     exited = new Promise((resolve) => {
       started.once('exit', resolve);

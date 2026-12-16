@@ -39,6 +39,7 @@ import { sameRepairRevision, type PreviewRepairTurn } from './preview-repair.ts'
 import { checkAppCode } from './app-code-checks.ts';
 import { maxPreviewErrorLength, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
 import { createProjects, isSourcePath, maxSourceBytes } from './projects.ts';
+import { phoneLogsResult } from './phone-logs.ts';
 import { offlineTodoFiles, phoneSwitch } from './starter.ts';
 
 export class BadRequest extends Error {}
@@ -136,6 +137,8 @@ const capabilities = {
     risk: 'write', properties: { action: { type: 'string', enum: ['show', 'status', 'stop'] } }, required: ['action'] },
   'workspace.preview_status': { description: 'Read the last web and phone build results and this window’s shown Preview revision and observed web runtime errors without rebuilding.',
     risk: 'read', properties: {} },
+  'workspace.phone_logs': { description: 'Read the tail of this app’s phone preview output (Metro), redacted. Expo Go forwards the phone’s console.log, console.warn, console.error and red-box errors there, so read it when the phone app misbehaves (dead buttons, a feature that silently does nothing) before guessing. Still readable after the preview stops.',
+    risk: 'read', properties: {} },
   'workspace.backend_status': { description: 'Read whether this React app’s private local store is disabled, stopped or ready.', risk: 'read', properties: {} },
   'workspace.backend_enable': { description: 'Opt this React app into a private local store or restart its existing store. Does not create an owner account or edit app files.', risk: 'write', properties: {} },
   'workspace.backend_stop': { description: 'Close this app’s local store without deleting its data.', risk: 'write', properties: {} },
@@ -168,7 +171,7 @@ const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffect[]> =
   'workspace.check_code': ['read'],
   'settings.local_access.get': ['read'], 'settings.local_access.set': ['write'],
   'observability.status': ['read'], 'apps.list': ['read'], 'apps.open': ['write'], 'shell.page_context': ['read'], 'apps.create': ['write'], 'apps.add_face': ['write'], 'workspace.apply_starter': ['write'], 'workspace.rename_app': ['write'], 'workspace.read': ['read'], 'workspace.write_files': ['write'],
-  'workspace.board': ['write'], 'workspace.phone_qr': ['write'], 'workspace.preview_status': ['read'], 'workspace.build': ['write'], 'workspace.refresh_preview': ['write'], 'expo.dev_build': ['spend'], 'expo.dev_build_status': ['read'],
+  'workspace.board': ['write'], 'workspace.phone_qr': ['write'], 'workspace.preview_status': ['read'], 'workspace.phone_logs': ['read'], 'workspace.build': ['write'], 'workspace.refresh_preview': ['write'], 'expo.dev_build': ['spend'], 'expo.dev_build_status': ['read'],
   'workspace.backend_status': ['read'], 'workspace.backend_enable': ['write'], 'workspace.backend_stop': ['write'], 'workspace.backend_admin': ['write'],
 };
 
@@ -756,6 +759,10 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const status: PreviewStatus = { lastBuild: faces.web || mobileRepair ? lastBuild : phone?.lastBuild ?? null,
         ...(phone && { phone }), ...previewObservation(id, scope.windowId) };
       return scope.previewRepair ? { ...status, repairDiagnostic: scope.previewRepair.diagnostic } : status;
+    }
+    if (tool === 'workspace.phone_logs') {
+      if (!appFaces(workspace.snapshot.platform, workspace.snapshot.files).mobile) throw new BadRequest('This app does not use Expo.');
+      return phoneLogsResult(expo.phone.logs(workspace.id), expo.phone.status(workspace.id));
     }
     if (tool === 'workspace.phone_qr') {
       const { id, snapshot: { platform } } = workspace;
