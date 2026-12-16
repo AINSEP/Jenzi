@@ -8,6 +8,7 @@ import { gunzipSync } from 'node:zlib';
 import { chromium } from 'playwright';
 import { profileGuidance, unsealDirs } from './sealed-guidance.mjs';
 import { startShell } from '../server/start.mjs';
+import { stageSdk } from './fixtures/phone-sdk.mjs';
 
 // The Both starter as it was before slice 2 (packages/core, apps/web, apps/mobile), byte for byte
 // from commit 70284bd, so its pinned files match the legacy digests.
@@ -27,6 +28,8 @@ test('a Both app made from the old packages/core layout still builds its web fac
       }
     }
   });
+  // Legacy layouts also run Metro from the shared SDK. Keep the pinned starter unchanged.
+  await stageSdk(data);
   process.env.JENZI_SHELL_DATA_DIR = data;
   shell = await startShell();
   const call = async (tool, input) => {

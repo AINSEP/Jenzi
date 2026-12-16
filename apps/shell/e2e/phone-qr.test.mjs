@@ -1,11 +1,11 @@
 import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
-import { cp, mkdir, mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { networkInterfaces, tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
-import { expoDependencies } from '../server/starter.ts';
+import { stageSdk } from './fixtures/phone-sdk.mjs';
 import { profileGuidance, unsealDirs } from './sealed-guidance.mjs';
 import { startShell } from '../server/start.mjs';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
@@ -14,17 +14,6 @@ import { assertPlainExpoUrl, assertQrPort, metro, nativeHeaders, openManifest, r
 
 const showLabel = 'Show phone preview';
 const closeLabel = 'Stop phone preview';
-
-// Both and Mobile now use the same runtime. Use only an explicitly provisioned
-// SDK fixture and change readiness solely in this test's disposable copy.
-async function stageSdk(data) {
-  assert.ok(process.env.JENZI_TEST_EXPO_SDK, 'Set JENZI_TEST_EXPO_SDK to a provisioned Expo test fixture.');
-  const source = await realpath(process.env.JENZI_TEST_EXPO_SDK);
-  const sdk = join(data, 'expo', 'sdk-' + expoDependencies.expo);
-  await cp(source, sdk, { recursive: true, mode: 2, verbatimSymlinks: true,
-    filter: path => dirname(path) !== source || !basename(path).startsWith('build-') });
-  return sdk;
-}
 
 test('phone QR shares one linked app over LAN and stops it on close, then opens a standalone Expo app by itself', { timeout: 240_000 }, async (t) => {
   const data = await mkdtemp(join(tmpdir(), 'jenzi-phone-qr-'));
