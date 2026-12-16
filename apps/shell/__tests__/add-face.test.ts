@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import { appFaces, facesManifestPath, sourceLayout } from '../composition/app-catalog.ts';
 import { createFacePlanner } from '../server/add-face.ts';
-import { appFacesFiles, appFiles, expoDependencies, expoFacesFiles, expoGoModules, isExpoSdkImport } from '../server/starter.ts';
+import { planFeature } from '../server/move-feature.ts';
+import { appFacesFiles, appFiles, expoDependencies, expoFacesFiles } from '../server/starter.ts';
 
 const { planFaceAddition, facesScaffold } = createFacePlanner({ appFaces, facesManifestPath, sourceLayout });
 
@@ -93,13 +94,14 @@ it.each([
   expect(() => planFaceAddition('react', withCore, 'mobile', screens)).toThrow(message);
 });
 
-it('resolves public Expo Go packages for phone code, with versions left to Expo bundledNativeModules.json', () => {
-  for (const name of ['expo-audio', 'expo-file-system', 'expo-document-picker', 'expo-haptics', 'expo-image', 'expo-linear-gradient', '@expo/vector-icons/Ionicons']) {
-    expect(isExpoSdkImport(name), name).toBe(true);
-  }
-  expect(isExpoSdkImport('expo-modules-core')).toBe(false);
-  expect(isExpoSdkImport('react-native/Libraries/Foo')).toBe(false);
-  expect(isExpoSdkImport('react-dom')).toBe(false);
-  expect(expoGoModules.filter(name => Object.hasOwn(expoDependencies, name))).toEqual([]);
-  expect(JSON.stringify(expoDependencies)).not.toContain('expo-audio');
+it('lets a phone screen import any Expo Go package the staged SDK lists, such as expo-glass-effect', async () => {
+  const source = {
+    'core/mix.ts': 'export const mix = 1;\n',
+    'web/src/App.jsx': "import { mix } from '../../core/mix';\nexport default function App() { return mix; }\n",
+    'mobile/src/App.tsx': "import { mix } from '../../core/mix';\nimport { GlassView } from 'expo-glass-effect';\nimport { useAudioPlayer } from 'expo-audio';\nexport default function App() { return [mix, GlassView, useAudioPlayer]; }\n",
+  };
+  const files = Object.keys(source).map(path => ({ from: path, path }));
+  await expect(planFeature(source, files, new Set(['expo-glass-effect', 'expo-audio']))).resolves.toHaveProperty(['mobile/src/App.tsx']);
+  // The same import fails before the SDK is staged or when Expo does not list the package.
+  await expect(planFeature(source, files, new Set(['expo-audio']))).rejects.toThrow(/expo-glass-effect/);
 });

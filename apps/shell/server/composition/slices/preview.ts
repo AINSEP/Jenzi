@@ -9,7 +9,7 @@ import {
 import { listenTcp, type PortPlan } from '../../port-plan.ts';
 import { bindExpoPhoneRuntime } from '../phone-runtime.ts';
 import { startEmbeddedVite } from '../../embedded-vite.ts';
-import { expoAppFiles, expoDependencies, expoFacesFiles, expoGoModules } from '../../starter.ts';
+import { expoAppFiles, expoDependencies, expoFacesFiles } from '../../starter.ts';
 import { dependencyNames, packageNameForImport } from '../../dependencies.ts';
 import { previewErrorScript } from '../../../src/shared/preview-errors.mjs';
 import { enableStaticPreviewStorage, previewStorageScript } from '../../../src/shared/preview-storage.ts';
@@ -34,7 +34,7 @@ const vueRuntime = new URL('../../assets/vue/vue.runtime.esm-browser.prod.js', i
 export const provisionLinkedStarter = () => linkedStarterFiles(linkedTemplate);
 
 export function bindExpoPreview(dataDir: string, origin: string, portPlan: PortPlan, linkedPreview?: LinkedPreviewListeners): ExpoPreviewRuntime<Board> {
-  return createExpoPreview(dataDir, origin, portPlan, { expoAppFiles, expoFacesFiles, expoDependencies, expoGoModules }, {
+  return createExpoPreview(dataDir, origin, portPlan, { expoAppFiles, expoFacesFiles, expoDependencies }, {
     linkedTemplate, linkedWebModules: join(shellRoot, 'node_modules'), shellStaticRoot: shellRoot, listenTcp, runPhone: bindExpoPhoneRuntime(portPlan), enableStaticPreviewStorage, previewErrorScript,
     serveStatic: config => startEmbeddedVite(() => serveStatic(config)),
     isAppId: id => appIdPattern.test(id),

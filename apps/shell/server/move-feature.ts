@@ -3,7 +3,8 @@ import { ToolInputError } from '@jini-ai/core';
 import { build, type Loader } from 'esbuild';
 import { appFaces, facesManifestPath, isEditableSourcePath, sourceLayout, type Files } from '../src/shared/contracts.ts';
 import { createFacePlanner } from './add-face.ts';
-import { appFacesFiles, corePorts, isExpoSdkImport } from './starter.ts';
+import { isExpoGoImport } from '@jenzi/preview/server';
+import { appFacesFiles, corePorts, expoDependencies } from './starter.ts';
 import { agentWriteBatchError, maxAgentBatchFiles } from './write-batch.ts';
 
 export const moveFeatureCapability = {
@@ -60,10 +61,10 @@ function selectFiles(source: Files, mappings: unknown): Files {
 const extensions = ['.jsx', '.js', '.tsx', '.ts', '.css', '.json'];
 
 /** Resolve only inside the selected virtual files. No project imports can reach the host filesystem. */
-function featureImport(files: Files, importer: string, path: string, mobile: boolean) {
+function featureImport(files: Files, importer: string, path: string, mobile: boolean, expoGo: ReadonlySet<string>) {
   const core = importer.startsWith('core/');
   if (!path.startsWith('.')) {
-    const allowed = core ? path === 'react' : mobile ? isExpoSdkImport(path) : !path.startsWith('/');
+    const allowed = core ? path === 'react' : mobile ? Object.hasOwn(expoDependencies, path) || isExpoGoImport(expoGo, path) : !path.startsWith('/');
     if (allowed) return { path, external: true };
     return invalid(`Unsupported import ${path} in ${importer}. Keep platform code in its own face.`);
   }
@@ -77,14 +78,14 @@ function featureImport(files: Files, importer: string, path: string, mobile: boo
 }
 
 /** Parse each entry's actual import graph with esbuild. This checks the split, not a native Metro build. */
-async function reachable(files: Files, entry: string) {
+async function reachable(files: Files, entry: string, expoGo: ReadonlySet<string>) {
   const loaded = new Set<string>();
   if (!Object.hasOwn(files, entry)) return invalid(`Include the entry screen ${entry}.`);
   try {
     const result = await build({ entryPoints: [entry], outdir: 'feature', bundle: true, write: false, format: 'esm',
       logLevel: 'silent', metafile: true, plugins: [{ name: 'feature', setup(builder) {
         builder.onResolve({ filter: /.*/ }, ({ path, importer, kind }) => kind === 'entry-point'
-          ? { path: entry, namespace: 'feature' } : featureImport(files, importer, path, entry === phoneEntry));
+          ? { path: entry, namespace: 'feature' } : featureImport(files, importer, path, entry === phoneEntry, expoGo));
         builder.onLoad({ filter: /.*/, namespace: 'feature' }, ({ path }) => {
           loaded.add(path);
           return { contents: files[path]!, loader: (path.endsWith('.js') ? 'jsx' : posix.extname(path).slice(1)) as Loader };
@@ -100,11 +101,11 @@ async function reachable(files: Files, entry: string) {
 }
 
 /** Build a bounded, dependency-closed feature from the selected files and fresh Jenzi scaffolds. */
-export async function planFeature(source: Files, mappings: unknown) {
+export async function planFeature(source: Files, mappings: unknown, expoGo: ReadonlySet<string>) {
   const files = selectFiles(source, mappings);
   const paths = Object.keys(files);
-  const web = await reachable(files, webEntry);
-  const mobile = paths.some(path => path.startsWith('mobile/src/')) ? await reachable(files, phoneEntry) : undefined;
+  const web = await reachable(files, webEntry, expoGo);
+  const mobile = paths.some(path => path.startsWith('mobile/src/')) ? await reachable(files, phoneEntry, expoGo) : undefined;
   if (!paths.some(path => /^core\/.+\.[jt]s$/.test(path) && web.has(path) && (!mobile || mobile.has(path)))) {
     return invalid('Each face must import the same shared rule from core/.');
   }

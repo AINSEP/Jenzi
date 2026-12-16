@@ -1,9 +1,9 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import type { ExpoHost, PreviewPortPlan } from './expo-host.ts';
 import { createExpoCache, dependenciesInstalled, exists, expoRegistry, waitForExpoLock } from './expo-cache.ts';
-import { expoGoDependencies } from './expo-go-modules.ts';
+import { expoGoDependencies, readBundledModules } from './expo-go-modules.ts';
 import { createPhonePreview } from './expo-phone.ts';
 import { createLinkedPreview, type LinkedPreviewListeners } from './linked.ts';
 type Files = Record<string, string>;
@@ -18,9 +18,7 @@ const metroConfig = [
 
 /** Install the approved Expo SDK once and serve phone previews from it. Jenzi never exports Expo apps for the web. */
 export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(dataDir: string, shellOrigin: string, portPlan: PreviewPortPlan,
-  { expoAppFiles, expoFacesFiles, expoDependencies, expoGoModules = [] }: {
-    expoAppFiles: Files; expoFacesFiles: Files; expoDependencies: Record<string, string> & { expo: string }; expoGoModules?: readonly string[];
-  },
+  { expoAppFiles, expoFacesFiles, expoDependencies }: { expoAppFiles: Files; expoFacesFiles: Files; expoDependencies: Record<string, string> & { expo: string } },
   hostPorts: ExpoHost<Board>, linkedPreview?: LinkedPreviewListeners) {
   const { runPhone, isAppId } = hostPorts;
   const work = join(dataDir, 'expo');
@@ -31,8 +29,15 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
   const shutdown = new AbortController();
 
   const marker = join(sdk, '.installed');
-  const installed = async () => await exists(marker) && await exists(join(sdk, 'node_modules', 'expo', 'bin', 'cli'))
-    && dependenciesInstalled(join(sdk, 'node_modules'), [...Object.keys(expoDependencies), ...expoGoModules]);
+  const core = Object.keys(expoDependencies);
+  const nodeModules = join(sdk, 'node_modules');
+  /** Every Expo Go package the staged SDK's own list names. Empty until Expo itself is installed. */
+  async function goModules(): Promise<ReadonlySet<string>> {
+    const bundled = await readBundledModules(nodeModules);
+    return new Set(bundled === undefined ? [] : Object.keys(expoGoDependencies(bundled, core)));
+  }
+  const installed = async () => await exists(marker) && await exists(join(nodeModules, 'expo', 'bin', 'cli'))
+    && dependenciesInstalled(nodeModules, [...core, ...await goModules()]);
 
   async function install(signal: AbortSignal) {
     if (await installed()) return;
@@ -52,11 +57,9 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
       }
     };
     await npm(expoDependencies);
-    if (expoGoModules.length) {
-      // Expo Go ships the native side of these. Install the JS packages at the versions the installed SDK lists.
-      const bundled = JSON.parse(await readFile(join(sdk, 'node_modules', 'expo', 'bundledNativeModules.json'), 'utf8'));
-      await npm({ ...expoDependencies, ...expoGoDependencies(bundled, expoGoModules) });
-    }
+    // Expo Go ships the native side of these. Install the JS packages at the versions the installed SDK lists.
+    const bundled = await readBundledModules(nodeModules);
+    await npm({ ...expoDependencies, ...expoGoDependencies(bundled, core) });
     signal.throwIfAborted();
     await writeFile(marker, '');
   }
@@ -75,7 +78,7 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
     }
   }
 
-  return { linked, phone, installed, installApproved, openView: cache.openView, restoreReact: cache.restoreReact, removeApp, async close() {
+  return { linked, phone, installed, installApproved, goModules, openView: cache.openView, restoreReact: cache.restoreReact, removeApp, async close() {
     await linked.close();
     shutdown.abort();
     await cache.close();

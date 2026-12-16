@@ -31,7 +31,7 @@ import { staleCode, isShippingTool, watchSourcePushReceipt, type ShippingTranspo
 import { BadRequest, createProjectTools, object, string, type AgentToolScope } from './project-tools.ts';
 import { turnPageContext } from './page-context.ts';
 import type { PortPlan } from './port-plan.ts';
-import { expoDependencies, expoGoModules } from './starter.ts';
+import { expoDependencies } from './starter.ts';
 import { bindWorkspaceTerminal } from './composition/slices/terminal.ts';
 import { openExecutionSettings, providerRequestKind, fixedProviderPreset, resolveTurnCredential, mountProviderRoutes } from './composition/slices/execution.ts';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
@@ -237,7 +237,7 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
       details: [{ label: 'SDK', value: `Expo SDK ${expoDependencies.expo}` }, { label: 'Source', value: expoRegistry },
         { label: 'Packages', value: platform === 'linked' ? 'Linked Web + Expo starter lockfile' :
           Object.entries(expoDependencies).map(([name, version]) => `${name}@${version}`).join(', ')
-            + ', plus the Expo Go packages Expo lists: ' + expoGoModules.join(', ') },
+            + ', plus the Expo Go packages that Expo SDK ' + expoDependencies.expo + ' lists (expo-audio, expo-file-system and similar)' },
         { label: 'Cost', value: 'No package fee. npm resolves transitive dependencies and uses your network and disk.' }],
       confirm: { label: 'Download once', toolName: 'workspace.expo_answer', params: { id, token, decision: 'download' } },
       cancel: { label: 'Cancel', toolName: 'workspace.expo_answer', params: { id, token, decision: 'cancel' } },
