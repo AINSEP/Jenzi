@@ -222,10 +222,33 @@ test('a browser owner reviews a selected HTML plugin folder, can cancel, then in
   assert.deepEqual((await listing()).map(plugin => [plugin.id, plugin.enabled]), [['probe-widget', false]]);
   await app.call('plugins.enable', { id: 'probe-widget' });
   await tab.reload({ waitUntil: 'commit' });
+  const scriptResponse = file => tab.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.origin === app.url && url.pathname.startsWith('/api/plugin-assets/') && url.pathname.endsWith('/ui/' + file);
+  });
+  const script = scriptResponse('app.js');
   await tab.getByRole('button', { name: /Inspect.*Probe widget/ }).click();
+  const frame = tab.locator('iframe[title="Probe"]');
+  assert.equal(await frame.getAttribute('sandbox'), 'allow-scripts');
+  assert.equal(await frame.getAttribute('referrerpolicy'), 'no-referrer');
+  const response = await script;
+  const headers = await response.request().allHeaders();
+  assert.equal(headers.origin, 'null');
+  assert.ok(!headers.cookie && !headers.authorization && !headers['x-jenzi-session'] && !headers.referer);
+  assert.equal(response.status(), 200, 'The locked shell must serve the declared module to its opaque frame');
+  assert.equal(response.headers()['referrer-policy'], 'no-referrer');
   const output = tab.frameLocator('iframe[title="Probe"]').locator('#probe');
   await output.filter({ hasText: /undeclared/ }).waitFor();
   assert.deepEqual(JSON.parse(await output.innerText()), { ping: 'pong', undeclared: 'action-undeclared' });
+  const opaque = { origin: 'null', 'sec-fetch-site': 'cross-site', 'sec-fetch-dest': 'script' };
+  const replay = async (url, headers = opaque) => (await fetch(url, { headers })).status;
+  assert.equal(await replay(app.url + '/api/plugin-assets/probe-widget/main/ui/app.js'), 403);
+  assert.equal(await replay(response.url(), { ...opaque, origin: 'https://foreign.invalid' }), 403);
+  assert.equal(await replay(response.url().replace('/ui/app.js', '/ui/undeclared.js')), 403);
+  assert.equal(await replay(response.url().replace('/ui/app.js', '/ui/index.html')), 403);
+  await app.call('plugins.disable', { id: 'probe-widget' });
+  await app.call('plugins.enable', { id: 'probe-widget' });
+  assert.equal(await replay(response.url()), 403, 'Disabling revokes the old frame even if enabled again');
 });
 
 test('both Plugins tab strips sit one content inset above their first text', { timeout: 120_000 }, async t => {
