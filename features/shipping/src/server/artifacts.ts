@@ -4,6 +4,7 @@ import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only'
 import { zipFolderFiles } from '@jini-ai/agent-plugins/folder-zip';
 import { createShareFilePolicy } from '@jini-ai/devops/backup/site/share-file-policy';
 import { checkTreePath } from '@jini-ai/cms/publish/content/file-tree-policy';
+import { toSlug } from '@jini-ai/cms/html/site/slug';
 
 const maxBytes = 4 * 1024 * 1024;
 const filePolicy = createShareFilePolicy({
@@ -28,6 +29,13 @@ function checkedFiles(source: Record<string, string>) {
   } catch {
     throw new ToolInputError({ message: 'Shipping blocked by the export file or credential policy.' });
   }
+}
+
+/** The same stem is used inside a Content-Disposition header and as an npm name. */
+export function sourceStem(name: string, id: string) {
+  const slug = toSlug({ text: name }).slice(0, 80).replace(/-+$/, '');
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) return 'jenzi-' + id.slice(0, 8);
+  return /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9]|node-modules|favicon)$/i.test(slug) ? 'jenzi-' + slug : slug;
 }
 
 export function packageSource(source: Record<string, string>, name: string) {

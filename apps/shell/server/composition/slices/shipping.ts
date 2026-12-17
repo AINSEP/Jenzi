@@ -29,11 +29,12 @@ export function bindShipping({ projects, appBackend, origin, ownerId, secrets, t
   projects: Pick<ReturnType<typeof createProjects>, 'readShippingSource'> & { location(id: string): string; summary: (id: string) => Promise<AppSummary> };
   appBackend: ReturnType<typeof bindAppBackend>; origin: string; ownerId: string;
 }): ShippingSlice {
-  async function app(value: unknown, purpose?: 'github-source') {
+  async function app(value: unknown, purpose?: 'github-source' | 'source-zip') {
     if (typeof value !== 'string' || !appIdPattern.test(value)) throw new ToolInputError({ message: 'Choose an app to ship.' });
     const found = await projects.summary(value).catch(error => { if (error?.code !== 'ENOENT') throw error; });
     const source = purpose === 'github-source';
-    const supported = found && (source ? !found.facesError : hasReactWeb(found));
+    const linkedZip = purpose === 'source-zip' && found?.platform === 'linked' && !found.facesError;
+    const supported = found && (source ? !found.facesError : linkedZip || hasReactWeb(found));
     if (!found || !supported || (await appBackend.status(value)).state !== 'disabled') {
       throw new ToolInputError({ message: source ? 'Choose a Web, Mobile or Both app without a local backend.' :
         'Shipping is available only for React web apps without a local backend.' });
@@ -59,7 +60,7 @@ export function bindShipping({ projects, appBackend, origin, ownerId, secrets, t
     }
     const match = /^\/api\/ship\/([\da-f-]{36})\/download\/([\da-f-]{36})$/.exec(path);
     if (!match || !appIdPattern.test(match[1]!)) { response.writeHead(404).end(); return; }
-    try { await app(match[1]); }
+    try { await app(match[1], 'source-zip'); }
     catch { response.writeHead(404).end(); return; }
     const result = shipping.takeDownload(match[1], match[2]!);
     if (!result.ok) { response.writeHead(result.code === 'PLAN_EXPIRED' ? 410 : 404).end(); return; }

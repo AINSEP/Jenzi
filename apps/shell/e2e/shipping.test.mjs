@@ -631,7 +631,8 @@ for (const kind of ['linked', 'add-mobile', 'expo']) {
     await fx.call('shipping.credential_save', { id, providerId: 'github', repository: repo });
     if (kind !== 'add-mobile') {
       for (const tool of ['shipping.download', 'shipping.publish_plan']) {
-        assert.equal((await fx.request(tool, { id, windowId: randomUUID() })).status, 400, tool + ' retained its web-only gate');
+        const webOnly = tool === 'shipping.download' && kind === 'linked' ? { webOnly: true } : {};
+        assert.equal((await fx.request(tool, { id, ...webOnly, windowId: randomUUID() })).status, 400, tool + ' retained its web-only gate');
       }
     }
     const outcome = await fx.turn([

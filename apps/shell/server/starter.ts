@@ -1,4 +1,5 @@
 import type { Files } from '../src/shared/contracts.ts';
+import { escapeHtml } from '@jini-ai/core/text';
 import coreTypes from '../../../examples/linked-task-list/tsconfig.json' with { type: 'json' };
 import coreLint from '../../../examples/linked-task-list/oxlint.json' with { type: 'json' };
 import shellManifest from '../package.json' with { type: 'json' };
@@ -196,4 +197,28 @@ ul { padding: 0; list-style: none; }
 li { justify-content: space-between; padding: .5rem 0; border-top: 1px solid #dde6ed; }
 `,
   };
+}
+
+/** Work on the web ZIP copy only. Preserve owner bytes and retain template
+ * material whenever a reference could be computed rather than literal. */
+export function prepareWebArchive(files: Files, { title, stem }: { title: string; stem: string },
+  { generated, pinnedUi }: { generated: boolean; pinnedUi: boolean }) {
+  const index = Object.hasOwn(files, 'web/index.html') ? 'web/index.html' : 'index.html';
+  if (files[index] === appFiles['index.html']) {
+    files[index] = files[index].replace('<title>React app</title>', () => `<title>${escapeHtml({ text: title })}</title>`);
+  }
+  if (!generated) return;
+  const manifest = JSON.parse(files['package.json']);
+  manifest.name = stem;
+  const source = Object.entries(files).filter(([path]) => path !== 'package.json' && path !== 'jenzi-check.mjs');
+  const dynamic = source.some(([, text]) => /\b(?:import|require)\s*[(.]|\\[ux]/.test(text));
+  if (!dynamic) {
+    const used = (token: string) => source.some(([, text]) => text.includes(token));
+    if (!pinnedUi && !used('@jini-ai/ui')) delete manifest.dependencies['@jini-ai/ui'];
+    const hooks = index === 'web/index.html' ? 'core/hooks.ts' : 'src/hooks.ts';
+    if (files[hooks] === todoHooks && !used('hooks')) delete files[hooks];
+    const styles = index === 'web/index.html' ? 'web/src/styles.css' : 'src/styles.css';
+    if (files[styles] === offlineTodoFiles()['web/src/styles.css'] && !used('styles.css')) delete files[styles];
+  }
+  files['package.json'] = JSON.stringify(manifest, null, 2) + '\n';
 }

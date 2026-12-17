@@ -4,7 +4,7 @@ import { useWorkspace } from '../../features/workspace/hooks';
 import type { WorkspaceTestPort } from '../../features/workspace/ports';
 import { PaneEmpty, usePreviewChanges, useWorkspacePreview } from '@jenzi/preview/react';
 import { previewHost } from './preview';
-import { WorkspacePublication } from './shipping';
+import { FullSourceDownload, WorkspacePublication } from './shipping';
 import { useLocalAppServer } from './local-server.hooks';
 import { appTestWarning, hasReactWeb, summaryFaces } from '../../shared/contracts';
 import { invoke, shellWindowId } from '../../shared/api';
@@ -38,7 +38,9 @@ export function WorkspaceWithPreview({ refreshApps, previewWindow, route, replac
   const connection = usePreviewChanges(app.id, previewHost);
   return <Workspace {...props} EmptyPane={PaneEmpty}
     publication={<><LocalAppServer key={'server-' + app.id} id={app.id} />
-      {hasReactWeb(app) && <WorkspacePublication key={app.id} id={app.id} mobile={summaryFaces(app).mobile} />}</>}
+      {hasReactWeb(app) && <WorkspacePublication key={app.id} id={app.id} mobile={summaryFaces(app).mobile} />}
+      {app.platform === 'linked' && !app.facesError &&
+        <div className="workspace-publication"><FullSourceDownload key={app.id} id={app.id} /></div>}</>}
     useWorkspaceHook={() => useWorkspace({ id: app.id, invoke, tests, route, replaceRoute, initialWorkspace, previewRevision: connection.revision })}
     usePreview={input => useWorkspacePreview({ ...input,
       app: { ...app, platform: input.platform, faces: input.faceControls.faces ?? app.faces },

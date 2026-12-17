@@ -11,7 +11,7 @@ import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { changePackages, dependencyPins, manifestPatch, packageRefusal, type PackageChange } from './dependencies.ts';
 import { createFacePlanner } from './add-face.ts';
 import { createTurnChanges } from './turn-changes.ts';
-import { appFacesFiles, appFiles, expoAppFiles, expoFacesFiles, vueAppFiles } from './starter.ts';
+import { appFacesFiles, appFiles, expoAppFiles, expoFacesFiles, prepareWebArchive, vueAppFiles } from './starter.ts';
 
 const { facesScaffold, planFaceAddition } = createFacePlanner({ appFaces, facesManifestPath, sourceLayout });
 
@@ -311,13 +311,21 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     return result;
   }
 
-  async function readShippingSource(id: string, signal: AbortSignal, publish: boolean | 'assets' | 'github-source' | 'source-zip' = false) {
+  async function readShippingSource(id: string, signal: AbortSignal, publish: boolean | 'assets' | 'github-source' | 'source-zip' = false,
+    download?: { title: string; stem: string }) {
     const deps = join(location(id), 'deps');
     return withFileLock({ lockPath: deps + '.lock', run: async () => {
       const snapshot = await readSource(id, signal);
       const { files, platform, revision } = snapshot;
       const layout = sourceLayout(Object.keys(files));
       const faces = appFaces(platform, files);
+      // Linked archives preserve the reviewed package/lock pair. They have no
+      // standalone React web export and must never pass the Pages build check.
+      if (publish === 'source-zip' && platform === 'linked') {
+        const archive = { ...files };
+        delete archive[facesManifestPath];
+        return { files: archive, revision: revision.revisionId };
+      }
       if (publish !== 'github-source' && (!hasReactWeb({ platform, faces }) || !files[sourceLayouts[layout].react.entry])) {
         throw new ToolInputError({ message: 'Save a React web app before shipping.' });
       }
@@ -345,9 +353,20 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
       const pins = await dependencyPins(deps);
       // Built-ins resolve from the shell first in Preview. Export those same exact versions.
       manifest.dependencies = { ...pins, ...manifest.dependencies };
-      const web = { ...scaffold, ...Object.fromEntries(Object.entries(files).filter(([name]) =>
-        inSourceRoots('react', layout, name) || name === (layout === 'faces' ? 'web/index.html' : 'index.html'))),
+      const web: Files = { ...scaffold, ...Object.fromEntries(Object.entries(files).filter(([name]) =>
+        inSourceRoots('react', layout, name) || name === (layout === 'faces' ? 'web/index.html' : 'index.html') ||
+        download && !faces.mobile && (isProjectModule(name) || isAppTestPath(name) || name === checkEntry ||
+          name === 'tsconfig.json' || name === 'oxlint.json'))),
         'package.json': JSON.stringify(manifest, null, 2) + '\n' };
+      if (download) {
+        // A Both app's web-only package is synthesized. Preserve an existing
+        // single-face owner manifest unless it is exactly our generated copy.
+        const saved = files['package.json'];
+        const generated = faces.mobile || web[checkEntry] === scaffold[checkEntry] && (saved === undefined ||
+          saved === scaffold['package.json'] || saved === manifestPatch(scaffold, pins, false, true)['package.json']);
+        if (!generated) web['package.json'] = manifestPatch(files, pins, false, true)['package.json'] ?? saved;
+        prepareWebArchive(web, download, { generated, pinnedUi: Object.hasOwn(pins, '@jini-ai/ui') });
+      }
       return { files: web, revision: revision.revisionId, ...(publish === 'assets'
         ? { assets: await preview.publicAssets(id, web) } : publish === true && { html: await preview.staticWeb(id, web) }) };
     } }, { sleep: ({ durationMs }) => setTimeout(durationMs, undefined, { signal }) });

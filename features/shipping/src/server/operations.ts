@@ -7,7 +7,7 @@ import { maxCompiledPageBytes, type SavedWeb } from './pages-artifact.ts';
 import { createPagesPublisher } from './publish.ts';
 import type { CloudflareStatus, SourcePushReceipt } from '../receipt.ts';
 import { createShippingGitHub, shippingProviders, slot, type ProviderId, type ShippingTransport } from './github.ts';
-import { packageSource, sourceInventory } from './artifacts.ts';
+import { packageSource, sourceInventory, sourceStem } from './artifacts.ts';
 import { SiteBackupPlanStore, SiteBackupPushJobs, formatByteSize, type BackupPushResult } from './store.ts';
 
 const targetField = { type: 'string', enum: ['cloudflare-pages'], description: 'Set for Cloudflare Pages. Omit for GitHub Pages.' } as const;
@@ -16,7 +16,7 @@ export const shippingCapabilities = {
   'shipping.connections': { description: 'List the selected app’s GitHub connections without secret values.', risk: 'read', properties: {} },
   'shipping.verify': { description: 'Verify a saved connection and its selected repository without changing it.', risk: 'read',
     properties: { providerId: { type: 'string', enum: ['github', 'github-pages'] } }, required: ['providerId'] },
-  'shipping.download': { description: 'Make an owner-only link for the saved source ZIP. Both apps include web and mobile source by default. Set webOnly for just the web app.',
+  'shipping.download': { description: 'Make an owner-only link for the saved source ZIP. Both apps include web and mobile source by default. Linked templates require the complete ZIP. Set webOnly for a standalone React web export.',
     risk: 'read', properties: { webOnly: { type: 'boolean' } } },
   'shipping.publish_plan': { description: 'Review the saved web build and destination without writing. Cloudflare Pages requires a saved account and project.', risk: 'read', properties: { target: targetField } },
   'shipping.publish': { description: 'Ask for separate owner approval and publish the exact reviewed Pages build once. Real Cloudflare deployments are disabled pending ownership checks.', risk: 'write',
@@ -44,8 +44,9 @@ export type ShippingPorts = {
   location(id: string): string;
   ownerId: string;
   transport?: ShippingTransport;
-  resolveApp(value: unknown, purpose?: 'github-source'): Promise<{ id: string; name: string }>;
-  readSource(id: string, signal: AbortSignal, publish?: boolean | 'assets' | 'github-source' | 'source-zip'): Promise<SavedWeb>;
+  resolveApp(value: unknown, purpose?: 'github-source' | 'source-zip'): Promise<{ id: string; name: string }>;
+  readSource(id: string, signal: AbortSignal, publish?: boolean | 'assets' | 'github-source' | 'source-zip',
+    download?: { title: string; stem: string }): Promise<SavedWeb>;
   windowBinding(windowId: unknown): string;
   isId(value: unknown): value is string;
   connectionPath(appId: string): string;
@@ -293,7 +294,8 @@ export function createShippingOperations(ports: ShippingPorts) {
   async function dispatch(tool: ShippingTool, input: Record<string, unknown>, signal: AbortSignal, scope?: ApprovalScope) {
     const source = tool === 'shipping.push_plan' || tool === 'shipping.push' || tool === 'shipping.connect' ||
       tool === 'shipping.connections' || (tool === 'shipping.verify' && input.providerId === 'github');
-    const { id, name } = await resolveApp(input.id, source ? 'github-source' : undefined);
+    const fullZip = tool === 'shipping.download' && (input.webOnly === false || input.webOnly === undefined);
+    const { id, name } = await resolveApp(input.id, source ? 'github-source' : fullZip ? 'source-zip' : undefined);
     if (input.target !== undefined) {
       if (input.target !== cloudflareTarget) return refuse('Choose a supported Pages target.');
       if (tool === 'shipping.publish_plan') return pages.plan(id, windowBinding(scope ? scope.windowId : input.windowId), signal);
@@ -328,8 +330,9 @@ export function createShippingOperations(ports: ShippingPorts) {
     }
     if (tool === 'shipping.download') {
       if (input.webOnly !== undefined && typeof input.webOnly !== 'boolean') return refuse('Choose a source ZIP or a web-only ZIP.');
-      const { files: source, revision } = await readSource(id, signal, input.webOnly ? false : 'source-zip');
-      const archive = await packageSource(source, 'jenzi-' + id.slice(0, 8) + (input.webOnly ? '-web' : ''));
+      const stem = sourceStem(name, id);
+      const { files: source, revision } = await readSource(id, signal, fullZip ? 'source-zip' : false, { title: name, stem });
+      const archive = await packageSource(source, stem + (input.webOnly ? '-web' : ''));
       signal.throwIfAborted();
       const record = files.save({ principalId: ownerId, workspaceId: id, content: { archive } });
       const url = downloadPath(id, record.planId);
