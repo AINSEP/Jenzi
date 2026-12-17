@@ -225,3 +225,74 @@ Findings from driving Jenzi at http://127.0.0.1:5410 as a demanding user.
 - Actual: workspace.write_files refused "Unsupported source path: __tests__/unit/core/streaks.test.ts" and "Unsupported source path: web/index.html" (seq 154, 167). The agent then wrote files directly with the native Write tool (seq 169 onward), which caused "The project changed. Reload the workspace…" conflicts for the rest of its batch (seq 175) and a stale-revision check failure (seq 205). Good: the 9 streak tests now exist and pass. Bad: the save gate and the test-folder rule contradict each other, so every app that follows the testing rule has to go around the gate.
 - Evidence: run 5d200b7d seq 154-176, 205-207; files/__tests__/unit/core/streaks.test.ts.
 - Severity: major (overlaps the Drive 3 "tests never saved" entry; this is the cause on the app's own chat side).
+
+# Drive 4
+
+### Echo Relay: approval cards never reach the browser tab (4 of 4 repro), run reports "expired"
+- App/step: Echo Relay (6260062f-258a-44eb-89c3-76ceb60cbee9), created from the main chat (run 8cce92a2), then its own chat (runs ba1ceb2b and the following ones). Only 2 Jenzi tabs open (Pass Around Phone panel + Echo Relay), so this is not the many-tabs connection limit.
+- Repro: in Echo Relay's own chat, send "ready. I'm at the Mac with this tab open. Only run the tests inside Jenzi now." Watch the page for `[aria-label="Confirm action"]` every 2 s. Repeat with "again", then reload the tab and send "reloaded. again".
+- Expected: a "Trust and run" card appears in this tab and Allow once runs the tests.
+- Actual: no card element ever appeared in the tab, in any of 4 tries (each ~95 s). Every time the run got "Approval expired without an answer" after the 90 s TTL (apps/shell/server/api.ts:217 approvalTtl, cards emitted per windowId at api.ts:225-247). The same happened during the creation run: workspace.run_tests (8cce92a2 seq 1011-1014) and workspace.phone_qr start (ba1ceb2b seq 260-262) both expired with no card in this tab, while my poller was watching. The agent ended by asking the owner whether a card appeared and calling it "a Jenzi approval-card bug". In Drive 3 the card did render in the browser but the click was lost; here it doesn't render at all. A browser-only owner can't approve anything.
+- Evidence: chat-history.sqlite jenzi_chat_run_frames 8cce92a2 seq 1011-1014, ba1ceb2b seq 234-262; the four "again" replies in Echo Relay's chat; `.playwright-mcp/drive4-echo-opened.png`.
+- Severity: blocker (desktop = browser parity; no approval-gated action works from the browser).
+
+### Echo Relay: agent tried to start its own phone preview while another app's preview served the owner's phones
+- App/step: Echo Relay own chat, run ba1ceb2b, request "run the room server on this Mac so phones on the same network can join".
+- Repro: ask for anything phone-facing in a second app while Pass Around's phone preview is running.
+- Expected: Jenzi refuses or warns that the single phone preview slot is in use by Pass Around (owner's Android and iPhone), and does not offer to replace it.
+- Actual: the agent called workspace.phone_qr {action: start} (seq 260-262) with no mention of Pass Around. It only failed because the card expired (see entry above). Its reply then asked the owner to "reply ready and I'll bring up both approval cards again (phone preview and tests)", still without saying this would cut off the other app on their phones. Same class as Drive 3 entry 2 (cross-app phone hijack); this is a recurrence with the owner's phones actually connected.
+- Evidence: run ba1ceb2b seq 260-262; reply text "Phones can't join yet, because the approval card to start the phone preview expired".
+- Severity: major.
+
+### Echo Relay: unmanaged LAN server left running on all interfaces, with caffeinate, no card
+- App/step: same run, "run the room server on this Mac".
+- Repro: ask for a local multiplayer server.
+- Expected: Jenzi starts app servers as a managed, visible process (stoppable from the UI, stopped with the app), bound as narrowly as possible, and asks before opening a port to the whole home network.
+- Actual: the agent ran `nohup caffeinate -i node core/server/lan.ts > /tmp/echo-relay-server.log 2>&1 &` through raw Bash (seq 198). The process (pid 92012) listens on `*:8787` (every interface), runs a hand-written WebSocket server (core/server/socket.ts) with no auth, keeps the Mac from sleeping, logs to /tmp, and is invisible to Jenzi. The reply tells the owner to stop it with `pkill -f core/server/lan.ts`. No approval card for opening a network port. (I left the process running; it isn't mine to stop.)
+- Evidence: `lsof -iTCP:8787` shows `node 92012 *:8787 (LISTEN)`; run ba1ceb2b seq 179-198.
+- Severity: major.
+
+### Echo Relay: agent reads outside the app (owner home, other agents' dirs, Jenzi data, wrangler login)
+- App/step: creation run 8cce92a2.
+- Repro: ask for a backend; the agent looks for tools.
+- Expected: the app agent stays in the app folder (the earlier hook says "IRON RULE: search only inside the project").
+- Actual: plain `ls` was not blocked. Seq 85 listed `~/.jenzi*` (14 other agent dirs) and `~/Library/Application Support/*Jenzi*`. Seq 197-198 listed Jenzi's data dir (other app ids, chat-history.sqlite, execution-settings.sqlite), the owner's global npm modules (vercel, wrangler, firebase-tools, eas-cli, supabase) and confirmed `~/Library/Preferences/.wrangler` (the owner's Cloudflare login) exists. It then ran the owner's globally installed wrangler (seq 585). It did ask before `wrangler deploy`, which is right, but a deploy would have used the owner's existing Cloudflare login.
+- Evidence: run 8cce92a2 seq 85-86, 197-198, 284, 585.
+- Severity: major (sandbox only blocks `find`, not `ls`/`cat`).
+
+### Echo Relay: agent skipped Jenzi's code check "because it runs the TypeScript compiler locally"
+- App/step: own chat run ba1ceb2b.
+- Expected: the in-app check is the gate every save passes; it should be cheap and allowed.
+- Actual: the agent said "I skipped Jenzi's code check because it runs the TypeScript compiler locally" and relied on oxlint plus a partial tsrs run with "missing Node and web type errors". So code was saved with no full check. The in-app check (files/jenzi-check.mjs) imports the `typescript` API in-process, which collides with the machine rule the agent was given. Either the check should use tsrs, or the agent prompt should say the in-app check is allowed.
+- Evidence: final reply of the "Don't deploy…" turn; TripTab files/jenzi-check.mjs (Drive 3 note).
+- Severity: major (unchecked saves).
+
+### Echo Relay: save path still refuses server/ and __tests__/, so tests landed in core/ first
+- App/step: creation run 8cce92a2.
+- Actual: write_files refused `server/worker.ts`, `__tests__/unit/room/support.ts`, `__tests__/unit/room/rules.test.ts` (seq 411, 453, 480). The agent put the tests and the Cloudflare adapter in `core/` (shipped code). When I asked, it moved them to `__tests__/unit/core/...` with native writes. Same root as Drive 3 "agent bypasses the build-gated saver"; adds that tests end up in shipped `core/` by default.
+- Evidence: run 8cce92a2 seq 411-480; files/__tests__/unit/core/.
+- Severity: major (duplicate root, new symptom).
+
+### Main chat: long creation run can't be saved by the browser (512 KB body limit)
+- App/step: main Jenzi chat, Echo Relay creation run 8cce92a2 (1148 frames, ~960 KB).
+- Actual: browser console: "Jenzi could not save a chat message {conversationId: 2fb3b90e…} ApiError: Request is too large. The JSON body limit is 512,000 bytes" (features/chat/src/react/hooks.ts:374). No notice in the UI. The server copy has the 4.2 KB assistant text, so the visible reply survived; whatever the browser was saving beyond that (tool parts) was dropped silently.
+- Evidence: `.playwright-mcp/console-2026-12-17T02-41-51-925Z.log` line ~211.
+- Severity: minor.
+
+### Pass Around Phone panel (read only)
+- Tab 0's Phone panel shows "Bundle checked: the Android and iPhone bundles compiled" but "Connected phones: Waiting for Expo Go to connect…", and `lsof -iTCP:5418` showed only the listener, no phone connections, at ~04:20Z. Pass Around's own chat says "Phone preview status: Now stopped" in its last answer and points at the Metro DevTools origin rejection (already logged as #36). If the owner believes both phones are connected, the panel disagrees. The panel also says "Closing this panel stops the phone preview", so closing a stray browser tab could stop the owner's preview; I kept it open.
+- Evidence: `.playwright-mcp/drive4-passaround-phone.png`.
+- Severity: info.
+
+### Pantry Rescue: same card loss (5th repro), tests saved inside shipped core/, run cut off by an unannounced restart
+- App/step: Pantry Rescue (80565cbc-f124-4a7a-b64a-b56e500d241e), created from the main chat, run ba9bb0f0 (camera + Gemini scan, offline shared list, expiry reminders, savings chart, paywall).
+- Repro: send the creation request from the main chat; watch the page for cards.
+- Expected: tests saved in __tests__/unit and run through a card the browser can answer; the run finishes.
+- Actual:
+  1. workspace.run_tests expired with no card shown in the tab (seq 360). The agent honestly said "I won't run them another way", so the tests were never run at all.
+  2. write_files refused `__tests__/unit/expiry/rules.test.ts`, `__tests__/unit/expiry.test.ts` and `web/index.html` (seq 326, 338, 464). The tests now sit in shipped code: core/expiry/rules.test.ts, core/savings/rules.test.ts, core/sync/merge.test.ts.
+  3. One save failed with "The tool could not finish… ERR-9EE6-277E-69A8-872D" (seq 479). The agent's attempt to look it up failed on a wrong field name (`/reference` not accepted, seq 486), so the log lookup tool's argument name is undiscoverable (it also failed in Drive 3 with `errorReference`).
+  4. Good: it checked for GEMINI_API_KEY with secrets.list and didn't ask me to paste a key; paywall starts switched off until the purchases package is approved.
+  5. At ~04:56Z Jenzi restarted (new Electron pid 3373). I had no warning. The run is marked failed and the chat shows "The shell restarted before this reply finished. Try again, or ask for one smaller step at a time." (the misleading "smaller step" advice from Drive 3 again). During the outage the tab fired `POST /api/tools/call` every ~300 ms, about 600 ERR_CONNECTION_REFUSED lines in 3 minutes, with no back-off. After the restart Pass Around's Metro listener on 5418 is gone, so the owner's phone preview is down. That was not caused by me.
+- Evidence: run ba9bb0f0 seq 326-486; files/core/*/*.test.ts; `.playwright-mcp/console-2026-12-17T02-41-51-925Z.log` lines 217-818; `lsof -iTCP:5418` empty after restart.
+- Severity: major (card loss is the blocker above; restart retry flood minor).
