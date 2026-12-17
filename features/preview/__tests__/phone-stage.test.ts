@@ -74,7 +74,9 @@ describe('a Mobile app on the phone', () => {
       'README.md': 'not source',
     }, 'faces');
     expect(seen.cwd).toBe('mobile');
-    expect(seen.files).toEqual(['core/hooks.ts', 'mobile/app.json', 'mobile/index.js', 'mobile/metro.config.cjs',
+    expect(seen.files).toEqual(['core/hooks.ts', 'mobile/app.json', 'mobile/index.js', 'mobile/jenzi-phone-dev.js',
+      'mobile/jenzi-phone-entry.js', 'mobile/metro.config.cjs', 'mobile/modules/jenzi-phone/expo-module.config.json',
+      'mobile/modules/jenzi-phone/package.json', 'mobile/modules/jenzi-phone/relay.cjs',
       'mobile/package.json', 'mobile/src/App.tsx', 'package.json']);
     expect(seen.appJson).toMatchObject({ expo: { name: 'Pocket Steps' } });
     // Metro must watch core/, or it cannot resolve ../../core imports, and core/ keeps Both's platform import ban.
@@ -97,9 +99,18 @@ describe('a Mobile app on the phone', () => {
   it('still runs an app made before slice 2b from its src/ folder', async () => {
     const seen = await stage({ 'src/App.tsx': 'export default function App() { return null; }\n', 'src/hooks.ts': 'export {};\n' }, 'src');
     expect(seen.cwd).toBe('');
-    expect(seen.files).toEqual(['app.json', 'index.js', 'metro.config.cjs', 'package.json', 'src/App.tsx', 'src/hooks.ts']);
+    expect(seen.files).toEqual(['app.json', 'index.js', 'jenzi-phone-dev.js', 'jenzi-phone-entry.js', 'metro.config.cjs',
+      'modules/jenzi-phone/expo-module.config.json', 'modules/jenzi-phone/package.json', 'modules/jenzi-phone/relay.cjs',
+      'package.json', 'src/App.tsx', 'src/hooks.ts']);
     expect(seen.metro).toContain('config.watchFolders = [phoneModules];');
   });
+
+  it.each(['jenzi-phone-dev.js', 'JENZI-phone-entry.js', 'modules/jenzi-phone/relay.cjs'])(
+    'rejects a preview-only path collision without touching the source (%s)', async path => {
+      const files = { 'mobile/src/App.tsx': 'export default () => null;', ['mobile/' + path]: 'keep this source' };
+      await expect(stage(files, 'faces')).rejects.toThrow(/conflicts with the phone preview runtime/);
+      expect(files['mobile/' + path]).toBe('keep this source');
+    });
 
   it.each(['src', 'faces', 'linked', 'linked-legacy'] as const)('keeps the Expo Go slug stable per app and distinct for same-name apps (%s)', async kind => {
     const linkedLayout = kind === 'linked' ? 'faces' : kind === 'linked-legacy' ? 'legacy' : undefined;

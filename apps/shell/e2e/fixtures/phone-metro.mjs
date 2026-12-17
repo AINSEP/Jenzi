@@ -112,8 +112,6 @@ function plugin(socket, req, url) {
     });
   }
   const entry = resolve('modules/jenzi-phone/relay.cjs');
-  // The standalone producer exercises the wire before the shell can accept it.
-  if (!existsSync(entry)) return;
   const { webSocketHandlers } = createRequire(import.meta.url)(entry);
   webSocketHandlers[route](socket, new Request(origin + route, { headers: req.headers }));
 }

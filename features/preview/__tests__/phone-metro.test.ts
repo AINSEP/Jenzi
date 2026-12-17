@@ -52,12 +52,20 @@ it.each(['src', 'faces'] as const)('resolves Expo Go packages to one SDK copy fr
     listenTcp: unexpected, serveStatic: unexpected, enableStaticPreviewStorage: unexpected, previewErrorScript: '',
     async runPhone({ stage, signal, send }) {
       const { cwd } = await stage({ signal });
-      const { resolver }: { resolver: Resolver } = load(join(cwd, 'metro.config.cjs'));
+      const { resolver, server }: { resolver: Resolver; server: { rewriteRequestUrl: (url: string) => string } }
+        = load(join(cwd, 'metro.config.cjs'));
       const resolve = (originModulePath: string, name: string) => {
         const context = { ...resolver, originModulePath, resolveRequest: lookup };
         return (resolver.resolveRequest ?? lookup)(context, name, 'android').filePath;
       };
       const fromApp = join(appModules, 'consumer/index.js');
+      const wrapper = join(cwd, 'jenzi-phone-entry.js');
+      expect(server.rewriteRequestUrl('/index.bundle?platform=android&dev=true&lazy=true'))
+        .toBe('/jenzi-phone-entry.bundle?platform=android&dev=true&lazy=true');
+      expect(resolve(wrapper, 'jenzi-original-entry')).toBe(join(cwd, 'index.js'));
+      expect(() => resolve(fromApp, 'jenzi-original-entry')).toThrow();
+      for (const path of ['/index.bundle?platform=ios&dev=false', '/index.bundle?platform=web',
+        '/split.bundle?platform=android&dev=true']) expect(server.rewriteRequestUrl(path)).toBe(path);
       const fromSdk = join(sdk, '@expo/ui/index.js');
       for (const name of imports) {
         const expected = join(sdk, name, 'index.js');
@@ -75,7 +83,12 @@ it.each(['src', 'faces'] as const)('resolves Expo Go packages to one SDK copy fr
     },
   });
   try {
-    await put(sdk, 'expo/metro-config.js', 'exports.getDefaultConfig = () => ({ resolver: {} });');
+    await put(sdk, 'expo/metro-config.js', 'exports.getDefaultConfig = () => ({ resolver: {}, server: { rewriteRequestUrl: url => url } });');
+    await put(sdk, '@expo/config/paths.js', `
+      const { join, relative } = require('node:path');
+      exports.resolveEntryPoint = root => join(root, 'index.js');
+      exports.convertEntryPointToRelative = (root, file) => relative(root, file).slice(0, -3);
+    `);
     await put(sdk, 'expo/bundledNativeModules.json', JSON.stringify(bundled));
     await put(sdk, '@expo/ui/index.js');
     await put(appModules, 'consumer/index.js');

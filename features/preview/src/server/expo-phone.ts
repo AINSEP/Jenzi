@@ -3,6 +3,8 @@ import { mkdir, mkdtemp, realpath, rm, stat, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PhoneRuntimeUpdate } from '../contract.ts';
 import { createPhoneRuntime } from './phone-dev.ts';
+import { createPhoneBridge } from './phone-bridge.ts';
+import { bridgeMetro } from './phone-bridge-plugin.ts';
 import { needsPhoneRestart, phoneMirror, phoneRefreshQueue, recheckPhone } from './phone-sync.ts';
 type Files = Record<string, string>;
 import type { MetroChild, PhoneBuild } from './expo-phone-lan.ts';
@@ -145,6 +147,7 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
     const abort = () => controller.abort();
     requestSignal.addEventListener('abort', abort, { once: true });
     const signal = controller.signal;
+    const transport = createPhoneBridge(signal);
     let ready!: () => void;
     const active: Session = { id, signal, controller, assistant: assistant && ++sequence,
       sessionId: randomUUID(), listeners: new Set(),
@@ -167,7 +170,8 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
         send(url, notice);
         if (update) active.listeners.add(update);
         if (origin) {
-          active.runtime = createPhoneRuntime({ origin, signal, emit });
+          active.runtime = createPhoneRuntime({ origin, signal, emit, bridge: transport.bridge });
+          transport.connect(origin);
           if (onChecked && refresh) {
             active.queue = phoneRefreshQueue(signal, () => refresh!(origin), error => {
               active.failed = true;
@@ -188,6 +192,7 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
         const cwd = join(root, face);
         const appPath = face + 'app.json';
         const configPath = face + 'metro.config.cjs';
+        const bridge = transport.files(face);
         const scaffold = onFaces ? expoFacesFiles : expoAppFiles;
         // A faces app gets a Both app's Metro config: it watches core/ and keeps core/ off platform imports.
         // Linked apps run Expo and React from the same SDK as Mobile. Keep starter-only packages
@@ -195,7 +200,8 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
         const metro = (linked ? linked.metroConfig : onFaces ? linkedMetroConfig(faces) : metroConfig + '\n'
           + "const phoneModules = require('node:fs').realpathSync(resolve(__dirname, 'node_modules'));\n"
           + 'config.watchFolders = [phoneModules]; config.resolver.nodeModulesPaths = [phoneModules];\n')
-          + phoneResolver(Object.keys(await sdkPackages(expoModules, expoDependencies)), '../'.repeat(face.split('/').length - 1), linked?.modules);
+          + phoneResolver(Object.keys(await sdkPackages(expoModules, expoDependencies)), '../'.repeat(face.split('/').length - 1), linked?.modules)
+          + bridgeMetro;
         // Preserve the app's settings, entry and assets on every revision, omitting Markdown documentation.
         function stageFiles(input: PhoneSource): Files {
           const projectFiles = input.linked ? input.linked.files : {
@@ -206,7 +212,13 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
           if (!projectFiles[face + 'src/App.tsx'] && !Object.keys(projectFiles).some(path => path.startsWith(face + 'app/'))) {
             throw new Error('Build an Expo app in this workspace before opening the phone preview.');
           }
-          return { ...projectFiles, [appPath]: settings, [configPath]: metro };
+          for (const path of Object.keys(projectFiles)) {
+            if (!path.toLowerCase().startsWith(face)) continue;
+            if (/^(?:jenzi-phone-(?:dev|entry)\.|modules(?:$|\/jenzi-phone(?:$|\/)))/i.test(path.slice(face.length))) {
+              throw new Error('A file conflicts with the phone preview runtime: ' + path);
+            }
+          }
+          return { ...projectFiles, ...bridge, [appPath]: settings, [configPath]: metro };
         }
         let staged = stageFiles({ app, files, linked });
         // A pre-ports Web app may have no shared files yet. Metro requires every watch folder to exist.

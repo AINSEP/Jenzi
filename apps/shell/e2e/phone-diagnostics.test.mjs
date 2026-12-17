@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -84,7 +85,7 @@ test('a real Expo dev client sends its startup exception, component stack and sc
     const fx = await phoneDev(t, { source: phoneSource });
     const original = (await fx.call('workspace.read_source', { id: fx.id })).files;
     const { cwd, port } = await fx.start();
-    const phone = await connectBridge(t, { cwd, port, standalone: true });
+    const phone = await connectBridge(t, { cwd, port });
     const { panel, tab } = fx;
     const crash = panel.getByRole('alert').filter({ hasText: phone.receipt.message });
     await crash.filter({ hasText: 'calculateSubtotal' }).waitFor({ timeout: 10_000 });
@@ -94,6 +95,18 @@ test('a real Expo dev client sends its startup exception, component stack and sc
     assert.match(log, /Fetching the trolley/);
     assert.match(log, /Only one trolley left/);
     assert.doesNotMatch(await panel.innerText(), privateText);
+    // A second local client still has no authority to take over the host channel.
+    const intruder = new WebSocket('ws://127.0.0.1:' + port + '/_expo/plugins/jenzi-phone/host');
+    t.after(() => intruder.close());
+    const signal = AbortSignal.timeout(5000);
+    const denied = once(intruder, 'close', { signal });
+    const [event] = await once(intruder, 'message', { signal });
+    assert.deepEqual(Object.keys(JSON.parse(event.data)), ['challenge']);
+    intruder.send(JSON.stringify({ proof: Buffer.alloc(64).toString('base64') }));
+    await denied;
+    const relay = await readFile(join(cwd, 'modules/jenzi-phone/relay.cjs'), 'utf8');
+    assert.doesNotMatch(relay, /BEGIN PRIVATE KEY/);
+    assert.doesNotMatch(await readFile(join(cwd, 'jenzi-phone-dev.js'), 'utf8'), /BEGIN PRIVATE KEY|\/host\b/);
     assert.equal(phone.captures, 0);
     assert.deepEqual(phone.received, []);
     const dock = tab.getByRole('complementary', { name: 'Assistant' });
