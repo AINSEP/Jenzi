@@ -106,3 +106,13 @@ Fix (Jini + Jenzi):
 5. Real-AI test: build a phone app, add a second feature, add a web face. It passes only if both faces reuse core/ and differ only in their screens.
 6. Fix Pass Around through its own app chat once 1-3 land.
 7. One-time sweep: check every guide the assistant reads against the owner's rules for other contradictions. List them first and change nothing until the owner sees the list.
+
+## 30. The app assistant obeys the owner's personal Claude rules and skips Jenzi's code check (12-16)
+Seen in Dead Signal and Pass Around: "I skipped Jenzi's code check because it runs the regular TypeScript compiler on this Mac, which your rules forbid." The owner's global ~/.claude/CLAUDE.md "no local tsc" rule leaks into the app's Claude Code run. Jenzi's own check (jenzi-check.mjs) is then never run, so apps ship unchecked; Dead Signal has 4 type errors left.
+Fix options: run the app's Claude Code without the user-level CLAUDE.md (setting sources limited to project), and/or have Jenzi's code check use tsrs/oxlint, so it doesn't trip the rule.
+
+## 31. The assistant asks permission for free, harmless steps (12-16)
+Seen: "may I start the phone preview?" (local, free), and "Cleanup, if you approve: delete 12 duplicate .ts picture files". The owner rule is that cards are only for spend, post, send or delete-user-data; everything else is just done. Likely the same ownerApprovalInstruction wording as bug 23.
+
+## 32. Added packages live outside the app's files (12-16, needs checking)
+kuinetic@0.6.0 was installed to workspace/<app>/deps/package.json. Neither files/package.json nor files/mobile/package.json lists it. Check whether "Download web ZIP", GitHub push and EAS builds include deps/. If not, an exported app is missing its dependencies.
