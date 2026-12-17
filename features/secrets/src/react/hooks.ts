@@ -24,7 +24,10 @@ export const globalScope = 'global';
 export function useSecrets() {
   const { appId: scope, port } = useContext(SecretScope)!;
   const [rows, setRows] = useState<SecretMetadata[]>([]);
-  const [apps, setApps] = useState<Project[]>([]);
+  const [roster, setApps] = useState<Project[]>();
+  const apps = roster ?? [];
+  // A scope from the URL remains unverified until the first roster arrives.
+  const resolvingScope = !!scope && roster === undefined;
   const [editing, setEditing] = useState<SecretMetadata>();
   const [removal, setRemoval] = useState<SecretMetadata>();
   const [selection, setSelection] = useState(scope ?? '');
@@ -131,6 +134,6 @@ export function useSecrets() {
   const tokens = wellKnownSecrets.map(entry => ({ ...entry, saved: rows.some(row => row.name === entry.name && row.appId === scope) }));
   const shown = scope ? rows.filter(row => row.appId === scope) : rows;
   return { rows: shown, tokens, apps, scope, busy, error, editing, setEditing: edit, fieldCount, setFieldCount, save, saveWellKnown,
-    selection, selected, available, hasScope, invalid, choose: (next: string) => { clearError(); setSelection(next); },
+    selection, selected, resolvingScope, available, hasScope, invalid, choose: (next: string) => { clearError(); setSelection(next); },
     removal, setRemoval, remove };
 }

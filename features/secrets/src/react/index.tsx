@@ -36,10 +36,10 @@ function Vault() {
       {s.editing ? <p>{t('Replace')} <strong>{s.editing.name}</strong> · {scopeName(s.editing.appId)}</p> : <>
         <div className="jini-field">
           <label className="jini-field-label" htmlFor="jenzi-secret-scope">{t('Scope')}</label>
-          <select id="jenzi-secret-scope" name="appId" value={s.selection} className="jini-input" disabled={s.busy}
+          <select id="jenzi-secret-scope" name="appId" value={s.resolvingScope ? '' : s.selection} className="jini-input" disabled={s.busy || s.resolvingScope}
             aria-invalid={s.invalid === 'appId'} onChange={event => s.choose(event.currentTarget.value)}>
-            <option value="" disabled>{t('Choose a scope')}</option>
-            {s.selection && s.selection !== globalScope && !s.selected &&
+            <option value="" disabled>{s.resolvingScope ? t(s.error ? 'Could not load apps' : 'Loading apps…') : t('Choose a scope')}</option>
+            {!s.resolvingScope && s.selection && s.selection !== globalScope && !s.selected &&
               <option value={s.selection} disabled>{t('Unavailable app')}</option>}
             <option value={globalScope}>{scopeName()}</option>
             {s.apps.map(app => <option key={app.id} value={app.id}>{app.name}</option>)}
