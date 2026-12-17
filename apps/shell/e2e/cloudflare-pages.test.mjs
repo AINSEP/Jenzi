@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { FakeCloudflare } from './fixtures/ship-fake-cloudflare.ts';
+import { browserTab, assertBrowserRequest } from './browser-tab.mjs';
 
 const target = 'cloudflare-pages';
 const timeout = { timeout: 180_000 };
@@ -71,7 +72,7 @@ test('Pages uses a dedicated owner connection, single-use approval and fresh pro
   assert.deepEqual(targets.map(row => row.id), [target]);
   assert.deepEqual(fake.calls, []);
 
-  const tab = await fx.page('/secrets?app=' + id);
+  const tab = await browserTab(fx, '/secrets?app=' + id);
   const section = tab.getByRole('region', { name: 'Cloudflare Pages', exact: true });
   const secret = token();
   await section.getByLabel('Account ID', { exact: true }).fill(fake.accountId);
@@ -82,7 +83,11 @@ test('Pages uses a dedicated owner connection, single-use approval and fresh pro
   await input.fill(secret).catch(() => { throw new Error('Could not fill Cloudflare token field.'); });
   await tokenCard.getByRole('button', { name: 'Save token' }).click();
   await tokenCard.getByRole('button', { name: 'Replace token' }).waitFor();
-  await section.getByRole('button', { name: 'Save Cloudflare connection' }).click();
+  const [connectionRequest] = await Promise.all([
+    tab.waitForRequest(r => r.url() === fx.url + '/api/tools/call' && r.postDataJSON()?.tool === 'shipping.cloudflare_save'),
+    section.getByRole('button', { name: 'Save Cloudflare connection' }).click(),
+  ]);
+  await assertBrowserRequest(connectionRequest);
   await section.getByText(/revision 1/).waitFor();
   assert.equal(await tokenCard.locator('input[name=value]').inputValue(), '');
   const metadata = await fx.call('shipping.cloudflare_connection', { id });
@@ -309,6 +314,7 @@ test('an active token with no Pages read access cannot create a connection or le
   assert.equal(missing.status, 400);
   assert.deepEqual(fake.calls, []);
   await fx.call('secrets.save', { name: 'CLOUDFLARE_API_TOKEN', value: secret });
+  await fx.call('settings.local_access.set', { mode: 'locked' });
   const untrusted = await fetch(fx.url + '/api/tools/call', { method: 'POST',
     headers: { origin: fx.url, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
     body: JSON.stringify({ tool: 'shipping.cloudflare_save', input }) });

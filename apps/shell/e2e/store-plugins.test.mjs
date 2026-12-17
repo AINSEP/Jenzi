@@ -12,6 +12,7 @@ import { actionFixture, toolOutput, unseal } from './action-fixture.mjs';
 import { installBundles, pins } from './fixtures/store-plugins/catalog.mjs';
 import { fakeConsoles } from './fixtures/store-console/server.mjs';
 import { fakeWorker, hash } from './fixtures/store-eas-worker.mjs';
+import { browserTab, assertBrowserRequest } from './browser-tab.mjs';
 
 const play = 'google-play-publishing';
 const apple = 'apple-app-store-publishing';
@@ -87,7 +88,7 @@ test('Mobile Secrets pins independent skills and protects keys, approvals and bo
   assert.equal(catalog.inventory.length, 4);
   assert.ok(catalog.inventory.every(row => !row.enabled && !row.mcpServerIds.length));
   t.diagnostic('Store fixture: open mobile Secrets');
-  const page = await fx.page('/secrets?app=' + id);
+  const page = await browserTab(fx, '/secrets?app=' + id);
   const panel = page.getByRole('region', { name: 'Google Play' });
   const button = name => panel.getByRole('button', { name, exact: true });
   t.diagnostic('Store fixture: select Play plugin and save synthetic key');
@@ -187,10 +188,15 @@ test('Mobile Secrets pins independent skills and protects keys, approvals and bo
   await button('Refresh status').click();
   const refresh = await refreshed;
   assert.equal(refresh.status(), 200);
+  await assertBrowserRequest(refresh.request());
   assert.equal((await refresh.json()).next, 'manual');
   await button('Upload first AAB to Play internal draft').click();
   const frame = page.getByRole('dialog', { name: 'Confirm action' }).frameLocator('iframe');
-  await frame.getByRole('button', { name: 'Allow once', exact: true }).click();
+  const [answer] = await Promise.all([
+    page.waitForRequest(r => r.url() === fx.url + '/api/tools/call' && r.postDataJSON()?.tool === 'workspace.confirmation_answer'),
+    frame.getByRole('button', { name: 'Allow once', exact: true }).click(),
+  ]);
+  await assertBrowserRequest(answer);
   await panel.getByText('0.1.0 · draft').waitFor();
   assert.equal(await tab.getByLabel('Signed AAB', { exact: true }).evaluate(input => input.files[0].name), 'signed.aab');
   worker.advance(googleScope);

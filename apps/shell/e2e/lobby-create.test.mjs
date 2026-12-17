@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { useFixturePorts } from './sandbox-shell.mjs';
+import { browserTab, assertBrowserRequest } from './browser-tab.mjs';
 import { launchOptions } from '../src/shared/engine-policy.ts';
 import { engineToolCatalog } from '../server/project-tools.ts';
 
@@ -28,7 +29,7 @@ test('ordinary Codex creation and edits have no native shell or write access', (
 test('only the owner can turn off Jenzi-wide edits across windows and restarts without disabling app chat', { timeout: 105000 }, async t => {
   const f = await fixture(t);
   const lobby = await f.page();
-  const settings = await f.page('/settings?tab=agents');
+  const settings = await browserTab(f, '/settings?tab=agents');
   const toggle = settings.getByRole('switch', { name: 'Jenzi-wide chat can edit apps', exact: true });
   await toggle.waitFor();
   assert.equal(await toggle.isChecked(), true);
@@ -38,6 +39,7 @@ test('only the owner can turn off Jenzi-wide edits across windows and restarts w
     r.request().postDataJSON()?.tool === 'settings.chat_edits.set');
   await toggle.click();
   assert.equal((await saved).status(), 200);
+  await assertBrowserRequest((await saved).request());
   const steps = [create('react'), { toolId: 'apps.trash', input: { id } }, write('react')];
   const { results } = await f.send(lobby, steps, 'Attempt a cross-window edit');
   for (const result of results) assert.ok(result.isError || /denied/i.test(JSON.stringify(result)), JSON.stringify(result));

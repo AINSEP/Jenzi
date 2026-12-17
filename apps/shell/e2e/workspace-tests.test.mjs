@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
+import { browserTab, assertBrowserRequest } from './browser-tab.mjs';
 
 test('a custom test script without conventionally named files still requires review and reports the real exit', async t => {
   const f = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
@@ -47,7 +48,7 @@ test('saved app tests require one owner decision per revision in Workbench and c
     assert.match(files[path], /^[^\n]+\n$/);
   }
   assert.match(files['__tests__/unit/README.md'], /mirror.*source/i);
-  const page = await f.page('/workspace?app=' + id);
+  const page = await browserTab(f, '/workspace?app=' + id);
   const run = page.getByRole('button', { name: 'Run tests', exact: true });
   await run.click();
   await page.getByText('No tests yet', { exact: true }).waitFor();
@@ -81,10 +82,12 @@ test('saved app tests require one owner decision per revision in Workbench and c
   await dialog.getByText(path, { exact: true }).waitFor();
   await dialog.getByText(/Only run code you trust.*can use the network.*not a security sandbox/).waitFor();
   const { windowId } = (await review).postDataJSON().input;
+  await assertBrowserRequest(await review);
   assert.ok(windowId && windowId !== id);
   const cancellation = nextTestRequest();
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   const cancelled = (await cancellation).postDataJSON().input;
+  await assertBrowserRequest(await cancellation);
   assert.ok(cancelled.token && cancelled.cancel === true);
   assert.equal(cancelled.id, id);
   assert.equal(cancelled.windowId, windowId);

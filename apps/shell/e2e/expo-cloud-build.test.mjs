@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
+import { browserTab, assertBrowserRequest } from './browser-tab.mjs';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { createFakeEas, prepareFakeEasApp } from './fixtures/fake-eas.mjs';
 
@@ -98,7 +99,7 @@ test('the Expo page starts a cloud build only after the owner confirms, and says
   await page.close();
 });
 
-test('a raw or agent-supplied call cannot start a cloud build without the owner window', { timeout: 60_000 }, async t => {
+test('a raw or agent-supplied call cannot start a cloud build without an admitted owner session', { timeout: 60_000 }, async t => {
   const fake = createFakeEas();
   const f = await actionFixture(t, { sandbox: true, shellOptions: { easRunner: fake.run } });
   const { id } = await f.call('apps.create', { name: 'Cloud', platform: 'expo' });
@@ -106,9 +107,10 @@ test('a raw or agent-supplied call cannot start a cloud build without the owner 
   const request = headers => fetch(f.url + '/api/tools/call', { method: 'POST',
     headers: { origin: f.url, 'content-type': 'application/json', ...headers },
     body: JSON.stringify({ tool: 'expo.dev_build', input: { id } }) });
-  assert.equal((await request({ 'sec-fetch-site': 'same-origin' })).status, 403);
   assert.equal((await request(f.sessionHeaders())).status, 403);
   assert.equal((await request({ ...f.sessionHeaders(), 'sec-fetch-site': 'same-origin', authorization: 'Bearer fixture-untrusted' })).status, 403);
+  await f.call('settings.local_access.set', { mode: 'locked' });
+  assert.equal((await request({ 'sec-fetch-site': 'same-origin' })).status, 403);
   assert.deepEqual(fake.calls, []);
 });
 
@@ -118,14 +120,18 @@ test('the Expo page and delegated build share approval counts and the fake runne
   const { id } = await f.call('apps.create', { name: 'Expo build', platform: 'linked' });
   await prepareFakeEasApp({ profile: f.profile, id });
   await f.call('secrets.save', { appId: id, name: 'EXPO_TOKEN', value: 'expo-fixture-no-egress' });
-  const page = await f.page('/expo?app=' + id);
+  const page = await browserTab(f, '/expo?app=' + id);
   await page.getByRole('tab', { name: 'Development builds' }).click();
   const ask = page.getByRole('button', { name: 'Start cloud build' });
   const dialog = page.getByRole('dialog', { name: 'Start an Expo cloud build?' });
   await ask.click();
   await dialog.getByText(/Builds used this month.*0/).waitFor();
   assert.deepEqual(fake.calls, []);
-  await dialog.getByRole('button', { name: 'Start build' }).click();
+  const [startRequest] = await Promise.all([
+    page.waitForRequest(r => r.url() === f.url + '/api/tools/call' && r.postDataJSON()?.tool === 'expo.dev_build'),
+    dialog.getByRole('button', { name: 'Start build' }).click(),
+  ]);
+  await assertBrowserRequest(startRequest);
   await page.getByRole('link', { name: 'Open the build on Expo' }).waitFor();
   const starts = () => fake.calls.filter(call => call.args[0] === 'build');
   assert.equal(starts().length, 1);

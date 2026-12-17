@@ -6,6 +6,7 @@ import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
+import { browserTab, assertBrowserRequest } from './browser-tab.mjs';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 
 const entry = 'web/src/App.jsx';
@@ -167,7 +168,7 @@ test('legacy apps stay untouched until the owner adds code checks to the reviewe
   await writeFile(join(cwd, 'src', 'main.jsx'), 'export default () => <main>Existing</main>;');
   const read = () => fx.call('workspace.read_source', { id });
   const before = await read();
-  const page = await fx.page('/workspace?app=' + id + '&tab=code');
+  const page = await browserTab(fx, '/workspace?app=' + id + '&tab=code');
   const add = page.getByRole('button', { name: 'Add code checks', exact: true });
   await add.waitFor();
   const refused = await fx.call(toolId, { id });
@@ -179,7 +180,11 @@ test('legacy apps stay untouched until the owner adds code checks to the reviewe
   assert.equal(stale.status, 400);
   assert.equal((await read()).files['package.json'], pkg);
   await page.reload();
-  await add.click();
+  const [issued] = await Promise.all([
+    page.waitForRequest(r => r.url() === fx.url + '/api/tools/call' && r.postDataJSON()?.tool === 'workspace.add_code_checks'),
+    add.click(),
+  ]);
+  await assertBrowserRequest(issued);
   await page.getByRole('button', { name: 'Check code', exact: true }).waitFor();
   const after = await read();
   assert.match(after.files['src/main.jsx'], /Updated/);

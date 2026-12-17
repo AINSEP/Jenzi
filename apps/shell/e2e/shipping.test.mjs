@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createPortPlan } from '../server/port-plan.ts';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { FakeGitHub } from './fixtures/ship-fake-github.ts';
+import { browserTab, assertBrowserRequest } from './browser-tab.mjs';
 
 const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT ?? fileURLToPath(new URL('../../../ADS-memory/.local-artifacts/ship-scratch/', import.meta.url));
 const shot = (tab, name) => tab.screenshot({ path: join(scratchRoot, 'shots', name + '.png'), fullPage: true });
@@ -133,7 +134,7 @@ test('connects and reloads a verified GitHub credential without exposing it', { 
     assert.equal((await available('shipping.credential_save', { providerId: 'github', repository })).status, 400);
   }
   assert.equal(github.calls.length, 0);
-  const tab = await page();
+  const tab = await browserTab(fx, '/secrets?app=' + id);
   await tab.getByRole('heading', { name: 'Connect GitHub source' }).waitFor({ timeout: 10_000 }).catch(async error => {
     // This check runs before entering any credential.
     throw new Error('GitHub connection form did not load. Visible status: ' +
@@ -156,6 +157,7 @@ test('connects and reloads a verified GitHub credential without exposing it', { 
     void verified.catch(() => {});
     await row.getByRole('button', { name: 'Verify and save', exact: true }).click();
     assert.equal((await verified).status(), 200, provider + ' failed verification through the injected guarded HTTP port');
+    await assertBrowserRequest((await verified).request());
     await row.getByText('Uses your GitHub token from Secrets.').waitFor();
   }
   assert.equal(github.calls.filter(({ method, url }) => method === 'GET' && new URL(url).pathname === '/user').length, 2,
