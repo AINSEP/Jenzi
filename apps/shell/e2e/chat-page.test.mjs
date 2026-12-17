@@ -60,6 +60,46 @@ test('/chat sends a scripted turn, restores it from history and hands it back to
   assert.equal(await chat.count(), 0);
 });
 
+test('an app created before a failed main reply links to the original conversation and its Retry only', timeout, async t => {
+  const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+  const tab = await fx.page('/chat');
+  const chat = tab.getByRole('region', { name: 'Chat', exact: true });
+  const target = randomUUID();
+  const step = { toolId: 'apps.create', input: { name: 'Creation recovery', platform: 'react' }, target };
+  const prompt = 'Create a garden planner. Fixture fail after tools. Fixture tool calls ' +
+    Buffer.from(JSON.stringify([step])).toString('base64url');
+  const starts = [];
+  tab.on('request', request => {
+    if (request.method() === 'POST' && request.url().endsWith('/api/tools/call') &&
+        request.postDataJSON()?.tool === 'agent.reply.start') starts.push(request.postDataJSON().input);
+  });
+  await chat.getByPlaceholder('Message Jenzi…').fill(prompt);
+  await chat.getByRole('button', { name: 'Send', exact: true }).click();
+  await chat.locator('[data-run-status="failed"]').last().waitFor({ timeout: 30_000 });
+  assert.equal(starts.length, 1);
+  const { threadId, replyId } = starts[0];
+  assert.equal(starts[0].id, undefined);
+  const { id } = toolOutput((await fx.log()).find(row => row.target === target)?.result, step.toolId);
+  const unrelated = await seed(fx.call, undefined, 'Other conversation', 'Private dashboard planning');
+  await tab.goto(fx.url + '/workspace?app=' + id + '&tab=code');
+  const dock = tab.getByRole('complementary', { name: 'Assistant' });
+  if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
+  await dock.getByPlaceholder('Message Jenzi…').waitFor();
+  const creation = { name: /creation (chat|conversation)|chat that created/i };
+  const link = dock.getByRole('link', creation).or(dock.getByRole('button', creation));
+  await link.waitFor({ timeout: 10_000 });
+  assert.equal(await dock.getByText('Private dashboard planning').count(), 0);
+  const appChats = await fx.call('chat.list', { appId: id });
+  assert.ok(!appChats.some(row => row.id === unrelated.id || row.id === threadId));
+  await link.click();
+  await tab.getByTestId('admin-chat-driver-root').and(tab.locator('[data-conversation-id="' + threadId + '"]')).waitFor();
+  await tab.locator('[data-message-id="' + replyId + '"][data-run-status="failed"]').last().waitFor({ timeout: 10_000 });
+  await tab.getByText(prompt, { exact: true }).first().waitFor();
+  await tab.getByRole('button', { name: 'Retry', exact: true, disabled: false }).waitFor();
+  assert.equal(starts.length, 1, 'Opening the failed reply must not repeat creation');
+  assert.equal((await fx.call('apps.list', {})).length, 1);
+});
+
 test('Dashboard renames and deletes only the selected app chat, even with identical titles', timeout, async t => {
   const { call, page, url } = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
   const first = await call('apps.create', { platform: 'react', name: 'Garden' });
