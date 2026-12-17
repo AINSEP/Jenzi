@@ -315,9 +315,8 @@ export function useWorkspace({ id, invoke, tests, route, replaceRoute, initialWo
       const result = await tests.request({ id, token, cancel });
       setBuildStatus('');
       if (result.status === 'approval') setTestReview(result);
-      else if (result.status === 'failed' || result.status === 'unsupported' || result.status === 'declined') {
-        if (!cancel) setError(result.message);
-      } else setBuildStatus(result.message);
+      else if (result.status === 'passed' || result.status === 'empty') setBuildStatus(result.message);
+      else if (result.status !== 'cancelled') setError(result.message);
     } catch (failure) {
       setBuildStatus('');
       setError((failure as Error).message);

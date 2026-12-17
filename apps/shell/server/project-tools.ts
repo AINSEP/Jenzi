@@ -617,10 +617,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         const windowId = string(input.windowId, 36);
         if (input.token === undefined) return appTests.review(id, signal, windowId);
         const token = string(input.token, 36);
-        if (input.cancel === true) {
-          appTests.cancel(token);
-          return { status: 'declined', message: 'Tests cancelled.' };
-        }
+        if (input.cancel === true) return appTests.cancel(id, token, windowId);
         return appTests.execute(id, token, signal, windowId);
       }
       case 'workspace.build':
@@ -887,7 +884,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }
     if (tool === 'workspace.run_tests') {
       const id = workspace.id;
-      const review = await appTests.review(id, signal, scope.windowId ?? '');
+      const windowId = scope.windowId ?? '';
+      const review = await appTests.review(id, signal, windowId);
       if (review.status !== 'approval') return review;
       try {
         if (!scope.windowId || !scope.onConfirm) {
@@ -900,7 +898,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
             { label: 'Test script', value: review.script }, ...review.tests.map(path => ({ label: 'Test file', value: path }))],
         }) !== 'confirm') return { status: 'declined', message: 'Test approval declined.' };
         return await appTests.execute(id, review.token, signal, scope.windowId);
-      } finally { appTests.cancel(review.token); }
+      } finally { appTests.cancel(id, review.token, windowId); }
     }
     if (tool === 'workspace.undo_turn') {
       const turnId = designId(args.turnId, 'turn');

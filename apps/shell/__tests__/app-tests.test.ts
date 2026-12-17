@@ -90,14 +90,45 @@ it('binds owner consent to this app, saved bytes, discovered paths and one use o
     expect(card.script).toBe('vitest run');
     return card.token;
   };
-  expect((await actions.execute('b', await offer(), signal, 'owner')).status).toBe('declined');
-  expect((await actions.execute('a', await offer(), signal, 'other')).status).toBe('declined');
+  expect((await actions.execute('b', await offer(), signal, 'owner')).status).toBe('invalid');
+  expect((await actions.execute('a', await offer(), signal, 'other')).status).toBe('invalid');
+  const cancelled = await offer();
+  expect(actions.cancel('a', cancelled, 'other').status).toBe('invalid');
+  expect(actions.cancel('a', cancelled, 'owner').status).toBe('cancelled');
+  expect((await actions.execute('a', cancelled, signal, 'owner')).status).toBe('invalid');
   const stale = await offer();
   files[path] = 'modified';
-  expect((await actions.execute('a', stale, signal, 'owner')).status).toBe('declined');
+  expect((await actions.execute('a', stale, signal, 'owner')).status).toBe('stale');
+  expect((await actions.execute('a', stale, signal, 'owner')).status).toBe('invalid');
   expect(run).not.toHaveBeenCalled();
   const token = await offer();
   expect((await actions.execute('a', token, signal, 'owner')).status).toBe('passed');
-  expect((await actions.execute('a', token, signal, 'owner')).status).toBe('declined');
+  expect((await actions.execute('a', token, signal, 'owner')).status).toBe('invalid');
   expect(run).toHaveBeenCalledTimes(1);
+});
+
+it('requires a fresh review after expiry or a busy runner, without silently retrying', async () => {
+  const { actions, files, run } = fixture();
+  files[path] = 'fixture';
+  const offer = async () => {
+    const card = await actions.review('a', signal, 'owner');
+    if (card.status !== 'approval') throw Error('Missing review');
+    return card.token;
+  };
+  const execute = (token: string) => actions.execute('a', token, signal, 'owner');
+  const expired = await offer();
+  const time = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(time + 120_001);
+  try { expect((await execute(expired)).status).toBe('expired'); }
+  finally { clock.mockRestore(); }
+  expect(run).not.toHaveBeenCalled();
+  const first = await offer();
+  const second = await offer();
+  const running = execute(first);
+  expect((await execute(second)).status).toBe('busy');
+  expect((await running).status).toBe('passed');
+  expect((await execute(second)).status).toBe('invalid');
+  expect(run).toHaveBeenCalledTimes(1);
+  expect((await execute(await offer())).status).toBe('passed');
+  expect(run).toHaveBeenCalledTimes(2);
 });

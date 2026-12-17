@@ -1,7 +1,10 @@
 export type AppTestReview = {
   status: 'approval'; token: string; app: string; revision: string; script: string; tests: string[];
 };
-export type AppTestOutcome = { status: 'empty' | 'unsupported' | 'declined' | 'passed' | 'failed'; message: string };
+export type AppTestOutcome = {
+  status: 'empty' | 'unsupported' | 'declined' | 'cancelled' | 'invalid' | 'expired' | 'busy' | 'stale' | 'passed' | 'failed';
+  message: string;
+};
 
 /** The shell binds each review, execution and cancellation to the owning window. */
 export type WorkspaceTestPort = {
