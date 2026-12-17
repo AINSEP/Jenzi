@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { type Dispatcher, getGlobalDispatcher, WebSocket } from 'undici';
 import type { PhoneDevice } from '../contract.ts';
 import { createPhoneDiagnostics, phonePng } from './phone-diagnostics.ts';
 
@@ -6,10 +7,17 @@ type Fields = Record<string, unknown>;
 const object = (value: unknown): value is Fields => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 type Target = { page: string; name: string; origin: string; socket?: string };
 
-// Node's Undici constructor also accepts handshake headers. The renderer's DOM types omit this overload.
-const InspectorSocket = WebSocket as typeof WebSocket & {
-  new (url: string, options: { headers: { Origin: string } }): WebSocket;
-};
+// Metro rejects an inspector upgrade with 401. Undici otherwise immediately
+// retries that status for URL credentials, bypassing the target's retry timer.
+function inspectorSocket(url: string, origin: string) {
+  let dispatched = false;
+  const once: Dispatcher.DispatcherComposeInterceptor = dispatch => (options, handler) => {
+    if (dispatched) throw new Error('Inspector upgrade already attempted.');
+    dispatched = true;
+    return dispatch(options, handler);
+  };
+  return new WebSocket(url, { headers: { Origin: origin }, dispatcher: getGlobalDispatcher().compose(once) });
+}
 
 /** RN InspectorProxy derives the debugger URL from the request and a remote device's page id.
  * Rebuild the path on our own loopback listener. Never follow a supplied host or arbitrary URL. */
@@ -42,7 +50,7 @@ export function observePhone(target: Target, changed: () => void, priorFailures 
   const diagnostics = createPhoneDiagnostics();
   const id = randomUUID();
   let platform: PhoneDevice['platform'] = 'unknown';
-  const socket = target.socket ? new InspectorSocket(target.socket, { headers: { Origin: target.origin } }) : undefined;
+  const socket = target.socket ? inspectorSocket(target.socket, target.origin) : undefined;
   let failures = Math.min(priorFailures + 1, 5);
   let retryAt: number | undefined;
   let serial = 2;
