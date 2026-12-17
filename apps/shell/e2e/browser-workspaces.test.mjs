@@ -27,6 +27,61 @@ async function workspaces(fx, count) {
   return rows;
 }
 
+test('a stalled user save before start leaves a recoverable message across reload and starts only on Retry', timeout, async t => {
+  const fx = await actionFixture(t, scope);
+  const [{ id, tab }] = await workspaces(fx, 1);
+  const dock = tab.getByRole('complementary', { name: 'Assistant' });
+  const text = 'Describe the current app without changing it.';
+  const starts = [];
+  tab.on('request', request => {
+    if (request.method() !== 'POST' || !request.url().endsWith('/api/tools/call')) return;
+    const { tool, input } = request.postDataJSON();
+    if (tool === 'agent.reply.start') starts.push(input);
+  });
+  // The shell really saves the user row. Hold the acknowledgement only in
+  // this document, as when the server committed the write before a disconnect.
+  await tab.evaluate(text => {
+    const send = window.fetch;
+    window.fetch = async (url, options) => {
+      const response = await send(url, options);
+      if (url !== '/api/tools/call' || typeof options?.body !== 'string' || !response.ok) return response;
+      const { tool, input } = JSON.parse(options.body);
+      if (tool !== 'chat.save' || input.message.role !== 'user' || input.message.content !== text) return response;
+      await response.arrayBuffer();
+      return new Promise((_, reject) => {
+        options.signal?.throwIfAborted();
+        options.signal?.addEventListener('abort', () => reject(options.signal.reason), { once: true });
+      });
+    };
+  }, text);
+  await dock.getByPlaceholder('Message Jenzi…').fill(text);
+  const [save] = await Promise.all([
+    tab.waitForResponse(res => res.url().endsWith('/api/tools/call') && res.request().method() === 'POST'
+      && res.request().postDataJSON()?.tool === 'chat.save' && res.request().postDataJSON().input.message.content === text,
+    { timeout: 12_000 }),
+    dock.getByRole('button', { name: 'Send', exact: true }).click(),
+  ]);
+  await assertBrowserRequest(save.request());
+  assert.equal(save.status(), 200);
+  const { id: threadId } = save.request().postDataJSON().input;
+  const rows = await fx.call('chat.messages', { appId: id, id: threadId });
+  assert.deepEqual(rows.filter(row => row.role === 'user').map(row => row.content), [text]);
+  const retry = dock.getByRole('button', { name: /^(Retry|Send again)$/i, disabled: false });
+  await retry.waitFor({ timeout: 15_000 });
+  assert.deepEqual(starts, [], 'An unconfirmed save must not dispatch a run');
+  const settings = tab.waitForResponse(res => res.url().endsWith('/api/ai-providers/settings') && res.ok());
+  await Promise.all([settings, tab.reload()]);
+  await dock.getByText(text, { exact: true }).first().waitFor({ timeout: 12_000 });
+  await retry.waitFor({ timeout: 12_000 });
+  assert.deepEqual(starts, [], 'Reload must not submit the message');
+  const [start] = await Promise.all([accepted(tab), retry.click()]);
+  assert.equal(start.status(), 202);
+  await dock.locator('[data-run-status="succeeded"]').last().waitFor({ timeout: 30_000 });
+  await dock.getByText('Fixture engine replied.', { exact: true }).first().waitFor({ timeout: 30_000 });
+  assert.deepEqual(starts.map(input => [input.id, input.threadId, input.message]), [[id, threadId, text]]);
+  assert.equal((await fx.call('agent.reply.status', { id, threadId, replyId: starts[0].replyId })).status, 'succeeded');
+});
+
 test('simultaneous browser apps.open effects land only in the calling tabs and leave the launcher window alone', timeout, async t => {
   const fx = await actionFixture(t, scope);
   const owner = await fx.page('/agent-chat');

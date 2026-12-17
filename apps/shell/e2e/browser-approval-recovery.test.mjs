@@ -46,7 +46,28 @@ async function ready(tab, replyId) {
   return { frame, approve: button('Approve') };
 }
 
-for (const lost of ['start', 'follow']) {
+// Simulate a request stuck in the browser connection pool, before the server
+// admits it. An immediate HTTP rejection exercises a different recovery path.
+async function stalledAnswer(tab, replyId) {
+  const { approve } = await ready(tab, replyId);
+  const release = Promise.withResolvers();
+  let held = false;
+  await tab.route('**/api/tools/call', async route => {
+    if (held || !posted(answer)(route.request())) return route.fallback();
+    held = true;
+    await release.promise;
+    await route.abort();
+  });
+  try {
+    const [first] = await Promise.all([tab.waitForRequest(posted(answer), wait), approve.click(wait)]);
+    const card = tab.getByRole('group', { name: 'Confirm action', exact: true });
+    await card.getByRole('alert').waitFor(wait);
+    await ready(tab, replyId);
+    return first.postDataJSON().input;
+  } finally { release.resolve(); }
+}
+
+for (const lost of ['start', 'follow', 'answer']) {
   test('browser package approval survives loss of the ' + lost + ' response in the initiating tab', { timeout: 95_000 }, async t => {
     const { requests } = await registryFixture(t, { packages });
     const fx = await actionFixture(t, { scratchRoot, selectFixtureModel: true });
@@ -58,7 +79,7 @@ for (const lost of ['start', 'follow']) {
     const step = { toolId: 'workspace.add_package', input: { packages }, target: randomUUID() };
     const prompt = 'Add date-fns and zustand, ask me first.\n\nFixture tool calls ' + Buffer.from(JSON.stringify([step])).toString('base64url');
     await dock.getByPlaceholder('Message Jenzi…').fill(prompt);
-    await interrupt(tab, lost);
+    if (lost !== 'answer') await interrupt(tab, lost);
     const starts = [];
     tab.on('request', req => { if (posted('agent.reply.start')(req)) starts.push(req); });
     const [start] = await Promise.all([
@@ -88,14 +109,17 @@ for (const lost of ['start', 'follow']) {
         assert.equal(retry.postDataJSON().input.runId, runId);
         assert.ok(retry.postDataJSON().input.after > 0);
       }
+      const retryInput = lost === 'answer' ? await stalledAnswer(tab, replyId) : undefined;
       const { frame, approve } = await ready(tab, replyId);
       assert.deepEqual(requests, []);
       const [response] = await Promise.all([tab.waitForResponse(res => posted(answer)(res.request()), wait), approve.click(wait)]);
       await assertBrowserRequest(response.request());
       const { input } = response.request().postDataJSON();
+      if (retryInput) assert.deepEqual(input, retryInput, 'The retry must answer the same still-live ticket');
       assert.equal(input.windowId, windowId);
       assert.equal(response.status(), 200);
       await frame.waitFor({ state: 'detached', ...wait });
+      await dock.locator('[data-run-status="succeeded"]').last().waitFor({ timeout: 35_000 });
       await dock.getByText('Fixture engine replied.', { exact: false }).first().waitFor({ timeout: 35_000 });
       assert.equal((await fx.call('agent.reply.status', run)).status, 'succeeded');
       finished = true;
