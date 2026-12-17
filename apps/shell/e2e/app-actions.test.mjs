@@ -1,5 +1,6 @@
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import assert from 'node:assert/strict';
+import { followAppLink } from './fixtures/app-link.mjs';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
@@ -19,8 +20,8 @@ test('lobby lists, opens the right app and applies the named starter', { timeout
   assert.deepEqual(toolOutput(listed, list.toolId), before);
   const route = '/workspace?app=' + linked.id;
   assert.equal(toolOutput(opened, open.toolId).route, route);
-  assert.deepEqual(events.filter(({ kind }) => kind === 'window').map(({ data }) => data), [{ type: 'navigate', route }]);
-  await caller.waitForURL(url + route);
+  assert.equal(events.filter(({ kind }) => kind === 'window').length, 1);
+  await followAppLink(caller, events, url + '/', route);
   assert.equal(other.url(), url + '/');
   assert.deepEqual(await call('apps.list', {}), before);
 

@@ -674,6 +674,8 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       };
     }
     if (windowId && onWindowEvent) {
+      if (threadId && replyId) scope.onAppLink = (route, label) =>
+        onWindowEvent({ type: 'app-link', route, label, threadId, replyId });
       const emit = (event: WindowEvent) => onWindowEvent(event.type === 'confirmation' ? { ...event, replyId } : event);
       scope.onConfirm = workspaceConfirmation(windowId, signal, emit, { scope, replyId });
       scope.onConfirmPackages = packageConfirmation(windowId, signal, emit, { scope, replyId });
@@ -860,11 +862,11 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   async function streamReply(input: Record<string, unknown>, response: ServerResponse, signal: AbortSignal, receivedAt: number, ownerCookie?: string, repair?: AdmittedRepair) {
     const stream = openToolStream(response, signal);
     const { send } = stream;
-    let landing: Extract<WindowEvent, { type: 'navigate' | 'history' }> | undefined;
+    let landing: Extract<WindowEvent, { type: 'navigate' | 'history' | 'app-link' }> | undefined;
     try {
       const result = await reply(input, signal, (event) => send('agent', event), receivedAt,
         input.windowEvents === true && input.windowId ? (event) => {
-          if (event.type === 'navigate' || event.type === 'history') landing = event;
+          if (event.type === 'navigate' || event.type === 'history' || event.type === 'app-link') landing = event;
           else send('window', event);
         } : undefined, ownerCookie, repair);
       if (result.workspace) send('workspace', result.workspace);

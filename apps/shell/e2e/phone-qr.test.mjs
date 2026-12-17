@@ -1,5 +1,6 @@
 import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
+import { followAppLink } from './fixtures/app-link.mjs';
 import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -192,9 +193,11 @@ test('agent shows the QR panel, LAN starts only after the owner clicks Start, ag
   const status = action('status');
   const stop = action('stop');
   const phoneRoute = route + '&tab=preview&phone=1';
+  const beforeShow = caller.url();
   const { results: [shown], events } = await send(caller, [show, { toolId: 'apps.open', input: { appId: id, tab: 'Phone' } }]);
   assert.deepEqual(toolOutput(shown, show.toolId), { status: 'pending', route: phoneRoute });
-  assert.deepEqual(events.filter(({ kind }) => kind === 'window').map(({ data }) => data), [{ type: 'navigate', route: phoneRoute, actor: 'agent' }]);
+  assert.equal(events.filter(({ kind }) => kind === 'window').length, 1);
+  await followAppLink(caller, events, beforeShow, phoneRoute);
   const start = caller.getByRole('button', { name: 'Start phone preview', exact: true });
   await start.waitFor();
   assert.equal(await other.getByRole('button', { name: 'Start phone preview', exact: true }).count(), 0);

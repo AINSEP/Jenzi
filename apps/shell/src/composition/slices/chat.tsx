@@ -28,6 +28,7 @@ const ports: ChatDockPorts = {
   }),
   createPortal,
   openCode: (id, citation) => navigation.navigate({ base: '', routePath: codeCitationPath(id, citation) }),
+  openAppLink: routePath => navigation.navigate({ base: '', routePath }),
   openMainChat: () => navigation.navigate({ base: '', routePath: pagePaths.chat }),
   statusOf: error => error instanceof ApiError ? error.status : undefined,
   isAppId: id => appIdPattern.test(id),

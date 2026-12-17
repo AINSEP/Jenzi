@@ -1,5 +1,6 @@
 import { answerApproval, approvalCard } from './fixtures/chat-approval.mjs';
 import assert from 'node:assert/strict';
+import { followAppLink } from './fixtures/app-link.mjs';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -127,8 +128,7 @@ test("undo reverses only the AI turn and keeps the owner's edit", { timeout: 200
   assert.deepEqual(toolOutput(last.results[1], 'workspace.undo_turn').conflicts, []);
   assert.deepEqual((await read()).files, beforeLatest.files);
   proveTool(t, 'workspace.undo_turn', 'workspace');
-  assert.deepEqual(last.events.at(-2), { kind: 'window', data: { type: 'navigate', route: route + '&tab=diff', actor: 'agent' } });
-  await caller.waitForURL(url + route + '&tab=diff');
+  await followAppLink(caller, last.events, url + route + '&tab=code', route + '&tab=diff');
   proveTool(t, 'apps.open', 'workspace');
   await caller.getByRole('tabpanel', { name: 'Diff' }).getByText('Final AI edit', { exact: false }).waitFor();
   const beforeDelete = await read();

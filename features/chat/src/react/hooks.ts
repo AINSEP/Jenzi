@@ -507,7 +507,19 @@ async function followReply(input: FollowReply, { signal, windowId, onResult, onS
   }
 }
 
+type AppLink = Extract<WindowEvent, { type: 'app-link' }>;
+
+/** Keep app links in the requesting dock only. They confer no navigation on a follower or a resumed run. */
+export function useAppLinks() {
+  const [links, setLinks] = useState<AppLink[]>([]);
+  const onAppLink = useCallback((link: AppLink) => {
+    setLinks(previous => [...previous.filter(item => item.replyId !== link.replyId || item.threadId !== link.threadId).slice(-99), link]);
+  }, []);
+  return { links, onAppLink };
+}
+
 type ScopedTransportSettings = {
+  onAppLink: (link: AppLink) => void;
   runtimeAccess: RuntimeAccess; unsupportedReason?: string;
   appId?: string; chats: Pick<UseAssistantChats, 'activeId' | 'ensureConversationId' | 'persistUserTurn'>; replyLength: string; preferSubagents: boolean;
   onConfirmation: (event: Extract<WindowEvent, { type: 'confirmation' }>, detached?: boolean) => void;
@@ -578,6 +590,7 @@ function bindWindowDecoder({ ports, config }: { ports: ChatDockPorts; config: Sc
         else confirmations.delete(event.token);
         onConfirmation(event);
       } else if (event.type === 'terminal') onTerminalAction(event);
+      else if (event.type === 'app-link') config.onAppLink(event);
       else if (event.type === 'local-access') ports.refreshLocalAccess();
       else if (event.type === 'execution-settings') ports.refreshExecution();
       else if (event.type === 'navigate' || event.type === 'history') landing = event;
@@ -759,13 +772,13 @@ function bindScopedTransport({ ports, config, activeThread }: {
 /** Bind scoped turns and workspace refreshes to Jini's fetch SSE transport. */
 export function useScopedTransport({ ports, config }: { ports: ChatDockPorts; config: ScopedTransportSettings }) {
   const { appId, chats, executionMode, configLoaded, runtimeAccess, unsupportedReason, replyLength, preferSubagents, onResult, onSettled,
-    onConfirmation, onTerminalAction } = config;
+    onConfirmation, onTerminalAction, onAppLink } = config;
   const { ensureConversationId, persistUserTurn } = chats;
   const activeThread = useRef(chats.activeId);
   activeThread.current = chats.activeId;
   return useMemo(() => bindScopedTransport({ ports, config, activeThread }),
     [ports, appId, ensureConversationId, persistUserTurn, executionMode, configLoaded, runtimeAccess, unsupportedReason,
-      replyLength, preferSubagents, onResult, onSettled, onConfirmation, onTerminalAction]);
+      replyLength, preferSubagents, onResult, onSettled, onConfirmation, onTerminalAction, onAppLink]);
 }
 
 /** Attach explanations only to the dialog identified by this pane's own runtime trigger. */

@@ -100,7 +100,7 @@ const capabilities = {
     properties: { mode: { type: 'string', enum: ['open', 'locked'] } }, required: ['mode'] },
   'observability.status': { description: 'Read local incident capture and export status without reading any credentials.', risk: 'read', properties: {} },
   'apps.list': { description: 'List existing Jenzi apps with their IDs, names, platforms and declared faces.', risk: 'read', properties: {}, required: [], additionalProperties: false },
-  'apps.open': { description: 'Finish by opening the result in the calling Jenzi window. Use appId and tab (Code, Diff, Preview, Design, Phone, or Secrets). Secrets opens the app tab’s Secrets page, scoped to that app. Use file with Code or boardId and screenId with Design. Returns the validated route and selection and queues one landing for the end of the turn. Without a caller window it only returns the destination. On a Mobile (Expo) app, Preview is only the phone QR code. Tell the owner to press Start phone preview if needed, then scan the QR with Expo Go. On a Both app, Preview has a Web | Phone switch.',
+  'apps.open': { description: 'Offer a link to the result in the calling chat. Only the owner can follow it. Use appId and tab (Code, Diff, Preview, Design, Phone, or Secrets). Secrets opens the app tab’s Secrets page, scoped to that app. Use file with Code or boardId and screenId with Design. Returns the validated route and selection and queues one link for the end of a successful turn. A link never changes the active app or authorizes edits. Without a caller window it only returns the destination. On a Mobile (Expo) app, Preview is only the phone QR code. Tell the owner to press Start phone preview if needed, then scan the QR with Expo Go. On a Both app, Preview has a Web | Phone switch.',
     risk: 'write', properties: {
       appId: { type: 'string' }, id: { type: 'string', description: 'Legacy alias for appId.' },
       page: { type: 'string', enum: ['workspace', 'design', 'secrets'] },
@@ -253,7 +253,7 @@ const repairTools = new Set(['workspace.preview_status', 'workspace.read', 'work
 type PackageConfirmation = (offer: {
   title: string; description: string; registry: string; packages: { name: string; version?: string }[];
 }, toolSignal: AbortSignal) => Promise<{ decision: 'approve' | 'deny' | 'message'; selections: string[]; freeText?: string }>;
-export type AgentToolScope = { retryReads?: Map<string, string>; previewRepair?: PreviewRepairTurn; ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; onCreated?: (appId: string) => void; designTurn?: DesignTurn; onConfirmPackages?: PackageConfirmation; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; onTerminal?: (event: Extract<WindowEvent, { type: 'terminal' }>) => void; onLocalAccessChanged?: (mode: 'open' | 'locked') => void; onExecutionSettingsChanged?: () => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[]; appEntries?: boolean; ownerEntries?: ReturnType<ReturnType<typeof bindAppBackend>['ownerEntries']> };
+export type AgentToolScope = { retryReads?: Map<string, string>; previewRepair?: PreviewRepairTurn; ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; onCreated?: (appId: string) => void; designTurn?: DesignTurn; onConfirmPackages?: PackageConfirmation; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onAppLink?: (route: string, label: string) => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; onTerminal?: (event: Extract<WindowEvent, { type: 'terminal' }>) => void; onLocalAccessChanged?: (mode: 'open' | 'locked') => void; onExecutionSettingsChanged?: () => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[]; appEntries?: boolean; ownerEntries?: ReturnType<ReturnType<typeof bindAppBackend>['ownerEntries']> };
 
 /** Honor direct stay-put instructions even if the model still calls apps.open. */
 function asksToStay(message: string) {
@@ -468,9 +468,14 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     const { destination, item } = await selectAppDestination({ app, args, signal });
     signal.throwIfAborted();
     const legacy = Object.keys(args).length === 1 && args.id !== undefined;
-    const queued = Boolean(scope.windowId && scope.onLanding && !asksToStay(scope.userMessage ?? ''));
-    if (queued) scope.onLanding?.({ type: 'navigate', route: destination.route, ...(legacy ? {} : { actor: 'agent' }) });
-    return legacy ? { app, route: destination.route } : { app, ...destination, item, queued };
+    if (scope.windowId && scope.onAppLink && !asksToStay(scope.userMessage ?? '')) {
+      const view = destination.page === 'workspace'
+        ? destination.route.includes('&phone=1') ? 'Phone' : destination.tab ?? 'Workspace'
+        : destination.page;
+      scope.onAppLink(destination.route, app.name + ' · ' + view[0].toUpperCase() + view.slice(1));
+    }
+    // queued refers to automatic navigation. A link cannot change the caller's page.
+    return legacy ? { app, route: destination.route } : { app, ...destination, item, queued: false };
   }
 
   async function save(input: Record<string, unknown>, signal: AbortSignal, editorSave = false, turnId?: string) {

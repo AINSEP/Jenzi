@@ -22,6 +22,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
   const active = new Map<string, {
     stop: AbortController; done: Promise<void>; changed: Set<() => void>;
     windowId?: string; effects: Effect[]; live?: Publish;
+    link?: Extract<WindowEvent, { type: 'app-link' }>;
     reviews: Map<string, WindowEvent>;
   }>();
 
@@ -56,7 +57,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
         signal.throwIfAborted();
         persist('status', { status: 'running' }, 'running');
         result = await run(signal, agent, event => {
-          if (event.type === 'navigate' || event.type === 'history') landing = event;
+          if (event.type === 'navigate' || event.type === 'history' || event.type === 'app-link') landing = event;
           else if (event.type === 'confirmation') {
             // Only outstanding reviews survive a broken follower. No tokens in the durable transcript.
             if (event.html) live.reviews.set(event.token, event);
@@ -74,7 +75,10 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
       if (!sawText && result.text) agent({ kind: 'text', text: result.text });
       if (result.workspace) effect('workspace', result.workspace);
       if (result.app) effect('app', result.app);
-      if (landing && status === 'succeeded') effect('window', landing);
+      if (landing && status === 'succeeded') {
+        if (landing.type === 'app-link') live.link = landing;
+        else effect('window', landing);
+      }
       // A completed approval card is never delivered to a late follower.
       live.reviews.clear();
       persist('end', { status, error }, status);
@@ -82,7 +86,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
       release();
       for (const wake of live.changed) wake();
       // A fast run can finish before the original browser opens its first follower.
-      if (live.effects.length) setTimeout(() => active.delete(key), 15_000).unref();
+      if (live.effects.length || live.link) setTimeout(() => active.delete(key), 15_000).unref();
       else active.delete(key);
     });
     return live.done;
@@ -101,6 +105,12 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
       let replay = true;
       while (!signal.aborted) {
         for (const frame of store.frames(runId, after)) {
+          // A fast reply can finish before the caller follows. Deliver the link
+          // after its transcript and only to that window, never as saved history.
+          if (frame.kind === 'end' && ownsEffects && live?.live === send && live.link) {
+            send('window', live.link);
+            delete live.link;
+          }
           send(frame.kind, frame.data, frame.seq, replay);
           after = frame.seq;
         }

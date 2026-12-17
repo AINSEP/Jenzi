@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { followAppLink } from './fixtures/app-link.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -105,7 +106,7 @@ test('test approval reaches every surface of its app, survives reload and runs o
   const follows = await withoutChat(sibling);
   const desktopFollows = await withoutChat(launcher);
   const steps = [{ toolId: 'workspace.run_tests', input: {} }, { toolId: 'apps.open', input: { appId: id, tab: 'Diff' } }];
-  const { results } = await reviewTurn(fx, caller, steps, 'Run the saved tests and open Diff.', async originWindow => {
+  const { results, events } = await reviewTurn(fx, caller, steps, 'Run the saved tests and open Diff.', async originWindow => {
     for (const tab of [caller, sibling, launcher]) {
       await card(tab).getByText(/node src\/verify\.js/).first().waitFor(wait);
       assert.equal(await card(tab).count(), 1);
@@ -127,7 +128,11 @@ test('test approval reaches every surface of its app, survives reload and runs o
   });
   assert.equal(toolOutput(results[0], steps[0].toolId).status, 'passed');
   assert.equal(await readFile(marker, 'utf8'), 'ran');
-  await caller.waitForURL(fx.url + '/workspace?app=' + id + '&tab=diff', wait);
+  const diff = '/workspace?app=' + id + '&tab=diff';
+  for (const other of [sibling, launcher, unrelated]) {
+    assert.equal(await other.locator('[data-agent-element="chat-transcript"] a[href="' + diff + '"]').count(), 0);
+  }
+  await followAppLink(caller, events, fx.url + workspace(id), diff);
   assert.equal(sibling.url(), fx.url + '/secrets?app=' + id);
   assert.equal(launcher.url(), fx.url + workspace(id));
   assert.equal(unrelated.url(), fx.url + workspace(other.id));

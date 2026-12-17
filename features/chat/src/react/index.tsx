@@ -24,7 +24,7 @@ import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import '@jini-ai/chat/react/styles/chat-settings.css';
 import { InlineConfirmation, ToolConfirmationCard } from './tool-confirmation';
 import { useConfirmationOffer } from './approval-hooks';
-import { bindScopedThread, type AppChatLinks, type DraftTarget, useCreationChat, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useNewChatAction, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
+import { bindScopedThread, type AppChatLinks, type DraftTarget, useAppLinks, useCreationChat, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useNewChatAction, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
 import { createRuntimeAccess } from './runtime-inventory';
 import { UnsupportedAgents } from './unsupported-agents';
 import { isDesktop, createNativeFolderPickerDeps, useScopedFolderDrop } from './folders';
@@ -68,6 +68,7 @@ const DockHost = createContext<{
   preferences: ReturnType<typeof useDockPreferences>;
   engine: ReturnType<typeof useEngineSelection>; byokConnected: boolean;
   transport: ReturnType<typeof useScopedTransport>;
+  links: ReturnType<typeof useAppLinks>['links'];
   approvals: ReturnType<typeof useConfirmationOffer>;
   draftTarget?: DraftTarget;
   repairSender?: { current: SendPreviewRepair | null };
@@ -104,6 +105,18 @@ function ChatScopeHeader() {
     </div>
     {failed && <div role="alert">Couldn’t open a new chat. Try again.</div>}
   </>;
+}
+
+function AppResultLink({ message }: { message: ChatMessage }) {
+  const { chats, ports, links } = useDockHost();
+  if (message.role !== 'assistant') return null;
+  const link = links.find(item => item.threadId === chats.activeId && item.replyId === message.id);
+  if (!link) return null;
+  return <a className="jenzi-app-link" href={link.route} onClick={event => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    ports.openAppLink(link.route);
+  }}>Open {link.label}</a>;
 }
 
 function CitationChips({ message }: { message: ChatMessage }) {
@@ -155,7 +168,7 @@ function ScopedChatPane(props: ChatPaneProps) {
       <TurnTimer key={`${props.conversationId}:${activeReply.id}`} startedAt={startedAt} />}
   </>;
   const actions = useCallback((message: ChatMessage) => <>
-    {props.renderMessageActions?.(message)}<CitationChips message={message} />
+    {props.renderMessageActions?.(message)}<AppResultLink message={message} /><CitationChips message={message} />
   </>, [props.renderMessageActions]);
   const { guides } = progress;
   const header = <>{props.header}
@@ -172,6 +185,7 @@ function ScopedChatPane(props: ChatPaneProps) {
   return <RetryTurnSlot.Provider value={disabled || !engine.configLoaded ? null : setRetry}>
     <DraftLimitSlot.Provider value={{ notice, show }}>
       <ChatPane {...props} header={header} footer={footer} onMessagesChange={update}
+        className={chats.opening ? [props.className, 'jenzi-chat-opening'].filter(Boolean).join(' ') : props.className}
         approvalCardsByMessageId={approvals.cards}
         renderMessageActions={actions} disabled={disabled} useChatPaneHook={useDockChatPane} />
     </DraftLimitSlot.Provider>
@@ -373,12 +387,13 @@ export function bindChatDock(ports: ChatDockPorts) {
     const preferences = useDockPreferences();
     const engine = useEngineSelection(ports.execution, runtimeAccess);
     const byokConnected = ports.execution.useCredentialConnected(engine.executionConfig, engine.setExecutionConfig);
-    const approvals = useConfirmationOffer(ports, app?.id, open);
+    const approvals = useConfirmationOffer(ports, app?.id, open && !chats.opening);
+    const { links, onAppLink } = useAppLinks();
     const transport = useScopedTransport({ ports, config: { appId: app?.id, chats, executionMode: engine.executionConfig.mode, configLoaded: engine.configLoaded,
       runtimeAccess, unsupportedReason: engine.unavailable?.reason,
       replyLength: preferences.runtime.preferences.replyLength, preferSubagents: preferences.runtime.preferences.preferSubagents,
-      onResult, onSettled, onConfirmation: approvals.onConfirmation, onTerminalAction } });
-    return <DockHost.Provider value={{ ports, title: app?.name ?? 'Assistant', appId: app?.id, open, close, page, chats, preferences, engine, transport, byokConnected, repairSender, draftTarget, approvals }}>
+      onResult, onSettled, onConfirmation: approvals.onConfirmation, onTerminalAction, onAppLink } });
+    return <DockHost.Provider value={{ ports, title: app?.name ?? 'Assistant', appId: app?.id, open, close, page, chats, preferences, engine, transport, byokConnected, repairSender, draftTarget, approvals, links }}>
       <ChatSurfacesProvider surfaces={surfaces}>
         <BoundAssistantDock principalId="jenzi-operator" query={null} useConversationDeepLink={noop} />
         {!!approvals.pending.length && ports.createPortal(

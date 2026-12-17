@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { followAppLink } from './fixtures/app-link.mjs';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, realpath } from 'node:fs/promises';
@@ -142,8 +143,11 @@ async function journey(t, github) {
       assert.deepEqual(output, expectedContext);
       const landing = destination?.(results);
       const navigation = events.filter(({ kind, data }) => kind === 'window' && ['navigate', 'history'].includes(data.type));
-      assert.deepEqual(navigation.map(({ data }) => data), landing ? [{ type: 'navigate', route: landing, actor: 'agent' }] : []);
-      if (landing) {
+      const link = landing && orderedTools.some(step => step.toolId === 'apps.open');
+      assert.deepEqual(navigation.map(({ data }) => data), landing && !link ? [{ type: 'navigate', route: landing, actor: 'agent' }] : []);
+      if (link) {
+        await followAppLink(caller, events, fx.url + expectedContext.route, landing);
+      } else if (landing) {
         assert.deepEqual(events.at(-2), navigation[0], 'Navigate once, immediately before the terminal event');
         assert.equal(events.at(-1).kind, 'end');
         await caller.waitForURL(fx.url + landing, wait);
@@ -208,7 +212,7 @@ test('Dashboard → Design → Workspace → Secrets reviews and pushes only the
     id = app.id;
     design = designRoute(id);
     const landing = toolOutput(opened, 'apps.open');
-    assert.deepEqual([landing.appId, landing.route, landing.queued], [id, design, true]);
+    assert.deepEqual([landing.appId, landing.route, landing.queued], [id, design, false]);
     for (const tool of ['apps.create', 'apps.open', 'shell.page_context', 'execute_delegated_tool']) proveTool(t, tool, 'lobby');
     return design;
   });

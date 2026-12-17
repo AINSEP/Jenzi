@@ -47,7 +47,7 @@ const scopedInstructions = [
   'After saving, workspace.check_code is required and permitted for this app even when personal rules prohibit local tsc. It checks the saved revision in Jenzi. Do not run the compiler yourself. Fix findings before reporting completion.',
 ].join(' ');
 const lobbyInstructions = [
-  'Use apps.list and apps.open to find and open existing apps. Create a project with apps.create only when requested.',
+  'Use apps.list to find apps. apps.open offers a link in this reply and never changes the active workspace. Create a project with apps.create only when requested.',
   'Choose expo for React Native or linked for the paired Web + Expo template. React and Expo projects start empty.',
   'Workspace tools become usable for the new app as soon as apps.create succeeds. In this same turn use workspace.read, workspace.write_files and workspace.build to implement and verify it.',
   'Your working directory stays in the lobby. Use only the Jenzi tools for app operations. If they are unavailable, stop and report the error.',

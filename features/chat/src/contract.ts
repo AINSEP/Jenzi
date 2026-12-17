@@ -18,6 +18,7 @@ export type WindowEvent = { type: 'terminal'; appId: string; action: 'open' | 'c
   | { type: 'execution-settings' }
   | { type: 'local-access'; mode: 'open' | 'locked' }
   | { type: 'navigate'; route: string; actor?: 'agent' }
+  | { type: 'app-link'; route: string; label: string; threadId: string; replyId: string }
   | { type: 'history'; direction: 'back' | 'forward'; actor: 'agent' }
   | { type: 'confirmation'; token: string; replyId?: string; html?: string; packageChoice?: true;
     card?: Pick<ConfirmationSurfaceSpec, 'title' | 'description' | 'details' | 'detailDisclosure'> };

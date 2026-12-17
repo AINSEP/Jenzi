@@ -1,5 +1,6 @@
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import assert from 'node:assert/strict';
+import { followAppLink } from './fixtures/app-link.mjs';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 
@@ -30,8 +31,8 @@ test('board layout and partial screen updates persist', { timeout: 230_000 }, as
   assert.equal(opened.title, 'Launch designs');
   assert.equal(opened.screens.find(screen => screen.id === phone.id).revision, renamed.revision);
   const [, events] = await tool('apps.open', { appId: id, tab: 'Design', boardId });
-  assert.deepEqual(events.filter(row => row.kind === 'window').map(row => row.data), [{ type: 'navigate', route: designRoute, actor: 'agent' }]);
-  await caller.waitForURL(url + designRoute);
+  assert.equal(events.filter(row => row.kind === 'window').length, 1);
+  await followAppLink(caller, events, url + route, designRoute);
   assert.equal(other.url(), url + route);
   await caller.reload();
   try {

@@ -10,7 +10,7 @@
     "apps.inspect": "Answer questions about saved files without switching the owner’s page. Search a literal query across all apps, list paths by id, then read each matching path with its id. Check deps/package.json for direct dependency pins and the source for imports. Report any unreadable apps separately. After creation, only the created app is available.",
     "chat.run_history": "Use saved terminal runs for questions about previous replies. Distinguish canceled from failed. Report the relevant app or main chat, run ID, time and available error. Incidents alone cannot establish run outcomes.",
     "apps.create": "Create a local app with name and platform: react, vue, expo, or linked.",
-    "apps.open": "Use appId and, for a result, the most useful tab. Without a caller window the tool returns a route only.",
+    "apps.open": "Offer one link to a validated app and tab in the calling chat. The owner chooses whether to follow it. No caller window means a route only. Use apps.inspect to read another app.",
     "shell.open_page": "Use page skills or integrations to open the corresponding Add-ons page in the calling window.",
     "skills.list": "Find standalone skills, their tool IDs, source and enabled status in this Jenzi profile.",
     "skills.files": "Inspect a standalone skill package using its toolId.",

@@ -50,6 +50,12 @@
   font-size: 12px; cursor: pointer; overflow-wrap: anywhere;
 }
 .jenzi-code-chips button:hover { border-color: currentColor; }
+/* Preserve the previous composer and draft until creation succeeds, without displaying a stale transcript. */
+.jenzi-chat-opening [data-agent-element="chat-transcript"] { visibility: hidden; }
+.jenzi-app-link {
+  color: var(--jini-chat-accent); font-size: var(--text-sm); font-weight: var(--weight-strong);
+  margin-left: var(--space-2); overflow-wrap: anywhere; text-underline-offset: 3px;
+}
 .admin-chat-dock .jini-chat-pane .jini-message-list { flex: 1 1 0; height: auto; min-height: 0; overflow-y: auto; padding-bottom: 8px; }
 .admin-chat-dock .jini-chat-pane :is(.jini-chat-pane__header, .jini-chat-pane__controls) { flex: 0 0 auto; }
 .admin-chat-dock .jini-chat-pane .jini-chat-pane__header {

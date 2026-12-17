@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { followAppLink } from './fixtures/app-link.mjs';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { useFixturePorts } from './sandbox-shell.mjs';
@@ -113,7 +114,7 @@ for (const platform of Object.keys(patches)) test('lobby writes, builds, lands a
   const { id } = app;
   const route = '/workspace?app=' + id + '&tab=preview' + (platform === 'expo' ? '&phone=1' : '');
   assert.equal(toolOutput(results[4], 'apps.open').route, route);
-  await tab.waitForURL(f.url + route);
+  await followAppLink(tab, events, f.url + '/', route);
   await tab.getByRole('tabpanel', { name: 'Preview' }).waitFor();
   const saved = await f.call('workspace.read_source', { id });
   for (const [path, content] of Object.entries(patches[platform])) assert.equal(saved.files[path], content);

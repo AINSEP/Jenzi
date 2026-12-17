@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { followAppLink } from './fixtures/app-link.mjs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -293,13 +294,15 @@ test('two-tab sidebar: switching apps from the switcher keeps each app’s draft
   assert.equal(await field.inputValue(), 'Garden Log draft');
 });
 
-test('two-tab sidebar: the agent switches app and tab with apps.open and shell.open_page, and the guide says how', { timeout: 120_000 }, async t => {
+test('two-tab sidebar: the owner follows apps.open links and shell.open_page still switches the Jenzi tab', { timeout: 120_000 }, async t => {
   const { apps, tab, tabs, panel, url, send } = await sidebarPage(t, () => '/settings');
   await tabs.waitFor(visible);
   const step = async (toolId, input, destination) => {
-    const { results } = await send(tab, [{ toolId, input }]);
+    const original = tab.url();
+    const { results, events } = await send(tab, [{ toolId, input }]);
     const output = toolOutput(results[0], toolId);
-    await tab.waitForURL(url + destination);
+    if (toolId === 'apps.open') await followAppLink(tab, events, original, destination);
+    else await tab.waitForURL(url + destination);
     return output;
   };
   const opened = await step('apps.open', { appId: apps.linked.id, tab: 'Secrets' }, '/secrets?app=' + apps.linked.id);
