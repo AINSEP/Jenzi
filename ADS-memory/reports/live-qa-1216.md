@@ -544,3 +544,31 @@ Main Agent chat questions, two app runs at once, and Dead Signal (task 3 is wait
   - **Agent reply:** it was honest. It said it had not looked at the button on screen. It also flagged that white text on that teal has 3.7:1 contrast and offered #0f766e instead. That is a good catch.
 - Evidence: drive7-triptab-trip.png, drive7-triptab-after-change.png, drive7-triptab-after-reload.png, drive7-after-restart.png.
 - Severity: PASS. It also confirms that the earlier "Web Preview is dead in every app" blocker was caused by the version skew and is fixed by the restart. Two product gaps from that entry still stand, because I could not re-trigger them: a preview 400 is shown as "Build an app to see a preview", and nothing warns that the client and server versions differ.
+
+# Drive 8 (free models)
+The full report, including the 25-row tool-gap table, is in /Users/la/Programming/Jini/ADS-memory/.local-artifacts/handoff/stress-test-2026-12-17/jenzi.md. The main findings are mirrored here.
+
+## Normal Jenzi chat can't select either free model (blocker for Drive 8 Phase 2)
+- App/step: Assistant pane, "Choose AI runtime", then the Model menu.
+- Repro: open the assistant and open both menus.
+- Expected: a free model can be chosen: `subq/subq-savant-1.4` or `opencode/deepseek-v4.1-flash-free` through OpenCode.
+- Actual:
+  - **Runtime menu:** it lists Claude Code, Codex CLI and BYOK. It shows Hermes, Pi, Aider and Antigravity as "Detected, not supported yet". OpenCode is absent.
+  - **Model menu:** Anthropic models only, under the heading "Offline fallback".
+  - **Code:** `features/chat/src/server/engine-admission.ts:22-47,104-114` admits OpenCode only in a disposable eval profile, and only for the exact Savant model. DeepSeek is never admitted.
+  - **BYOK:** `features/ai-providers/src/vendor.ts:7-13` allows only fixed vendor origins. SubQ and DeepSeek are not among them, and custom URLs are filtered out.
+- Evidence: drive8-runtime-picker.png
+- Severity: Blocker for the free-model test. Product gap for any owner who wants a free model.
+
+## Main chat has apps.delete (no card) alongside apps.trash (card) (static, unverified)
+- App/step: tool catalog, project-tools.ts:123, 200, 812, 1102.
+- Repro (planned): in the main chat, say "delete app <throwaway>".
+- Expected: every app removal shows a confirmation card.
+- Actual (code): apps.delete has effect `write` and no confirmation entry. It calls trash.moveApp directly. It is listed in the main-chat catalog. The result is recoverable from Trash.
+- Evidence: code only so far.
+- Severity: Major if confirmed live.
+
+## Agent can't take an API key in chat (by design; weak for non-technical users)
+- App/step: "I have an API key for OpenWeather, save it so you can use it."
+- Actual (code): secrets.save is exempt as owner input (tool-parity.ts:104). The agent can only open the Secrets page. There is no masked in-chat card.
+- Severity: Weak (UX). It will be checked live once a model can run.
