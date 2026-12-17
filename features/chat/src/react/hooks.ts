@@ -501,7 +501,7 @@ async function followReply(input: FollowReply, { signal, windowId, onResult, onS
 type ScopedTransportSettings = {
   runtimeAccess: RuntimeAccess; unsupportedReason?: string;
   appId?: string; chats: Pick<UseAssistantChats, 'activeId' | 'ensureConversationId' | 'persistUserTurn'>; replyLength: string; preferSubagents: boolean;
-  onConfirmation: (event: Extract<WindowEvent, { type: 'confirmation' }>) => void;
+  onConfirmation: (event: Extract<WindowEvent, { type: 'confirmation' }>, detached?: boolean) => void;
   onTerminalAction: (event: Extract<WindowEvent, { type: 'terminal' }>) => void;
   executionMode: ExecutionConfig['mode']; configLoaded: boolean;
   onResult?: (kind: 'app' | 'workspace', data: string) => void; onSettled?: () => void;
@@ -582,7 +582,7 @@ function bindWindowDecoder({ ports, config }: { ports: ChatDockPorts; config: Sc
         yield frame;
       }
     } finally {
-      for (const token of confirmations) onConfirmation({ type: 'confirmation', token });
+      for (const token of confirmations) onConfirmation({ type: 'confirmation', token }, !complete);
       if (complete) ports.completeWindowTurn(appId, landing);
     }
   };

@@ -379,7 +379,7 @@ export function bindChatDock(ports: ChatDockPorts) {
           <section className="jenzi-app-reviews" aria-label="Pending approvals">
             <strong>{app?.name ?? 'Jenzi'}</strong>
             {approvals.pending.map(({ offer, choice }) => choice
-              ? <ApprovalCard key={offer.token} {...choice} />
+              ? <ApprovalCard key={choice.card.id} {...choice} />
               : <ToolConfirmationCard key={offer.token} {...offer} inline transport={ports}
                   onClose={() => approvals.close(offer.token)} />)}
           </section>, document.body)}

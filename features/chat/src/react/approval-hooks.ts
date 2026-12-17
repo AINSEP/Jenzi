@@ -9,13 +9,20 @@ type Answer = ChatOperations['workspace.confirmation_answer']['input'];
 
 // Don't leave a decision disabled for the entire 90-second review if the
 // request queues behind another connection. A retry still needs a live ticket.
-function submit(transport: ConfirmationTransport, input: Answer, signal?: AbortSignal) {
+async function submit(transport: ConfirmationTransport, input: Answer, signal?: AbortSignal) {
   const deadline = AbortSignal.timeout(6000);
-  return transport.invoke('workspace.confirmation_answer', input,
-    signal ? AbortSignal.any([signal, deadline]) : deadline).catch(error => {
-    if (deadline.aborted) throw new Error('Answer not confirmed. If this review is still open, try again.');
-    throw error;
+  const gate = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  gate.throwIfAborted();
+  // A browser or launcher can queue the POST before its fetch observes abort.
+  // Release the UI independently. Never automatically resubmit a decision.
+  let stop: () => void;
+  const aborted = new Promise<never>((_, reject) => {
+    stop = () => reject(deadline.aborted
+      ? new Error('Answer not confirmed. If this review is still open, try again.') : gate.reason);
+    gate.addEventListener('abort', stop, { once: true });
   });
+  return Promise.race([transport.invoke('workspace.confirmation_answer', input, gate), aborted])
+    .finally(() => gate.removeEventListener('abort', stop));
 }
 
 /** The streaming transcript can replace or split the owning reply while the card is open. */
@@ -39,7 +46,7 @@ export function useInlineConfirmationTarget(replyId: string) {
 }
 
 function inlineChoice({ token, card, packageChoice }: Offer, transport: ConfirmationTransport,
-  close: (token: string) => void): ApprovalCardProps | undefined {
+  close: (token: string) => void, attempt: number, retry: () => void): ApprovalCardProps | undefined {
   // The radio renderer has plain facts only. Use Jini's full document in the
   // same reply for checklists, structured changes and collapsed disclosures.
   if (packageChoice || !card || card.detailDisclosure) return;
@@ -49,8 +56,12 @@ function inlineChoice({ token, card, packageChoice }: Offer, transport: Confirma
     facts.push({ label: detail.label, value: detail.value });
   }
   const windowId = transport.shellWindowId();
+  // Jini's one-shot radio control stays locked even after a failed POST.
+  // Remount just that control. The server still receives the original ticket.
+  const id = attempt ? token + '-' + attempt : token;
+  const summary = attempt ? 'Answer not confirmed. Choose again to retry. ' + (card.description ?? '') : card.description;
   return {
-    card: { kind: 'choice', id: token, target: card.title, summary: card.description, facts,
+    card: { kind: 'choice', id, target: card.title, summary, facts,
       requestedSchema: { type: 'object', required: ['decision'], properties: {
         decision: { type: 'string', title: 'Decision', oneOf: [
           // Jini marks the first choice as recommended. Never recommend granting a permission.
@@ -58,8 +69,9 @@ function inlineChoice({ token, card, packageChoice }: Offer, transport: Confirma
         ] },
       } } },
     async onAnswer({ cardId, answer }) {
-      if (cardId !== token || answer.kind !== 'choice' || (answer.value !== 'approve' && answer.value !== 'deny')) return false;
-      await submit(transport, { token, windowId, decision: answer.value });
+      if (cardId !== id || answer.kind !== 'choice' || (answer.value !== 'approve' && answer.value !== 'deny')) return false;
+      try { await submit(transport, { token, windowId, decision: answer.value }); }
+      catch { retry(); return false; }
       close(token);
       return true;
     },
@@ -89,6 +101,7 @@ function useVisibleReplies(offers: Offer[], open: boolean) {
 export function useConfirmationOffer(transport: ChatDockPorts, appId: string | undefined, open: boolean) {
   const [local, setLocal] = useState<Offer[]>([]);
   const [shared, setShared] = useState<Offer[]>([]);
+  const [attempts, setAttempts] = useState<Record<string, number>>({});
   const close = useCallback((token: string) => {
     setLocal(rows => rows.filter(item => item.token !== token));
     setShared(rows => rows.filter(item => item.token !== token));
@@ -104,29 +117,35 @@ export function useConfirmationOffer(transport: ChatDockPorts, appId: string | u
     window.addEventListener('pagehide', clear);
     return () => { stop(); window.removeEventListener('pagehide', clear); };
   }, [transport, appId]);
-  const onConfirmation = useCallback((event: Event) => {
+  const onConfirmation = useCallback((event: Event, detached = false) => {
     const { html, token, replyId } = event;
+    // A follower disconnect is not a server revocation. A shared review must
+    // survive a chat switch, even if this window never follows the run again.
+    if (detached) return setLocal(rows => rows.filter(item => item.token !== token));
     if (!html) return close(token);
     if (!replyId) return;
     setLocal(current => current.some(item => item.token === token) ? current : [...current, { ...event, html, replyId }]);
   }, [close]);
   const offers = useMemo(() => [...new Map([...shared, ...local].map(row => [row.token, row])).values()], [local, shared]);
+  useLayoutEffect(() => {
+    const live = Object.entries(attempts).filter(([token]) => offers.some(row => row.token === token));
+    if (live.length !== Object.keys(attempts).length) setAttempts(Object.fromEntries(live));
+  }, [attempts, offers]);
   const attached = useVisibleReplies(offers, open);
   return useMemo(() => {
-    const cards: Record<string, ApprovalCardProps[]> = {};
+    const cards: Record<string, ApprovalCardProps[]> = Object.create(null);
     const documents: Offer[] = [];
     const pending: { offer: Offer; choice?: ApprovalCardProps }[] = [];
-    const active = new Set<string>();
     for (const offer of offers) {
-      if (active.has(offer.replyId)) continue;
-      active.add(offer.replyId);
-      const choice = inlineChoice(offer, transport, close);
+      const { token } = offer;
+      const choice = inlineChoice(offer, transport, close, attempts[token] ?? 0, () =>
+        setAttempts(current => ({ ...current, [token]: (current[token] ?? 0) + 1 })));
       if (!open || !attached.includes(offer.replyId)) pending.push({ offer, choice });
-      else if (choice) cards[offer.replyId] = [choice];
+      else if (choice) (cards[offer.replyId] ??= []).push(choice);
       else documents.push(offer);
     }
     return { onConfirmation, cards, documents, pending, close };
-  }, [offers, transport, onConfirmation, close, open, attached]);
+  }, [offers, transport, onConfirmation, close, open, attached, attempts]);
 }
 
 function formAnswer(params: { name?: string; arguments?: Record<string, unknown> } | undefined,
@@ -185,9 +204,12 @@ export function useToolConfirmation({ token, onClose, transport, packageChoice =
       } else if (method === 'ui/notifications/initialized') ready = true;
       else if (method === 'ui/notifications/size-changed' && ready && Number.isSafeInteger(params?.height) && params.height > 0) {
         setHeight(params.height);
-      } else if (method === 'tools/call' && ready) {
-        const input = formAnswer(params, token, windowId, packageChoice);
-        if (input) answer(input, id);
+      } else if (method === 'tools/call' && id !== undefined) {
+        const input = ready && formAnswer(params, token, windowId, packageChoice);
+        if (input && !busy) answer(input, id);
+        else sender.postMessage({ jsonrpc: '2.0', id, error: {
+          code: -32602, message: 'This review could not take that answer. Check the options and try again.',
+        } }, '*');
       }
     }
     window.addEventListener('message', receive);
