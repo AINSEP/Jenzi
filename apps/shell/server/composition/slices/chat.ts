@@ -22,7 +22,7 @@ export { assertEngineSelectionAdmitted, opencodeProfileAdmitted };
 export { maxChatMessageChars } from '@jenzi/chat';
 export { canRunBoundedChat, engineUnsupportedReason, resolveLocalAgentId } from '@jenzi/chat/server';
 export { getAgentDef } from '@jini-ai/agent-runtime';
-export type ChatScope = AgentToolScope & { trace?: TurnTrace; readOnlyLobby?: boolean };
+export type ChatScope = AgentToolScope & { trace?: TurnTrace; readOnlyLobby?: boolean; ownerStopped?: () => boolean };
 export const operator: Principal = { id: 'jenzi-operator', roles: ['owner'] };
 const invalidInput = (message: string) => new BadRequest(message);
 const connector = (script: URL) => ({ command: process.execPath, args: [fileURLToPath(script)],
@@ -62,7 +62,8 @@ export function bindChat({ protectedRelease = false, dataDir, repoRoot, origin, 
     connectors: { bridge: connector(new URL('../../mcp-observer.mjs', import.meta.url)),
       legacyAgy: connector(new URL('../../ainsep-agy.mjs', import.meta.url)) },
     bridge: scopeOf => createAssistantBridge(portPlan, scopeOf, observability,
-      { opencodeAdmitted: opencodeProfileAdmitted({ profile: dataDir }) }),
+      { opencodeAdmitted: opencodeProfileAdmitted({ profile: dataDir }),
+        knownTools: new Set(projects.engineToolCatalog(false).map(entry => entry.tool)) }),
     // The fixture's watched tabs belong to the owner flow. A chat turn cannot discover an
     // installed extension, open an unrestricted session or inherit any installed tools.
     browser: protectedRelease ? {

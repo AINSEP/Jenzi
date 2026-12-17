@@ -1,4 +1,5 @@
 import type { OperationTracker } from '@jini-ai/core/contracts/observability';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { AGENT_DEFS } from '@jini-ai/agent-runtime';
@@ -28,16 +29,39 @@ export function routeHost(port: () => number, reporter: ErrorReporter): DaemonRo
   };
 }
 
-type BridgeScope = NonNullable<ReturnType<Parameters<typeof withAinsepCatalog>[3]>> & { trace?: { tracker: OperationTracker } };
+type BridgeScope = NonNullable<ReturnType<Parameters<typeof withAinsepCatalog>[3]>> & {
+  trace?: { tracker: OperationTracker }; ownerStopped?: () => boolean;
+  workspace?: { id: string; snapshot: { revision: { revisionId: string } } };
+};
+type BridgeOptions = { opencodeAdmitted?: boolean; knownTools?: ReadonlySet<string> };
 
 /** Bind the Jini run-scoped MCP routes to an authenticated IPv4 loopback listener. */
 export function createAssistantBridge(portPlan: PortPlan, scopeOf: (input: { runId: string }) => BridgeScope | null | undefined,
-  { reporter, ingress, sqlite }: ShellObservability, { opencodeAdmitted = false } = {}): AssistantBridgeAppPort {
+  { reporter, ingress, sqlite, withApp }: ShellObservability, { opencodeAdmitted = false, knownTools }: BridgeOptions = {}): AssistantBridgeAppPort {
   return {
     prepare({ authenticate }) {
       const dispatcher = createNodeDispatcher({}, { reporter });
       let boundPort = 0;
-      const hostRoutes = routeHost(() => boundPort, reporter);
+      // The daemon may retire its run before the tool settles. Keep only this
+      // authenticated request's scope available to the route's error adapter.
+      const active = new AsyncLocalStorage<{ runId: string; scope: BridgeScope }>();
+      const base = routeHost(() => boundPort, reporter);
+      const hostRoutes: DaemonRouteHost = { ...base, reportInternalError(input, options) {
+        const { report } = input;
+        const request = active.getStore();
+        if (!request || !('runId' in report) || report.runId !== request.runId ||
+          !('source' in report) || report.source !== 'delegated-tool-execute') return base.reportInternalError(input, options);
+        const status = 'status' in report ? report.status : undefined;
+        if (status === 'cancelled' && report.error === 'cancelled' && request.scope.ownerStopped?.()) {
+          return { code: 'CONFLICT', message: 'The owner stopped this reply.' };
+        }
+        const tool = 'toolId' in report && typeof report.toolId === 'string' && knownTools?.has(report.toolId)
+          ? report.toolId : input.logSource;
+        const app = request.scope.workspace;
+        const logSource = status === 'timed-out' ? tool + ' (timeout)' : status === 'cancelled' ? tool + ' (cancelled)' : tool;
+        return withApp(app && { appId: app.id, revision: app.snapshot.revision.revisionId },
+          () => base.reportInternalError({ ...input, logSource }, options));
+      } };
       // list_agents describes registration only. A roster read must never probe a CLI.
       dispatcher.server.route(hostedJsonRoute({ spec: agentListRoute, host: hostRoutes, deps: {
         listAgents: () => AGENT_DEFS.filter(({ id }) => id !== opencodeEngineId || opencodeAdmitted)
@@ -57,8 +81,12 @@ export function createAssistantBridge(portPlan: PortPlan, scopeOf: (input: { run
                 out.end(JSON.stringify({ error: decision.error }));
                 return;
               }
-              const tracker = sqlite && scopeOf({ runId: decision.caller.runId })?.trace?.tracker;
-              void ingress(() => dispatcher.handle({ incoming, out }, { origin: `http://${host}:${port}` }), tracker);
+              const { runId } = decision.caller;
+              const scope = scopeOf({ runId });
+              const handle = () => ingress(() => dispatcher.handle({ incoming, out }, { origin: `http://${host}:${port}` }),
+                sqlite && scope?.trace?.tracker);
+              if (scope) void active.run({ runId, scope }, handle);
+              else void handle();
             });
             await listenTcp(server, port, host);
             boundPort = port;

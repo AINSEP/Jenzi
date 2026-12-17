@@ -44,5 +44,8 @@ export function delegatedFailure(tool: string, error: unknown, reporter: ErrorRe
       : tool === 'workspace.phone_qr' ? 'Could not start the phone preview. Check workspace.phone_logs for the latest Metro output.'
         : undefined;
   if (!message) return error;
-  return new ToolInputError({ message: recordFailureCopy({ error, step: tool, operation: 'tool.call', message }, { reporter }) });
+  // Jini writes the step to its bounded, redacted log header. Only the safe
+  // explanation above belongs there, never the original exception or its stack.
+  const step = `${tool} (${message})`;
+  return new ToolInputError({ message: recordFailureCopy({ error, step, operation: 'tool.call', message }, { reporter }) });
 }

@@ -14,6 +14,10 @@ type Terminal = Exclude<ChatRunStatus, 'queued' | 'running'>;
 const terminal = (status: ChatRunStatus): status is Terminal => status !== 'queued' && status !== 'running';
 export const runReceipt = ({ runId, status }: Row) => ({ runId, status });
 
+// AbortSignal.any preserves the winning reason across the shutdown and watchdog signals.
+class OwnerStop extends DOMException {}
+export const isOwnerStop = (signal: AbortSignal) => signal.aborted && signal.reason instanceof OwnerStop;
+
 export function createChatRuns(store: Store, shutdown: AbortSignal, report: (error: unknown) => void) {
   const active = new Map<string, {
     stop: AbortController; done: Promise<void>; changed: Set<() => void>;
@@ -122,7 +126,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
 
   async function stop(row: Row) {
     const run = active.get(row.runId);
-    if (!terminal(row.status)) run?.stop.abort();
+    if (!terminal(row.status)) run?.stop.abort(new OwnerStop('The owner stopped this reply.', 'AbortError'));
     await run?.done;
     const receipt = store.byId(row.owner, row.runId, row.scope, row.thread);
     if (!receipt || !terminal(receipt.status)) return;
