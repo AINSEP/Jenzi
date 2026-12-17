@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { startShell } from '../server/start.mjs';
@@ -29,6 +29,52 @@ async function incidentLog(fx) {
   assertPrivate(fx, raw);
   return raw.trim().split('\n').filter(Boolean).map(JSON.parse);
 }
+
+test('owner Stop during a running delegated command is cancellation, not an incident', { timeout: 90_000 }, async t => {
+  const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+  const { id } = await fx.call('apps.create', { name: 'Stop a run', platform: 'vue' });
+  const root = join(fx.profile, id, 'files');
+  const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+  manifest.scripts.test = 'node src/verify.js';
+  await writeFile(join(root, 'package.json'), JSON.stringify(manifest));
+  const marker = join(fx.scratch, 'started');
+  await writeFile(join(root, 'src/verify.js'), `
+    import { writeFileSync, existsSync } from 'node:fs';
+    const path = ${JSON.stringify(marker)};
+    writeFileSync(path, 'running');
+    const stop = Date.now() + 20000;
+    while (Date.now() < stop && !existsSync(path + '.done')) await new Promise(resolve => setTimeout(resolve, 100));
+  `);
+  const tab = await browserTab(fx, '/workspace?app=' + id + '&tab=code');
+  const dock = tab.getByRole('complementary', { name: 'Assistant' });
+  if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
+  const steps = [{ toolId: 'workspace.run_tests', input: {} }];
+  await dock.getByPlaceholder('Message Jenzi…').fill('Run tests. Fixture tool calls ' + Buffer.from(JSON.stringify(steps)).toString('base64url'));
+  const posted = tool => res => res.request().method() === 'POST' && res.url().endsWith('/api/tools/call')
+    && res.request().postDataJSON()?.tool === tool;
+  const [start] = await Promise.all([tab.waitForResponse(posted('agent.reply.start')),
+    dock.getByRole('button', { name: 'Send', exact: true }).click()]);
+  assert.equal(start.status(), 202);
+  const { threadId, replyId } = start.request().postDataJSON().input;
+  const card = tab.locator('[data-card-id]');
+  await card.getByRole('radio', { name: 'Allow once', exact: true }).click();
+  const prior = new Set((await incidentLog(fx)).map(row => row.errorId));
+  try {
+    await card.getByRole('button', { name: 'Continue', exact: true }).click();
+    const deadline = Date.now() + 12_000;
+    while (Date.now() < deadline && !await readFile(marker, 'utf8').catch(() => '')) await tab.waitForTimeout(100);
+    assert.equal(await readFile(marker, 'utf8'), 'running');
+    const [stop] = await Promise.all([tab.waitForResponse(posted('agent.reply.stop')),
+      dock.getByRole('button', { name: 'Stop run', exact: true }).click()]);
+    assert.ok(stop.ok());
+    await dock.locator('[data-run-status="canceled"]').last().waitFor({ timeout: 12_000 });
+    const run = await fx.call('agent.reply.status', { id, threadId, replyId });
+    assert.equal(run.status, 'canceled');
+    const incidents = (await incidentLog(fx)).filter(row => !prior.has(row.errorId)
+      && (row.appId === id || row.message.includes('delegated-tool-execute')));
+    assert.deepEqual(incidents.map(row => row.message), []);
+  } finally { await writeFile(marker + '.done', 'finish'); }
+});
 
 async function safeFailure(fx, id, result, expected) {
   assert.equal(result.isError, true);

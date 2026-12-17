@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
@@ -10,6 +12,8 @@ const openHistory = async (tab, surface) => {
   await tab.getByTestId('conversation-menu').waitFor();
 };
 const active = tab => tab.getByTestId('admin-chat-driver-root').getAttribute('data-conversation-id');
+const posted = tool => request => request.method() === 'POST' && request.url().endsWith('/api/tools/call')
+  && request.postDataJSON()?.tool === tool;
 async function seed(call, appId, title, content) {
   const { id } = await call('chat.create', { appId });
   await call('chat.save', { appId, id, message: { id: randomUUID(), role: 'user', content } });
@@ -98,6 +102,106 @@ test('an app created before a failed main reply links to the original conversati
   await tab.getByRole('button', { name: 'Retry', exact: true, disabled: false }).waitFor();
   assert.equal(starts.length, 1, 'Opening the failed reply must not repeat creation');
   assert.equal((await fx.call('apps.list', {})).length, 1);
+});
+
+test('Retry continues saved creation progress in the original app even if the engine repeats apps.create', timeout, async t => {
+  const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+  const target = randomUUID();
+  const steps = [
+    { toolId: 'apps.create', input: { name: 'Pantry', platform: 'react' }, target },
+    { toolId: 'workspace.read', input: { includeRevision: true }, read: true, target },
+  ];
+  // Both launches try the same delegated calls, even when the second launch is
+  // instructed to resume. Only the first engine dies with a partial answer.
+  const path = join(fx.scratch, 'bin', 'claude');
+  const source = await readFile(path, 'utf8');
+  const marker = "if (prompt.includes('Fixture fail after tools.')) process.exit(9);";
+  assert.ok(source.includes(marker));
+  const partial = 'Finished inventory scaffolding. Next add expiry dates.';
+  await writeFile(path, source.replace('let repairSteps;', 'let repairSteps = ' + JSON.stringify(steps) + ';')
+    .replace(marker, `
+      if (readFileSync(launchLog, 'utf8').split('\\n').filter(line => line && JSON.parse(line).args).length === 1) {
+        emit({ type: 'assistant', session_id: session, message: {
+          id: randomUUID(), role: 'assistant', model: 'claude-sonnet-fixture', stop_reason: 'tool_use',
+          content: [{ type: 'text', text: ${JSON.stringify(partial)} }],
+        } });
+        await new Promise(resolve => process.stdout.write('', resolve));
+        process.exit(9);
+      }`));
+  const tab = await fx.page('/chat');
+  const chat = tab.getByRole('region', { name: 'Chat', exact: true });
+  await chat.getByPlaceholder('Message Jenzi…').fill('Create a new Pantry app for my groceries.');
+  await chat.getByRole('button', { name: 'Send', exact: true }).click();
+  await chat.locator('[data-run-status="failed"]').last().waitFor({ timeout: 30_000 });
+  const thread = { id: await active(tab) };
+  const saved = (await fx.call('chat.messages', thread)).find(row => row.runStatus === 'failed');
+  assert.ok(saved.content.includes(partial));
+  const [original] = await fx.call('apps.list', {});
+  assert.ok(JSON.stringify(saved.events).includes(original.id), 'Creation tool result must be stored with the reply');
+  await mkdir(join(fx.profile, original.id, 'files', 'web/src'), { recursive: true });
+  await writeFile(join(fx.profile, original.id, 'files', 'web/src/later.js'), 'export const fromLaterEdit = true;\n');
+  const current = await fx.call('workspace.read_source', { id: original.id });
+  await tab.reload();
+  await chat.getByRole('button', { name: 'Retry', exact: true }).click();
+  await chat.locator('[data-run-status="succeeded"]').last().waitFor({ timeout: 30_000 });
+  assert.deepEqual((await fx.call('apps.list', {})).map(row => row.id), [original.id]);
+  const log = await fx.log();
+  const retry = log.filter(row => row.args).at(-1);
+  const context = [retry.prompt, ...retry.args].join('\n');
+  assert.ok(context.includes(partial) && context.includes(original.id), 'Restore the partial and saved app result');
+  const calls = log.filter(row => row.target === target);
+  assert.deepEqual(calls.map(row => row.toolId), [...steps, ...steps].map(step => step.toolId));
+  const read = toolOutput(calls.at(-1).result, 'workspace.read');
+  assert.equal(read.id, original.id);
+  assert.equal(read.revision.revisionId, current.revision.revisionId);
+  assert.ok(read.files.includes('web/src/later.js'));
+  assert.deepEqual(await fx.call('workspace.read_source', { id: original.id }), current);
+});
+
+test('an ordinary app chat resolves an absent creation link on reload without unknown chat actions', timeout, async t => {
+  const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+  const app = await fx.call('apps.create', { name: 'Existing app', platform: 'vue' });
+  const tab = await fx.page('/workspace?app=' + app.id + '&tab=code');
+  const dock = tab.getByRole('complementary', { name: 'Assistant' });
+  if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
+  await dock.getByPlaceholder('Message Jenzi…').waitFor();
+  const [response] = await Promise.all([
+    tab.waitForResponse(res => posted('chat.creation')(res.request()), { timeout: 12_000 }),
+    tab.reload(),
+  ]);
+  assert.equal(response.request().postDataJSON().input.appId, app.id);
+  assert.equal(response.status(), 200);
+  assert.equal(await response.json(), null);
+  await dock.getByPlaceholder('Message Jenzi…').waitFor();
+  assert.equal(await dock.getByRole('button', { name: /creation chat/i }).count(), 0);
+});
+
+test('a 332 KB log stays editable with actionable size advice and creates no empty assistant message', timeout, async t => {
+  const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+  const app = await fx.call('apps.create', { name: 'Large paste', platform: 'react' });
+  const tab = await fx.page('/workspace?app=' + app.id + '&tab=code');
+  await fx.send(tab, [], 'Open an ordinary conversation.');
+  const thread = { id: await active(tab), appId: app.id };
+  const before = await fx.call('chat.messages', thread);
+  assert.ok(before.some(row => row.runStatus === 'succeeded'));
+  const dock = tab.getByRole('complementary', { name: 'Assistant' });
+  const composer = dock.getByPlaceholder('Message Jenzi…');
+  const starts = [];
+  tab.on('request', request => { if (posted('agent.reply.start')(request)) starts.push(request); });
+  const text = 'Summarize this log.\n' + 'Error connecting to the fixture.\n'.repeat(11_000);
+  const log = text.slice(0, 332_607);
+  await composer.fill(log, { timeout: 15_000 });
+  await composer.press('Enter');
+  await dock.getByRole('alert').filter({ hasText: /attach.*file/i }).first().waitFor({ timeout: 6_000 });
+  assert.match(await dock.innerText(), /64,?000 characters|64 ?k/i);
+  assert.ok(await composer.inputValue() === log, 'Keep the entire pasted log for editing');
+  assert.equal(starts.length, 0);
+  assert.deepEqual(await fx.call('chat.messages', thread), before);
+  await fx.send(tab, [], 'I shortened the log.');
+  assert.equal(starts.length, 1);
+  const after = await fx.call('chat.messages', thread);
+  assert.equal(after.length, before.length + 2);
+  assert.ok(after.at(-1).content.includes('Fixture engine replied.'));
 });
 
 test('Dashboard renames and deletes only the selected app chat, even with identical titles', timeout, async t => {

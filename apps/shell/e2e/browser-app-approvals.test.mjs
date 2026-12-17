@@ -50,6 +50,43 @@ async function decide(tab, label) {
   return response.request();
 }
 
+test('a stalled radio answer unlocks the same ticket without submitting a decision automatically', timeout, async t => {
+  const fx = await actionFixture(t, { scratchRoot, sandbox: true, selectFixtureModel: true });
+  const { id } = await fx.call('apps.create', { name: 'Stalled decision', platform: 'vue' });
+  const root = join(fx.profile, id, 'files');
+  const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+  manifest.scripts.test = 'node src/verify.js';
+  await writeFile(join(root, 'package.json'), JSON.stringify(manifest));
+  await writeFile(join(root, 'src/verify.js'), 'throw Error("Test was never authorized");\n');
+  const tab = await browserTab(fx, workspace(id));
+  const release = Promise.withResolvers();
+  const attempts = [];
+  await tab.route('**/api/tools/call', async route => {
+    if (!posted(answer)(route.request())) return route.fallback();
+    attempts.push(route.request().postDataJSON().input);
+    if (attempts.length !== 1) return route.fallback();
+    await release.promise;
+    await route.abort();
+  });
+  const step = { toolId: 'workspace.run_tests', input: {} };
+  const { results } = await reviewTurn(fx, tab, [step], 'Ask before running tests.', async () => {
+    const panel = card(tab);
+    const deny = panel.getByRole('radio', { name: 'Deny', exact: true });
+    try {
+      await deny.click(wait);
+      await Promise.all([tab.waitForRequest(posted(answer), wait),
+        panel.getByRole('button', { name: 'Continue', exact: true }).click(wait)]);
+      await deny.click({ ...wait, trial: true });
+      assert.equal(attempts.length, 1);
+    } finally { release.resolve(); }
+    const retry = await decide(tab, 'Deny');
+    assert.deepEqual(retry.postDataJSON().input, attempts[0]);
+    assert.equal(attempts.length, 2);
+    await panel.waitFor({ state: 'detached', ...wait });
+  });
+  assert.equal(toolOutput(results[0], step.toolId).status, 'declined');
+});
+
 test('test approval reaches every surface of its app, survives reload and runs once in the initiating turn', timeout, async t => {
   const fx = await actionFixture(t, { scratchRoot, sandbox: true, selectFixtureModel: true });
   const { id } = await fx.call('apps.create', { name: 'Pending test review', platform: 'vue' });
