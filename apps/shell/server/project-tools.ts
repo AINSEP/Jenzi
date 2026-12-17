@@ -1198,12 +1198,12 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   }
 
   async function openPhonePreview(id: string, signal: AbortSignal, send: (url: string, revision: string, notice?: string) => void,
-    lastGood?: string, { approved, session, update }: { approved?: { action: 'start' | 'restart'; source: WorkspaceSource };
-      session?: number; update?: Parameters<typeof expo.phone.open>[0]['update'] } = {}) {
+    lastGood?: string, { approved, session, clearSession, update }: { approved?: { action: 'start' | 'restart'; source: WorkspaceSource };
+      session?: number; clearSession?: string; update?: Parameters<typeof expo.phone.open>[0]['update'] } = {}) {
     let source: WorkspaceSource | undefined;
-    const joinShare = !approved && !lastGood ? { session, send } : undefined;
+    const joinShare = !approved && !lastGood && !clearSession ? { session, send } : undefined;
     const onEnd = approved ? () => onChanged(id) : undefined;
-    await expo.phone.open({ id, signal, assistant: approved?.action, joinShare, onEnd, update,
+    await expo.phone.open({ id, signal, assistant: approved?.action, clearSession, joinShare, onEnd, update,
       // An owner who opened a previous working version deliberately pinned that revision.
       onChecked: lastGood ? undefined : (revision, files) => {
         projects.rememberPhone(id, revision, files);

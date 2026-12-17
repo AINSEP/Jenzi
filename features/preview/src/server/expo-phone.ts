@@ -100,9 +100,9 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
     }
   }
 
-  async function open({ id, signal: requestSignal, send, prepare, assistant, joinShare, onEnd, update, onChecked, onFailure }: {
+  async function open({ id, signal: requestSignal, send, prepare, assistant, clearSession, joinShare, onEnd, update, onChecked, onFailure }: {
     id: string; signal: AbortSignal; send: (url: string, notice?: string) => void;
-    assistant?: 'start' | 'restart'; onEnd?: () => void;
+    assistant?: 'start' | 'restart'; clearSession?: string; onEnd?: () => void;
     joinShare?: { session?: number; send: (url: string, revision: string, notice?: string) => void };
     prepare: (signal: AbortSignal, refresh?: boolean) => Promise<PhoneSource>;
     update?: Listener;
@@ -111,6 +111,7 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
   }) {
     requestSignal.throwIfAborted();
     if (closed) throw new Error('The phone preview is closing.');
+    if (clearSession !== undefined && !runtime(id, clearSession)) throw new Error('That phone preview has stopped.');
     if (joinShare && session?.id === id && session.assistant && !session.signal.aborted &&
         (joinShare.session === undefined || session.assistant === joinShare.session)) {
       return follow(session, requestSignal, joinShare.send, update);
@@ -133,6 +134,8 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
       requestSignal.throwIfAborted();
       // Stop or trash can arrive while a replacement waits for Metro to exit.
       if (priorStops !== stops) return;
+      // A delayed clear belongs only to the original QR. Never replace a newer share.
+      if (clearSession && session) throw new Error('The phone preview changed.');
     }
     requestSignal.throwIfAborted();
     if (closed) throw new Error('The phone preview is closing.');
@@ -155,7 +158,7 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
     session = active;
     tails.set(id, '');
     active.done = prepare(signal).then(({ app, files, linked, layout, revision, appModules }) => runPhone({
-      signal, clearCache: assistant === 'restart',
+      signal, clearCache: assistant === 'restart' || Boolean(clearSession),
       onMetro(child) { active.metro = child; },
       onLog(chunk) { tails.set(id, ((tails.get(id) ?? '') + chunk).slice(-tailLimit)); },
       send(url, notice, origin) {

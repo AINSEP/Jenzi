@@ -3,7 +3,7 @@ import type { PhoneRuntimeUpdate } from '../contract.ts';
 import type { PreviewHost } from './host.ts';
 
 type PhonePreview = { state: 'idle' | 'starting' } | { state: 'ready'; sessionId: string; url: string;
-  revision: string; restartRequired?: boolean; devices?: PhoneRuntimeUpdate['devices']; previous?: string; notice?: string }
+  revision: string; restartRequired?: boolean; devices?: PhoneRuntimeUpdate['devices']; previous?: string; notice?: string; restartError?: string }
   | { state: 'stopped' | 'error'; message: string; lastGood?: string };
 const stopped = 'Phone preview stopped. Open a new QR code to reconnect.';
 /**
@@ -21,6 +21,7 @@ export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'
   const stopKey = surface + ':' + id;
   const [preview, setPreview] = useState<PhonePreview>({ state: 'idle' });
   const current = useRef<AbortController | null>(null);
+  const readySession = useRef<string | undefined>(undefined);
   const autoStarted = useRef(false);
   const attached = useRef<number | undefined>(undefined);
 
@@ -39,12 +40,17 @@ export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'
     };
   }, [id]);
 
-  async function open(lastGood?: string, session?: number) {
-    if (current.current) return;
+  async function open(lastGood?: string, session?: number, clearSession?: string) {
+    const prior = current.current;
+    if (clearSession ? !prior || readySession.current !== clearSession : prior) return;
+    readySession.current = undefined;
     ownerStopped.delete(stopKey);
     const controller = new AbortController();
     current.current = controller;
     const { signal } = controller;
+    // Keep the old stream alive for the server's identity check. Stop or unmount cancels both.
+    const cancelPrior = () => prior?.abort();
+    if (prior) signal.addEventListener('abort', cancelPrior, { once: true });
     setPreview({ state: 'starting' });
     let started = false;
     try {
@@ -52,12 +58,14 @@ export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'
       // controller before a request can start Metro or attach to an approved share.
       await Promise.resolve();
       if (signal.aborted) return;
-      const body = await startPhone(id, signal, lastGood, session);
+      const body = await startPhone(id, signal, lastGood, session, clearSession);
+      cancelPrior();
+      signal.removeEventListener('abort', cancelPrior);
       const reader = body.pipeThrough(new TextDecoderStream()).getReader();
       try {
         let pending = '';
         for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
-          if (signal.aborted) continue;
+          if (signal.aborted || current.current !== controller) continue;
           pending += chunk.value;
           const lines = pending.split('\n');
           pending = lines.pop()!;
@@ -76,14 +84,23 @@ export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'
             }
             const { url, revision, notice, session: share, sessionId } = frame;
             started = true;
+            readySession.current = sessionId;
             if (share) attached.current = share;
             setPreview({ state: 'ready', sessionId, url, revision, previous: lastGood, notice });
           }
         }
       } finally { reader.releaseLock(); }
-      if (!signal.aborted) setPreview({ state: 'stopped', message: stopped });
+      if (!signal.aborted && current.current === controller) setPreview({ state: 'stopped', message: stopped });
     } catch (error) {
-      if (!signal.aborted) setPreview(started ? { state: 'stopped', message: stopped }
+      if (signal.aborted || current.current !== controller) return;
+      if (prior && !prior.signal.aborted && preview.state === 'ready') {
+        signal.removeEventListener('abort', cancelPrior);
+        current.current = prior;
+        readySession.current = preview.sessionId;
+        setPreview({ ...preview, restartError: 'Could not restart the phone preview. Try again.' });
+        return;
+      }
+      setPreview(started ? { state: 'stopped', message: stopped }
         : { state: 'error', message: (error as Error).message || 'Could not start the phone preview.',
           lastGood: error instanceof Error && 'lastGoodPhone' in error && typeof error.lastGoodPhone === 'string'
             ? error.lastGoodPhone : undefined });
@@ -116,7 +133,10 @@ export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'
     setPreview({ state: 'idle' });
   }
   function restart() { close(); void open(); }
-  return { preview, open, close, restart, link: phoneLink(preview.state) };
+  function clearCache() {
+    if (preview.state === 'ready' && preview.sessionId) void open(undefined, undefined, preview.sessionId);
+  }
+  return { preview, open, close, restart, clearCache, link: phoneLink(preview.state) };
 }
 
 /** The phone link status in plain words: only a ready link can be scanned. */

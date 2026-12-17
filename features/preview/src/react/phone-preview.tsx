@@ -19,7 +19,7 @@ export function PhonePreview({ id, sourceRevision, assistantPhoneSession, setupP
   id: string; sourceRevision?: string; setupPending?: boolean; needsExpoSdk?: boolean; prompted?: boolean; showStatus?: boolean; autoStart?: boolean;
   host: PreviewHost; surface?: 'preview' | 'expo';
 }) {
-  const { preview, open, close, restart, link } = usePhonePreview(id, host.startPhone, Boolean(autoStart && !setupPending && !needsExpoSdk), surface, assistantPhoneSession);
+  const { preview, open, close, restart, clearCache, link } = usePhonePreview(id, host.startPhone, Boolean(autoStart && !setupPending && !needsExpoSdk), surface, assistantPhoneSession);
   const starting = preview.state === 'starting';
   const showing = starting || preview.state === 'ready';
   const ready = preview.state === 'ready';
@@ -62,7 +62,9 @@ export function PhonePreview({ id, sourceRevision, assistantPhoneSession, setupP
         <p>Allow Jenzi or Node if the macOS firewall asks. Closing this panel stops the phone preview.</p>
       </div>
     </div>
-    {ready && preview.sessionId && <PhoneDev key={preview.sessionId} id={id} sessionId={preview.sessionId} devices={preview.devices ?? []} host={host} />}
+    {ready && preview.restartError && <p role="alert" className="page-error">{preview.restartError}</p>}
+    {ready && preview.sessionId && <PhoneDev key={preview.sessionId} id={id} sessionId={preview.sessionId} devices={preview.devices ?? []}
+      host={host} clearCache={clearCache} />}
     {(preview.state === 'stopped' || preview.state === 'error') && <p role="alert" className="page-error">{preview.message}</p>}
   </section>;
 }
