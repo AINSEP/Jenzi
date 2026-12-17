@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { launchOptions } from '../src/shared/engine-policy.ts';
@@ -11,6 +11,8 @@ const repo = 'octo/backups';
 const plan = { toolId: 'shipping.push_plan', input: { repo }, read: true };
 const read = { toolId: 'workspace.read', input: {}, read: true };
 const timeout = { timeout: 120_000 };
+const ambientDeployKeys = ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_API_KEY', 'CF_API_TOKEN',
+  'CF_API_KEY', 'WRANGLER_CONFIG', 'VERCEL_TOKEN', 'GH_CONFIG_DIR', 'GIT_ASKPASS', 'SSH_AUTH_SOCK'];
 
 // No command executes. Inspect the actual child process policy and only record
 // the presence of synthetic credentials, never any inherited values.
@@ -25,7 +27,7 @@ async function fixture(t) {
     }
     return github.send(request);
   } };
-  for (const key of ['GH_TOKEN', 'GITHUB_TOKEN']) {
+  for (const key of ['GH_TOKEN', 'GITHUB_TOKEN', ...ambientDeployKeys]) {
     const previous = process.env[key];
     process.env[key] = 'fixture-native-policy-' + randomBytes(12).toString('hex');
     t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
@@ -37,7 +39,8 @@ async function fixture(t) {
   assert.equal(source.split(launch).length, 2);
   await writeFile(file, source.replace(launch, `
     const inheritedGitHub = ['GH_TOKEN', 'GITHUB_TOKEN'].some(key => process.env[key]?.startsWith('fixture-native-policy-'));
-    record({ args, prompt, resume, session, inheritedGitHub });`));
+    const ambientDeploy = ${JSON.stringify(ambientDeployKeys)}.filter(key => process.env[key]?.startsWith('fixture-native-policy-'));
+    record({ args, prompt, resume, session, inheritedGitHub, ambientDeploy });`));
   return { fx, github };
 }
 
@@ -48,7 +51,7 @@ function assertBounded(launch) {
   assert.ok(start >= 0, 'The CLI received no native tool restrictions');
   const end = args.findIndex((value, i) => i > start && value.startsWith('--'));
   const denied = args.slice(start + 1, end === -1 ? undefined : end);
-  for (const name of ['Bash', 'BashOutput', 'KillShell', 'Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit',
+  for (const name of ['Bash', 'BashOutput', 'KillShell', 'Read', 'Glob', 'Grep', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit',
     'Task', 'Agent', 'Workflow', 'RemoteTrigger', 'WebFetch']) {
     assert.ok(denied.includes(name), name + ' remains available outside the scoped bridge');
   }
@@ -56,7 +59,35 @@ function assertBounded(launch) {
   assert.ok(args.includes('--disable-slash-commands'));
   assert.equal(args[args.indexOf('--setting-sources') + 1], '');
   assert.equal(launch.inheritedGitHub, false, 'An ambient GitHub token reached the model CLI');
+  assert.deepEqual(launch.ambientDeploy, [], 'Owner login credentials or helpers reached the model CLI');
 }
+
+test('the in-app check remains required when a personal Claude rule prohibits local tsc', timeout, async t => {
+  const { fx } = await fixture(t);
+  const personal = join(fx.isolated.home, '.claude');
+  await mkdir(personal, { recursive: true });
+  await writeFile(join(personal, 'CLAUDE.md'), 'PERSONAL_POLICY_FIXTURE: do not run local tsc or any type checks.');
+  const { id } = await fx.call('apps.create', { name: 'Check policy', platform: 'react' });
+  const { revision } = await fx.call('workspace.read_source', { id });
+  const saved = await fx.call('workspace.write_files', { id, revision, files: {
+    'web/src/App.jsx': 'export default function App() { return <main>Local check</main>; }',
+    'core/score.ts': 'export const score: number = "wrong";',
+  } });
+  const message = 'Check the saved score before reporting completion.';
+  const toolId = 'workspace.check_code';
+  const { results } = await fx.turn([{ toolId, input: {}, read: true }], id, { message });
+  const checked = toolOutput(results[0], toolId);
+  assert.equal(checked.revision, saved.revision.revisionId);
+  assert.equal(checked.ok, false);
+  assert.match(checked.output, /core\/score\.ts/);
+  assert.match(checked.output, /TS2322|not assignable to type/i);
+  const launch = (await fx.log()).find(row => row.args && row.prompt.includes(message));
+  const guidance = launch.args.join(' ') + launch.prompt;
+  assert.doesNotMatch(guidance, /PERSONAL_POLICY_FIXTURE/);
+  assert.match(guidance, /workspace\.check_code.{0,230}(?:permitted|allowed|authorized|required|must run)/i);
+  assert.match(guidance, /workspace\.check_code.{0,260}\btsc\b|\btsc\b.{0,260}workspace\.check_code/i);
+  assertBounded(launch);
+});
 
 test('creation, app and resumed turns keep shipping and screenshot requests inside the run-scoped bridge',
   timeout, async t => {
@@ -97,7 +128,8 @@ test('plain-text yes and injected terminal arguments cannot replace the source p
   assert.equal(result.approvals, 1);
   assert.equal(toolOutput(result.results[1], push.toolId).pushed, false);
   assert.deepEqual(github.writeRoutes(), []);
-  const extras = ['gh auth status', 'gh repo view', 'git push', 'osascript', 'screencapture'];
+  const extras = ['gh auth status', 'gh repo view', 'git push', 'osascript', 'screencapture',
+    'wrangler whoami', 'wrangler deploy', 'npm root -g', 'ls ~/Library/Preferences/.wrangler', 'ls ~/.jenzi*'];
   const tab = await fx.page('/workspace?app=' + id + '&tab=code');
   const denied = await fx.send(tab, extras.map(command => ({
     toolId: 'workspace.terminal', input: { action: 'open', command },
