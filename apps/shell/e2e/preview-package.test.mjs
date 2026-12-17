@@ -45,7 +45,13 @@ test('approved exact package renders in React Preview', { timeout: 200_000 }, as
   assert.ok(requests.includes('/' + name) && requests.includes('/label.tgz'), JSON.stringify(requests));
   assert.equal(JSON.parse(await readFile(join(deps, 'package.json'), 'utf8')).dependencies[name], version);
   await assert.rejects(stat(join(deps, 'node_modules', name, 'ignored-script-ran')), { code: 'ENOENT' });
-  assert.deepEqual(await read(), before, 'Installation must not rewrite app source');
+  const installed = await read();
+  const expected = JSON.parse(before.files['package.json']);
+  expected.dependencies[name] = version;
+  assert.deepEqual(JSON.parse(installed.files['package.json']), expected);
+  assert.deepEqual(installed.files, { ...before.files, 'package.json': installed.files['package.json'] },
+    'Only the reviewed dependency manifest may change');
+  assert.ok(installed.revision.generation > before.revision.generation);
 
   const edit = path => ({ toolId: 'workspace.write_files', input: { files: { 'web/src/main.jsx': main(path) } } });
   toolOutput((await turn([edit(name)], id)).results[0], 'workspace.write_files');

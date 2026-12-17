@@ -68,6 +68,45 @@ test('approved add, update and remove keep exact install pins in both saved mani
   assert.deepEqual(await read(), previous);
 });
 
+test('a package request cannot overwrite a newer revision saved during approval', timeout, async t => {
+  const { fx, id, deps, read, requests } = await bothApp(t);
+  const initial = await read();
+  let newer;
+  const { results: [failure], approvals } = await fx.turn([{ toolId: add, input: { name, version: versions[0] } }], id, {
+    onApproval: async () => {
+      await fx.call('workspace.write_files', { id, revision: initial.revision, files: { 'core/edited.ts': 'export const value = 7;' } });
+      newer = await read();
+      return { decision: 'approve', selections: [name] };
+    },
+  });
+  assert.equal(approvals, 1);
+  assert.notEqual(newer.revision.revisionId, initial.revision.revisionId);
+  assert.equal(failure.isError, true);
+  assert.match(JSON.stringify(failure), /changed|revision/i);
+  assert.deepEqual(await read(), newer);
+  assert.deepEqual(requests, []);
+  await assert.rejects(stat(join(deps, 'package.json')), { code: 'ENOENT' });
+});
+
+test('a rejected second manifest restores the previous verified install without a partial source edit', timeout, async t => {
+  const { fx, id, root, deps, read, change } = await bothApp(t);
+  await change(add, versions[0]);
+  const mobile = join(root, 'mobile/package.json');
+  const manifest = JSON.parse(await readFile(mobile, 'utf8'));
+  await writeFile(mobile, JSON.stringify({ ...manifest, dependencies: 'invalid' }));
+  const before = await read();
+  const installed = () => Promise.all(['package.json', 'package-lock.json', 'node_modules/' + name + '/package.json']
+    .map(path => readFile(join(deps, path), 'utf8')));
+  const tree = await installed();
+  const { results: [failure], approvals } = await fx.turn([{ toolId: update, input: { name, version: versions[1] } }], id,
+    { onApproval: () => 'approve' });
+  assert.equal(approvals, 1);
+  assert.equal(failure.isError, true);
+  assert.match(JSON.stringify(failure), /mobile\/package\.json/);
+  assert.deepEqual(await read(), before);
+  assert.deepEqual(await installed(), tree);
+});
+
 test('Both keeps Expo Go modules on the shared SDK even when an ordinary package is added', timeout, async t => {
   const { deps, read, change, requests } = await bothApp(t);
   const sdk = 'react-native-worklets';

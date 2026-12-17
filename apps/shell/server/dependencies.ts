@@ -186,7 +186,8 @@ async function verifyDirectPins(staging: string, before: Record<string, string>,
 /** Stage npm with app-local config/cache. Publish only a verified dependency
  * tree, preserving the previous install on failure. */
 export function changePackages(app: string, change: PackageChange, registry: string, signal: AbortSignal,
-  shared?: Readonly<Record<string, string>>): Promise<{ name: string; version: string; shared?: true }[]> {
+  shared: Readonly<Record<string, string>> | undefined,
+  savePins: (changes: Record<string, string | undefined>) => Promise<void>): Promise<{ name: string; version: string; shared?: true }[]> {
   signal.throwIfAborted();
   const { requests, action } = change;
   const remove = action === 'remove';
@@ -242,8 +243,15 @@ export function changePackages(app: string, change: PackageChange, registry: str
       await rm(previous, { recursive: true, force: true });
       signal.throwIfAborted();
       if (manifest !== undefined) await rename(live, previous);
-      try { await rename(staging, live); }
-      catch (error) {
+      let swapped = false;
+      try {
+        await rename(staging, live);
+        swapped = true;
+        // Keep the prior tree until the reviewed source revision has committed.
+        // An editor can race npm even while the in-process writer is reserved.
+        await savePins(Object.fromEntries(local.map(({ name }) => [name, remove ? undefined : direct[name]])));
+      } catch (error) {
+        if (swapped) await rename(live, staging);
         if (manifest !== undefined) await rename(previous, live);
         throw error;
       }

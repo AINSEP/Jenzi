@@ -711,18 +711,19 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     return Boolean(row && (!row.appId || row.appId === scope.workspace?.id));
   }
 
-  async function requestPackages(args: Record<string, unknown>, scope: AgentToolScope, id: string, signal: AbortSignal) {
+  async function requestPackages(args: Record<string, unknown>, scope: AgentToolScope, workspace: WorkspaceScope, signal: AbortSignal) {
+    const { id, snapshot } = workspace;
     const { windowId, onConfirmPackages } = scope;
     if (!windowId || !onConfirmPackages) throw new BadRequest('Package approval is unavailable without an active app chat. Open the app chat and try again.');
     const requested = packageRequests(args);
     const reviewedRegistry = packageRegistry(registry);
     const answer = await onConfirmPackages({
       title: 'Add packages to this app?',
-      description: 'Select packages to add. npm may download dependencies. Installation scripts are disabled and app source stays unchanged. Expo Go modules use the shared SDK version.',
+      description: 'Select packages to add. npm may download dependencies with installation scripts disabled. Jenzi updates editable package manifests. Expo Go modules use the shared SDK version.',
       registry: reviewedRegistry, packages: requested.map(request => ({ ...request })),
     }, signal);
     signal.throwIfAborted();
-    if (scope.windowId !== windowId || scope.workspace?.id !== id) throw new BadRequest('Package approval belongs to another workspace.');
+    if (scope.windowId !== windowId || scope.workspace !== workspace) throw new BadRequest('Package approval belongs to another workspace.');
     if (answer.decision === 'message' && answer.freeText && !answer.selections.length) return { packages: [], freeText: answer.freeText };
     if (answer.decision === 'deny') throw new BadRequest('Package approval denied.');
     if (answer.decision !== 'approve' || answer.freeText !== undefined || !Array.isArray(answer.selections) || !answer.selections.length) {
@@ -732,7 +733,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     const selected = new Set(answer.selections);
     const approved = requested.filter(({ name }) => selected.has(name));
     if (approved.length !== answer.selections.length) throw new BadRequest('Invalid package approval selection.');
-    const pins = await projects.editPackages(id, { action: 'add', requests: approved }, reviewedRegistry, signal, expo.sharedPackages);
+    const { pins, saved } = await projects.editPackages(id, { action: 'add', requests: approved }, reviewedRegistry, signal, snapshot.revision);
+    if (saved) workspace.snapshot = workspace.updated = saved;
     return Object.hasOwn(args, 'packages') ? { packages: pins } : pins[0];
   }
 
@@ -937,7 +939,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         packages: await dependencyPins(join(apps.location(workspace.id), 'deps')) });
     }
     if (tool === 'expo.dev_build_status') return expoBuild.status({ id: workspace.id, signal });
-    if (tool === 'workspace.add_package') return requestPackages(args, scope, workspace.id, signal);
+    if (tool === 'workspace.add_package') return requestPackages(args, scope, workspace, signal);
     if (tool === 'workspace.list_packages') {
       const pins = await dependencyPins(join(apps.location(workspace.id), 'deps'));
       const faces = summaryFaces(await apps.summary(workspace.id));
@@ -947,8 +949,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }
     if (tool === 'workspace.update_package' || tool === 'workspace.remove_package') {
       const action = tool === 'workspace.update_package' ? 'update' : 'remove';
-      const [pin] = await projects.editPackages(workspace.id, { action, requests: [packageRequest(args)] },
-        packageRegistry(registry), signal, expo.sharedPackages);
+      const { pins: [pin], saved } = await projects.editPackages(workspace.id, { action, requests: [packageRequest(args)] },
+        packageRegistry(registry), signal, workspace.snapshot.revision);
+      if (saved) workspace.snapshot = workspace.updated = saved;
       return action === 'remove' ? { name: pin.name, removed: true } : pin;
     }
     if (tool === 'apps.move_feature') return extractFeature(input, workspace, scope, signal);
@@ -1049,7 +1052,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const update = tool === 'workspace.update_package';
       return { title: update ? 'Update this app package?' : 'Remove this app package?',
         description: (update ? 'npm will save the resolved version.' : 'Imports in this app may stop working.') +
-          ' npm may download dependencies. Installation scripts are disabled and app source stays unchanged.',
+          ' npm may download dependencies with installation scripts disabled. Jenzi updates editable package manifests.',
         details: [{ label: 'Package', value: name }, ...(update ? [{ label: 'Requested version', value: version ?? 'latest' }] : []),
           { label: 'Registry', value: packageRegistry(registry) }] };
     }

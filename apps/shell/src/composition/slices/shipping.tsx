@@ -4,12 +4,13 @@ import { usePublishedUrls, useSourcePushReceipt } from './shipping.hooks';
 
 export type { CloudflareConnection, CloudflarePlan, CloudflareStatus, ShippingBackupPort, ShippingConnectionsPort } from '@jenzi/shipping/react';
 
-export function WorkspacePublication({ id }: { id: string }) {
+export function WorkspacePublication({ id, mobile }: { id: string; mobile: boolean }) {
   const urls = usePublishedUrls(id);
   return <div className="workspace-publication">
     {urls.length > 0 && <span>Published at</span>}
     {urls.map(url => <a className="text-link" key={url} href={url} target="_blank" rel="noreferrer">{url}</a>)}
-    <SourceDownload download={() => invoke('shipping.download', { id })} />
+    {mobile && <SourceDownload webOnly={false} download={() => invoke('shipping.download', { id })} />}
+    <SourceDownload webOnly download={() => invoke('shipping.download', { id, webOnly: true })} />
   </div>;
 }
 

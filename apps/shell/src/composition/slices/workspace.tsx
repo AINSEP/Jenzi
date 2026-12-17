@@ -5,7 +5,7 @@ import type { WorkspaceTestPort } from '../../features/workspace/ports';
 import { PaneEmpty, usePreviewChanges, useWorkspacePreview } from '@jenzi/preview/react';
 import { previewHost } from './preview';
 import { WorkspacePublication } from './shipping';
-import { appTestWarning, hasReactWeb } from '../../shared/contracts';
+import { appTestWarning, hasReactWeb, summaryFaces } from '../../shared/contracts';
 import { invoke, shellWindowId } from '../../shared/api';
 
 const tests: WorkspaceTestPort = {
@@ -25,7 +25,7 @@ export function WorkspaceWithPreview({ refreshApps, previewWindow, route, replac
   // The same connection invalidates Workspace source and owns the Preview lease.
   const connection = usePreviewChanges(app.id, previewHost);
   return <Workspace {...props} EmptyPane={PaneEmpty}
-    publication={hasReactWeb(app) && <WorkspacePublication key={app.id} id={app.id} />}
+    publication={hasReactWeb(app) && <WorkspacePublication key={app.id} id={app.id} mobile={summaryFaces(app).mobile} />}
     useWorkspaceHook={() => useWorkspace({ id: app.id, invoke, tests, route, replaceRoute, initialWorkspace, previewRevision: connection.revision })}
     usePreview={input => useWorkspacePreview({ ...input,
       app: { ...app, platform: input.platform, faces: input.faceControls.faces ?? app.faces },

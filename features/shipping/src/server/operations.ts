@@ -16,7 +16,8 @@ export const shippingCapabilities = {
   'shipping.connections': { description: 'List the selected app’s GitHub connections without secret values.', risk: 'read', properties: {} },
   'shipping.verify': { description: 'Verify a saved connection and its selected repository without changing it.', risk: 'read',
     properties: { providerId: { type: 'string', enum: ['github', 'github-pages'] } }, required: ['providerId'] },
-  'shipping.download': { description: 'Make an owner-only link to download this app’s saved runnable React source ZIP.', risk: 'read', properties: {} },
+  'shipping.download': { description: 'Make an owner-only link for the saved source ZIP. Both apps include web and mobile source by default. Set webOnly for just the web app.',
+    risk: 'read', properties: { webOnly: { type: 'boolean' } } },
   'shipping.publish_plan': { description: 'Review the saved web build and destination without writing. Cloudflare Pages requires a saved account and project.', risk: 'read', properties: { target: targetField } },
   'shipping.publish': { description: 'Ask for separate owner approval and publish the exact reviewed Pages build once. Real Cloudflare deployments are disabled pending ownership checks.', risk: 'write',
     properties: { target: targetField, planId: { type: 'string' } }, required: ['planId'], inputExample: { planId: 'plan-example' } },
@@ -44,7 +45,7 @@ export type ShippingPorts = {
   ownerId: string;
   transport?: ShippingTransport;
   resolveApp(value: unknown, purpose?: 'github-source'): Promise<{ id: string; name: string }>;
-  readSource(id: string, signal: AbortSignal, publish?: boolean | 'assets' | 'github-source'): Promise<SavedWeb>;
+  readSource(id: string, signal: AbortSignal, publish?: boolean | 'assets' | 'github-source' | 'source-zip'): Promise<SavedWeb>;
   windowBinding(windowId: unknown): string;
   isId(value: unknown): value is string;
   connectionPath(appId: string): string;
@@ -326,8 +327,9 @@ export function createShippingOperations(ports: ShippingPorts) {
       return { verified: true as const, providerId, account, repository, ...(warning ? { warning } : {}) };
     }
     if (tool === 'shipping.download') {
-      const { files: source, revision } = await readSource(id, signal);
-      const archive = await packageSource(source, 'jenzi-' + id.slice(0, 8));
+      if (input.webOnly !== undefined && typeof input.webOnly !== 'boolean') return refuse('Choose a source ZIP or a web-only ZIP.');
+      const { files: source, revision } = await readSource(id, signal, input.webOnly ? false : 'source-zip');
+      const archive = await packageSource(source, 'jenzi-' + id.slice(0, 8) + (input.webOnly ? '-web' : ''));
       signal.throwIfAborted();
       const record = files.save({ principalId: ownerId, workspaceId: id, content: { archive } });
       const url = downloadPath(id, record.planId);

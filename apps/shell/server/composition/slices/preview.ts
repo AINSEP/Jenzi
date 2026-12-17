@@ -82,6 +82,7 @@ export function bindWorkspacePreview(location: (id: string) => string, expo: Exp
   const cache = createPreviewBuildCache(host, compiler);
   return {
     ...cache,
+    sharedPackages: expo.sharedPackages,
     publicAssets: (id, files) => compileReactAssets(webRenderHost, files, join(location(id), 'deps'), sourceLayout(Object.keys(files))),
     staticWeb: (id, files) =>
       renderReactPreview(webRenderHost, files, join(location(id), 'deps'), sourceLayout(Object.keys(files)), true),

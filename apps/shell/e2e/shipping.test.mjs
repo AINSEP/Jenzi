@@ -68,7 +68,7 @@ test('downloads the selected app revision', { timeout: 120_000 }, async t => {
     const { revision } = await fx.call('workspace.read_source', { id: app });
     await fx.call('workspace.write_files', { id: app, revision, files: entry(label) });
   }
-  // Growing an app must keep the ZIP web-only, including the dependency list.
+  // Growing an app keeps an explicit web-only download alongside complete source.
   await fx.call('apps.add_face', { id, face: 'mobile' });
   const appFiles = join(fx.profile, id, 'files');
   await mkdir(join(appFiles, '.git'), { recursive: true });
@@ -77,6 +77,7 @@ test('downloads the selected app revision', { timeout: 120_000 }, async t => {
   const tab = await fx.page('/workspace?app=' + id);
   const download = tab.getByRole('button', { name: 'Download web ZIP', exact: true });
   await download.waitFor();
+  await tab.getByRole('button', { name: 'Download source ZIP', exact: true }).waitFor();
   assert.equal(await tab.getByRole('link', { name: 'Ship', exact: true }).count(), 0);
   await shot(tab, 'source-zip');
   const attached = tab.waitForEvent('download', { timeout: 10_000 });
@@ -86,6 +87,7 @@ test('downloads the selected app revision', { timeout: 120_000 }, async t => {
   void offered.catch(() => {});
   await download.click();
   const offerResponse = await offered;
+  assert.equal(offerResponse.request().postDataJSON().input.webOnly, true);
   assert.equal(offerResponse.status(), 200, 'Ship did not offer an archive');
   const zip = await attached;
   assert.match(zip.suggestedFilename(), /\.zip$/);

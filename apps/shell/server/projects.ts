@@ -9,6 +9,7 @@ import { openFileTreeProject, ProjectError, type FileChange, type FileTreeProjec
 import { appFaces, facesManifestPath, hasReactWeb, summaryFaces, inSourceRoots, isEditableSourcePath, isExpoProjectPath, isProjectModule, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { changePackages, dependencyPins, packageRefusal, type PackageChange } from './dependencies.ts';
+import { manifestPatch } from './package-manifests.ts';
 import { createFacePlanner } from './add-face.ts';
 import { createTurnChanges } from './turn-changes.ts';
 import { appFacesFiles, appFiles, expoAppFiles, expoFacesFiles, vueAppFiles } from './starter.ts';
@@ -83,6 +84,7 @@ export type WorkspacePreviewHost = {
 };
 export type WorkspacePreviewPort = {
   syncPhone?: (id: string, packagesChanged?: boolean) => void;
+  sharedPackages: (names: readonly string[]) => Promise<Record<string, string>>;
   publicAssets: (id: string, files: Files) => Promise<{ script: string; style: string } | null>;
   staticWeb: (id: string, files: Files) => Promise<string | null>;
   reconcile: (isLinkedApp: (id: string) => Promise<boolean>, isLiveReact: (id: string) => Promise<boolean>) => Promise<void>;
@@ -283,7 +285,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     throw new Error('The app changed while reading files. Try again.');
   }
 
-  // Only private backups get the phone face. Reuse the revision-locked, guarded source snapshot
+  // Full source downloads and private backups include the phone face. Reuse the guarded snapshot
   // and the app's layout policy instead of walking the profile or exporting generated directories.
   function mobileBackup({ files, platform }: WorkspaceSource, pins: Record<string, string>): Files {
     if (platform === 'linked') {
@@ -298,25 +300,34 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     const scaffold = layout === 'faces' ? facesScaffold(platform, files) : expoAppFiles;
     const web = appFaces(platform, files).web;
     const result = Object.fromEntries(Object.entries(files).filter(([path]) => path !== facesManifestPath &&
-      (path === checkEntry || isAppTestPath(path) || Object.hasOwn(scaffold, path) || inSourceRoots('expo', layout, path) || isExpoProjectPath(path, layout) || web && inSourceRoots('react', layout, path))));
-    // The app's added packages go in the phone project's package.json (and the web one), so a clone installs them.
-    const manifests = [...new Set([...web ? ['package.json'] : [], layout === 'faces' ? 'mobile/package.json' : 'package.json'])];
-    for (const path of Object.keys(pins).length ? manifests : []) {
-      const manifest = JSON.parse(result[path] ?? scaffold[path] ?? '{}');
-      manifest.dependencies = { ...pins, ...manifest.dependencies };
-      result[path] = JSON.stringify(manifest, null, 2) + '\n';
+      (path === checkEntry || isAppTestPath(path) || isProjectModule(path) || Object.hasOwn(scaffold, path) || inSourceRoots('expo', layout, path) || isExpoProjectPath(path, layout) || web && inSourceRoots('react', layout, path))));
+    // Older projects kept direct pins only in deps/. Fill those gaps without
+    // reserializing reviewed manifests that already contain their dependencies.
+    if (Object.keys(pins).length) {
+      for (const path of ['package.json', 'mobile/package.json']) {
+        if (scaffold[path] !== undefined) result[path] ??= scaffold[path];
+      }
+      Object.assign(result, manifestPatch(result, pins, true, true));
     }
     return result;
   }
 
-  async function readShippingSource(id: string, signal: AbortSignal, publish: boolean | 'assets' | 'github-source' = false) {
+  async function readShippingSource(id: string, signal: AbortSignal, publish: boolean | 'assets' | 'github-source' | 'source-zip' = false) {
     const deps = join(location(id), 'deps');
     return withFileLock({ lockPath: deps + '.lock', run: async () => {
       const snapshot = await readSource(id, signal);
       const { files, platform, revision } = snapshot;
-      if (publish === 'github-source') {
+      const layout = sourceLayout(Object.keys(files));
+      const faces = appFaces(platform, files);
+      if (publish !== 'github-source' && (!hasReactWeb({ platform, faces }) || !files[sourceLayouts[layout].react.entry])) {
+        throw new ToolInputError({ message: 'Save a React web app before shipping.' });
+      }
+      if (publish === 'github-source' || publish === 'source-zip' && faces.mobile) {
         const pins = await dependencyPins(deps);
-        if (appFaces(platform, files).mobile) return { files: mobileBackup(snapshot, pins), revision: revision.revisionId };
+        if (faces.mobile) {
+          if (Object.keys(pins).length) for (const name of Object.keys(await preview.sharedPackages([]))) delete pins[name];
+          return { files: mobileBackup(snapshot, pins), revision: revision.revisionId };
+        }
         if (!files['package.json']) throw new ToolInputError({ message: 'Save the app before pushing source.' });
         // Private backups preserve the guarded snapshot. Only add approved dependencies missing from the manifest.
         const backup = { ...files };
@@ -328,8 +339,6 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         }
         return { files: backup, revision: revision.revisionId };
       }
-      const layout = sourceLayout(Object.keys(files));
-      if (!hasReactWeb({ platform, faces: appFaces(platform, files) }) || !files[sourceLayouts[layout].react.entry]) throw new ToolInputError({ message: 'Save a React web app before shipping.' });
       const base = layout === 'faces' ? appFacesFiles : appFiles;
       const scaffold = files[checkEntry] ? withCodeChecks(base) : { ...base };
       delete scaffold[facesManifestPath];
@@ -338,7 +347,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
       // Built-ins resolve from the shell first in Preview. Export those same exact versions.
       manifest.dependencies = { ...pins, ...manifest.dependencies };
       const web = { ...scaffold, ...Object.fromEntries(Object.entries(files).filter(([name]) =>
-        inSourceRoots('react', layout, name))),
+        inSourceRoots('react', layout, name) || name === (layout === 'faces' ? 'web/index.html' : 'index.html'))),
         'package.json': JSON.stringify(manifest, null, 2) + '\n' };
       return { files: web, revision: revision.revisionId, ...(publish === 'assets'
         ? { assets: await preview.publicAssets(id, web) } : publish === true && { html: await preview.staticWeb(id, web) }) };
@@ -489,6 +498,16 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         const missing = Object.fromEntries(Object.entries(firstSave ? prepareStarter(scaffold) : scaffold)
           .filter(([path]) => !Object.hasOwn(previous, path)));
         const updates: Files = { ...missing, ...patch };
+        // A package may be approved before the first save, or before a second
+        // face exists. Do not create a source tree just to install a package.
+        if ((firstSave || addition) && platform !== 'linked') {
+          const mobile = present.mobile || face === 'mobile';
+          const pins = await dependencyPins(join(location(id), 'deps'));
+          if (Object.keys(pins).length) {
+            if (mobile) for (const name of Object.keys(await preview.sharedPackages([]))) delete pins[name];
+            Object.assign(updates, manifestPatch(updates, pins, mobile, true));
+          }
+        }
         const files = { ...previous, ...updates };
         for (const path of deletePaths) delete files[path];
         checkProposedTree(files, platform);
@@ -545,21 +564,47 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
 
   /** Recheck the selected packages against the current app under a single workspace write. */
   async function editPackages(id: string, change: PackageChange, registry: string, signal: AbortSignal,
-    sharedPackages: (names: readonly string[]) => Promise<Record<string, string>>) {
+    expectedRevision: RevisionToken) {
     if (writes.has(id)) throw new ToolInputError({ message: 'Wait for the current workspace write to finish.' });
     const building = preview.pendingBuild(id);
     let pinned: Awaited<ReturnType<typeof changePackages>> | undefined;
+    let saved: WorkspaceSource | undefined;
     let changed = false;
     const writing = Promise.resolve().then(async () => {
       if (building) await waitForWork(building.catch(() => {}), signal);
-      const app = await summary(id);
-      const faces = summaryFaces(app);
+      const { files, platform, revision } = await readSource(id, signal);
+      const stale = () => new ToolInputError({ message: 'The app changed. Read the current revision and request package approval again.' });
+      if (revision.generation !== expectedRevision.generation || revision.revisionId !== expectedRevision.revisionId) throw stale();
+      const faces = appFaces(platform, files);
       for (const { name } of change.requests) {
-        const refusal = packageRefusal(name, { platform: app.platform, faces });
+        const refusal = packageRefusal(name, { platform, faces });
         if (refusal) throw new ToolInputError({ message: refusal });
       }
-      const shared = faces.mobile ? await sharedPackages(change.requests.map(request => request.name)) : undefined;
-      pinned = await changePackages(location(id), change, registry, signal, shared);
+      const shared = faces.mobile ? await preview.sharedPackages(change.requests.map(request => request.name)) : undefined;
+      pinned = await withProject(id, project => changePackages(location(id), change, registry, signal, shared, async edits => {
+        signal.throwIfAborted();
+        const patch: Files = platform === 'linked' ? {} : manifestPatch(files, edits, faces.mobile);
+        const changes = Object.entries(patch).map(([path, after]) => ({ path, before: files[path]!, after }));
+        if (!changes.length) {
+          const current = await project.capture();
+          if (current.generation !== revision.generation || current.revisionId !== revision.revisionId) throw stale();
+          return;
+        }
+        const next = { ...files, ...patch };
+        checkProposedTree(next, platform);
+        committing.set(id, { files, platform });
+        try {
+          const result = await project.applyTurn({ expectedRevision, changes: changes.map(({ path, after }) =>
+            ({ op: 'replace', id: path, content: after })) }, { signal });
+          if (result.status === 'rejected') throw stale();
+          saved = { platform, files: next, revision: result.revision, changes };
+        } catch (error) {
+          if (error instanceof ProjectError && error.code === 'CONFLICT') throw stale();
+          throw error;
+        } finally { committing.delete(id); }
+      }));
+      // Undoing a source turn must not separately undo the dependency metadata.
+      if (saved) turns.committed(id, files, saved);
       changed = pinned.some(pin => !pin.shared);
       if (changed) {
         preview.invalidate(id);
@@ -570,7 +615,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
     try { await writing; }
     finally { writes.delete(id); }
     if (changed) onChanged(id);
-    return pinned!;
+    return { pins: pinned!, saved };
   }
 
   async function finishTurn(id: string, turnId: string, signal: AbortSignal) {

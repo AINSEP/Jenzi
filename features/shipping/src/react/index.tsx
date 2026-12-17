@@ -8,11 +8,11 @@ export type { ShippingBackupPort, ShippingConnectionsPort } from './hooks';
 export { watchSourcePushReceipt, type SourcePushReceipt } from '../receipt';
 import './tovu.css';
 
-export function SourceDownload({ download }: { download: () => Promise<{ url: string; filename: string }> }) {
+export function SourceDownload({ download, webOnly }: { download: () => Promise<{ url: string; filename: string }>; webOnly: boolean }) {
   const state = useSourceDownload(download);
   return <>
     <Button variant="secondary" disabled={state.busy} aria-busy={state.busy} onPress={() => void state.start()}>
-      {state.busy ? 'Preparing ZIP…' : 'Download web ZIP'}
+      {state.busy ? 'Preparing ZIP…' : webOnly ? 'Download web ZIP' : 'Download source ZIP'}
     </Button>
     {state.error && <div role="alert"><Notice tone="danger">{state.error}</Notice></div>}
   </>;
