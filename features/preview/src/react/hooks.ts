@@ -155,11 +155,12 @@ export function usePreviewFrame({ artifact, reportScope, host, onReport }: {
   useLayoutEffect(() => {
     if (!artifact?.key) return;
     return host.bindStorage(reportScope.id, () => [errorFrame.current], () => setStorageFailure(artifact.key));
-  }, [host, reportScope.id, artifact?.key, errorFrame]);
+  }, [host, reportScope.id, artifact?.key, errorFrame, reportScope.serverOrigin]);
   const html = artifact && 'html' in artifact ? artifact.html : null;
+  const connect = reportScope.serverOrigin ?? "'none'";
   const srcDoc = useMemo(() => html ? buildSrcDoc({ html }, {
-    csp: "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'",
-  }) : null, [html]);
+    csp: "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; connect-src " + connect,
+  }) : null, [html, connect]);
   return { errorFrame, storageFailure, srcDoc };
 }
 

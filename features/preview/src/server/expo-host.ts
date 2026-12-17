@@ -28,5 +28,6 @@ export type ExpoHost<Board extends { tasks: readonly unknown[] }> = {
   serveStatic: (options: InlineConfig & { preview: PreviewOptions }) => Promise<PreviewServer>;
   enableStaticPreviewStorage: (html: string) => string;
   previewErrorScript: string;
+  serverOrigin?: (id: string) => string | undefined;
   isAppId: (value: string) => boolean;
 };

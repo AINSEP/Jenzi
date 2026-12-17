@@ -2,7 +2,7 @@ import { phonePreviewOperation, type Operations } from '../src/shared/contracts.
 
 export type ExemptKind = 'owner-approval' | 'owner-chat' | 'owner-setting' | 'owner-input' | 'ui-layout' | 'transport';
 export type UiOnlyControl =
-  | 'workspace.terminal' | 'terminal.stdin' | 'terminal.scrollback' | 'terminal.resize' | 'terminal.events'
+  | 'workspace.local_server' | 'workspace.terminal' | 'terminal.stdin' | 'terminal.scrollback' | 'terminal.resize' | 'terminal.events'
   | 'store.fixture'
   | 'chat.record_voice'
   | 'execution.selection' | 'execution.credential'
@@ -173,6 +173,7 @@ export const parity = {
   'workspace.undo_turn': { tool: 'workspace.undo_turn' },
   'workspace.turns': { tool: 'workspace.turns' },
   'workspace.terminal': { tool: 'workspace.terminal' },
+  'workspace.local_server': { tool: 'workspace.local_server' },
   'terminal.stdin': { exempt: 'owner-input', reason: 'Only the owner writes to the line-mode shell.' },
   'terminal.scrollback': { exempt: 'owner-input', reason: 'Raw shell output stays in the Workbench.' },
   'terminal.resize': transport,

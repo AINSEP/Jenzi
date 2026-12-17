@@ -5,6 +5,7 @@ import type { WorkspaceTestPort } from '../../features/workspace/ports';
 import { PaneEmpty, usePreviewChanges, useWorkspacePreview } from '@jenzi/preview/react';
 import { previewHost } from './preview';
 import { WorkspacePublication } from './shipping';
+import { useLocalAppServer } from './local-server.hooks';
 import { appTestWarning, hasReactWeb, summaryFaces } from '../../shared/contracts';
 import { invoke, shellWindowId } from '../../shared/api';
 
@@ -12,6 +13,17 @@ const tests: WorkspaceTestPort = {
   warning: appTestWarning,
   request: input => invoke('workspace.run_tests', { ...input, windowId: shellWindowId() }),
 };
+
+function LocalAppServer({ id }: { id: string }) {
+  const { panel, error } = useLocalAppServer(id);
+  if (!panel) return error ? <span role="alert">{error}</span> : null;
+  return <section className="workspace-publication" aria-label="Local app server">
+    <strong>Local app server</strong>
+    <span>{panel.entry}</span>
+    <code>{panel.url ?? 'Starting…'}</code>
+    <button type="button" className="jini-button" onClick={panel.stop}>Stop server</button>
+  </section>;
+}
 
 type WorkspaceProps = Omit<ComponentProps<typeof Workspace>, 'publication' | 'useWorkspaceHook' | 'usePreview' | 'EmptyPane'> &
   Pick<Parameters<typeof useWorkspace>[0], 'route' | 'replaceRoute' | 'initialWorkspace'> & {
@@ -25,7 +37,8 @@ export function WorkspaceWithPreview({ refreshApps, previewWindow, route, replac
   // The same connection invalidates Workspace source and owns the Preview lease.
   const connection = usePreviewChanges(app.id, previewHost);
   return <Workspace {...props} EmptyPane={PaneEmpty}
-    publication={hasReactWeb(app) && <WorkspacePublication key={app.id} id={app.id} mobile={summaryFaces(app).mobile} />}
+    publication={<><LocalAppServer key={'server-' + app.id} id={app.id} />
+      {hasReactWeb(app) && <WorkspacePublication key={app.id} id={app.id} mobile={summaryFaces(app).mobile} />}</>}
     useWorkspaceHook={() => useWorkspace({ id: app.id, invoke, tests, route, replaceRoute, initialWorkspace, previewRevision: connection.revision })}
     usePreview={input => useWorkspacePreview({ ...input,
       app: { ...app, platform: input.platform, faces: input.faceControls.faces ?? app.faces },

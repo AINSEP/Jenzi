@@ -358,17 +358,23 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
               let segments: string[] = [];
               try { segments = decodeURIComponent((req.url ?? '').split('?')[0]).split('/'); } catch { /* Not an export path. */ }
               const [, id, hash, ...asset] = segments;
-              if (!segments[0] && asset.length && published.has(id + '/' + hash) &&
-                !asset.some(part => part === '.' || part === '..' || part === linkedBindingFile || /[\\\u0000]/.test(part))) next();
-              else res.writeHead(404).end();
+              if (segments[0] || !id || !asset.length || !published.has(id + '/' + hash) ||
+                asset.some(part => part === '.' || part === '..' || part === linkedBindingFile || /[\\\u0000]/.test(part))) {
+                res.writeHead(404).end();
+                return;
+              }
+              // Vite serves all apps from this listener. Only this published
+              // export may use its own currently managed server alongside Board.
+              const room = host.serverOrigin?.(id);
+              res.setHeader('Cache-Control', 'no-store');
+              res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox allow-scripts allow-forms; frame-ancestors " + shellOrigin
+                + "; script-src 'unsafe-inline' " + origin + "; style-src 'unsafe-inline' " + origin
+                + "; connect-src " + apiOrigin + (room ? ' ' + room : '') + "; img-src data: " + origin + "; font-src data: " + origin
+                + "; base-uri 'none'; form-action 'none'");
+              next();
             });
           } }],
           preview: { host: staticHost, port, strictPort: true, cors: false, headers: {
-            // Let React submit handlers run. form-action still prevents a network form submission.
-            'Content-Security-Policy': "default-src 'none'; sandbox allow-scripts allow-forms; frame-ancestors " + shellOrigin
-              + "; script-src 'unsafe-inline' " + origin + "; style-src 'unsafe-inline' " + origin
-              + "; connect-src " + apiOrigin + "; img-src data: " + origin + "; font-src data: " + origin
-              + "; base-uri 'none'; form-action 'none'",
             'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
           } },
         });
@@ -495,7 +501,8 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
     tokens.set(token, board);
     const api = apiOrigin + '/' + token;
     const webSources = Object.entries(files).filter(([path]) => !path.startsWith(layout.mobile + '/')).sort();
-    const hash = createHash('sha256').update(JSON.stringify([token, exportLayout, 'preview-storage-v1', webSources, deps.pins])).digest('hex').slice(0, 24);
+    // A manual refresh must pick up an updated reporter even when the saved app is unchanged.
+    const hash = createHash('sha256').update(JSON.stringify([token, exportLayout, 'preview-storage-v1', previewErrorScript, webSources, deps.pins])).digest('hex').slice(0, 24);
     const key = id + '/' + hash;
     const linked = { key, listeners: endpoints, token, titleLimit };
     const webUrl = staticOrigin + '/' + key + '/index.html';

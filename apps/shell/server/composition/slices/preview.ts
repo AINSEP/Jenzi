@@ -33,10 +33,12 @@ const shellRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const vueRuntime = new URL('../../assets/vue/vue.runtime.esm-browser.prod.js', import.meta.url);
 export const provisionLinkedStarter = () => linkedStarterFiles(linkedTemplate);
 
-export function bindExpoPreview(dataDir: string, origin: string, portPlan: PortPlan, linkedPreview?: LinkedPreviewListeners): ExpoPreviewRuntime<Board> {
+export function bindExpoPreview(dataDir: string, origin: string, portPlan: PortPlan, linkedPreview?: LinkedPreviewListeners,
+  serverOrigin?: (id: string) => string | undefined): ExpoPreviewRuntime<Board> {
   return createExpoPreview(dataDir, origin, portPlan, { expoAppFiles, expoFacesFiles, expoDependencies }, {
     linkedTemplate, linkedWebModules: join(shellRoot, 'node_modules'), shellStaticRoot: shellRoot, listenTcp, runPhone: bindExpoPhoneRuntime(portPlan), enableStaticPreviewStorage, previewErrorScript,
     serveStatic: config => startEmbeddedVite(() => serveStatic(config)),
+    ...(serverOrigin && { serverOrigin }),
     isAppId: id => appIdPattern.test(id),
     linkedBoard: { initialBoard, maxTitleLength, reduceBoard: ({ command, ...input }) => reduceBoard({ ...input, command: command as Command }) },
   }, linkedPreview);

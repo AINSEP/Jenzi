@@ -13,15 +13,22 @@ export type PhoneControlResult = { screenshot?: string };
 
 export type ReactPreviewArtifact = { key: string; revision: string; html: string };
 export type PreviewArtifact = ReactPreviewArtifact | { key: string; revision: string; webUrl: string; nativeCommand?: string };
-export type PreviewRuntimeReport = { kind: 'error' | 'unhandledrejection' | 'render'; message: string };
+const faultKinds = ['error', 'unhandledrejection', 'render', 'securitypolicyviolation'] as const;
+const reportKinds = [...faultKinds, 'log', 'info', 'warn', 'console.error'] as const;
+export type PreviewRuntimeReport = {
+  kind: typeof reportKinds[number];
+  message: string; stack?: string; at?: string;
+};
+export const isWebReportKind = (value: unknown): value is PreviewRuntimeReport['kind'] => reportKinds.some(kind => kind === value);
+export const isWebFault = (value: PreviewRuntimeReport['kind']) => faultKinds.some(kind => kind === value);
 // A rejected build-gated edit never receives a committed revision.
 export type PreviewBuildStatus = { revision: string | null; ok: boolean; bundleFailure?: true; error?: string };
-export type PreviewObservation = { shownRevision: string | null; runtimeErrors: PreviewRuntimeReport[]; observed: boolean };
+export type PreviewObservation = { shownRevision: string | null; runtimeErrors: PreviewRuntimeReport[]; observed: boolean; logs?: PreviewRuntimeReport[] };
 export type PreviewStatus = PreviewObservation & {
   phone?: { lastBuild: PreviewBuildStatus | null; lastGood?: string };
   lastBuild: PreviewBuildStatus | null };
 export type PreviewView = { artifact: PreviewArtifact | null; error?: string; needsExpoSdk?: true; sourceRevision?: string; leaseVersion?: number;
-  assistantPhoneSession?: number };
+  assistantPhoneSession?: number; serverOrigin?: string };
 export type PreviewRepairState = {
   offer?: string;
   diagnostic?: string;

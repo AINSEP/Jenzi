@@ -10,13 +10,32 @@ export const previewRenderFailureMessage = 'Preview could not render';
  */
 export function redactPreviewMessage(text, limit) {
   return text.slice(0, 4096)
-    .replace(/\b(?:https?|exp|file|blob|data):[^\s"'<>]+/gi, '[URL]')
+    .replace(/\b(?:https?|wss?|exp|file|blob|data):[^\s"'<>]+/gi, '[URL]')
     .replace(/(^|[\s(])(?:[a-z]:[\\/]|\/)[^\s"'<>]+/gi, '$1[path]')
     .replace(/\b(authorization\s*:\s*)(?:bearer\s+)?[^\s,;]+/gi, '$1[redacted]')
-    .replace(/\b((?:[\w-]*[_-])?(?:api[_-]?key|token|secret|password)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, '$1[redacted]')
+    .replace(/\b(?:bearer\s+\S+|gh[pousr]_\w+|github_pat_\w+|sk-[a-z0-9_-]{10,})/gi, '[redacted]')
+    .replace(/\b((?:[\w-]*[_-])?(?:api[_-]?key|token|secret|password|cookie|session)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, '$1[redacted]')
     // This function is serialized into the preview. Keep the ASCII-only check self-contained.
     .replace(/\p{Cc}/gu, char => char.charCodeAt(0) <= 0x7f ? ' ' : char)
     .trim().slice(0, limit);
+}
+
+/**
+ * Preserve the browser's actual generated coordinates without copying absolute
+ * source paths, query strings, the thrown value, or a forged multiline message.
+ * @param {unknown} value
+ */
+export function previewStack(value) {
+  if (typeof value !== 'string') return undefined;
+  const frames = [];
+  for (const row of value.slice(0, 8192).split('\n')) {
+    const match = /:(\d{1,8}):(\d{1,8})\)?\s*$/.exec(row);
+    if (!match) continue;
+    const file = /\bindex(?:-[\w-]{1,32})?\.js:\d+:\d+\)?\s*$/.test(row) ? 'index.js' : 'preview';
+    frames.push('at ' + file + ':' + match[1] + ':' + match[2]);
+    if (frames.length === 8) break;
+  }
+  return frames.length ? frames.join('\n') : undefined;
 }
 
 /**
@@ -25,8 +44,9 @@ export function redactPreviewMessage(text, limit) {
  * @param {number} limit
  * @param {string} renderMessage
  * @param {typeof previewSnapshot} snapshot
+ * @param {typeof previewStack} stackOf
  */
-function installReporter(type, clean, limit, renderMessage, snapshot) {
+function installReporter(type, clean, limit, renderMessage, snapshot, stackOf) {
   // Only the embedding shell can request an app-defined hash route. Never click controls or visit another origin.
   window.addEventListener('message', event => {
     if (event.source !== window.parent || event.data?.type !== 'jenzi:preview-shot' || !event.ports[0]) return;
@@ -51,32 +71,51 @@ function installReporter(type, clean, limit, renderMessage, snapshot) {
   const recovered = new WeakSet();
   /** @param {unknown} value */
   const canTrack = value => (value !== null && typeof value === 'object') || typeof value === 'function';
-  /** @param {'error' | 'unhandledrejection' | 'render'} kind @param {unknown} value */
-  const report = (kind, value) => {
+  /** @param {string} kind @param {unknown} value @param {string} [fallback] @param {string} [location] */
+  const report = (kind, value, fallback, location) => {
     if (window.parent === window) return;
     const now = Date.now();
     if (now - started >= 1000) { started = now; count = 0; }
     if (++count > 30) return;
     const text = typeof value === 'string' ? value : value instanceof Error ? value.message : '';
-    const message = kind === 'render' ? renderMessage
-      : clean(text, limit) || (kind === 'error' ? 'Runtime error' : 'Unhandled rejection');
+    const message = clean(text || fallback || '', limit) || (kind === 'render' ? renderMessage
+      : kind === 'error' ? 'Runtime error' : 'Unhandled rejection');
+    const stack = (value instanceof Error && stackOf(value.stack)) || stackOf(location);
     // These previews are sandboxed on an opaque origin. The owner shell checks the posting frame.
-    window.parent.postMessage({ type, kind, message }, '*');
+    window.parent.postMessage({ type, kind, message, stack }, '*');
   };
   Reflect.set(window, '__jenziPreviewRenderFault', (/** @type {unknown} */ error) => {
     if (canTrack(error)) {
       if (recovered.has(error)) return;
       recovered.add(error);
     }
-    report('render', undefined);
+    report('render', error);
   });
   // Give the render boundary first ownership if React also fires a window error for it.
   window.addEventListener('error', event => setTimeout(() => {
-    if (!canTrack(event.error) || !recovered.has(event.error)) report('error', event.message);
+    if (!canTrack(event.error) || !recovered.has(event.error)) {
+      report('error', event.error, event.message, 'preview:' + event.lineno + ':' + event.colno);
+    }
   }, 0));
   window.addEventListener('unhandledrejection', event => report('unhandledrejection', event.reason));
+  window.addEventListener('securitypolicyviolation', event => {
+    const port = /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):(\d{1,5})(?:\/|$)/.exec(event.blockedURI)?.[1];
+    report('securitypolicyviolation', 'CSP blocked ' + event.effectiveDirective + (port ? ' to local port ' + port : ''),
+      undefined, 'preview:' + event.lineNumber + ':' + event.columnNumber);
+  });
+  // Forward primitives only. Inspecting application objects can itself execute
+  // getters, expose private data, or recursively trigger more logging.
+  const levels = /** @type {const} */ (['log', 'info', 'warn', 'error']);
+  for (const level of levels) {
+    const original = console[level].bind(console);
+    console[level] = (...args) => {
+      original(...args);
+      const text = args.slice(0, 8).filter(item => ['string', 'number', 'boolean'].includes(typeof item)).join(' ');
+      if (text.trim()) report(level === 'error' ? 'console.error' : level, text);
+    };
+  }
 }
 
 export const previewErrorScript = '(' + installReporter.toString() + ')(' +
   JSON.stringify(previewRuntimeEvent) + ', ' + redactPreviewMessage.toString() + ', ' + maxPreviewErrorLength +
-  ', ' + JSON.stringify(previewRenderFailureMessage) + ', ' + previewSnapshot.toString() + ');';
+  ', ' + JSON.stringify(previewRenderFailureMessage) + ', ' + previewSnapshot.toString() + ', ' + previewStack.toString() + ');';

@@ -12,7 +12,7 @@ function valid(value: unknown): value is Subscription {
   if (!uuid(key) || !uuid(windowId) || typeof id !== 'string') return false;
   if (topic === 'terminal') return /^[a-zA-Z0-9_-]{1,128}$/.test(id)
     && (after === undefined || Number.isSafeInteger(after) && after >= 0);
-  return uuid(id) && (topic === 'published' || topic === 'approvals' || topic === 'preview' && uuid(viewId));
+  return uuid(id) && (topic === 'published' || topic === 'approvals' || topic === 'local-server' || topic === 'preview' && uuid(viewId));
 }
 
 export async function watchWorkspaceEvents(raw: unknown, signal: AbortSignal, watch: Watch,

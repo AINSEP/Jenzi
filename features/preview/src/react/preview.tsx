@@ -124,11 +124,11 @@ export function PreviewFrame({ artifact, updating, reportScope, loaded, empty, h
   const { errorFrame, storageFailure, srcDoc } = usePreviewFrame({ artifact, reportScope, host, onReport });
   const storageStatus = artifact && storageFailure === artifact.key
     ? <PreviewError error="Preview couldn’t save app data in this browser profile." /> : null;
-  if (artifact && 'webUrl' in artifact) return <LinkedPreviewSurface appId={reportScope.id} artifact={artifact} webUrl={artifact.webUrl}
+  if (artifact && 'webUrl' in artifact) return <LinkedPreviewSurface key={reportScope.serverOrigin ?? 'offline'} appId={reportScope.id} artifact={artifact} webUrl={artifact.webUrl}
     errorFrame={errorFrame} storageStatus={storageStatus} onLoad={() => onLoad?.(artifact.key)} />;
   return <div className="preview-render" data-revision={artifact?.revision} data-app={reportScope.id}>
     {storageStatus}
-    {artifact && srcDoc ? <iframe ref={errorFrame} key={artifact.key} title={platform === 'vue' ? 'Vue app preview' : 'React app preview'} srcDoc={srcDoc} onLoad={event => {
+    {artifact && srcDoc ? <iframe ref={errorFrame} key={artifact.key + (reportScope.serverOrigin ?? '')} title={platform === 'vue' ? 'Vue app preview' : 'React app preview'} srcDoc={srcDoc} onLoad={event => {
       event.currentTarget.dataset.loaded = artifact.revision;
       loaded(artifact.key);
       onLoad?.(artifact.key);

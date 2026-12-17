@@ -21,7 +21,9 @@ import { browserSpeech, localSpeechPort, speechPath, type TranscriptionPort } fr
 import { sendWebResponse } from '@jini-ai/http-kit/node-bridge';
 import { createConfirmationStore, renderConfirmationDocument } from '@jini-ai/ui/mcp-ui/surfaces';
 import { appFaces, FacesManifestError, summaryFaces, appIdPattern, phonePreviewOperation, type AgentReply, type EngineSelection, type PreviewArtifact, type PreviewRuntimeReport, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
-import { maxPreviewErrorLength, previewRenderFailureMessage, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
+import { maxPreviewErrorLength, previewRenderFailureMessage, previewStack, redactPreviewMessage } from '../src/shared/preview-errors.mjs';
+import { isWebFault, isWebReportKind } from '../composition/preview-contract.ts';
+import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only';
 import { assertEngineSelectionAdmitted, bindChat, canRunBoundedChat, engineUnsupportedReason, getAgentDef, opencodeProfileAdmitted, operator, resolveLocalAgentId, type ChatScope } from './composition/slices/chat.ts';
 import { attachedFolders, bindFolders, FolderPickerBusy } from './composition/slices/chat-folders.ts';
 import { chatEditPolicy } from './chat-edit-policy.ts';
@@ -116,11 +118,12 @@ async function ownerDecision(signal: AbortSignal, deadline: AbortSignal,
 }
 
 /** Host browser actions and the PTY routes on the same loopback origin. */
-export async function createApi({ renderBrowserPreview, speechPort: suppliedSpeech,
+export async function createApi({ renderBrowserPreview, speechPort: suppliedSpeech, localServerLanAddress,
   storeFixture, guideDirectory, easRunner, scopedWorkspace, dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials, warmCliInventory }: {
   renderBrowserPreview?: import('./composition/slices/trash.ts').PreviewRenderer;
   speechPort?: TranscriptionPort;
   easRunner?: import('./composition/slices/expo-build.ts').EasRunner;
+  localServerLanAddress?: () => string | undefined;
   dataDir: string; repoRoot: string; origin: string; folderPicker: NativeFolderPicker; portPlan: PortPlan;
   linkedPreview?: LinkedPreviewListeners; agyConfigHome?: string; pluginSurfaceHandlers?: PluginSurfaceHandlers; skillFetch?: typeof fetch;
   providerAdapters?: import('@jini-ai/agent-runtime/providers/tool-turn').ProviderTurnAdapters; externalMcpTestOrigin?: string; shippingTransport?: ShippingTransport; readMemorySnapshot?: ReadMemorySnapshot;
@@ -162,6 +165,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   type PreviewConnection = {
     id: string; windowId?: string; offers: Map<number, Offer>; shown?: Shown; deliberatelyClosed?: true; lastReactOffer?: number;
     errors: (PreviewRuntimeReport & { revision: string; key?: string })[];
+    logs: (PreviewRuntimeReport & { revision: string; key?: string })[];
     observedKey?: string;
     lease: ReturnType<ReturnType<typeof createProjectTools>['openPreviewView']>;
     stopWatching: () => void;
@@ -171,7 +175,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   const repairs = createPreviewRepairs();
   let shownOrder = 0;
 
-  const previewObservation = (id: string, windowId?: string) => observePreview(previewViews.values(), id, windowId);
+  const previewObservation = (id: string, windowId?: string, limit?: number) => observePreview(previewViews.values(), id, windowId, limit);
   const notifyWorkspace = (id: string) => {
     for (const view of previewViews.values()) if (view.id === id) {
       view.change = randomUUID();
@@ -190,7 +194,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   const { integrations, installedSkills, closeIntegrationsStore } = bindLocalIntegrations({ dataDir, origin,
     ownerId: operator.id, observability, skills: skills.service, guidance: guidanceSeed, testOrigin: externalMcpTestOrigin });
   const projects = createProjectTools(dataDir, origin, notifyWorkspace, portPlan, linkedPreview, previewObservation, plugins, agentPlugins, observability, execution,
-    skills.bindManagementTools(), appBackend, integrations, operator.id, access, installedSkills.structureFor, shippingTransport, readMemorySnapshot, stores?.registration, easRunner);
+    skills.bindManagementTools(), appBackend, integrations, operator.id, access, installedSkills.structureFor, shippingTransport, readMemorySnapshot, stores?.registration, easRunner, localServerLanAddress);
   await projects.reconcilePreview();
   const { designId } = projects.design;
   const { agents, history, attachments } = bindChat({ protectedRelease: Boolean(stores), dataDir, repoRoot, origin, projects, portPlan, observability,
@@ -342,7 +346,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     if (view && (view.id !== id || view.windowId !== windowId)) return;
     if (!view) {
       if (previewViews.size >= 24) return;
-      view = { id, windowId, change: randomUUID(), errors: [], offers: new Map(), lease: projects.openPreviewView(id), stopWatching: projects.watchSource(id) };
+      view = { id, windowId, change: randomUUID(), errors: [], logs: [], offers: new Map(), lease: projects.openPreviewView(id), stopWatching: projects.watchSource(id) };
       previewViews.set(viewId, view);
     }
     return view;
@@ -491,24 +495,34 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
         input.visible === false ? new AbortController().signal : signal, input.visible === false && input.phone === true);
     }
     if (artifact.reportsErrors && artifact.revision && artifact.revision === input.revision) {
-      const { kind, message } = object(input.report);
-      if (kind !== 'error' && kind !== 'unhandledrejection' && kind !== 'render') throw new BadRequest('Invalid preview report.');
-      const text = string(message, maxPreviewErrorLength);
-      if (kind === 'render') {
-        // Only the connected view's visible, acknowledged revision owns durable capture.
-        if (!view.notify || !view.shown?.visible || view.shown.version !== version || view.shown.artifact !== artifact) return {};
+      if (!view.notify || view.deliberatelyClosed || (view.shown?.version === version && !view.shown.visible)) return {};
+      const report = webReport(input.report);
+      if (report.kind === 'render' && view.shown?.visible && view.shown.version === version && view.shown.artifact === artifact) {
+        // Keep durable incidents generic. The redacted exception belongs to this live window only.
         observability.withApp({ appId: id, revision: artifact.revision }, () => reporter.record({
           error: new Error(previewRenderFailureMessage), step: 'Recover preview render', operation: 'jenzi.preview.render',
         }, { tracker: 'skip' }));
       }
-      const clean = kind === 'render' ? previewRenderFailureMessage
-        : redactPreviewMessage(redactSecrets({ input: text }), maxPreviewErrorLength);
-      if (clean) {
-        view.errors.push({ revision: artifact.revision, key: artifact.key, kind, message: clean });
+      // Startup errors can arrive before the frame is acknowledged. Only the
+      // shown key is observable, and console traffic never evicts a repair.
+      const row = { revision: artifact.revision, key: artifact.key, ...report };
+      view.logs.push(row);
+      if (view.logs.length > 50) view.logs.shift();
+      if (isWebFault(report.kind)) {
+        view.errors.push(row);
         if (view.errors.length > 20) view.errors.shift();
       }
     }
     return {};
+  }
+
+  function webReport(input: unknown): PreviewRuntimeReport {
+    const { kind, message, stack } = object(input);
+    if (!isWebReportKind(kind)) throw new BadRequest('Invalid preview report.');
+    const text = redactSecrets({ input: string(message, maxPreviewErrorLength) });
+    const clean = redactPreviewMessage(redactSecretShapes({ text, policy: {} }).text, maxPreviewErrorLength);
+    const frames = stack === undefined ? undefined : previewStack(string(stack, 1024));
+    return { kind, message: clean, at: new Date().toISOString(), ...(frames && { stack: frames }) };
   }
 
   function shownRepairView(viewId: string, id: string, windowId: string) {
@@ -981,7 +995,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       void task.finally(() => pending.delete(task));
       return;
     }
-    const isTool = request.url === '/api/tools/call' || path === '/api/workspace-events';
+    const isTool = request.url === '/api/tools/call' || path === '/api/workspace-events' || path === '/api/local-server/answer';
     const isPreview = request.url?.startsWith('/api/preview/changes?');
     const isTerminal = /^\/api\/terminals(?:[/?]|$)/.test(request.url ?? '');
     const kind = providerRequestKind(request.url);
@@ -1096,10 +1110,20 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       let lastGoodPhone: string | undefined;
       try {
         const body = object(await readJson(request));
+        if (path === '/api/local-server/answer') {
+          if (!browserAction) return json(response, 403, { error: 'Use the owning workspace.' });
+          signal.throwIfAborted();
+          return json(response, 200, await projects.managedServer.answer(body));
+        }
         if (path === '/api/workspace-events') {
           if (!browserAction) return json(response, 403, { error: 'Use the local Jenzi shell.' });
           return await watchWorkspaceEvents(body.subscriptions, signal, async (item, send) => {
             const { id, windowId, viewId } = item;
+            if (item.topic === 'local-server') {
+              await projects.readApp(id);
+              signal.throwIfAborted();
+              return projects.managedServer.watch(id, windowId, send);
+            }
             if (item.topic === 'approvals') {
               await projects.readApp(id);
               signal.throwIfAborted();
