@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createInterface } from 'node:readline/promises';
 import { randomUUID } from 'node:crypto';
+import { followAppLink } from '../../apps/shell/e2e/fixtures/app-link.mjs';
 import { appFaces } from '../../features/apps/src/contract.ts';
 
 export function delegatedTools(turn) {
@@ -68,10 +69,9 @@ export async function currentWeb(page, app, source) {
 export async function verifyLanding({ page, result }, turn, { id, platform, faces }, expectedScope) {
   assert.equal(turn.input.id, expectedScope);
   const route = '/workspace?app=' + id + '&tab=preview' + (platform === 'expo' ? '&phone=1' : '');
-  assert.ok(turn.events.some(e => e.kind === 'window' && e.data.type === 'navigate' && e.data.route === route), 'Missing agent landing');
-  await page.waitForURL(url => url.pathname + url.search === route);
-  result.evidence.push('Agent landed on ' + route);
+  await followAppLink(page, turn.events, turn.originalUrl, route);
   await page.getByRole('tabpanel', { name: 'Preview' }).waitFor();
+  result.evidence.push('Eval clicked the assistant link and reached ' + route);
   if (platform === 'linked' || faces?.web && faces.mobile) {
     assert.equal(await page.getByRole('tab', { name: 'Web', exact: true }).getAttribute('aria-selected'), 'true');
   }
@@ -110,7 +110,7 @@ export function verifyAddedPhone({ app, before, after, turn }) {
   assert.deepEqual(preserved(after.files), preserved(before.files), 'Adding a phone face rewrote web/ or core/');
 }
 
-// Observe the actual navigation before any fixture reload or face switch.
+// Follow the creation link once, then verify the edit in the existing Preview.
 export async function checkpoint({ call, page, result }, turn, previous) {
   const apps = await call('apps.list', {});
   assert.equal(apps.length, 1);
@@ -122,6 +122,10 @@ export async function checkpoint({ call, page, result }, turn, previous) {
   requireScopedTurn(turn, first);
   if (first) {
     await verifyLanding({ page, result }, turn, app);
+  } else {
+    assert.equal(page.url(), turn.originalUrl, 'The edit must leave the current Preview in place');
+    assert.ok(!turn.events.some(e => e.kind === 'window' && ['navigate', 'history'].includes(e.data.type)),
+      'The edit must not trigger navigation');
   }
   await page.getByRole('tabpanel', { name: 'Preview' }).waitFor();
   const source = await call('workspace.read_source', { id });

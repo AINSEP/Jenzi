@@ -213,6 +213,7 @@ export async function sendTurn({ page, turn, selection, seconds, trace }) {
   await page.route('**/api/tools/call', guard);
   try {
     const mark = trace.mark();
+    const originalUrl = page.url();
     const { input, events, startedAt, endedAt } = await bounded(async () => turn.repair
       ? { input: await clickRepair(page), events: [] }
       : chat(page, turn.say), seconds * 1000, 'Chat turn');
@@ -220,7 +221,7 @@ export async function sendTurn({ page, turn, selection, seconds, trace }) {
     assert.equal(input.selection.model, selection.model, 'The composer dropped the selected model');
     const { runs } = trace.since(mark);
     verifyTrace(runs, selection);
-    return { input, runs, events, startedAt, endedAt };
+    return { input, runs, events, startedAt, endedAt, originalUrl };
   } finally { await page.unroute('**/api/tools/call', guard); }
 }
 
