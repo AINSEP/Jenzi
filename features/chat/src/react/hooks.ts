@@ -43,7 +43,18 @@ async function replyRequest({ action, input }: { action: string; input: object }
   }
   return response;
 }
-const pauseReply = () => new Promise<void>(resolve => setTimeout(resolve, 300));
+function pauseReply(attempt: number, signal: AbortSignal) {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise<void>(resolve => {
+    const timer = setTimeout(done, Math.min(300 * 2 ** attempt, 15_000));
+    function done() {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    }
+    signal.addEventListener('abort', done, { once: true });
+  });
+}
 
 /** Jini already caches saved conversations. Keep drafts that don't have a conversation ID yet
  * in this window, where they can survive the shell replacing the dock on a scope change. */
@@ -446,10 +457,13 @@ async function followReply(input: FollowReply, { signal, windowId, onResult, onS
   const { appId, runId, threadId, handlers, terminals, decodeWindow } = input;
   let { after } = input;
   let terminal = false;
-  let reconnecting = false;
+  let attempts = 0;
+  const stopped = new AbortController();
+  const waiting = signal ? AbortSignal.any([signal, stopped.signal]) : stopped.signal;
   const settle = (end: SavedTerminal) => {
     if (terminal || signal?.aborted) return;
     terminal = true;
+    stopped.abort();
     handlers.onTerminal?.({ runId, status: end.status, events: withFailureNotice(end),
       ...(end.error ? { error: new Error(end.error) } : {}) });
     if (!appId) onSettled?.();
@@ -459,7 +473,8 @@ async function followReply(input: FollowReply, { signal, windowId, onResult, onS
     if (seq > 0) {
       if (seq <= after) return;
       after = seq;
-      reconnecting = false;
+      // A connection alone may replay old frames. Only new progress resets the delay.
+      attempts = 0;
     }
     if (frame.event === 'agent') handlers.onEvent(JSON.parse(frame.data) as AgentEvent);
     else if (frame.event === 'end') settle(JSON.parse(frame.data) as SavedTerminal);
@@ -475,9 +490,8 @@ async function followReply(input: FollowReply, { signal, windowId, onResult, onS
     while (!signal?.aborted && !terminal) {
       await attach().catch(error => { if (error instanceof ReplyHttpError && error.status < 500) throw error; });
       if (terminal || signal?.aborted) break;
-      if (!reconnecting) handlers.onEvent({ kind: 'status', label: 'Reconnecting…' });
-      reconnecting = true;
-      await pauseReply();
+      if (!attempts) handlers.onEvent({ kind: 'status', label: 'Reconnecting…' });
+      await pauseReply(attempts++, waiting);
     }
   } finally {
     if (terminals.get(runId) === settle) terminals.delete(runId);
@@ -608,10 +622,11 @@ async function recoverRunReceipt({ payload, signal, appId, conversationId }: {
   payload: ReturnType<typeof buildReplyInput>; signal: AbortSignal; appId: string | undefined; conversationId: string;
 }): Promise<Receipt | undefined> {
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(5500)]);
+  let attempts = 0;
   do {
     try {
       return await (await replyRequest({ action: 'status', input: { id: appId, threadId: conversationId, replyId: payload.replyId } }, { signal: deadline })).json();
-    } catch { if (!deadline.aborted) await pauseReply(); }
+    } catch { await pauseReply(attempts++, deadline); }
   } while (!deadline.aborted);
   return undefined;
 }
