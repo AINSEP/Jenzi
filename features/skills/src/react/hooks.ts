@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { formatUserFacingError } from '@jini-ai/core';
 import { createSkillsApi } from '@jini-ai/agentic/react/skills/api';
 import { useSkillsTranslator } from '@jini-ai/admin/screens/skills/Skills.hooks';
 import { useSkillFiles, useSkillFilesModal } from '@jini-ai/agentic/react/skills/use-skill-files.hooks';
@@ -14,6 +15,20 @@ import { isProviderSettingRequired } from '@jini-ai/plugins/host';
 import { useFetchQuery, useFetchMutation, useCachedLoader, useInvalidate } from '@jini-ai/ui/fetch-query';
 import { ErrorNotice } from '@jini-ai/ui/panel-kit';
 import { skillsWorkspaceId } from '../scope.ts';
+
+const githubHelp = 'Enter a GitHub URL such as https://github.com/owner/repository.';
+
+// Jini's authoritative parser is private to its server installer. Check the
+// same public repository/tree shapes locally before opening its review dialog.
+function githubSource(value: string) {
+  try {
+    const url = new URL(value);
+    if (url.origin !== 'https://github.com' || url.username || url.password || url.search || url.hash) return false;
+    const parts = url.pathname.replace(/\/$/, '').split('/').slice(1).map(decodeURIComponent);
+    return (parts.length === 2 || (parts.length >= 4 && parts[2] === 'tree')) &&
+      parts[1] !== '.git' && parts.every(part => /^[a-zA-Z0-9_.-]+$/.test(part) && part !== '.' && part !== '..');
+  } catch { return false; }
+}
 
 /** Jenzi uses tool discovery, without Tovu's optional /sk composer picker. */
 export function useTranslator({ locale }: { locale: string }) {
@@ -64,8 +79,30 @@ export function bindSkillsHooks({ request, failureHost, subscribeChatSettled, us
   return {
     rules,
     useSkills({ t }: Pick<Parameters<typeof useSkills>[0], 't'>) {
-      return useSkills({ port: api, t, queryHooks, subscribeChanged, useSkillInstallHook: useBoundInstall,
+      const screen = useSkills({ port: api, t, queryHooks, subscribeChanged, useSkillInstallHook: useBoundInstall,
         useSkillConfirmationHook: useSkillConfirmation, useSkillsTabsHook: useSkillsTabs, describeFailure });
+      const { install } = screen;
+      const invalid = install.error === githubHelp;
+      const failed = (invalid || (install.pending && 'githubUrl' in install.pending)) && install.error;
+      const incident = install.cause instanceof failureHost.ApiError ? install.cause.body?.errorId : undefined;
+      // The generic dialog formats the original Error (including its browser
+      // stack). Return the safe message to the editable form, retaining its ID.
+      const failure = failed ? formatUserFacingError({
+        message: t(failed), cause: t(failed), step: 'skills',
+        action: t(invalid ? 'Use a repository URL or a link to its skill folder.' : 'Check the repository URL and make sure the skill is public.'),
+      }, { errorId: typeof incident === 'string' ? incident : undefined }) : screen.failure;
+      return { ...screen, failure, install: failed ? { ...install, pending: null, error: null } : install,
+        onGithubUrlChange(event) {
+          if (failed) install.cancel();
+          screen.onGithubUrlChange(event);
+        },
+        onSubmitGithub(event) {
+          if (githubSource(screen.githubUrl.trim())) return screen.onSubmitGithub(event);
+          event.preventDefault();
+          install.cancel();
+          install.fail(githubHelp);
+        },
+      };
     },
     useSkillFilesModal(input: Pick<Parameters<typeof useSkillFilesModal>[0], 'skill' | 'onClose'>,
       optional: Parameters<typeof useSkillFilesModal>[1]) {
