@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { test } from 'node:test';
+
+test('the shell can load the published Jini agent door with its chat and host peers without mounting it', async () => {
+  const shell = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(shell.dependencies['@jini-ai/agent-door'], '^0.7.27');
+  // The package exposes a server entry. Do not open a channel, listener or browser.
+  const door = await import('@jini-ai/agent-door');
+  for (const name of ['createDoorChannel', 'createRunObserver', 'fromAssistantHost', 'fromChatTransport', 'mountAgentDoor']) {
+    assert.equal(typeof door[name], 'function', name);
+  }
+  const installed = JSON.parse(await readFile(new URL('../package.json', import.meta.resolve('@jini-ai/agent-door')), 'utf8'));
+  assert.equal(installed.version, '0.7.27');
+  for (const peer of ['@jini-ai/chat', '@jini-ai/mcp', '@jini-ai/daemon', '@jini-ai/sidecar']) {
+    assert.equal(installed.peerDependencies[peer], '^' + shell.dependencies[peer], peer);
+  }
+});
