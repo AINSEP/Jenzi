@@ -3,6 +3,7 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { assertBrowserRequest } from './browser-tab.mjs';
+import { connectBridge } from './fixtures/phone-bridge.mjs';
 import { phoneDev } from './fixtures/phone-dev.mjs';
 import { phonePng, phoneSource } from './fixtures/phone-runtime.mjs';
 
@@ -77,3 +78,41 @@ test('a locked browser gets live phone logs and can draft a redacted crash repor
 
 test('when the phone cannot capture an image, keep the diagnostics and offer manual attachment',
   { timeout: 90_000 }, t => report(t, { unavailable: true }));
+
+test('a real Expo dev client sends its startup exception, component stack and screenshot without an inspector',
+  { timeout: 90_000 }, async t => {
+    const fx = await phoneDev(t, { source: phoneSource });
+    const original = (await fx.call('workspace.read_source', { id: fx.id })).files;
+    const { cwd, port } = await fx.start();
+    const phone = await connectBridge(t, { cwd, port, standalone: true });
+    const { panel, tab } = fx;
+    const crash = panel.getByRole('alert').filter({ hasText: phone.receipt.message });
+    await crash.filter({ hasText: 'calculateSubtotal' }).waitFor({ timeout: 10_000 });
+    assert.match(await crash.innerText(), /TrolleyScreen/);
+    await panel.getByRole('button', { name: /Birch.*iOS/i }).waitFor({ timeout: 10_000 });
+    const log = await panel.getByRole('log').innerText();
+    assert.match(log, /Fetching the trolley/);
+    assert.match(log, /Only one trolley left/);
+    assert.doesNotMatch(await panel.innerText(), privateText);
+    assert.equal(phone.captures, 0);
+    assert.deepEqual(phone.received, []);
+    const dock = tab.getByRole('complementary', { name: 'Assistant' });
+    if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
+    await panel.getByRole('button', { name: 'Send to assistant', exact: true }).click();
+    await dock.getByTestId('attachment-chip').waitFor({ timeout: 10_000 });
+    assert.equal(phone.captures, 1);
+    assert.deepEqual(phone.received.map(frame => frame.type), ['capture']);
+    const directory = join(fx.profile, 'uploads');
+    const pngs = (await readdir(directory, { recursive: true })).filter(file => /\.png$/i.test(file));
+    assert.equal(pngs.length, 1);
+    assert.equal(await readFile(join(directory, pngs[0]), 'base64'), phonePng);
+    const draft = await dock.getByPlaceholder('Message Jenzi…').inputValue();
+    assert.ok(draft.includes(phone.receipt.message));
+    assert.match(draft, /TrolleyScreen/);
+    assert.doesNotMatch(draft, privateText);
+    assert.ok(!draft.includes(phonePng));
+    assert.deepEqual((await fx.call('workspace.read_source', { id: fx.id })).files, original);
+    for (const path of ['index.js', 'src/App.tsx']) {
+      assert.equal(await readFile(join(cwd, path), 'utf8'), original['mobile/' + path]);
+    }
+  });

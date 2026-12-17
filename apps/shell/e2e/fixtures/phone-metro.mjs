@@ -1,8 +1,9 @@
 // A loopback-only Expo CLI process for the shell shards, which have no Expo installation.
 // Use the websocket server already bundled with the pinned Playwright test installation.
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
 
 const playwright = createRequire(import.meta.resolve('playwright/package.json'));
 const { wsServer: WebSocketServer } = playwright('playwright-core/lib/utilsBundle');
@@ -79,9 +80,31 @@ const http = createServer((req, res) => {
   }
   res.writeHead(404).end();
 });
+// Expo CLI 58 instantiateMetro registers plugin webSocketHandlers at these exact
+// paths. Record only known public fixture fields, never raw logs or image bytes.
+function plugin(socket, req, url) {
+  const base = '/_expo/plugins/jenzi-phone';
+  const route = url.pathname.slice(base.length);
+  if (route === '/device') {
+    socket.on('message', bytes => {
+      const frame = JSON.parse(String(bytes));
+      if (frame.type !== 'log' || frame.level !== 'error' || frame.message !== 'Missing trolley price') return;
+      const receipt = { type: frame.type, level: frame.level, message: frame.message,
+        hasStack: frame.stack?.includes('calculateSubtotal'), hasComponent: frame.componentStack?.includes('TrolleyScreen') };
+      appendFileSync('bridge-receipts.jsonl', JSON.stringify(receipt) + '\n');
+    });
+  }
+  const entry = resolve('modules/jenzi-phone/relay.cjs');
+  // The standalone producer exercises the wire before the shell can accept it.
+  if (!existsSync(entry)) return;
+  const { webSocketHandlers } = createRequire(import.meta.url)(entry);
+  webSocketHandlers[route](socket, new Request(origin + route, { headers: req.headers }));
+}
+
 http.on('upgrade', (req, stream, head) => {
   const url = new URL(req.url, origin);
   sockets.handleUpgrade(req, stream, head, socket => {
+    if (url.pathname.startsWith('/_expo/plugins/jenzi-phone/')) return plugin(socket, req, url);
     if (url.pathname === '/message' && (!req.headers.origin || req.headers.origin === origin)) return messages(socket, url);
     if (url.pathname === '/inspector/device') return device(socket, url);
     const id = url.searchParams.get('device');
