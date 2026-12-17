@@ -231,8 +231,12 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       const { title } = card;
       // Creation binds a previously unscoped lobby during the turn. Inspect
       // that live binding here, never a caller-supplied project or page query.
-      const appId = chat?.scope.workspace?.id;
-      if (appId && review?.appId !== undefined && review.appId !== appId) throw new BadRequest('Approval belongs to another app.');
+      const plannedApp = review?.appId ?? review?.app;
+      // Direct shipping and store plans bind a verified app. Unlock and
+      // other global actions have no such binding and stay in their window.
+      const appId = chat ? chat.scope.workspace?.id :
+        typeof plannedApp === 'string' && appIdPattern.test(plannedApp) ? plannedApp : undefined;
+      if (appId && plannedApp !== undefined && plannedApp !== appId) throw new BadRequest('Approval belongs to another app.');
       const binding = { ...review, windowId, ownerId: operator.id };
       const { token } = workspaceApprovalTokens.mint({ binding, summary: title });
       const toolName = 'workspace.confirmation_answer';
@@ -248,7 +252,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
         const deadline = AbortSignal.timeout(approvalTtl);
         const waiting = AbortSignal.any([signal, ...(toolSignal ? [toolSignal] : []), deadline]);
         return await ownerDecision(waiting, deadline, () => new Promise(resolve => {
-          workspaceApprovals.set(token, { windowId, appId, render, answer(input) {
+          workspaceApprovals.set(token, { windowId, appId, render, direct: !chat, answer(input) {
             if (waiting.aborted) throw new BadRequest('This approval is no longer active.');
             if (input.selections !== undefined || input.customAnswer !== undefined) throw new BadRequest('This card has no package choices.');
             if (!workspaceApprovalTokens.redeem({ token, binding }).ok) throw new BadRequest('This approval expired or was already answered.');

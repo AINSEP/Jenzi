@@ -96,7 +96,9 @@ export function useConfirmationOffer(transport: ChatDockPorts, appId: string | u
   useLayoutEffect(() => {
     if (!appId) return;
     const stop = transport.watchApprovals(appId, snapshot => {
-      setShared(snapshot.filter((item): item is Offer => !!item.html && !!item.replyId));
+      // Direct app actions have no chat row. The ticket keys their standalone form.
+      setShared(snapshot.flatMap(item => item.html
+        ? [{ ...item, html: item.html, replyId: item.replyId ?? item.token }] : []));
     });
     const clear = () => { setShared([]); setLocal([]); };
     window.addEventListener('pagehide', clear);

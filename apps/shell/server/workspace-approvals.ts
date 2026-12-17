@@ -3,7 +3,7 @@ import { BadRequest } from './project-tools.ts';
 
 type Review = Extract<WindowEvent, { type: 'confirmation' }>;
 type Pending = {
-  appId?: string; windowId: string;
+  appId?: string; windowId: string; direct?: boolean;
   render: (windowId: string) => Review;
   answer: (input: Record<string, unknown>) => void;
 };
@@ -16,7 +16,9 @@ export function createWorkspaceApprovals() {
   const viewers = new Set<Viewer>();
   function publish(viewer: Viewer) {
     if (viewer.signal.aborted) return;
-    const snapshot = Array.from(tickets.values()).filter(ticket => ticket.appId === viewer.appId);
+    // The initiating page already owns the direct action's modal.
+    const snapshot = Array.from(tickets.values()).filter(ticket => ticket.appId === viewer.appId &&
+      !(ticket.direct && ticket.windowId === viewer.windowId));
     viewer.send(snapshot.map(ticket => ticket.render(viewer.windowId)));
   }
   function refresh(appId?: string) {

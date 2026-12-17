@@ -18,7 +18,7 @@ export type Plan = {
   ownerId: string; windowId: string; state: State; effect: Effect; target: 'internal-draft' | 'internal-testers' | 'processing';
   build: Build; tab: Tab;
 };
-export type Card = { title: string; description: string; binding: { planId: string } };
+export type Card = { title: string; description: string; binding: { planId: string; appId: string } };
 
 /** Only the card crosses the UI boundary. The corresponding single-use claim stays in the host closure. */
 export function prepare(plan: Plan, now = Date.now) {
@@ -32,7 +32,7 @@ export function prepare(plan: Plan, now = Date.now) {
       build.format.toUpperCase() + ' ' + build.buildNumber, 'SHA-256 ' + build.buildHash,
       'Source ' + build.sourceRevision, build.profile, target,
       effect === 'group' ? 'Internal testers gain access.' : 'No tester distribution or public release.'].join(' · '),
-    binding: { planId: randomUUID() },
+    binding: { planId: randomUUID(), appId: state.appId },
   };
   return { card, claim(current: Plan, decision: 'confirm' | 'deny') {
     if (spent) throw new Error('Approval already consumed.');
