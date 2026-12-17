@@ -57,3 +57,9 @@ Failing AI-task test first: the user asks for two packages and the run ends with
 
 ## 24. No "clear cache" phone control (owner expected one, 12-16)
 The phone panel has Reload, Element inspector, Performance monitor, Open dev menu and Open dev tools. Clearing the cache works only as an assistant restart (8a80f8a). Add a "Restart and clear cache" button next to Reload.
+
+### 22 update (12-16, live)
+The same owner-window gate blocks approval cards in a browser tab. The owner clicked Approve on the date-fns and zustand card at 127.0.0.1:5410 and got "Failed: Approve this request in the owner window." (project-tools.ts:711 and local-access.ts:112: only the desktop app's launcher key counts as owner). The assistant was then told the request was "denied" and said so. That's wrong: the owner approved, but from a window that can't approve.
+Fixes:
+(a) Report "approval must come from the Jenzi desktop window" to the assistant, never "denied".
+(b) Owner decision pending: either the browser can't approve (and the card says so before anyone clicks), or the desktop app gives a one-time "open in browser as owner" link.
