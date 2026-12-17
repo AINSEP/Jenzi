@@ -1,4 +1,4 @@
-import type { PhoneControl, PhoneControlResult, PreviewPlatform, PreviewRepairState, PreviewRuntimeReport, PreviewShownResult, PreviewView } from '../contract.ts';
+import type { AndroidPhoneInput, AndroidPhoneResult, PhoneControl, PhoneControlResult, PreviewPlatform, PreviewRepairState, PreviewRuntimeReport, PreviewShownResult, PreviewView } from '../contract.ts';
 
 export type PreviewApp = { id: string; name: string; platform: PreviewPlatform; faces?: { web: boolean; mobile: boolean }; facesError?: string };
 /** Web, Mobile or Both. The shell owns the rule (apps contract); Preview only follows it. */
@@ -34,6 +34,7 @@ export type PreviewHost = {
   desktop: () => DesktopPreview | undefined;
   startPhone: (id: string, signal: AbortSignal, lastGood?: string, session?: number, clearSession?: string) => Promise<NonNullable<Response['body']>>;
   phoneControl: (input: PhoneControl, signal: AbortSignal) => Promise<PhoneControlResult>;
+  androidPhone: (input: AndroidPhoneInput, signal: AbortSignal) => Promise<AndroidPhoneResult>;
   stopPhone: (id: string, sessionId: string, signal: AbortSignal) => Promise<unknown>;
   requestExpoApproval: (id: string, signal: AbortSignal) => Promise<{ html?: string; update?: boolean }>;
   startCloudBuild: (id: string, signal: AbortSignal, acknowledged?: string) => Promise<CloudBuild>;

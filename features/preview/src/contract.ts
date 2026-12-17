@@ -10,6 +10,18 @@ export type PhoneControl = {
   target?: string;
 };
 export type PhoneControlResult = { screenshot?: string };
+export type AndroidPhoneAction =
+  | { action: 'list' | 'open' | 'logs' | 'screenshot' | 'disconnect' }
+  | { action: 'tap'; x: number; y: number }
+  | { action: 'swipe'; x: number; y: number; toX: number; toY: number; durationMs: number }
+  | { action: 'type'; text: string };
+export type AndroidPhoneInput = AndroidPhoneAction & { id: string; sessionId: string; target?: string };
+export type AndroidPhoneResult = {
+  devices?: { id: string; name: string; enabled: boolean }[];
+  screenshot?: string;
+  logs?: string;
+  sent?: boolean;
+};
 
 export type ReactPreviewArtifact = { key: string; revision: string; html: string };
 export type PreviewArtifact = ReactPreviewArtifact | { key: string; revision: string; webUrl: string; nativeCommand?: string };

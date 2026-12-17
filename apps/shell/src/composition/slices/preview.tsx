@@ -40,6 +40,7 @@ export const previewHost: PreviewHost = {
   workspacePath,
   desktop: () => window.jenziPreview,
   phoneControl: (input, signal) => invoke('workspace.phone_control', input, signal),
+  androidPhone: (input, signal) => invoke('workspace.android_phone', input, signal),
   stopPhone: (id, sessionId, signal) => invoke('workspace.phone_control', { id, sessionId, action: 'stop' }, signal),
   async startPhone(id, signal, lastGood, session, clearSession) {
     const reply = await fetch('/api/tools/call', {

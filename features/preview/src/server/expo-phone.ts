@@ -328,6 +328,14 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
     if (session?.id === id && session.sessionId === sessionId && !session.signal.aborted) return session.runtime;
   }
 
+  /** Only the server may resolve a current session to its checked Expo link. */
+  function androidShare(id: string, sessionId: string) {
+    if (session?.id === id && session.sessionId === sessionId && !session.signal.aborted &&
+        session.link?.revision && !session.failed && !session.restartRequired) {
+      return { url: session.link.url, signal: session.signal };
+    }
+  }
+
   const sessionId = (id: string) => session?.id === id && !session.signal.aborted ? session.sessionId : undefined;
   const settled = (id: string) => session?.id === id ? session.queue?.settled() : undefined;
   const restartRequired = (id: string) => session?.id === id && Boolean(session.restartRequired);
@@ -361,5 +369,5 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
 
   const logs = (id: string) => tails.get(id) ?? '';
 
-  return { open, status, otherShare, stop, close, liveMetro, checkedRevision, assistantSession, logs, sync, runtime, sessionId, settled, restartRequired, removeCache };
+  return { open, status, otherShare, stop, close, liveMetro, checkedRevision, assistantSession, logs, sync, runtime, sessionId, androidShare, settled, restartRequired, removeCache };
 }

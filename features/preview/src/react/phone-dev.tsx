@@ -3,6 +3,7 @@ import type { PhoneDevice } from '../contract.ts';
 import { usePhoneDev } from './phone-dev.hooks';
 import type { PreviewHost } from './host.ts';
 import { PhoneDiagnosticsPanel } from './phone-diagnostics';
+import { AndroidPhone } from './android-phone';
 
 const actions = [
   ['toggleElementInspector', 'Element inspector'],
@@ -41,5 +42,6 @@ export function PhoneDev({ id, sessionId, devices, host, clearCache }: {
       </div>
       <PhoneDiagnosticsPanel key={device.id} id={id} device={device} host={host} capture={capture} />
     </div>}
+    <AndroidPhone id={id} sessionId={sessionId} host={host} />
   </>;
 }
