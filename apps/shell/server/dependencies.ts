@@ -114,6 +114,42 @@ function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
+/** Project reviewed direct pins onto existing app manifests. Private backups
+ * fill older missing pins without replacing owner scripts or package metadata. */
+export function manifestPatch(files: Record<string, string>, edits: Record<string, string | undefined>, mobile: boolean, missingOnly = false) {
+  const patch: Record<string, string> = {};
+  const paths = mobile ? ['package.json', 'mobile/package.json'] : ['package.json'];
+  for (const path of paths) {
+    const original = files[path];
+    if (original === undefined) continue;
+    const invalid = () => new ToolInputError({ message: 'Check the manifest and dependencies in ' + path + ' before changing packages.' });
+    let manifest: unknown;
+    try { manifest = JSON.parse(original); } catch { throw invalid(); }
+    if (!record(manifest)) throw invalid();
+    const current = manifest.dependencies;
+    if (current !== undefined && !record(current)) throw invalid();
+    const dependencies: Record<string, unknown> = { ...current };
+    let changed = false;
+    for (const [name, version] of Object.entries(edits)) {
+      if (missingOnly && Object.hasOwn(dependencies, name)) continue;
+      if (version === undefined) {
+        if (!Object.hasOwn(dependencies, name)) continue;
+        delete dependencies[name];
+      } else {
+        if (dependencies[name] === version) continue;
+        dependencies[name] = version;
+      }
+      changed = true;
+    }
+    if (changed) {
+      if (Object.keys(dependencies).length) manifest.dependencies = dependencies;
+      else delete manifest.dependencies;
+      patch[path] = JSON.stringify(manifest, null, 2) + '\n';
+    }
+  }
+  return patch;
+}
+
 function verifyPackageLock(text: string, registry: string, requests: readonly PackageRequest[] = []) {
   let lock: unknown;
   try { lock = JSON.parse(text); } catch { /* Report an invalid npm tree below. */ }
