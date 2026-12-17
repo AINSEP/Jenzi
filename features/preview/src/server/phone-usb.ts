@@ -6,7 +6,9 @@ export type UsbRun = (binary: 'adb', args: string[], signal: AbortSignal) => Pro
 
 // As in Jini's Android driver, pin every action to its serial and keep raw output out of errors.
 const execute: UsbRun = (binary, args, signal) => new Promise((resolve, reject) => {
-  execFile(binary, args, { encoding: 'buffer', signal, maxBuffer: 4_000_000, timeout: 3000, killSignal: 'SIGKILL' },
+  // adb needs its normal USB pairing profile, not the shell's credentials or socket overrides.
+  const env = { PATH: process.env.PATH, HOME: process.env.HOME, ANDROID_USER_HOME: process.env.ANDROID_USER_HOME };
+  execFile(binary, args, { env, encoding: 'buffer', signal, maxBuffer: 4_000_000, timeout: 3000, killSignal: 'SIGKILL' },
     (error, output) => error ? reject(new Error('Android USB capture unavailable.')) : resolve(output));
 });
 

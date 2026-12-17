@@ -9,6 +9,12 @@ import { createReactCheckpoints } from './react-checkpoints.ts';
 
 export const maxExportCacheBytes = 64 * 1024 * 1024;
 export const expoRegistry = 'https://registry.npmjs.org/';
+
+/** The approved installer reads its own SDK files without inheriting the owner's npm profile. */
+export function expoInstallEnv(cwd: string) {
+  return { HOME: cwd, TMPDIR: cwd, TEMP: cwd, TMP: cwd, CI: '1', NO_COLOR: '1',
+    ELECTRON_RUN_AS_NODE: '1', PATH: process.env.PATH ?? '' };
+}
 export class ExpoSetupRequired extends Error {
   constructor() { super('Use the preview approval card to download the Expo dependencies.'); }
 }

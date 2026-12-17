@@ -10,7 +10,7 @@ import { starterRequiredExit } from './linked-web-imports.mjs';
 import type { ActiveLinkedExport, LinkedPreviewListeners, PreviewArtifact } from '../contract.ts';
 import type { ExpoHost, PreviewPortPlan } from './expo-host.ts';
 import { coreImportError, corePlatformImport } from './core-boundary.ts';
-import { dependenciesInstalled, exists, expoRegistry, ExpoSetupRequired, exportBytes, linkedBindingFile, maxExportCacheBytes, waitForExpoLock, type createExpoCache } from './expo-cache.ts';
+import { dependenciesInstalled, exists, expoInstallEnv, expoRegistry, ExpoSetupRequired, exportBytes, linkedBindingFile, maxExportCacheBytes, waitForExpoLock, type createExpoCache } from './expo-cache.ts';
 type Files = Record<string, string>;
 
 const webBuilder = fileURLToPath(new URL('./linked-web-build.mjs', import.meta.url));
@@ -247,7 +247,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
       await Promise.all(['package.json', 'package-lock.json'].map(async (path) =>
         writeFile(join(batch, path), await readFile(join(template, path)))));
       const result = await execFileBuffered('npm', ['ci', '--registry', expoRegistry, '--ignore-scripts', '--no-audit', '--no-fund',
-        '--cache', join(dataDir, 'expo', 'npm-cache')], { cwd: batch, signal, timeout: 90_000 });
+        '--cache', join(dataDir, 'expo', 'npm-cache')], { cwd: batch, env: expoInstallEnv(batch), signal, timeout: 90_000 });
       signal.throwIfAborted();
       if (!result.ok) throw new Error('Could not install linked preview dependencies. ' + (result.stderr.trim().slice(-700) || result.error?.message || ''));
       await writeFile(join(batch, '.installed'), '');

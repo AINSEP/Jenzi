@@ -2,7 +2,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import type { ExpoHost, PreviewPortPlan } from './expo-host.ts';
-import { createExpoCache, dependenciesInstalled, exists, expoRegistry, waitForExpoLock } from './expo-cache.ts';
+import { createExpoCache, dependenciesInstalled, exists, expoInstallEnv, expoRegistry, waitForExpoLock } from './expo-cache.ts';
 import { expoGoDependencies, readBundledModules, sdkPackages } from './expo-go-modules.ts';
 import { createPhonePreview } from './expo-phone.ts';
 import { createLinkedPreview, type LinkedPreviewListeners } from './linked.ts';
@@ -73,7 +73,7 @@ export function createExpoPreview<Board extends { tasks: readonly unknown[] }>(d
       // React pin. Every listed package is installed at Expo's version; npm just does not re-resolve their peers.
       const result = await execFileBuffered('npm', ['install', '--registry', expoRegistry, '--ignore-scripts', '--no-audit', '--no-fund',
         ...peers === 'skip' ? ['--legacy-peer-deps'] : [], '--cache', join(work, 'npm-cache')], {
-        cwd: sdk, signal, timeout: 180_000,
+        cwd: sdk, env: expoInstallEnv(sdk), signal, timeout: 180_000,
       });
       if (!result.ok) {
         const detail = result.error && 'code' in result.error && result.error.code === 'ENOENT'
