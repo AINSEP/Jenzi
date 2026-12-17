@@ -37,11 +37,11 @@ import { nativeJoinOutcome, type NativeJoin } from './native-cleanup.ts';
 import type { BrowserSession, ChatRuntimePorts, RunScope, Snapshot } from './ports.ts';
 
 // General orientation only. One-off tool hints live in the tool descriptions and landing rules in the host guide (owner 12-10).
-const readOnlyLobbyTools = new Set(['apps.list', 'apps.open', 'shell.page_context', 'shell.open_page',
+const readOnlyLobbyTools = new Set(['apps.list', 'apps.inspect', 'chat.run_history', 'apps.open', 'shell.page_context', 'shell.open_page',
   'shell.back', 'shell.forward', 'observability.status', 'settings.local_access.get']);
-const readOnlyInstructions = 'Jenzi-wide app edits are off. Offer advice, list apps or navigate. For edits, ask the owner to use app chat. Do not run commands or write files.';
+const readOnlyInstructions = 'Jenzi-wide app edits are off. Read saved app files and past run status through apps.inspect and chat.run_history. For edits, ask the owner to use app chat. Do not run commands or write files.';
 const scopedInstructions = [
-  'Use only Jenzi tools for the current app. Never use a personal login, global CLI, shell, or another app’s files.',
+  'Use only Jenzi tools. Once an app is selected, stay inside that app. Never use a personal login, global CLI or shell.',
   'Use the shipping tools and their owner approval cards to push or deploy. A chat reply cannot authorize shipping, deletion or sending.',
   'Use workspace.phone_control for the connected app screen. Never inspect the desktop or another window.',
   'After saving, workspace.check_code is required and permitted for this app even when personal rules prohibit local tsc. It checks the saved revision in Jenzi. Do not run the compiler yourself. Fix findings before reporting completion.',

@@ -20,7 +20,7 @@ export type UiOnlyControl =
   | 'skills.set_enabled' | 'skills.remove'
   | 'external_mcp.open' | 'external_mcp.list' | 'external_mcp.save' | 'external_mcp.probe'
   | 'external_mcp.admissions' | 'external_mcp.set_access' | 'external_mcp.remove';
-type DelegatedOnlyOperation = 'workspace.add_package' | 'workspace.list_packages' | 'workspace.update_package'
+type DelegatedOnlyOperation = 'apps.inspect' | 'chat.run_history' | 'workspace.add_package' | 'workspace.list_packages' | 'workspace.update_package'
   | 'workspace.remove_package' | 'workspace.delete_files' | 'apps.move_feature';
 
 type Entry = { tool: string } | { exempt: ExemptKind; reason: string };
@@ -28,6 +28,8 @@ const chat = { exempt: 'owner-chat', reason: 'Manages the owner’s conversation
 const transport = { exempt: 'transport', reason: 'Internal shell transport.' } as const;
 
 export const parity = {
+  'apps.inspect': { tool: 'apps.inspect' },
+  'chat.run_history': { tool: 'chat.run_history' },
   'store.fixture': { exempt: 'owner-input', reason: 'Only the owner can select fixtures, enter synthetic keys or approve a store effect.' },
   'settings.chat_edits.get': { exempt: 'owner-setting', reason: 'Jenzi Settings reads the owner’s cross-app chat permission.' },
   'settings.chat_edits.set': { exempt: 'owner-setting', reason: 'Only the owner can grant cross-app editing access.' },
@@ -167,6 +169,7 @@ export const parity = {
   'shell.sidebar': { exempt: 'ui-layout', reason: 'Changes only the shell layout.' },
   'workspace.phone_panel': { tool: 'workspace.phone_qr' },
   'workspace.phone_control': { tool: 'workspace.phone_control' },
+  'workspace.android_phone': { tool: 'workspace.android_phone' },
   [phonePreviewOperation]: { exempt: 'owner-input', reason: 'Only the owner panel receives the live LAN URL. The assistant controls sharing through workspace.phone_qr.' },
   'workspace.preview_status': { tool: 'workspace.preview_status' },
   'workspace.undo': { tool: 'workspace.undo_turn' },

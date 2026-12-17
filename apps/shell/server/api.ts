@@ -32,6 +32,7 @@ import { createObservability, type MemoryPreviews, type ReadMemorySnapshot } fro
 import { createObservabilityRoutes } from './composition/observability-routes.ts';
 import { staleCode, isShippingTool, watchSourcePushReceipt, type ShippingTransport } from './composition/slices/shipping.ts';
 import { BadRequest, createProjectTools, isLocalModelSelection, object, string, type AgentToolScope } from './project-tools.ts';
+import type { RecentRuns } from './chat-inspection.ts';
 import { ApprovalExpired } from './tool-approval.ts';
 import { createPackageChoices } from './package-confirmation.ts';
 import { createWorkspaceApprovals } from './workspace-approvals.ts';
@@ -118,12 +119,13 @@ async function ownerDecision(signal: AbortSignal, deadline: AbortSignal,
 }
 
 /** Host browser actions and the PTY routes on the same loopback origin. */
-export async function createApi({ renderBrowserPreview, speechPort: suppliedSpeech, localServerLanAddress,
+export async function createApi({ renderBrowserPreview, speechPort: suppliedSpeech, localServerLanAddress, androidPhoneRun,
   storeFixture, guideDirectory, easRunner, scopedWorkspace, dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials, warmCliInventory }: {
   renderBrowserPreview?: import('./composition/slices/trash.ts').PreviewRenderer;
   speechPort?: TranscriptionPort;
   easRunner?: import('./composition/slices/expo-build.ts').EasRunner;
   localServerLanAddress?: () => string | undefined;
+  androidPhoneRun?: import('./android-driver.ts').AndroidPhoneRun;
   dataDir: string; repoRoot: string; origin: string; folderPicker: NativeFolderPicker; portPlan: PortPlan;
   linkedPreview?: LinkedPreviewListeners; agyConfigHome?: string; pluginSurfaceHandlers?: PluginSurfaceHandlers; skillFetch?: typeof fetch;
   providerAdapters?: import('@jini-ai/agent-runtime/providers/tool-turn').ProviderTurnAdapters; externalMcpTestOrigin?: string; shippingTransport?: ShippingTransport; readMemorySnapshot?: ReadMemorySnapshot;
@@ -193,8 +195,10 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   const appBackend = bindAppBackend(dataDir, origin, reporter, portPlan);
   const { integrations, installedSkills, closeIntegrationsStore } = bindLocalIntegrations({ dataDir, origin,
     ownerId: operator.id, observability, skills: skills.service, guidance: guidanceSeed, testOrigin: externalMcpTestOrigin });
+  // The owner is host identity, never a caller-selected field on a delegated read.
+  const recentRuns: RecentRuns = (appId, limit) => history.runs.recentRuns(operator.id, appId, limit);
   const projects = createProjectTools(dataDir, origin, notifyWorkspace, portPlan, linkedPreview, previewObservation, plugins, agentPlugins, observability, execution,
-    skills.bindManagementTools(), appBackend, integrations, operator.id, access, installedSkills.structureFor, shippingTransport, readMemorySnapshot, stores?.registration, easRunner, localServerLanAddress);
+    skills.bindManagementTools(), appBackend, integrations, operator.id, access, installedSkills.structureFor, shippingTransport, readMemorySnapshot, stores?.registration, easRunner, localServerLanAddress, androidPhoneRun, recentRuns);
   await projects.reconcilePreview();
   const { designId } = projects.design;
   const { agents, history, attachments } = bindChat({ protectedRelease: Boolean(stores), dataDir, repoRoot, origin, projects, portPlan, observability,
@@ -1262,6 +1266,15 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           } catch (error) {
             if (!response.destroyed) json(response, 400, refusal(error)?.body ?? { error: 'Could not load or save the publishing destination.' });
           }
+          return;
+        }
+        if (tool === 'workspace.android_phone') {
+          if (!browserAction) return json(response, 403, { error: 'Use Android controls in Jenzi Preview.' });
+          const id = string(input.id, 36);
+          if (!appIdPattern.test(id)) throw new BadRequest('Invalid app.');
+          response.setHeader('Cache-Control', 'no-store');
+          const result = await projects.androidPhone(id, input, signal, 'panel');
+          if (!response.destroyed) json(response, 200, result);
           return;
         }
         if (tool === 'workspace.phone_control') {
