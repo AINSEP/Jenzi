@@ -202,7 +202,10 @@ test('Mobile Secrets pins independent skills and protects keys, approvals and bo
   worker.advance(googleScope);
   const repeat = await review(play);
   assert.match(repeat.card.html, /repeat AAB/);
+  const shared = page.locator('iframe[title="Confirm action"][srcdoc*="' + repeat.card.token + '"]');
+  await shared.contentFrame().getByRole('button', { name: 'Allow once', exact: true }).click({ trial: true, timeout: 12_000 });
   assert.equal((await repeat.finish()).status, 'draft');
+  await shared.waitFor({ state: 'detached', timeout: 12_000 });
   assert.equal((await repeat.answer('approve')).status, 400);
   assert.deepEqual(consoles.writes.map(row => row.effect), ['upload', 'group', 'manual', 'draft']);
   assert.deepEqual(worker.calls.map(row => row.effect), ['upload', 'draft']);

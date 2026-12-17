@@ -118,12 +118,16 @@ test('Pages uses a dedicated owner connection, single-use approval and fresh pro
   const wrong = await publish(before.planId, { owner: randomUUID() });
   assert.equal(wrong.cards, 0);
   assert.equal(wrong.error.code, 'SHIP_PLAN_STALE');
+  const shared = tab.locator('iframe[title="Confirm action"]');
   const denied = await publish(before.planId, { decision: 'deny', onCard: async ({ token }) => {
+    await shared.contentFrame().getByRole('button', { name: 'Deny', exact: true }).click({ trial: true, timeout: 12_000 });
+    assert.ok((await shared.getAttribute('srcdoc')).includes(token));
     const other = await fx.request('workspace.confirmation_answer', { token, windowId: randomUUID(), decision: 'approve' });
     assert.equal(other.status, 400);
   } });
   assert.equal(denied.cards, 1);
   assert.equal(denied.result.phase, 'cancelled');
+  await shared.waitFor({ state: 'detached', timeout: 12_000 });
   assert.equal((await publish(before.planId)).error.code, 'SHIP_PLAN_STALE');
   const replay = await fx.request('shipping.publish', { ...scope, planId: before.planId });
   assert.equal(replay.status, 409);
