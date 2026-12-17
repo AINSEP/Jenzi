@@ -12,7 +12,11 @@ const pluginsDir = dirname(dirname(require.resolve('@jini-ai/agent-plugins/react
 it('matches all installed guide files against the published catalog, including plugin versions and digests', () => {
   // The catalog and the plugin package ship independently. Check both against
   // the shell's own exact pins before trusting the catalog's payload hashes.
-  const pins = require('../package.json').dependencies;
+  const { dependencies, devDependencies } = require('../package.json');
+  const pins = {
+    '@jini-ai/agent-plugins': dependencies['@jini-ai/agent-plugins'],
+    '@jini-ai/plugin-catalog': devDependencies['@jini-ai/plugin-catalog'],
+  };
   const catalogDir = dirname(require.resolve('@jini-ai/plugin-catalog/catalog'));
   for (const [name, dir] of [['@jini-ai/agent-plugins', pluginsDir], ['@jini-ai/plugin-catalog', catalogDir]] as const) {
     expect(pins[name], name).toMatch(/^\d+\.\d+\.\d+$/);
