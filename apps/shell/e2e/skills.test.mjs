@@ -98,6 +98,39 @@ const skillRow = tab => tab.getByRole('listitem', { name: installed.name, exact:
 const waitFor = locator => locator.waitFor({ timeout: 8000 });
 const skillsHeading = tab => tab.getByRole('heading', { name: 'Skills', exact: true });
 
+test('Skills validates GitHub URLs before review and recovers from a confirmed fetch failure without a stack', { timeout: 100_000 }, async t => {
+  let calls = 0;
+  const { page, list } = await fixture(t, { skillFetch: async () => { calls++; return new Response('missing', { status: 404 }); } });
+  const tab = await page('/addons/skills', { waitUntil: 'commit' });
+  await addTab(tab).click();
+  const url = tab.getByLabel('GitHub URL', { exact: true });
+  const install = tab.getByRole('button', { name: 'Add from GitHub', exact: true });
+  const review = tab.getByRole('dialog', { name: 'Install skill', exact: true });
+  const unsafe = /AdminApiError|responseError|\/@fs\/|\.vite\/deps|Reload skills before trying|\bat \w+ \(/i;
+  for (const bad of ['not a url', 'https://github.com.invalid/owner/repo']) {
+    await url.fill(bad);
+    await install.click();
+    await waitFor(tab.getByRole('alert').filter({ hasText: /GitHub URL/i }).or(review).first());
+    assert.equal(await review.count(), 0, 'Bad input reached the owner confirmation');
+    assert.equal(await url.inputValue(), bad);
+    assert.doesNotMatch(await tab.locator('main').innerText(), unsafe);
+    assert.equal(calls, 0);
+  }
+  await url.fill(githubUrl);
+  await install.click();
+  await waitFor(review);
+  assert.equal(calls, 0);
+  await review.getByRole('button', { name: 'Confirm install', exact: true }).click();
+  await waitFor(tab.getByText(/GitHub could not fetch this skill.*404/i).first());
+  const details = tab.getByText('Show details', { exact: true }).first();
+  if (await details.isVisible()) await details.click();
+  const copy = await tab.locator('body').innerText();
+  assert.doesNotMatch(copy, unsafe);
+  assert.match(copy, /check (?:the |your )?(?:repository|GitHub|URL)|correct (?:the |your )?URL/i);
+  assert.ok(calls > 0);
+  assert.deepEqual(await list(), []);
+});
+
 test('Skills UI uses the Tovu desktop inline strip above the GitHub field', { timeout: 120_000 }, async t => {
   const { page } = await fixture(t);
   const tab = await page('/addons/skills?tab=add', { waitUntil: 'commit' });

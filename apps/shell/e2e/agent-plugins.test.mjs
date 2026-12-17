@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { openPluginsApp } from './plugins-app.mjs';
+import { browserTab } from './browser-tab.mjs';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { pluginArchive } from './fixtures/agent-plugins/archive.mjs';
 const face = fileURLToPath(new URL('./fixtures/agent-plugins/linked/', import.meta.url));
@@ -179,6 +180,52 @@ test('installed Agent plugin rows align the eye, hide unavailable uninstall and 
     assert.notEqual(colors.ink, colors.danger, 'Linked lock uses the danger color');
     assert.equal(colors.ink, colors.muted);
   });
+});
+
+test('a browser owner reviews a selected HTML plugin folder, can cancel, then installs the disabled validated copy', { timeout: 110_000 }, async t => {
+  const app = await openPluginsApp(t, { outsideRepoAgent: false });
+  const tab = await browserTab(app, '/plugins', navigation);
+  await tab.getByText('Add a plugin', { exact: true }).click();
+  const uploads = [];
+  const privateMarker = 'fixture-ignored-private-data';
+  await writeFile(join(app.folder, '.env'), privateMarker);
+  await writeFile(join(app.folder, 'owner-notes.txt'), privateMarker);
+  tab.on('request', request => {
+    if (!request.url().endsWith('/api/tools/call') || request.method() !== 'POST') return;
+    const { tool, input } = request.postDataJSON();
+    if (tool !== 'plugins.install') return;
+    const payload = JSON.stringify(input);
+    uploads.push({ path: Object.hasOwn(input, 'path') || payload.includes(app.folder), private: payload.includes(privateMarker)
+      || payload.includes('owner-notes.txt') || payload.includes('.env') });
+  });
+  const input = tab.getByLabel('Upload plugin folder', { exact: true });
+  await input.waitFor({ state: 'attached', timeout: 8000 });
+  const listing = async () => (await app.call('plugins.list', {})).plugins;
+  const dialog = tab.getByRole('alertdialog', { name: /install.*probe widget/i });
+  await input.setInputFiles(app.folder);
+  await dialog.waitFor();
+  assert.deepEqual(uploads, []);
+  assert.deepEqual(await listing(), []);
+  await dialog.getByRole('button', { name: /^Cancel/ }).click();
+  assert.deepEqual(uploads, []);
+  assert.deepEqual(await listing(), []);
+  const invalid = join(app.scratch, 'missing-declared-file');
+  await mkdir(invalid);
+  await writeFile(join(invalid, 'jenzi.plugin.json'), await readFile(join(app.folder, 'jenzi.plugin.json')));
+  await input.setInputFiles(invalid);
+  await tab.getByRole('alert').filter({ hasText: /missing|required|not found/i }).waitFor();
+  assert.deepEqual(await listing(), []);
+  await input.setInputFiles(app.folder);
+  await dialog.getByRole('button', { name: /^Install/ }).click();
+  await tab.getByRole('button', { name: /Inspect.*Probe widget/ }).waitFor();
+  assert.deepEqual(uploads, [{ path: false, private: false }]);
+  assert.deepEqual((await listing()).map(plugin => [plugin.id, plugin.enabled]), [['probe-widget', false]]);
+  await app.call('plugins.enable', { id: 'probe-widget' });
+  await tab.reload({ waitUntil: 'commit' });
+  await tab.getByRole('button', { name: /Inspect.*Probe widget/ }).click();
+  const output = tab.frameLocator('iframe[title="Probe"]').locator('#probe');
+  await output.filter({ hasText: /undeclared/ }).waitFor();
+  assert.deepEqual(JSON.parse(await output.innerText()), { ping: 'pong', undeclared: 'action-undeclared' });
 });
 
 test('both Plugins tab strips sit one content inset above their first text', { timeout: 120_000 }, async t => {

@@ -225,6 +225,59 @@ test('a granted MCP tool cannot authorize a full-access-only Antigravity launch'
   assert.deepEqual(calls, []);
 });
 
+test('MCP UI explains the ID rule and never probes a typed or invalid connection before submission', timeout, async t => {
+  const { page, requests, list } = await fixture(t, { useLoopback: false });
+  const tab = await page('/addons/integrations', { waitUntil: 'commit' });
+  await tab.getByRole('button', { name: 'Add server', exact: true }).click();
+  const url = tab.getByRole('textbox', { name: /^URL\b/ });
+  const key = tab.getByRole('textbox', { name: /^ID\b/ });
+  await key.fill('bad id');
+  await url.fill(remoteUrl);
+  await url.blur();
+  assert.deepEqual(requests, []);
+  await tab.locator('form').filter({ has: url }).getByRole('button', { name: 'Add server', exact: true }).click();
+  await tab.getByText(/letters.*(?:numbers|digits)|(?:numbers|digits).*letters/i).first().waitFor({ timeout: 8000 });
+  const copy = await tab.locator('main').innerText();
+  assert.doesNotMatch(copy, /mcp-federation|connectionId|mcp__|must match \/\^|AdminApiError/i);
+  assert.deepEqual(await list(), []);
+  assert.deepEqual(requests, []);
+});
+
+test('owner Add probes anonymous loopback before persistence and a failed initialize leaves no connection', timeout, async t => {
+  const { page, list, restartShell } = await fixture(t, { withRemote: false, useLoopback: false });
+  const probes = [];
+  const remote = createServer(async (request, response) => {
+    let body = '';
+    for await (const part of request) body += part;
+    probes.push({ method: body ? JSON.parse(body).method : request.method,
+      private: !!(request.headers.authorization || request.headers.cookie || request.headers['x-jenzi-session']) });
+    response.writeHead(503).end('fixture-untrusted-body');
+  });
+  await new Promise((resolve, reject) => remote.once('error', reject).listen(remotePort, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => remote.close(resolve)));
+  const tab = await page('/addons/integrations', { waitUntil: 'commit' });
+  await tab.getByRole('button', { name: 'Add server', exact: true }).click();
+  const url = tab.getByRole('textbox', { name: /^URL\b/ });
+  await tab.getByRole('textbox', { name: /^ID\b/ }).fill(serverId);
+  await url.fill(remoteUrl);
+  await url.blur();
+  assert.deepEqual(probes, []);
+  const [response] = await Promise.all([
+    tab.waitForResponse(row => row.request().method() === 'PUT' && new URL(row.url()).pathname === path + id),
+    tab.locator('form').filter({ has: url }).getByRole('button', { name: 'Add server', exact: true }).click(),
+  ]);
+  assert.equal(response.status(), 502);
+  assert.ok(probes.some(row => row.method === 'initialize'));
+  assert.ok(probes.every(row => !row.private && row.method !== 'tools/call'));
+  await tab.getByText(/could not reach the MCP server|could not connect/i).first().waitFor({ timeout: 8000 });
+  assert.doesNotMatch(await tab.locator('main').innerText(), /ECONNREFUSED|fixture-untrusted-body|AdminApiError/);
+  assert.equal(await url.inputValue(), remoteUrl);
+  assert.deepEqual(await list(), []);
+  await tab.close();
+  await restartShell();
+  assert.deepEqual(await list(), []);
+});
+
 test('MCP UI opens the no-sign-in connection form', timeout, async t => {
   const { page, list } = await fixture(t);
   const tab = await page('/addons/integrations', { waitUntil: 'commit' });
