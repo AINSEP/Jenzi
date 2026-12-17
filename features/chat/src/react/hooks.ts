@@ -365,22 +365,48 @@ export function rememberAppChat({ appId, threadId }: { appId: string; threadId: 
   try { createLastConversationStore({ scope: 'jenzi:' + appId }).write(threadId); } catch { /* storage unavailable */ }
 }
 
+type CreationLookups = { unsupported: boolean; pending: Map<string, Promise<string | undefined>> };
+const creationLookups = new WeakMap<ChatDockPorts, CreationLookups>();
+
+// Hot reload can install a client before its server route. Share pending requests
+// across remounts, caching only a definitive protocol mismatch for this document.
+function creationLookup(appId: string, ports: ChatDockPorts) {
+  const state: CreationLookups = creationLookups.get(ports) ?? { unsupported: false, pending: new Map() };
+  creationLookups.set(ports, state);
+  if (state.unsupported) return Promise.resolve(undefined);
+  const pending = state.pending.get(appId);
+  if (pending) return pending;
+  const lookup = ports.invoke('chat.creation', { appId }, AbortSignal.timeout(6000)).then(
+    result => result?.threadId,
+    (error: unknown) => {
+      if (ports.statusOf(error) === 400 && error instanceof Error && error.message === 'Unknown chat action.') {
+        state.unsupported = true;
+      }
+      return undefined;
+    },
+  ).finally(() => state.pending.delete(appId));
+  state.pending.set(appId, lookup);
+  return lookup;
+}
+
 /** Keep the original transcript in main chat. Only the explicit link switches scopes. */
 export function useCreationChat(appId: string | undefined, ports: ChatDockPorts) {
-  const [target, setTarget] = useState<{ appId: string; threadId: string }>();
+  const [target, setTarget] = useState<{ appId: string; threadId?: string }>();
   useEffect(() => {
     if (!appId) return;
-    const controller = new AbortController();
-    void ports.invoke('chat.creation', { appId }, controller.signal).then(result => {
-      if (!controller.signal.aborted && result) setTarget({ appId, threadId: result.threadId });
-    }, () => { /* An unavailable link must not block this app's chat. */ });
-    return () => controller.abort();
+    let mounted = true;
+    void creationLookup(appId, ports).then(threadId => {
+      if (mounted) setTarget({ appId, threadId });
+    });
+    return () => { mounted = false; };
   }, [appId, ports]);
-  if (!target || target.appId !== appId) return;
-  return () => {
-    rememberAppChat({ appId: 'agent', threadId: target.threadId });
+  const restart = !!appId && creationLookups.get(ports)?.unsupported === true;
+  const threadId = !restart && target?.appId === appId ? target?.threadId : undefined;
+  const openCreation = threadId ? () => {
+    rememberAppChat({ appId: 'agent', threadId });
     ports.openMainChat();
-  };
+  } : undefined;
+  return { openCreation, restart };
 }
 
 /** Poll the other apps' chats only while a chat surface (docked or full page) is on screen. */

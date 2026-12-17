@@ -92,7 +92,7 @@ function useDockChatPane(options: UseChatPaneOptions) {
 
 function ChatScopeHeader() {
   const { appId, title, chats, ports } = useDockHost();
-  const openCreation = useCreationChat(appId, ports);
+  const { openCreation, restart } = useCreationChat(appId, ports);
   const { start, failed } = useNewChatAction(chats);
   const scope = appId ? `App: ${title}` : 'Jenzi';
   return <>
@@ -104,6 +104,7 @@ function ChatScopeHeader() {
       </button>
     </div>
     {failed && <div role="alert">Couldn’t open a new chat. Try again.</div>}
+    {restart && <div role="status">The server is older than this window. Restart Jenzi to open creation chats. You can keep chatting here.</div>}
   </>;
 }
 
