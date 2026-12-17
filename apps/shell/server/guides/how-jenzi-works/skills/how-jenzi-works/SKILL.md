@@ -1,6 +1,6 @@
 ---
 name: how-jenzi-works
-description: Find the tools and approval rules for a Jenzi page, where to land the owner when you finish, and what Preview shows for Web, Mobile and Both apps.
+description: Find Jenzi tools and approval rules, how to offer result links, and what Preview shows for Web, Mobile and Both apps.
 ---
 
 

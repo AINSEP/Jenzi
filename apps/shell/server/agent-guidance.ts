@@ -30,7 +30,7 @@ const design = {
   // Only the manifest, licenses and Markdown skills: no MCP or host entry points.
   allowPaths: ['plugin.json', 'skills', 'LICENSE', 'NOTICE'],
 } as const;
-const guide = { pluginId: 'how-jenzi-works', version: '1.12.17' } as const;
+const guide = { pluginId: 'how-jenzi-works', version: '1.12.18' } as const;
 const github = { pluginId: 'github', version: '0.1.0', enabled: true } as const;
 const cloudflare = { pluginId: 'cloudflare-pages', version: '0.1.0', enabled: true } as const;
 export const jiniGuidanceIds = [...jiniPins, design].map(({ pluginId }) => pluginId);
@@ -40,7 +40,7 @@ const require = createRequire(import.meta.url);
 const navigation: Partial<Record<string, string>> = {
   agent_plugin_github: 'GitHub in Jenzi. Read push-code for a private source backup or github-pages for a public website. Skills only.',
   agent_plugin_cloudflare_pages: 'Read cloudflare-pages for Cloudflare Pages setup, review, deployment limits and live verification in Jenzi.',
-  agent_plugin_how_jenzi_works: 'How Jenzi works. Read the guide to Jenzi pages and tools, where to land when you finish, Preview by app kind, revisions and owner approval.',
+  agent_plugin_how_jenzi_works: 'How Jenzi works. Find pages, tools, result links, Preview by app kind, revisions and owner approval.',
   agent_plugin_software_engineering: 'Software engineering skills for implementation, architecture, debugging, testing, and review. Omit skill for the router or request a named skill and optional supporting file.',
   agent_plugin_operations: 'Operations skills for deployment, infrastructure, incident response, and observability. Use jini-observability-boundaries for observability error boundaries.',
   agent_plugin_ui_ux_design: 'Read ui-ux-design and the relevant design skills before building or restyling any screen. Use interface-design for app screens and frontend-accessibility to verify the result. Request a named skill and optional supporting file.',
@@ -148,7 +148,7 @@ export const ownerApprovalInstruction = [
   'Ordinary local edits and builds that do not need downloads may proceed.',
 ].join(' ');
 // Owner 12-10: one-off landing and Preview rules live in the how-jenzi-works guide; the prompt only points to it.
-export const guideInstruction = 'For Jenzi pages and tools, where to land the owner when you finish visible work, and what Preview shows for Web, Mobile and Both apps, read the Jenzi guide with agent_plugin_how_jenzi_works.';
+export const guideInstruction = 'For Jenzi pages and tools, how to offer result links, and Preview for Web, Mobile and Both apps, read the Jenzi guide with agent_plugin_how_jenzi_works.';
 
 export function frontmatterField({ markdown, key }: { markdown: string; key: string }) {
   const block = /^---\r?\n([\s\S]*?)\r?\n---/.exec(markdown)?.[1];

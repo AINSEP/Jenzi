@@ -207,7 +207,7 @@ test('React web and Expo app turns carry their required guides and Orc-BASH stru
     assert.match(approval, /card.{0,80}(?:question|asks? for approval|approval request)/i);
     assert.match(approval, /(?:do not|don't|don’t|never|without) (?:first )?ask(?:ing)?.{0,100}(?:text|chat|beforehand|first)/i,
       `${platform}: a second plain-text consent step still precedes the card`);
-    assert.match(overlay, /where to land/, `${platform}: the prompt no longer points to the Jenzi guide for landing`);
+    assert.match(overlay, /how to offer result links/, `${platform}: the prompt must point to the Jenzi guide for result links`);
     // The injected guides now carry Expo Go and React notes on purpose, so only rules found in no guide are checked here.
     for (const oneOff of [/make apps\.open your last tool call/, /If you mix both/, /Use relative imports/]) {
       assert.doesNotMatch(overlay, oneOff, `${platform}: the one-off rule ${oneOff} is still in the chat prompt`);
@@ -264,7 +264,7 @@ test('adding a phone to a web app gets both Expo UI guides before the first edit
 // Owner 12-10: the rules that left the chat prompt must still reach the agent through the guide and the tools.
 test('the Jenzi guide and tool descriptions carry the landing and tool rules moved out of the prompt', async () => {
   const guide = new URL('../server/guides/how-jenzi-works/', import.meta.url);
-  assert.equal(JSON.parse(await readFile(new URL('plugin.json', guide), 'utf8')).version, '1.12.17');
+  assert.equal(JSON.parse(await readFile(new URL('plugin.json', guide), 'utf8')).version, '1.12.18');
   const skill = await readFile(new URL('skills/how-jenzi-works/SKILL.md', guide), 'utf8');
   assert.doesNotMatch(skill, /in Ship|Ship form|Build, Design, Preview/);
   const chat = await readFile(new URL('skills/how-jenzi-works/references/app-chat.json', guide), 'utf8');
@@ -281,7 +281,11 @@ test('the Jenzi guide and tool descriptions carry the landing and tool rules mov
   const pitfalls = skill.slice(sections[2]).split('\n').filter(line => line.startsWith('- '));
   assert.ok(pitfalls.length >= 4, 'The guide lists its pitfalls');
   for (const line of pitfalls) assert.match(line, /Why: /, `Pitfall without its cause: ${line}`);
-  assert.match(frontmatterField({ markdown: skill, key: 'description' }), /where to land/, 'The guide summary must name landing');
+  assert.match(frontmatterField({ markdown: skill, key: 'description' }), /how to offer result links/);
+  assert.match(skill, /offers a link in the calling chat\. The owner decides when to follow it/);
+  const phone = JSON.parse(await readFile(new URL('skills/how-jenzi-works/references/phone.json', guide), 'utf8'));
+  assert.match(phone.tools['workspace.android_phone'], /workspace\.phone_qr.*sessionId.*Wireless debugging.*Open in Expo Go/);
+  assert.match(phone.tools['workspace.android_phone'], /brew install android-platform-tools.*iPhones.*Expo bridge/);
   assert.match(skill, /`apps\.open` call as the last tool step/);
   assert.match(skill, /`shell\.open_page`/);
   assert.match(skill, /\*\*Web\*\* \(react or vue\)/);

@@ -39,7 +39,7 @@ import type { BrowserSession, ChatRuntimePorts, RunScope, Snapshot } from './por
 // General orientation only. One-off tool hints live in the tool descriptions and landing rules in the host guide (owner 12-10).
 const readOnlyLobbyTools = new Set(['apps.list', 'apps.inspect', 'chat.run_history', 'apps.open', 'shell.page_context', 'shell.open_page',
   'shell.back', 'shell.forward', 'observability.status', 'settings.local_access.get']);
-const readOnlyInstructions = 'Jenzi-wide app edits are off. Read saved app files and past run status through apps.inspect and chat.run_history. For edits, ask the owner to use app chat. Do not run commands or write files.';
+const readOnlyInstructions = 'Jenzi-wide app edits are off. Use apps.inspect for files and chat.run_history for runs. apps.open only offers a link. Edit in app chat. Never run commands or write files here.';
 const scopedInstructions = [
   'Use only Jenzi tools. Once an app is selected, stay inside that app. Never use a personal login, global CLI or shell.',
   'Use the shipping tools and their owner approval cards to push or deploy. A chat reply cannot authorize shipping, deletion or sending.',
@@ -658,7 +658,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     return [
       'You are the Jenzi assistant. You do not have native CLI, terminal input, direct filesystem, or browser access.',
       COMMAND_SURFACE_GUIDANCE, scope.readOnlyLobby ? '' : scopedInstructions,
-      ownerApprovalInstruction, guideInstruction, pageContext, await turnGuidance(scope, onEvent),
+      ownerApprovalInstruction, scope.readOnlyLobby ? '' : guideInstruction, pageContext, await turnGuidance(scope, onEvent),
       scope.readOnlyLobby ? readOnlyInstructions : scope.workspace ? 'Use workspace.read before editing source, and write through workspace.write_files. Check builds using workspace.build.' :
         lobbyInstructions,
       scope.replyLength ? replyGuidance[scope.replyLength] : '',
