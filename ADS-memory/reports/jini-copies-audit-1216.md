@@ -56,3 +56,13 @@ Requested by jini-7a after Jini #147 ("How Jini works": wire through ports, neve
 2. Item 1.
 3. Item 2, after the receipts extension.
 4. Item 3, after the canvas screen and sketch commands.
+
+## Update 12-16 (jini-7a)
+(e) chat-runs.ts goes into the Jini daemon, queued after (d) with a short design first. The daemon already has detached runs and cursor replay. Still missing there:
+- frames stored through a Store port;
+- the per-window effect channel that's never persisted;
+- dropping stale approval cards;
+- the synthesized text event;
+- a receipt from stop().
+
+Keep chat-runs.ts until that ships. Then it shrinks to wiring a Store port and an origin-window id.
