@@ -29,8 +29,10 @@ async function fixture(t, { withRemote = true, useLoopback = true, probeCodex = 
   await mkdir(repoRoot, { recursive: true });
   const calls = [];
   const messages = [];
+  const requests = [];
   if (withRemote) {
     const remote = createServer(async (req, res) => {
+      requests.push(req.method);
       if (req.method === 'DELETE' || req.method === 'GET') return res.writeHead(405).end();
       let raw = '';
       for await (const chunk of req) raw += chunk;
@@ -67,7 +69,7 @@ async function fixture(t, { withRemote = true, useLoopback = true, probeCodex = 
   };
   const save = (fields = {}) => json(200, 'PUT', id, { ...serverFields, ...fields });
   const list = async () => (await json(200, 'GET')).servers;
-  return { ...app, json, save, list, calls, messages };
+  return { ...app, json, save, list, calls, messages, requests };
 }
 
 test('MCP HTTP saves no grants, probes, changes access and survives restart', timeout, async t => {
@@ -113,11 +115,32 @@ test('MCP HTTP refuses unsupported transports and sign-in inputs', timeout, asyn
   assert.deepEqual(messages, []);
 });
 
-test('MCP HTTP never connects to loopback without the fixture port', timeout, async t => {
-  const { save, json, messages } = await fixture(t, { useLoopback: false });
-  await save();
-  await json(502, 'POST', id + '/probe', {});
+test('MCP HTTP probes owner-saved loopback without a fixture exception and refuses unsaved or foreign probes', timeout, async t => {
+  const { save, json, list, calls, messages, requests } = await fixture(t, { useLoopback: false });
+  const probe = id + '/probe';
+  const missing = await json(400, 'POST', probe, {});
+  assert.equal(missing.code, 'INVALID_MCP_SERVER');
+  assert.deepEqual(requests, []);
   assert.deepEqual(messages, []);
+
+  const { server } = await save();
+  assert.deepEqual(server.allowedToolNames, []);
+  assert.deepEqual(server.writeAllowedToolNames, []);
+  // Saving triggers its own discovery. Wait for that refresh before counting probe traffic.
+  const admissions = await json(200, 'GET', '/admissions');
+  assert.ok(admissions.connections.some(row => row.connectionId === serverId));
+  const before = { requests: [...requests], messages: [...messages] };
+  for (const headers of [{ 'sec-fetch-site': 'cross-site' }, { origin: 'https://other.invalid' }, { authorization: 'Bearer fixture' }]) {
+    await json(403, 'POST', probe, {}, { headers });
+    assert.deepEqual(requests, before.requests);
+    assert.deepEqual(messages, before.messages);
+  }
+
+  const result = await json(200, 'POST', probe, {});
+  assert.deepEqual(messages.slice(before.messages.length), ['initialize', 'notifications/initialized', 'tools/list']);
+  assert.deepEqual(result.tools.map(tool => tool.remoteName), [lookup, remove]);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await list(), [server]);
 });
 
 const toolId = name => 'mcp__' + serverId + '__' + name;
