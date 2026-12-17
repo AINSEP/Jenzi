@@ -22,9 +22,9 @@ export function launchOptions(_preferSubagents: boolean | undefined, agentId: st
   if (agentId === 'codex') return { ...nativeLaunchOptions,
     nativeCapabilities: { ...nativeLaunchOptions.nativeCapabilities, userMcp: true } };
   if (agentId === 'claude') return { ...nativeLaunchOptions, chromeIntegration: false,
-    // Reads and shell tools are disabled separately. Keep implicit context and
-    // hook execution outside the app off on both fresh and resumed turns.
-    settings: JSON.stringify({ autoMemoryEnabled: false, disableAllHooks: true,
+    // userSettings:false forces blank setting sources on creation and resume.
+    // Leave hooks unset so Jini can add its owner-turn guard for eligible chats.
+    settings: JSON.stringify({ autoMemoryEnabled: false,
       permissions: { blockReadsOutsideWorkingDirectories: true } }),
     allowedTools: ['mcp__jini__*'],
     disallowedTools: ['Read', 'Glob', 'Grep', 'NotebookRead', 'LSP', 'PowerShell', 'Skill', 'TaskOutput',
