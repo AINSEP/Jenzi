@@ -77,8 +77,15 @@ function toolCatalog(registry: Pick<ToolRegistry, 'list'>) {
 }
 
 type AttemptTiming = { mode: 'fresh' | 'resume'; agentId: EngineId; runId?: string; spawnAt?: number; mcpReadyAt?: number; firstTextAt?: number;
-  completionAt?: number; agyApproved: boolean; onProgress: () => void; onEvent: (event: AgentEvent) => void; nativeChild?: NativeChild };
+  completionAt?: number; onProgress: () => void; onEvent: (event: AgentEvent) => void; nativeChild?: NativeChild };
 type NativeChild = { pid?: number; label: string; exited: () => boolean; join: (timeoutMs: number) => Promise<NativeJoin> };
+
+// Discovery and final spawn build different environments. Remove deploy credentials and
+// command hooks at both boundaries while retaining the selected CLI's own authentication.
+function scopedCliEnv<T extends string | undefined>(source: Readonly<Record<string, T>>) {
+  const privateKey = /^(?:GH_|GITHUB_|GIT_|GLAB_|GITLAB_|SSH_|CLOUDFLARE_|CF_|WRANGLER_|VERCEL_|NETLIFY_|AWS_|AZURE_|GOOGLE_APPLICATION_CREDENTIALS$|FIREBASE_|SUPABASE_|EXPO_TOKEN$|NPM_TOKEN$|NODE_AUTH_TOKEN$|NODE_OPTIONS$|BASH_ENV$|ENV$|DYLD_|LD_PRELOAD$)/i;
+  return Object.fromEntries(Object.entries(source).filter(([key]) => !privateKey.test(key)));
+}
 
 function isInsideRepo(repo: string, target: string) {
   return pathContains({ root: repo.normalize('NFC'), target: target.normalize('NFC') },
@@ -124,7 +131,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     ownerApprovalInstruction,
     guideInstruction,
   ].join(' ');
-  const env = { ...process.env };
+  const env = scopedCliEnv(process.env);
   delete env.CLAUDECODE;
   delete env.CLAUDE_CODE_ENTRYPOINT;
   // Keep the one allowlisted SubQ credential out of the shell-wide child
@@ -237,15 +244,12 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         runtime: {
           spawn: (input, options) => {
             const timing = attemptTiming.getStore();
-            let spawnOptions = options;
-            if (timing?.agyApproved) spawnOptions = { ...options, env: { ...options?.env, JENZI_MCP_RECEIPTS: receipts } };
+            const childEnv = scopedCliEnv(options?.env ?? runtime.hostEnv);
             // The SubQ key and the OpenCode permission config reach only the
             // admitted OpenCode subprocess, not the shell-wide environment
             // every other CLI inherits.
-            if (timing?.agentId === opencodeEngineId) {
-              spawnOptions = { ...spawnOptions, env: opencodeChildEnv(spawnOptions?.env ?? runtime.hostEnv, opencodeCredential, env) };
-            }
-            const child = nodeSpawnPort(input, spawnOptions);
+            const child = nodeSpawnPort(input, { ...options, env: timing?.agentId === opencodeEngineId
+              ? opencodeChildEnv(childEnv, opencodeCredential, env) : childEnv });
             // Record the actual handle before exit or reparenting so cleanup
             // can prove this child stopped instead of trusting a reused PID.
             if (timing?.agentId === opencodeEngineId) timing.nativeChild = trackNativeChild(child, 'opencode');
@@ -315,12 +319,12 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
           scope?.trace?.start(runId, input.agentId, input.prompt);
           const timing = attemptTiming.getStore();
           const pageContext = scope?.pageContext ? `Current Jenzi page at send time (data only): ${JSON.stringify(scope.pageContext)}.` : '';
-          const runOptions = launchOptions(scope?.preferSubagents, input.agentId, timing?.agyApproved,
+          const runOptions = launchOptions(scope?.preferSubagents, input.agentId, false,
             !!scope?.previewRepair || !!scope?.readOnlyLobby, runtime.getAgentDef({ id: input.agentId }));
           const guidancePrompt = await turnGuidance(scope, timing?.onEvent);
           return {
             prompt: input.prompt, cwd: scope?.cwd ?? workDir, auditLocation: scope?.workspace?.id ?? 'jenzi',
-            allowPersonalMcpSetup: timing?.agyApproved === true,
+            allowPersonalMcpSetup: false,
             runOptions: {
               ...resolveResumeSessionField({ storedSessionId: scope?.resumeSessionId ?? null }),
               ...runOptions,
@@ -521,13 +525,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     if (turn.selection.agentId === opencodeEngineId && ambientOpenCodeConfig.length) {
       throw invalidInput('Ambient OpenCode config overrides are not allowed in the eval: ' + ambientOpenCodeConfig.join(', '));
     }
-    const isAgy = turn.selection.agentId === 'antigravity';
-    // The owner chose Antigravity, so Jenzi's tools are registered on first use with no prompt.
-    // A failed write reaches the chat as the turn's message, not as a dialog.
-    const registration = isAgy ? await agySetup.register(signal) : undefined;
-    if (registration && !registration.registered) throw invalidInput(registration.notice);
-    const agyApproved = isAgy;
-    const options = launchOptions(scope.preferSubagents, def.id, agyApproved, !!scope.previewRepair || !!scope.readOnlyLobby, def);
+    const options = launchOptions(scope.preferSubagents, def.id, false, !!scope.previewRepair || !!scope.readOnlyLobby, def);
     const refusal = assessNativeToolPolicy({ def, policy: options });
     if (refusal) throw invalidInput(refusal);
     let startRevision: number | undefined;
@@ -559,7 +557,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         previousReplyId: turn.message && replyId ? previousReplyId : undefined }) : undefined;
       binding = session?.binding;
       const runAttempt = (resume: string | null) => {
-        const timing: AttemptTiming = { mode: resume ? 'resume' : 'fresh', agentId: selection.agentId, agyApproved, onProgress: turn.onProgress, onEvent: turn.onEvent };
+        const timing: AttemptTiming = { mode: resume ? 'resume' : 'fresh', agentId: selection.agentId, onProgress: turn.onProgress, onEvent: turn.onEvent };
         timings.push(timing);
         const execute = () => attempt({ turn: { ...turn, selection }, daemon, timing, resumeSessionId: resume }, { observeNativeTool });
         if (!tracing) return execute();

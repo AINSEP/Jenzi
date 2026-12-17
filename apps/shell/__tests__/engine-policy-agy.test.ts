@@ -7,23 +7,30 @@ import { displayedLaunchOptions, launchOptions, supportsMultiAgent } from '../sr
 // model/effort pair is its own concrete row and no separate effort list exists.
 const antigravity = { name: 'Antigravity', fullCliAccessOnly: true, supportsNativeToolAccess: false };
 
-test('the dock shows no "Agent permissions required" warning for Antigravity', () => {
+test('full-access-only adapters cannot satisfy the protected launch policy', () => {
   for (const preferSubagents of [true, false, undefined]) {
     const policy = displayedLaunchOptions(preferSubagents, 'antigravity');
-    expect(assessNativeToolPolicy({ def: antigravity, policy })).toBeNull();
+    expect(assessNativeToolPolicy({ def: antigravity, policy })).toBeTruthy();
+    expect(policy.nativeToolAccess).toBe(false);
+    expect(policy.nativeCapabilities.userMcp).toBe(false);
   }
 });
 
-test('the run policy before the owner approves agy still turns the MCP switch off', () => {
-  expect(assessNativeToolPolicy({ def: antigravity, policy: launchOptions(true, 'antigravity') })).toMatch(/Your MCP servers/);
+test('an old global MCP registration cannot re-enable a full-access adapter', () => {
+  for (const registration of [true, false]) {
+    const policy = launchOptions(true, 'antigravity', registration);
+    expect(policy.nativeCapabilities.userMcp).toBe(false);
+    expect(assessNativeToolPolicy({ def: antigravity, policy })).toBeTruthy();
+  }
 });
 
-test('the dock policy for the other runtimes is unchanged', () => {
-  for (const agentId of ['claude', 'codex', 'opencode', undefined]) {
+test('the dock reflects only effective access, including the locked Codex home', () => {
+  for (const agentId of ['claude', 'opencode', undefined]) {
     expect(displayedLaunchOptions(true, agentId)).toEqual(launchOptions(true, agentId));
   }
   expect(displayedLaunchOptions(false, 'claude').nativeCapabilities.subagents).toBe(false);
   expect(displayedLaunchOptions(true, 'codex').nativeToolAccess).toBe(false);
+  expect(displayedLaunchOptions(true, 'codex').nativeCapabilities.userMcp).toBe(false);
 });
 
 test('every Antigravity model and effort pair is selectable as a model', () => {

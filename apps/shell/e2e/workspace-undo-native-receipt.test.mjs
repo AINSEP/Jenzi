@@ -118,6 +118,14 @@ test('native edit receipts drive Undo without taking ownership of later saves', 
       const before = await read();
       assert.deepEqual(await history(), []);
       const events = await reply(id, engine, engine === 'claude' ? 'Claude ' + nativeTool : '');
+      if (engine === 'antigravity') {
+        assert.equal(events.at(-1)?.kind, 'error', JSON.stringify(events));
+        assert.match(events.at(-1).data.message, /full CLI access/);
+        assert.ok(events.every(event => event.data.kind !== 'tool_use'));
+        assert.deepEqual(await read(), before, 'The full-access fixture must never reach its native edit');
+        assert.deepEqual(await history(), []);
+        return;
+      }
       assert.equal(events.at(-1)?.kind, 'end', JSON.stringify(events));
       const uses = events.filter(e => e.kind === 'agent' && e.data.kind === 'tool_use').map(e => e.data);
       assert.ok(uses.some(e => e.name === nativeTool), JSON.stringify(events));

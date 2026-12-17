@@ -5,19 +5,22 @@ import { test } from 'node:test';
 import { decodeSseStream } from '@jini-ai/core/primitives';
 import { actionFixture } from './action-fixture.mjs';
 
-test('antigravity is listed and selectable with no setup step, and a rescan finds it', { timeout: 60_000 }, async t => {
+test('full-only Antigravity stays discoverable with an explicit reason in Settings and the dock', { timeout: 60_000 }, async t => {
   const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT ?? join(homedir(), '.local/share/jenzi-test-scratch/fix-recent');
   const { call, page, isolated, request } = await actionFixture(t, { scratchRoot, sandbox: true });
   const tab = await page();
   const picker = tab.getByRole('button', { name: 'Choose AI runtime' });
   await picker.click();
-  const agy = tab.getByRole('radio', { name: /^(agy|Antigravity) ·/i });
+  const agy = tab.getByRole('radio', { name: /^(agy|Antigravity)/i });
   await agy.waitFor({ state: 'visible' });
-  assert.doesNotMatch(await agy.getAttribute('aria-label'), /needs setup/i);
+  assert.ok(await agy.isDisabled());
+  assert.match(await agy.innerText(), /full CLI access/);
   assert.equal(await tab.getByTestId('agy-setup-approval').count(), 0);
 
   const inventory = await call('agent.inventory', { rescan: true });
-  assert.equal(inventory.find(agent => agent.id === 'antigravity')?.available, true);
+  const detected = inventory.find(agent => agent.id === 'antigravity');
+  assert.equal(detected?.available, true);
+  assert.match(detected.unsupportedReason, /full CLI access/);
   const response = await request('agent.inventory', {}, 'text/event-stream');
   assert.equal(response.status, 200);
   const completed = [];
@@ -29,18 +32,18 @@ test('antigravity is listed and selectable with no setup step, and a rescan find
   assert.ok(calls.some(args => args[0] === '--version'), JSON.stringify(calls));
   assert.ok(calls.some(args => args[0] === 'models'), JSON.stringify(calls));
   await tab.goto(new URL('/settings?tab=agents', tab.url()).href);
-  await tab.getByTestId('jini-agent-select-antigravity').waitFor();
+  await tab.getByText(/Antigravity.*full CLI access/i).first().waitFor();
   assert.equal(await tab.getByTestId('jini-agent-card-opencode').count(), 0);
 });
 
-test('Settings keeps partial CLI discovery visible and saves the late Antigravity effort as its exact model', { timeout: 60_000 }, async t => {
+test('Settings keeps partial CLI discovery visible and saves the late scoped adapter’s effort as its exact model', { timeout: 60_000 }, async t => {
   const fixture = await actionFixture(t, { sandbox: true });
   const page = await fixture.page();
-  // Hold just the last inventory row. Saving and readback stay on the sandbox shell.
+  // Simulate a scoped adapter with effort in its model ID. Hold only the last inventory row. Saving and readback stay on the sandbox shell.
   const agents = [
     { id: 'claude', name: 'Claude Code', available: true, authStatus: 'ok', models: [] },
-    { id: 'codex', name: 'Codex', available: true, authStatus: 'ok', models: [] },
-    { id: 'antigravity', name: 'Antigravity', available: true, authStatus: 'ok',
+    { id: 'hermes', name: 'Hermes', available: true, authStatus: 'ok', models: [] },
+    { id: 'codex', name: 'Codex', available: true, authStatus: 'ok',
       reasoningInModelId: { levels: [{ id: 'low', label: 'Low' }, { id: 'high', label: 'High' }] },
       models: [{ id: 'native-neon-low', label: 'Gemini 4 Neon (Low)' }, { id: 'native-neon-high', label: 'Gemini 4 Neon (High)' }] },
   ];
@@ -68,14 +71,14 @@ test('Settings keeps partial CLI discovery visible and saves the late Antigravit
     };
   }, agents);
   await page.goto(fixture.url + '/settings?tab=agents');
-  await page.getByTestId('jini-agent-select-codex').waitFor();
+  await page.getByTestId('jini-agent-select-hermes').waitFor();
   const pending = page.getByText('Still scanning for local CLIs…', { exact: true });
   await pending.waitFor();
   await page.evaluate(() => window.finishInventory());
   await pending.waitFor({ state: 'hidden' });
   await page.locator('[data-testid="jini-agent-select-claude"][aria-pressed="true"]').waitFor();
-  assert.equal(await page.getByTestId('jini-agent-select-codex').getAttribute('aria-pressed'), 'false');
-  await page.getByTestId('jini-agent-select-antigravity').click();
+  assert.equal(await page.getByTestId('jini-agent-select-hermes').getAttribute('aria-pressed'), 'false');
+  await page.getByTestId('jini-agent-select-codex').click();
   await pending.waitFor({ state: 'hidden' });
   const endpoint = fixture.url + '/api/ai-providers/settings';
   // An async waitForFunction predicate returns a truthy Promise before the debounced save.
@@ -84,17 +87,17 @@ test('Settings keeps partial CLI discovery visible and saves the late Antigravit
     const request = response.request();
     if (response.url() !== endpoint || request.method() !== 'POST') return false;
     const { next } = request.postDataJSON();
-    return next?.localCli?.agentId === 'antigravity' && next.localCli.modelByAgentId?.antigravity === 'native-neon-high';
+    return next?.localCli?.agentId === 'codex' && next.localCli.modelByAgentId?.codex === 'native-neon-high';
   });
-  await page.getByTestId('jini-agent-reasoning-antigravity').selectOption('high');
+  await page.getByTestId('jini-agent-reasoning-codex').selectOption('high');
   const receipt = await saved;
   assert.equal(receipt.status(), 200);
   assert.ok((await receipt.json()).includes('localCli.model'));
   const exactSelection = ({ mode, localCli }) => {
     assert.equal(mode, 'local-cli');
-    assert.equal(localCli.agentId, 'antigravity');
-    assert.equal(localCli.modelByAgentId?.antigravity, 'native-neon-high');
-    assert.equal(localCli.reasoningByAgentId?.antigravity, undefined);
+    assert.equal(localCli.agentId, 'codex');
+    assert.equal(localCli.modelByAgentId?.codex, 'native-neon-high');
+    assert.equal(localCli.reasoningByAgentId?.codex, undefined);
   };
   const persisted = await fetch(endpoint, { headers: { ...fixture.sessionHeaders(), origin: fixture.url } });
   assert.equal(persisted.status, 200);
@@ -108,13 +111,13 @@ test('Settings keeps partial CLI discovery visible and saves the late Antigravit
   exactSelection(await hydration.json());
   const dock = fresh.getByRole('complementary', { name: 'Assistant' });
   const picker = dock.getByRole('button', { name: 'Choose AI runtime' });
-  await picker.and(dock.getByTitle(/Antigravity · Gemini 4 Neon \(High\)$/)).waitFor();
+  await picker.and(dock.getByTitle(/Codex · Gemini 4 Neon \(High\)$/)).waitFor();
   await dock.getByRole('button', { name: /^Model: Gemini 4 Neon \(High\)$/ }).waitFor();
   assert.equal(await dock.getByRole('button', { name: /^Reasoning:/ }).count(), 0);
   await fresh.close();
   await page.goto(fixture.url + '/settings?tab=agents');
   await pending.waitFor();
   await page.evaluate(() => window.finishInventory(false));
-  await page.getByText('Unavailable on this machine · Antigravity', { exact: true }).waitFor();
-  assert.equal(await page.getByTestId('jini-agent-select-antigravity').isDisabled(), true);
+  await page.getByText('Unavailable on this machine · Codex', { exact: true }).waitFor();
+  assert.equal(await page.getByTestId('jini-agent-select-codex').isDisabled(), true);
 });

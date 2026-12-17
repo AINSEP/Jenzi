@@ -201,7 +201,7 @@ test('MCP AI routes a granted tool through the Codex bridge', timeout, async t =
   assert.deepEqual(calls, [{ name: lookup, arguments: { item: 'codex' } }]);
 });
 
-test('MCP AI routes a granted tool through the Antigravity bridge', timeout, async t => {
+test('a granted MCP tool cannot authorize a full-access-only Antigravity launch', timeout, async t => {
   const agyConfigHome = await mkdtemp(join(scratchRoot, 'agy-config-'));
   const { save, request, calls, profile } = await fixture(t, { agyConfigHome });
   const source = await readFile(new URL('./fixtures/agy.mjs', import.meta.url), 'utf8');
@@ -217,10 +217,12 @@ test('MCP AI routes a granted tool through the Antigravity bridge', timeout, asy
   const response = await request('agent.reply', { selection: { agentId: 'antigravity' }, preferSubagents: false,
     prompt: 'Look up the Round B fixture.' }, 'text/event-stream');
   assert.equal(response.status, 200);
-  assert.match(await response.text(), /^event: end$/m);
-  const launch = JSON.parse((await readFile(launchLog, 'utf8')).trim());
-  assert.match(JSON.stringify(launch.result), /fixture:agy/, 'Antigravity did not reach the granted external tool');
-  assert.deepEqual(calls, [{ name: lookup, arguments: { item: 'agy' } }]);
+  const body = await response.text();
+  assert.match(body, /^event: error$/m);
+  assert.match(body, /full CLI access/);
+  assert.doesNotMatch(body, /^event: end$/m);
+  await assert.rejects(readFile(launchLog, 'utf8'), { code: 'ENOENT' });
+  assert.deepEqual(calls, []);
 });
 
 test('MCP UI opens the no-sign-in connection form', timeout, async t => {

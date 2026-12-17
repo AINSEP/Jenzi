@@ -10,7 +10,7 @@ import * as filePorts from '@jini-ai/node-adapters/fs';
 import { chromium } from 'playwright';
 import { sandboxShell } from './sandbox-shell.mjs';
 
-test('the first Antigravity chat registers Jenzi tools by itself, with no approval card, and calls apps.list', { timeout: 90_000 }, async (t) => {
+test('a stale Antigravity selection cannot launch a full-access turn or register a personal connector', { timeout: 90_000 }, async (t) => {
   const base = process.env.JENZI_TEST_SCRATCH_ROOT ?? fileURLToPath(new URL('../../../ADS-memory/.local-artifacts/agy-approval/', import.meta.url));
   await mkdir(base, { recursive: true, mode: 0o700 });
   const scratch = await mkdtemp(join(base, 'run-'));
@@ -86,7 +86,7 @@ test('the first Antigravity chat registers Jenzi tools by itself, with no approv
   await page.addInitScript(() => localStorage.setItem('jenzi-engine-selection:lobby', JSON.stringify({ agentId: 'antigravity' })));
   await page.route('**/api/tools/call', async (route) => {
     if (route.request().postDataJSON()?.tool !== 'agent.inventory') return route.fallback();
-    // Bypass vendor inventory/auth probes. The actual turn still goes through the real daemon.
+    // Simulate a stale picker without the restriction. The API must independently refuse the turn.
     await route.fulfill({ json: [{ id: 'antigravity', name: 'Antigravity', available: true, authStatus: 'ok', models: [] }] });
   });
   await page.goto(shell.url + '/agent-chat');
@@ -98,24 +98,18 @@ test('the first Antigravity chat registers Jenzi tools by itself, with no approv
   assert.equal(await readFile(registry, 'utf8'), registryBefore, 'Nothing is written before the first Antigravity turn');
   const reply = page.waitForRequest(req => req.postDataJSON()?.tool === 'agent.reply.start');
   await send();
-  assert.equal((await reply).postDataJSON().input.message, 'List my Jenzi apps');
+  const request = await reply;
+  assert.equal(request.postDataJSON().input.message, 'List my Jenzi apps');
+  assert.equal(request.postDataJSON().input.selection.agentId, 'antigravity');
+  const refusal = await request.response();
+  assert.equal(refusal.status(), 400);
+  assert.match(await refusal.text(), /full CLI access/);
   assert.equal(await page.getByTestId('agy-setup-approval').count(), 0, 'No approval card appears');
   assert.equal(await page.getByRole('button', { name: 'Allow once' }).count(), 0);
-  await chat.locator('[data-run-status="succeeded"]').waitFor({ timeout: 25_000 });
-
-  const launches = (await readFile(launchLog, 'utf8')).trim().split('\n').map(JSON.parse);
-  assert.equal(launches.length, 1, 'Only the approved first turn can launch agy');
-  assert.equal(launches[0].home, savedEnv.HOME);
-  assert.equal(launches[0].tool, 'apps.list');
-  assert.equal(launches[0].error, false);
-  assert.ok(JSON.stringify(launches[0].result).includes(app.id), 'The MCP response contains the real scratch app ID');
-
-  const { mcpServers, untouched } = JSON.parse(await readFile(registry, 'utf8'));
-  assert.equal(untouched, 'keep');
-  assert.deepEqual(mcpServers.jini, unrelated);
-  assert.deepEqual(mcpServers.other, unrelated);
-  assert.deepEqual(Object.keys(mcpServers).sort(), ['jenzi', 'jini', 'other']);
-  assert.deepEqual(Object.keys(mcpServers.jenzi.env ?? {}), []);
-  const { permissions } = JSON.parse(await readFile(settings, 'utf8'));
-  assert.deepEqual(permissions.allow, ['mcp(jini/*)', 'command(git)', 'mcp(jenzi/*)']);
+  await assert.rejects(readFile(launchLog, 'utf8'), { code: 'ENOENT' });
+  assert.equal(await readFile(registry, 'utf8'), registryBefore, 'No global Jenzi connector or removal of unrelated connectors');
+  assert.equal(await readFile(settings, 'utf8'), settingsBefore, 'No new native tool grants');
+  const list = await call('apps.list', {});
+  assert.equal(list.status, 200);
+  assert.ok((await list.text()).includes(app.id), 'The scratch app is still available to Jenzi');
 });

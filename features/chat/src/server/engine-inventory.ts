@@ -18,9 +18,9 @@ export async function resolveLocalAgentId(saved: string | null, inventory: () =>
   return saved ?? (await inventory()).find(row => row.available && !row.unsupportedReason)?.id;
 }
 
-/** Only the reviewed run-scoped bridges can enforce a read-only lobby or repair. */
+/** Creating an app, editing one and repairing a preview all require a scoped bridge. */
 export function canRunBoundedChat(def: RuntimeAgentDef | null) {
-  return !!def?.supportsNativeToolAccess && def.mcpHttp === true &&
+  return !!def?.supportsNativeToolAccess && !def.fullCliAccessOnly && def.mcpHttp === true &&
     (def.externalMcpInjection === 'claude-mcp-json' || def.externalMcpInjection === 'codex-toml');
 }
 
@@ -28,9 +28,9 @@ export function canRunBoundedChat(def: RuntimeAgentDef | null) {
 export function unsupportedReason(def: RuntimeAgentDef | null): string | undefined {
   if (!def) return 'This CLI has no registered Jini adapter.';
   if (!runtimeSupportsExternalTools({ def }) && !def.mcpHttp) return 'This CLI cannot connect to the Jenzi tool bridge.';
-  // These paths have separate profile admission and explicit bridge setup respectively.
-  if (def.id === opencodeEngineId || (def.id === 'antigravity' && def.externalMcpInjection === 'env-passthrough')) return;
-  if (!def.supportsNativeToolAccess || def.fullCliAccessOnly) return 'This adapter cannot enforce Jenzi’s native tool permissions.';
+  if (def.id === opencodeEngineId) return; // Separately gated disposable evaluation profile.
+  if (def.fullCliAccessOnly) return 'This adapter requires full CLI access and cannot enforce Jenzi’s app permissions. Choose a scoped CLI or a hosted provider.';
+  if (!def.supportsNativeToolAccess) return 'This adapter cannot enforce Jenzi’s native tool permissions.';
   if (!canRunBoundedChat(def)) return 'This adapter has no verified run-scoped Jenzi tool bridge.';
 }
 
@@ -55,7 +55,8 @@ function registration(def: RuntimeAgentDef): DetectedAgent {
 }
 
 /** Jini 0.7.20's stream hook replaces the whole probe. Reuse its launch resolution, subprocess
- * scheduler and auth/catalog ports. Unsupported CLIs stop at a local version check. */
+ * scheduler and auth/catalog ports. Keep the existing full-CLI adapter's model discovery
+ * separate from chat admission, which must never register Jenzi in its global settings. */
 function nativeProbe(runtime: NativeAgentRuntime): Probe {
   return async ({ def, configuredEnv, amrProfileResolver }, { context, force, deps }) => {
     const row = registration(def);
@@ -75,7 +76,9 @@ function nativeProbe(runtime: NativeAgentRuntime): Probe {
         return null;
       });
     if (version) runtime.state.cliVersions.set(key, version);
-    if (unsupportedReason(def)) return { ...row, available: true, version };
+    if (unsupportedReason(def) && !(def.fullCliAccessOnly && def.externalMcpInjection === 'env-passthrough')) {
+      return { ...row, available: true, version };
+    }
     if (force) {
       runtime.state.capabilityProbes.delete(key);
       runtime.state.capabilities.delete(def.id);

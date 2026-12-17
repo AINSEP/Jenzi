@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -146,9 +146,46 @@ test('the subagent preference cannot restore host command or personal connector 
         { id, supportsNativeToolAccess: true, supportsSubagents: true });
       assert.equal(options.nativeToolAccess, false, id);
       assert.equal(options.cliParity, false, id);
-      for (const key of ['shell', 'fileWrite', 'workflows', 'userMcp', 'loginEnvironment', 'userSettings', 'subagents']) {
+      for (const key of ['shell', 'fileWrite', 'workflows', 'loginEnvironment', 'userSettings', 'subagents', 'web']) {
         assert.equal(options.nativeCapabilities[key], false, id + ' still permits ' + key);
       }
+      // Codex's separate home staging below enforces the MCP boundary instead.
+      assert.equal(options.nativeCapabilities.userMcp, id === 'codex');
     }
   }
+});
+
+test('fresh and resumed Codex see the staged Jenzi bridge without the owner’s MCP servers or settings', timeout, async t => {
+  const fx = await actionFixture(t, { sandbox: true, probeCodex: true });
+  const home = join(fx.scratch, 'codex-home');
+  const personal = 'model = "fixture-private-model"\n[mcp_servers.owner_fixture]\ncommand = "fixture-private-server"\n';
+  await writeFile(join(home, 'config.toml'), personal);
+  const binary = join(fx.scratch, 'bin', 'codex');
+  const script = await readFile(binary, 'utf8');
+  const marker = 'record({ roster: await listMcpRoster';
+  assert.equal(script.split(marker).length, 2);
+  await writeFile(binary, script.replace(marker, `
+    const isolated = process.env.CODEX_HOME !== ${JSON.stringify(home)};
+    if (!isolated || config.includes('fixture-private-') || Object.keys(servers).join() !== 'jini') {
+      throw new Error('Expected the app-private Codex config with only the Jenzi bridge');
+    }
+    const locked = [
+      'sandbox_mode="read-only"', 'features.shell_tool=false', 'features.unified_exec=false',
+      'features.code_mode=false', 'features.apply_patch_freeform=false', 'features.multi_agent=false',
+      'features.collab=false', 'features.plugins=false', 'features.apps=false',
+      'features.skill_mcp_dependency_install=false', 'skills.include_instructions=false',
+    ].every(arg => args.includes(arg));
+    record({ lockedLaunch: true, resume: args.includes('resume'), locked, roster: await listMcpRoster`));
+  const { id: appId } = await fx.call('apps.create', { name: 'Staged bridge', platform: 'react' });
+  const { id: threadId } = await fx.call('chat.create', { appId });
+  const first = randomUUID();
+  for (const previousReplyId of [undefined, first]) {
+    const roster = await fx.probe('codex', 'Inspect this app.', {
+      appId, threadId, previousReplyId, replyId: previousReplyId ? randomUUID() : first,
+    });
+    assert.deepEqual(Object.keys(roster), ['jini']);
+  }
+  const launches = (await fx.log()).filter(row => row.lockedLaunch);
+  assert.deepEqual(launches.map(row => [row.resume, row.locked]), [[false, true], [true, true]]);
+  assert.equal(await readFile(join(home, 'config.toml'), 'utf8'), personal);
 });

@@ -610,7 +610,7 @@ test('legacy migration only clears a snapshot it has durably imported', async (t
   assert.deepEqual(defects, []);
 });
 
-test('multi-agent defaults on and the gear toggle changes engine launch policy', async (t) => {
+test('the multi-agent preference persists without granting native tools or subprocesses', async (t) => {
   const { page, id } = await workspace(t);
   const settings = dock(page).getByRole('button', { name: 'Settings', exact: true });
   await settings.click();
@@ -649,10 +649,13 @@ test('multi-agent defaults on and the gear toggle changes engine launch policy',
     const end = args.findIndex((arg, index) => index > start && arg.startsWith('-'));
     return args.slice(start + 1, end < 0 ? undefined : end);
   };
-  for (const run of [runs[0], runs[2]]) assert.deepEqual(denied(run), []);
-  assert.deepEqual(denied(runs[1]).sort(), ['Agent', 'Task']);
-  for (const { args } of runs) {
-    assert.equal(args[args.indexOf('--permission-mode') + 1], 'bypassPermissions', 'The toggle must not reduce other native access');
+  for (const run of runs) {
+    assert.deepEqual(denied(run).sort(), denied(runs[0]).sort());
+    for (const tool of ['Agent', 'Task', 'Bash', 'Edit', 'Write', 'Read', 'Glob', 'Grep', 'Skill', 'WebFetch']) {
+      assert.ok(denied(run).includes(tool), tool + ' was restored by the dock preference');
+    }
+    assert.ok(!run.args.includes('bypassPermissions'));
+    assert.ok(run.args.includes('--strict-mcp-config') && run.args.includes('mcp__jini__*'));
   }
 
   for (const runtimeContext of [{ cwd: chosen }, { cwd: chosen, resumeSessionId: randomUUID() }]) {
@@ -663,7 +666,8 @@ test('multi-agent defaults on and the gear toggle changes engine launch policy',
     assert.deepEqual(on, off);
     for (const option of ['features.multi_agent=false', 'features.collab=false', 'features.shell_tool=false',
       'features.apply_patch_freeform=false', 'sandbox_mode="read-only"']) assert.ok(on.includes(option), option);
-    assert.ok(!on.includes('features.skills=false'));
+    for (const option of ['features.plugins=false', 'features.apps=false', 'features.skill_mcp_dependency_install=false',
+      'skills.include_instructions=false', 'skills.bundled.enabled=false']) assert.ok(on.includes(option), option);
     if (!runtimeContext.resumeSessionId) assert.equal(on[on.indexOf('--add-dir') + 1], chosen);
   }
 });
