@@ -90,3 +90,11 @@ Fix:
 - TypeScript web starter: main.tsx and App.tsx.
 - The code check flags a flat core/ with several features, hook files outside hooks.ts, and .jsx in a TS app.
 - Real-AI test: grow a one-feature app with a second feature, and expect core/<feature>/hooks.ts.
+**Update: why Orc-BASH wasn't followed** (checked against Pass Around's run frames in chat-history.sqlite):
+- Pass Around started phone-only, so its first four runs got the `expo` guides: how-jenzi-works, software-engineering and expo-rn. The React plugin wasn't included. Only the add-web-face run got `react`.
+- The `expo` guide set (agent-guidance.ts:54-61) leaves out `react/frontend-react-orcbash` on purpose. That 205-line skill is the only one with concrete Orc-BASH layers and folders. The phone app got just `software-engineering/orc-bash`, 18 lines, which says it is "an optional specialization … not a default folder structure". That contradicts the owner rule.
+- The same turn also got `expo-rn/expo-project-structure`, which sets a different layout (src/screens, components, a shared hooks/ folder, tests next to files), and the how-jenzi-works faces rule. That makes three layouts, and none of them is a concrete Orc-BASH one for phones. The model mixed them.
+- The web face, added later with the React guide, copied the existing flat layout as .jsx.
+Fix (Jini + Jenzi):
+- Jini: an Orc-BASH skill for React Native or Expo (or a platform-neutral section in frontend-react-orcbash without the react-dom parts). Also drop the "optional, not a default" wording from software-engineering/orc-bash for apps that choose Orc-BASH.
+- Jenzi: give phone apps that skill, and stop giving expo-project-structure's folder layout to faces apps.
