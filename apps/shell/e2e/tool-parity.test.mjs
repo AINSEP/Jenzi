@@ -87,7 +87,6 @@ test('assistant phone controls are workspace-scoped while the raw QR stream stay
   assert.deepEqual(parity['workspace.phone_panel'], { tool: 'workspace.phone_qr' });
   assert.deepEqual(parity['workspace.phone_control'], { tool: 'workspace.phone_control' });
   assert.ok(engineToolCatalog(true).some(({ tool }) => tool === 'workspace.phone_control'));
-  assert.ok(!engineToolCatalog(false).some(({ tool }) => tool === 'workspace.phone_control'));
   assert.ok(![...engineToolCatalog(false), ...engineToolCatalog(true)].some(({ tool }) => tool === operation),
     `${operation} must not be a delegated tool`);
   assert.equal(parity[operation]?.exempt, 'owner-input', `${operation} is missing the owner-only parity exemption`);

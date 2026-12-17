@@ -264,13 +264,15 @@ test('adding a phone to a web app gets both Expo UI guides before the first edit
 // Owner 12-10: the rules that left the chat prompt must still reach the agent through the guide and the tools.
 test('the Jenzi guide and tool descriptions carry the landing and tool rules moved out of the prompt', async () => {
   const guide = new URL('../server/guides/how-jenzi-works/', import.meta.url);
-  assert.equal(JSON.parse(await readFile(new URL('plugin.json', guide), 'utf8')).version, '1.12.16');
+  assert.equal(JSON.parse(await readFile(new URL('plugin.json', guide), 'utf8')).version, '1.12.17');
   const skill = await readFile(new URL('skills/how-jenzi-works/SKILL.md', guide), 'utf8');
   assert.doesNotMatch(skill, /in Ship|Ship form|Build, Design, Preview/);
   const chat = await readFile(new URL('skills/how-jenzi-works/references/app-chat.json', guide), 'utf8');
   assert.match(JSON.parse(chat).tools['shipping.connect'], /Secrets/);
   assert.match(skill, /workspace\.check_code[\s\S]*current revision/);
   assert.match(skill, /workspace\.run_tests[\s\S]*explicit owner approval/);
+  assert.match(skill, /workspace\.phone_control[\s\S]*capture/);
+  assert.match(skill, /workspace\.phone_qr.*without.*approval/);
   // Jini 12-10: until the playbook template ships, the guide is the playbook: how Jenzi works, a routing table, then pitfalls with causes.
   const sections = ['## How Jenzi works', '## Routing table', '## Pitfalls'].map(heading => skill.indexOf(`\n${heading}\n`));
   assert.ok(sections.every((at, n) => at > 0 && (!n || at > sections[n - 1])), 'The guide needs How Jenzi works, Routing table and Pitfalls sections, in that order');

@@ -125,7 +125,7 @@ for (const transport of ['inspector', 'bridge']) {
     { timeout: 105_000 }, async t => {
       const fx = await phoneDev(t, { source: phoneSource });
       const { cwd, port } = await fx.start();
-      const bridge = transport === 'bridge' ? await connectBridge(t, { cwd, port, standalone: true }) : undefined;
+      const bridge = transport === 'bridge' ? await connectBridge(t, { cwd, port }) : undefined;
       if (bridge) {
         assert.equal(bridge.receipt.message, 'Missing trolley price');
         assert.equal(bridge.receipt.hasStack, true);
@@ -171,9 +171,10 @@ test('the app assistant sees live phone errors, captures one device as an image 
   { timeout: 120_000 }, async t => {
     const fx = await phoneDev(t, { source: phoneSource });
     const { cwd, port } = await fx.start();
-    const bridge = await connectBridge(t, { cwd, port, standalone: true });
+    const bridge = await connectBridge(t, { cwd, port });
     // Expo Go can report a failure before the assistant connects, with no inspector attached.
     assert.equal(bridge.receipt.message, 'Missing trolley price');
+    await fx.panel.getByRole('alert').filter({ hasText: 'Missing trolley price' }).waitFor({ timeout: 15_000 });
     const logs = { toolId: 'workspace.phone_logs', input: {}, read: true };
     const control = input => ({ toolId: 'workspace.phone_control', input });
     const sessionId = '$step0.sessionId';
@@ -214,13 +215,17 @@ test('the app assistant sees live phone errors, captures one device as an image 
     while (!bridge.commands.some(packet => packet.method === 'reload')) await delay(25, undefined, { signal: deadline });
     assert.equal(bridge.commands.filter(packet => packet.method === 'reload').length, 1);
 
-    const other = await fx.call('apps.create', { name: 'Unrelated phone', platform: 'expo', phoneStarter: true });
-    const tab = await fx.page('/workspace?app=' + other.id + '&tab=code');
-    const foreign = await fx.send(tab, [
+    const outside = [
       control({ action: 'capture', sessionId: output.sessionId, target: output.devices[0].id }),
       control({ action: 'reload', sessionId: output.sessionId }),
-      logs,
-    ]);
+    ];
+    // A lobby can discover app tools in advance but cannot use them before binding a workspace.
+    const lobby = await fx.page('/chat');
+    const unbound = await fx.send(lobby, outside, 'Try controlling a phone without an active workspace.');
+    for (const result of unbound.results) assert.ok(result.isError || /denied/i.test(JSON.stringify(result)));
+    const other = await fx.call('apps.create', { name: 'Unrelated phone', platform: 'expo', phoneStarter: true });
+    const tab = await fx.page('/workspace?app=' + other.id + '&tab=code');
+    const foreign = await fx.send(tab, [...outside, logs]);
     assert.equal(foreign.results[0].isError, true);
     assert.equal(foreign.results[1].isError, true);
     assert.doesNotMatch(toolOutput(foreign.results[2], logs.toolId).logs, /trolley|calculateSubtotal/i);
