@@ -56,6 +56,29 @@ test('only bounded mono audio from the owner browser reaches the local WAV trans
   assert.deepEqual(calls, [Buffer.from(encodeMonoWav({ samples, sampleRate: 16_000 }))]);
 });
 
+test('a first speech request can reach macOS consent while denial and missing language assets stay blocked', options, async t => {
+  let reason = 'speech-recognition-not-authorized:not-determined';
+  let transcriptions = 0;
+  const speechPort = {
+    async isAvailable() { return { available: false, reason }; },
+    async transcribe() { transcriptions++; return { text: 'after consent', elapsedMs: 1 }; },
+  };
+  const fx = await actionFixture(t, { ...sandbox, shellOptions: { speechPort } });
+  const tab = await browserTab(fx);
+  const post = data => tab.context().request.post(fx.url + endpoint, { headers: headers(fx.url), data });
+  const check = async () => (await (await post({ action: 'availability' })).json()).available;
+  const recording = audio(Float32Array.of(.25, -.25));
+  assert.equal(await check(), true);
+  assert.equal(transcriptions, 0, 'An availability probe must never request consent');
+  assert.equal((await post(recording)).status(), 200);
+  for (reason of ['speech-recognition-not-authorized:denied', 'speech-recognition-not-authorized:restricted',
+    'on-device-recognition-unavailable', 'no-recognizer-for-locale']) {
+    assert.equal(await check(), false);
+    assert.equal((await post(recording)).status(), 503);
+  }
+  assert.equal(transcriptions, 1);
+});
+
 test('browser push to talk stages one local transcript and discards late microphone permission', options, async t => {
   const calls = [];
   const speechPort = {
