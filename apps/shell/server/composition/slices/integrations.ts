@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { integrationsClock, integrationsWorkspaceId, type openIntegrationsStore, type bindMcpFederation } from '@jenzi/integrations';
+import { integrationsClock, integrationsWorkspaceId, McpEndpointUnavailable, type openIntegrationsStore, type bindMcpFederation } from '@jenzi/integrations';
 import { integrationsToolRegistrations } from '@jenzi/integrations/tools';
 import { externalMcpListRoute } from '@jini-ai/cms/admin-http/routes/external-mcp/list';
 import { externalMcpPutRoute } from '@jini-ai/cms/admin-http/routes/external-mcp/put';
@@ -51,7 +51,14 @@ export function bindIntegrations({ origin, ownerId, observability, store, federa
     } }, deps, host }));
   }
   mount(externalMcpListRoute, { workspaceId, listServers: store.list, describeOwnership });
-  mount(externalMcpPutRoute, { workspaceId, saveServer: store.save, describeOwnership,
+  mount(externalMcpPutRoute, { workspaceId, describeOwnership,
+    async saveServer(input) {
+      try { return await store.save(input); }
+      catch (error) {
+        if (error instanceof McpEndpointUnavailable) rejectRoute({ status: 502, code: 'MCP_UNREACHABLE', error: error.message });
+        throw error;
+      }
+    },
     notifyRosterChanged: federation.notify,
     isToolAccessLoweringError: (input): input is { err: ToolAccessLoweringError } => input.err instanceof ToolAccessLoweringError,
     isValidationError: (input): input is { err: ExternalMcpValidationError } => input.err instanceof ExternalMcpValidationError,

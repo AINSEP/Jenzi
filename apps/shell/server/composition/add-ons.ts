@@ -16,7 +16,7 @@ export function bindLocalIntegrations({ dataDir, origin, ownerId, observability,
   skills: Parameters<typeof attachInstalledSkills>[0]; guidance?: Parameters<typeof attachInstalledSkills>[4]; testOrigin?: string;
 }) {
   // HTTP, UI and delegated tool admission all use the same live store and federation.
-  const store = openIntegrationsStore(dataDir);
+  const store = openIntegrationsStore(dataDir, testOrigin);
   const installedSkills = attachInstalledSkills(skills, ownerId, observability.reporter, { store, testOrigin }, guidance);
   const integrations = bindIntegrations({ origin, ownerId, observability, store, federation: installedSkills.federation });
   return { integrations, installedSkills, closeIntegrationsStore: () => store.close() };
