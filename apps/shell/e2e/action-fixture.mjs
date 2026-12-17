@@ -105,6 +105,10 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     });
     if (prepareContext) await prepareContext(context);
     else await bindShellSession(context, session);
+    return contextPage(context, route, navigationOptions);
+  }
+  // Additional tabs share the browser connection pool, cookies and origin storage.
+  async function contextPage(context, route, navigationOptions) {
     const tab = await context.newPage();
     if (selectFixtureModel) {
       // Same deterministic inventory as the AI Providers browser fixture. Agent replies
@@ -208,6 +212,7 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     shell = await start();
   }
   return { ...session, profile, scratch, isolated, call, request, page, turn, send, probe, restartShell, log,
+    sibling: (tab, route, options) => contextPage(tab.context(), route, options),
     memoryPreviews: () => shell.memoryPreviews() };
 }
 
