@@ -86,6 +86,7 @@ test('Trash restores apps, boards and screens and gates an agent’s permanent d
   assert.equal((await call('design.board.open', { id, boardId })).screens.length, 1);
   await tab.goto(url + '/apps');
   await tab.getByRole('button', { name: 'Move app to Trash' }).click();
+  await tab.getByRole('alertdialog', { name: /Trash fixture/ }).getByRole('button', { name: 'Move to Trash', exact: true }).click();
   await tab.getByRole('link', { name: 'Trash fixture', exact: true }).waitFor({ state: 'detached' });
   await tab.goto(url + '/trash');
   await restore('Trash fixture');
@@ -141,6 +142,7 @@ test('Trash detaches the React preview already running in another window', { tim
   const apps = await page('/apps');
   const app = apps.getByRole('link', { name, exact: true });
   await app.locator('..').getByRole('button', { name: 'Move app to Trash' }).click();
+  await apps.getByRole('alertdialog', { name: /Live React removal fixture/ }).getByRole('button', { name: 'Move to Trash', exact: true }).click();
   await app.waitFor({ state: 'detached' });
   await frame.waitFor({ state: 'detached' });
   assert.equal((await call('workspace.preview', { id })).artifact, null);

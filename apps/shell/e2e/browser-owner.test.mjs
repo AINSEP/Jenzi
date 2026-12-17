@@ -44,6 +44,7 @@ test('a locked browser can reveal and mask draft credentials and saves them writ
   const page = await browserTab(fx, '/secrets');
   const value = 'synthetic-' + randomUUID();
   const field = page.getByLabel('Secret value', { exact: true });
+  await page.getByLabel('Scope', { exact: true }).selectOption({ label: 'Jenzi (all projects)' });
   await page.getByLabel('Secret name', { exact: true }).fill('BROWSER_TEST');
   await field.fill(value);
   for (const [action, type] of [['Show', 'text'], ['Hide', 'password']]) {

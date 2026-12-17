@@ -67,6 +67,7 @@ test('Secrets are write-only in the UI, scoped to app or project and require age
     await tab.getByLabel('Secret value', { exact: true }).fill(value);
     await tab.getByRole('button', { name: 'Save secret', exact: true }).click();
   }
+  await tab.getByLabel('Scope', { exact: true }).selectOption({ label: 'Jenzi (all projects)' });
   await tab.getByRole('button', { name: 'Add value', exact: true }).click();
   await tab.getByLabel('Field name 1', { exact: true }).fill('region');
   await tab.getByLabel('Field value 1', { exact: true }).fill('extra-private-91bd');
@@ -108,7 +109,8 @@ test('Secrets are write-only in the UI, scoped to app or project and require age
   await tab.getByRole('row', { name: /PROJECT_TOKEN/ }).waitFor();
   await tab.getByRole('button', { name: 'Toggle assistant' }).click();
   if (process.env.JENZI_TEST_SCRATCH_ROOT) await tab.screenshot({ path: join(process.env.JENZI_TEST_SCRATCH_ROOT, 'secrets.png') });
-  await tab.getByRole('row', { name: /PROJECT_TOKEN/ }).getByRole('button', { name: 'Delete', exact: true }).click();
+  await tab.getByRole('row', { name: /PROJECT_TOKEN/ }).getByRole('button', { name: /Delete.*PROJECT_TOKEN.*Secret fixture/ }).click();
+  await tab.getByRole('alertdialog', { name: /Delete.*PROJECT_TOKEN/ }).getByRole('button', { name: 'Delete', exact: true }).click();
   await tab.getByRole('row', { name: /PROJECT_TOKEN/ }).waitFor({ state: 'detached' });
   assert.deepEqual(await call('secrets.list', {}), []);
 });

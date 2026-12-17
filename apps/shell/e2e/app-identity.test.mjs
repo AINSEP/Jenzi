@@ -47,7 +47,7 @@ test('Move app to Trash names the selected copy, Cancel preserves both, and conf
   const { fx, first, second, apps } = await duplicates(t);
   const tab = await browserTab(fx, '/apps');
   const move = card(tab, second).getByRole('button', { name: new RegExp('Move.*Trash.*' + title + '.*' + shortId(second), 'i') });
-  const dialog = tab.getByRole('dialog', { name: /trash/i });
+  const dialog = tab.getByRole('alertdialog', { name: /trash/i });
   await move.click({ timeout: 10_000 });
   await dialog.waitFor();
   assert.match(await dialog.innerText(), label(second));

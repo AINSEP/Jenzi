@@ -148,7 +148,7 @@ test('Replace clears a stale Add error and Delete names and confirms only the se
   assert.ok(await field.inputValue() === '');
   await form.getByRole('button', { name: 'Cancel' }).click();
   const remove = row.getByRole('button', { name: new RegExp('Delete.*' + key + '.*' + app.name, 'i') });
-  const dialog = tab.getByRole('dialog', { name: /delete/i });
+  const dialog = tab.getByRole('alertdialog', { name: /delete/i });
   await remove.click();
   await dialog.waitFor();
   assert.match(await dialog.innerText(), new RegExp(key));
