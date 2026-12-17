@@ -62,7 +62,8 @@ function nativeProbe(runtime: NativeAgentRuntime): Probe {
     const row = registration(def);
     const launch = runtime.resolveAgentLaunch({ def }, { configuredEnv });
     if (!launch.selectedPath || !launch.launchPath) return row;
-    const baseEnv = { ...runtime.hostEnv, ...def.env };
+    // Claude's default background-task timeout has no role in a discovery probe.
+    const baseEnv = def.id === 'claude' ? runtime.hostEnv : { ...runtime.hostEnv, ...def.env };
     const env = applyAgentLaunchEnv({ launch, env: spawnEnvForAgent({ agentId: def.id, baseEnv }, { configuredEnv }) },
       { appendPathDirs: userToolchainBinDirs({}, { state: runtime.state, env: runtime.hostEnv }) });
     const key = def.id + '\0' + launch.launchPath;
@@ -104,11 +105,12 @@ function pickerRow(agent: DetectedAgent, def: RuntimeAgentDef | null): AgentInve
     defaultReasoning: def?.defaultReasoning, reasoningInModelId: def?.reasoningInModelId };
 }
 
-export async function scanEngineInventory({ runtime, profile, signal, rescan, onAgent, ambientOpenCodeConfig = [] }: {
+export async function scanEngineInventory({ runtime, profile, signal, rescan, onAgent, ambientOpenCodeConfig = [],
+  evalEnv = runtime.hostEnv }: {
   runtime: NativeAgentRuntime; profile: string; signal: AbortSignal; rescan: boolean;
-  onAgent?: (row: AgentInventory) => void; ambientOpenCodeConfig?: string[];
+  onAgent?: (row: AgentInventory) => void; ambientOpenCodeConfig?: string[]; evalEnv?: NodeJS.ProcessEnv;
 }, { detect = detectAgentsStream, probe = nativeProbe(runtime) }: { detect?: typeof detectAgentsStream; probe?: Probe } = {}) {
-  const admitted = opencodeProfileAdmitted({ profile, env: runtime.hostEnv });
+  const admitted = opencodeProfileAdmitted({ profile, env: evalEnv });
   if (admitted && ambientOpenCodeConfig.length) {
     throw new Error('Ambient OpenCode config overrides are not allowed in the eval: ' + ambientOpenCodeConfig.join(', '));
   }
@@ -116,7 +118,7 @@ export async function scanEngineInventory({ runtime, profile, signal, rescan, on
   // Filter neither the registry nor the stream request. Block before any version, auth or catalog
   // subprocess, and separately exclude cached gated rows from the response.
   const detected = detect({}, { force: rescan, signal, state: runtime.state, env: runtime.hostEnv,
-    configuredEnvByAgent: admitted ? { [opencodeEngineId]: configuredEnvForAgent(opencodeEngineId, runtime.hostEnv) } : {},
+    configuredEnvByAgent: admitted ? { [opencodeEngineId]: configuredEnvForAgent(opencodeEngineId, evalEnv) } : {},
     probeAgent: async (input, options) => allowed(input.def.id) ? probe(input, options) : registration(input.def),
   });
   const scanId = randomUUID();

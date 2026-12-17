@@ -3,14 +3,14 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, realpath, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, sep } from 'node:path';
-import { createAgentRuntimeBindings, createNativeAgentRuntime, assessNativeToolPolicy } from '@jini-ai/agent-runtime';
+import { AGENT_DEFS, agentBinEnvKey, createAgentRuntimeBindings, createNativeAgentRuntime, assessNativeToolPolicy } from '@jini-ai/agent-runtime';
 import type { ResolvedProviderCredential } from '@jini-ai/agent-runtime/providers/credentials';
 import { createToolRegistry, redactSecrets, type ToolRegistry, type ToolRegistration } from '@jini-ai/core';
 import { pathContains } from '@jini-ai/core/primitives';
 import type { ChatMessage } from '@jini-ai/chat/core';
 import { translateRunAgentPayload } from '@jini-ai/chat/core/run-events';
 import type { AgentEvent } from '@jini-ai/core/contracts/site/chat-core';
-import { createToolExecutor } from '@jini-ai/daemon';
+import { createToolExecutor, selectAgentExecutorHostEnv } from '@jini-ai/daemon';
 import { createAssistantHost, type ApprovedAttachments, type AssistantHost, type AssistantHostRequired } from '@jini-ai/daemon/host';
 import { selectRunHistoryPrompt } from '@jini-ai/daemon/run-start-decisions';
 import { createJsonConversationStore } from '@jini-ai/daemon/host/store/json';
@@ -80,11 +80,19 @@ type AttemptTiming = { mode: 'fresh' | 'resume'; agentId: EngineId; runId?: stri
   completionAt?: number; onProgress: () => void; onEvent: (event: AgentEvent) => void; nativeChild?: NativeChild };
 type NativeChild = { pid?: number; label: string; exited: () => boolean; join: (timeoutMs: number) => Promise<NativeJoin> };
 
-// Discovery and final spawn build different environments. Remove deploy credentials and
-// command hooks at both boundaries while retaining the selected CLI's own authentication.
-function scopedCliEnv<T extends string | undefined>(source: Readonly<Record<string, T>>) {
-  const privateKey = /^(?:GH_|GITHUB_|GIT_|GLAB_|GITLAB_|SSH_|CLOUDFLARE_|CF_|WRANGLER_|VERCEL_|NETLIFY_|AWS_|AZURE_|GOOGLE_APPLICATION_CREDENTIALS$|FIREBASE_|SUPABASE_|EXPO_TOKEN$|NPM_TOKEN$|NODE_AUTH_TOKEN$|NODE_OPTIONS$|BASH_ENV$|ENV$|DYLD_|LD_PRELOAD$)/i;
-  return Object.fromEntries(Object.entries(source).filter(([key]) => !privateKey.test(key)));
+// Jini's discovery probes run before the executor applies its own launch policy.
+// Snapshot only executable resolution and installed CLI profile locations here.
+const discoveryNames = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GEMINI_CLI_HOME', 'VELA_OPENCODE_BIN',
+  'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME',
+  ...AGENT_DEFS.map(({ id }) => agentBinEnvKey({ agentId: id })).filter(key => key !== null)];
+
+// Preserve only the selected adapter's staged profile and bridge settings. Credentials for
+// hosted turns never enter this port, and OpenCode's isolated key is added after selection.
+function adapterNames(id?: string) {
+  if (id === 'codex') return ['CODEX_HOME', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'OPENAI_BASE_URL'];
+  if (id === 'claude') return ['CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL'];
+  if (id === opencodeEngineId) return ['OPENCODE_CONFIG_CONTENT', 'OPENCODE_DISABLE_PROJECT_CONFIG'];
+  return [];
 }
 
 function isInsideRepo(repo: string, target: string) {
@@ -131,19 +139,18 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     ownerApprovalInstruction,
     guideInstruction,
   ].join(' ');
-  const env = scopedCliEnv(process.env);
-  delete env.CLAUDECODE;
-  delete env.CLAUDE_CODE_ENTRYPOINT;
+  const env = selectAgentExecutorHostEnv({ env: process.env, hostEnvNames: discoveryNames });
+  const evalEnv = { JENZI_EVAL_PROFILE_ROOT: process.env.JENZI_EVAL_PROFILE_ROOT,
+    JENZI_EVAL_OPENCODE_DATA: process.env.JENZI_EVAL_OPENCODE_DATA,
+    JENZI_EVAL_OPENCODE_CONFIG: process.env.JENZI_EVAL_OPENCODE_CONFIG };
   // Keep the one allowlisted SubQ credential out of the shell-wide child
   // environment. It is added back only to a trusted OpenCode launch below and
   // is never logged or persisted.
-  const opencodeCredential = engineCredentials.SUBQ_API_KEY ?? env.SUBQ_API_KEY;
-  delete env.SUBQ_API_KEY;
+  const opencodeCredential = engineCredentials.SUBQ_API_KEY ?? process.env.SUBQ_API_KEY;
   // Ambient OpenCode config would compete with the bridge's generated config.
   // Remove it from every child and refuse an admitted OpenCode run if present.
-  const ambientOpenCodeConfig = ['OPENCODE_CONFIG', 'OPENCODE_CONFIG_CONTENT'].filter(key => env[key] !== undefined);
+  const ambientOpenCodeConfig = ['OPENCODE_CONFIG', 'OPENCODE_CONFIG_CONTENT'].filter(key => process.env[key] !== undefined);
   for (const key of ['OPENCODE_CONFIG', 'OPENCODE_CONFIG_CONTENT']) {
-    delete env[key];
     // Also remove it from the process env Jini reads when it builds its own
     // scoped bridge/instruction config at launch.
     delete process.env[key];
@@ -244,12 +251,13 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         runtime: {
           spawn: (input, options) => {
             const timing = attemptTiming.getStore();
-            const childEnv = scopedCliEnv(options?.env ?? runtime.hostEnv);
+            const childEnv = selectAgentExecutorHostEnv({ env: options?.env ?? runtime.hostEnv,
+              hostEnvNames: adapterNames(timing?.agentId) });
             // The SubQ key and the OpenCode permission config reach only the
             // admitted OpenCode subprocess, not the shell-wide environment
             // every other CLI inherits.
             const child = nodeSpawnPort(input, { ...options, env: timing?.agentId === opencodeEngineId
-              ? opencodeChildEnv(childEnv, opencodeCredential, env) : childEnv });
+              ? opencodeChildEnv(childEnv, opencodeCredential, evalEnv) : childEnv });
             // Record the actual handle before exit or reparenting so cleanup
             // can prove this child stopped instead of trusting a reused PID.
             if (timing?.agentId === opencodeEngineId) timing.nativeChild = trackNativeChild(child, 'opencode');
@@ -352,7 +360,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   }
 
   function inventory(rescan: boolean, signal: AbortSignal, onAgent?: (row: AgentInventory) => void) {
-    return scanEngineInventory({ runtime, profile: dataDir, ambientOpenCodeConfig, rescan, signal, onAgent });
+    return scanEngineInventory({ runtime, profile: dataDir, evalEnv, ambientOpenCodeConfig, rescan, signal, onAgent });
   }
 
   type Turn = {
@@ -514,7 +522,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   async function run(turn: Turn) {
     const { conversationId, previousReplyId, replyId, workspaceId, scope, signal, receivedAt } = turn;
     // Revalidate here too: a direct run request must not bypass the picker gate.
-    try { assertEngineSelectionAdmitted(turn.selection, { profile: dataDir }); }
+    try { assertEngineSelectionAdmitted(turn.selection, { profile: dataDir, env: evalEnv }); }
     catch (error) { throw invalidInput((error as Error).message); }
     const def = runtime.getAgentDef({ id: turn.selection.agentId });
     const issue = unsupportedReason(def);
