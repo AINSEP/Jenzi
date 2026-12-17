@@ -30,6 +30,7 @@ import { UnsupportedAgents } from './unsupported-agents';
 import { isDesktop, createNativeFolderPickerDeps, useScopedFolderDrop } from './folders';
 import { useTurnProgress } from './turn-progress';
 import { RetryTurnSlot, useRetryTurn, type RetryTurn } from './retry-turn';
+import { draftLimitAdvice, DraftLimitSlot, useDraftLimit } from './draft-limit.hooks';
 
 export type AssistantDockProps = {
   app?: { id: string; name: string }; open: boolean; close: () => void;
@@ -80,7 +81,7 @@ function useDockHost() {
 
 function useDockChatPane(options: UseChatPaneOptions) {
   const { appId, repairSender, draftTarget, chats, engine } = useDockHost();
-  const pane = useScopedChatPane(appId, options, engine.waitForSave, repairSender, chats.opening, draftTarget);
+  const pane = useDraftLimit(useScopedChatPane(appId, options, engine.waitForSave, repairSender, chats.opening, draftTarget));
   useRetryTurn(pane, { appId, thread: chats.activeId, waitForSave: engine.waitForSave });
   // A saved unsupported selection must not silently become Jini's first available alternative.
   // A deliberate click can choose that alternative even when normalization would treat it as an echo.
@@ -143,10 +144,13 @@ function TurnTimer({ startedAt }: { startedAt: number }) {
 function ScopedChatPane(props: ChatPaneProps) {
   const { chats, engine, ports, approvals } = useDockHost();
   const [retry, setRetry] = useState<RetryTurn | null>(null);
+  const [overLimit, show] = useState(false);
+  const notice = useRef<HTMLDivElement>(null);
   const disabled = props.disabled || !!chats.opening || !!engine.unavailable;
   const { update, progress, activeReply } = useTurnProgress(props);
   const startedAt = activeReply?.startedAt ?? activeReply?.createdAt;
   const footer = <>{props.footer}
+    <div ref={notice} hidden={!overLimit} role="alert" className="jini-chat-pane__error">{draftLimitAdvice}</div>
     {!chats.opening && activeReply && startedAt !== undefined && Number.isFinite(startedAt) &&
       <TurnTimer key={`${props.conversationId}:${activeReply.id}`} startedAt={startedAt} />}
   </>;
@@ -166,9 +170,11 @@ function ScopedChatPane(props: ChatPaneProps) {
     </div>}
   </>;
   return <RetryTurnSlot.Provider value={disabled || !engine.configLoaded ? null : setRetry}>
-    <ChatPane {...props} header={header} footer={footer} onMessagesChange={update}
-      approvalCardsByMessageId={approvals.cards}
-      renderMessageActions={actions} disabled={disabled} useChatPaneHook={useDockChatPane} />
+    <DraftLimitSlot.Provider value={{ notice, show }}>
+      <ChatPane {...props} header={header} footer={footer} onMessagesChange={update}
+        approvalCardsByMessageId={approvals.cards}
+        renderMessageActions={actions} disabled={disabled} useChatPaneHook={useDockChatPane} />
+    </DraftLimitSlot.Provider>
   </RetryTurnSlot.Provider>;
 }
 

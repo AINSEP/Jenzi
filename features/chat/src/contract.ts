@@ -4,6 +4,7 @@ import type { RuntimeAgentDef, RuntimeModelOption } from '@jini-ai/core/contract
 import type { ConfirmationSurfaceSpec } from '@jini-ai/ui/mcp-ui/surfaces';
 
 export type EngineId = RuntimeAgentDef['id'];
+export const maxChatMessageChars = 64_000;
 /** OpenCode is admitted only by the isolated eval profile, with this exact model and no fallback. */
 export const opencodeEngineId = 'opencode' satisfies EngineId;
 export const opencodeEvalModel = 'subq/subq-savant-1.4';

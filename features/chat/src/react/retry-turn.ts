@@ -9,9 +9,9 @@ const pendingKey = (appId: string | undefined, thread: string) => 'jenzi:unsent:
 
 // Store only a correlation ID in this tab. Never treat an arbitrary trailing
 // user message as unsent: it could already own a run in another window.
-export function recordPendingSave(appId: string | undefined, thread: string, messageId?: string) {
+export function recordPendingSave(appId: string | undefined, thread: string, messageId?: string, failedReplyId?: string) {
   try {
-    if (messageId) sessionStorage.setItem(pendingKey(appId, thread), messageId);
+    if (messageId) sessionStorage.setItem(pendingKey(appId, thread), failedReplyId ? JSON.stringify({ messageId, failedReplyId }) : messageId);
     else sessionStorage.removeItem(pendingKey(appId, thread));
   } catch { /* The current composer still retains refused input. */ }
 }
@@ -20,8 +20,15 @@ function pendingSave(pane: UseChatPaneResult, appId: string | undefined, thread:
   const last = pane.conversation.messages.at(-1);
   if (!thread || last?.role !== 'user' || !last.content.trim()) return;
   try {
-    if (sessionStorage.getItem(pendingKey(appId, thread)) === last.id) {
+    const saved = sessionStorage.getItem(pendingKey(appId, thread));
+    if (saved === last.id) {
       return { replyId: last.id, text: last.content, notStarted: true };
+    }
+    if (saved?.startsWith('{')) {
+      const pending = JSON.parse(saved);
+      if (pending.messageId === last.id && typeof pending.failedReplyId === 'string') {
+        return { replyId: pending.failedReplyId as string, text: last.content, notStarted: false };
+      }
     }
   } catch { /* Without proof, leave the transcript alone. */ }
 }
@@ -56,11 +63,12 @@ function ready(pane: UseChatPaneResult, thread: string | null) {
 type RetryScope = {
   appId?: string; thread: string | null; waitForSave: () => Promise<void>;
 };
+type RetryPane = UseChatPaneResult & { retryPrompt: (text: string, replyId: string) => Promise<void> };
 
 /** The same guarded send as a fresh prompt, with the current runtime and no staged files. */
-export function useRetryTurn(pane: UseChatPaneResult, { appId, thread, waitForSave }: RetryScope) {
+export function useRetryTurn(pane: RetryPane, { appId, thread, waitForSave }: RetryScope) {
   const publish = useContext(RetryTurnSlot);
-  const latest = useRef<{ pane: UseChatPaneResult; waitForSave: RetryScope['waitForSave'] } | null>(null);
+  const latest = useRef<{ pane: RetryPane; waitForSave: RetryScope['waitForSave'] } | null>(null);
   useLayoutEffect(() => {
     latest.current = { pane, waitForSave };
     return () => { latest.current = null; };
@@ -70,7 +78,7 @@ export function useRetryTurn(pane: UseChatPaneResult, { appId, thread, waitForSa
   const eligible = publish && ready(pane, thread);
   const pending = eligible ? pendingSave(pane, appId, thread) : undefined;
   const offer = pending ?? (eligible ? candidate(pane.conversation.messages) : undefined);
-  const notStarted = !!pending;
+  const notStarted = !!pending?.notStarted;
   const { replyId, text } = offer ?? {};
   const { agentId, model, reasoning } = pane.selection;
   useLayoutEffect(() => {
@@ -86,7 +94,8 @@ export function useRetryTurn(pane: UseChatPaneResult, { appId, thread, waitForSa
         if (!active || !latest.current) return;
         const current = latest.current.pane;
         const { draft } = current.composer;
-        await current.sendPrompt(text);
+        if (notStarted) await current.sendPrompt(text);
+        else await current.retryPrompt(text, replyId);
         // Jini clears an unchanged draft on acceptance. Keep it without overwriting newer typing.
         const after = latest.current?.pane;
         if (draft && after?.conversation.conversationId === thread && after.composer.draft === draft) {

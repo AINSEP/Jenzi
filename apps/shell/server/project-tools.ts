@@ -245,7 +245,7 @@ const repairTools = new Set(['workspace.preview_status', 'workspace.read', 'work
 type PackageConfirmation = (offer: {
   title: string; description: string; registry: string; packages: { name: string; version?: string }[];
 }, toolSignal: AbortSignal) => Promise<{ decision: 'approve' | 'deny' | 'message'; selections: string[]; freeText?: string }>;
-export type AgentToolScope = { previewRepair?: PreviewRepairTurn; ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; onCreated?: (appId: string) => void; designTurn?: DesignTurn; onConfirmPackages?: PackageConfirmation; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; onTerminal?: (event: Extract<WindowEvent, { type: 'terminal' }>) => void; onLocalAccessChanged?: (mode: 'open' | 'locked') => void; onExecutionSettingsChanged?: () => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[]; appEntries?: boolean; ownerEntries?: ReturnType<ReturnType<typeof bindAppBackend>['ownerEntries']> };
+export type AgentToolScope = { retryReads?: Map<string, string>; previewRepair?: PreviewRepairTurn; ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; onCreated?: (appId: string) => void; designTurn?: DesignTurn; onConfirmPackages?: PackageConfirmation; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; onTerminal?: (event: Extract<WindowEvent, { type: 'terminal' }>) => void; onLocalAccessChanged?: (mode: 'open' | 'locked') => void; onExecutionSettingsChanged?: () => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[]; appEntries?: boolean; ownerEntries?: ReturnType<ReturnType<typeof bindAppBackend>['ownerEntries']> };
 
 /** Honor direct stay-put instructions even if the model still calls apps.open. */
 function asksToStay(message: string) {
@@ -275,6 +275,16 @@ function runShellNavigation({ tool, args, scope }: {
 
 function fileEntries(value: unknown): unknown[] {
   return Array.isArray(value) ? value : Object.entries(object(value)).map(([path, content]) => ({ path, content }));
+}
+
+// A fresh revision alone cannot tell whether the model is replaying a stale batch.
+function checkRetryReads(reads: Map<string, string> | undefined, files: Files, paths: string[]) {
+  if (!reads) return;
+  for (const path of paths) {
+    if (Object.hasOwn(files, path) && reads.get(path) !== files[path]) {
+      throw new ToolInputError({ message: `Read ${path} with workspace.read before replacing or deleting it. Preserve later edits.` });
+    }
+  }
 }
 
 // Report how to split a call before the gateway can replace that advice with a generic schema error.
@@ -682,6 +692,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   }
 
   async function createForTurn(input: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal) {
+    if (scope.retryReads) throw new BadRequest('Retry cannot create another app. Ask the owner to open the saved app.');
     if (creating.has(scope)) throw new BadRequest('This turn already started creating an app. Check the app list before retrying.');
     creating.add(scope);
     const app = await createApp(input).catch(error => { creating.delete(scope); throw error; });
@@ -899,6 +910,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       if (typeof args.path === 'string') {
         const path = args.path;
         if (!Object.hasOwn(output.files, path)) throw new BadRequest('File not found in this project.');
+        scope.retryReads?.set(path, output.files[path]);
         return { path, content: output.files[path] };
       }
       workspace.snapshot = output;
@@ -989,12 +1001,17 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
         ...(guidance ? { guidance } : {}) };
     }
     if (tool === 'workspace.delete_files') {
+      const deletePaths = deletionPaths(args.paths);
+      checkRetryReads(scope.retryReads, workspace.snapshot.files, deletePaths);
       const output = await projects.update({ id: workspace.id, expectedRevision: workspace.snapshot.revision,
-        deletePaths: deletionPaths(args.paths), signal, turnId: workspace.turnId });
+        deletePaths, signal, turnId: workspace.turnId });
       workspace.snapshot = workspace.updated = output;
       return { revision: output.revision, deleted: output.changes.map(({ path }) => path) };
     }
     if (tool === 'workspace.write_files' || tool === 'workspace.apply_starter') {
+      if (scope.retryReads && tool === 'workspace.write_files') {
+        checkRetryReads(scope.retryReads, workspace.snapshot.files, Object.keys(sourceFiles(fileEntries(input.files))));
+      }
       const repair = scope.previewRepair;
       if (repair) {
         if (repair.writeAttempted) throw new ToolInputError({ message: 'This Preview repair has already attempted its one source batch.' });

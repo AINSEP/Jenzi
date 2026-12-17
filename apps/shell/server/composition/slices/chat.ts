@@ -19,6 +19,7 @@ import type { attachInstalledSkills } from '../installed-extension-tools.ts';
 import { memoryToolDefinition, versions, type ShellObservability } from '../observability.ts';
 
 export { assertEngineSelectionAdmitted, opencodeProfileAdmitted };
+export { maxChatMessageChars } from '@jenzi/chat';
 export { canRunBoundedChat, engineUnsupportedReason, resolveLocalAgentId } from '@jenzi/chat/server';
 export { getAgentDef } from '@jini-ai/agent-runtime';
 export type ChatScope = AgentToolScope & { trace?: TurnTrace; readOnlyLobby?: boolean };

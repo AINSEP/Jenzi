@@ -1,4 +1,4 @@
-import type { ChatInvoke, PreviewRepairIntent, RecentChat, WindowEvent } from '../contract.ts';
+import { maxChatMessageChars, type ChatInvoke, type PreviewRepairIntent, type RecentChat, type WindowEvent } from '../contract.ts';
 import type { RuntimeAccess } from './runtime-inventory';
 import type { ChatDockPorts, Landing } from './ports';
 import type { ExecutionConfig } from '@jini-ai/core/contracts/execution';
@@ -16,6 +16,7 @@ import { useChatPane, type UseChatPaneOptions } from '@jini-ai/chat/react/chat-p
 import { failureForDisplay, withFailureNotice } from '../terminal-notice.ts';
 import { displayCitations } from '../workspace-citations.ts';
 import { recordPendingSave } from './retry-turn';
+import { draftLimitAdvice } from './draft-limit.hooks';
 import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/transports/fetch-sse';
 
 const newChatDrafts = new Map<string, string>();
@@ -70,6 +71,7 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
     onSelectionChange?.(incoming);
   }, [requested, agents, onSelectionChange]);
   const repair = useRef<PreviewRepairIntent | undefined>(undefined);
+  const retry = useRef<string | undefined>(undefined);
   const saved = options.initialMessages?.at(-1);
   const threadId = options.conversationId;
   const transport = useMemo((): ChatTransport => {
@@ -82,6 +84,7 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
   }, [options.transport, saved, threadId]);
   const pane = useChatPane({ ...options, transport, runContext: (input) => {
     const context = typeof options.runContext === 'function' ? options.runContext(input) : options.runContext;
+    if (retry.current) return { ...context, retryReplyId: retry.current };
     return repair.current && input.prompt === repairMessage ? { ...context, previewRepair: repair.current } : context;
   }, onSelectionChange: choose, initialDraft: options.conversationId == null
     ? newChatDrafts.get(scope) ?? options.initialDraft : options.initialDraft });
@@ -141,7 +144,13 @@ export function useScopedChatPane(appId: string | undefined, options: UseChatPan
     else void current.cancelAndWait().catch(error => console.error('Jenzi Stop was not confirmed', error));
   }, []);
   const messages = useMemo(() => pane.conversation.messages.map(message => displayCitations(failureForDisplay(message))), [pane.conversation.messages]);
-  return { ...pane, conversation: { ...pane.conversation, messages, cancel } };
+  async function retryPrompt(text: string, replyId: string) {
+    if (retry.current || repair.current) return;
+    retry.current = replyId;
+    try { await pane.sendPrompt(text); }
+    finally { retry.current = undefined; }
+  }
+  return { ...pane, conversation: { ...pane.conversation, messages, cancel }, retryPrompt };
 }
 
 export function readLocal<T>({ key, fallback }: { key: string; fallback: T }): T {
@@ -517,7 +526,7 @@ function replyHistory({ history, message }: { history: StartRunInput['history'];
   const recent = history.slice(0, lastUserIndex).filter(item => item.role === 'user'
     || (item.content && item.runStatus !== 'failed' && item.runStatus !== 'canceled')).slice(-12);
   const context = buildTranscript({ history: recent }, { maxMessageChars: 1600 });
-  const prompt = context && context.length + message.length + 20 <= 60_000 ? `${context}\n\nCurrent request:\n${message}` : message;
+  const prompt = context && context.length + message.length + 20 <= maxChatMessageChars ? `${context}\n\nCurrent request:\n${message}` : message;
   return { prompt, previousReplyId };
 }
 
@@ -550,6 +559,7 @@ function buildReplyInput({ ports, config, input, message }: {
     pageContext: ports.readPageContext(), requestedMode: executionMode,
     previewRepair, preferSubagents: previewRepair ? false : preferSubagents,
     previousReplyId: sources.previousReplyId, replyId: input.assistantMessageId,
+    retryReplyId: previewRepair ? undefined : input.context?.retryReplyId,
     folders: sources.folders, attachmentRefs: sources.attachmentRefs,
     selection: { agentId: input.agentId, model: input.context?.model, reasoning: input.context?.reasoning },
   };
@@ -651,6 +661,7 @@ async function persistAcceptedTurn({ input, conversationId, persistUserTurn }: {
 }) {
   const user = input.history[input.history.map(({ role }) => role).lastIndexOf('user')];
   if (conversationId && user) {
+    if (user.content.length > maxChatMessageChars) throw new Error(draftLimitAdvice);
     const { inputPending: _pending, ...accepted } = user;
     await persistUserTurn({ conversationId, message: accepted });
   }
@@ -677,7 +688,8 @@ function bindStartRun({ config, transport, replyInput, follow }: {
       const thread = input.conversationId ?? await ensureConversationId();
       gate.throwIfAborted();
       const plainText = !input.context?.previewRepair && !input.attachments?.length && !input.folders?.length;
-      if (thread && plainText) recordPendingSave(appId, thread, input.userMessageId);
+      if (thread && plainText) recordPendingSave(appId, thread, input.userMessageId,
+        typeof input.context?.retryReplyId === 'string' ? input.context.retryReplyId : undefined);
       const user = await persistAcceptedTurn({ input, conversationId: thread, persistUserTurn });
       gate.throwIfAborted();
       if (thread) recordPendingSave(appId, thread);

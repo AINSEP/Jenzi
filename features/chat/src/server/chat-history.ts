@@ -8,8 +8,24 @@ import { assistantContentFromEvents, deriveConversationTitle, type AgentEvent, t
 import { createSqliteChatStore, type ChatDatabase } from '@jini-ai/chat/store/sqlite';
 import { sqliteKernel } from '@jini-ai/db/kernel/sqlite';
 import { migrateChatHistory } from './chat-history-migrations.ts';
+import { maxChatMessageChars } from '../contract.ts';
 import { withFailureNotice } from '../terminal-notice.ts';
 import { resolveCitation } from '../workspace-citations.ts';
+
+/** Restore bounded evidence from the interrupted reply, never thoughts, tool arguments or attachments. */
+function retryContext(events: AgentEvent[]) {
+  const names = new Map<string, string>();
+  const results: string[] = [];
+  for (const event of events) {
+    if (event.kind === 'tool_use') names.set(event.id, event.name);
+    if (event.kind === 'tool_result') {
+      const name = names.get(event.toolUseId) ?? 'tool';
+      results.push(`${name.slice(0, 100)} ${event.isError ? 'failed' : 'returned'} ${event.content.slice(0, 600)}`);
+    }
+  }
+  const partial = assistantContentFromEvents({ events }).slice(-4000);
+  return JSON.stringify({ partial, recentResults: results.slice(-8) });
+}
 
 // Bind Jini's SQLite port to the Node/Electron runtime's built-in driver.
 function openDatabase(dataDir: string) {
@@ -33,6 +49,10 @@ function openDatabase(dataDir: string) {
     );
     CREATE TABLE IF NOT EXISTS jenzi_chat_creations (
       appId TEXT PRIMARY KEY, runId TEXT NOT NULL REFERENCES jenzi_chat_runs(runId) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS jenzi_chat_creation_retries (
+      runId TEXT PRIMARY KEY REFERENCES jenzi_chat_runs(runId) ON DELETE CASCADE,
+      appId TEXT NOT NULL REFERENCES jenzi_chat_creations(appId) ON DELETE CASCADE
     );
     CREATE TABLE IF NOT EXISTS jenzi_chat_run_frames (
       runId TEXT NOT NULL REFERENCES jenzi_chat_runs(runId) ON DELETE CASCADE,
@@ -86,7 +106,7 @@ export function createChatHistory(dataDir: string, readApp: (id: string) => Prom
     return value;
   }
 
-  function chatMessage(value: unknown, contentLimit = 64_000): ChatMessage {
+  function chatMessage(value: unknown, contentLimit = maxChatMessageChars): ChatMessage {
     const row = object(value);
     if (row.role !== 'user' && row.role !== 'assistant') throw invalidInput('Invalid chat role.');
     if (!string(row.id, 128)) throw invalidInput('Invalid chat message ID.');
@@ -125,6 +145,43 @@ export function createChatHistory(dataDir: string, readApp: (id: string) => Prom
   }
   const runs = {
     lookup, byId, frames, events,
+    retry(key: Parameters<typeof lookup>[0], failedReplyId: string) {
+      const current = lookup(key);
+      const failed = lookup({ ...key, replyId: failedReplyId });
+      if (!current || current.status !== 'running') throw invalidInput('This retry is no longer active.');
+      // Imported turns have no authoritative tool ledger. Keep ordinary chat usable
+      // without treating a name or an ID in the transcript as workspace authority.
+      if (!failed) return { appId: undefined, context: '' };
+      const db = database();
+      const previous = db.prepare(`SELECT id FROM ai_chat_messages WHERE conversation_id = ? AND run_id IS NOT NULL
+        AND position < (SELECT position FROM ai_chat_messages WHERE id = ?) ORDER BY position DESC LIMIT 1`)
+        .get(key.thread, current.runId);
+      if (failed.status !== 'failed' || previous?.id !== failed.runId) {
+        throw invalidInput('This is no longer the last interrupted reply. Reopen the chat before retrying.');
+      }
+      const links = db.prepare(`SELECT appId FROM jenzi_chat_creations WHERE runId = ?
+        UNION SELECT appId FROM jenzi_chat_creation_retries WHERE runId = ?`).all(failed.runId, failed.runId);
+      const appId = key.scope === 'agent' && links.length === 1 ? String(links[0].appId) : undefined;
+      if (appId) db.prepare('INSERT INTO jenzi_chat_creation_retries (runId, appId) VALUES (?, ?)').run(current.runId, appId);
+      return { appId, context: retryContext(events(failed.runId)) };
+    },
+    /** Project settled owner receipts only. Never load chat text, titles, tool frames
+     * or the prompt fingerprint to answer a question about recent runs. */
+    recentRuns(owner: string, appId: string | undefined, limit: number) {
+      const rows = database().prepare(`SELECT r.runId, r.scope, r.status,
+          COALESCE(m.started_at, m.created_at) AS startedAt, m.ended_at AS endedAt,
+          CASE WHEN r.status != 'succeeded' AND json_valid(f.data) THEN json_extract(f.data, '$.error') END AS error
+        FROM jenzi_chat_runs r
+        JOIN ai_chats c ON c.id = r.thread AND c.owner_kind = 'user' AND c.owner_id = r.owner AND c.scope_id = r.scope
+        JOIN ai_chat_messages m ON m.id = r.runId AND m.conversation_id = r.thread AND m.run_id = r.runId
+        LEFT JOIN jenzi_chat_run_frames f ON f.runId = r.runId AND f.seq = r.seq AND f.kind = 'end'
+        WHERE r.owner = ? AND (? IS NULL OR r.scope = ?) AND r.status IN ('succeeded','failed','canceled')
+        ORDER BY m.ended_at DESC, r.rowid DESC LIMIT ?`).all(owner, appId ?? null, appId ?? null, limit);
+      return rows.map(row => ({ runId: String(row.runId), status: String(row.status),
+        startedAt: Number(row.startedAt), endedAt: row.endedAt === null ? undefined : Number(row.endedAt),
+        appId: row.scope === 'agent' ? undefined : String(row.scope),
+        error: typeof row.error === 'string' ? row.error : undefined }));
+    },
     linkCreation(owner: string, thread: string, replyId: string, appId: string) {
       const run = lookup({ owner, thread, replyId, scope: 'agent' });
       if (!run || run.status !== 'running') throw invalidInput('The creation turn is no longer active.');
