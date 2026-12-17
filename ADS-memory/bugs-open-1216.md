@@ -52,6 +52,7 @@ Failing test first: start the phone preview from a browser page and expect the d
 ## 23. The assistant asks in plain text instead of showing an approval card for packages (found 12-16)
 In Dead Signal's chat, "add date-fns and zustand, ask me first" got a reply asking for approval in plain text. No inline approval card appeared, although 43449f6 and d4e9511 added one card for many packages. The package request tool wasn't called until the user said yes in text.
 Expected: the assistant calls the package request tool straight away, and the card is the question.
+Likely root (12-16): `ownerApprovalInstruction` (apps/shell/server/agent-guidance.ts:142) says "Ask the owner before you download… wait for explicit approval", and `workspace.add_package` has risk `download` (project-tools.ts:186). So the model obeys the prompt and asks in text, even though the tool's own card is the approval. Fix: tell the model that a tool which shows its own approval card (add_package, update/remove_package, shipping.push/publish) is the question, so it calls the tool directly. Not caused by a Jini copy.
 Failing AI-task test first: the user asks for two packages and the run ends with one pending approval card listing both.
 
 ## 24. No "clear cache" phone control (owner expected one, 12-16)
