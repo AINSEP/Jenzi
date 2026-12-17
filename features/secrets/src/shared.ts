@@ -1,6 +1,14 @@
 export type SecretField = { name: string; value: string };
 export type SecretMetadata = { id: string; name: string; appId?: string };
 
+/** Keep field association consistent with the vault's value-free refusals. */
+export const secretSaveErrors = {
+  name: 'Use 1–80 letters, numbers, dots, hyphens or underscores for a non-reserved name.',
+  duplicate: 'That secret already exists in this scope. Use Replace.',
+  value: 'Enter a secret value of up to 16,384 characters.',
+  appId: 'Project not found.',
+};
+
 /** Tokens Jenzi itself reads. App entries override the matching Jenzi-wide token. */
 export const wellKnownSecrets = [
   { key: 'github', name: 'GITHUB_TOKEN', title: 'GitHub token',

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { defaultCredentialForProvider } from '@jini-ai/devops/deploy/react/rules';
-import { wellKnownSecrets, type SecretField, type SecretMetadata, type WellKnownKey } from '../shared.ts';
+import { secretSaveErrors, wellKnownSecrets, type SecretField, type SecretMetadata, type WellKnownKey } from '../shared.ts';
 import { credentialFile, fail, type Row, type ShippingCredential, type CloudflareCredential } from './vault.ts';
 
 export type { SecretMetadata, WellKnownKey } from '../shared.ts';
@@ -53,7 +53,7 @@ export function createSecrets(dataDir: string, { listProjectIds, isId }: {
   }
   async function save(input: Record<string, unknown>, signal: AbortSignal) {
     const value = input.value;
-    if (!validValue(value)) return fail('Enter a secret value of up to 16,384 characters.');
+    if (!validValue(value)) return fail(secretSaveErrors.value);
     const replace = input.id === undefined ? undefined : requireId(input.id, 'secret');
     return mutate(signal, async rows => {
       const index = replace === undefined ? -1 : rows.findIndex(row => row.id === replace);
@@ -62,10 +62,10 @@ export function createSecrets(dataDir: string, { listProjectIds, isId }: {
       if (prior && ((input.name !== undefined && input.name !== prior.name) ||
           (input.appId !== undefined && input.appId !== prior.appId))) return fail('The secret scope changed.');
       const name = prior?.name ?? input.name;
-      if (!validName(name) || reserved(name) || prior?.shipping) return fail('Use 1–80 letters, numbers, dots, hyphens or underscores for a non-reserved name.');
+      if (!validName(name) || reserved(name) || prior?.shipping) return fail(secretSaveErrors.name);
       const appId = prior ? prior.appId : input.appId === undefined ? undefined : requireId(input.appId, 'app');
-      if (appId && !(await available(appId))) return fail('Project not found.');
-      if (!prior && rows.some(row => row.name === name && row.appId === appId)) return fail('That secret already exists in this scope. Use Replace.');
+      if (appId && !(await available(appId))) return fail(secretSaveErrors.appId);
+      if (!prior && rows.some(row => row.name === name && row.appId === appId)) return fail(secretSaveErrors.duplicate);
       const fields = input.fields !== undefined ? parseFields(input.fields) : prior ? (await open(prior)).fields : [];
       const next = await seal({ id: randomUUID(), name, appId }, value, fields);
       rows[index < 0 ? rows.length : index] = next;

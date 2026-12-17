@@ -1,8 +1,8 @@
 import { useId, type ComponentType, type ReactNode } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
 import { SiteCard } from '@jini-ai/ui/site-card';
-import { Button, IconButton, TextField } from '@jini-ai/ui-kit/react';
-import { appKind, appKindLabels, summaryFaces, type AppPlatform } from '../contract';
+import { Button, ConfirmDialog, IconButton, TextField } from '@jini-ai/ui-kit/react';
+import { appDisplayName, appKind, appKindLabels, summaryFaces, type AppPlatform } from '../contract';
 import { useAppsPageControls, type useApps } from './hooks';
 
 export { useApps, type AppsPort } from './hooks';
@@ -42,7 +42,7 @@ export function AppRows({ apps, appHref }: { appHref: (id: string) => string; ap
   return <ul className="app-list">
     {apps.map((app) => <li key={app.id}><a className="app-row" href={appHref(app.id)}>
       <span className="app-icon"><RemixIcon name="code-s-slash-line" size={17} /></span>
-      <span><strong>{app.name}</strong><small>{app.facesError ?? appKindLabels[appKind(summaryFaces(app))]}</small></span>
+      <span><strong>{appDisplayName(app, apps)}</strong><small>{app.facesError ?? appKindLabels[appKind(summaryFaces(app))]}</small></span>
       <RemixIcon name="arrow-right-s-line" className="row-arrow" size={18} />
     </a></li>)}
   </ul>;
@@ -80,13 +80,24 @@ export function AppsPage({ useAppsHook, appHref, Header }: {
       {model.error && !model.showForm && <p role="alert" className="page-error">{model.error}</p>}
       {model.loading ? <p role="status">Loading apps…</p> : model.apps.length ? (
         <ul className="app-grid" aria-label="Your apps">
-          {model.apps.map((app) => <li key={app.id}>
-            <a className="app-card-link" href={appHref(app.id)} aria-label={app.name}>
-              <SiteCard name={app.name} details={app.facesError ?? appKindLabels[appKind(summaryFaces(app))]} />
+          {model.apps.map((app) => model.renaming?.id === app.id ? <li key={app.id}>
+            <form className="dash-panel" onSubmit={event => { event.preventDefault(); void model.saveName(); }}>
+              <TextField label="Rename app" ref={prepareNameField} disabled={model.savingName} value={model.renaming.name}
+                onValueChange={({ value }) => model.changeName(value)} />
+              <div className="jini-toolbar">
+                <Button type="submit" variant="primary" disabled={model.savingName}>Save</Button>
+                <Button variant="secondary" disabled={model.savingName} onPress={() => model.editName()}>Cancel</Button>
+              </div>
+            </form>
+          </li> : <li key={app.id}>
+            <a className="app-card-link" href={appHref(app.id)} aria-label={model.displayName(app)}>
+              <SiteCard name={model.displayName(app)} details={app.facesError ?? appKindLabels[appKind(summaryFaces(app))]} />
             </a>
             <div className="jini-site-card__actions">
-              <IconButton label="Move app to Trash" variant="ghost" disabled={!!model.deleting}
-                onPress={() => void model.moveToTrash(app.id)}>
+              <IconButton label={`Rename ${model.displayName(app)}`} variant="ghost" disabled={!!model.deleting || !!model.renaming}
+                onPress={() => model.editName(app)}><RemixIcon name="edit-line" size={16} /></IconButton>
+              <IconButton label={`Move app to Trash · ${model.displayName(app)}`} variant="ghost" disabled={!!model.deleting || !!model.renaming}
+                onPress={() => model.setRemoval(app)}>
                 <RemixIcon name="delete-bin-line" size={16} />
               </IconButton>
             </div>
@@ -96,6 +107,10 @@ export function AppsPage({ useAppsHook, appHref, Header }: {
         <span className="app-icon primary-icon"><RemixIcon name="apps-2-line" size={20} /></span>
         <h2>No apps yet</h2><p>Create an app to open its workspace.</p>
       </section>}
+      <ConfirmDialog open={!!model.removal} title={`Move ${model.removal ? model.displayName(model.removal) : ''} to Trash?`}
+        consequence="You can restore this app from Trash." agentMayConfirm={false} tone="danger"
+        actionAccessibleNames={{ cancel: 'Cancel', confirm: 'Move to Trash' }}
+        confirmLabel="Move to Trash" cancelLabel="Cancel" onConfirm={model.moveToTrash} onCancel={() => model.setRemoval(undefined)} />
     </section>
   );
 }

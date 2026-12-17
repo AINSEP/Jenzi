@@ -128,7 +128,7 @@ function AppName({ app, renameApp }: { app: AppSummary; renameApp: (id: string, 
   const { draft, error, saving, trigger, focusEditor, start, change, cancel, save } = useAppNameEditor(app, renameApp);
 
   return draft === null ? <h1>
-    <button className="workspace-app-name" type="button" ref={trigger} title="Rename app" onClick={start}>{app.name}</button>
+    <button className="workspace-app-name" type="button" ref={trigger} title="Rename app" onClick={start}>{app.name} <RemixIcon name="edit-line" size={16} /></button>
   </h1> : <form className="workspace-rename" onSubmit={(event) => {
     event.preventDefault();
     void save();
@@ -140,7 +140,7 @@ function AppName({ app, renameApp }: { app: AppSummary; renameApp: (id: string, 
   }}>
     <TextField label="Rename app" ref={focusEditor}
       value={draft} onValueChange={({ value }) => change(value)} disabled={saving} />
-    <Button variant="secondary" type="submit" disabled={saving || !draft.trim()}>Save</Button>
+    <Button variant="secondary" type="submit" disabled={saving}>Save</Button>
     {error && <span className="page-error" role="alert">{error}</span>}
   </form>;
 }

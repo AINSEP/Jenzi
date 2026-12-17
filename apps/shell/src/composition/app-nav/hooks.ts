@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { appDisplayName } from '../../../composition/app-catalog';
 import { appKind, appKindLabels, platformFaces, type AppSummary } from '../../shared/contracts';
 import { designPath } from '../../shared/design';
 import { workspacePath } from '../../shared/paths';
@@ -85,7 +86,7 @@ export function useAppNav({ apps, loading, activeApp, pathname, route, navigate 
     // A native select needs an option for "none chosen"; it is the switcher's own name, not a hint.
     ...(app ? [] : [{ value: '', label: status === 'unavailable' ? 'Unavailable app' : 'Switch app', disabled: true }]),
     { value: allAppsValue, label: 'All apps' },
-    ...apps.map(item => ({ value: item.id, label: item.name })),
+    ...apps.map(item => ({ value: item.id, label: appDisplayName(item, apps) })),
   ];
   return {
     tab: picked.route === route ? picked.tab : routeTab,

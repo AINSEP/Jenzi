@@ -57,7 +57,8 @@ export function useAppNameEditor(app: AppSummary, renameApp: (id: string, name: 
   }
   async function save() {
     const name = draft?.trim();
-    if (!name || saving) return;
+    if (saving) return;
+    if (!name) return setError('Enter an app name.');
     if (name === app.name) { closeEditor(); return; }
     setSaving(true);
     setError('');

@@ -1047,14 +1047,17 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (tool === 'secrets.delete') {
       const row = await secrets.findForRemoval(object(args).id);
       if (!row) return;
-      return { title: 'Delete this secret?', description: 'The saved credential will be removed. Its value is not shown.',
+      const app = row.appId ? await apps.summary(row.appId).catch(() => undefined) : undefined;
+      if (row.appId && !app) return;
+      const label = app ? `${app.name} · ${app.id.slice(0, 8)}` : 'Jenzi (all projects)';
+      return { title: `Delete ${row.name} from ${label}?`, description: 'The saved credential will be removed. Its value is not shown.',
         details: [{ label: 'Secret', value: row.name }, { label: 'Scope', value: row.appId ?? 'Jenzi' }] };
     }
     if (tool === 'apps.trash') {
       const app = await apps.summary(string(object(args).id, 36)).catch(() => undefined);
       if (!app) return;
-      return { title: 'Move this app to Trash?', description: 'Trash keeps the app. You can restore it from Trash.',
-        details: [{ label: 'App', value: app.name }] };
+      return { title: `Move ${app.name} · ${app.id.slice(0, 8)} to Trash?`, description: 'Trash keeps the app. You can restore it from Trash.',
+        details: [{ label: 'App', value: app.name }, { label: 'App ID', value: app.id }] };
     }
     if (tool === 'trash.purge') return { title: 'Delete these items permanently?',
       description: 'The selected items cannot be restored after this action.', details: await trash.describe(object(args).ids, signal) };

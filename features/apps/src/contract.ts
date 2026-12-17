@@ -3,6 +3,16 @@ export type AppPlatform = keyof typeof appPlatforms;
 export type AppSummary = { id: string; name: string; createdAt: string; platform: AppPlatform; faces?: AppFaces; facesError?: string };
 export const appIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
+/** Disambiguate only display labels. Persist the original name and bind actions to the full ID. */
+export function appDisplayName(app: AppSummary, apps: readonly AppSummary[]) {
+  const key = app.name.trim().toLowerCase();
+  const matches = apps.filter(other => other.id !== app.id && other.name.trim().toLowerCase() === key);
+  if (!matches.length && !['jenzi (all projects)', 'all apps', 'unavailable app', 'choose a scope'].includes(key)) return app.name;
+  let length = 8;
+  while (length < app.id.length && matches.some(other => other.id.startsWith(app.id.slice(0, length)))) length++;
+  return `${app.name} · ${app.id.slice(0, length)}`;
+}
+
 /** Which faces the manifest or legacy platform supplies. */
 export type AppFaces = { web: boolean; mobile: boolean };
 export type AppKind = 'web' | 'mobile' | 'both';

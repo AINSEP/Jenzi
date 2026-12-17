@@ -3,8 +3,8 @@ import { SecretInput } from '@jini-ai/admin/shell/components/SecretInput/SecretI
 import { AdminKitProvider, type AdminKit, type TabBarProps } from '@jini-ai/admin/react/kit';
 import { RemixIcon, useT } from '@jini-ai/ui';
 import { TabBar } from '@jini-ai/ui/tab-strip';
-import { Button, SecretInput as KitSecretInput } from '@jini-ai/ui-kit/react';
-import { SecretScope, useAdminLocale, useSecretPermissions, useSecrets, type SecretsPort } from './hooks';
+import { Button, ConfirmDialog, SecretInput as KitSecretInput } from '@jini-ai/ui-kit/react';
+import { globalScope, SecretScope, useAdminLocale, useSecretPermissions, useSecrets, type SecretsPort } from './hooks';
 
 export type { SecretsPort } from './hooks';
 
@@ -12,6 +12,7 @@ const description = 'Store API keys and tokens for Jenzi or for a specific proje
 function Vault() {
   const t = useT();
   const s = useSecrets();
+  const scopeName = (id?: string) => id ? s.apps.find(app => app.id === id)?.name ?? t('Unavailable app') : t('Jenzi (all projects)');
   return <>
     <p>{s.scope ? t('Tokens saved here apply to this app. If an app token is absent, Jenzi uses the shared token.')
       : t('Tokens saved here apply to all apps. Save an override on the app’s Secrets page.')}</p>
@@ -28,27 +29,30 @@ function Vault() {
           <SecretInput className="jini-input" id={'jenzi-token-value-' + token.key} label={t(token.title)} name="value" required
             autoComplete="new-password" maxLength={16_384} disabled={s.busy} />
         </div>
-        <div className="jini-toolbar"><Button type="submit" variant="primary" disabled={s.busy}>{t(token.saved ? 'Replace token' : 'Save token')}</Button></div>
+        <div className="jini-toolbar"><Button type="submit" variant="primary" disabled={s.busy || !s.available}>{t(token.saved ? 'Replace token' : 'Save token')}</Button></div>
       </form>
     </section>)}</div>
     <form aria-label={t('Custom secret')} className="jini-settings-section-card jini-field-block" key={s.editing?.id ?? 'add'} onSubmit={s.save}>
-      {s.editing ? <p>{t('Replace')} <strong>{s.editing.name}</strong></p> : <>
+      {s.editing ? <p>{t('Replace')} <strong>{s.editing.name}</strong> · {scopeName(s.editing.appId)}</p> : <>
         <div className="jini-field">
           <label className="jini-field-label" htmlFor="jenzi-secret-scope">{t('Scope')}</label>
-          {/* Remount once the apps arrive so an app-scoped page starts on that app. */}
-          <select key={`${s.scope ?? ''}:${s.apps.length}`} id="jenzi-secret-scope" name="appId" defaultValue={s.scope ?? ''} className="jini-input" disabled={s.busy}>
-            <option value="">{t('Jenzi (all projects)')}</option>
+          <select id="jenzi-secret-scope" name="appId" value={s.selection} className="jini-input" disabled={s.busy}
+            aria-invalid={s.invalid === 'appId'} onChange={event => s.choose(event.currentTarget.value)}>
+            <option value="" disabled>{t('Choose a scope')}</option>
+            {s.selection && s.selection !== globalScope && !s.selected &&
+              <option value={s.selection} disabled>{t('Unavailable app')}</option>}
+            <option value={globalScope}>{scopeName()}</option>
             {s.apps.map(app => <option key={app.id} value={app.id}>{app.name}</option>)}
           </select>
         </div>
         <label className="jini-field"><span className="jini-field-label">{t('Secret name')}</span>
-          <input name="name" className="jini-input" required maxLength={80} autoComplete="off" disabled={s.busy} />
+          <input name="name" className="jini-input" required maxLength={80} autoComplete="off" disabled={s.busy} aria-invalid={s.invalid === 'name'} />
         </label>
       </>}
       <div className="jini-field" data-agent-ignore="">
         <label className="jini-field-label" htmlFor="jenzi-secret-value">{t('Secret value')}</label>
         <SecretInput className="jini-input" id="jenzi-secret-value" label={t('Secret value')} name="value" required
-          autoComplete="new-password" maxLength={16_384} disabled={s.busy} />
+          autoComplete="new-password" maxLength={16_384} disabled={s.busy} aria-invalid={s.invalid === 'value'} />
       </div>
       {s.editing && <p>{t('Changing only the main value keeps additional fields. Adding fields replaces the full set of additional fields.')}</p>}
       {Array.from({ length: s.fieldCount }, (_, index) => <div key={index} className="jini-field-block" data-agent-ignore="">
@@ -66,7 +70,7 @@ function Vault() {
         <Button variant="secondary" disabled={s.busy || s.fieldCount >= 32} onPress={() => s.setFieldCount(s.fieldCount + 1)}>{t('Add value')}</Button>
         {s.fieldCount > 0 && <Button variant="secondary" disabled={s.busy}
           onPress={() => s.setFieldCount(s.fieldCount - 1)}>{t('Remove last value')}</Button>}
-        <Button type="submit" variant="primary" disabled={s.busy}>{t('Save secret')}</Button>
+        <Button type="submit" variant="primary" disabled={s.busy || (!s.editing && !s.hasScope)}>{t('Save secret')}</Button>
         {s.editing && <Button variant="secondary" onPress={() => s.setEditing(undefined)}>{t('Cancel')}</Button>}
       </div>
       {s.error && <p className="page-error" role="alert">{t(s.error)}</p>}
@@ -76,15 +80,20 @@ function Vault() {
         <thead><tr><th>{t('Secret name')}</th><th>{t('Scope')}</th><th>{t('Value')}</th><th>{t('Actions')}</th></tr></thead>
         <tbody>{s.rows.map(row => <tr key={row.id}>
           <th scope="row">{row.name}</th>
-          <td>{s.apps.find(app => app.id === row.appId)?.name ?? t('Jenzi (all projects)')}</td>
+          <td>{scopeName(row.appId)}</td>
           <td aria-label={t('Saved value hidden')}>••••••••</td>
           <td><div className="jini-toolbar">
             <Button variant="secondary" disabled={s.busy} onPress={() => s.setEditing(row)}>{t('Replace')}</Button>
-            <Button variant="secondary" disabled={s.busy} onPress={() => void s.remove(row.id)}>{t('Delete')}</Button>
+            <Button variant="secondary" disabled={s.busy} attrs={{ 'aria-label': `${t('Delete')} ${row.name} · ${scopeName(row.appId)}` }}
+              onPress={() => s.setRemoval(row)}>{t('Delete')}</Button>
           </div></td>
         </tr>)}</tbody>
       </table>
     </div>}
+    <ConfirmDialog open={!!s.removal} title={`${t('Delete')} ${s.removal?.name ?? ''} · ${scopeName(s.removal?.appId)}?`}
+      agentMayConfirm={false} actionAccessibleNames={{ cancel: t('Cancel'), confirm: t('Delete') }}
+      consequence={t('The saved value and additional fields will be permanently deleted.')}
+      confirmLabel={t('Delete')} cancelLabel={t('Cancel')} tone="danger" onConfirm={s.remove} onCancel={() => s.setRemoval(undefined)} />
   </>;
 }
 
