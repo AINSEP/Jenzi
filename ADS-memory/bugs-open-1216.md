@@ -98,3 +98,11 @@ Fix:
 Fix (Jini + Jenzi):
 - Jini: an Orc-BASH skill for React Native or Expo (or a platform-neutral section in frontend-react-orcbash without the react-dom parts). Also drop the "optional, not a default" wording from software-engineering/orc-bash for apps that choose Orc-BASH.
 - Jenzi: give phone apps that skill, and stop giving expo-project-structure's folder layout to faces apps.
+**Fix plan (owner 12-16: log it, don't start yet). Orc-BASH is mandatory, never optional:**
+1. Jini: one Orc-BASH skill for all apps. Each feature lives once in `core/<feature>/` (logic, api, state, orchestrator, hooks.ts; React hooks are shared by web and phone). Faces hold only screens, routes, navigation, config and platform-only adapters (Expo haptics, browser storage), plus features that exist on only one face. Remove the "optional" wording. Add short web and phone appendices.
+2. Jini: expo-project-structure keeps only routes (src/app), screens, navigation and config. It stops prescribing shared components/, hooks/ and utils/ for feature code, and defers to Orc-BASH.
+3. Jenzi: the how-jenzi-works guide swaps its "one-feature app needs no feature folder" line for the Orc-BASH layout. Phone apps get the new skill. The web starter becomes TypeScript (main.tsx, App.tsx).
+4. Jenzi code check: flags a screen that keeps its own state, core/ importing react-native, react-dom or expo, a feature without hooks.ts, and .jsx files.
+5. Real-AI test: build a phone app, add a second feature, add a web face. It passes only if both faces reuse core/ and differ only in their screens.
+6. Fix Pass Around through its own app chat once 1-3 land.
+7. One-time sweep: check every guide the assistant reads against the owner's rules for other contradictions. List them first and change nothing until the owner sees the list.
