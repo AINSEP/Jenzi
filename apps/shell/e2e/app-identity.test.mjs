@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { actionFixture } from './action-fixture.mjs';
+import { browserTab } from './browser-tab.mjs';
+
+const timeout = { timeout: 100_000 };
+const title = 'Pantry Rescue';
+const shortId = app => app.id.slice(0, 8);
+const label = app => new RegExp(title + '.*' + shortId(app));
+const card = (tab, app) => tab.getByRole('list', { name: 'Your apps' })
+  .getByRole('listitem').filter({ has: tab.locator('a[href*="' + app.id + '"]') });
+
+async function duplicates(t) {
+  const fx = await actionFixture(t, { sandbox: true });
+  const create = () => fx.call('apps.create', { name: title, platform: 'react' });
+  const first = await create();
+  const second = await create();
+  assert.notEqual(first.id, second.id);
+  const apps = () => fx.call('apps.list', {});
+  assert.deepEqual((await apps()).map(app => app.name), [title, title]);
+  return { fx, first, second, apps };
+}
+
+test('duplicate app names carry the same stable identity in cards, Secret scope and Switch app', timeout, async t => {
+  const { fx, first, second } = await duplicates(t);
+  const tab = await browserTab(fx, '/apps');
+  for (const app of [first, second]) {
+    const row = card(tab, app);
+    assert.match(await row.innerText(), label(app));
+    assert.equal(await row.getByRole('link', { name: label(app) }).count(), 1);
+  }
+  await tab.goto(fx.url + '/secrets?app=' + first.id);
+  const scope = tab.getByRole('combobox', { name: 'Scope', exact: true });
+  const switcher = tab.getByRole('navigation', { name: 'Jenzi navigation' }).getByRole('combobox', { name: 'Switch app' });
+  for (const app of [first, second]) {
+    const option = 'option[value="' + app.id + '"]';
+    const choice = await scope.locator(option).innerText();
+    assert.match(choice, label(app));
+    assert.equal(await switcher.locator(option).innerText(), choice);
+  }
+  await switcher.selectOption(second.id);
+  await tab.waitForURL(url => url.searchParams.get('app') === second.id);
+  await tab.waitForFunction(id => document.querySelector('#jenzi-secret-scope')?.value === id, second.id);
+});
+
+test('Move app to Trash names the selected copy, Cancel preserves both, and confirm moves only that copy', timeout, async t => {
+  const { fx, first, second, apps } = await duplicates(t);
+  const tab = await browserTab(fx, '/apps');
+  const move = card(tab, second).getByRole('button', { name: new RegExp('Move.*Trash.*' + title + '.*' + shortId(second), 'i') });
+  const dialog = tab.getByRole('dialog', { name: /trash/i });
+  await move.click({ timeout: 10_000 });
+  await dialog.waitFor();
+  assert.match(await dialog.innerText(), label(second));
+  assert.doesNotMatch(await dialog.innerText(), new RegExp(shortId(first)));
+  assert.equal((await apps()).length, 2);
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  assert.equal((await apps()).length, 2);
+  await move.click();
+  await dialog.getByRole('button', { name: /move.*trash/i }).click();
+  await card(tab, second).waitFor({ state: 'detached' });
+  assert.deepEqual((await apps()).map(app => app.id), [first.id]);
+  assert.deepEqual((await fx.call('trash.list', {})).items.map(item => item.entityId), [second.id]);
+});
+
+test('Rename is discoverable from Apps and a blank edit explains how to correct it without changing either app', timeout, async t => {
+  const { fx, first, second, apps } = await duplicates(t);
+  const tab = await browserTab(fx, '/apps');
+  await card(tab, second).getByRole('button', { name: /rename/i }).click({ timeout: 10_000 });
+  const editor = tab.getByRole('textbox', { name: 'Rename app' });
+  assert.equal(await editor.inputValue(), title, 'The display suffix must not become part of the stored name');
+  await editor.fill('   ');
+  await editor.press('Enter');
+  await tab.getByRole('alert').filter({ hasText: /name/i }).waitFor();
+  assert.deepEqual((await apps()).map(app => app.name), [title, title]);
+  await editor.fill('Pantry copy');
+  await editor.press('Enter');
+  await editor.waitFor({ state: 'hidden' });
+  await tab.goto(fx.url + '/apps');
+  assert.match(await card(tab, second).innerText(), /Pantry copy/);
+  assert.equal((await apps()).find(app => app.id === first.id).name, title);
+  // Preserve the existing workspace breadcrumb path as well.
+  await card(tab, second).getByRole('link').click();
+  await tab.getByRole('heading', { name: 'Pantry copy', level: 1 }).click();
+  await editor.fill('');
+  await editor.press('Enter');
+  await tab.getByRole('alert').filter({ hasText: /name/i }).waitFor();
+  assert.equal((await apps()).find(app => app.id === second.id).name, 'Pantry copy');
+});
+
+test('approval to trash an identically named app identifies which app before the owner decides', timeout, async t => {
+  const { fx, first, second, apps } = await duplicates(t);
+  const turn = await fx.turn([{ toolId: 'apps.trash', input: { id: second.id } }], undefined, {
+    onApproval: review => {
+      assert.match(JSON.stringify(review), label(second));
+      assert.doesNotMatch(JSON.stringify(review), new RegExp(shortId(first)));
+      return 'deny';
+    },
+  });
+  assert.equal(turn.approvals, 1);
+  assert.equal((await apps()).length, 2);
+});
