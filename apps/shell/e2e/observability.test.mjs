@@ -1,6 +1,7 @@
 import { bindShellSession } from '../server/browser-session.mjs';
 import assert from 'node:assert/strict';
 import { channel } from 'node:diagnostics_channel';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { appendFile, mkdir, mkdtemp, readFile, stat, truncate } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -9,6 +10,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { bindAppBackend } from '../server/composition/slices/app-backend.ts';
 import { createObservability } from '../server/composition/observability.ts';
+import { delegatedFailure } from '../server/delegated-diagnostics.ts';
 import { createApi } from '../server/api.ts';
 import { createPortPlan, listenTcp } from '../server/port-plan.ts';
 import { sandboxShell } from './sandbox-shell.mjs';
@@ -277,6 +279,51 @@ test('owner opens the local-only overview', { timeout: 60_000 }, async t => {
   await page.getByText('Tool gaps', { exact: true }).click();
   await page.getByText(/Native CLI fallbacks recorded/).first().waitFor();
   await shot('jenzi-observability-tool-gaps-wide');
+});
+
+test('Recent errors groups delegated failures by app, tool and safe cause, preserving the latest reference', { timeout: 60_000 }, async t => {
+  const { page, origin, dataDir } = await browserFixture(t);
+  const sink = await createObservability(dataDir);
+  t.after(() => sink.sqlite?.dispose());
+  const first = randomUUID(), other = randomUUID();
+  const write = 'workspace.write_files';
+  const cases = [
+    [first, write, './ledger'], [first, write, './ledger'],
+    [first, write, './prices'], [other, write, './ledger'], [first, 'design.preview.capture', 'phone'],
+  ];
+  const ids = cases.map(([appId, tool, missing]) => {
+    const error = new Error('Web build failed. Could not resolve "' + missing + '" from "core/items.ts"\n' + fault);
+    const refused = sink.ingress(() => sink.withApp({ appId, revision: 'current' }, () =>
+      delegatedFailure(tool, error, sink.reporter)));
+    const ref = refused.message.match(incidentId)?.[0];
+    assert.ok(ref);
+    return ref;
+  });
+  assert.equal(new Set(ids).size, cases.length);
+  const raw = await readFile(incidents(dataDir), 'utf8');
+  assert.doesNotMatch(raw, /fixture-observability-token|incident-owner|private\/file|Synthetic failure/);
+  const rows = raw.trim().split('\n').map(JSON.parse);
+  for (const [index, [appId, tool, cause]] of cases.entries()) {
+    const row = rows.find(item => item.errorId === ids[index]);
+    assert.equal(row?.appId, appId);
+    assert.ok(row.message.includes(tool));
+    if (tool === write) assert.ok(row.message.includes(cause) && row.message.includes('core/items.ts'));
+    else assert.match(row.message, /could not capture|check.*preview/i);
+  }
+  const owned = sink.source(first).read().entries;
+  assert.ok(owned.some(row => row.errorId === ids[0]));
+  assert.ok(!owned.some(row => row.errorId === ids[3]));
+  await page.goto(origin + '/observability');
+  await page.getByText('Recent errors', { exact: true }).click();
+  const groups = page.locator('.jini-observability-error');
+  await groups.first().waitFor();
+  assert.equal(await groups.count(), 4);
+  const repeated = groups.filter({ hasText: '×2' });
+  assert.equal(await repeated.count(), 1);
+  await repeated.locator('button[aria-expanded=false]').click();
+  const detail = await repeated.locator('.jini-observability-error-message').innerText();
+  for (const field of [first, write, './ledger', 'core/items.ts', ids[1]]) assert.ok(detail.includes(field), field);
+  assert.doesNotMatch(detail, /fixture-observability-token|incident-owner|private\/file|Synthetic failure/);
 });
 
 test('recent errors loads on selection, groups, expands, copies and refreshes', { timeout: 60_000 }, async t => {

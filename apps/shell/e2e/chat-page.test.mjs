@@ -176,6 +176,31 @@ test('an ordinary app chat resolves an absent creation link on reload without un
   assert.equal(await dock.getByRole('button', { name: /creation chat/i }).count(), 0);
 });
 
+test('a hot client recognizes an older chat server once and keeps normal chats available', timeout, async t => {
+  const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+  const names = ['Old server A', 'Old server B'];
+  for (const name of names) await fx.call('apps.create', { name, platform: 'react' });
+  const tab = await fx.page('/');
+  const lookups = [];
+  await tab.route('**/api/tools/call', route => {
+    if (!posted('chat.creation')(route.request())) return route.fallback();
+    lookups.push(route.request().postDataJSON().input.appId);
+    return route.fulfill({ status: 400, json: { error: 'Unknown chat action.' } });
+  });
+  const dock = tab.getByRole('complementary', { name: 'Assistant' });
+  for (const name of names) {
+    await tab.getByRole('link', { name: new RegExp(name) }).click();
+    await tab.waitForURL(url => url.pathname === '/workspace');
+    if (!await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
+    await dock.getByText(/restart Jenzi/i).first().waitFor({ timeout: 8_000 });
+    assert.equal(await dock.getByPlaceholder('Message Jenzi…').isEditable(), true);
+    assert.equal(await dock.getByRole('button', { name: /creation chat/i }).count(), 0);
+    await tab.goBack();
+    await tab.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor();
+  }
+  assert.equal(lookups.length, 1, 'The first definitive unknown-action response applies to this shell session');
+});
+
 test('a 332 KB log stays editable with actionable size advice and creates no empty assistant message', timeout, async t => {
   const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
   const app = await fx.call('apps.create', { name: 'Large paste', platform: 'react' });

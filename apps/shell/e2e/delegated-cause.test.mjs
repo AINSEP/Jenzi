@@ -157,6 +157,12 @@ test('both reference spellings find only the real failed save in its own app cha
   assert.match(message, /\.\/logic/);
   assert.match(message, /core\/ledger\/hooks\.ts/);
   assert.deepEqual(await fx.call('workspace.read_source', { id }), before);
+  const saved = rows.find(row => row.errorId === reference);
+  assert.equal(saved.appId, id);
+  assert.match(saved.message, /workspace\.write_files/);
+  assert.match(saved.message, /\.\/logic/);
+  assert.match(saved.message, /core\/ledger\/hooks\.ts/);
+  assertPrivate(fx, JSON.stringify(saved));
 });
 
 test('an unavailable delegated phone design capture explains setup without displacing another phone',
