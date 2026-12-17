@@ -476,6 +476,11 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     const { selection: { agentId, model, reasoning }, conversationId, scope, signal, attachments, onProgress } = turn;
     signal.throwIfAborted();
     const prompt = prepareAttemptPrompt({ turn, resumeSessionId });
+    // Jini sends stream-JSON image bytes directly. Supplying paths as well would
+    // append private upload locations and ask the locked CLI to read them again.
+    const delivery = attachments?.imageContents?.length && runtime.getAgentDef({ id: agentId })?.promptInputFormat === 'stream-json'
+      ? { imageContents: attachments.imageContents, extraAllowedDirs: attachments.extraAllowedDirs }
+      : attachments;
     let activity = false;
     const onToolActivity = () => { activity = true; onProgress(); };
     const ainsep = scope.previewRepair || scope.readOnlyLobby ? undefined : browserPorts.openRun(initialBrowserTools, error =>
@@ -484,7 +489,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       // The bridge can attach the first workspace after apps.create. The
       // reply and finally block must own that same journal, including on failure.
       { scope: Object.assign(scope, { ainsep, resumeSessionId, onToolActivity }),
-        model, reasoning, conversationId, attachments }));
+        model, reasoning, conversationId, attachments: delivery }));
     timing.runId = runId;
     let cancellation: Promise<unknown> | undefined;
     const cancel = () => { cancellation ??= daemon.lifecycle.cancel({ runId }).catch((error: unknown) => {

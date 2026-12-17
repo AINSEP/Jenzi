@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import { createUnpdfDocumentTextExtractor } from '@jini-ai/cms/media/plugins/document-text/unpdf';
 import { isNonArrayRecord, type Principal } from '@jini-ai/core';
 import { mapToolExecutionResult } from '@jini-ai/daemon/byok-meta-tool-result';
 import { createNodeDispatcher } from '@jini-ai/http-kit/node-bridge';
@@ -103,13 +104,14 @@ export function bindChat({ protectedRelease = false, dataDir, repoRoot, origin, 
       });
     },
   }, agyConfigHome, engineCredentials);
+  const pdf = createUnpdfDocumentTextExtractor({});
   const { transport, ...store } = createChatAttachments(dataDir, invalidInput, routesFor => {
     const dispatcher = createNodeDispatcher({}, { reporter });
     const host = routeHost(() => Number(new URL(origin).port), reporter);
     for (const route of routesFor(host)) dispatcher.server.route(route);
     return (incoming: import('node:http').IncomingMessage, out: import('node:http').ServerResponse) =>
       dispatcher.handle({ incoming, out }, { origin });
-  });
+  }, (bytes, maxCharacters, signal) => pdf.extract({ bytes, limits: { maxCharacters, maxPages: 100 } }, { signal }));
   const attachments = { ...store,
     async handle(incoming: import('node:http').IncomingMessage, out: import('node:http').ServerResponse) {
       await (await transport())(incoming, out);

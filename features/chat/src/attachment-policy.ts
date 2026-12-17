@@ -3,7 +3,7 @@ import { hasGifSignature, hasJpegSignature, hasPngSignature, hasWebpSignature } 
 export const maxAttachmentBytes = 4_000_000;
 export const maxBatchBytes = 12_000_000;
 export const maxFiles = 6;
-/** Text up to this size goes into the message itself. Longer text, like a PDF, is handed to the engine by path. */
+/** Longer text and PDFs go through bounded extraction after the host claims the upload. */
 export const maxInlineTextBytes = 64_000;
 export const attachmentHint = 'PNG, JPEG, GIF, WebP, PDF or UTF-8 text, up to 4 MB each. Up to 6 files and 12 MB per message.';
 
@@ -27,7 +27,7 @@ const pdfSignature = [0x25, 0x50, 0x44, 0x46, 0x2d]; // %PDF-
 export type AttachmentKind =
   | { kind: 'image'; mimeType: string }
   | { kind: 'text'; content: string }
-  /** The engine reads it from the upload folder with its own tools (owner 2026-12-16: PDFs and long text). */
+  /** Only the host reads claimed bytes. No file path goes into the model prompt. */
   | { kind: 'file'; label: 'PDF' | 'UTF-8 text' };
 
 /** Use the same byte-based policy in the composer and at server claim. Undefined: a binary file Jenzi cannot pass on. */
