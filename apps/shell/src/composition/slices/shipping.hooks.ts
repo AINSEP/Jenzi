@@ -3,6 +3,15 @@ import { decodeSseStream } from '@jini-ai/agent-runtime/providers/sse-decode';
 import { createRespawnPolicy } from '@jini-ai/sidecar/respawn-policy';
 import { watchSourcePushReceipt, type CloudflareStatus, type SourcePushReceipt } from '@jenzi/shipping/react';
 import { shellWindowId } from '../../shared/api';
+import { subscribeWorkspace } from '../../shared/workspace-events';
+
+export function usePublishedUrls(id: string) {
+  const [urls, setUrls] = useState<string[]>([]);
+  useEffect(() => subscribeWorkspace({ topic: 'published', id }, value => {
+    if (Array.isArray(value)) setUrls(value.filter(url => typeof url === 'string' && url.startsWith('https://')));
+  }), [id]);
+  return urls;
+}
 
 export function useSourcePushReceipt(id: string) {
   const [published, setPublished] = useState<{ id: string; urls: string[] }>();

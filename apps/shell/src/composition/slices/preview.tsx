@@ -3,6 +3,7 @@ import { requestAssistantPrompt } from '@jini-ai/admin/shell/lib/assistant-promp
 import { mobileStoreFixture } from '../app-nav/hooks';
 import { shippingPath } from '../../shared/shell-pages';
 import { invoke, shellWindowId } from '../../shared/api';
+import { subscribeWorkspace } from '../../shared/workspace-events';
 import { PageHeader } from '../../shared/PageHeader';
 import { appIdPattern, appKind, phonePreviewOperation, platformFaces, type AppSummary } from '../../shared/contracts';
 import { livePreviewPath, livePreviewRoute, workspacePath } from '../../shared/paths';
@@ -18,10 +19,8 @@ export const previewHost: PreviewHost = {
   subscribeChanges(id, viewId, onChange) {
     const nativeWindow = window.jenziPreview && window.location.pathname === livePreviewRoute
       ? new URLSearchParams(window.location.search).get('previewWindow') : undefined;
-    const source = new EventSource('/api/preview/changes?' + new URLSearchParams({ app: id, view: viewId,
-      window: nativeWindow && appIdPattern.test(nativeWindow) ? nativeWindow : shellWindowId() }));
-    source.onmessage = onChange;
-    return () => source.close();
+    return subscribeWorkspace({ topic: 'preview', id, viewId,
+      windowId: nativeWindow && appIdPattern.test(nativeWindow) ? nativeWindow : shellWindowId() }, onChange);
   },
   render: (id, viewId, signal) => invoke('workspace.preview', { id, viewId }, signal),
   shown: input => invoke('workspace.preview_shown', input),

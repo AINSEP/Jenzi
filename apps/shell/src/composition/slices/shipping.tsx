@@ -1,11 +1,11 @@
 import { ShippingConnections, SourceDownload, type ShippingConnectionsPort } from '@jenzi/shipping/react';
 import { invoke } from '../../shared/api';
-import { useSourcePushReceipt } from './shipping.hooks';
+import { usePublishedUrls, useSourcePushReceipt } from './shipping.hooks';
 
 export type { CloudflareConnection, CloudflarePlan, CloudflareStatus, ShippingBackupPort, ShippingConnectionsPort } from '@jenzi/shipping/react';
 
 export function WorkspacePublication({ id }: { id: string }) {
-  const { urls } = useSourcePushReceipt(id);
+  const urls = usePublishedUrls(id);
   return <div className="workspace-publication">
     {urls.length > 0 && <span>Published at</span>}
     {urls.map(url => <a className="text-link" key={url} href={url} target="_blank" rel="noreferrer">{url}</a>)}
