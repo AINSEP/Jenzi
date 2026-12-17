@@ -207,7 +207,8 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     await shell.close();
     shell = await start();
   }
-  return { ...session, profile, scratch, isolated, call, request, page, turn, send, probe, restartShell, log };
+  return { ...session, profile, scratch, isolated, call, request, page, turn, send, probe, restartShell, log,
+    memoryPreviews: () => shell.memoryPreviews() };
 }
 
 function assertTurn(events) {

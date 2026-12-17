@@ -13,7 +13,9 @@ import { chromium } from 'playwright';
 import { expoDependencies } from '../server/starter.ts';
 import { fakeExpoInstall } from './fake-expo-install.mjs';
 import { actionFixture, toolOutput, unseal } from './action-fixture.mjs';
-import { sandboxShell } from './sandbox-shell.mjs';
+import { sandboxShell, useFixturePorts } from './sandbox-shell.mjs';
+import { browserTab } from './browser-tab.mjs';
+import { readQr } from './phone-preview.mjs';
 
 const toolId = 'diagnostics.memory.get';
 const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
@@ -119,6 +121,7 @@ test("browser-only boot doesn't list the tool", { timeout: 45_000 }, async t => 
   const page = await fixture.page('/apps');
   await page.getByRole('link', { name: 'Apps', exact: true }).first().waitFor();
   assert.equal(await page.evaluate(() => typeof window.jenziMemory), 'undefined');
+  assert.equal(await chip(page).count(), 0, 'No memory chip without a desktop sampler');
   const steps = ['apps.list', toolId].map(query => ({ toolId: 'search_tools', input: { query } }));
   const { results } = await fixture.turn(steps, undefined, { message: 'Which tools does the browser shell offer?' });
   const hits = results.map(result => {
@@ -137,6 +140,58 @@ const settings = page => controls(page).getByRole('button', { name: 'Settings', 
 const dialog = page => page.getByRole('dialog', { name: 'Memory', exact: true });
 const sharedTitle = 'Shared preview fixture';
 const phoneTitle = 'Phone preview fixture';
+
+async function installMemoryMetro(workspace) {
+  // Install nothing. A local fixture CLI acts as Metro's HTTP child. The real phone runner
+  // stages and spawns it, verifies readiness, and owns its listener and teardown.
+  const sdk = join(workspace, 'expo', 'sdk-' + expoDependencies.expo);
+  await fakeExpoInstall(sdk, { cli: `
+    const { createServer } = require('node:http');
+    const port = Number(process.argv[process.argv.indexOf('--port') + 1]);
+    // The phone runner fetches each OS's Expo Go manifest and the bundle it names before it sends the QR.
+    createServer((req, res) => res.end(req.url === '/' && req.headers['expo-platform']
+      ? JSON.stringify({ launchAsset: { url: 'http://127.0.0.1:' + port + '/index.bundle?platform=' + req.headers['expo-platform'] + '&dev=true' } })
+      : 'packager-status:running')).listen(port, '127.0.0.1', () => console.log('Waiting on http'));
+  ` });
+}
+
+test('a signed-in browser shows desktop memory and can stop only the owned phone preview', { timeout: 90_000 }, async t => {
+  useFixturePorts(t, '5760-5769');
+  let shared, fx;
+  let reads = 0;
+  // Mirror the desktop sampler using the live shell's process ownership. No
+  // injected preload, IPC, arbitrary process ID or mocked Stop handler.
+  fx = await actionFixture(t, { ...options, previewListeners: true, shellOptions: {
+    async readMemorySnapshot() {
+      const metro = fx.memoryPreviews().owned.map(({ appId, pid }) => ({
+        ...snapshot.groups[0], appId, canStop: true, processes: [{ ...snapshot.groups[0].processes[0], role: 'metro', pid }],
+      }));
+      return { ...snapshot, sampleId: ++reads, sampledAt: Date.now(), sharedPreviewIds: [shared],
+        groups: [...snapshot.groups, ...metro] };
+    },
+  } });
+  shared = (await fx.call('apps.create', { name: sharedTitle, platform: 'react' })).id;
+  const { id } = await fx.call('apps.create', { name: phoneTitle, platform: 'expo', phoneStarter: true });
+  await installMemoryMetro(fx.profile);
+  const page = await browserTab(fx, '/workspace?app=' + id + '&tab=preview');
+  assert.equal(await page.evaluate(() => typeof window.jenziMemory), 'undefined');
+  const qr = await readQr(page, 20_000);
+  const status = 'http://127.0.0.1:' + qr.port + '/status';
+  assert.equal((await fetch(status)).status, 200);
+  assert.deepEqual(fx.memoryPreviews().owned.map(item => item.appId), [id]);
+  const modal = await openMemory(page);
+  const row = title => modal.getByRole('row').filter({ hasText: title });
+  await row(sharedTitle).waitFor(uiTimeout);
+  await row(phoneTitle).waitFor(uiTimeout);
+  assert.equal(await row(sharedTitle).getByRole('button', { name: 'Stop' }).count(), 0);
+  assert.equal(await modal.getByRole('button', { name: 'Stop', exact: true }).count(), 1);
+  await row(phoneTitle).getByRole('button', { name: 'Stop', exact: true }).click(uiTimeout);
+  await row(phoneTitle).waitFor({ state: 'detached', ...uiTimeout });
+  assert.ok(reads > 1);
+  assert.deepEqual(fx.memoryPreviews().owned, []);
+  await assert.rejects(fetch(status));
+  assert.ok(await row(sharedTitle).isVisible());
+});
 
 // Reuse the run-3 snapshot, but derive groups from the real desktop preview owners.
 // Substitute only the sampler binding. The owner preload, IPC, and stop lifecycle stay real.
@@ -160,19 +215,7 @@ async function memoryDesktop(t, { mode = 'approximate', previews = false } = {})
       await rm(scratch, { recursive: true, force: true });
     }
   });
-  if (previews) {
-    // Install nothing. A local fixture CLI acts as Metro's HTTP child. The real phone runner
-    // stages and spawns it, verifies readiness, and owns its listener and teardown.
-    const sdk = join(workspace, 'expo', 'sdk-' + expoDependencies.expo);
-    await fakeExpoInstall(sdk, { cli: `
-      const { createServer } = require('node:http');
-      const port = Number(process.argv[process.argv.indexOf('--port') + 1]);
-      // The phone runner fetches each OS's Expo Go manifest and the bundle it names before it sends the QR.
-      createServer((req, res) => res.end(req.url === '/' && req.headers['expo-platform']
-        ? JSON.stringify({ launchAsset: { url: 'http://127.0.0.1:' + port + '/index.bundle?platform=' + req.headers['expo-platform'] + '&dev=true' } })
-        : 'packager-status:running')).listen(port, '127.0.0.1', () => console.log('Waiting on http'));
-    ` });
-  }
+  if (previews) await installMemoryMetro(workspace);
   const bootstrap = join(scratch, 'desktop-fixture.mjs');
   const sampler = new URL('../composition/desktop/memory-sampler.ts', import.meta.url).href;
   const desktop = new URL('../desktop.mjs', import.meta.url).href;
