@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ApprovalCardProps } from '@jini-ai/chat/react';
 import type { ChatOperations, WindowEvent } from '../contract.ts';
-import type { ConfirmationTransport } from './ports';
+import type { ChatDockPorts, ConfirmationTransport } from './ports';
 
 type Event = Extract<WindowEvent, { type: 'confirmation' }>;
 type Offer = Event & { html: string; replyId: string };
