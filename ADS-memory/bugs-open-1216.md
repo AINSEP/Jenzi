@@ -75,3 +75,18 @@ While building Pass Around, the assistant said "Jenzi only carries text files to
 
 ## 28. An app built from the main chat starts with an empty app chat (UX, live QA 12-16)
 The build conversation stays in the main Jenzi chat only. The app's chat says "What do you want to build?". Carry a summary or link of the build conversation into the app's chat.
+
+## 29. Grown apps don't follow the feature-slice layout (owner 12-16, Pass Around 2aab7f79)
+What's right: core/, web/src and mobile/src are used, and core/ never imports react-native or react-dom.
+What's wrong:
+- core/ is flat with about 20 files (game, party, players, round, swipe, questions). The faces have feature folders (picker, players, results, table), but core/ doesn't mirror them.
+- React state is spread over core/hooks.ts, useTable.ts, useParty.ts and useNameDraft.ts, plus a second mobile/src/table/useTable.ts. The rule is one hooks.ts per feature.
+- The web face is untyped .jsx, while the phone face is .tsx.
+- The pictures sit in core/art/ as 11 base64 text chunks (bug 27), not as image files in the faces.
+- __tests__ holds only README files.
+Why: the how-jenzi-works guide (SKILL.md:25-26) only says "one-feature app: no feature folder". Nothing says to split core/ into feature folders once a second feature arrives, nothing names the per-feature hooks.ts rule, and the web starter itself is JSX (starter.ts:91, 184).
+Fix:
+- Guide rule: once an app has 2+ features, core/<feature>/ mirrors the face folders, and each feature's state lives in its own hooks.ts.
+- TypeScript web starter: main.tsx and App.tsx.
+- The code check flags a flat core/ with several features, hook files outside hooks.ts, and .jsx in a TS app.
+- Real-AI test: grow a one-feature app with a second feature, and expect core/<feature>/hooks.ts.
