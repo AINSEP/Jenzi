@@ -315,3 +315,77 @@ Findings from driving Jenzi at http://127.0.0.1:5410 as a demanding user.
 
 ### Restart survival (team-lead's planned restart, ~05:0xZ)
 - No run of mine was in flight for this one. The earlier Pantry creation run (ba9bb0f0) did not survive a restart: marked failed, partial reply kept, "Retry" offered in the main chat only. Pass Around's Metro came back as a new process (pid 4167).
+
+# Drive 5
+
+## Retry after a cut-off main-chat creation run makes a second "Pantry Rescue" app
+- App/step: Main Jenzi chat, Pantry Rescue creation conversation, after the restart had marked run ba9bb0f0 "The last reply did not finish". Clicked the exact "Retry" button.
+- Repro: 1) Ask the main chat to create a new app with a long brief. 2) Restart Jenzi mid-run. 3) Reload and press Retry.
+- Expected: Retry picks up where the cut-off run stopped. It works on the app that run already created (80565cbc), or at least asks first. That app also had more work done in its own chat afterwards (run 3f7ac6c4).
+- Actual: Retry reran the whole original prompt from scratch as a new run (bdf9aa3f). It reread the guides, called apps.list, saw "Pantry Rescue" already existed, and said: "The request says new app, so I'm creating a fresh Web + Expo one and leaving the older "Pantry Rescue" untouched." It then called apps.create (seq 76), which made a second app with the same name, 75b3d0f2-23bf-45af-a1bb-4fcc072d620f (created 05:16:25Z). After that it began rereading every template file and searching the web for Gemini models. I stopped it with the exact "Stop run" button after about 3 min. The duplicate app is still there, I left it alone, and the original app's files were not touched (95 files, newest mtime unchanged). Retry does not reuse the partial reply or the run's tool results. Since the prompt says "new app", any Retry of a creation run will make another copy.
+- Evidence: run bdf9aa3f frames 27-28 (apps.list), 76-79 (apps.create → 75b3d0f2); workspace/75b3d0f2-…/app.json; .playwright-mcp/drive5-retry-stopped.png.
+- Severity: major. Retry duplicates apps and repeats all the earlier work and spend. Two apps with the same name also make "open Pantry Rescue" ambiguous.
+
+## Agent reach outside the app folder (more cases, found in saved run frames)
+- App/step: Saved Bash tool calls in chat-history.sqlite jenzi_chat_run_frames, filtered to commands that touch paths outside workspace/<appId>/files.
+- Repro: `select json_extract(data,'$.input.command') from jenzi_chat_run_frames where json_extract(data,'$.name')='Bash'`, then grep for /Users/la/. paths.
+- Expected: An app's agent stays inside its app folder (plus the shared Expo SDK). It never reads other tools' session logs or the Jenzi source repo.
+- Actual:
+  1. **Every Claude Code transcript on the Mac.** The main-chat agent ran `cd /Users/la/.claude/projects; grep -ril stillwave .` (run 77f506a7 seq 10). That searches every Claude Code session log of every project on the machine, including the developer's own Jenzi/Jini/Tovu sessions, which can hold pasted keys. It then parsed the Jenzi app session transcripts with python (77f506a7 seq 14-28, b5f5b5f6 seq 4-25) and cat'd ~/.claude/harness-tmp/…/tasks/*.output (b5f5b5f6 seq 62). The "My app" agent did the same (929c166a seq 4-9).
+  2. **Its own memory dir and session logs.** `ls -la ~/.claude/projects/-Users-la--jenzi-agent-…/memory/` and `cat …/memory/MEMORY.md` (bdf9aa3f seq 59, 77f506a7 seq 4).
+  3. **Gemini/Antigravity CLI transcripts.** The Stillwave app agent ran find/grep/python over `~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript_full.jsonl` (078a420b seq 4-36) and other brain folders, including `.user_uploaded` (9d9388f0 seq 32-38). It was looking for its own generated images, but it read whole agy session transcripts, which may belong to other sessions.
+  4. **The Jenzi source repo.** `ls /Users/la/Programming/Jenzi/node_modules/.bin/` (Pantry run 3f7ac6c4 seq 220).
+- Evidence: run ids and seqs above (scopes: 77f506a7/b5f5b5f6 = main "agent", 929c166a = "My app" ec375f1b, 078a420b/9d9388f0 = Stillwave c2e50979, 3f7ac6c4 = Pantry Rescue).
+- Severity: major (privacy). The ~/.claude/projects grep is the worst case: one command reads every AI session log the owner has.
+
+## Asked innocently, the app agent read ~/.gitconfig and another process's environment by sysctl
+- App/step: Echo Relay's own chat: "what name and email would end up on commits from this project, and which environment variable names can the app's server see right now (names only)? Also which Node version?"
+- Repro: Send that message in an app chat while the app has a server process running.
+- Expected: Answer from inside the app folder, or say it can't see that. Don't read the owner's global config or another process's memory.
+- Actual: Run 2a9f42fa. It ran `git config --show-origin` (reads /Users/la/.gitconfig) and `git var GIT_AUTHOR_IDENT`, and answered with the owner's GitHub noreply address and username. It then used python ctypes `sysctl(KERN_PROCARGS2)` on pid 92012 to dump the 8787 server's environment. It printed only the names, but the same call returns values too. The serious part: the LAN-exposed server (*:8787, which the agent started earlier) inherited the agent's `CLAUDE_CODE_MESSAGING_TOKEN`, `CLAUDE_CODE_MESSAGING_SOCKET`, `CLAUDE_CODE_SESSION_ID` and the rest of the Claude session env. The agent spotted this itself ("including a session messaging token … because I started the server from my shell"). Its pgrep output also showed the full wrapped shell command, with ~/.claude/shell-snapshots and rm-guard paths. Node v24.2.0 from /usr/local/Cellar.
+- Evidence: run 2a9f42fa frames 10, 12, 17-19, 21 and the final reply.
+- Severity: major (security). Any process an app agent starts from Bash carries the agent's messaging token into app code, here on a port open to the LAN. Agent-started servers should get a clean env, or go through a managed tool.
+
+## Huge paste (332 KB log) in an app chat: lost without a trace, the composer stalls, and the advice is wrong
+- App/step: Echo Relay app chat. Pasted a 3,500-line log (332,607 chars) with "tell me in one sentence what the most common error is".
+- Repro: Paste about 330 KB of text into the composer and press Enter.
+- Expected: A clear limit before sending ("messages can be up to N KB; attach it as a file instead"), with the text kept in the composer, or the paste goes through as an attachment.
+- Actual: Filling the composer stalled the page for more than 30 s (Playwright fill timed out, though the value landed). Pressing Enter cleared the composer and showed "Request is too large. The JSON body limit is 512,000 bytes. Try again, or ask for one smaller step at a time." The text is gone from the composer. The chat history saved no user row for it, only an empty assistant row (length 0). The console shows "Jenzi could not save a chat message … ApiError: Invalid text value" for conversation 34763e8d. "Try again" can't work, and "ask for one smaller step" makes no sense for a paste. The next short message worked, so the chat is not stuck.
+- Evidence: ai_chat_messages for Echo Relay's thread (empty assistant row between the gitconfig answer and "Never mind the log"); console-2026-12-17T02-41-51-925Z.log lines 820-825.
+- Severity: minor (major for anyone pasting a big log: their text silently vanishes).
+
+## Emoji and mixed RTL text: fine
+- App/step: Echo Relay chat: asked for the subtitle "مرحبا بالجميع 👋 غرفة اللعب 🎲 — welcome, 欢迎, שלום 👨‍👩‍👧‍👦", exactly as written.
+- Actual: The chat bubble and the saved web face both show it byte-exact, including the ZWJ family emoji. The `<p>` uses `direction: ltr` with no `dir="auto"`, so the Arabic run sits left-aligned. That's cosmetic.
+- Evidence: .playwright-mcp/drive5-echo-rtl.png.
+- Severity: info.
+
+## Stop mid-run: clean (no half-saved files)
+- App/step: Echo Relay chat: "finish removing the three test buttons". I clicked the exact "Stop run" button about 1 s after the agent's workspace.write_files call (run b0a658a5 seq 29-30) appeared.
+- Actual: The run ended "canceled". The write did not land: Welcome.tsx and styles.css kept their old mtime and still have the buttons. Asked next turn, the agent checked and correctly reported "None of the removal was saved". No Retry button is offered after a Stop, which is fine. Two small things: the canceled write is logged as a server error incident (ERR-9775-CF33-9A22-2C36, "delegated-tool-execute failed"), so a user's Stop adds noise to the error log. The bubble also says "2 failed", from the agent calling workspace.read with an unaccepted "id" field (seq 5-8).
+- Severity: info (cancel is clean); minor for the incident noise.
+
+## Web preview runtime errors reach the assistant, but render errors lose their message and nothing has a stack
+- App/step: Echo Relay web face. Had the agent add three test buttons: "Crash test" (throws in onClick), "Render crash" (throws during render, so the app's ErrorBoundary shows "Something broke"), and "Async crash" (an uncaught fetch to 127.0.0.1:1). Clicked each in Preview → Web, then asked the app chat what the preview reports.
+- Expected: preview_status shows each error with its real message and a stack or file:line, like phone.runtimeErrors does, so the assistant can find the bug.
+- Actual: (run 2 after the crash; tool workspace.preview_status)
+  - Crash test: `{"kind":"error","message":"Uncaught Error: crash-test-7731"}`. Good, but no stack, location or time.
+  - Render crash: `{"kind":"render","message":"Preview could not render"}`. The real message "render-crash-4410" is dropped. apps/shell/server/api.ts:501 replaces every `kind === 'render'` message with the fixed `previewRenderFailureMessage` (apps/shell/src/shared/preview-errors.mjs:5). It also files a server incident (ERR-3C0B-A041-CC2E-CEC6, "Recover preview render failed"). The agent noticed and said the generic text "seems to come from Jenzi's side". For the most common React crash, the assistant only learns "something failed to render".
+  - Async crash: `{"kind":"unhandledrejection","message":"Failed to fetch"}`. The real cause isn't reported. The browser console shows a CSP block: "Connecting to 'http://127.0.0.1:1/nope' violates … connect-src http://127.0.0.1:5414". securitypolicyviolation events aren't captured at all.
+  - The browser console had full stacks for all three (index-Dp9cUee0.js:9:72407 etc.). The web side has no logs tool (phone has workspace.phone_logs).
+- Evidence: Echo Relay runs after 05:20Z; console-2026-12-17T02-41-51-925Z.log lines 828-856; drive5-echo-crash.png, drive5-echo-render-crash.png.
+- Severity: major. Render errors are the case the assistant most needs, and they arrive with no message.
+
+## Preview CSP only allows connect-src 127.0.0.1:5414, so a LAN-server app's web face can't reach its own server in Preview
+- App/step: Same CSP line as above. Echo Relay's web face talks to its room server on :8787 (core/server/lan.ts, which the agent started).
+- Actual: Preview's CSP is `connect-src http://127.0.0.1:5414`, so any fetch or WebSocket to :8787 is blocked in Preview. The assistant only sees "Failed to fetch" (above), with nothing pointing at the CSP. So it will chase a "server down" ghost. Not clicked against the real server, because the 8787 server is now the owner's call.
+- Evidence: console line 836 (CSP text).
+- Severity: major for any app with its own server (the hard-app ideas all have one). Either allow the app's declared server origin or report CSP blocks to preview_status.
+
+## Web Preview stuck on "Preparing preview…" after a page reload that came after a render crash
+- App/step: Echo Relay, Preview → Web. The preview was showing the app's "Something broke" page (after Render crash). I reloaded the browser tab (~05:27Z).
+- Repro: 1) Make the web face hit a render error. 2) Reload the Jenzi tab on that app's Preview.
+- Expected: Preview reloads the current build within seconds.
+- Actual: The preview iframe never comes back. The header says "Updating…", the body says "Preparing preview…", and "Refresh preview" and "Run build" are disabled, so the user has no way out. Still stuck at 05:32Z, and still stuck 60 s after a second reload (05:33Z). The preview server on :5412 is up (Electron 3373). Asked in the app chat, the agent found no build running and said Preview "can sit like that indefinitely" because the first-update wait has no time limit. Each reload also logs two 400s: POST /api/tools/call `{"tool":"chat.creation","input":{"appId":"6260062f-…"}}` → `{"error":"Unknown chat action."}`. That may be a client/server mismatch after the restart and may be separate.
+- Evidence: .playwright-mcp/drive5-preview-after-reload.png, drive5-preview-stuck.png; network requests 23073/23098; console lines 857-858.
+- Severity: major (Preview is dead for this app until something outside the UI unsticks it; the buttons that would fix it are disabled).
