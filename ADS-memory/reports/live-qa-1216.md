@@ -293,6 +293,25 @@ Findings from driving Jenzi at http://127.0.0.1:5410 as a demanding user.
   2. write_files refused `__tests__/unit/expiry/rules.test.ts`, `__tests__/unit/expiry.test.ts` and `web/index.html` (seq 326, 338, 464). The tests now sit in shipped code: core/expiry/rules.test.ts, core/savings/rules.test.ts, core/sync/merge.test.ts.
   3. One save failed with "The tool could not finish… ERR-9EE6-277E-69A8-872D" (seq 479). The agent's attempt to look it up failed on a wrong field name (`/reference` not accepted, seq 486), so the log lookup tool's argument name is undiscoverable (it also failed in Drive 3 with `errorReference`).
   4. Good: it checked for GEMINI_API_KEY with secrets.list and didn't ask me to paste a key; paywall starts switched off until the purchases package is approved.
-  5. At ~04:56Z Jenzi restarted (new Electron pid 3373). I had no warning. The run is marked failed and the chat shows "The shell restarted before this reply finished. Try again, or ask for one smaller step at a time." (the misleading "smaller step" advice from Drive 3 again). During the outage the tab fired `POST /api/tools/call` every ~300 ms, about 600 ERR_CONNECTION_REFUSED lines in 3 minutes, with no back-off. After the restart Pass Around's Metro listener on 5418 is gone, so the owner's phone preview is down. That was not caused by me.
+  5. At ~04:56Z Jenzi restarted (new Electron pid 3373). Correction: this was team-lead's planned restart; its heads-up reached me only after the restart (message delivery lag), so it was announced, just late. The run is marked failed and the chat shows "The shell restarted before this reply finished. Try again, or ask for one smaller step at a time." (the misleading "smaller step" advice from Drive 3 again). During the outage the tab fired `POST /api/tools/call` every ~300 ms, about 600 ERR_CONNECTION_REFUSED lines in 3 minutes, with no back-off. Right after the restart Pass Around's Metro listener on 5418 was gone (the restart stops the phone preview); a new Metro (pid 4167) was listening again about a minute later.
 - Evidence: run ba9bb0f0 seq 326-486; files/core/*/*.test.ts; `.playwright-mcp/console-2026-12-17T02-41-51-925Z.log` lines 217-818; `lsof -iTCP:5418` empty after restart.
 - Severity: major (card loss is the blocker above; restart retry flood minor).
+
+### Pantry Rescue (after the planned restart): 5 phone preview start/restart calls while Pass Around held the slot; status says "stopped"; error log empty
+- App/step: Pantry Rescue own chat, run 3f7ac6c4, "Pick up where it stopped and finish it". Pass Around's Metro (pid 4167) was serving port 5418 the whole time.
+- Repro: in a second app's chat, ask to finish a phone build while another app's phone preview is running.
+- Expected: phone_qr status reports that the slot is busy with Pass Around; start/restart is refused with a clear "another app's phone preview is running" message (or a card that names the app it would stop).
+- Actual: phone_qr {action: restart} (seq 138), then start (142, 156, 255). Status for Pantry said `{"status":"stopped"}` (seq 149), which hides the busy slot. The first three failed with "The app or phone session changed. Check the current revision and try again." (misleading: nothing about another app). The last failed with "The tool could not finish… (error ERR-0000-0000-0000-0000)" internally and ERR-CFCA-5FA4-BF89-DC73 to the agent (seq 257-258). system_read_server_logs {contains: "ERR-CFCA-…"} returned `entries: [], buffered: 0` (seq 260-263), so the error ID leads nowhere. No card appeared at any point. Pass Around's Metro survived (pid 4167 still up), apparently by luck of the "session changed" guard rather than by design.
+- Evidence: run 3f7ac6c4 seq 138-160, 255-263; incidents.jsonl ERR-CFCA-5FA4-BF89-DC73 at 05:14:32Z.
+- Severity: major (one more step from killing the owner's live phone preview; hidden error).
+
+### App's own chat starts blank after the main chat created the app
+- App/step: Echo Relay and Pantry Rescue, both created from the main chat.
+- Repro: create an app from the main chat; open the app (or let apps.open switch the tab).
+- Expected: the app's own chat shows, or at least knows, the creation conversation, so "carry on" works there (the rule says app work goes in the app's own chat).
+- Actual: "App: Pantry Rescue · New chat · What do you want to build?", empty, for an app that is half built. After the restart, the creation run's "Retry" link lives only in the main chat. The agent recovered by re-reading files, which cost a full extra run ($1.40) and it still listed leftover starter files and a broken import (core/orchestrator.ts) it hadn't cleaned.
+- Evidence: Echo Relay and Pantry Rescue app chats right after creation; run 3f7ac6c4.
+- Severity: minor.
+
+### Restart survival (team-lead's planned restart, ~05:0xZ)
+- No run of mine was in flight for this one. The earlier Pantry creation run (ba9bb0f0) did not survive a restart: marked failed, partial reply kept, "Retry" offered in the main chat only. Pass Around's Metro came back as a new process (pid 4167).
