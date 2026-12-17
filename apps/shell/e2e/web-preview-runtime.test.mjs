@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { proveTool } from '../../../development/ci/tool-evidence.mjs';
+import { actionFixture, toolOutput } from './action-fixture.mjs';
+import { browserTab } from './browser-tab.mjs';
+
+const timeout = { timeout: 110_000 };
+const status = { toolId: 'workspace.preview_status', input: {}, read: true };
+const logs = { toolId: 'workspace.web_logs', input: { limit: 3 }, read: true };
+const frame = tab => tab.frameLocator('iframe[title="React app preview"]');
+const sentinel = /private-4410|fixture-password|secret-path|preview\.invalid|fixture-query|forged-report/;
+
+// Exercise the generated React entry's own error boundary and the real frame
+// reporter. No synthetic runtime reports or application logs stand in for it.
+const app = `
+  import { useState } from 'react';
+  export default function App() {
+    const [broken, fail] = useState(false);
+    if (broken) throw new Error('render-crash-4410 token=private-4410');
+    return <main>
+      <button onClick={() => { throw new Error('crash-test-7731 https://preview.invalid/secret-path'); }}>Crash test</button>
+      <button onClick={() => fail(true)}>Render crash</button>
+      <button onClick={() => { void fetch('http://127.0.0.1:1/secret-path?key=fixture-query'); }}>Async crash</button>
+      <button onClick={() => console.warn('desk-' + ++window.fixtureCount + ' password=fixture-password')}>Record</button>
+    </main>;
+  }
+  window.fixtureCount = 0;
+`;
+
+function action(tab, tool, accept = () => true) {
+  return tab.waitForResponse(response => {
+    if (!response.ok() || !response.url().endsWith('/api/tools/call')) return false;
+    const body = response.request().postDataJSON();
+    return body?.tool === tool && accept(body.input);
+  }, { timeout: 15_000 });
+}
+
+async function fixture(t) {
+  const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+  const { id } = await fx.call('apps.create', { name: 'Web runtime', platform: 'react' });
+  const read = () => fx.call('workspace.read_source', { id });
+  const saved = await fx.call('workspace.write_files', { id, revision: (await read()).revision, files: { 'web/src/App.jsx': app } });
+  const route = '/workspace?app=' + id + '&tab=preview';
+  const tab = await browserTab(fx, '/agent-chat');
+  const shown = action(tab, 'workspace.preview_shown', input => input.visible);
+  await tab.goto(fx.url + route);
+  await shown;
+  const click = async (button, accept) => {
+    const [response] = await Promise.all([
+      action(tab, 'workspace.preview_errors', input => accept(input.report)),
+      frame(tab).getByRole('button', { name: button, exact: true }).click(),
+    ]);
+    return response.request().postDataJSON().input.report;
+  };
+  async function inspect(step, target = tab) {
+    const { results } = await fx.send(target, [step], 'Inspect this window’s live web preview.');
+    return toolOutput(results[0], step.toolId);
+  }
+  return { fx, tab, read, route, saved, click, inspect };
+}
+
+test('the generated render boundary preserves the failing message and location for this window only', timeout, async t => {
+  const { tab, click, inspect, saved } = await fixture(t);
+  const report = await click('Render crash', row => row.kind === 'render');
+  const fallback = frame(tab).getByTestId('kit-error-boundary');
+  await fallback.waitFor();
+  assert.doesNotMatch(await fallback.innerText(), sentinel);
+  const current = await inspect(status);
+  assert.equal(current.shownRevision, saved.revision.revisionId);
+  const render = current.runtimeErrors.filter(row => row.kind === 'render');
+  assert.equal(render.length, 1);
+  assert.match(render[0].message, /render-crash-4410/);
+  assert.match(render[0].stack, /:\d+:\d+/);
+  assert.ok(Number.isFinite(Date.parse(render[0].at)));
+  assert.doesNotMatch(JSON.stringify([report, current.runtimeErrors]), sentinel);
+});
+
+test('an uncaught click and failed fetch carry locations, timestamps and the actual CSP violation', timeout, async t => {
+  const { tab, click, inspect } = await fixture(t);
+  await tab.evaluate(() => window.postMessage({
+    type: 'jenzi:preview-runtime-error', kind: 'error', message: 'forged-report',
+  }, location.origin));
+  const clickError = await click('Crash test', row => row.kind === 'error');
+  const rejection = await click('Async crash', row => row.kind === 'unhandledrejection');
+  const { runtimeErrors } = await inspect(status);
+  for (const [kind, message] of [['error', /crash-test-7731/], ['unhandledrejection', /failed to fetch/i],
+    ['securitypolicyviolation', /connect-src/i]]) {
+    const row = runtimeErrors.find(item => item.kind === kind);
+    assert.ok(row, 'Missing browser report for ' + kind);
+    assert.match(row.message, message);
+    assert.ok(Number.isFinite(Date.parse(row.at)), kind + ' needs a timestamp');
+    if (kind !== 'securitypolicyviolation') assert.match(row.stack, /:\d+:\d+/);
+  }
+  assert.doesNotMatch(JSON.stringify([clickError, rejection, runtimeErrors]), sentinel);
+});
+
+test('workspace.web_logs tails redacted output only for this visible app and window', timeout, async t => {
+  const { fx, tab, route, saved, click, inspect } = await fixture(t);
+  for (let n = 1; n <= 5; n++) await click('Record', row => row.message.includes('desk-' + n));
+  const current = await inspect(logs);
+  assert.equal(current.observed, true);
+  assert.equal(current.shownRevision, saved.revision.revisionId);
+  assert.deepEqual(current.logs.map(row => row.message.split(' ')[0]), ['desk-3', 'desk-4', 'desk-5']);
+  assert.ok(current.logs.every(row => row.kind === 'warn' && Number.isFinite(Date.parse(row.at))));
+  assert.doesNotMatch(JSON.stringify(current), sentinel);
+  assert.deepEqual((await inspect(status)).runtimeErrors, [], 'Console warnings must not arm repair');
+  const sibling = await fx.sibling(tab, route);
+  await frame(sibling).getByText('Crash test', { exact: true }).waitFor();
+  assert.deepEqual((await inspect(logs, sibling)).logs, []);
+  await sibling.close();
+  const other = await fx.call('apps.create', { name: 'Other site', platform: 'react' });
+  const foreign = await fx.sibling(tab, '/workspace?app=' + other.id + '&tab=code');
+  assert.deepEqual((await inspect(logs, foreign)).logs, []);
+  const hidden = action(tab, 'workspace.preview_shown', input => input.visible === false);
+  await tab.getByRole('tab', { name: 'Code', exact: true }).click();
+  await hidden;
+  assert.deepEqual((await inspect(logs)).logs, []);
+  proveTool(t, logs.toolId, 'workspace');
+});
+
+test('reload after a render crash recovers the current preview even if the stream loses its first update', timeout, async t => {
+  const { tab, saved, read, click } = await fixture(t);
+  await click('Render crash', row => row.kind === 'render');
+  await frame(tab).getByTestId('kit-error-boundary').waitFor();
+  // Use the supported direct stream, leave its authenticated subscription
+  // live on the server and withhold only the browser's initial update bytes.
+  await tab.addInitScript(() => {
+    if (window !== window.top) return;
+    Reflect.deleteProperty(window, 'SharedWorker');
+    const fetch = window.fetch.bind(window);
+    window.fetch = async (...args) => {
+      const response = await fetch(...args);
+      if (!response.url.endsWith('/api/workspace-events') || !response.ok) return response;
+      const subscriptions = JSON.parse(args[1].body).subscriptions;
+      if (!subscriptions.some(item => item.topic === 'preview')) return response;
+      return new Response(response.body.pipeThrough(new TransformStream({
+        transform() { window.fixtureUpdatesHeld = true; },
+      })), { headers: response.headers });
+    };
+  });
+  await tab.reload({ waitUntil: 'domcontentloaded' });
+  await tab.waitForFunction(() => window.fixtureUpdatesHeld, undefined, { timeout: 10_000 });
+  await frame(tab).getByText('Crash test', { exact: true }).waitFor({ timeout: 15_000 });
+  for (const [name, tool] of [['Refresh preview', 'workspace.refresh_preview'], ['Run build', 'workspace.build']]) {
+    await Promise.all([action(tab, tool), tab.getByRole('button', { name, exact: true }).click({ timeout: 10_000 })]);
+  }
+  assert.deepEqual((await read()).revision, saved.revision);
+  await frame(tab).getByText('Crash test', { exact: true }).waitFor();
+});
