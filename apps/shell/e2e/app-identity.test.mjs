@@ -29,22 +29,39 @@ test('duplicate app names carry the same stable identity in cards, Secret scope 
     assert.match(await row.innerText(), label(app));
     assert.equal(await row.getByRole('link', { name: label(app) }).count(), 1);
   }
-  // Hold the combined Secrets refresh so an unresolved scope cannot masquerade
-  // as a missing app, even if the sidebar already has its own app list.
-  const loading = Promise.withResolvers();
+  // Exercise both pending states: before the sidebar identifies the app,
+  // then with its roster ready but Secrets still waiting for metadata.
+  const apps = Promise.withResolvers();
+  const secrets = Promise.withResolvers();
+  const held = Promise.withResolvers();
+  const requests = new Set();
   await tab.route('**/api/tools/call', async route => {
-    if (route.request().postDataJSON()?.tool === 'secrets.list') await loading.promise;
+    const tool = route.request().postDataJSON()?.tool;
+    if (tool === 'apps.list' || tool === 'secrets.list') {
+      requests.add(tool);
+      if (requests.size === 2) held.resolve();
+      await (tool === 'apps.list' ? apps : secrets).promise;
+    }
     await route.fallback();
   });
   const scope = tab.getByRole('combobox', { name: 'Scope', exact: true });
+  const switcher = tab.getByRole('navigation', { name: 'Jenzi navigation' }).getByRole('combobox', { name: 'Switch app' });
+  const token = tab.getByRole('button', { name: 'Save token', exact: true }).first();
   try {
     await tab.goto(fx.url + '/secrets?app=' + first.id);
+    const timer = setTimeout(() => held.reject(new Error('Missing held requests. Saw ' + [...requests].join(', '))), 8000);
+    try { await held.promise; } finally { clearTimeout(timer); }
     await scope.waitFor();
+    assert.equal(await scope.isDisabled(), true);
+    assert.ok(await token.isDisabled());
+    assert.equal(await tab.getByText(/Tokens saved here apply to all apps/).count(), 0);
+    apps.resolve();
+    await switcher.locator('option[value="' + first.id + '"]').waitFor({ state: 'attached' });
     assert.equal(await scope.isDisabled(), true);
     assert.match(await scope.locator('option:checked').innerText(), /loading/i);
     assert.equal(await scope.locator('option[value="' + first.id + '"]').count(), 0);
-  } finally { loading.resolve(); }
-  const switcher = tab.getByRole('navigation', { name: 'Jenzi navigation' }).getByRole('combobox', { name: 'Switch app' });
+    assert.ok(await token.isDisabled());
+  } finally { apps.resolve(); secrets.resolve(); }
   for (const app of [first, second]) {
     const option = 'option[value="' + app.id + '"]';
     const choice = await scope.locator(option).innerText();
@@ -53,6 +70,7 @@ test('duplicate app names carry the same stable identity in cards, Secret scope 
   }
   assert.equal(await scope.inputValue(), first.id);
   assert.ok(await scope.isEnabled());
+  assert.ok(await token.isEnabled());
   await switcher.selectOption(second.id);
   await tab.waitForURL(url => url.searchParams.get('app') === second.id);
   await tab.waitForFunction(id => document.querySelector('#jenzi-secret-scope')?.value === id, second.id);
