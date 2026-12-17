@@ -17,7 +17,18 @@ const cases = [
     "import { streak } from '../../../core/streaks.ts';",
     "test('empty streak', () => assert.equal(streak([]), 0));",
   ].join('\n')],
-  ['backend/index.ts', [
+  ['__tests__/unit/room/rules.test.ts', [
+    "import { test } from 'node:test';",
+    "import assert from 'node:assert/strict';",
+    "import { streak } from '../../../core/streaks.ts';",
+    "import { days } from './support.ts';",
+    "test('two days', () => assert.equal(streak(days), 2));",
+  ].join('\n'), { '__tests__/unit/room/support.ts': 'export const days: number[] = [1, 2];\n' }],
+  ['server/worker.ts', [
+    "import { streak } from '../core/streaks.ts';",
+    'export default { fetch(_request: Request) { return Response.json({ total: streak([]) }); } };',
+  ].join('\n')],
+  ['server/index.ts', [
     "import { createServer } from 'node:http';",
     "import { streak } from '../core/streaks.ts';",
     'export function server() {',
@@ -26,7 +37,7 @@ const cases = [
   ].join('\n')],
 ];
 
-for (const [path, content] of cases) {
+for (const [path, content, support] of cases) {
   test('a newly bound Both app saves ' + path + ' through the checked writer and the app chat reads it',
     { timeout: 120_000 }, async t => {
       useFixturePorts(t, '5790-5799');
@@ -37,6 +48,7 @@ for (const [path, content] of cases) {
       const files = {
         'core/streaks.ts': 'export const streak = (days: number[]) => days.length;\n',
         'web/src/App.tsx': 'export function App() { return <h1>Notebook</h1>; }\n',
+        ...support,
         [path]: content,
       };
       const tab = await browserTab(fx);
@@ -48,17 +60,19 @@ for (const [path, content] of cases) {
       const initial = toolOutput(results[1], read.toolId);
       assert.equal(initial.id, id);
       const commit = toolOutput(results[2], 'workspace.write_files');
-      assert.ok(commit.changed.includes(path));
       const after = toolOutput(results[3], read.toolId);
       assert.equal(after.id, id);
       assert.equal(commit.revision, after.revision.revisionId);
       assert.notEqual(commit.revision, initial.revision.revisionId);
-      assert.ok(after.files.includes(path));
       const saved = await fx.call('workspace.read_source', { id });
       assert.deepEqual(saved.revision, after.revision);
-      assert.equal(saved.files[path], content);
-      assert.equal(await readFile(join(fx.profile, id, 'files', path), 'utf8'), content);
-      assert.equal(saved.files['core/backend/index.ts'], undefined);
+      for (const [file, text] of Object.entries({ ...support, [path]: content })) {
+        assert.ok(commit.changed.includes(file));
+        assert.ok(after.files.includes(file));
+        assert.equal(saved.files[file], text);
+        assert.equal(await readFile(join(fx.profile, id, 'files', file), 'utf8'), text);
+        assert.equal(saved.files['core/' + file], undefined);
+      }
       assert.deepEqual(await fx.call('workspace.read_source', { id: sibling.id }), siblingBefore);
       const stale = await fx.request('workspace.write_files', { id, revision: initial.revision,
         files: { [path]: content + '\n' } });
@@ -71,11 +85,11 @@ for (const [path, content] of cases) {
     });
 }
 
-test('the checked writer keeps backend credentials, package locks and test traversal out of a mixed batch', async t => {
+test('the checked writer keeps server credentials, package locks and test traversal out of a mixed batch', async t => {
   const fx = await actionFixture(t, { sandbox: true, scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT });
   const { id } = await fx.call('apps.create', { name: 'Safety', platform: 'linked' });
   const before = await fx.call('workspace.read_source', { id });
-  for (const path of ['backend/.env', 'backend/node_modules/dep/index.js', '__tests__/unit/../../package.json',
+  for (const path of ['server/.env', 'server/node_modules/dep/index.js', 'server/../package.json', '__tests__/unit/../../package.json',
     'mobile/package.json', 'package-lock.json']) {
     const response = await fx.request('workspace.write_files', { id, revision: before.revision,
       files: { 'core/should-not-be-saved.ts': 'export {};', [path]: '{}' } });

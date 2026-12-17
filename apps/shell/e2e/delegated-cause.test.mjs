@@ -8,17 +8,32 @@ import { phoneDev } from './fixtures/phone-dev.mjs';
 import { readQr } from './phone-preview.mjs';
 import { useFixturePorts } from './sandbox-shell.mjs';
 
-async function safeFailure(fx, result, expected) {
-  assert.equal(result.isError, true);
-  const message = result.content.filter(item => item.type === 'text').map(item => item.text).join('\n');
-  const incidents = await readFile(join(fx.profile, 'observability', 'incidents.jsonl'), 'utf8').catch(error => {
+const files = {
+  'core/ledger/hooks.ts': 'import { balance } from "./logic";\nexport const total = balance();\n',
+  'core/ledger/data.ts': 'export const token = "fixture-private-value";\n',
+  'web/src/App.tsx': 'import { total } from "../../core/ledger/hooks";\nexport function App(){return <p>{total}</p>}\n',
+};
+const failureText = result => result.content.filter(item => item.type === 'text').map(item => item.text).join('\n');
+
+function assertPrivate(fx, text) {
+  assert.ok(!text.includes(fx.profile) && !text.includes(fx.scratch), 'Leaked an absolute fixture path');
+  assert.ok(!/fixture-private-value|\/Users\/fixture-owner|data:image|iVBORw0KGgo/.test(text), 'Leaked private content');
+}
+
+async function incidentLog(fx) {
+  const raw = await readFile(join(fx.profile, 'observability', 'incidents.jsonl'), 'utf8').catch(error => {
     if (error.code !== 'ENOENT') throw error;
     return '';
   });
-  for (const text of [message, incidents]) {
-    assert.ok(!text.includes(fx.profile) && !text.includes(fx.scratch), 'Leaked an absolute fixture path');
-    assert.ok(!/fixture-private-value|\/Users\/fixture-owner|data:image|iVBORw0KGgo/.test(text), 'Leaked private content');
-  }
+  assertPrivate(fx, raw);
+  return raw.trim().split('\n').filter(Boolean).map(JSON.parse);
+}
+
+async function safeFailure(fx, result, expected) {
+  assert.equal(result.isError, true);
+  const message = failureText(result);
+  assertPrivate(fx, message);
+  await incidentLog(fx);
   assert.doesNotMatch(message, /ERR-0000-0000-0000-0000|tool could not finish/i);
   assert.match(message, expected);
   return message;
@@ -31,11 +46,6 @@ test('a delegated Both build failure identifies the missing import and preserves
       scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT });
     const tab = await browserTab(fx);
     const read = { toolId: 'workspace.read', read: true, input: { includeRevision: true } };
-    const files = {
-      'core/ledger/hooks.ts': 'import { balance } from "./logic";\nexport const total = balance();\n',
-      'core/ledger/data.ts': 'export const token = "fixture-private-value";\n',
-      'web/src/App.tsx': 'import { total } from "../../core/ledger/hooks";\nexport function App(){return <p>{total}</p>}\n',
-    };
     const { results: [created, before, failure, after] } = await fx.send(tab, [
       { toolId: 'apps.create', input: { name: 'Lunch ledger', platform: 'linked' } }, read,
       { toolId: 'workspace.write_files', input: { files } }, read,
@@ -51,6 +61,45 @@ test('a delegated Both build failure identifies the missing import and preserves
     assert.match(message, /core\/ledger\/hooks\.ts/);
     assert.match(message, /import|resolv|module|not found/i);
   });
+
+test('both reference spellings find only the real failed save in its own app chat', { timeout: 120_000 }, async t => {
+  useFixturePorts(t, '5790-5799');
+  const fx = await actionFixture(t, { sandbox: true, previewListeners: true, selectFixtureModel: true,
+    scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT });
+  const { id } = await fx.call('apps.create', { name: 'Ledger', platform: 'linked' });
+  const other = await fx.call('apps.create', { name: 'Unrelated app' });
+  const before = await fx.call('workspace.read_source', { id });
+  const prior = new Set((await incidentLog(fx)).map(row => row.errorId));
+  const { results: [failure] } = await fx.turn([{ toolId: 'workspace.write_files', input: { files } }], id);
+  assert.equal(failure.isError, true);
+  const message = failureText(failure);
+  assertPrivate(fx, message);
+  const rows = (await incidentLog(fx)).filter(row => row.appId === id && !prior.has(row.errorId)
+    && /^ERR-[A-F0-9]{4}(?:-[A-F0-9]{4}){3}$/.test(row.errorId) && row.errorId !== 'ERR-0000-0000-0000-0000');
+  // Exercise both lookups against the persisted incident even if a nested tool lost the reference.
+  const reference = (rows.find(row => message.includes(row.errorId)) ?? rows.at(-1))?.errorId;
+  assert.ok(reference, 'The failing delegated write did not record an app-scoped incident');
+  const toolId = 'system_read_server_logs';
+  const steps = ['reference', 'errorReference'].map(key => ({ toolId, read: true, input: { [key]: reference } }));
+  const unknown = { toolId, read: true, input: { reference: 'ERR-AAAA-1111-2222-3333' } };
+  const own = await fx.turn([...steps, unknown], id);
+  const foreign = await fx.turn(steps, other.id);
+  assert.equal(own.approvals + foreign.approvals, 0);
+  for (const [result, expected] of [
+    [own.results[0], [reference]], [own.results[1], [reference]], [own.results[2], []],
+    [foreign.results[0], []], [foreign.results[1], []],
+  ]) {
+    assertPrivate(fx, JSON.stringify(result));
+    const { entries, matched } = toolOutput(result, toolId);
+    assert.equal(matched, expected.length);
+    assert.deepEqual(entries.map(entry => entry.errorId), expected);
+  }
+  assert.ok(message.includes(reference), 'The assistant did not receive the recorded reference');
+  assert.doesNotMatch(message, /ERR-0000-0000-0000-0000|tool could not finish/i);
+  assert.match(message, /\.\/logic/);
+  assert.match(message, /core\/ledger\/hooks\.ts/);
+  assert.deepEqual(await fx.call('workspace.read_source', { id }), before);
+});
 
 test('an unavailable delegated phone design capture explains setup without displacing another phone',
   { timeout: 90_000 }, async t => {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { toolOutput } from './action-fixture.mjs';
 import { assertBrowserRequest } from './browser-tab.mjs';
 import { phoneDev } from './fixtures/phone-dev.mjs';
 import { readQr } from './phone-preview.mjs';
@@ -62,6 +63,33 @@ test('reloading Preview reattaches the browser to the same Metro and connected p
   await expectRelease(phone, pid);
   await qr(fx.tab).waitFor({ state: 'hidden', timeout: 5000 });
   await assert.rejects(status(port), error => error.cause?.code === 'ECONNREFUSED');
+});
+
+test('the assistant names the other app using the phone and leaves both phones connected until the owner switches', timeout, async t => {
+  const fx = await phoneDev(t, { browser: true });
+  const { port } = await fx.start();
+  const [{ pid }] = await fx.launches();
+  const phones = [await fx.connect('android'), await fx.connect('ios')];
+  const other = await fx.call('apps.create', { name: 'Pocket notes', platform: 'expo', phoneStarter: true });
+  const tab = await fx.sibling(fx.tab, '/workspace?app=' + other.id + '&tab=code');
+  const toolId = 'workspace.phone_qr';
+  const { results, events } = await fx.send(tab, [
+    { toolId, input: { action: 'start' } }, { toolId, input: { action: 'status' } },
+  ], 'Start a phone preview for Pocket notes and report its status.');
+  assert.equal(events.some(event => event.kind === 'window' && event.data.type === 'confirmation'), false);
+  assert.equal(toolOutput(results[1], toolId).status, 'stopped');
+  assert.deepEqual((await fx.launches()).map(run => run.pid), [pid]);
+  assert.equal(Number((await readQr(fx.tab, 5000)).port), port);
+  await fx.panel.getByRole('button', { name: 'Open dev menu', exact: true }).click({ timeout: 5000 });
+  const deadline = Date.now() + 5000;
+  while (phones.some(phone => !phone.received.length) && Date.now() < deadline) await delay(50);
+  for (const phone of phones) assert.deepEqual(phone.received.map(frame => frame.method), ['devMenu']);
+  const reply = results[0].isError
+    ? results[0].content.filter(item => item.type === 'text').map(item => item.text).join(' ')
+    : JSON.stringify(toolOutput(results[0], toolId));
+  assert.ok(!/ERR-0000|exp:\/\/|https?:\/\/|session-[a-z0-9]+|Atlas|Birch|\/Users\//i.test(reply), 'Leaked private phone details or placeholder error');
+  assert.match(reply, /Phone controls/);
+  assert.match(reply, /stop|switch/i);
 });
 
 test('a second browser app identifies the busy phone preview and waits for an explicit owner stop', timeout, async t => {
