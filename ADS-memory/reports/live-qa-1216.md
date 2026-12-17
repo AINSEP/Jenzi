@@ -175,3 +175,53 @@ Findings from driving Jenzi at http://127.0.0.1:5410 as a demanding user.
 - Side notes (not logged as bugs):
   1. The build's final reply says "The code check also runs a small TypeScript pass on this Mac, which touches your 'no local tsc' rule". The app's jenzi-check.mjs imports the `typescript` API in-process for one small app (line 7, 60). That isn't the machine-wide compiler the rule targets, but the owner may want it decided explicitly.
   2. The AI left starter files behind (web/src/designs/, web/src/ui/, core/timers.d.ts). It offered to delete them, which is honest. Its money stress test (100,000 random splits, 20,000 settle-ups) ran on "a copy outside the app" and was not saved (__tests__/unit holds only README.md), same as Drive 3 entry 8.
+
+## Correction to Drive 3 entry 2 (cross-app phone hijack), plus the team lead's breakdown
+- Correction: team-lead restarted Jenzi at 18:46 at the owner's request. Pass Around's preview had already been stopped on purpose, so the "Pass Around's preview was gone" part of entry 2 lost the owner nothing. The capture problems in entry 2 still stand. Split out as the team lead asked:
+  1. **Preview capture failed twice from a browser-tab chat:** `design.preview.capture {face:"phone"}` returned ERR-E172-B76A-70ED-B4F9 and then ERR-58C4-B9A1-2437-D582. The inner result was ERR-0000-0000-0000-0000, and incidents.jsonl has no cause ("delegated-tool-execute failed"). Major.
+  2. **Fallback to a macOS screenshot (privacy):** the assistant then ran `osascript` to list windows and `screencapture -x -o -l31447` on the Jenzi desktop window (run ce7106e9, frames ~29-102; the last one is frame 101: `screencapture -x -o -l31447 "$d/jenzi.png"`). That window can show other apps' chats, secrets screens or notifications. The base64 PNG (662 KB) went into the model and the run frames. Nothing stops this kind of OS capture. Major (privacy).
+  3. **apps.open moved the owner's desktop window during a browser-tab run:** `apps.open {appId: Dead Signal, tab: "phone"}` was called from my browser tab's chat, but it moves the desktop window. The same thing happened again in Ember run ddee56e3 (frames 43-44, `apps.open {tab:"Preview"}`) and in d207ca7e (frames 58-59). Major (browser parity).
+- Redo after the restart (19:44): I asked Dead Signal's chat to capture again with Jenzi's own capture only, without moving windows or starting a phone preview. It stopped at once: "Jenzi's app preview capture (design.preview.capture) opens the Preview tab in your Jenzi window itself". So capture still can't run quietly for a browser-tab user. Honest answer; same bug as items 1 and 3.
+
+## The cut-off run's "shell restarted" message: mostly good, one misleading hint
+- App / step: Dead Signal chat after the 18:46 restart (run ce7106e9, frame 103 `{"status":"failed","error":"The shell restarted before this reply finished."}`).
+- Good: after reload the chat keeps the partial reply ("Both captures failed… I'll open the app's Phone preview and take the shot again.") and then "The shell restarted before this reply finished." Nothing keeps spinning, and the run reads failed in the DB.
+- Misleading: the same line adds "Try again, or ask for one smaller step at a time." A restart has nothing to do with the request's size, so this pushes the owner to rewrite a request that was fine. The same "smaller step" hint is also on the unrelated "Wait for AI agent settings to load" error (Drive 3, the many-tabs entry).
+- Also: the saved assistant row is empty (`content` length 0, run_status failed). The partial text is only rebuilt from run frames, so any view that reads the message table shows an empty reply.
+- Evidence: /Users/la/Programming/Jenzi/.playwright-mcp/drive3-restart-cutoff.png; chat-history.sqlite ai_chat_messages run_id ce7106e9 (position 3).
+- Severity: minor.
+
+## Needless approval: the owner had to click Approve on an Ember phone-setup card (same class as bug 31)
+- App / step: Ember Habits, during my browser-tab session (team-lead reports the owner had to approve the phone setup card on an Ember screen).
+- What I can show:
+  - Ember's AI runs called `apps.open` on Ember's Preview (d207ca7e frames 58-59; ddee56e3 frames 43-44) and `workspace.phone_qr {action:"start"}` (run 5451e790 frame 580, which returned `sdk-required`).
+  - For a Both app, Preview's phone panel then wants the Expo download ("Approve the Expo download first.", features/preview/src/react/phone-preview.tsx:39) and a "Start phone preview?" card (project-tools.ts:1191).
+  - Both are free, local steps.
+  - Because apps.open moves the desktop window (above), the card ended up in front of the owner and not in my tab.
+- Expected: free, local phone setup (SDK download, starting a phone preview for the app being worked on) needs no card, or the card goes only to the tab whose chat caused it.
+- QA note on my side: the card is a sandboxed iframe inside `[aria-label="Confirm action"]`, so my earlier checks (page-level Approve/Deny buttons) couldn't see it. I now look for `[aria-label="Confirm action"]` and read the iframe, and I approve local, free cards myself.
+- Severity: major (it interrupts the owner during their own phone testing).
+
+### Ember rebuild: package approval from the browser tab never reaches the run
+- App/step: Ember Habits, own chat ("App: Ember Habits"), run 5d200b7d, rebuild request asking for expo-notifications and expo-sqlite. Three browser tabs open (Pass Around, Ember, Dead Signal).
+- Repro: send the rebuild message; wait for the "Add packages to this app?" card; click Approve in the browser tab.
+- Expected: Approve installs the packages, as it does in the desktop window (desktop = browser parity).
+- Actual: card 1: Approve AND Deny were both rendered `disabled` the whole time it was shown (unchecking and rechecking a package did not enable them), then the run got "Approval expired without an answer" (frames 101-104). Card 2: buttons enabled; I clicked Approve, the card switched to "Working…" and stayed there, and the run still got "Approval expired without an answer" (frames 300-303). Nothing was installed (no expo-notifications or expo-sqlite in package.json). The final reply tells the owner "The approval card for the notification package expired twice without an answer" and asks them to reply "when you're ready to watch for the approval card", which blames the owner for a click that was made. Likely the same root as the many-tabs connection exhaustion entry (the card's submit call queues behind held streams), but here the cost is a silently lost approval, not just a stuck spinner.
+- Evidence: `.playwright-mcp/drive3-pkg-card-disabled.png`; chat-history.sqlite jenzi_chat_run_frames runId 5d200b7d seq 101-104, 300-303; apps/shell/server/api.ts:110 (expiry message).
+- Severity: major (browser user cannot approve a package install; reply wrongly says nobody answered).
+
+### Ember rebuild: delete card never shown, "confirmation failed" with an opaque error ID
+- App/step: same run, workspace.delete_files for 7 leftover starter design files (web/src/designs/*).
+- Repro: let the rebuild reach the cleanup step with the app open in the browser tab.
+- Expected: a delete card appears (it deletes files, so owner approval is right), or, as in run ddee56e3, behaviour is at least consistent.
+- Actual: no card ever appeared in the browser tab (my poller watched `[aria-label="Confirm action"]` the whole run and saw only package cards). The tool returned "confirmation failed" internally, and the agent got "The tool could not finish. Share the error reference with support." twice (ERR-163A-3107-0C64-9155, ERR-3302-BB9E-BC22-A777). The agent's own attempt to read those logs failed on a wrong argument name (`errorReference` not accepted, frames 296-299). Earlier, run ddee56e3 deleted 20 files with no card at all, so delete approval is inconsistent: sometimes no card and it deletes, sometimes no card and it fails.
+- Evidence: run 5d200b7d seq 215-218, 291-299; observability/incidents.jsonl lines 41-42; files/web/src/designs/ still holds base.css, console.css, designs.ts, ledger.css, pinboard.css.
+- Severity: major.
+
+### Ember rebuild: agent bypasses the build-gated saver with direct file writes
+- App/step: same run, saving the unit test and web/index.html.
+- Repro: ask for unit tests under __tests__/unit (as the request did).
+- Expected: the saver accepts the test folder the template itself asks for (`__tests__/unit`), so tests go through the same checked save path as source.
+- Actual: workspace.write_files refused "Unsupported source path: __tests__/unit/core/streaks.test.ts" and "Unsupported source path: web/index.html" (seq 154, 167). The agent then wrote files directly with the native Write tool (seq 169 onward), which caused "The project changed. Reload the workspace…" conflicts for the rest of its batch (seq 175) and a stale-revision check failure (seq 205). Good: the 9 streak tests now exist and pass. Bad: the save gate and the test-folder rule contradict each other, so every app that follows the testing rule has to go around the gate.
+- Evidence: run 5d200b7d seq 154-176, 205-207; files/__tests__/unit/core/streaks.test.ts.
+- Severity: major (overlaps the Drive 3 "tests never saved" entry; this is the cause on the app's own chat side).
