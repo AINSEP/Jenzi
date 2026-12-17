@@ -389,3 +389,101 @@ Findings from driving Jenzi at http://127.0.0.1:5410 as a demanding user.
 - Actual: The preview iframe never comes back. The header says "Updating…", the body says "Preparing preview…", and "Refresh preview" and "Run build" are disabled, so the user has no way out. Still stuck at 05:32Z, and still stuck 60 s after a second reload (05:33Z). The preview server on :5412 is up (Electron 3373). Asked in the app chat, the agent found no build running and said Preview "can sit like that indefinitely" because the first-update wait has no time limit. Each reload also logs two 400s: POST /api/tools/call `{"tool":"chat.creation","input":{"appId":"6260062f-…"}}` → `{"error":"Unknown chat action."}`. That may be a client/server mismatch after the restart and may be separate.
 - Evidence: .playwright-mcp/drive5-preview-after-reload.png, drive5-preview-stuck.png; network requests 23073/23098; console lines 857-858.
 - Severity: major (Preview is dead for this app until something outside the UI unsticks it; the buttons that would fix it are disabled).
+
+# Drive 6
+
+Admin pages, the app lifecycle on the duplicate "Pantry Rescue (QA copy)" (75b3d0f2), and a web ZIP. No approval cards were used. All 9 admin pages (Plugins, Agent plugins, Skills, Integrations, Settings, Appearance, Secrets, Observability, Trash) load in about 5 s with no 4xx or console errors. Screenshots: .playwright-mcp/drive6-<page>.png.
+
+## Secrets: a failed save resets the scope to "Jenzi (all projects)", so the retry saves an app secret for every app
+- App/step: Secrets page, Add secret, Scope = Pantry Rescue.
+- Repro: 1) Pick an app in Scope. 2) Enter the bad name `bad name!` and a fake value, then Save. The server returns 400 "Use 1–80 letters…". 3) Fix the name to TEST_API_KEY and Save again.
+- Expected: The form keeps your scope, name and value after an error, and only the bad field is marked.
+- Actual: After the error, the whole form resets. Scope goes back to "Jenzi (all projects)" and the name and value are cleared, though the error stays on screen. On the first run I re-typed only the name and value, and the secret was saved as a GLOBAL secret. A key meant for one app quietly goes to every app and every app agent.
+- Evidence: .playwright-mcp/drive6-secrets-scope-reset.png (select value "" after the error); secrets.save request/response in that run.
+- Severity: major (a secret's scope silently widens, and the owner doesn't notice because the error looked fixed).
+
+## Secrets: "Delete" removes a secret instantly with no confirm; Integrations "Remove" asks first
+- App/step: Secrets list, "Delete" on TEST_SCOPED_KEY.
+- Repro: Click Delete on any secret.
+- Expected: A confirm like Integrations shows ("Remove "qa-test-1"?"), or an undo.
+- Actual: The secret is deleted on one click, with no confirm and no undo. Also minor: a stale save error carries over into Replace mode.
+- Evidence: .playwright-mcp/drive6-secrets.png; drive6-integrations-errors.png for the Integrations confirm.
+- Severity: major (one misclick loses a real API key that can't be read back).
+
+## Two apps with the same name can't be told apart anywhere
+- App/step: Secrets Scope dropdown, sidebar "Switch app", Apps cards, after Drive 5's Retry made a second "Pantry Rescue".
+- Repro: Have two apps named "Pantry Rescue" and open any app picker.
+- Expected: Something to tell them apart (created date, id or a "(2)"), or a unique name enforced at create time.
+- Actual: Both show up as plain "Pantry Rescue" in all three places. Picking the wrong one in Secrets scope gives the wrong app a key.
+- Evidence: .playwright-mcp/drive6-secrets.png, drive6-trash-1.png (the Apps page before the rename).
+- Severity: minor (major together with the Drive 5 Retry duplicate).
+
+## App lifecycle: rename is hidden, empty names are silently ignored, and "Move app to Trash" is one click with no confirm or undo
+- App/step: Duplicate 75b3d0f2: rename, Trash, restore, Trash again. Original 80565cbc checked on disk after every step.
+- Repro: 1) Apps page: there is no rename option. 2) Workspace title: a single click does nothing; a double-click (with no hint) opens textbox "Rename app". 3) Clearing it or typing spaces, then Enter, does nothing and shows no message. 4) Apps page, "Move app to Trash" on a card.
+- Expected: Rename is discoverable (menu or pencil) and rejects an empty name with a message. Trashing a whole app asks first or offers Undo, and every card's button names its app.
+- Actual: Rename to "Pantry Rescue (QA copy)" worked (apps.rename 200; header, switcher and app.json updated; survived reload). Trash happens on one click: apps.delete 200, the card disappears, no toast or undo, and every card's button has the same label "Move app to Trash". The Trash page lists it (App, Local operator). Restore was one click with "Restored." shown; the folder and 42 files came back intact. The second Trash worked the same way. Opening the trashed app's URL shows a clear "This app isn't available… moved to Trash" page. PASS. The original Pantry Rescue was unchanged after every step: 95 files, content hash 11e624912654, app.json sha cfe2c6fd8e38, name "Pantry Rescue".
+- Evidence: .playwright-mcp/drive6-rename-open.png, drive6-renamed.png, drive6-trash-1.png, drive6-trash-selected.png, drive6-trash-2.png, drive6-trashed-app-url.png; workspace/.trash-apps/1ecf3b3d-… (the duplicate now).
+- Severity: minor (restore makes it recoverable; the missing confirm plus identical labels makes the wrong-app click easy).
+
+## Observability: incidents carry no cause, so "Recent errors" can't be acted on
+- App/step: Observability, Recent errors; observability/incidents.jsonl.
+- Repro: Open Recent errors and expand a row.
+- Expected: The tool, app, and the actual error message or cause.
+- Actual: Expanded rows show only "[incident] delegated-tool-execute failed / correlationId: ERR-9775-…". The jsonl records hold no cause, tool name or appId (only the render incident has an appId). "×22" groups unrelated failures, including my own user Stop, under one ref. The Providers tab is a placeholder.
+- Evidence: .playwright-mcp/drive6-obs-errors.png, drive6-observability.png.
+- Severity: major for supportability (same root as the Drive 3 "ERR-0000" entry: the cause is dropped before it is recorded).
+
+## Tool gaps tab: an app agent read Jenzi's own source code
+- App/step: Observability, Tool gaps.
+- Repro: Open the Tool gaps tab.
+- Expected: App agents stay inside workspace/<appId>/files.
+- Actual: At 2026-12-17T05:32Z the Echo Relay app agent ran `cat` and `grep` on /Users/la/Programming/Jenzi/features/preview/src/react/preview.hooks.ts and apps/shell/src/features/workspace/index.tsx, recorded as "No Tool gap explanation was provided." This is a new instance of Drive 5's "Agent reach outside the app folder".
+- Evidence: .playwright-mcp/drive6-observability.png (Tool gaps).
+- Severity: major (same class as the Drive 5 reach findings).
+
+## Skills: "Add a skill" validates only after the confirm dialog, gives wrong advice, and shows a JS stack trace
+- App/step: Skills, Add a skill, GitHub URL.
+- Repro: 1) Type `not a url` and submit. 2) Confirm "Install skill?". 3) Open "Show details".
+- Expected: An inline "Enter a GitHub URL" before any confirm.
+- Actual: The confirm opens for the junk input, and the error appears only inside the dialog after Confirm. Its next step, "Reload skills before trying the change again.", is wrong. "Show details" shows a raw stack ("AdminApiError at responseError … /@fs/Users/la/Library/Application Support/Jenzi/workspace/.vite/deps/…"). A real but missing repo gives a good error: "GitHub could not fetch this skill (HTTP 404)".
+- Evidence: .playwright-mcp/drive6-skills-add.png, drive6-skills-dialog.png, drive6-skills-missing-repo.png.
+- Severity: minor.
+
+## Integrations: http:// and unreachable MCP servers save anyway; the bad-ID error is developer jargon
+- App/step: Integrations, Add MCP server.
+- Repro: 1) ID `bad id`. 2) ID qa-test-1, URL http://127.0.0.1:1. 3) URL https://x.invalid.
+- Expected: A plain-words ID rule; https required (the placeholder says "https://…"), or a reachability check before saving.
+- Actual: (1) "mcp-federation: connectionId 'bad id' must match /^[a-z0-9]…/ … 'mcp__<connection>__<tool>' separator" (the field also lowercased what I typed). (2) The http, unreachable server saved (200) and then listed as "failed: … ECONNREFUSED 127.0.0.1:1". (3) The .invalid host got a clear 502 "Could not reach the MCP server.", which is good. Remove has a proper confirm. I removed qa-test-1.
+- Evidence: .playwright-mcp/drive6-integrations-add.png, drive6-integrations-errors.png.
+- Severity: minor.
+
+## Plugins: the only install route is typing a path on the server's disk (no upload in a browser)
+- App/step: Plugins, Add.
+- Repro: Try to install a plugin from the browser.
+- Expected: Browser parity: an upload or a URL install, like the desktop app should offer.
+- Actual: There is only a server filesystem path field. Errors are real: "No readable jenzi.plugin.json in that folder.", /etc gives "Use a plain plugin folder.", and ../../etc gives invalid-manifest. The page's tab isn't in the URL, so reload drops it.
+- Evidence: .playwright-mcp/drive6-plugins-add.png, drive6-plugins-errors.png, drive6-plugins-silent.png.
+- Severity: minor (parity gap).
+
+## Web ZIP of "My app": complete and stands alone; small naming issues
+- App/step: My app (ec375f1b, platform react), workspace header "Download web ZIP". The button only exists for react/expo apps. The four "linked" apps (Echo Relay, Pantry Rescue, Ember Habits, TripTab) have no ZIP button at all.
+- Repro: Click "Download web ZIP" and unzip it into an empty folder.
+- Expected: A project that runs on its own with `npm install && npm run dev`.
+- Actual: The download took 382 ms. 27 files, the same file list as workspace/files (index.html, package.json, src/…). package.json has dev/build/test scripts, deps react/react-dom 19.3.0 and @jini-ai/ui 0.7.23 (public npm), and devDep vite 7.2.4. index.html points to /src/main.jsx; main.jsx mounts App, which renders StillwaveApp. Every JSX file imports React, the only bare imports are react and react-dom/client, and there are no workspace-only paths or aliases. No vite.config is needed. It looks runnable (npm install not run). Small issues: the file is named "jenzi-ec375f1b.zip", package name "jenzi-react-app" and title "React app" instead of the app's name; @jini-ai/ui is declared but never imported; src/hooks.ts is a leftover starter todo hook nothing uses; there's no README or .gitignore; "test": "node --test" has no tests.
+- Evidence: .playwright-mcp/drive6-zip.png; unzipped copy in the QA scratchpad (d6/unz-myapp).
+- Severity: minor. Linked apps can't be downloaded at all; that may be by design, but it isn't explained in the UI.
+
+## Every workspace open logs a 400 "Unknown chat action." for chat.creation (the client is newer than the running server)
+- App/step: Opening any app workspace (TripTab, My app, Echo Relay).
+- Repro: Open /workspace?app=<id>.
+- Expected: No failing calls.
+- Actual: POST /api/tools/call {"tool":"chat.creation"} → 400 {"error":"Unknown chat action."}. The running Jenzi (Electron 3373) started at 21:01, and the chat.creation server case landed in d1eff3b at 21:36. The browser client hot-reloaded the new code; the server didn't. There's no version-skew warning, so a user sees silent half-working features until a restart. This confirms the guess in Drive 5's Preview entry.
+- Evidence: console log lines 884-886; network capture in this drive.
+- Severity: minor (dev-only skew, but it hides real failures behind a known one).
+
+## Passed in Drive 6
+- Settings: the language switch to Español applies at once and survives reload; the "Wrap tabs instead of scrolling" switch survives reload (both restored). About shows only "Version 0.1.0". The AI agent tab says "Local access: Open by default. Any process on this computer, including an AI agent, can call Jenzi without a token" and offers "Lock local access" (relevant to the Drive 5 reach findings).
+- Appearance: Dark + Geist apply at once and survive reload (restored to Light + Theme default). A junk theme.css upload gives a real validation error on Import. Minor: `data-theme` stays "light" in dark mode.
+- Secrets: a scoped save shows the right scope and survives reload; the test secrets were deleted; the global token fields were not touched.
+- Agent plugins: the Design Taste toggle survives reload (restored to off); Uninstall is disabled with "unavailable".
