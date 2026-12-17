@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { expoDependencies } from '../server/starter.ts';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { fakeExpoInstall } from './fake-expo-install.mjs';
+import { connectBridge } from './fixtures/phone-bridge.mjs';
+import { phoneDev } from './fixtures/phone-dev.mjs';
+import { phonePng, phoneSource } from './fixtures/phone-runtime.mjs';
 import { assertPlainExpoUrl, assertQrPort, readQr } from './phone-preview.mjs';
 import { useFixturePorts } from './sandbox-shell.mjs';
 
@@ -35,7 +40,7 @@ require('node:http').createServer((req, res) => {
 }).listen(port, '127.0.0.1', () => console.log('Waiting on http', args.includes('--clear') ? 'cold fixture' : 'warm fixture'));
 `;
 
-test('the assistant starts and restarts one owner-approved phone preview, clearing Metro only on restart',
+test('the assistant starts and restarts its phone preview without prompts, clearing Metro only on restart',
   { timeout: 105_000 }, async t => {
     useFixturePorts(t, '5770-5779');
     const f = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true,
@@ -51,36 +56,27 @@ test('the assistant starts and restarts one owner-approved phone preview, cleari
     await writeFile(log, '');
     const events = async () => (await readFile(log, 'utf8')).split('\n').filter(Boolean).map(JSON.parse);
     const starts = async () => (await events()).filter(row => row.event === 'start');
-    async function action(name, decision) {
-      const before = await starts();
-      const result = await f.turn([step(name)], id, { onApproval: decision && (async ({ html }) => {
-        assert.match(html, /Pocket Steps/);
-        assert.match(html, /LAN|local network|Wi-Fi/i);
-        assert.deepEqual(await starts(), before, 'Metro started before owner approval');
-        return decision;
-      }) });
-      assert.equal(result.approvals, decision ? 1 : 0);
+    async function action(name) {
+      const result = await f.turn([step(name)], id, { onApproval: () => {
+        assert.fail('Phone preview ' + name + ' unexpectedly asked for approval');
+      } });
+      assert.equal(result.approvals, 0);
       const output = toolOutput(result.results[0], toolId);
       assert.doesNotMatch(JSON.stringify(output), /exp:\/\/|https?:\/\/|"token"/i);
       return output;
     }
 
     assert.equal((await action('start')).status, 'sdk-required');
+    assert.equal((await action('restart')).status, 'sdk-required');
     await assert.rejects(readFile(join(sdk, '.installed')), { code: 'ENOENT' });
-    await fakeExpoInstall(sdk, { cli: metro(log) });
-    const missing = await action('start');
-    assert.equal(missing.status, 'unavailable');
-    assert.match(missing.message, /approval.*unavailable.*chat/i);
-    assert.doesNotMatch(JSON.stringify(missing), /denied|declined/i);
     assert.deepEqual(await events(), []);
-    assert.equal((await action('status')).status, 'stopped');
-    assert.equal((await action('start', 'deny')).status, 'declined');
+    await fakeExpoInstall(sdk, { cli: metro(log) });
     assert.deepEqual(await events(), []);
     assert.equal((await action('status')).status, 'stopped');
 
     let page;
     try {
-      assert.equal((await action('start', 'approve')).status, 'ready');
+      assert.equal((await action('start')).status, 'ready');
       assert.deepEqual(await action('status'), { status: 'ready', revision: first.revision.revisionId, stale: false });
       const nextSource = source + '\n// Saved after the first QR';
       // Ordinary edits now refresh in place. A native dependency change still needs a restart.
@@ -91,10 +87,9 @@ test('the assistant starts and restarts one owner-approved phone preview, cleari
       } });
       const current = await read();
       assert.notEqual(current.revision.revisionId, first.revision.revisionId);
-      assert.equal((await action('restart', 'deny')).status, 'declined');
       assert.deepEqual(await action('status'), { status: 'ready', revision: first.revision.revisionId, stale: true });
       assert.equal((await starts()).length, 1);
-      assert.equal((await action('restart', 'approve')).status, 'ready');
+      assert.equal((await action('restart')).status, 'ready');
       assert.deepEqual(await action('status'), { status: 'ready', revision: current.revision.revisionId, stale: false });
       const runs = await starts();
       assert.equal(runs.length, 2);
@@ -116,11 +111,73 @@ test('the assistant starts and restarts one owner-approved phone preview, cleari
       assert.equal(qr.host, runs[1].host + ':' + runs[1].port);
       const panel = page.getByRole('region', { name: 'Real phone preview' });
       assert.equal(await panel.getAttribute('data-checked-revision'), current.revision.revisionId);
-      assert.equal((await starts()).length, 2, 'Viewing the approved QR relaunched Metro');
+      assert.equal((await starts()).length, 2, 'Viewing the QR relaunched Metro');
     } finally {
       assert.equal((await action('stop')).status, 'stopped');
     }
     await page.getByRole('img', { name: 'Phone preview QR code' }).waitFor({ state: 'hidden' });
     assert.equal((await action('status')).status, 'stopped');
     proveTool(t, toolId, 'workspace');
+  });
+
+test('the app assistant sees live phone errors, captures one device as an image and reloads its Metro session',
+  { timeout: 120_000 }, async t => {
+    const fx = await phoneDev(t, { source: phoneSource });
+    const { cwd, port } = await fx.start();
+    const bridge = await connectBridge(t, { cwd, port, standalone: true });
+    // Expo Go can report a failure before the assistant connects, with no inspector attached.
+    assert.equal(bridge.receipt.message, 'Missing trolley price');
+    const logs = { toolId: 'workspace.phone_logs', input: {}, read: true };
+    const control = input => ({ toolId: 'workspace.phone_control', input });
+    const sessionId = '$step0.sessionId';
+    const target = '$step0.devices.0.id';
+    const capture = { action: 'capture', sessionId, target };
+    const { results, events } = await fx.send(fx.tab, [
+      logs,
+      control({ ...capture, sessionId: randomUUID() }),
+      control({ ...capture, target: randomUUID() }),
+      control({ action: 'reload', sessionId: randomUUID() }),
+      control(capture),
+      control({ action: 'reload', sessionId }),
+    ], 'Read the phone errors, show me the connected screen, then reload the app.');
+    const [tail, oldSession, lostDevice, oldReload, shot, reload] = results;
+    const output = toolOutput(tail, logs.toolId);
+    assert.equal(output.running, true);
+    assert.match(output.sessionId, /^[a-f0-9-]{36}$/i);
+    assert.equal(output.devices.length, 1);
+    assert.ok(output.devices[0].id);
+    assert.equal(output.devices[0].platform, 'ios');
+    assert.match(output.logs, /Fetching the trolley/);
+    assert.match(output.logs, /Only one trolley left/);
+    assert.match(output.logs, /Missing trolley price/);
+    assert.match(output.logs, /calculateSubtotal/);
+    assert.doesNotMatch(JSON.stringify(output), /ghp_a{36}|\/Users\/owner|exp:\/\/|"token"/);
+    for (const rejected of [oldSession, lostDevice, oldReload]) assert.equal(rejected.isError, true);
+    assert.ok(!shot.isError);
+    const images = shot.content.filter(block => block.type === 'image');
+    assert.equal(images.length, 1);
+    assert.equal(images[0].mimeType, 'image/png');
+    assert.equal(images[0].data, phonePng);
+    assert.ok(!JSON.stringify(shot.content.filter(block => block.type === 'text')).includes(phonePng));
+    assert.ok(!JSON.stringify(events).includes(phonePng));
+    assert.ok(!events.some(event => event.kind === 'window' && event.data.type === 'confirmation'));
+    assert.equal(bridge.captures, 1);
+    assert.ok(!reload.isError);
+    const deadline = AbortSignal.timeout(5000);
+    while (!bridge.commands.some(packet => packet.method === 'reload')) await delay(25, undefined, { signal: deadline });
+    assert.equal(bridge.commands.filter(packet => packet.method === 'reload').length, 1);
+
+    const other = await fx.call('apps.create', { name: 'Unrelated phone', platform: 'expo', phoneStarter: true });
+    const tab = await fx.page('/workspace?app=' + other.id + '&tab=code');
+    const foreign = await fx.send(tab, [
+      control({ action: 'capture', sessionId: output.sessionId, target: output.devices[0].id }),
+      control({ action: 'reload', sessionId: output.sessionId }),
+      logs,
+    ]);
+    assert.equal(foreign.results[0].isError, true);
+    assert.equal(foreign.results[1].isError, true);
+    assert.doesNotMatch(toolOutput(foreign.results[2], logs.toolId).logs, /trolley|calculateSubtotal/i);
+    assert.equal(bridge.captures, 1);
+    assert.equal(bridge.commands.filter(packet => packet.method === 'reload').length, 1);
+    proveTool(t, 'workspace.phone_control', 'workspace');
   });
