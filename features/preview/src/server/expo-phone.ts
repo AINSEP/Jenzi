@@ -128,7 +128,9 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
     requestSignal.throwIfAborted();
     if (closed) throw new Error('The phone preview is closing.');
     if (clearSession !== undefined && !runtime(id, clearSession)) throw new Error('That phone preview has stopped.');
-    if (joinShare && session?.id === id && !session.pinned && (session.assistant || session.link) && !session.signal.aborted &&
+    // A tool-approved session can be followed even without refresh callbacks.
+    // A pinned last-good panel still cannot become the default share.
+    if (joinShare && session?.id === id && (session.assistant || (!session.pinned && session.link)) && !session.signal.aborted &&
         (joinShare.session === undefined || session.assistant === joinShare.session)) {
       return follow(session, requestSignal, joinShare.send, update);
     }
