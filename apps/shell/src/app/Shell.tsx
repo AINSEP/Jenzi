@@ -185,9 +185,10 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
     { id: 'appearance', description: 'Change how Jenzi looks', nav: { label: 'Appearance', group: administration, order: 15 },
       render: () => <Appearance /> },
     { id: 'secrets', description: 'Manage app and project credentials', nav: { label: 'Secrets', group: administration, order: 20 },
-      render: () => unavailable ? <AppUnavailable title="Secrets" />
+      render: () => unavailable || query.get('app') === '' ? <AppUnavailable title="Secrets" />
         : <>
-          <Secrets appId={appNav.status === 'ready' ? routeAppId(pathname, query) : undefined} />
+          {/* The URL owns the scope while the sidebar loads. Undefined opens the global vault. */}
+          <Secrets appId={routeAppId(pathname, query)} />
           {appNav.status === 'ready' && appNav.app && query.get('app') === appNav.app.id && !appNav.app.facesError && <>
             <PublishingDestinations key={appNav.app.id} id={appNav.app.id} web={hasReactWeb(appNav.app)} />
             {mobileStoreFixture(appNav.app) && <StorePublishingPage key={appNav.app.id} id={appNav.app.id} />}

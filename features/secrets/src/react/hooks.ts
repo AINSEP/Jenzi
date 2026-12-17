@@ -117,7 +117,7 @@ export function useSecrets() {
   /** Saving or replacing a well-known token: fixed name, explicitly selected scope. The value is read from the form and never kept. */
   async function saveWellKnown(key: WellKnownKey, event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || !available) return;
     const form = event.currentTarget;
     const value = String(new FormData(form).get('value') ?? '');
     const entry = wellKnownSecrets.find(item => item.key === key)!;
