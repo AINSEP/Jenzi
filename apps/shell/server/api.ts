@@ -1167,6 +1167,12 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           const id = string(input.id, 36);
           const sessionId = string(input.sessionId, 36);
           if (!appIdPattern.test(id) || !appIdPattern.test(sessionId)) throw new BadRequest('Invalid phone session.');
+          if (input.action === 'stop') {
+            if (projects.phoneSessionId(id) !== sessionId) throw new BadRequest('That phone preview has already stopped.');
+            await projects.stopPhonePreview(id);
+            if (!response.destroyed) json(response, 200, {});
+            return;
+          }
           const runtime = projects.phoneRuntime(id, sessionId);
           if (!runtime) throw new BadRequest('This phone preview has stopped.');
           response.setHeader('Cache-Control', 'no-store');
@@ -1210,6 +1216,10 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
             if (!response.destroyed) response.end();
           } catch (error) {
             if (error instanceof ExpoSetupRequired) throw new BadRequest(error.message);
+            if (browserAction && !response.headersSent && !signal.aborted) {
+              const busy = await projects.phoneConflict(id);
+              if (busy) return json(response, 409, { error: busy.message, busyPhone: { id: busy.id, sessionId: busy.sessionId, name: busy.name } });
+            }
             if (input.lastGood === undefined && !refusal(error)) lastGoodPhone = projects.lastGoodPhone(id);
             throw error;
           }

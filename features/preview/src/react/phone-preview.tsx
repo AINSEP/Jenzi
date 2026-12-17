@@ -19,7 +19,7 @@ export function PhonePreview({ id, sourceRevision, assistantPhoneSession, setupP
   id: string; sourceRevision?: string; setupPending?: boolean; needsExpoSdk?: boolean; prompted?: boolean; showStatus?: boolean; autoStart?: boolean;
   host: PreviewHost; surface?: 'preview' | 'expo';
 }) {
-  const { preview, open, close, restart, clearCache, link } = usePhonePreview(id, host.startPhone, Boolean(autoStart && !setupPending && !needsExpoSdk), surface, assistantPhoneSession);
+  const { preview, open, close, restart, clearCache, link } = usePhonePreview(id, host, Boolean(autoStart && !setupPending && !needsExpoSdk), surface, assistantPhoneSession);
   const starting = preview.state === 'starting';
   const showing = starting || preview.state === 'ready';
   const ready = preview.state === 'ready';
@@ -34,6 +34,10 @@ export function PhonePreview({ id, sourceRevision, assistantPhoneSession, setupP
         {starting ? 'Cancel starting' : showing ? 'Stop phone preview' : prompted ? 'Start phone preview' : 'Show phone preview'}
       </Button>
       {stale && <Button variant="secondary" onPress={restart}>Restart phone preview</Button>}
+      {preview.state === 'error' && preview.busyPhone && <Button variant="secondary"
+        onPress={() => void open(undefined, undefined, undefined, preview.busyPhone)}>
+        Stop {preview.busyPhone.name} and start this app
+      </Button>}
       {preview.state === 'error' && preview.lastGood && !needsExpoSdk &&
         <Button variant="secondary" onPress={() => void open(preview.lastGood)}>Open last checked version</Button>}
       {needsExpoSdk && !showing && <span>Approve the Expo download first.</span>}

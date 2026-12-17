@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import type { PhoneRuntimeUpdate } from '../contract.ts';
 import type { PreviewHost } from './host.ts';
 
+type BusyPhone = { id: string; sessionId: string; name: string };
 type PhonePreview = { state: 'idle' | 'starting' } | { state: 'ready'; sessionId: string; url: string;
   revision: string; restartRequired?: boolean; devices?: PhoneRuntimeUpdate['devices']; previous?: string; notice?: string; restartError?: string }
-  | { state: 'stopped' | 'error'; message: string; lastGood?: string };
+  | { state: 'stopped' | 'error'; message: string; lastGood?: string; busyPhone?: BusyPhone };
 const stopped = 'Phone preview stopped. Open a new QR code to reconnect.';
 /**
  * Apps whose phone preview the owner stopped, per surface, for the life of the page. The panel remounts when the
@@ -17,11 +18,12 @@ const ownerStopped = new Set<string>();
  * (owner 12-10: an Expo app's phone panel shows the QR without a click). After Stop it stays off until asked again,
  * even when the panel remounts. `surface` scopes that Stop: the Expo page is its own, deliberate request.
  */
-export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'], autoStart = false, surface = 'preview', assistantSession?: number) {
+export function usePhonePreview(id: string, host: PreviewHost, autoStart = false, surface = 'preview', assistantSession?: number) {
   const stopKey = surface + ':' + id;
   const [preview, setPreview] = useState<PhonePreview>({ state: 'idle' });
   const current = useRef<AbortController | null>(null);
   const readySession = useRef<string | undefined>(undefined);
+  const stopping = useRef<Promise<unknown> | undefined>(undefined);
   const autoStarted = useRef(false);
   const attached = useRef<number | undefined>(undefined);
 
@@ -40,7 +42,7 @@ export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'
     };
   }, [id]);
 
-  async function open(lastGood?: string, session?: number, clearSession?: string) {
+  async function open(lastGood?: string, session?: number, clearSession?: string, stopOther?: BusyPhone) {
     const prior = current.current;
     if (clearSession ? !prior || readySession.current !== clearSession : prior) return;
     readySession.current = undefined;
@@ -56,9 +58,11 @@ export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'
     try {
       // StrictMode replays mount effects synchronously. Let cleanup cancel the first
       // controller before a request can start Metro or attach to an approved share.
-      await Promise.resolve();
+      await stopping.current;
       if (signal.aborted) return;
-      const body = await startPhone(id, signal, lastGood, session, clearSession);
+      if (stopOther) await host.stopPhone(stopOther.id, stopOther.sessionId, signal);
+      if (signal.aborted) return;
+      const body = await host.startPhone(id, signal, lastGood, session, clearSession);
       cancelPrior();
       signal.removeEventListener('abort', cancelPrior);
       const reader = body.pipeThrough(new TextDecoderStream()).getReader();
@@ -102,6 +106,7 @@ export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'
       }
       setPreview(started ? { state: 'stopped', message: stopped }
         : { state: 'error', message: (error as Error).message || 'Could not start the phone preview.',
+          busyPhone: (error as { busyPhone?: BusyPhone }).busyPhone,
           lastGood: error instanceof Error && 'lastGoodPhone' in error && typeof error.lastGoodPhone === 'string'
             ? error.lastGoodPhone : undefined });
     } finally {
@@ -128,6 +133,13 @@ export function usePhonePreview(id: string, startPhone: PreviewHost['startPhone'
 
   function close() {
     ownerStopped.add(stopKey);
+    const sessionId = readySession.current;
+    readySession.current = undefined;
+    // A deliberate Stop revokes this session immediately. Closing the stream is
+    // still the fallback if the shell became unreachable during the click.
+    if (sessionId && current.current) {
+      stopping.current = host.stopPhone(id, sessionId, AbortSignal.timeout(7000)).catch(() => {});
+    }
     current.current?.abort();
     current.current = null;
     setPreview({ state: 'idle' });

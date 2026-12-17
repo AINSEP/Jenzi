@@ -34,6 +34,7 @@ export type PreviewHost = {
   desktop: () => DesktopPreview | undefined;
   startPhone: (id: string, signal: AbortSignal, lastGood?: string, session?: number, clearSession?: string) => Promise<NonNullable<Response['body']>>;
   phoneControl: (input: PhoneControl, signal: AbortSignal) => Promise<PhoneControlResult>;
+  stopPhone: (id: string, sessionId: string, signal: AbortSignal) => Promise<unknown>;
   requestExpoApproval: (id: string, signal: AbortSignal) => Promise<{ html?: string; update?: boolean }>;
   startCloudBuild: (id: string, signal: AbortSignal, acknowledged?: string) => Promise<CloudBuild>;
   cloudBuildUsage: (id: string, signal: AbortSignal) => Promise<{ used: number; pending?: string; hasTests: boolean }>;

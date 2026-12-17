@@ -35,6 +35,7 @@ export const previewHost: PreviewHost = {
   workspacePath,
   desktop: () => window.jenziPreview,
   phoneControl: (input, signal) => invoke('workspace.phone_control', input, signal),
+  stopPhone: (id, sessionId, signal) => invoke('workspace.phone_control', { id, sessionId, action: 'stop' }, signal),
   async startPhone(id, signal, lastGood, session, clearSession) {
     const reply = await fetch('/api/tools/call', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -42,7 +43,7 @@ export const previewHost: PreviewHost = {
     });
     if (!reply.ok) {
       const body = await reply.json();
-      throw Object.assign(new Error(body.error), { lastGoodPhone: body.lastGoodPhone });
+      throw Object.assign(new Error(body.error), { lastGoodPhone: body.lastGoodPhone, busyPhone: body.busyPhone });
     }
     return reply.body!;
   },

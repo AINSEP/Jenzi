@@ -154,7 +154,7 @@ export type Operations = DesignOperations & ChatOperations & {
   'workspace.board': { input: { id: string }; output: Board };
   'workspace.save_file': { input: { id: string; path: string; content: string; revision: RevisionToken }; output: WorkspaceSource };
   'workspace.preview': { input: { id: string; viewId?: string }; output: PreviewView };
-  'workspace.phone_control': { input: PhoneControl; output: PhoneControlResult };
+  'workspace.phone_control': { input: PhoneControl | { id: string; sessionId: string; action: 'stop' }; output: PhoneControlResult };
   'workspace.preview_shown': { input: { id: string; viewId: string; leaseVersion: number; phone?: boolean; visible?: boolean }; output: PreviewShownResult };
   'workspace.preview_errors': { input: { id: string; viewId: string; leaseVersion: number; revision: string; report: PreviewRuntimeReport }; output: object };
   'workspace.preview_repair_state': { input: { id: string; viewId: string; leaseVersion: number; windowId: string; observed?: true }; output: import('../../composition/preview-contract.ts').PreviewRepairState };

@@ -213,13 +213,17 @@ test('agent shows the QR panel, LAN starts only after the owner clicks Start, ag
   });
 
   const unrelated = await call('apps.create', { name: 'Unrelated phone app', platform: 'expo' });
-  assert.deepEqual(toolOutput((await turn([status], unrelated.id)).results[0], status.toolId), { status: 'stopped' });
+  const busy = toolOutput((await turn([status], unrelated.id)).results[0], status.toolId);
+  assert.equal(busy.status, 'busy');
+  assert.equal(busy.holder, 'Agent phone QR');
+  assert.match(busy.message, /stop/i);
+  assert.doesNotMatch(JSON.stringify(busy), /exp:\/\/|sessionId|https?:\/\//);
   // Simulate an incomplete SDK for the next start without moving files watched by the active Metro process.
   const marker = join(sdk, '.installed');
   await rename(marker, marker + '.parked');
   const unrelatedTurn = await turn([stop, status], unrelated.id).finally(() => rename(marker + '.parked', marker));
-  assert.deepEqual(toolOutput(unrelatedTurn.results[0], stop.toolId), { status: 'stopped' });
-  assert.deepEqual(toolOutput(unrelatedTurn.results[1], status.toolId), { status: 'sdk-required' });
+  assert.deepEqual(toolOutput(unrelatedTurn.results[0], stop.toolId), { ...busy, prerequisite: 'sdk-required' });
+  assert.deepEqual(toolOutput(unrelatedTurn.results[1], status.toolId), { ...busy, prerequisite: 'sdk-required' });
   assert.equal((await fetch(metro(qr, '/status'))).status, 200, 'A different app cannot stop this QR lease');
 
   const stopped = await send(caller, [stop, status]);

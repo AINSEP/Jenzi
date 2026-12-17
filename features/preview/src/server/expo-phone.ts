@@ -68,6 +68,7 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
   expoFacesFiles?: Files;
 }) {
   type Session = { id: string; signal: AbortSignal; controller: AbortController; assistant?: number;
+    viewers: number; release?: ReturnType<typeof setTimeout>; pinned: boolean;
     sessionId: string; listeners: Set<Listener>; runtime?: ReturnType<typeof createPhoneRuntime>;
     queue?: ReturnType<typeof phoneRefreshQueue>; dirty?: boolean; restartRequired?: boolean; failed?: boolean;
     link?: { url: string; notice?: string; revision?: string }; ready: Promise<void>; done: Promise<void>; metro?: MetroChild };
@@ -81,11 +82,24 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
   const tails = new Map<string, string>();
   const tailLimit = 16_000;
 
-  // An approved assistant start outlives the turn. A panel joining that share
-  // receives the exact checked link and takes over the normal browser lifetime.
+  // A reload drops the old HTTP stream before the new page can subscribe. Keep only a
+  // checked share alive for that handoff. Explicit Stop and shutdown bypass the grace.
+  function watch(current: Session, signal: AbortSignal, update?: Listener) {
+    clearTimeout(current.release);
+    current.viewers++;
+    const leave = () => {
+      if (update) current.listeners.delete(update);
+      if (--current.viewers || current.signal.aborted) return;
+      if (!current.link || current.pinned) current.controller.abort();
+      else current.release = setTimeout(() => current.controller.abort(), 3500);
+    };
+    signal.addEventListener('abort', leave, { once: true });
+    return () => signal.removeEventListener('abort', leave);
+  }
+
+  // A panel joining a share receives the exact checked link and current device snapshot.
   async function follow(current: Session, signal: AbortSignal, send: (url: string, revision: string, notice?: string) => void, update?: Listener) {
-    const stop = () => current.controller.abort();
-    signal.addEventListener('abort', stop, { once: true });
+    const unwatch = watch(current, signal, update);
     try {
       await Promise.race([current.ready, current.done]);
       if (signal.aborted || current.signal.aborted || !current.link?.revision) return;
@@ -98,7 +112,7 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
       await current.done;
     } finally {
       if (update) current.listeners.delete(update);
-      signal.removeEventListener('abort', stop);
+      unwatch();
     }
   }
 
@@ -114,16 +128,14 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
     requestSignal.throwIfAborted();
     if (closed) throw new Error('The phone preview is closing.');
     if (clearSession !== undefined && !runtime(id, clearSession)) throw new Error('That phone preview has stopped.');
-    if (joinShare && session?.id === id && session.assistant && !session.signal.aborted &&
+    if (joinShare && session?.id === id && !session.pinned && (session.assistant || session.link) && !session.signal.aborted &&
         (joinShare.session === undefined || session.assistant === joinShare.session)) {
       return follow(session, requestSignal, joinShare.send, update);
     }
     // A delayed request from the panel must never start a new LAN share.
     if (joinShare?.session !== undefined) throw new Error('That phone preview has stopped.');
-    // The same app asking again (a reload, or the page re-running its effects) replaces its own earlier start,
-    // even when that start's cancel hasn't reached the server yet. Overlapping requests take turns: each one
-    // replaces whichever same-app session holds the slot when it wakes, so the latest request ends up sharing.
-    // Another app still waits for the owner.
+    // A restart or a replacement for an unfinished startup waits for the old Metro
+    // to exit. Another app still waits for an explicit owner stop.
     const priorStops = stops;
     while (session) {
       const current = session;
@@ -145,13 +157,15 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
     let root: string | undefined;
     const controller = new AbortController();
     const abort = () => controller.abort();
-    requestSignal.addEventListener('abort', abort, { once: true });
     const signal = controller.signal;
     const transport = createPhoneBridge(signal);
     let ready!: () => void;
     const active: Session = { id, signal, controller, assistant: assistant && ++sequence,
+      viewers: 0, pinned: !onChecked,
       sessionId: randomUUID(), listeners: new Set(),
       ready: new Promise<void>(resolve => { ready = resolve; }), done: Promise.resolve() };
+    const unwatch = assistant ? undefined : watch(active, requestSignal, update);
+    if (assistant) requestSignal.addEventListener('abort', abort, { once: true });
     const emit = (event: PhoneRuntimeUpdate | { type: 'revision'; revision: string; restartRequired?: true }) => {
       if (signal.aborted || session !== active) return;
       for (const listener of active.listeners) listener({ ...event, sessionId: active.sessionId });
@@ -271,6 +285,8 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
       if (!controller.signal.aborted || requestSignal.aborted) throw error;
     }).finally(async () => {
       requestSignal.removeEventListener('abort', abort);
+      unwatch?.();
+      clearTimeout(active.release);
       controller.abort();
       active.listeners.clear();
       await active.queue?.settled();
@@ -285,6 +301,10 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
 
   function status(id: string) {
     return session?.id === id && !session.signal.aborted ? session.link ? 'ready' : 'pending' : 'stopped';
+  }
+
+  function otherShare(id: string) {
+    if (session && session.id !== id && !session.signal.aborted) return { id: session.id, sessionId: session.sessionId };
   }
 
   function requireRestart(active: Session) {
@@ -339,5 +359,5 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
 
   const logs = (id: string) => tails.get(id) ?? '';
 
-  return { open, status, stop, close, liveMetro, checkedRevision, assistantSession, logs, sync, runtime, sessionId, settled, restartRequired, removeCache };
+  return { open, status, otherShare, stop, close, liveMetro, checkedRevision, assistantSession, logs, sync, runtime, sessionId, settled, restartRequired, removeCache };
 }
