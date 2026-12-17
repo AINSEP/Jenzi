@@ -49,10 +49,10 @@ async function connectPhone(t, port, platform) {
 }
 
 /** Run the real owner shell and phone launcher against an isolated loopback CLI. */
-export async function phoneDev(t, { source, browser = false } = {}) {
+export async function phoneDev(t, { source, browser = false, shellOptions } = {}) {
   useFixturePorts(t, '5760-5769');
   const fx = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true,
-    selectFixtureModel: 'claude-sonnet-4-5' });
+    selectFixtureModel: 'claude-sonnet-4-5', shellOptions });
   const { id } = await fx.call('apps.create', { name: 'Phone controls', platform: 'expo', phoneStarter: true });
   const expo = join(fx.profile, 'expo');
   const log = join(fx.scratch, 'phone-starts.jsonl');
