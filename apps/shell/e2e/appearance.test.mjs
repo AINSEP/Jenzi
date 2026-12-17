@@ -21,6 +21,18 @@ const computed = node => node.evaluate(el => {
 const choice = (tab, group, name) => tab.getByRole('radiogroup', { name: group }).getByRole('radio', { name, exact: true });
 const checked = async (tab, group) => tab.getByRole('radiogroup', { name: group }).getByRole('radio', { checked: true }).getAttribute('aria-label');
 
+// Without an explicit scope the primary action intentionally uses the disabled palette.
+async function enableSecretButton(tab) {
+  const form = tab.getByRole('form', { name: 'Custom secret', exact: true });
+  const button = form.getByRole('button', { name: 'Save secret', exact: true });
+  await form.getByLabel('Scope', { exact: true }).selectOption({ label: 'Jenzi (all projects)' });
+  assert.ok(await button.isEnabled());
+  await button.evaluate(async el => {
+    const transitions = el.getAnimations().filter(animation => animation instanceof CSSTransition);
+    await Promise.allSettled(transitions.map(animation => animation.finished));
+  });
+}
+
 test('Plain shell paints Glide in Inter Tight served by Jenzi, never by Google Fonts', { timeout: 65_000 }, async t => {
   assert.ok(scratchRoot, 'Set JENZI_TEST_SCRATCH_ROOT to an isolated test directory');
   await mkdir(scratchRoot, { recursive: true });
@@ -98,6 +110,7 @@ test('Appearance switches design system, mode and font on Jini components and sh
   async function snapshot() {
     await nav.getByRole('link', { name: 'Secrets', exact: true }).click();
     await surfaces.button().waitFor();
+    await enableSecretButton(tab);
     const values = {};
     for (const key of ['sidebar', 'button', 'secretsCard', 'chatDock']) values[key] = await computed(surfaces[key]());
     await appTab.click();
@@ -455,6 +468,7 @@ test('Appearance audit checks sidebar, buttons, pages and real Jini dialogs in a
       await record('sidebar', tab.locator('.cms-nav'), { backgroundColor: '--nav-bg', fontFamily: '--font-ui' });
       await record('active sidebar link', nav.getByRole('link', { name: 'Appearance', exact: true }), { backgroundColor: '--nav-active-bg', color: '--nav-active-fg' });
       await open('Secrets');
+      await enableSecretButton(tab);
       await record('secrets card', tab.getByRole('form', { name: 'Custom secret', exact: true }), { backgroundColor: '--surface' });
       await record('Jini primary button', tab.getByRole('button', { name: 'Save secret' }), { backgroundColor: '--primary', fontFamily: '--font-ui' });
       await record('chat dock', tab.locator('.admin-chat-dock .jini-chat-pane'), { backgroundColor: '--surface', fontFamily: '--font-ui' });
