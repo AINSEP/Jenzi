@@ -87,8 +87,7 @@ async function captureWork(app: string, work: Work, signal: AbortSignal, openPre
   if (currentApp() !== app) throw new Error('Return to this app in Jenzi.');
   if (work.phoneHtml) {
     // The desktop host already has this job's Expo web build. No renderer HTML is accepted.
-    if (!desktop?.capture) return { snapshot: '' };
-    if (!desktop.capturePhone) throw new Error('Phone captures require Jenzi desktop.');
+    if (!desktop?.capture || !desktop.capturePhone) return { snapshot: '' };
     const png = await desktop.capturePhone(app, work.phoneHtml, work.screen);
     if (currentApp() !== app) throw new Error('The active app changed.');
     return png;

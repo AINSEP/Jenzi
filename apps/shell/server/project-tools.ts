@@ -464,7 +464,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
 
   /** Bind the shot to trusted workspace state, never a model-provided URL, revision or window. */
   async function captureDesignPreview(id: string, input: Record<string, unknown>, signal: AbortSignal, scope?: AgentToolScope) {
-    if (scope && !scope.windowId) throw new BadRequest('Use the chat in this app’s desktop window to capture Preview.');
+    if (scope && !scope.windowId) throw new BadRequest('Use the chat in this app’s Jenzi window to capture Preview.');
     if (input.face !== undefined && input.face !== 'web' && input.face !== 'phone') throw new BadRequest('Choose web or phone.');
     const screen = input.screen === undefined ? undefined : string(input.screen, 64);
     if (screen !== undefined && !/^[a-zA-Z0-9_-]{1,64}$/.test(screen)) throw new BadRequest('Use an app screen ID, never a URL.');
