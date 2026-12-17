@@ -706,6 +706,6 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
   - Android: adb is installed (/usr/local/bin/adb). The owner pairs over Wireless debugging (pairing code + IP:port, then the main IP:port). Then `adb pair`, `adb connect`, a screenshot, and tapping through Pass Around. Codex then wires agent-door 0.7.27 into Jenzi (queued, along with the pin to @jini-ai/* 0.7.27).
   - Retest the phone error round trip (bug 36 / #34 bridge) with the owner: rescan Pass Around, tap Test error, check the panel, phone_logs and the assistant. Then have the assistant remove the Test error button.
   - Codex turn 01a2804b is still running on thread 01a268d5, with Drives 3-7, bugs 33-36 and the Jini 0.7.27 pin all queued in it. When it ends: check CI, run `touch /Users/la/Programming/.artifacts/go-rn-ai-plan`, then restart Jenzi.
-  - Owner question still open: stop Echo Relay's LAN server, pid 92012 on *:8787 (it inherited CLAUDE_CODE_MESSAGING_TOKEN)?
+  - Echo Relay LAN server pid 92012 stopped at owner OK (12-16 night). Port 8787 is free.
   - Duplicate Pantry Rescue 75b3d0f2 is in Trash.
   - Jini steward from 12-17 is jini-0d.
