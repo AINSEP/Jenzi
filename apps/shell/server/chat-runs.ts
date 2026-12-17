@@ -17,7 +17,8 @@ export const runReceipt = ({ runId, status }: Row) => ({ runId, status });
 export function createChatRuns(store: Store, shutdown: AbortSignal, report: (error: unknown) => void) {
   const active = new Map<string, {
     stop: AbortController; done: Promise<void>; changed: Set<() => void>;
-    windowId?: string; openLive: boolean; effects: Effect[]; live?: Publish;
+    windowId?: string; effects: Effect[]; live?: Publish;
+    reviews: Map<string, WindowEvent>;
   }>();
 
   function launch(row: Row, windowId: string | undefined, run: (signal: AbortSignal, event: (ev: AgentEvent) => void,
@@ -25,7 +26,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
     const stop = new AbortController();
     const signal = AbortSignal.any([stop.signal, shutdown]);
     const live: NonNullable<ReturnType<typeof active.get>> = {
-      stop, done: Promise.resolve(), changed: new Set(), windowId, openLive: !!windowId, effects: [],
+      stop, done: Promise.resolve(), changed: new Set(), windowId, effects: [], reviews: new Map(),
     };
     const key = row.runId;
     active.set(key, live);
@@ -36,7 +37,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
     }
     function effect(kind: Effect['kind'], data: unknown) {
       if (live.live) live.live(kind, data);
-      else if (live.openLive && live.effects.length < 128) live.effects.push({ kind, data });
+      else if (live.windowId && live.effects.length < 128) live.effects.push({ kind, data });
     }
     // Admission has already committed. Starting on the next turn does not bind to the HTTP signal.
     live.done = new Promise<void>(resolve => setImmediate(resolve)).then(async () => {
@@ -52,6 +53,12 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
         persist('status', { status: 'running' }, 'running');
         result = await run(signal, agent, event => {
           if (event.type === 'navigate' || event.type === 'history') landing = event;
+          else if (event.type === 'confirmation') {
+            // Only outstanding reviews survive a broken follower. No tokens in the durable transcript.
+            if (event.html) live.reviews.set(event.token, event);
+            else live.reviews.delete(event.token);
+            live.live?.('window', event);
+          }
           else effect('window', event);
         });
       } catch (error) {
@@ -65,14 +72,13 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
       if (result.app) effect('app', result.app);
       if (landing && status === 'succeeded') effect('window', landing);
       // A completed approval card is never delivered to a late follower.
-      live.effects = live.effects.filter(frame => frame.kind !== 'window' ||
-        (frame.data as WindowEvent).type !== 'confirmation');
+      live.reviews.clear();
       persist('end', { status, error }, status);
     }).catch(report).finally(() => {
       release();
       for (const wake of live.changed) wake();
       // A fast run can finish before the original browser opens its first follower.
-      if (live.openLive && live.effects.length) setTimeout(() => active.delete(key), 15_000).unref();
+      if (live.effects.length) setTimeout(() => active.delete(key), 15_000).unref();
       else active.delete(key);
     });
     return live.done;
@@ -81,11 +87,11 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
   async function follow(row: Row, after: number, windowId: string | undefined, signal: AbortSignal, send: Publish) {
     const { owner, runId, scope, thread } = row;
     const live = active.get(runId);
-    const ownsEffects = windowId !== undefined && live?.windowId === windowId && live.openLive;
+    const ownsEffects = windowId !== undefined && live?.windowId === windowId;
     if (ownsEffects && live) {
-      live.openLive = false;
       live.live = send;
       for (const frame of live.effects.splice(0)) send(frame.kind, frame.data);
+      for (const review of live.reviews.values()) send('window', review);
     }
     try {
       let replay = true;
@@ -110,7 +116,7 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
         if (!active.has(runId) && !terminal(store.byId(owner, runId, scope, thread)?.status ?? 'failed')) return;
       }
     } finally {
-      if (ownsEffects && live) live.live = undefined;
+      if (live?.live === send) live.live = undefined;
     }
   }
 

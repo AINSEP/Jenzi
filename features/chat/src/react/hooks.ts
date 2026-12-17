@@ -454,7 +454,6 @@ async function followReply(input: FollowReply, { signal, windowId, onResult, onS
   try {
     while (!signal?.aborted && !terminal) {
       await attach().catch(error => { if (error instanceof ReplyHttpError && error.status < 500) throw error; });
-      windowId = undefined; // Window changes and approvals belong only to the original attachment.
       if (terminal || signal?.aborted) break;
       if (!reconnecting) handlers.onEvent({ kind: 'status', label: 'Reconnecting…' });
       reconnecting = true;
@@ -604,11 +603,11 @@ async function requestRunReceipt(input: {
   try {
     const response = await replyRequest({ action: 'start', input: payload }, { signal: AbortSignal.any([signal, AbortSignal.timeout(4000)]) });
     const receipt: Receipt = await response.json();
-    return { receipt, live: true };
+    return receipt;
   } catch (error) {
     signal.throwIfAborted();
     if (error instanceof ReplyHttpError && error.status < 500) throw error;
-    return { receipt: await recoverRunReceipt(input), live: false };
+    return recoverRunReceipt(input);
   }
 }
 
@@ -645,10 +644,10 @@ function bindStartRun({ config, transport, replyInput, follow }: {
     input.signal.throwIfAborted();
     const { message, conversationId } = assertScopedStart({ user, conversationId: thread, replyId: input.assistantMessageId });
     const payload = replyInput({ input: turn, message });
-    const { receipt, live } = await requestRunReceipt({ payload, signal: input.signal, appId, conversationId });
+    const receipt = await requestRunReceipt({ payload, signal: input.signal, appId, conversationId });
     if (!receipt?.runId) throw new Error('Start not confirmed');
     const { runId } = receipt;
-    void follow({ runId, threadId: conversationId, handlers, after: 0 }, { signal: input.signal, windowId: live ? payload.windowId : undefined })
+    void follow({ runId, threadId: conversationId, handlers, after: 0 }, { signal: input.signal, windowId: payload.windowId })
       .catch(error => { if (!input.signal.aborted) handlers.onError(error); });
     return { runId };
   };

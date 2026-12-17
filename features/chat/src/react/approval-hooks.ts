@@ -7,6 +7,17 @@ type Event = Extract<WindowEvent, { type: 'confirmation' }>;
 type Offer = Event & { html: string; replyId: string };
 type Answer = ChatOperations['workspace.confirmation_answer']['input'];
 
+// Don't leave a decision disabled for the entire 90-second review if the
+// request queues behind another connection. A retry still needs a live ticket.
+function submit(transport: ConfirmationTransport, input: Answer, signal?: AbortSignal) {
+  const deadline = AbortSignal.timeout(6000);
+  return transport.invoke('workspace.confirmation_answer', input,
+    signal ? AbortSignal.any([signal, deadline]) : deadline).catch(error => {
+    if (deadline.aborted) throw new Error('Answer not confirmed. If this review is still open, try again.');
+    throw error;
+  });
+}
+
 /** The streaming transcript can replace or split the owning reply while the card is open. */
 export function useInlineConfirmationTarget(replyId: string) {
   const marker = useRef<HTMLSpanElement>(null);
@@ -48,7 +59,7 @@ function inlineChoice({ token, card, packageChoice }: Offer, transport: Confirma
       } } },
     async onAnswer({ cardId, answer }) {
       if (cardId !== token || answer.kind !== 'choice' || (answer.value !== 'approve' && answer.value !== 'deny')) return false;
-      await transport.invoke('workspace.confirmation_answer', { token, windowId, decision: answer.value });
+      await submit(transport, { token, windowId, decision: answer.value });
       close(token);
       return true;
     },
@@ -113,7 +124,7 @@ export function useToolConfirmation({ token, onClose, transport, packageChoice =
     function answer(input: Answer, id?: unknown) {
       if (busy) return;
       busy = true;
-      void transport.invoke('workspace.confirmation_answer', input, controller.signal)
+      void submit(transport, input, controller.signal)
         .then(() => closed.current()).catch((failure: Error) => {
           if (controller.signal.aborted) return;
           setError(failure.message);
