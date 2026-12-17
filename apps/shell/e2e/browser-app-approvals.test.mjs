@@ -21,7 +21,13 @@ async function withoutChat(tab) {
   if (await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
   await dock.waitFor({ state: 'hidden', ...wait });
   const follows = [];
-  tab.on('request', request => { if (posted('agent.reply.follow')(request)) follows.push(request.url()); });
+  // App-wide approval delivery is independent of transcript restoration. Catch
+  // a sibling loading the caller's saved messages even if it never reattaches.
+  tab.on('request', request => {
+    for (const tool of ['chat.messages', 'agent.reply.follow']) {
+      if (posted(tool)(request)) follows.push(tool);
+    }
+  });
   return follows;
 }
 
@@ -116,6 +122,7 @@ test('test approval reaches every surface of its app, survives reload and runs o
     assert.deepEqual([...follows, ...desktopFollows], []);
     await sibling.reload();
     await card(sibling).getByText(/node src\/verify\.js/).first().waitFor(wait);
+    assert.equal(await sibling.getByRole('complementary', { name: 'Assistant' }).isVisible(), false);
     assert.deepEqual(follows, []);
     await assert.rejects(readFile(marker), { code: 'ENOENT' });
     const request = await decide(sibling, 'Allow once');
@@ -127,6 +134,7 @@ test('test approval reaches every surface of its app, survives reload and runs o
     assert.equal((await fx.request(answer, input)).status, 400);
   });
   assert.equal(toolOutput(results[0], steps[0].toolId).status, 'passed');
+  assert.deepEqual([...follows, ...desktopFollows], []);
   assert.equal(await readFile(marker, 'utf8'), 'ran');
   const diff = '/workspace?app=' + id + '&tab=diff';
   for (const other of [sibling, launcher, unrelated]) {
