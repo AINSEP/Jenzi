@@ -7,17 +7,17 @@ export function PhoneDiagnosticsPanel({ id, device, capture }: {
   id: string; device: PhoneDevice; capture: () => Promise<string | undefined>; host: PreviewHost;
 }) {
   const { logs, error } = device.diagnostics;
-  const { prepare, busy, notice, available } = usePhoneDiagnostics(id, device.diagnostics, capture);
+  const { prepare, busy, notice, available } = usePhoneDiagnostics(id, device, capture);
   return <div className="phone-diagnostics">
     {error && <div role="alert"><strong>Phone error</strong><pre>{error}</pre></div>}
     <strong>Phone console</strong>
     <pre role="log" aria-label="Phone console">{logs || 'Waiting for console output…'}</pre>
     {!logs && device.platform === 'unknown' &&
-      <p>If the debugger stays disconnected, reopen Expo Go or attach a screenshot manually.</p>}
+      <p>Reopen this preview in Expo Go to connect the phone console.</p>}
     <div className="phone-share-actions">
       <Button variant="secondary" disabled={busy || !available} onPress={() => void prepare()}>Send to assistant</Button>
-      <span>Prepares a draft with the current phone screen and recent logs.</span>
+      {notice ? <strong role={notice.failed ? 'alert' : 'status'}>{notice.message}</strong>
+        : <span>Prepares a draft with recent logs and a screenshot when available.</span>}
     </div>
-    {notice && <p role="status">{notice}</p>}
   </div>;
 }

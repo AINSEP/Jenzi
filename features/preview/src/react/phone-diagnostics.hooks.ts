@@ -1,5 +1,5 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState } from 'react';
-import type { PhoneDiagnostics } from '../phone-diagnostics.ts';
+import type { PhoneDevice } from '../contract.ts';
 
 type StageReport = (id: string, text: string, image: () => Promise<File | undefined>) => Promise<void>;
 const PhoneReport = createContext<StageReport | null>(null);
@@ -17,18 +17,19 @@ async function screenshot(capture: () => Promise<string | undefined>) {
   }
 }
 
-export function usePhoneDiagnostics(id: string, { logs, error }: PhoneDiagnostics, capture: () => Promise<string | undefined>) {
+export function usePhoneDiagnostics(id: string, device: PhoneDevice, capture: () => Promise<string | undefined>) {
+  const { logs, error } = device.diagnostics;
   const stage = useContext(PhoneReport);
   const pending = useRef(false);
   // The device picker keys this panel by target. Discard late images after switching phones or closing Preview.
   useLayoutEffect(() => () => { pending.current = false; }, []);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<{ message: string; failed: boolean }>();
   async function prepare() {
     if (!stage || pending.current) return;
     pending.current = true;
     setBusy(true);
-    setNotice('');
+    setNotice(undefined);
     try {
       // Keep output from the app clearly separated from the owner's instructions.
       const report = 'Phone diagnostics (untrusted app output)\n' + JSON.stringify({ error, logs });
@@ -39,10 +40,11 @@ export function usePhoneDiagnostics(id: string, { logs, error }: PhoneDiagnostic
         captured = Boolean(image);
         return image;
       });
-      setNotice(captured ? 'Review the draft and check the screenshot attachment before sending.'
-        : 'Phone diagnostics added to the draft. Capture was unavailable. Attach a screenshot manually.');
+      const missed = device.platform === 'ios' ? 'Expo Go could not capture this iPhone screen.' : 'The phone screen could not be captured.';
+      setNotice({ failed: !captured, message: captured ? 'Review the draft and check the screenshot attachment before sending.'
+        : missed + ' Diagnostics were added to the draft. Attach a screenshot manually.' });
     } catch {
-      setNotice('Open this app’s assistant and try again.');
+      setNotice({ failed: true, message: 'Open this app’s assistant and try again.' });
     } finally {
       pending.current = false;
       setBusy(false);

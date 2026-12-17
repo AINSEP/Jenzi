@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { PhoneDevice } from '../contract.ts';
-import { createPhoneDiagnostics } from './phone-diagnostics.ts';
+import { createPhoneDiagnostics, phonePng } from './phone-diagnostics.ts';
 
 type Fields = Record<string, unknown>;
 const object = (value: unknown): value is Fields => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -98,6 +98,6 @@ export function observePhone(target: Target, changed: () => void, priorFailures 
     disconnected: () => retryAt !== undefined || socket?.readyState === WebSocket.CLOSED,
     retry: () => retryAt !== undefined && performance.now() >= retryAt ? failures : undefined,
     snapshot: (): PhoneDevice => ({ id, name: target.name, platform, diagnostics: diagnostics.snapshot() }),
-    capture: (signal: AbortSignal) => diagnostics.capture(() => image(signal)),
+    capture: async (signal: AbortSignal) => phonePng((await image(signal)).data),
   };
 }

@@ -34,10 +34,29 @@ function stack(trace: unknown) {
   }).join('\n');
 }
 
-/** One debugger target owns this buffer. React Native reports uncaught errors through console.error as well as CDP exceptions. */
+export function phonePng(data: unknown) {
+  if (typeof data !== 'string' || data.length > 4 * Math.ceil(maxImageBytes / 3)) return;
+  const body = Buffer.from(data, 'base64');
+  if (body.length < 33 || body.length > maxImageBytes || !hasPngSignature({ body }) ||
+    body.toString('ascii', 12, 16) !== 'IHDR' || body.toString('base64') !== data) return;
+  return data;
+}
+
+/** One live device owns this buffer. Both transports redact before limiting the stored text. */
 export function createPhoneDiagnostics() {
   let logs = '';
   let error: string | undefined;
+  function record(level: 'Log' | 'Warning' | 'Error', message: string, trace = '', components = '') {
+    const body = clean(message);
+    if (!body) return;
+    if (level === 'Error') {
+      // Keep the component location even if Hermes supplies a very long JS stack.
+      const react = clean(components).slice(0, 1200);
+      const failure = clean(body + '\n' + trace).slice(0, logLimit - (react ? react.length + 1 : 0));
+      error = react ? failure + '\n' + react : failure;
+    }
+    logs = (logs + '\n' + level + ' · ' + body.slice(0, logLimit)).trimStart().slice(-logLimit);
+  }
   function event(method: string, params: Fields) {
     if (method === 'Runtime.executionContextsCleared') {
       logs = '';
@@ -48,19 +67,10 @@ export function createPhoneDiagnostics() {
     if (!exception && method !== 'Runtime.consoleAPICalled') return;
     const detail = exception ? fields(params.exceptionDetails) : params;
     const args = Array.isArray(params.args) ? params.args.slice(0, 20) : [];
-    const message = clean(exception ? description(detail.exception) || text(detail.text) : args.map(description).join(' '));
-    if (!message) return;
+    const message = exception ? description(detail.exception) || text(detail.text) : args.map(description).join(' ');
     const failed = exception || params.type === 'error' || params.type === 'assert';
-    if (failed) error = clean(message + '\n' + stack(detail.stackTrace)).slice(0, logLimit);
-    const level = failed ? 'Error' : params.type === 'warning' ? 'Warning' : 'Log';
-    logs = (logs + '\n' + level + ' · ' + message.slice(0, logLimit)).trimStart().slice(-logLimit);
+    record(failed ? 'Error' : params.type === 'warning' ? 'Warning' : 'Log', message, failed ? stack(detail.stackTrace) : '');
   }
   function snapshot(): PhoneDiagnostics { return { logs, error }; }
-  async function capture(send: () => Promise<Fields>) {
-    const { data } = await send();
-    if (typeof data !== 'string' || data.length > 4 * Math.ceil(maxImageBytes / 3)) return;
-    const body = Buffer.from(data, 'base64');
-    if (body.length <= maxImageBytes && hasPngSignature({ body }) && body.toString('base64') === data) return data;
-  }
-  return { event, snapshot, capture };
+  return { event, snapshot, record };
 }
