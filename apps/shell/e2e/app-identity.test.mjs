@@ -29,8 +29,21 @@ test('duplicate app names carry the same stable identity in cards, Secret scope 
     assert.match(await row.innerText(), label(app));
     assert.equal(await row.getByRole('link', { name: label(app) }).count(), 1);
   }
-  await tab.goto(fx.url + '/secrets?app=' + first.id);
+  // Hold the combined Secrets refresh so an unresolved scope cannot masquerade
+  // as a missing app, even if the sidebar already has its own app list.
+  const loading = Promise.withResolvers();
+  await tab.route('**/api/tools/call', async route => {
+    if (route.request().postDataJSON()?.tool === 'secrets.list') await loading.promise;
+    await route.fallback();
+  });
   const scope = tab.getByRole('combobox', { name: 'Scope', exact: true });
+  try {
+    await tab.goto(fx.url + '/secrets?app=' + first.id);
+    await scope.waitFor();
+    assert.equal(await scope.isDisabled(), true);
+    assert.match(await scope.locator('option:checked').innerText(), /loading/i);
+    assert.equal(await scope.locator('option[value="' + first.id + '"]').count(), 0);
+  } finally { loading.resolve(); }
   const switcher = tab.getByRole('navigation', { name: 'Jenzi navigation' }).getByRole('combobox', { name: 'Switch app' });
   for (const app of [first, second]) {
     const option = 'option[value="' + app.id + '"]';
@@ -38,6 +51,8 @@ test('duplicate app names carry the same stable identity in cards, Secret scope 
     assert.match(choice, label(app));
     assert.equal(await switcher.locator(option).innerText(), choice);
   }
+  assert.equal(await scope.inputValue(), first.id);
+  assert.ok(await scope.isEnabled());
   await switcher.selectOption(second.id);
   await tab.waitForURL(url => url.searchParams.get('app') === second.id);
   await tab.waitForFunction(id => document.querySelector('#jenzi-secret-scope')?.value === id, second.id);
