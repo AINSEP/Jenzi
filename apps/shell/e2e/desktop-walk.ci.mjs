@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { assertBrowserRequest } from './browser-tab.mjs';
+import { observeBrowserTool } from './browser-tab.mjs';
 import { launchChromium } from './browser.mjs';
 import { checkPortAvailable, launchDesktop } from './desktop-launch.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';
@@ -371,12 +371,13 @@ async function browserShot(tab, shots, kind, { id, boardId }) {
     dimensions = [Math.round(box.width), Math.round(box.height)];
   }
   const name = 'Browser ' + kind;
+  const verifyBrowser = await observeBrowserTool(tab, origin, 'design.preview.capture');
   const [request] = await Promise.all([
     tab.waitForRequest(req => req.url() === origin + '/api/tools/call' && req.method() === 'POST'
       && req.postDataJSON()?.tool === 'design.preview.capture'),
     call('design.preview.capture', { boardId, name, face: phone ? 'phone' : 'web' }),
   ]);
-  await assertBrowserRequest(request);
+  await verifyBrowser(request);
   const { assets } = await call('design.board.open', { boardId });
   const saved = assets.filter(asset => asset.name === name);
   assert.equal(saved.length, 1);
