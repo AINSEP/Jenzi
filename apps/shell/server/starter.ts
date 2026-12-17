@@ -1,5 +1,4 @@
 import type { Files } from '../src/shared/contracts.ts';
-import { escapeHtml } from '@jini-ai/core/text';
 import coreTypes from '../../../examples/linked-task-list/tsconfig.json' with { type: 'json' };
 import coreLint from '../../../examples/linked-task-list/oxlint.json' with { type: 'json' };
 import shellManifest from '../package.json' with { type: 'json' };
@@ -201,11 +200,11 @@ li { justify-content: space-between; padding: .5rem 0; border-top: 1px solid #dd
 
 /** Work on the web ZIP copy only. Preserve owner bytes and retain template
  * material whenever a reference could be computed rather than literal. */
-export function prepareWebArchive(files: Files, { title, stem }: { title: string; stem: string },
+export function prepareWebArchive(files: Files, { escapedTitle, stem }: { escapedTitle: string; stem: string },
   { generated, pinnedUi }: { generated: boolean; pinnedUi: boolean }) {
   const index = Object.hasOwn(files, 'web/index.html') ? 'web/index.html' : 'index.html';
   if (files[index] === appFiles['index.html']) {
-    files[index] = files[index].replace('<title>React app</title>', () => `<title>${escapeHtml({ text: title })}</title>`);
+    files[index] = files[index].replace('<title>React app</title>', () => `<title>${escapedTitle}</title>`);
   }
   if (!generated) return;
   const manifest = JSON.parse(files['package.json']);

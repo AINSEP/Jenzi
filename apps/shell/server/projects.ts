@@ -4,6 +4,7 @@ import { setTimeout } from 'node:timers/promises';
 import { lstat, realpath } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
+import { escapeHtml } from '@jini-ai/core/text';
 import { createGuardedFileReader, createNodeGuardedReaderFilesystem, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { openFileTreeProject, ProjectError, type FileChange, type FileTreeProject, type ProjectFilesystemPort, type RevisionToken } from '@jini-ai/vibecoding/node';
 import { appFaces, facesManifestPath, hasReactWeb, summaryFaces, inSourceRoots, isEditableSourcePath, isExpoProjectPath, isProjectModule, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
@@ -365,7 +366,8 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
         const generated = faces.mobile || web[checkEntry] === scaffold[checkEntry] && (saved === undefined ||
           saved === scaffold['package.json'] || saved === manifestPatch(scaffold, pins, false, true)['package.json']);
         if (!generated) web['package.json'] = manifestPatch(files, pins, false, true)['package.json'] ?? saved;
-        prepareWebArchive(web, download, { generated, pinnedUi: Object.hasOwn(pins, '@jini-ai/ui') });
+        prepareWebArchive(web, { escapedTitle: escapeHtml({ text: download.title }), stem: download.stem },
+          { generated, pinnedUi: Object.hasOwn(pins, '@jini-ai/ui') });
       }
       return { files: web, revision: revision.revisionId, ...(publish === 'assets'
         ? { assets: await preview.publicAssets(id, web) } : publish === true && { html: await preview.staticWeb(id, web) }) };
