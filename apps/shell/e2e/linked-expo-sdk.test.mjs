@@ -8,6 +8,7 @@ import * as shell from '@jini-ai/platform/shell';
 import { expoDependencies } from '../server/starter.ts';
 import { fakeExpoInstall } from './fake-expo-install.mjs';
 import { useFixturePorts } from './sandbox-shell.mjs';
+import { privateKeys, seedPrivateEnv } from './fixtures/private-env.mjs';
 
 const native = '@fixture/expo-native', pin = '1.4.2';
 const starterLock = new URL('../../../examples/linked-task-list/package-lock.json', import.meta.url);
@@ -20,7 +21,7 @@ mock.module('@jini-ai/platform/shell', { namedExports: { ...shell, async execFil
   const { dependencies } = JSON.parse(await readFile(join(cwd, 'package.json'), 'utf8'));
   assert.ok(args.includes('--ignore-scripts'));
   if (args[0] === 'ci') assert.deepEqual(await readFile(join(cwd, 'package-lock.json')), await readFile(starterLock));
-  installs.push({ command: args[0], dependencies });
+  installs.push({ command: args[0], dependencies, leaked: privateKeys.filter(key => Object.hasOwn(options.env ?? process.env, key)) });
   for (const [name, version] of Object.entries(dependencies)) {
     const dir = join(cwd, 'node_modules', name);
     await mkdir(dir, { recursive: true });
@@ -68,6 +69,7 @@ mock.module(new URL('../server/composition/phone-runtime.ts', import.meta.url).h
 const { actionFixture } = await import('./action-fixture.mjs');
 
 async function linkedApp(t) {
+  seedPrivateEnv(t);
   useFixturePorts(t, '5760-5769');
   const f = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true, previewListeners: true });
   const { id } = await f.call('apps.create', { name: 'Linked phone modules', platform: 'linked' });
@@ -109,6 +111,7 @@ test('one linked approval stages the shared Expo Go version for both phone platf
     assert.equal(result.status(), 200, await result.text());
     assert.ok(installs.some(row => row.command === 'ci'), 'Preserve the locked starter install');
     assert.ok(installs.some(row => row.dependencies[native] === pin), 'Missing Expo Go package at the published SDK pin');
+    assert.deepEqual(installs.flatMap(({ command, leaked }) => leaked.map(key => [command, key])), []);
     assert.deepEqual(await call('workspace.expo_offer', { id }), {});
     assert.equal((await call('workspace.preview', { id })).needsExpoSdk, undefined);
     const receipt = await call('workspace.phone_preview', { id });

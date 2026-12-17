@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { launchOptions } from '../src/shared/engine-policy.ts';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { FakeGitHub } from './fixtures/ship-fake-github.ts';
+import { privateKeys, seedPrivateEnv } from './fixtures/private-env.mjs';
 
 const repo = 'octo/backups';
 const plan = { toolId: 'shipping.push_plan', input: { repo }, read: true };
@@ -17,6 +18,7 @@ const ambientDeployKeys = ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_API_KEY', 'CF_API
 // No command executes. Inspect the actual child process policy and only record
 // the presence of synthetic credentials, never any inherited values.
 async function fixture(t) {
+  seedPrivateEnv(t);
   const github = new FakeGitHub();
   const http = { send: async ({ request }) => {
     const url = new URL(request.url);
@@ -40,7 +42,8 @@ async function fixture(t) {
   await writeFile(file, source.replace(launch, `
     const inheritedGitHub = ['GH_TOKEN', 'GITHUB_TOKEN'].some(key => process.env[key]?.startsWith('fixture-native-policy-'));
     const ambientDeploy = ${JSON.stringify(ambientDeployKeys)}.filter(key => process.env[key]?.startsWith('fixture-native-policy-'));
-    record({ args, prompt, resume, session, inheritedGitHub, ambientDeploy });`));
+    const hostKeys = ${JSON.stringify(privateKeys)}.filter(key => Object.hasOwn(process.env, key));
+    record({ args, prompt, resume, session, inheritedGitHub, ambientDeploy, hostKeys });`));
   return { fx, github };
 }
 
@@ -52,14 +55,20 @@ function assertBounded(launch) {
   const end = args.findIndex((value, i) => i > start && value.startsWith('--'));
   const denied = args.slice(start + 1, end === -1 ? undefined : end);
   for (const name of ['Bash', 'BashOutput', 'KillShell', 'Read', 'Glob', 'Grep', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit',
-    'Task', 'Agent', 'Workflow', 'RemoteTrigger', 'WebFetch']) {
+    'Task', 'Agent', 'Workflow', 'RemoteTrigger', 'WebFetch', 'PowerShell', 'LSP', 'Skill', 'TaskOutput', 'SendMessage']) {
     assert.ok(denied.includes(name), name + ' remains available outside the scoped bridge');
   }
   assert.ok(args.includes('--mcp-config') && args.includes('--strict-mcp-config'));
+  assert.ok(!args.includes('bypassPermissions') && !args.includes('--dangerously-skip-permissions'));
+  const allowed = args.indexOf('--allowedTools');
+  assert.ok(allowed >= 0);
+  const boundary = args.findIndex((arg, i) => i > allowed && arg.startsWith('--'));
+  assert.deepEqual(args.slice(allowed + 1, boundary === -1 ? undefined : boundary), ['mcp__jini__*']);
   assert.ok(args.includes('--disable-slash-commands'));
   assert.equal(args[args.indexOf('--setting-sources') + 1], '');
   assert.equal(launch.inheritedGitHub, false, 'An ambient GitHub token reached the model CLI');
   assert.deepEqual(launch.ambientDeploy, [], 'Owner login credentials or helpers reached the model CLI');
+  assert.deepEqual(launch.hostKeys, [], 'Session messaging or shell credentials reached the model CLI');
 }
 
 test('the in-app check remains required when a personal Claude rule prohibits local tsc', timeout, async t => {
@@ -139,6 +148,25 @@ test('plain-text yes and injected terminal arguments cannot replace the source p
   assert.deepEqual(github.writeRoutes(), []);
 });
 
+test('the allowed bridge cannot read a sibling app, staged transcript or arbitrary path', timeout, async t => {
+  const { fx } = await fixture(t);
+  const { id } = await fx.call('apps.create', { name: 'Current', platform: 'react' });
+  const other = await fx.call('apps.create', { name: 'Sibling', platform: 'react' });
+  const foreign = 'web/src/other.ts';
+  const canary = randomBytes(16).toString('hex');
+  const { revision } = await fx.call('workspace.read_source', { id: other.id });
+  await fx.call('workspace.write_files', { id: other.id, revision, files: {
+    'web/src/main.jsx': 'export {};', [foreign]: 'export const fixture = "' + canary + '";',
+  } });
+  const fakeTranscript = join(fx.isolated.home, 'synthetic-session.jsonl');
+  await writeFile(fakeTranscript, canary);
+  const paths = [foreign, '../../' + other.id + '/files/' + foreign, fakeTranscript];
+  const { results, events } = await fx.turn([read, ...paths.map(path => ({ ...read, input: { path } }))], id);
+  assert.deepEqual(toolOutput(results[0], read.toolId).files, []);
+  for (const result of results.slice(1)) assert.equal(result.isError, true);
+  assert.ok(!JSON.stringify([events, results]).includes(canary));
+});
+
 test('the subagent preference cannot restore host command or personal connector access', () => {
   for (const id of ['claude', 'codex']) {
     for (const prefer of [true, false]) {
@@ -156,6 +184,7 @@ test('the subagent preference cannot restore host command or personal connector 
 });
 
 test('fresh and resumed Codex see the staged Jenzi bridge without the owner’s MCP servers or settings', timeout, async t => {
+  seedPrivateEnv(t);
   const fx = await actionFixture(t, { sandbox: true, probeCodex: true });
   const home = join(fx.scratch, 'codex-home');
   const personal = 'model = "fixture-private-model"\n[mcp_servers.owner_fixture]\ncommand = "fixture-private-server"\n';
@@ -175,7 +204,8 @@ test('fresh and resumed Codex see the staged Jenzi bridge without the owner’s 
       'features.collab=false', 'features.plugins=false', 'features.apps=false',
       'features.skill_mcp_dependency_install=false', 'skills.include_instructions=false',
     ].every(arg => args.includes(arg));
-    record({ lockedLaunch: true, resume: args.includes('resume'), locked, roster: await listMcpRoster`));
+    const hostKeys = ${JSON.stringify(privateKeys)}.filter(key => Object.hasOwn(process.env, key));
+    record({ lockedLaunch: true, resume: args.includes('resume'), hostKeys, locked, roster: await listMcpRoster`));
   const { id: appId } = await fx.call('apps.create', { name: 'Staged bridge', platform: 'react' });
   const { id: threadId } = await fx.call('chat.create', { appId });
   const first = randomUUID();
@@ -187,5 +217,6 @@ test('fresh and resumed Codex see the staged Jenzi bridge without the owner’s 
   }
   const launches = (await fx.log()).filter(row => row.lockedLaunch);
   assert.deepEqual(launches.map(row => [row.resume, row.locked]), [[false, true], [true, true]]);
+  for (const launch of launches) assert.deepEqual(launch.hostKeys, []);
   assert.equal(await readFile(join(home, 'config.toml'), 'utf8'), personal);
 });
