@@ -4,6 +4,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
+import { assertBrowserRequest, browserTab } from './browser-tab.mjs';
 import { recordNpm, registryFixture, scratchRoot } from './package-registry-fixture.mjs';
 
 const packages = [
@@ -14,6 +15,10 @@ const packages = [
 const add = { toolId: 'workspace.add_package', input: { packages } };
 const answer = 'workspace.confirmation_answer';
 const transcript = '[data-agent-element="chat-transcript"]';
+const requested = [{ name: 'date-fns', version: '4.1.0' }, { name: 'zustand', version: '5.0.5' }];
+const askFirst = 'Add date-fns and zustand, ask me first.';
+const isCall = name => request => request.method() === 'POST' && request.url().endsWith('/api/tools/call') &&
+  request.postDataJSON()?.tool === name;
 
 async function waitForCard(tab, locator, turn) {
   await Promise.race([
@@ -22,6 +27,98 @@ async function waitForCard(tab, locator, turn) {
   ]);
   assert.equal(await tab.locator('dialog[open], [aria-modal="true"]:visible').count(), 0);
 }
+
+async function browserOffer(fx, id, tab) {
+  const start = tab.waitForRequest(isCall('agent.reply.start'));
+  const turn = fx.send(tab, [{ toolId: add.toolId, input: { packages: requested } }], askFirst);
+  const frames = tab.locator(transcript).locator('iframe[title="Confirm action"]');
+  const form = frames.contentFrame();
+  await waitForCard(tab, form.getByRole('button', { name: 'Approve', exact: true }), turn);
+  const sent = await start;
+  await assertBrowserRequest(sent);
+  const { input } = sent.postDataJSON();
+  assert.equal(input.id, id);
+  assert.ok(input.windowId && input.threadId && input.replyId);
+  assert.equal(await frames.count(), 1);
+  assert.equal(await frames.evaluate(frame => frame.closest('[data-message-id]')?.dataset.messageId), input.replyId);
+  for (const { name, version } of requested) {
+    assert.equal(await form.getByRole('checkbox', { name: name + '@' + version, exact: true }).isChecked(), true);
+  }
+  return { turn, frames, input, async approve() {
+    const response = tab.waitForResponse(res => isCall(answer)(res.request()));
+    await form.getByRole('button', { name: 'Approve', exact: true }).click();
+    return response;
+  } };
+}
+
+test('the initiating browser chat can approve date-fns and zustand together with its session cookie alone',
+  { timeout: 150_000 }, async t => {
+    const { requests } = await registryFixture(t, { packages: requested });
+    const fx = await actionFixture(t, { scratchRoot, selectFixtureModel: true });
+    const calls = await recordNpm(fx.scratch);
+    const { id } = await fx.call('apps.create', { name: 'Browser packages', platform: 'react' });
+    const tab = await browserTab(fx, '/workspace?app=' + id + '&tab=code');
+    const card = await browserOffer(fx, id, tab);
+    assert.deepEqual(requests, []);
+    assert.deepEqual(await calls(), []);
+    const post = input => tab.context().request.post(fx.url + '/api/tools/call', {
+      headers: { origin: fx.url, 'sec-fetch-site': 'same-origin' }, data: { tool: answer, input },
+    });
+    let wrongWindow;
+    await tab.route('**/api/tools/call', async route => {
+      if (isCall(answer)(route.request())) {
+        const { input } = route.request().postDataJSON();
+        wrongWindow = (await post({ ...input, windowId: randomUUID() })).status();
+      }
+      await route.fallback();
+    });
+    const received = await card.approve();
+    await assertBrowserRequest(received.request());
+    const { input } = received.request().postDataJSON();
+    assert.equal(input.windowId, card.input.windowId);
+    assert.equal(wrongWindow, 400);
+    assert.equal(received.status(), 200);
+    assert.equal((await post(input)).status(), 400, 'A used ticket cannot authorize another install');
+    const { events, results } = await card.turn;
+    assert.equal(events.filter(({ kind, data }) => kind === 'window' && data.type === 'confirmation' && data.html).length, 1);
+    assert.equal(results.length, 1);
+    toolOutput(results[0], add.toolId);
+    await card.frames.waitFor({ state: 'detached' });
+    assert.equal((await calls()).length, 1);
+    for (const { name, version } of requested) {
+      const file = join(fx.profile, id, 'deps', 'node_modules', name, 'package.json');
+      assert.equal(JSON.parse(await readFile(file, 'utf8')).version, version);
+    }
+  });
+
+test('a rejected approval post followed by card expiry never reports an owner denial to the assistant',
+  { timeout: 85_000 }, async t => {
+    const { requests } = await registryFixture(t, { packages: requested });
+    const fx = await actionFixture(t, { scratchRoot, selectFixtureModel: true });
+    const calls = await recordNpm(fx.scratch);
+    const { id } = await fx.call('apps.create', { name: 'Interrupted approval', platform: 'react' });
+    const tab = await browserTab(fx, '/workspace?app=' + id + '&tab=code');
+    // Control just the owner-card deadline. The real HTTP guard, choice store and AI bridge run normally.
+    const expire = new AbortController();
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    t.mock.method(AbortSignal, 'timeout', ms => ms === 90_000 ? expire.signal : timeout(ms));
+    const card = await browserOffer(fx, id, tab);
+    await tab.route('**/api/tools/call', route => isCall(answer)(route.request())
+      ? route.continue({ headers: { ...route.request().headers(), authorization: 'Bearer invalid-fixture' } })
+      : route.fallback());
+    const response = await card.approve();
+    assert.equal(response.request().postDataJSON().input.decision, 'approve');
+    assert.equal(response.status(), 403);
+    await tab.locator(transcript).getByRole('alert').first().waitFor();
+    expire.abort(new DOMException('Approval timed out', 'TimeoutError'));
+    const { results } = await card.turn;
+    await card.frames.waitFor({ state: 'detached' });
+    const result = JSON.stringify(results[0]);
+    assert.doesNotMatch(result, /denied|declined|refused/i);
+    assert.match(result, /expired|timed out|cancelled|canceled|interrupted|unavailable|unanswered/i);
+    assert.deepEqual(await calls(), []);
+    assert.deepEqual(requests, []);
+  });
 
 async function offer(fx, tab) {
   const turn = fx.send(tab, [add], 'Add the brush, skip and canvas packages together.');
@@ -111,13 +208,15 @@ test('no approval channel, Deny and Something else never install, and the note r
   assert.match(JSON.stringify(headless.results[0]), /denied|declined|approval|confirm/i);
   const tab = await fx.page('/workspace?app=' + id + '&tab=code');
   const denied = await offer(fx, tab);
-  await denied.finish('Deny');
+  const { result: refusal } = await denied.finish('Deny');
+  assert.match(JSON.stringify(refusal), /denied|declined/i);
   const custom = await offer(fx, tab);
   const note = 'Use the existing drawing API instead.';
   await custom.check('Something else').check();
   await custom.form.getByRole('textbox').fill(note);
   const { result } = await custom.finish('Approve');
   assert.equal(toolOutput(result, add.toolId).freeText, note);
+  assert.doesNotMatch(JSON.stringify(result), /denied|declined/i);
   assert.deepEqual(await calls(), []);
   assert.deepEqual(requests, []);
   await assert.rejects(stat(join(fx.profile, id, 'deps')), { code: 'ENOENT' });

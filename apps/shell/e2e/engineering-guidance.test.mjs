@@ -199,6 +199,14 @@ test('React web and Expo app turns carry their required guides and Orc-BASH stru
       assert.deepEqual([delivered[0].skillName, ...delivered[0].availableSkills].sort(), pinned);
     }
     assert.match(overlay, /Ask the owner before you download, publish, send, spend, or delete/, `${platform}: the owner-approval rule left the prompt`);
+    // Check the instruction actually injected into the CLI. A scripted tool call alone cannot prove the model saw this rule.
+    const approval = overlay.slice(overlay.indexOf('Ask the owner before you download'), overlay.indexOf('Ask the owner before you download') + 1200);
+    assert.match(approval, /workspace\.add_package/, `${platform}: missing package approval guidance`);
+    assert.match(approval, /(?:call|invoke|use)\b.{0,180}\b(?:directly|immediately|right away|straight away)/i,
+      `${platform}: the tool must present the question before a download`);
+    assert.match(approval, /card.{0,80}(?:question|asks? for approval|approval request)/i);
+    assert.match(approval, /(?:do not|don't|don’t|never|without) (?:first )?ask(?:ing)?.{0,100}(?:text|chat|beforehand|first)/i,
+      `${platform}: a second plain-text consent step still precedes the card`);
     assert.match(overlay, /where to land/, `${platform}: the prompt no longer points to the Jenzi guide for landing`);
     // The injected guides now carry Expo Go and React notes on purpose, so only rules found in no guide are checked here.
     for (const oneOff of [/make apps\.open your last tool call/, /If you mix both/, /Use relative imports/]) {
