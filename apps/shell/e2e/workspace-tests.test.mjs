@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
@@ -61,19 +61,28 @@ test('saved app tests require one owner decision per revision in Workbench and c
   assert.equal(toolOutput(empty.results[0], step.toolId).message, 'No tests yet');
   const path = '__tests__/unit/one.test.mjs';
   const target = join(f.profile, id, 'files', path);
+  const marker = join(f.scratch, 'test-executed');
   await writeFile(target, [
     "import test from 'node:test';",
+    "import { writeFileSync } from 'node:fs';",
     "import assert from 'node:assert/strict';",
     "test('isolated copy', () => {",
+    `  writeFileSync(${JSON.stringify(marker)}, 'ran');`,
     "  assert.equal(process.env.JENZI_SHELL_DATA_DIR, undefined);",
     "  assert.equal(process.env.HOME, process.cwd());",
     "});",
   ].join('\n'));
   const headless = await f.turn([step], id);
-  assert.equal(toolOutput(headless.results[0], step.toolId).status, 'declined');
+  const missing = toolOutput(headless.results[0], step.toolId);
+  assert.equal(headless.approvals, 0);
+  assert.equal(missing.status, 'unavailable');
+  assert.match(missing.message, /approval.*unavailable.*chat/i);
+  assert.doesNotMatch(JSON.stringify(missing), /denied|declined/i);
+  await assert.rejects(readFile(marker), { code: 'ENOENT' });
   const denied = await f.turn([step], id, { onApproval: () => 'deny' });
   assert.equal(denied.approvals, 1);
   assert.equal(toolOutput(denied.results[0], step.toolId).status, 'declined');
+  await assert.rejects(readFile(marker), { code: 'ENOENT' });
   const nextTestRequest = () => page.waitForRequest(request =>
     request.method() === 'POST' && request.url() === f.url + '/api/tools/call' && request.postDataJSON()?.tool === step.toolId);
   const review = nextTestRequest();
@@ -99,6 +108,7 @@ test('saved app tests require one owner decision per revision in Workbench and c
   } });
   assert.equal(response.approvals, 1);
   assert.equal(toolOutput(response.results[0], step.toolId).status, 'passed');
+  assert.equal(await readFile(marker, 'utf8'), 'ran');
   proveTool(t, step.toolId, 'workspace');
   await run.click();
   await dialog.getByText(path, { exact: true }).waitFor();

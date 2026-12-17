@@ -53,7 +53,7 @@ function selection(question: Question, input: Record<string, unknown>): Decision
   const { split } = splitCustomAnswer({ question, params: { selections, customAnswer } });
   if (selections.includes(CUSTOM_CHOICE_VALUE)) {
     if (!split.freeText) throw new BadRequest('Enter a message for Something else.');
-    return { decision: 'deny', selections: [], freeText: split.freeText };
+    return { decision: 'message', selections: [], freeText: split.freeText };
   }
   if (typeof customAnswer === 'string' && customAnswer.trim()) throw new BadRequest('Select Something else to send your message.');
   return { decision: 'approve', selections };

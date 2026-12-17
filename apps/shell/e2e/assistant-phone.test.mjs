@@ -68,7 +68,12 @@ test('the assistant starts and restarts one owner-approved phone preview, cleari
     assert.equal((await action('start')).status, 'sdk-required');
     await assert.rejects(readFile(join(sdk, '.installed')), { code: 'ENOENT' });
     await fakeExpoInstall(sdk, { cli: metro(log) });
-    assert.equal((await action('start')).status, 'declined');
+    const missing = await action('start');
+    assert.equal(missing.status, 'unavailable');
+    assert.match(missing.message, /approval.*unavailable.*chat/i);
+    assert.doesNotMatch(JSON.stringify(missing), /denied|declined/i);
+    assert.deepEqual(await events(), []);
+    assert.equal((await action('status')).status, 'stopped');
     assert.equal((await action('start', 'deny')).status, 'declined');
     assert.deepEqual(await events(), []);
     assert.equal((await action('status')).status, 'stopped');

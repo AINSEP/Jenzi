@@ -7,7 +7,7 @@ type ReviewProps = { token: string; html: string; onClose: () => void; transport
 /** Display the same server-rendered Jini card as Expo. Only this iframe can
  * answer its exact one-shot request. The preview iframe never sees the token. */
 export function ToolConfirmationCard({ inline, ...props }: ReviewProps & { inline?: boolean }) {
-  const { dialog, frame, deny, height, error } = useToolConfirmation(props);
+  const { dialog, frame, cancel, height, error } = useToolConfirmation(props);
   const contents = <>
     {error && <p role="alert">{error}</p>}
     <iframe ref={frame} title="Confirm action" sandbox="allow-scripts" srcDoc={props.html} style={{ height }} />
@@ -16,7 +16,7 @@ export function ToolConfirmationCard({ inline, ...props }: ReviewProps & { inlin
   // Settings and store publishing can also open these cards outside a chat.
   return <dialog ref={dialog} className="jenzi-tool-confirmation" aria-label="Confirm action" onCancel={event => {
     event.preventDefault();
-    deny.current();
+    cancel.current();
   }}>{contents}</dialog>;
 }
 

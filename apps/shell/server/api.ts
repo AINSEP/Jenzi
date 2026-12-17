@@ -97,6 +97,21 @@ function json(response: ServerResponse, status: number, value: unknown) {
   response.end(JSON.stringify(value));
 }
 
+// Jini reports an aborted wait as abandoned. Preserve which signal ended the
+// wait so only the owner's explicit Deny is returned as a refusal.
+async function ownerDecision(signal: AbortSignal, deadline: AbortSignal,
+  askHuman: Parameters<typeof resolveApproval>[0]['askHuman']) {
+  const answer = await resolveApproval({ signal, askHuman }).catch(() => {
+    throw new BadRequest('Approval channel unavailable. Reopen the original chat and request approval again.');
+  });
+  if (answer.confirmed) return 'confirm' as const;
+  if (answer.reason === 'declined') return 'deny' as const;
+  if (answer.reason === 'expired' || (deadline.aborted && signal.reason === deadline.reason)) {
+    throw new BadRequest('Approval expired without an answer. Request a new review.');
+  }
+  throw new BadRequest('Approval was interrupted. Request a new review.');
+}
+
 /** Host browser actions and the PTY routes on the same loopback origin. */
 export async function createApi({ renderBrowserPreview, speechPort: suppliedSpeech,
   storeFixture, guideDirectory, easRunner, scopedWorkspace, dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials, warmCliInventory }: {
@@ -216,20 +231,21 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       const params = { token, windowId };
       const toolName = 'workspace.confirmation_answer';
       try {
-        const waiting = AbortSignal.any([signal, ...(toolSignal ? [toolSignal] : []), AbortSignal.timeout(approvalTtl)]);
-        const answer = await resolveApproval({ signal: waiting, askHuman: () => new Promise(resolve => {
+        const deadline = AbortSignal.timeout(approvalTtl);
+        const waiting = AbortSignal.any([signal, ...(toolSignal ? [toolSignal] : []), deadline]);
+        return await ownerDecision(waiting, deadline, () => new Promise(resolve => {
           workspaceApprovals.set(token, { windowId, answer(input) {
             if (waiting.aborted) throw new BadRequest('This approval is no longer active.');
             if (input.selections !== undefined || input.customAnswer !== undefined) throw new BadRequest('This card has no package choices.');
             if (!workspaceApprovalTokens.redeem({ token, binding }).ok) throw new BadRequest('This approval expired or was already answered.');
-            resolve(input.decision === 'approve' ? { confirmed: true } : { confirmed: false, reason: 'declined' });
+            resolve(input.decision === 'approve' ? { confirmed: true } :
+              { confirmed: false, reason: input.decision === 'deny' ? 'declined' : 'abandoned' });
           } });
           emit({ type: 'confirmation', token, ...(inline && { card }), html: renderConfirmationDocument({ ...card,
             confirm: { label: 'Allow once', toolName, params: { ...params, decision: 'approve' } },
             cancel: { label: 'Deny', toolName, params: { ...params, decision: 'deny' } },
           }) });
-        }) });
-        return answer.confirmed ? 'confirm' : 'deny';
+        }));
       } finally {
         workspaceApprovalTokens.redeem({ token, binding });
         if (workspaceApprovals.delete(token)) emit({ type: 'confirmation', token });
@@ -240,22 +256,26 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     replyId?: string): NonNullable<AgentToolScope['onConfirmPackages']> {
     return async (offer, toolSignal) => {
       // A single tool may be cancelled while its chat continues. Its ticket must expire with it.
-      const waiting = AbortSignal.any([signal, toolSignal, AbortSignal.timeout(approvalTtl)]);
-      waiting.throwIfAborted();
+      const deadline = AbortSignal.timeout(approvalTtl);
+      const waiting = AbortSignal.any([signal, toolSignal, deadline]);
       const choice = packageChoice(offer, operator.id, windowId, replyId);
       const { token } = choice;
       const result: { value?: ReturnType<typeof choice.answer> } = {};
       try {
-        const answer = await resolveApproval({ signal: waiting, askHuman: () => new Promise(resolve => {
+        const decision = await ownerDecision(waiting, deadline, () => new Promise(resolve => {
           workspaceApprovals.set(token, { windowId, answer(input) {
             if (waiting.aborted) throw new BadRequest('This package request is no longer active.');
             result.value = choice.answer(input);
-            resolve(result.value.decision === 'approve' ? { confirmed: true } : { confirmed: false, reason: 'declined' });
+            // The form can confirm sending a note. Only an approve selection can install.
+            resolve(result.value.decision === 'deny' ? { confirmed: false, reason: 'declined' } :
+              { confirmed: true, choice: result.value.decision });
           } });
           emit({ type: 'confirmation', token, packageChoice: true, html: choice.html() });
-        }) });
-        if (result.value && (answer.confirmed || answer.reason === 'declined')) return result.value;
-        return { decision: 'deny', selections: [] };
+        }));
+        if (!result.value || (decision === 'deny') !== (result.value.decision === 'deny')) {
+          throw new BadRequest('Package approval channel unavailable.');
+        }
+        return result.value;
       } finally {
         choice.close();
         if (workspaceApprovals.delete(token)) emit({ type: 'confirmation', token });
@@ -1068,7 +1088,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
             return json(response, 403, { error: 'Use Secrets in Jenzi.' });
           }
           response.setHeader('Cache-Control', 'no-store');
-          const error = { error: 'The store action was declined or changed. Refresh the fixture status.' };
+          const error = { error: 'The store action did not complete. Refresh the fixture status.' };
           if (input.action !== 'review') {
             try { return json(response, 200, await stores.run(input, signal, async () => 'deny')); }
             catch { return json(response, 400, error); }
@@ -1077,8 +1097,14 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           const stream = openToolStream(response, signal);
           try {
             const ask = workspaceConfirmation(input.windowId, signal, event => stream.send('window', event));
-            stream.send('result', await stores.run(input, signal, ask));
-          } catch { if (!signal.aborted) stream.send('error', error); }
+            stream.send('result', await stores.run(input, signal, async card => {
+              const decision = await ask(card);
+              if (decision === 'deny') error.error = 'Store action declined.';
+              return decision;
+            }));
+          } catch (cause) {
+            if (!signal.aborted) stream.send('error', cause instanceof BadRequest ? { error: cause.message } : error);
+          }
           finally { await stream.close(); }
           return;
         }
@@ -1195,7 +1221,9 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
           const token = string(input.token, 36);
           const offer = workspaceApprovals.get(token);
           if (!offer || offer.windowId !== input.windowId) throw new BadRequest('This approval is not active in this window.');
-          if (input.decision !== 'approve' && input.decision !== 'deny') throw new BadRequest('Choose Allow once or Deny.');
+          if (input.decision !== 'approve' && input.decision !== 'deny' && input.decision !== 'cancel') {
+            throw new BadRequest('Choose Allow once or Deny.');
+          }
           signal.throwIfAborted();
           offer.answer(input);
           return json(response, 200, {});

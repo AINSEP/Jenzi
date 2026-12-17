@@ -98,7 +98,7 @@ export function useToolConfirmation({ token, onClose, transport, packageChoice =
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
-  const deny = useRef(() => {});
+  const cancel = useRef(() => {});
   const closed = useRef(onClose);
   closed.current = onClose;
   const [height, setHeight] = useState(300);
@@ -124,7 +124,7 @@ export function useToolConfirmation({ token, onClose, transport, packageChoice =
           }, '*');
         });
     }
-    deny.current = () => answer({ token, windowId, decision: 'deny' });
+    cancel.current = () => answer({ token, windowId, decision: 'cancel' });
     function receive(event: MessageEvent) {
       const sender = frame.current?.contentWindow;
       if (!sender || event.source !== sender || event.origin !== 'null' || event.data?.jsonrpc !== '2.0') return;
@@ -145,5 +145,5 @@ export function useToolConfirmation({ token, onClose, transport, packageChoice =
     element?.showModal();
     return () => { controller.abort(); window.removeEventListener('message', receive); element?.close(); };
   }, [token, transport, packageChoice]);
-  return { dialog, frame, deny, height, error };
+  return { dialog, frame, cancel, height, error };
 }

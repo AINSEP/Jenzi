@@ -230,7 +230,7 @@ type Confirmation = Pick<ConfirmationSurfaceSpec, 'title' | 'description' | 'det
 const repairTools = new Set(['workspace.preview_status', 'workspace.read', 'workspace.write_files']);
 type PackageConfirmation = (offer: {
   title: string; description: string; registry: string; packages: { name: string; version?: string }[];
-}, toolSignal: AbortSignal) => Promise<{ decision: 'approve' | 'deny'; selections: string[]; freeText?: string }>;
+}, toolSignal: AbortSignal) => Promise<{ decision: 'approve' | 'deny' | 'message'; selections: string[]; freeText?: string }>;
 export type AgentToolScope = { previewRepair?: PreviewRepairTurn; ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; designTurn?: DesignTurn; onConfirmPackages?: PackageConfirmation; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; onTerminal?: (event: Extract<WindowEvent, { type: 'terminal' }>) => void; onLocalAccessChanged?: (mode: 'open' | 'locked') => void; onExecutionSettingsChanged?: () => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[]; appEntries?: boolean; ownerEntries?: ReturnType<ReturnType<typeof bindAppBackend>['ownerEntries']> };
 
 /** Honor direct stay-put instructions even if the model still calls apps.open. */
@@ -562,8 +562,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       }
       case 'expo.dev_build': {
         const id = string(input.id, 36);
-        // Only the launched owner window can acknowledge a missing Expo receipt. The
-        // delegated handler below always starts without acknowledgement.
+        // Only an admitted, same-origin shell action can acknowledge a missing
+        // Expo receipt. The delegated handler always starts without acknowledgement.
         const acknowledged = input.acknowledged === undefined ? undefined : string(input.acknowledged, 36);
         return expoBuild.start({ id, files: (await projects.readSource(id, signal)).files, signal, acknowledged,
           packages: await dependencyPins(join(apps.location(id), 'deps')) });
@@ -708,7 +708,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
 
   async function requestPackages(args: Record<string, unknown>, scope: AgentToolScope, id: string, signal: AbortSignal) {
     const { windowId, onConfirmPackages } = scope;
-    if (!windowId || !onConfirmPackages) throw new BadRequest('Package approval requires the active owner window.');
+    if (!windowId || !onConfirmPackages) throw new BadRequest('Package approval is unavailable without an active app chat. Open the app chat and try again.');
     const requested = packageRequests(args);
     const reviewedRegistry = packageRegistry(registry);
     const answer = await onConfirmPackages({
@@ -718,9 +718,10 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }, signal);
     signal.throwIfAborted();
     if (scope.windowId !== windowId || scope.workspace?.id !== id) throw new BadRequest('Package approval belongs to another workspace.');
-    if (answer.decision === 'deny' && answer.freeText && !answer.selections.length) return { packages: [], freeText: answer.freeText };
+    if (answer.decision === 'message' && answer.freeText && !answer.selections.length) return { packages: [], freeText: answer.freeText };
+    if (answer.decision === 'deny') throw new BadRequest('Package approval denied.');
     if (answer.decision !== 'approve' || answer.freeText !== undefined || !Array.isArray(answer.selections) || !answer.selections.length) {
-      throw new BadRequest('Package approval denied.');
+      throw new BadRequest('Invalid package approval selection.');
     }
     // Only the original specs can reach npm. The card supplies names, never versions or a registry.
     const selected = new Set(answer.selections);
@@ -874,12 +875,15 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const review = await appTests.review(id, signal, scope.windowId ?? '');
       if (review.status !== 'approval') return review;
       try {
-        if (!scope.windowId || !scope.onConfirm || await scope.onConfirm({
-          title: 'Run this app’s tests?', description: appTestWarning,
+        if (!scope.windowId || !scope.onConfirm) {
+          return { status: 'unavailable', message: 'Test approval is unavailable without an active app chat. Open the app chat and try again.' };
+        }
+        if (await scope.onConfirm({
+          title: 'Run this app’s tests?', description: appTestWarning, toolSignal: signal,
           binding: { operation: tool, appId: id, revision: review.revision, review: review.token },
           details: [{ label: 'App', value: review.app }, { label: 'Revision', value: review.revision },
             { label: 'Test script', value: review.script }, ...review.tests.map(path => ({ label: 'Test file', value: path }))],
-        }) !== 'confirm') return { status: 'declined', message: 'Tests require one-time approval in the owner window.' };
+        }) !== 'confirm') return { status: 'declined', message: 'Test approval declined.' };
         return await appTests.execute(id, review.token, signal, scope.windowId);
       } finally { appTests.cancel(review.token); }
     }
@@ -888,7 +892,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       let result = await projects.undoTurn(workspace.id, turnId, signal, workspace.turnId);
       if (result.confirmationRequired) {
         const paths = result.confirmationRequired;
-        if (!scope.onConfirm || await scope.onConfirm({ title: unverifiedUndoTitle, description: unverifiedUndoDescription,
+        if (!scope.onConfirm) throw new ToolInputError({ message: 'Undo approval is unavailable without an active app chat. No files were changed.' });
+        if (await scope.onConfirm({ title: unverifiedUndoTitle, description: unverifiedUndoDescription, toolSignal: signal,
           details: paths.map(path => ({ label: 'File', value: path })) }) !== 'confirm') {
           throw new ToolInputError({ message: 'Undo was not approved. No files were changed.' });
         }
@@ -1056,7 +1061,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     };
     const settings = execution.toolRegistrations(async ({ ctx, key, scope: level, value, reason }) => {
       const scope = scopeOf({ runId: ctx.run.id });
-      if (!scope?.onConfirm) return false;
+      if (!scope?.onConfirm) throw new ToolInputError({ message: 'Settings approval is unavailable without an active chat.' });
       if (level !== (key.startsWith('localCli.') ? 'user' : 'workspace') ||
         typeof value !== 'string' || (key === 'localCli.model' ? !isLocalModelSelection(value) : value.length > 130)) {
         throw new ToolInputError({ message: 'Choose a valid mode or model at its listed scope.' });
@@ -1065,7 +1070,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const runtime = key === 'byok.model' ? previous.byok.providerId : key === 'localCli.model' ? previous.localCli.agentId : null;
       const details = [{ label: 'Setting', value: key }, { label: 'New value', value: value || 'Default' }];
       if (runtime) details.push({ label: 'Runtime', value: runtime });
-      if (await scope.onConfirm({ title: 'Change AI agent settings?', description: reason, details }) !== 'confirm') return false;
+      if (await scope.onConfirm({ title: 'Change AI agent settings?', description: reason, details, toolSignal: ctx.signal }) !== 'confirm') return false;
       ctx.signal.throwIfAborted();
       const current = await execution.load();
       if (key === 'byok.model' && current.byok.providerId !== previous.byok.providerId ||
@@ -1176,7 +1181,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
 
   async function requestPhoneShare(scope: AgentToolScope, workspace: WorkspaceScope, action: 'start' | 'restart', signal: AbortSignal) {
     const { windowId, onConfirm } = scope;
-    if (!windowId || !onConfirm) return { status: 'declined' };
+    if (!windowId || !onConfirm) {
+      return { status: 'unavailable', message: 'Phone approval is unavailable without an active app chat. Open the app chat and try again.' };
+    }
     const { id, snapshot: { revision } } = workspace;
     const app = await apps.summary(id);
     const restart = action === 'restart';
@@ -1187,7 +1194,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       binding: { operation: 'workspace.phone_qr', appId: id, action, revision: revision.revisionId }, toolSignal: signal,
     });
     signal.throwIfAborted();
-    if (answer !== 'confirm' || scope.windowId !== windowId || scope.workspace?.id !== id) return { status: 'declined' };
+    if (scope.windowId !== windowId || scope.workspace?.id !== id) throw new BadRequest('Phone approval belongs to another workspace.');
+    if (answer !== 'confirm') return { status: 'declined' };
     const source = await projects.readSource(id, signal);
     if (source.revision.revisionId !== revision.revisionId || source.revision.generation !== revision.generation) {
       throw new BadRequest('The app changed during review. Please request phone sharing again.');

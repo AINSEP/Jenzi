@@ -205,7 +205,11 @@ test('no approval channel, Deny and Something else never install, and the note r
   const read = () => fx.call('workspace.read_source', { id });
   const before = await read();
   const headless = await fx.turn([add], id);
-  assert.match(JSON.stringify(headless.results[0]), /denied|declined|approval|confirm/i);
+  assert.equal(headless.approvals, 0);
+  assert.match(JSON.stringify(headless.results[0]), /approval.*unavailable.*chat/i);
+  assert.doesNotMatch(JSON.stringify(headless.results[0]), /denied|declined/i);
+  assert.deepEqual(await calls(), []);
+  assert.deepEqual(requests, []);
   const tab = await fx.page('/workspace?app=' + id + '&tab=code');
   const denied = await offer(fx, tab);
   const { result: refusal } = await denied.finish('Deny');
