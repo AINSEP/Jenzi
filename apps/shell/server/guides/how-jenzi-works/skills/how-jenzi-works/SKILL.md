@@ -80,7 +80,7 @@ Both modes listen on loopback, check the destination host and reject foreign ori
 | Phone controls | `apps.open` with tab Phone |
 | A Design change | `apps.open` with tab Design, board and screen selected |
 | "Put the designs / pictures in the Design tab" | `design.board.create` if needed, then `design.image.add` once per picture with its path inside the app (never inline base64), then `apps.open` with tab Design |
-| "Show the app's real screens in the Design tab" | In the app's desktop chat, call `design.preview.capture` with a boardId and a name for each image. It opens Preview itself. Use `face: "phone"` for an Expo web capture at 390 × 844 and label it Expo web. The Phone QR and native checks stay separate. For an app-defined hash route or sheet, set `screen` to its matching `data-jenzi-screen` ID. Verify the images with `design.image.read` and finish with `apps.open` on Design. |
+| "Show the app's real screens in the Design tab" | In the app's chat in Jenzi, call `design.preview.capture` with a boardId and a name for each image. It opens Preview itself. Use `face: "phone"` for an Expo web capture at 390 × 844 and label it Expo web. The Phone QR and native checks stay separate. For an app-defined hash route or sheet, set `screen` to its matching `data-jenzi-screen` ID. Verify the images with `design.image.read` and finish with `apps.open` on Design. |
 | One app's Secrets | `apps.open` with tab Secrets |
 | Private GitHub source backup, including the mobile face | Read `agent_plugin_github` with skill `push-code` in the app chat |
 | Publish a web build on GitHub Pages | Read `agent_plugin_github` with skill `github-pages` |
