@@ -115,7 +115,8 @@ function RetryTurnNotice({ turn }: { turn: RetryTurn }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   return <div className="jenzi-chat-retry">
-    <span role="status">{failed ? 'Couldn’t retry. Check the selected runtime.' : 'The last reply did not finish.'}</span>
+    <span role="status">{failed ? 'Couldn’t retry. Check the selected runtime.' :
+      turn.notStarted ? 'Your message was not sent.' : 'The last reply did not finish.'}</span>
     <Button variant="secondary" agentHandle={false} disabled={busy} onPress={() => {
       setBusy(true);
       setFailed(false);

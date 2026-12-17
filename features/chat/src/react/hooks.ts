@@ -15,6 +15,7 @@ import { appendComposerDiscovery, createAssistantChatsClient, createLastConversa
 import { useChatPane, type UseChatPaneOptions } from '@jini-ai/chat/react/chat-pane';
 import { failureForDisplay, withFailureNotice } from '../terminal-notice.ts';
 import { displayCitations } from '../workspace-citations.ts';
+import { recordPendingSave } from './retry-turn';
 import { createFetchSseTransport, mapJsonChatSseFrame } from '@jini-ai/chat/transports/fetch-sse';
 
 const newChatDrafts = new Map<string, string>();
@@ -294,7 +295,7 @@ function bindThreadScope(input: HistoryScope & { chatClient: ChatsClient; markRe
         throw error;
       }).finally(() => { checkedRestore = true; initialList = undefined; });
     },
-    async createConversation() { await migrate(); return invoke('chat.create', { appId }); },
+    async createConversation() { await migrate(); return invoke('chat.create', { appId }, AbortSignal.timeout(8000)); },
     async loadMessages({ conversationId }: { conversationId: string }) {
       const messages = await invoke('chat.messages', { appId, id: conversationId });
       // Legacy stream-only messages have no server checkpoint to resume.
@@ -302,7 +303,8 @@ function bindThreadScope(input: HistoryScope & { chatClient: ChatsClient; markRe
         message.lastRunEventId === undefined ? { ...message, runStatus: 'canceled' as const } : message);
     },
     async saveMessage({ conversationId, message }: { conversationId: string; message: ChatMessage }) {
-      await invoke('chat.save', { appId, id: conversationId, message });
+      await invoke('chat.save', { appId, id: conversationId, message },
+        message.role === 'user' ? AbortSignal.timeout(8000) : undefined);
     },
     async renameConversation({ id, title }: { id: string; title: string }) { await invoke('chat.rename', { appId, id, title }); },
     async deleteConversation({ id }: { id: string }) { await invoke('chat.delete', { appId, id }); },
@@ -636,9 +638,29 @@ function bindStartRun({ config, transport, replyInput, follow }: {
   const { ensureConversationId, persistUserTurn } = chats;
   return async (input, handlers) => {
     if (!configLoaded) throw new Error('Wait for AI agent settings to load.');
-    const thread = input.conversationId ?? await ensureConversationId();
-    input.signal.throwIfAborted();
-    const user = await persistAcceptedTurn({ input, conversationId: thread, persistUserTurn });
+    const deadline = AbortSignal.timeout(6000);
+    const gate = AbortSignal.any([deadline, input.signal, ...(input.cancelSignal ? [input.cancelSignal] : [])]);
+    const pending = async () => {
+      const thread = input.conversationId ?? await ensureConversationId();
+      gate.throwIfAborted();
+      const plainText = !input.context?.previewRepair && !input.attachments?.length && !input.folders?.length;
+      if (thread && plainText) recordPendingSave(appId, thread, input.userMessageId);
+      const user = await persistAcceptedTurn({ input, conversationId: thread, persistUserTurn });
+      gate.throwIfAborted();
+      if (thread) recordPendingSave(appId, thread);
+      return { thread, user };
+    };
+    // The request that can start a model lives strictly outside the raced
+    // operation. A late chat save must never wake up and launch a second run.
+    let stop: () => void;
+    const interrupted = new Promise<never>((_, reject) => {
+      stop = () => reject(gate.reason === deadline.reason ?
+        new Error('Jenzi could not confirm the chat save. No reply was started.') : gate.reason);
+      if (gate.aborted) stop();
+      else gate.addEventListener('abort', stop, { once: true });
+    });
+    const { thread, user } = await Promise.race([pending(), interrupted])
+      .finally(() => gate.removeEventListener('abort', stop));
     const turn = { ...input, conversationId: thread };
     if (input.context?.previewRepair) return transport.startRun(turn, handlers);
     input.signal.throwIfAborted();

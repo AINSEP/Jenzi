@@ -2,8 +2,29 @@ import type { ChatMessage } from '@jini-ai/chat/core';
 import type { UseChatPaneResult } from '@jini-ai/chat/react/chat-pane';
 import { createContext, useContext, useLayoutEffect, useRef } from 'react';
 
-export type RetryTurn = { replyId: string; run: () => Promise<void> };
+export type RetryTurn = { replyId: string; notStarted?: boolean; run: () => Promise<void> };
 export const RetryTurnSlot = createContext<((turn: RetryTurn | null) => void) | null>(null);
+
+const pendingKey = (appId: string | undefined, thread: string) => 'jenzi:unsent:' + (appId ?? 'agent') + ':' + thread;
+
+// Store only a correlation ID in this tab. Never treat an arbitrary trailing
+// user message as unsent: it could already own a run in another window.
+export function recordPendingSave(appId: string | undefined, thread: string, messageId?: string) {
+  try {
+    if (messageId) sessionStorage.setItem(pendingKey(appId, thread), messageId);
+    else sessionStorage.removeItem(pendingKey(appId, thread));
+  } catch { /* The current composer still retains refused input. */ }
+}
+
+function pendingSave(pane: UseChatPaneResult, appId: string | undefined, thread: string | null) {
+  const last = pane.conversation.messages.at(-1);
+  if (!thread || last?.role !== 'user' || !last.content.trim()) return;
+  try {
+    if (sessionStorage.getItem(pendingKey(appId, thread)) === last.id) {
+      return { replyId: last.id, text: last.content, notStarted: true };
+    }
+  } catch { /* Without proof, leave the transcript alone. */ }
+}
 
 /** Skip notices, but never cross another reply to find a user message. */
 function candidate(messages: readonly ChatMessage[]) {
@@ -44,14 +65,19 @@ export function useRetryTurn(pane: UseChatPaneResult, { appId, thread, waitForSa
     latest.current = { pane, waitForSave };
     return () => { latest.current = null; };
   });
-  const offer = publish && ready(pane, thread) ? candidate(pane.conversation.messages) : undefined;
+  // Jini already owns Retry for an in-memory refusal. Restore only the missing
+  // offer after reopening a saved chat where the original controller is gone.
+  const eligible = publish && ready(pane, thread);
+  const pending = eligible ? pendingSave(pane, appId, thread) : undefined;
+  const offer = pending ?? (eligible ? candidate(pane.conversation.messages) : undefined);
+  const notStarted = !!pending;
   const { replyId, text } = offer ?? {};
   const { agentId, model, reasoning } = pane.selection;
   useLayoutEffect(() => {
     if (!publish || !text || !replyId) return;
     let active = true;
     let sending = false;
-    publish({ replyId, async run() {
+    publish({ replyId, notStarted, async run() {
       if (!active || sending) return;
       sending = true;
       try {
@@ -69,5 +95,5 @@ export function useRetryTurn(pane: UseChatPaneResult, { appId, thread, waitForSa
       } finally { sending = false; }
     } });
     return () => { active = false; publish(null); };
-  }, [publish, appId, thread, replyId, text, agentId, model, reasoning]);
+  }, [publish, appId, thread, replyId, text, notStarted, agentId, model, reasoning]);
 }
