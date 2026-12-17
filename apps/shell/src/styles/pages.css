@@ -121,6 +121,14 @@
 .app-card-link { display: block; height: 100%; text-decoration: none; color: inherit; border-radius: var(--r-lg); }
 .app-card-link .jini-site-card { height: 100%; }
 .app-card-link:hover .jini-site-card { border-color: var(--border-strong); }
+/* Trash sits on the card's top-right corner, shown on hover or keyboard focus (always on touch). */
+.app-grid > li { position: relative; }
+.app-grid > li > .jini-site-card__actions { position: absolute; inset-block-start: var(--space-2); inset-inline-end: var(--space-2); margin: 0; padding: 0; }
+.app-grid > li > .jini-site-card__actions button { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-sm); box-shadow: var(--shadow-sm, 0 1px 2px rgb(0 0 0 / .08)); }
+@media (hover: hover) {
+  .app-grid > li > .jini-site-card__actions { opacity: 0; transition: opacity .12s ease; }
+  .app-grid > li:is(:hover, :focus-within) > .jini-site-card__actions { opacity: 1; }
+}
 @container admin-content (max-width: 930px) { .app-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @container admin-content (max-width: 690px) { .app-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container admin-content (max-width: 430px) { .app-grid { grid-template-columns: minmax(0, 1fr); } }
