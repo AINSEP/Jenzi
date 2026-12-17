@@ -21,10 +21,10 @@
     }
   },
   "dependencies": {
-    "@jini-ai/admin": "0.7.23",
-    "@jini-ai/agent-runtime": "0.7.20",
-    "@jini-ai/cms": "0.7.20",
-    "@jini-ai/core": "0.7.23",
+    "@jini-ai/admin": "0.7.27",
+    "@jini-ai/agent-runtime": "0.7.27",
+    "@jini-ai/cms": "0.7.24",
+    "@jini-ai/core": "0.7.27",
     "@jini-ai/db": "0.7.12",
     "@jini-ai/integrations": "0.7.20",
     "@jini-ai/platform": "0.7.12",

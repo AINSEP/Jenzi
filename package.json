@@ -18,7 +18,7 @@
   },
   "pnpm": {
     "patchedDependencies": {
-      "@jini-ai/chat@0.7.20": "patches/@jini-ai__chat@0.7.20.patch",
+      "@jini-ai/chat@0.7.27": "patches/@jini-ai__chat@0.7.27.patch",
       "@jini-ai/vibecoding@0.7.12": "patches/@jini-ai__vibecoding@0.7.12.patch"
     },
     "overrides": {
@@ -51,7 +51,7 @@
     }
   },
   "devDependencies": {
-    "@jini-ai/agent-plugins": "0.7.21",
+    "@jini-ai/agent-plugins": "0.7.24",
     "oxlint": "1.95.0",
     "tsrs": "7.1.0-rc.2",
     "typescript": "^5.6.0",
