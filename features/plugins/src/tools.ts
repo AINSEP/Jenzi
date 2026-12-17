@@ -6,6 +6,7 @@
 import { z } from 'zod';
 import { PluginError, type PluginErrorCode } from './errors.ts';
 import { pluginIdSchema } from './manifest.ts';
+import { confirmedPluginUpload } from './upload.ts';
 import type { PluginsService } from './service.ts';
 import type { InstalledPlugin, PluginPackage } from './types.ts';
 
@@ -65,5 +66,7 @@ export function createPluginTools(deps: { readonly service: PluginsService; read
       return { ok: false, error: { code: 'install-failed', message: 'The plugin action failed.' } };
     }
   }
-  return { tools, call };
+  // The browser picker supplies bytes after owner review. Keep the delegated
+  // tool's existing folder-only schema and the same disabled registry install.
+  return { tools, call, installUpload: async (input: unknown) => summarize(await service.install(confirmedPluginUpload(input))) };
 }

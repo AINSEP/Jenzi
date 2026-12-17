@@ -6,7 +6,7 @@ export type { ActiveLinkedExport, BuiltPreview, PreviewView, PreviewArtifact, Pr
 import type { AppPlatform, AppSummary } from '../../composition/app-catalog.ts';
 export { appFaces, facesManifestPath, FacesManifestError, hasReactWeb, summaryFaces, appIdPattern, appKind, appKindLabels, appPlatforms, inSourceRoots, platformFaces, sourceLayout, sourceLayouts, type AppFaces, type AppKind, type AppPlatform, type AppSummary, type SourceLayout } from '../../composition/app-catalog.ts';
 import type { CloudflareConnection, CloudflarePlan, CloudflareStatus, ShippingBackupPort, ShippingConnectionsPort as ShippingPort } from '../composition/slices/shipping';
-import type { AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginToolRow, PluginSummary } from '../composition/add-ons';
+import type { AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginToolRow, PluginPackage, PluginSummary } from '../composition/add-ons';
 import type { AppBackendStatus } from '../../server/composition/slices/app-backend.ts';
 import type { AppAdminSection } from './shell-pages.ts';
 import type { AdminTrashPageDto, AdminTrashPurgeReportDto, AdminTrashRestoreReportDto } from '@jini-ai/core/contracts/site/cms-trash';
@@ -100,7 +100,7 @@ export type Operations = DesignOperations & ChatOperations & {
   'observability.memory_stop': { input: MemoryStop; output: Record<string, never> };
   'observability.status': { input: Record<string, never>; output: { enabled: boolean; serviceName: string | null; canSendTestError: boolean; exportEnabled: boolean; capturing: boolean } };
   'plugins.list': { input: Record<string, never>; output: { plugins: PluginSummary[] } };
-  'plugins.install': { input: { path: string }; output: PluginSummary };
+  'plugins.install': { input: { path: string } | { confirmed: true; upload: PluginPackage }; output: PluginSummary };
   'plugins.enable': { input: { id: string }; output: PluginSummary };
   'plugins.disable': { input: { id: string }; output: PluginSummary };
   'plugins.remove': { input: { id: string }; output: { id: string; removed: true } };

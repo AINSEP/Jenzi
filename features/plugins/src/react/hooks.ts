@@ -1,5 +1,7 @@
 /** @file ALL React state for the Plugins page. Components stay thin; the client port is injected. */
-import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { preparePluginUpload } from '../upload.ts';
+import type { PluginPackage } from '../types.ts';
 import { useAdminSurfaceFrame } from '@jini-ai/admin/screens/plugins/hooks/use-admin-surface-frame.hooks';
 import type { AgentPluginSurfaceFrame } from '@jini-ai/admin/screens/plugins/AgentPluginSurfaceFrame';
 import type { ComponentProps } from 'react';
@@ -9,6 +11,7 @@ export interface PluginListItem { readonly id: string; readonly name: string; re
 export interface PluginsClient {
   list(): Promise<readonly PluginListItem[]>;
   install(path: string): Promise<void>;
+  upload?(pkg: PluginPackage): Promise<void>;
   setEnabled(id: string, enabled: boolean): Promise<void>;
   remove(id: string): Promise<void>;
 }
@@ -46,6 +49,8 @@ export function createPluginsController(deps: { readonly client: PluginsClient }
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     refresh,
     install: (path: string) => act('install', () => client.install(path)),
+    upload: client.upload && ((pkg: PluginPackage) => act('install', () => client.upload!(pkg))),
+    uploadError: (error: unknown) => set({ error: message(error) }),
     toggle: (id: string) => act(id, () => client.setEnabled(id, !state.plugins.find((plugin) => plugin.id === id)?.enabled)),
     remove: (id: string) => act(id, () => client.remove(id)),
   };
@@ -81,6 +86,9 @@ export function usePluginsPanel({ client, surfaces, focusedId, onRefresh }: Plug
   const [tab, setTab] = useState('installed');
   const [expanded, setExpanded] = useState<string>();
   const [folder, setFolder] = useState('');
+  const picker = useRef<HTMLInputElement>(null);
+  const [pending, setPending] = useState<Awaited<ReturnType<typeof preparePluginUpload>>>();
+  const [reading, setReading] = useState(false);
   const [inspectedId, inspect] = useState<string>();
   const [removal, setRemoval] = useState<PluginListItem | null>(null);
   const [viewId, selectSurface] = useState<string>();
@@ -109,13 +117,34 @@ export function usePluginsPanel({ client, surfaces, focusedId, onRefresh }: Plug
   return {
     ...state, tab, focusedId, expanded, folder, inspected, removal, selectSurface,
     views: active?.views ?? [], surface: active?.views.find(view => view.id === viewId) ?? active?.views[0], surfaceError: active?.error,
-    selectTab: (id: string) => { if (pluginTabs.some(tab => tab.id === id)) setTab(id); },
+    selectTab: (id: string) => { if (!reading && pluginTabs.some(tab => tab.id === id)) setTab(id); },
+    canUpload: !!controller.upload, pending, reading,
+    pickFolder: () => picker.current?.click(),
+    folderPicker(input: HTMLInputElement | null) {
+      if (input) input.webkitdirectory = true;
+      picker.current = input;
+    },
+    async reviewFolder(input: HTMLInputElement) {
+      const files = Array.from(input.files ?? []);
+      input.value = '';
+      if (!files.length || reading || state.busyId !== null) return;
+      setReading(true);
+      try { setPending(await preparePluginUpload(files)); }
+      catch (error) { controller.uploadError(error); }
+      finally { setReading(false); }
+    },
+    cancelUpload: () => setPending(undefined),
+    async confirmUpload() {
+      if (!pending || state.busyId !== null || !controller.upload) return;
+      setPending(undefined);
+      if (await controller.upload(pending.upload)) { setFolder(''); setTab('installed'); }
+    },
     setFolder, inspect, closeInspect: () => inspect(undefined),
     toggleExpanded: (id: string) => setExpanded(current => current === id ? undefined : id),
     toggle: controller.toggle,
     async submit(event: FormEvent) {
       event.preventDefault();
-      if (!folder.trim() || state.busyId !== null) return;
+      if (!folder.trim() || reading || pending || state.busyId !== null) return;
       if (await controller.install(folder.trim())) { setFolder(''); setTab('installed'); }
     },
     requestRemove: (row: PluginListItem) => setRemoval(row),

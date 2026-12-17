@@ -26,7 +26,16 @@ export function PluginsPage(options: PluginsPanelOptions) {
       {view.tab === 'add' ? <form className="jini-settings-section-card jenzi-plugin-install" onSubmit={view.submit}>
         <TextField label={t('Plugin folder')} value={view.folder} onValueChange={({ value }) => view.setFolder(value)}
           placeholder="/path/to/plugin-folder" disabled={view.busyId !== null} />
-        <Button type="submit" variant="primary" disabled={!view.folder.trim() || view.busyId !== null}>{t('Install from folder')}</Button>
+        <div className="jenzi-plugin-install-actions">
+          <Button type="submit" variant="primary" disabled={!view.folder.trim() || view.reading || view.busyId !== null}>{t('Install from folder')}</Button>
+          {view.canUpload && <>
+            <input hidden type="file" ref={view.folderPicker} aria-label={t('Upload plugin folder')}
+              onChange={event => void view.reviewFolder(event.currentTarget)} />
+            <Button type="button" variant="secondary" disabled={view.reading || view.busyId !== null} onPress={view.pickFolder}>
+              {t('Upload folder')}
+            </Button>
+          </>}
+        </div>
       </form> : <>
         {view.status === 'loading' && <p className="plugin-panel-status" role="status">{t('Loading…')}</p>}
         {view.status === 'ready' && view.plugins.length === 0 && <p className="plugin-panel-status">{t('No plugins installed yet.')}</p>}
@@ -60,6 +69,11 @@ export function PluginsPage(options: PluginsPanelOptions) {
         </section>}
       </>}
     </div>
+    <ConfirmDialog open={!!view.pending} title={`${t('Install')} ${view.pending?.name ?? ''} ${view.pending?.version ?? ''}?`}
+      consequence={t('Only the manifest and these files will be uploaded. The plugin will start disabled.') + ' ' +
+        Object.keys(view.pending?.upload.files ?? {}).join(', ')}
+      confirmLabel={t('Install')} cancelLabel={t('Cancel')} agentMayConfirm={false}
+      onConfirm={view.confirmUpload} onCancel={view.cancelUpload} />
     <ConfirmDialog open={view.removal !== null} title={`${t('Remove plugin')} ${view.removal?.name ?? ''}?`}
       consequence={t('The installed files will be deleted. You can install the plugin again from its original folder.')}
       confirmLabel={t('Remove')} cancelLabel={t('Cancel')} tone="danger" onConfirm={view.confirmRemove} onCancel={view.cancelRemove} />

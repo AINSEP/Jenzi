@@ -4,7 +4,7 @@ import { AgentPluginsPage } from './slices/agent-plugins';
 import { PluginsPanel } from './slices/plugins';
 
 export type { AgentPluginSkillContent, AgentPluginSkillInput, AgentPluginToolRow } from '@jenzi/agent-plugins';
-export type { PluginSummary } from '@jenzi/plugins';
+export type { PluginPackage, PluginSummary } from '@jenzi/plugins';
 
 const Skills = lazy(() => import('./slices/skills').then(({ SkillsPage }) => ({ default: SkillsPage })));
 const Integrations = lazy(() => import('./slices/integrations').then(({ IntegrationsPage }) => ({ default: IntegrationsPage })));

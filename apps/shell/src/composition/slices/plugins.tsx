@@ -7,6 +7,7 @@ import { ApiError, invoke } from '../../shared/api';
 const client: PluginsClient = {
   list: async () => (await invoke('plugins.list', {})).plugins,
   async install(path) { await invoke('plugins.install', { path }); },
+  async upload(upload) { await invoke('plugins.install', { confirmed: true, upload }); },
   async setEnabled(id, enabled) { await invoke(enabled ? 'plugins.enable' : 'plugins.disable', { id }); },
   async remove(id) { await invoke('plugins.remove', { id }); },
 };

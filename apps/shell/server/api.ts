@@ -1161,6 +1161,10 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
         const { tool, input: value } = body;
         if (tool === 'chat.creation' && !browserAction) return json(response, 403, { error: 'Use the app chat.' });
         const input = object(value);
+        if (tool === 'plugins.install' && Object.hasOwn(input, 'upload')) {
+          if (!browserAction) return json(response, 403, { error: 'Use the plugin folder picker in Jenzi.' });
+          return json(response, 200, await plugins.installUpload(input));
+        }
         if (typeof tool === 'string' && /^(workspace|design)\./.test(tool)
           && typeof input.id === 'string' && appIdPattern.test(input.id)) failedApp = input.id;
         if (tool === 'observability.memory' || tool === 'observability.memory_stop') {
