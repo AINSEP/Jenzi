@@ -10,13 +10,21 @@ const require = createRequire(import.meta.url);
 const pluginsDir = dirname(dirname(require.resolve('@jini-ai/agent-plugins/react')));
 
 it('matches all installed guide files against the published catalog, including plugin versions and digests', () => {
+  // The catalog and the plugin package ship independently. Check both against
+  // the shell's own exact pins before trusting the catalog's payload hashes.
+  const pins = require('../package.json').dependencies;
+  const catalogDir = dirname(require.resolve('@jini-ai/plugin-catalog/catalog'));
+  for (const [name, dir] of [['@jini-ai/agent-plugins', pluginsDir], ['@jini-ai/plugin-catalog', catalogDir]] as const) {
+    expect(pins[name], name).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')), name).toMatchObject({ name, version: pins[name] });
+  }
   const catalog = require('@jini-ai/plugin-catalog/catalog') as {
     kind: string; id: string; packageName: string; version: string; pluginVersion: string; expectedDigests: Record<string, string>;
   }[];
   expect(bundledGuidanceIds).toEqual(['how-jenzi-works', 'github', 'cloudflare-pages', ...jiniGuidanceIds]);
   for (const id of jiniGuidanceIds) {
     const row = catalog.find(entry => entry.kind === 'agent' && entry.id === id);
-    expect(row, id).toMatchObject({ version: '0.7.21', packageName: '@jini-ai/agent-plugins' });
+    expect(row, id).toMatchObject({ version: pins['@jini-ai/agent-plugins'], packageName: '@jini-ai/agent-plugins' });
     const folder = join(pluginsDir, id);
     const manifest = JSON.parse(readFileSync(join(folder, 'plugin.json'), 'utf8'));
     expect(manifest).toMatchObject({ name: id, version: row!.pluginVersion });

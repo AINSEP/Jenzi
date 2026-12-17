@@ -124,7 +124,10 @@ test('unexpected tool failure is one safe 500', async t => {
   const rows = await incidentRows(dataDir);
   assert.equal(rows.length, 1);
   assert.ok(rows[0].message.includes(body.errorId));
-  assert.equal(rows[0].jiniVersion, '0.7.23');
+  const shell = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  const corePin = shell.dependencies['@jini-ai/core'];
+  assert.match(corePin, /^\d+\.\d+\.\d+$/);
+  assert.equal(rows[0].jiniVersion, corePin);
 });
 
 test('unexpected engine failure is one safe chat incident', async t => {
