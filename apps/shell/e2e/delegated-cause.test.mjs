@@ -29,11 +29,18 @@ async function incidentLog(fx) {
   return raw.trim().split('\n').filter(Boolean).map(JSON.parse);
 }
 
-async function safeFailure(fx, result, expected) {
+async function safeFailure(fx, id, result, expected) {
   assert.equal(result.isError, true);
   const message = failureText(result);
   assertPrivate(fx, message);
-  await incidentLog(fx);
+  const incidents = await incidentLog(fx);
+  for (const reference of new Set(message.match(/ERR-(?:[0-9A-F]{4}-){3}[0-9A-F]{4}/g) ?? [])) {
+    assert.ok(incidents.some(row => row.appId === id && row.errorId === reference), 'Unrecorded app incident ' + reference);
+    const toolId = 'system_read_server_logs';
+    const { results: [lookup] } = await fx.turn([{ toolId, input: { contains: reference }, read: true }], id);
+    assertPrivate(fx, JSON.stringify(lookup));
+    assert.deepEqual(toolOutput(lookup, toolId).entries.map(row => row.errorId), [reference]);
+  }
   assert.doesNotMatch(message, /ERR-0000-0000-0000-0000|tool could not finish/i);
   assert.match(message, expected);
   return message;
@@ -57,7 +64,7 @@ test('a delegated Both build failure identifies the missing import and preserves
     const saved = await fx.call('workspace.read_source', { id });
     assert.deepEqual(saved.revision, initial);
     assert.ok(!Object.hasOwn(saved.files, 'core/ledger/data.ts'));
-    const message = await safeFailure(fx, failure, /\.\/logic/);
+    const message = await safeFailure(fx, id, failure, /\.\/logic/);
     assert.match(message, /core\/ledger\/hooks\.ts/);
     assert.match(message, /import|resolv|module|not found/i);
   });
@@ -120,6 +127,6 @@ test('an unavailable delegated phone design capture explains setup without displ
     assert.deepEqual(device.received, []);
     assert.deepEqual((await fx.call('design.board.open', { id, boardId })).assets, []);
     // The Mobile SDK is installed, but the linked web-capture dependencies are absent.
-    const message = await safeFailure(fx, failure, /expo|phone|mobile/i);
+    const message = await safeFailure(fx, id, failure, /expo|phone|mobile/i);
     assert.match(message, /download|install|approval|setup|set up|dependencies/i);
   });

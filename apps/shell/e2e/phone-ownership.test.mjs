@@ -73,23 +73,34 @@ test('the assistant names the other app using the phone and leaves both phones c
   const other = await fx.call('apps.create', { name: 'Pocket notes', platform: 'expo', phoneStarter: true });
   const tab = await fx.sibling(fx.tab, '/workspace?app=' + other.id + '&tab=code');
   const toolId = 'workspace.phone_qr';
-  const { results, events } = await fx.send(tab, [
-    { toolId, input: { action: 'start' } }, { toolId, input: { action: 'status' } },
-  ], 'Start a phone preview for Pocket notes and report its status.');
+  const actions = ['status', 'restart', 'start', 'stop', 'status'];
+  const { results, events } = await fx.send(tab, actions.map(action => ({ toolId, input: { action } })),
+    'Check the phone slot, try restarting, starting and stopping only Pocket notes, then report its status.');
   assert.equal(events.some(event => event.kind === 'window' && event.data.type === 'confirmation'), false);
-  assert.equal(toolOutput(results[1], toolId).status, 'stopped');
   assert.deepEqual((await fx.launches()).map(run => run.pid), [pid]);
   assert.equal(Number((await readQr(fx.tab, 5000)).port), port);
   await fx.panel.getByRole('button', { name: 'Open dev menu', exact: true }).click({ timeout: 5000 });
   const deadline = Date.now() + 5000;
   while (phones.some(phone => !phone.received.length) && Date.now() < deadline) await delay(50);
   for (const phone of phones) assert.deepEqual(phone.received.map(frame => frame.method), ['devMenu']);
-  const reply = results[0].isError
-    ? results[0].content.filter(item => item.type === 'text').map(item => item.text).join(' ')
-    : JSON.stringify(toolOutput(results[0], toolId));
-  assert.ok(!/ERR-0000|exp:\/\/|https?:\/\/|session-[a-z0-9]+|Atlas|Birch|\/Users\//i.test(reply), 'Leaked private phone details or placeholder error');
-  assert.match(reply, /Phone controls/);
-  assert.match(reply, /stop|switch/i);
+  const references = new Set();
+  for (const [index, action] of actions.entries()) {
+    const result = results[index];
+    const reply = result.isError
+      ? result.content.filter(item => item.type === 'text').map(item => item.text).join(' ')
+      : JSON.stringify(toolOutput(result, toolId));
+    assert.ok(!/ERR-0000|exp:\/\/|https?:\/\/|session-[a-z0-9]+|Atlas|Birch|\/Users\//i.test(reply), 'Leaked private phone details or placeholder error');
+    if (action === 'status') assert.equal(toolOutput(result, toolId).status, 'busy');
+    assert.match(reply, /Phone controls/);
+    assert.doesNotMatch(reply, /session changed|current revision|tool could not finish/i);
+    if (action !== 'status') assert.match(reply, /stop|switch/i);
+    for (const reference of reply.match(/ERR-(?:[0-9A-F]{4}-){3}[0-9A-F]{4}/g) ?? []) references.add(reference);
+  }
+  for (const reference of references) {
+    const lookup = 'system_read_server_logs';
+    const { results: [result] } = await fx.turn([{ toolId: lookup, input: { contains: reference }, read: true }], other.id);
+    assert.deepEqual(toolOutput(result, lookup).entries.map(row => row.errorId), [reference]);
+  }
 });
 
 test('a second browser app identifies the busy phone preview and waits for an explicit owner stop', timeout, async t => {
