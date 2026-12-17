@@ -30,7 +30,14 @@ export function createPhoneRuntime({ origin, signal, emit }: {
       if (signal.aborted) return;
       for (const [device, phone] of phones) {
         const target = found.get(device);
-        if (target?.page === phone.target.page && target.socket === phone.target.socket && !phone.disconnected()) continue;
+        if (target?.page === phone.target.page && target.socket === phone.target.socket) {
+          const failures = phone.retry();
+          if (failures !== undefined) {
+            phones.set(device, observePhone(target, changed, failures));
+            changed();
+          }
+          continue;
+        }
         phone.close();
         phones.delete(device);
         changed();

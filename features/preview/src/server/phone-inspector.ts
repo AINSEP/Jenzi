@@ -4,7 +4,12 @@ import { createPhoneDiagnostics } from './phone-diagnostics.ts';
 
 type Fields = Record<string, unknown>;
 const object = (value: unknown): value is Fields => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-type Target = { page: string; name: string; socket?: string };
+type Target = { page: string; name: string; origin: string; socket?: string };
+
+// Node's Undici constructor also accepts handshake headers. The renderer's DOM types omit this overload.
+const InspectorSocket = WebSocket as typeof WebSocket & {
+  new (url: string, options: { headers: { Origin: string } }): WebSocket;
+};
 
 /** RN InspectorProxy derives the debugger URL from the request and a remote device's page id.
  * Rebuild the path on our own loopback listener. Never follow a supplied host or arbitrary URL. */
@@ -27,21 +32,25 @@ export async function phoneTargets(origin: string, signal: AbortSignal) {
     // A second debugger on an older JS engine would silently evict the owner's debugger.
     const socket = capabilities.supportsMultipleDebuggers === true && page.webSocketDebuggerUrl === url ? url : undefined;
     const name = typeof page.deviceName === 'string' ? page.deviceName.trim().slice(0, 120) : '';
-    if (!targets.has(device)) targets.set(device, { page: page.id, name: name || 'Phone', socket });
+    if (!targets.has(device)) targets.set(device, { page: page.id, name: name || 'Phone', origin, socket });
   }
   return targets;
 }
 
 /** One connection per selected RN runtime. No expression evaluation or general debugger command proxy. */
-export function observePhone(target: Target, changed: () => void) {
+export function observePhone(target: Target, changed: () => void, priorFailures = 0) {
   const diagnostics = createPhoneDiagnostics();
   const id = randomUUID();
   let platform: PhoneDevice['platform'] = 'unknown';
-  const socket = target.socket ? new WebSocket(target.socket) : undefined;
+  const socket = target.socket ? new InspectorSocket(target.socket, { headers: { Origin: target.origin } }) : undefined;
+  let failures = Math.min(priorFailures + 1, 5);
+  let retryAt: number | undefined;
   let serial = 2;
   let pending: { id: number; finish: (value: Fields) => void } | undefined;
   const expiry = socket && setTimeout(() => socket.close(), 5_000);
   const close = () => {
+    // Metro logs each rejected upgrade. Cool down this target only, even if both error and close fire.
+    retryAt ??= performance.now() + (failures ? Math.min(30_000, 1000 * 2 ** failures) : 0);
     clearTimeout(expiry);
     pending?.finish({});
     socket?.close();
@@ -58,6 +67,7 @@ export function observePhone(target: Target, changed: () => void) {
     let frame: unknown;
     try { frame = JSON.parse(data); } catch { return; }
     if (!object(frame)) return;
+    failures = 0;
     if (pending && frame.id === pending.id) return pending.finish(object(frame.result) ? frame.result : {});
     if (!object(frame.params) || typeof frame.method !== 'string') return;
     if (frame.method === 'ReactNativeApplication.metadataUpdated') {
@@ -85,7 +95,8 @@ export function observePhone(target: Target, changed: () => void) {
   }
   return {
     id, target, close,
-    disconnected: () => socket?.readyState === WebSocket.CLOSED,
+    disconnected: () => retryAt !== undefined || socket?.readyState === WebSocket.CLOSED,
+    retry: () => retryAt !== undefined && performance.now() >= retryAt ? failures : undefined,
     snapshot: (): PhoneDevice => ({ id, name: target.name, platform, diagnostics: diagnostics.snapshot() }),
     capture: (signal: AbortSignal) => diagnostics.capture(() => image(signal)),
   };
