@@ -116,3 +116,8 @@ Seen: "may I start the phone preview?" (local, free), and "Cleanup, if you appro
 
 ## 32. Added packages live outside the app's files (12-16, needs checking)
 kuinetic@0.6.0 was installed to workspace/<app>/deps/package.json. Neither files/package.json nor files/mobile/package.json lists it. Check whether "Download web ZIP", GitHub push and EAS builds include deps/. If not, an exported app is missing its dependencies.
+
+## 33. The phone preview keeps running after the panel says it stopped (12-16)
+Repro: start Pass Around's phone preview from the browser, then navigate away (the panel says "Closing this panel stops the phone preview"). Reopen the Phone tab: it shows "Start phone preview", as if stopped.
+Actual: the Expo server (expo cli start --go --lan --port 5418, cwd workspace/expo/phone/session-*/mobile, a child of Jenzi's Electron) was still running and still advertised on mDNS. The owner's iPhone (192.168.1.214) stayed connected and kept showing "connected to LA MacBook Pro" notifications. I killed it by hand.
+Expected: closing the panel or leaving the page really stops the server and drops the phone. Or, if the server is kept on purpose, the panel shows it is running and offers Stop.
