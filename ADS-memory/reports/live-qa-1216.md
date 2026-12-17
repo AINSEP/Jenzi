@@ -517,3 +517,30 @@ Main Agent chat questions, two app runs at once, and Dead Signal (task 3 is wait
 - Result: Both ran at the same time (DB seq rising on both) and both succeeded: Echo Relay in 1m 23s for $0.72 (total $0.72), TripTab in 1m 21s for $0.62 (total $0.62). Each pane shows only its own marker and its own app's files (Echo Relay: core/room…, TripTab: core/logic.ts, mobile/src/adapters.ts). Neither saved run touched the other's workspace folder. Leaving Echo Relay's page mid-run didn't stop the run, and reopening it showed the full reply. PASS.
 - Evidence: .playwright-mcp/drive7-concurrent-echo.png, drive7-concurrent-triptab.png; jenzi_chat_runs rowids 88-89.
 - Minor: on Echo Relay, "New chat" didn't visibly clear the previous thread before the send (a stray "-rn" from the old thread stayed above the new prompt). Not reproduced on TripTab.
+
+## Task 3 swap: Dead Signal skipped (phone-only; it would take the shared Expo server from the owner's Pass Around test). TripTab web preview tried instead.
+
+## Web Preview is dead in every app ("Preview unavailable. Build an app to see a preview.") even right after a successful build; the real error is hidden
+- App/step: TripTab (a69b92fb) workspace, Preview > Web. Same result on My app (ec375f1b).
+- Repro: 1) Open the app, Preview tab, Web selected. 2) Click "Run build". 3) Click "Refresh preview". 4) Reload the page.
+- Expected: After a successful build, the web preview shows the app. If the preview can't connect, it says so and offers a fix.
+- Actual: workspace.build returns 200 with an artifact (webUrl http://127.0.0.1:5412/a69b92fb-…/2163c843…/index.html), and the pane even says "The web part compiled." But the pane keeps saying "Preview unavailable. Build an app to see a preview." Every attempt's workspace.preview call returns 400 {"error":"Reconnect the preview view and try again."}, and the UI never shows that text. Refresh and reload don't help. No iframe is ever created.
+- Likely cause (5 Whys so far): the preview view is never registered on the server. f243baa (21:21, "Share app updates across tabs…") moved view registration from the old preview stream into the new shared workspace-events stream and worker. The browser hot-loaded the new client; the running Jenzi server dates from 21:01 and still has the old route. So previewViews.get(viewId) is always empty. That's the same skew as the chat.creation 400 (Drive 6). A Jenzi restart should clear it. Two product bugs remain after the restart: (1) the 400 is shown as "Build an app to see a preview", which sends the user to the wrong fix; (2) nothing detects or warns that client and server are out of step.
+- Evidence: .playwright-mcp/drive7-triptab-preview.png, drive7-triptab-build.png, drive7-triptab-unavailable.png; network capture (workspace.build 200, workspace.preview 400 ×3); apps/shell/server/api.ts:460-464 and :344-352; git show f243baa.
+- Severity: blocker for any preview testing until the restart; minor (wrong message) after it.
+- Not run because of this: add a trip with expenses, ask the assistant to change a label, check the preview update and trip survival. Re-run after the restart.
+- Side note (not a bug): opening the built artifact URL directly shows "This browser is not letting TripTab use its storage." That's by design: the artifact is served with `sandbox allow-scripts allow-forms` (no same-origin), and storage comes from the shell's postMessage shim (apps/shell/src/shared/preview-storage.ts). So the artifact only works inside Jenzi's iframe, and there's no working "open in a new tab".
+- Also seen: each workspace page load sends 5 POST /api/speech calls with no microphone use. Not investigated.
+
+## Task 3 rerun after restart: TripTab web preview edit keeps trip data. PASS
+- App/step: Jenzi was restarted with "Run app servers under Jenzi and restore actionable web preview diagnostics". In TripTab, Preview > Web, I added trip "QA Drive7 Oslo" (USD; Dana, Eli, Fay) with 3 costs (Hotel $240, Ferry $36.50, Lunch $45; total $321.50). In TripTab's own chat (header "App: TripTab") I asked: rename "Add cost" to "Add expense" and make that button teal #0d9488, no installs, rebuild.
+- Repro: as above, then reload the whole Jenzi page and open Preview > Web again.
+- Expected: no 400s on load. The preview picks up the change without a manual step. The trip and its costs survive both the rebuild and the reload.
+- Actual: all as expected.
+  - **Load:** both chat.creation calls returned 200, so "Unknown chat action." is gone. Both workspace.preview calls returned 200, so "Reconnect the preview view" is gone. No /api/tools/call returned 400 or higher, on the first load or after the reload.
+  - **Edit:** the run took 45 s and cost $0.29, with no approval card. Only web/src/Costs.tsx and web/src/styles.css changed.
+  - **Preview:** the iframe moved from build 2163c843… to 75c323f1… by itself. The button reads "Add expense" with background rgb(13,148,136).
+  - **Data:** the Oslo trip stayed selected and all 3 costs were intact. After a full page reload the trip, costs and total were still there. The old Lisbon trip was untouched too.
+  - **Agent reply:** it was honest. It said it had not looked at the button on screen. It also flagged that white text on that teal has 3.7:1 contrast and offered #0f766e instead. That is a good catch.
+- Evidence: drive7-triptab-trip.png, drive7-triptab-after-change.png, drive7-triptab-after-reload.png, drive7-after-restart.png.
+- Severity: PASS. It also confirms that the earlier "Web Preview is dead in every app" blocker was caused by the version skew and is fixed by the restart. Two product gaps from that entry still stand, because I could not re-trigger them: a preview 400 is shown as "Build an app to see a preview", and nothing warns that the client and server versions differ.

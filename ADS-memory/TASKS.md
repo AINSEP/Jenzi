@@ -709,3 +709,4 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
   - Echo Relay LAN server pid 92012 stopped at owner OK (12-16 night). Port 8787 is free.
   - Duplicate Pantry Rescue 75b3d0f2 is in Trash.
   - Jini steward from 12-17 is jini-0d.
+  - Not yet sent to Codex (paused): a preview 400 shows as "Build an app to see a preview", and nothing warns when browser and server code differ (Drive 7).
