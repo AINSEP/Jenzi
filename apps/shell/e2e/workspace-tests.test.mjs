@@ -163,8 +163,23 @@ test('saved app tests require one owner decision per revision in Workbench and c
   const staleResult = await testResult(await stale);
   assert.match(staleResult.message, /changed.*review again/i);
   assert.equal(await readFile(marker, 'utf8'), 'ran');
-  await run.click();
+  // The stale decision consumed its ticket. Require a new review for the file now on disk
+  // before clicking the identically named action in the replacement dialog.
+  await dialog.waitFor({ state: 'detached' });
+  const current = await read();
+  const [reviewAgain] = await Promise.all([nextTestRequest(), run.click()]);
+  await assertBrowserRequest(reviewAgain);
+  assert.deepEqual(reviewAgain.postDataJSON().input, { id, windowId });
+  const fresh = await testResult(reviewAgain);
+  assert.equal(fresh.status, 'approval');
+  assert.ok(fresh.token && fresh.token !== (await stale).postDataJSON().input.token);
+  assert.equal(fresh.revision, current.revision.revisionId);
+  await dialog.getByText(fresh.revision, { exact: true }).waitFor();
+  await dialog.getByText(path, { exact: true }).waitFor();
+  const execute = nextTestRequest();
   await dialog.getByRole('button', { name: 'Trust and run' }).click();
+  assert.deepEqual((await execute).postDataJSON().input, { id, windowId, token: fresh.token });
+  assert.equal((await testResult(await execute)).status, 'failed');
   await page.getByText(/Tests failed/).waitFor();
   assert.equal(await readFile(marker, 'utf8'), 'two');
   assert.deepEqual([cancellationResult.status, staleResult.status], ['cancelled', 'stale']);

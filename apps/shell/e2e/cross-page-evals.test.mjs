@@ -508,7 +508,8 @@ test('Design → Workspace → app Secrets denies then approves deletion in the 
   const denied = await decide('Deny');
   const refusal = denied.results[2];
   assert.equal(refusal.isError, true, 'Deny must refuse the delegated tool');
-  assert.match(refusal.content.find(block => block.type === 'text').text, /^HTTP 403:/);
+  // The tool passed scope authorization. Its separate owner review must report an explicit Deny.
+  assert.equal(refusal.content.find(block => block.type === 'text').text, 'HTTP 400: BAD_REQUEST: The owner denied this action.');
   assert.deepEqual(await ownerRows(), savedRows);
   await secretRow.waitFor(wait);
   const allowed = await decide('Allow once');
