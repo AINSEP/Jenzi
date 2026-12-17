@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { assertBrowserRequest } from './browser-tab.mjs';
 import { phoneDev } from './fixtures/phone-dev.mjs';
 import { phonePng, phoneSource } from './fixtures/phone-runtime.mjs';
 
 const privateText = /ghp_a{36}|\/Users\/owner/;
 
-async function report(t, { unavailable = false } = {}) {
-  const fx = await phoneDev(t, { source: phoneSource });
+async function report(t, { unavailable = false, browser = false } = {}) {
+  const fx = await phoneDev(t, { source: phoneSource, browser });
   const { tab, panel } = fx;
   const { cwd } = await fx.start();
   if (unavailable) await writeFile(join(cwd, 'capture-unavailable'), '');
@@ -17,11 +18,12 @@ async function report(t, { unavailable = false } = {}) {
   const composer = dock.getByPlaceholder('Message Jenzi…');
   const draft = 'Only change the pricing display.';
   await composer.fill(draft);
-  const uploads = [], turns = [];
+  const uploads = [], turns = [], captureRequests = [];
   tab.on('request', request => {
     if (request.method() !== 'POST') return;
     const url = new URL(request.url());
-    if (url.pathname === '/api/attachments') uploads.push(url);
+    if (url.pathname === '/api/attachments') { uploads.push(url); captureRequests.push(request); }
+    if (url.pathname === '/api/tools/call' && request.postDataJSON().input?.action === 'capture') captureRequests.push(request);
     if (url.pathname === '/api/tools/call' && request.postDataJSON().tool === 'agent.reply.start') turns.push(url);
   });
 
@@ -54,6 +56,10 @@ async function report(t, { unavailable = false } = {}) {
     assert.equal(await readFile(join(directory, files[0]), 'base64'), phonePng, 'The phone image must reach Jini unchanged');
   }
   assert.equal(await readFile(captures, 'utf8'), phone.target + '\n', 'Capture once, on the intended phone only');
+  if (browser) {
+    assert.equal(captureRequests.length, 2);
+    for (const request of captureRequests) await assertBrowserRequest(request);
+  }
   const text = await composer.inputValue();
   for (const item of [draft, 'Fetching the trolley', 'Missing trolley price', 'calculateSubtotal']) {
     assert.ok(text.includes(item), 'Composer is missing ' + item);
@@ -65,6 +71,9 @@ async function report(t, { unavailable = false } = {}) {
 
 test('a connected phone logs live and one owner click stages the crash, stack, logs and screenshot',
   { timeout: 90_000 }, t => report(t));
+
+test('a locked browser gets live phone logs and can draft a redacted crash report with its screenshot',
+  { timeout: 90_000 }, t => report(t, { browser: true }));
 
 test('when the phone cannot capture an image, keep the diagnostics and offer manual attachment',
   { timeout: 90_000 }, t => report(t, { unavailable: true }));

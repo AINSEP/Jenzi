@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { assertBrowserRequest } from './browser-tab.mjs';
 import { phoneDev } from './fixtures/phone-dev.mjs';
 
 const timeout = { timeout: 75_000 };
@@ -17,6 +18,75 @@ async function eventually(observe, expected) {
     await delay(50);
   }
   assert.fail(expected);
+}
+
+async function reload(fx, client, browser) {
+  const row = fx.panel.getByRole('listitem').filter({ hasText: client.name });
+  await row.waitFor(wait);
+  const [request] = await Promise.all([
+    fx.tab.waitForRequest(request => request.url() === fx.url + '/api/tools/call' && request.method() === 'POST'
+      && request.postDataJSON()?.tool === 'workspace.phone_control', wait),
+    button(fx.panel, 'Reload').click(wait),
+  ]);
+  if (browser) await assertBrowserRequest(request);
+  const body = request.postDataJSON();
+  assert.equal(body.input.id, fx.id);
+  assert.equal(body.input.action, 'reload');
+  assert.match(body.input.sessionId, /^[a-f0-9-]{36}$/i);
+  const packet = await eventually(() => client.received[0], 'Reload did not reach the connected phone');
+  assert.equal(packet.method, 'reload');
+  return body;
+}
+
+test('a locked browser sees connected phones and controls its own session without launcher headers', timeout, async t => {
+  const fx = await phoneDev(t, { browser: true });
+  await fx.start();
+  for (const name of ['Reload', 'Element inspector', 'Performance monitor', 'Open dev menu']) {
+    await button(fx.panel, name).waitFor(wait);
+  }
+  const phone = await fx.connect('android');
+  const body = await reload(fx, phone, true);
+  await button(fx.panel, 'Open dev tools').waitFor(wait);
+  const { mcpToken } = await fx.call('settings.local_access.session', {});
+  assert.ok(mcpToken, 'The delegated probe needs a valid bearer');
+  const forged = { origin: fx.url, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' };
+  for (const headers of [forged, { ...forged, authorization: 'Bearer ' + mcpToken }]) {
+    const response = await fetch(fx.url + '/api/tools/call', { method: 'POST', headers, body: JSON.stringify(body) });
+    assert.equal(response.status, 403, 'Only an owner session may operate the connected phone');
+  }
+  assert.deepEqual(phone.received.map(packet => packet.method), ['reload']);
+});
+
+for (const browser of [false, true]) {
+  test((browser ? 'Browser' : 'Desktop') + ' restarts Metro with a cleared cache only on explicit request', timeout, async t => {
+    const fx = await phoneDev(t, { browser });
+    const before = await fx.start();
+    const controls = fx.panel.getByRole('group', { name: 'Controls for all connected phones' });
+    const name = 'Restart and clear cache';
+    await button(controls, name).waitFor(wait);
+    const labels = (await controls.getByRole('button').allTextContents()).map(label => label.trim());
+    assert.ok(labels.includes('Reload'));
+    assert.equal(labels[labels.indexOf('Reload') + 1], name);
+    const first = await fx.connect('android');
+    const previous = await reload(fx, first, browser);
+    const clearFlags = async () => (await fx.launches()).map(run => run.args.filter(arg => arg === '--clear').length);
+    assert.deepEqual(await clearFlags(), [0], 'Reload must not restart or clear Metro');
+    await button(controls, name).click(wait);
+    await first.closed;
+    const after = await fx.start();
+    assert.notEqual(after.cwd, before.cwd);
+    const second = await fx.connect('ios');
+    const current = await reload(fx, second, browser);
+    assert.notEqual(current.input.sessionId, previous.input.sessionId);
+    const refused = await fx.tab.evaluate(async body => {
+      const response = await fetch('/api/tools/call', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body) });
+      return response.status;
+    }, previous);
+    assert.ok(refused >= 400 && refused < 500, 'An expired session must not operate the replacement');
+    assert.deepEqual(second.received.map(packet => packet.method), ['reload']);
+    assert.deepEqual(await clearFlags(), [0, 1], 'One owner click must start exactly one fresh Metro with --clear');
+  });
 }
 
 // Expo 58 interactiveActions.js. Check the packets delivered to the phone, independently

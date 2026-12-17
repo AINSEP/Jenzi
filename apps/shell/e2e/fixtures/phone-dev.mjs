@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { readdir, realpath } from 'node:fs/promises';
+import { readdir, readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { expoDependencies } from '../../server/starter.ts';
 import { actionFixture } from '../action-fixture.mjs';
+import { assertBrowserRequest, browserTab } from '../browser-tab.mjs';
 import { fakeExpoInstall } from '../fake-expo-install.mjs';
 import { readQr } from '../phone-preview.mjs';
 import { useFixturePorts } from '../sandbox-shell.mjs';
 
-const cli = 'void import(' + JSON.stringify(new URL('./phone-metro.mjs', import.meta.url).href) + ');';
+const cli = log => `
+require('node:fs').appendFileSync(${JSON.stringify(log)}, JSON.stringify({ pid: process.pid, args: process.argv.slice(2) }) + '\\n');
+void import(${JSON.stringify(new URL('./phone-metro.mjs', import.meta.url).href)});`;
 
 async function openClient(url, receive) {
   const socket = new WebSocket(url);
@@ -46,18 +49,29 @@ async function connectPhone(t, port, platform) {
 }
 
 /** Run the real owner shell and phone launcher against an isolated loopback CLI. */
-export async function phoneDev(t, { source } = {}) {
+export async function phoneDev(t, { source, browser = false } = {}) {
   useFixturePorts(t, '5760-5769');
   const fx = await actionFixture(t, { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true,
     selectFixtureModel: 'claude-sonnet-4-5' });
   const { id } = await fx.call('apps.create', { name: 'Phone controls', platform: 'expo', phoneStarter: true });
   const expo = join(fx.profile, 'expo');
-  await fakeExpoInstall(join(expo, 'sdk-' + expoDependencies.expo), { cli });
+  const log = join(fx.scratch, 'phone-starts.jsonl');
+  const launches = async () => (await readFile(log, 'utf8')).trim().split('\n').map(JSON.parse);
+  await fakeExpoInstall(join(expo, 'sdk-' + expoDependencies.expo), { cli: cli(log) });
   if (source) {
     const { revision } = await fx.call('workspace.read_source', { id });
     await fx.call('workspace.write_files', { id, revision, files: { 'mobile/src/App.tsx': source } });
   }
-  const tab = await fx.page('/workspace?app=' + id + '&tab=preview');
+  const path = '/workspace?app=' + id + '&tab=preview';
+  const tab = browser ? await browserTab(fx, '/apps') : await fx.page(path);
+  if (browser) {
+    const [preview] = await Promise.all([
+      tab.waitForRequest(request => request.url() === fx.url + '/api/tools/call' && request.method() === 'POST'
+        && request.postDataJSON()?.tool === 'workspace.phone_preview'),
+      tab.goto(fx.url + path),
+    ]);
+    await assertBrowserRequest(preview);
+  }
   const panel = tab.getByRole('region', { name: 'Real phone preview' });
   let port;
   async function start() {
@@ -68,5 +82,5 @@ export async function phoneDev(t, { source } = {}) {
     assert.equal(sessions.length, 1);
     return { port, cwd: await realpath(join(root, sessions[0], 'mobile')) };
   }
-  return { ...fx, tab, panel, id, start, connect: platform => connectPhone(t, port, platform) };
+  return { ...fx, tab, panel, id, start, launches, connect: platform => connectPhone(t, port, platform) };
 }
