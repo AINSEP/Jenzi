@@ -63,3 +63,6 @@ The same owner-window gate blocks approval cards in a browser tab. The owner cli
 Fixes:
 (a) Report "approval must come from the Jenzi desktop window" to the assistant, never "denied".
 (b) Owner decision pending: either the browser can't approve (and the card says so before anyone clicks), or the desktop app gives a one-time "open in browser as owner" link.
+
+## 25. App URLs use the raw id instead of a readable name (owner 12-16, small)
+Example: /secrets?app=2aab7f79-7b20-41f4-931b-e6fa6f9ec08f. Apps have no URL slug, and app.json stores only the id. Give each app a unique slug made from its name (for example `?app=pass-around`, with `-2` added on a clash) and keep it fixed when the app is renamed. Links with the old id must keep working. Use Jini's slug helper if it has one (check Jini/CAPABILITIES.md) rather than writing a new one. Not the same as bug 2, which is the Expo slug in app.json. Small: batch it with other fixes, no job of its own.
