@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { assertBrowserRequest } from './browser-tab.mjs';
+import { launchChromium } from './browser.mjs';
 import { checkPortAvailable, launchDesktop } from './desktop-launch.mjs';
 import { sandboxShell } from './sandbox-shell.mjs';
 import { unsealDirs } from './sealed-guidance.mjs';
@@ -87,7 +89,7 @@ test('Electron owner window navigates Jenzi and saves a real Preview capture alo
   await verifyCodeLayout({ page, workbench, call, shots });
   await workbench.getByRole('tab', { name: 'Diff', exact: true }).click();
   await workbench.getByRole('tabpanel', { name: 'Diff' }).waitFor();
-  await captureExpoWeb(page, shots);
+  const phone = await captureExpoWeb(page, shots);
   await nav.getByRole('tab', { name: 'Jenzi', exact: true }).click();
   await visit('/settings');
   const settings = page.getByRole('tablist', { name: 'Settings sections' });
@@ -122,6 +124,7 @@ test('Electron owner window navigates Jenzi and saves a real Preview capture alo
   await chat.getByRole('button', { name: 'Chats', exact: true }).click();
   await chat.getByTestId('conversation-menu').waitFor();
   assert.deepEqual(errors, []);
+  await browserCaptures(t, page, shots, { id, boardId }, phone);
 });
 
 async function verifyCodeLayout({ page, workbench, call, shots }) {
@@ -304,4 +307,81 @@ async function captureExpoWeb(page, shots) {
   const png = await readAsset(call, boardId, assets[0].id);
   await assertPixel(page, png, [255, 51, 0, 255]);
   await writeFile(join(shots, 'expo-web-390x844.png'), Buffer.from(png, 'base64'));
+  return { id, boardId };
+}
+
+// Electron stays on Chat. A separate browser has only the locked /api/ cookie, no preload or launcher headers.
+async function browserCaptures(t, owner, shots, web, phone) {
+  await pageTool(owner, 'settings.local_access.set', { mode: 'locked' });
+  await pageTool(owner, 'settings.local_access.session', {});
+  const cookie = (await owner.context().cookies(origin + '/api/tools/call')).find(item => item.name.startsWith('jenzi_session_'));
+  assert.ok(cookie?.httpOnly && cookie.sameSite === 'Strict' && cookie.path === '/api/');
+  const browser = await launchChromium();
+  try {
+    const context = await browser.newContext({ viewport: { width: 1580, height: 1150 } });
+    await context.addCookies([cookie]);
+    await context.route(/^https?:/, route => new URL(route.request().url()).hostname === '127.0.0.1'
+      ? route.continue() : route.abort('blockedbyclient'));
+    for (const kind of ['web', 'phone', 'linked']) {
+      await t.test('Cookie browser saves the current ' + kind + ' preview to Design', { timeout: 38_000 }, async () => {
+        const tab = await context.newPage();
+        tab.setDefaultTimeout(12_000);
+        try {
+          const target = kind === 'linked' ? await linkedCanvas(owner) : kind === 'phone' ? phone : web;
+          await browserShot(tab, shots, kind, target);
+        } finally { await tab.close(); }
+      });
+    }
+  } finally { await browser.close(); }
+}
+
+async function linkedCanvas(owner) {
+  const { id } = await pageTool(owner, 'apps.create', { name: 'Canvas preview', platform: 'linked' });
+  const { revision } = await pageTool(owner, 'workspace.read_source', { id });
+  await pageTool(owner, 'workspace.write_files', { id, revision, files: {
+    'web/src/App.tsx': `export function App() {
+      return <button style={{ position:'fixed', inset:0, padding:0, border:0, background:'red' }}
+        aria-label="Paint the canvas" onClick={event => {
+          const canvas = event.currentTarget.querySelector('canvas')!;
+          const ctx = canvas.getContext('2d')!;
+          ctx.fillStyle = '#7038cc'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+          event.currentTarget.setAttribute('aria-label', 'Painted');
+        }}><canvas width={64} height={64} style={{display:'block',width:'100%',height:'100%'}} /></button>;
+    }`,
+  } });
+  const { id: boardId } = await pageTool(owner, 'design.board.create', { id, title: 'Painted' });
+  return { id, boardId };
+}
+
+async function browserShot(tab, shots, kind, { id, boardId }) {
+  const phone = kind === 'phone';
+  const linked = kind === 'linked';
+  const call = (tool, input = {}) => pageTool(tab, tool, { id, ...input });
+  await tab.goto(origin + '/workspace?app=' + id + '&tab=' + (phone ? 'code' : 'preview'));
+  await tab.getByRole('region', { name: 'Workbench' }).waitFor();
+  assert.equal(await tab.evaluate(() => Boolean(window.jenziPreview)), false);
+  let dimensions = [390, 844];
+  if (!phone) {
+    const frame = tab.locator(linked ? 'iframe[title="React web preview"]' : 'iframe[title="React app preview"]');
+    const button = name => frame.contentFrame().getByRole('button', { name, exact: true });
+    await button(linked ? 'Paint the canvas' : 'Show second screen').click();
+    await button(linked ? 'Painted' : 'Second screen').waitFor();
+    const box = await frame.boundingBox();
+    assert.ok(box.width > 150 && box.height > 100);
+    dimensions = [Math.round(box.width), Math.round(box.height)];
+  }
+  const name = 'Browser ' + kind;
+  const [request] = await Promise.all([
+    tab.waitForRequest(req => req.url() === origin + '/api/tools/call' && req.method() === 'POST'
+      && req.postDataJSON()?.tool === 'design.preview.capture'),
+    call('design.preview.capture', { boardId, name, face: phone ? 'phone' : 'web' }),
+  ]);
+  await assertBrowserRequest(request);
+  const { assets } = await call('design.board.open', { boardId });
+  const saved = assets.filter(asset => asset.name === name);
+  assert.equal(saved.length, 1);
+  assert.deepEqual([saved[0].width, saved[0].height], dimensions);
+  const png = await readAsset(call, boardId, saved[0].id);
+  await assertPixel(tab, png, phone ? [255, 51, 0, 255] : linked ? [112, 56, 204, 255] : [34, 136, 85, 255]);
+  await writeFile(join(shots, 'browser-' + kind + '.png'), Buffer.from(png, 'base64'));
 }
