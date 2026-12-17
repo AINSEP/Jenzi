@@ -265,10 +265,18 @@ function decodeLegacySnapshot({ key, raw }: { key: string; raw: string }) {
   return invalid ? null : messages;
 }
 
+// The server owns durable history. Only this tab should restore its selected
+// transcript and reattach to its active run when the document reloads.
+function tabConversation(scope: string) {
+  let storage: Storage | null = null;
+  try { storage = window.sessionStorage; } catch { /* Unavailable storage disables auto-restore. */ }
+  return createLastConversationStore({ scope: 'jenzi:' + scope }, { storage });
+}
+
 function bindLegacyHistory({ appId, scope, invoke, isAppId }: HistoryScope) {
   const threadKey = 'jenzi-thread:' + scope;
   const transcriptKey = 'jenzi-chat:' + scope;
-  const remembered = createLastConversationStore({ scope: 'jenzi:' + scope });
+  const remembered = tabConversation(scope);
   const lastConversation = { ...remembered, read() {
     try { return remembered.read() ?? legacyThreadId({ raw: localStorage.getItem(threadKey), isAppId }) ?? null; }
     catch { return null; }
@@ -362,7 +370,7 @@ export function mergeAppChats({ own, recent, names }: {
 
 /** Open an app on a chat: remember it as that app's last chat, so the app's own dock lands on it. */
 export function rememberAppChat({ appId, threadId }: { appId: string; threadId: string }) {
-  try { createLastConversationStore({ scope: 'jenzi:' + appId }).write(threadId); } catch { /* storage unavailable */ }
+  tabConversation(appId).write(threadId);
 }
 
 type CreationLookups = { unsupported: boolean; pending: Map<string, Promise<string | undefined>> };

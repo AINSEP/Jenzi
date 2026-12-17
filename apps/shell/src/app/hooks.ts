@@ -59,16 +59,16 @@ export function useOwnerSidebarAgent(userId: string) {
 
 const dockOpenKey = 'jenzi-shell-dock-open';
 
-/** Restore the dock on this shell's origin without depending on storage availability. */
+/** Reload this tab's dock without adopting another tab's open/closed state. */
 export function useDockOpen(forceOpen: boolean) {
   const [open, setOpen] = useState(() => {
     if (forceOpen) return true;
-    try { return localStorage.getItem(dockOpenKey) === 'true'; }
+    try { return sessionStorage.getItem(dockOpenKey) === 'true'; }
     catch { return false; }
   });
   const update = useCallback((next: boolean) => {
     setOpen(next);
-    try { localStorage.setItem(dockOpenKey, String(next)); }
+    try { sessionStorage.setItem(dockOpenKey, String(next)); }
     catch { /* The current window still reflects the action. */ }
   }, []);
   return [open, update] as const;
