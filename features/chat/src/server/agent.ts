@@ -10,7 +10,7 @@ import { pathContains } from '@jini-ai/core/primitives';
 import type { ChatMessage } from '@jini-ai/chat/core';
 import { translateRunAgentPayload } from '@jini-ai/chat/core/run-events';
 import type { AgentEvent } from '@jini-ai/core/contracts/site/chat-core';
-import { createInMemoryEventLog, createToolExecutor } from '@jini-ai/daemon';
+import { createToolExecutor } from '@jini-ai/daemon';
 import { createAssistantHost, type ApprovedAttachments, type AssistantHost, type AssistantHostRequired } from '@jini-ai/daemon/host';
 import { selectRunHistoryPrompt } from '@jini-ai/daemon/run-start-decisions';
 import { createJsonConversationStore } from '@jini-ai/daemon/host/store/json';
@@ -24,6 +24,7 @@ import { createDurableJsonFile, createNodeDurableJsonPorts } from '@jini-ai/plat
 import { listProcessSnapshots, stopProcesses, waitForProcessExit } from '@jini-ai/platform/process';
 import { buildToolCatalogQuery, createMemoryCatalogStoreFactory } from '@jini-ai/registry/tool-catalog-builder';
 import { createTurnTrace } from './turn-trace.ts';
+import { createChatEventLog, projectChatPayload } from './chat-event-log.ts';
 import { watchEngineLiveness } from './engine-liveness.ts';
 import { withStreamLiveness } from './stream-liveness.ts';
 import { createAgentSessions, sessionKey } from './agent-sessions.ts';
@@ -225,7 +226,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       identity: { principal: operator, contextRef: 'jenzi-chat', auditWorkspaceId: 'jenzi' },
       run: {
         workDir, ensureDirectory: async () => { await ensureAgentWorkDir(dataDir, repoRoot); },
-        eventLog: createInMemoryEventLog({}), lifecycleOptions: { maxTerminalRuns: 24, dropEventsOnEviction: true },
+        eventLog: createChatEventLog(), lifecycleOptions: { maxTerminalRuns: 24, dropEventsOnEviction: true },
         hostEnv: runtime.hostEnv, agentRuntime,
         runtime: {
           spawn: (input, options) => {
@@ -702,7 +703,11 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
         await runHostedTurn({
           credential, signal, system, ...tools,
           messages: [{ role: 'user', content: turn.prompt, ...(turn.attachments?.imageContents ? { images: turn.attachments.imageContents } : {}) }],
-          onEvent(event) { scope.trace?.observe(event); transcript.record(event); },
+          onEvent(event) {
+            const payload = projectChatPayload(event);
+            scope.trace?.observe(payload);
+            transcript.record(payload);
+          },
         });
         return transcript.text();
       };
