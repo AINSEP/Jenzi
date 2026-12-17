@@ -4,6 +4,11 @@ import { planSuite } from './suite-plan.mjs';
 
 test('CI suite ignores evals on every shard', () => {
   const files = planSuite(3).flatMap(shard => shard.files);
+  const current = planSuite(4);
+  assert.equal(current.length, 4);
+  const planned = current.flatMap(shard => shard.files);
+  assert.deepEqual(planned.sort(), files.sort(), 'Changing the shard count must preserve every suite file');
+  assert.equal(new Set(planned).size, planned.length, 'Each file must belong to just one shard');
   assert.ok(files.includes('apps/shell/e2e/sqlite-trace.test.mjs'));
   assert.ok(files.includes('development/ci/suite-plan.test.mjs'));
   const probe = planSuite(1, ['apps/shell/e2e/fixture.test.mjs', 'evals/e2e/live.test.mjs',

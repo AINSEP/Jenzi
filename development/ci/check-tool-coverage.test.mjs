@@ -106,6 +106,8 @@ test('a failed shard still uploads mandatory fixture evidence and runs the stric
   const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const matrix = workflow.slice(workflow.indexOf('  test:'), workflow.indexOf('  desktop-walk:'));
   assert.match(matrix, /fail-fast: false/);
+  assert.match(matrix, /^        shard: \[0, 1, 2, 3\]$/m);
+  assert.match(matrix, /^        run: node development\/ci\/run-suite\.mjs \$\{\{ matrix\.shard \}\} 4$/m);
   const upload = matrix.split(/^      - /m).find(step => step.includes('name: fixture-tools-'));
   assert.match(upload, /if: always\(\)/);
   assert.match(upload, /path: \.ci\/fixture-tools-\$\{\{ matrix.shard \}\}\/\*\.json/);
@@ -115,6 +117,6 @@ test('a failed shard still uploads mandatory fixture evidence and runs the stric
   assert.match(gate, /needs: test/);
   assert.match(gate, /if: "!cancelled\(\)"/);
   assert.match(gate, /pattern: 'fixture-tools-\*', path: \.ci/);
-  assert.match(gate, /run: node development\/ci\/check-tool-coverage\.mjs \.ci 3/);
+  assert.match(gate, /^      - run: node development\/ci\/check-tool-coverage\.mjs \.ci 4$/m);
   assert.doesNotMatch(gate, /continue-on-error/);
 });
