@@ -72,3 +72,10 @@ Full write-up: ADS-memory/reports/plans/app-plugins-media-playground-1216.md. No
 11. Per-app keys: already per app; move to SQLite when the backend lands.
 12. Store publishing step 2: Google Play and App Store, real EAS Submit.
 13. Playground canvas per app and Jenzi-wide: Jini A2UI canvas and charts.
+
+## 14. Move Jenzi's copies onto Jini (jini-7a agreed 12-16)
+List: ADS-memory/reports/jini-copies-audit-1216.md.
+- First pin Jini 0.7.27 when jini-7a announces it. Installed is 0.7.12-0.7.20.
+- Order: 5 (local access → http-kit/local-access), 4 (trash → cms/trash), 1 (appearance → theming/server and react), then 6-10 (drop-ins).
+- Items 2 (turn undo) and 3 (design commands) wait for Jini's receipt and canvas extensions; jini-7a will say when they ship.
+- For each move: run the existing tests for that feature before and after, plus one test showing Jenzi now calls the Jini piece. Delete the Jenzi copy in the same commit. No local tsc: tsrs plus scoped oxlint, full suites in CI.
