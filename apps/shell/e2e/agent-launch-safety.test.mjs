@@ -66,10 +66,35 @@ function assertBounded(launch) {
   assert.deepEqual(args.slice(allowed + 1, boundary === -1 ? undefined : boundary), ['mcp__jini__*']);
   assert.ok(args.includes('--disable-slash-commands'));
   assert.equal(args[args.indexOf('--setting-sources') + 1], '');
+  assert.ok(args.includes('--settings'));
+  const settings = JSON.parse(args[args.indexOf('--settings') + 1]);
+  assert.equal(settings.autoMemoryEnabled, false);
+  assert.equal(settings.disableAllHooks, true);
+  assert.equal(settings.permissions.blockReadsOutsideWorkingDirectories, true);
   assert.equal(launch.inheritedGitHub, false, 'An ambient GitHub token reached the model CLI');
   assert.deepEqual(launch.ambientDeploy, [], 'Owner login credentials or helpers reached the model CLI');
   assert.deepEqual(launch.hostKeys, [], 'Session messaging or shell credentials reached the model CLI');
 }
+
+test('native discovery keeps session messaging and vault credentials out of version and auth probes', timeout, async t => {
+  const { fx } = await fixture(t);
+  const path = join(fx.scratch, 'bin', 'claude');
+  const receipt = join(fx.scratch, 'probe-keys.jsonl');
+  const cli = await readFile(path, 'utf8');
+  const marker = "if (args.includes('--version'))";
+  assert.equal(cli.split(marker).length, 2);
+  await writeFile(path, cli.replace(marker, `
+    if (args.includes('--version') || args[0] === 'auth') {
+      const keys = ${JSON.stringify(privateKeys)}.filter(key => Object.hasOwn(process.env, key));
+      appendFileSync(${JSON.stringify(receipt)}, JSON.stringify({ phase: args[0], keys }) + '\\n');
+    }
+    ${marker}`));
+  const inventory = await fx.call('agent.inventory', { rescan: true });
+  assert.ok(inventory.some(row => row.id === 'claude' && row.available));
+  const rows = (await readFile(receipt, 'utf8')).trim().split('\n').map(JSON.parse);
+  assert.ok(rows.some(row => row.phase === '--version'));
+  for (const row of rows) assert.deepEqual(row.keys, [], row.phase);
+});
 
 test('the in-app check remains required when a personal Claude rule prohibits local tsc', timeout, async t => {
   const { fx } = await fixture(t);
