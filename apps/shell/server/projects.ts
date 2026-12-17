@@ -6,7 +6,7 @@ import { dirname, join, sep } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
 import { createGuardedFileReader, createNodeGuardedReaderFilesystem, withFileLock, writeFileAtomicAsync, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { openFileTreeProject, ProjectError, type FileChange, type FileTreeProject, type ProjectFilesystemPort, type RevisionToken } from '@jini-ai/vibecoding/node';
-import { appFaces, facesManifestPath, hasReactWeb, summaryFaces, inSourceRoots, isEditableSourcePath, isExpoProjectPath, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
+import { appFaces, facesManifestPath, hasReactWeb, summaryFaces, inSourceRoots, isEditableSourcePath, isExpoProjectPath, isProjectModule, sourceLayout, sourceLayouts, type ActiveLinkedExport, type AppPlatform, type AppSummary, type BuiltPreview, type Files, type PreviewArtifact, type PreviewBuildStatus, type PreviewView, type WorkspaceSnapshot, type WorkspaceSource } from '../src/shared/contracts.ts';
 import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { changePackages, dependencyPins, packageRefusal, type PackageChange } from './dependencies.ts';
 import { createFacePlanner } from './add-face.ts';
@@ -150,6 +150,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
   const sourcePolicy = ({ relativePath, platform }: { relativePath: string; platform?: AppPlatform }) => {
     if (relativePath === checkEntry || relativePath === facesManifestPath || isAppTestPath(relativePath)) return true;
     const editable = isSourcePath(relativePath);
+    if (editable && isProjectModule(relativePath)) return true;
     const linked = isLinkedScaffold(relativePath) || (editable && isLinkedSourcePath(relativePath));
     const src = editable && relativePath.startsWith('src/');
     const vue = Object.hasOwn(vueAppFiles, relativePath) || src;
@@ -463,10 +464,10 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
           if (!saved) throw new ToolInputError({ message: 'The added face has changed and cannot be removed safely.' });
           ({ patch, deletePaths } = saved.rollback);
         } else if (addition) patch = addition.patch;
-        const editable = (path: string) => isSourcePath(path) && (platform === 'linked' ? isLinkedSourcePath(path, previous)
+        const editable = (path: string) => isSourcePath(path) && (isProjectModule(path) || (platform === 'linked' ? isLinkedSourcePath(path, previous)
           : platform === 'vue' ? path.startsWith('src/')
-            : present.web && inSourceRoots('react', layout, path)
-              || present.mobile && (inSourceRoots('expo', layout, path) || isExpoProjectPath(path, layout)));
+            : present.web && (inSourceRoots('react', layout, path) || layout === 'faces' && path === 'web/index.html')
+              || present.mobile && (inSourceRoots('expo', layout, path) || isExpoProjectPath(path, layout))));
         if (!face && (Object.hasOwn(patch, facesManifestPath) || deletePaths.includes(facesManifestPath))) {
           throw new ToolInputError({ message: 'Jenzi manages jenzi.json. Change faces in Preview.' });
         }

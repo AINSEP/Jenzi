@@ -26,6 +26,12 @@ export type Files = Record<string, string>;
 export const appTestWarning = 'Only run code you trust. Tests and dependencies run locally in a temporary copy and can use the network. This is not a security sandbox.';
 export type FileWrite = { path: string; content: string };
 const sourcePath = /^(?:src\/|(?:apps\/)?(?:web|mobile)\/src\/|(?:packages\/)?core\/)(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:[cm]?[jt]s|[jt]sx|vue|css|json|svg)$/;
+// Tests and server modules are project source independent of either client face.
+// Accept code and helpers, never credential files, package metadata or generated trees.
+const projectModule = /^(?:__tests__|server)\/(?:[\w-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:[cm]?[jt]s|[jt]sx)$/;
+export function isProjectModule(path: string) {
+  return projectModule.test(path) && !/\/(?:node_modules|dist|build|out|coverage)\//i.test(path);
+}
 // Expo's own project files (owner 2026-12-16: Expo decides): app config, entry, expo-router routes under app/ with
 // their (group), [param], [...rest] and +special names, and text assets. Binary images and fonts need a byte store.
 const expoConfig = /^(?:app\.json|package\.json|index\.[jt]sx?|babel\.config\.js)$/;
@@ -46,7 +52,7 @@ export function isExpoProjectPath(path: string, layout: 'src' | 'faces') {
 export const maxSourcePathLength = 200;
 export function isEditableSourcePath(path: string) {
   return path.length <= maxSourcePathLength && (sourcePath.test(path) || isExpoProjectPath(path, 'faces') || isExpoProjectPath(path, 'src')
-    || path === 'apps/mobile/app.json')
+    || path === 'apps/mobile/app.json' || path === 'web/index.html' || path === 'apps/web/index.html' || isProjectModule(path))
     && !path.split('/').some((segment) => /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(segment));
 }
 
