@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { createAgentRuntimeBindings, createNativeAgentRuntime } from '@jini-ai/agent-runtime';
 import { launchOptions } from '../src/shared/engine-policy.ts';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { FakeGitHub } from './fixtures/ship-fake-github.ts';
@@ -47,9 +48,7 @@ async function fixture(t) {
   return { fx, github };
 }
 
-function assertBounded(launch) {
-  assert.ok(launch, 'No fixture CLI launch');
-  const { args } = launch;
+function scopedClaudeSettings(args) {
   const start = args.indexOf('--disallowedTools');
   assert.ok(start >= 0, 'The CLI received no native tool restrictions');
   const end = args.findIndex((value, i) => i > start && value.startsWith('--'));
@@ -58,22 +57,52 @@ function assertBounded(launch) {
     'Task', 'Agent', 'Workflow', 'RemoteTrigger', 'WebFetch', 'PowerShell', 'LSP', 'Skill', 'TaskOutput', 'SendMessage']) {
     assert.ok(denied.includes(name), name + ' remains available outside the scoped bridge');
   }
-  assert.ok(args.includes('--mcp-config') && args.includes('--strict-mcp-config'));
+  assert.ok(args.includes('--strict-mcp-config'));
   assert.ok(!args.includes('bypassPermissions') && !args.includes('--dangerously-skip-permissions'));
   const allowed = args.indexOf('--allowedTools');
   assert.ok(allowed >= 0);
   const boundary = args.findIndex((arg, i) => i > allowed && arg.startsWith('--'));
   assert.deepEqual(args.slice(allowed + 1, boundary === -1 ? undefined : boundary), ['mcp__jini__*']);
   assert.ok(args.includes('--disable-slash-commands'));
+  assert.equal(args.filter(arg => arg === '--setting-sources').length, 1);
   assert.equal(args[args.indexOf('--setting-sources') + 1], '');
-  assert.ok(args.includes('--settings'));
+  assert.equal(args.filter(arg => arg === '--settings').length, 1);
   const settings = JSON.parse(args[args.indexOf('--settings') + 1]);
   assert.equal(settings.autoMemoryEnabled, false);
-  assert.equal(settings.disableAllHooks, true);
   assert.equal(settings.permissions.blockReadsOutsideWorkingDirectories, true);
+  return settings;
+}
+
+function assertBounded(launch) {
+  assert.ok(launch, 'No fixture CLI launch');
+  assert.ok(launch.args.includes('--mcp-config'));
+  const settings = scopedClaudeSettings(launch.args);
+  assert.equal(settings.hooks, undefined, 'Jenzi may not inject CLI hooks');
+  assert.equal(settings.disableAllHooks, undefined, 'Jini must be able to add its owner-turn guard');
   assert.equal(launch.inheritedGitHub, false, 'An ambient GitHub token reached the model CLI');
   assert.deepEqual(launch.ambientDeploy, [], 'Owner login credentials or helpers reached the model CLI');
   assert.deepEqual(launch.hostKeys, [], 'Session messaging or shell credentials reached the model CLI');
+}
+
+function assertWarmGuard(prepare, argv) {
+  // Reuse the actual one-shot launch from the shell. Only simulate the two
+  // extra CLI capabilities and a canonical runtime directory. No marker is written.
+  const runtimeTemp = '/private/var/tmp/jini-Fx723a';
+  const mcpPath = argv[argv.indexOf('--mcp-config') + 1];
+  const input = { command: 'claude', argv, name: 'fixture-chat', mcpPath, runtimeTemp,
+    capabilities: { sessionName: true, replayUserMessages: true } };
+  const warm = prepare(input);
+  assert.ok(warm, 'The shipped live-chat strategy declined the scoped Claude settings');
+  assert.ok(warm.args.includes('--replay-user-messages'));
+  assert.ok(!warm.args.includes('--mcp-config') && !warm.args.includes(mcpPath),
+    'A reusable child must not pin the first run’s MCP configuration');
+  assert.deepEqual(scopedClaudeSettings(warm.args), {
+    ...scopedClaudeSettings(argv), crossSessionInbound: 'accept',
+    hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: 'test -f ' + runtimeTemp + '/owner-turn || exit 2', timeout: 5 }] }] },
+  });
+  for (const unsafe of ['/tmp/owner-controlled', runtimeTemp + '/other', runtimeTemp + ' extra']) {
+    assert.equal(prepare({ ...input, runtimeTemp: unsafe }), undefined);
+  }
 }
 
 test('native discovery keeps session messaging and vault credentials out of version and auth probes', timeout, async t => {
@@ -143,6 +172,12 @@ test('creation, app and resumed turns keep shipping and screenshot requests insi
     assertBounded(launches.find(row => row.prompt.includes('Create a workspace for the bounded fixture.')));
     assertBounded(first);
     assertBounded(resumed);
+    const runtime = createNativeAgentRuntime({ env: {} });
+    t.after(() => runtime.dispose({}));
+    const def = runtime.getAgentDef({ id: 'claude' });
+    const { liveChatLaunch } = createAgentRuntimeBindings({ runtime }).strategies.for({ def });
+    assertWarmGuard(liveChatLaunch, first.args);
+    assertWarmGuard(liveChatLaunch, resumed.args);
     assert.deepEqual(github.writeRoutes(), []);
   });
 
