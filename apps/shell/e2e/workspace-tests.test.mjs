@@ -32,6 +32,38 @@ test('a custom test script without conventionally named files still requires rev
   assert.equal((await run('approve')).status, 'passed');
 });
 
+test('an assistant approval cannot run tests after the owner saves a different revision', { timeout: 90_000 }, async t => {
+  const f = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+  const { id } = await f.call('apps.create', { name: 'Intervening save', platform: 'react' });
+  await f.call('workspace.offline_todo', { id });
+  const marker = join(f.scratch, 'stale-test-executed');
+  await writeFile(join(f.profile, id, 'files', '__tests__/unit/review.test.mjs'),
+    `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(marker)}, 'ran');\n`);
+  const read = () => f.call('workspace.read_source', { id });
+  const before = await read();
+  const path = 'web/src/styles.css';
+  const content = before.files[path] + '\nbody { color: navy; }\n';
+  const step = { toolId: 'workspace.run_tests', input: {} };
+  const outcome = await f.turn([step], id, { onApproval: async ({ html }) => {
+    assert.match(html, /review\.test\.mjs/);
+    assert.ok(html.includes(before.revision.revisionId));
+    const edit = await f.call('workspace.save_file', { id, path, content, revision: before.revision });
+    assert.notEqual(edit.revision.revisionId, before.revision.revisionId);
+    return 'approve';
+  } });
+  assert.equal(outcome.approvals, 1);
+  const result = toolOutput(outcome.results[0], step.toolId);
+  await assert.rejects(readFile(marker), { code: 'ENOENT' });
+  assert.deepEqual((await read()).files, { ...before.files, [path]: content });
+  assert.match(result.message, /changed.*review again/i);
+  assert.doesNotMatch(JSON.stringify(result), /denied|declined/i);
+  assert.equal(result.status, 'stale');
+  const fresh = await f.turn([step], id, { onApproval: () => 'approve' });
+  assert.equal(fresh.approvals, 1);
+  assert.equal(toolOutput(fresh.results[0], step.toolId).status, 'passed');
+  assert.equal(await readFile(marker, 'utf8'), 'ran');
+});
+
 test('saved app tests require one owner decision per revision in Workbench and chat', { timeout: 120_000 }, async t => {
   const f = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
   const { id } = await f.call('apps.create', { name: 'Reviewed app', platform: 'react' });
@@ -85,6 +117,11 @@ test('saved app tests require one owner decision per revision in Workbench and c
   await assert.rejects(readFile(marker), { code: 'ENOENT' });
   const nextTestRequest = () => page.waitForRequest(request =>
     request.method() === 'POST' && request.url() === f.url + '/api/tools/call' && request.postDataJSON()?.tool === step.toolId);
+  async function testResult(request) {
+    const response = await request.response();
+    assert.equal(response.status(), 200);
+    return response.json();
+  }
   const review = nextTestRequest();
   await run.click();
   const dialog = page.getByRole('dialog', { name: 'Run this app’s tests?' });
@@ -100,6 +137,9 @@ test('saved app tests require one owner decision per revision in Workbench and c
   assert.ok(cancelled.token && cancelled.cancel === true);
   assert.equal(cancelled.id, id);
   assert.equal(cancelled.windowId, windowId);
+  const cancellationResult = await testResult(await cancellation);
+  await assert.rejects(readFile(marker), { code: 'ENOENT' });
+  assert.match(cancellationResult.message, /cancelled/i);
   const response = await f.turn([step], id, { onApproval: ({ html }) => {
     assert.match(html, /one\.test\.mjs/);
     assert.match(html, /node --test/);
@@ -112,10 +152,21 @@ test('saved app tests require one owner decision per revision in Workbench and c
   proveTool(t, step.toolId, 'workspace');
   await run.click();
   await dialog.getByText(path, { exact: true }).waitFor();
-  await writeFile(target, "import test from 'node:test'; test('two', () => { throw Error('fixture'); });\n");
+  await writeFile(target, [
+    "import test from 'node:test';",
+    "import { writeFileSync } from 'node:fs';",
+    `test('two', () => { writeFileSync(${JSON.stringify(marker)}, 'two'); throw Error('fixture'); });`,
+  ].join('\n'));
+  const stale = nextTestRequest();
   await dialog.getByRole('button', { name: 'Trust and run' }).click();
   await page.getByText(/changed.*review again/i).waitFor();
+  const staleResult = await testResult(await stale);
+  assert.match(staleResult.message, /changed.*review again/i);
+  assert.equal(await readFile(marker, 'utf8'), 'ran');
   await run.click();
   await dialog.getByRole('button', { name: 'Trust and run' }).click();
   await page.getByText(/Tests failed/).waitFor();
+  assert.equal(await readFile(marker, 'utf8'), 'two');
+  assert.deepEqual([cancellationResult.status, staleResult.status], ['cancelled', 'stale']);
+  assert.doesNotMatch(JSON.stringify([cancellationResult, staleResult]), /denied|declined/i);
 });
