@@ -18,7 +18,7 @@ export function useLocalAccessSettings() {
       void invoke('settings.local_access.session', {}, signal).then(value => {
         if (!signal.aborted) { setSession(value); setError(undefined); }
       }).catch(() => {
-        if (!signal.aborted) setError('Open the window launched by Jenzi to manage local access.');
+        if (!signal.aborted) setError('Open Settings in a signed-in Jenzi tab or the desktop app to manage local access.');
       });
     }
     refresh();
@@ -57,7 +57,7 @@ export function useChatEditSettings() {
       void invoke('settings.chat_edits.get', {}, signal).then(value => {
         if (!signal.aborted) setEnabled(value.enabled);
       }).catch(() => {
-        if (!signal.aborted) setError('Open the window launched by Jenzi to manage chat permissions.');
+        if (!signal.aborted) setError('Open Settings in a signed-in Jenzi tab or the desktop app to manage chat permissions.');
       });
     }
     refresh();

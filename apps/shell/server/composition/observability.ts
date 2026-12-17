@@ -14,7 +14,7 @@ import { redactSecretShapes } from '@jini-ai/diagnostics/redaction/secrets-only'
 import manifest from '../../package.json' with { type: 'json' };
 import { createLogBuffer, DEFAULT_MAX_ENTRIES, createRotatingLogFileSink, readLogFileTail, type IncidentLogEntry } from '@jenzi/observability/server';
 
-export { bindMemoryReadTool, memoryToolDefinition, type MemoryPreviews, type ReadMemorySnapshot } from '@jenzi/observability/server';
+export { bindMemoryReadTool, memoryToolDefinition, type MemoryPreviews, type MemorySnapshot, type ReadMemorySnapshot } from '@jenzi/observability/server';
 
 export const versions = {
   app: manifest.version,

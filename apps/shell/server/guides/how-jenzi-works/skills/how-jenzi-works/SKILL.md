@@ -61,7 +61,7 @@ For a local dev or fixture run, set `JENZI_TRACE_SQLITE=/tmp/jenzi-trace.sqlite`
 
 Use `settings.local_access.get` to check this installation. **Open** is the default. Any process on this computer, including an agent, can call the local API without a cookie or token. This makes local integrations easy but gives them access outside a chat turn's tool scope. Always use the tools delegated to your turn and respect their approval cards.
 
-Use `settings.local_access.set` with `{"mode":"locked"}` to lock immediately. **Locked** requires a per-launch credential. The launched shell sets an HttpOnly, SameSite=Strict cookie and shows the owner the MCP bearer token in Settings → AI agent → Local access. Trusted clients need a new token after a restart or a new lock. Never ask the owner to send a token in chat or save one in a project. To reopen access use `{"mode":"open"}` with the same tool. Only the owner's approval card can authorize that change.
+Use `settings.local_access.set` with `{"mode":"locked"}` to lock immediately. **Locked** requires a per-launch credential. The desktop app signs in automatically. A local browser that locks access gets an HttpOnly, SameSite=Strict session cookie. The owner can see the MCP bearer token in Settings → AI agent → Local access. A restart or a new lock replaces both credentials. Never ask the owner to send a token in chat or save one in a project. To reopen access use `{"mode":"open"}` with the same tool. The owner must approve the card in the desktop app or a signed-in browser tab.
 
 Both modes listen on loopback, check the destination host and reject foreign origins and cross-site requests, including WebSocket upgrades. JSON writes require `application/json`.
 

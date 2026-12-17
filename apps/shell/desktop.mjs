@@ -7,6 +7,7 @@ import { bindDesktopMemory } from './composition/desktop/memory-sampler.ts';
 import { bindSpeechHost } from './composition/desktop/speech-host.ts';
 import { bundleOwnerPreload } from './composition/desktop/owner-preload.mjs';
 import { capturePhone } from './composition/desktop/phone-capture.ts';
+import { renderBrowserPreview } from './composition/desktop/browser-capture.ts';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { createAppWindow } from '@jini-ai/desktop-host/electron/windows';
@@ -102,8 +103,8 @@ function openWindow({ url, title, width = 1440, height = 900, minWidth = 1024, m
 
 /** Bind native preview actions to the main frame of the current shell or its own pop-out. */
 /** @param {Awaited<ReturnType<typeof startShell>>} shell
- * @param {{ownerPreload: string, speechPort?: Parameters<typeof bindSpeechHost>[0]['port'], isQuitting: () => boolean}} voice */
-function bindPreviewWindows(shell, { ownerPreload, speechPort, isQuitting }) {
+ * @param {{ownerPreload: string, isQuitting: () => boolean}} voice */
+function bindPreviewWindows(shell, { ownerPreload, isQuitting }) {
   /** @type {BrowserWindow | undefined} */
   let owner;
   /** @type {{ window: BrowserWindow, appId: string } | undefined} */
@@ -179,7 +180,7 @@ function bindPreviewWindows(shell, { ownerPreload, speechPort, isQuitting }) {
 
   const ownerContents = () => owner && !owner.isDestroyed() ? owner.webContents : undefined;
   const closeSpeech = bindSpeechHost({ ipcMain, session: session.defaultSession, origin: shell.url, paths: ownerPaths,
-    ownerContents, port: speechPort });
+    ownerContents, port: shell.speechPort });
   const open = () => {
     const window = openWindow({ url: shell.url, title: 'Jenzi', preload: ownerPreload });
     owner = window;
@@ -207,6 +208,7 @@ export async function startDesktop({ speechPort } = {}) {
   let readPreviews = () => ({ sharedAppIds: [], owned: [] });
   const readMemorySnapshot = bindDesktopMemory(() => readPreviews());
   const shell = await startShell({
+    renderBrowserPreview, speechPort,
     portPlan, readMemorySnapshot, warmCliInventory: true,
     defaultDataDir: join(app.getPath('userData'), 'workspace'),
     folderPicker: { available: true, async pick() {
@@ -231,7 +233,7 @@ export async function startDesktop({ speechPort } = {}) {
   let closeBindings = () => {};
   let quitting = false;
   try {
-    const { open: openShellWindow, closeSpeech, ownerContents } = bindPreviewWindows(shell, { ownerPreload, speechPort, isQuitting: () => quitting });
+    const { open: openShellWindow, closeSpeech, ownerContents } = bindPreviewWindows(shell, { ownerPreload, isQuitting: () => quitting });
     closeBindings = closeSpeech;
     const closeMemory = bindMemoryHost({ ipcMain, origin: shell.url, paths: ownerPaths, ownerContents,
       readSnapshot: readMemorySnapshot, stopPhonePreview: shell.stopPhonePreview });

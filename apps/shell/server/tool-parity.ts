@@ -29,11 +29,11 @@ const transport = { exempt: 'transport', reason: 'Internal shell transport.' } a
 
 export const parity = {
   'store.fixture': { exempt: 'owner-input', reason: 'Only the owner can select fixtures, enter synthetic keys or approve a store effect.' },
-  'settings.chat_edits.get': { exempt: 'owner-setting', reason: 'The launched Settings window reads the owner’s cross-app chat permission.' },
+  'settings.chat_edits.get': { exempt: 'owner-setting', reason: 'Jenzi Settings reads the owner’s cross-app chat permission.' },
   'settings.chat_edits.set': { exempt: 'owner-setting', reason: 'Only the owner can grant cross-app editing access.' },
   'settings.local_access.get': { tool: 'settings.local_access.get' },
   'settings.local_access.set': { tool: 'settings.local_access.set' },
-  'settings.local_access.session': { exempt: 'owner-setting', reason: 'Only the launched shell displays the MCP token.' },
+  'settings.local_access.session': { exempt: 'owner-setting', reason: 'Jenzi Settings displays the MCP token for a signed-in session.' },
   'execution.selection': { tool: 'settings_set_value' },
   'execution.credential': { exempt: 'owner-setting', reason: 'Provider key entry and disconnect belong to the owner’s secure form.' },
   'observability.open': { tool: 'shell.open_page' },
@@ -41,6 +41,7 @@ export const parity = {
   'observability.copy': { tool: 'system_read_server_logs' },
   'observability.gaps': { tool: 'tool_gaps_list' },
   'observability.memory': { tool: 'diagnostics.memory.get' },
+  'observability.memory_stop': { exempt: 'owner-input', reason: 'The owner can stop a running phone preview from its Memory row.' },
   'observability.status': { tool: 'observability.status' },
   'plugins.list': { tool: 'plugins.list' },
   'plugins.install': { tool: 'plugins.install' },

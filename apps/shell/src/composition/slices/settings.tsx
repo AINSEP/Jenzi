@@ -21,7 +21,7 @@ function LocalAccessSettings() {
       {session && <>
         {session.mode === 'open' ? <p>{t('Open by default. Any process on this computer, including an AI agent, can call Jenzi without a token.')}</p>
           : <div data-agent-ignore="">
-            <p>{t('Locked. The shell signs in automatically. Trusted MCP clients need this bearer token. It changes each time Jenzi starts.')}</p>
+            <p>{t('Locked. The desktop app signs in automatically. A browser uses a session cookie. Trusted MCP clients need this bearer token. It changes each time Jenzi starts or you lock access again.')}</p>
             <label className="jini-field"><span className="jini-field-label">{t('MCP token')}</span>
               <input className="jini-input" readOnly autoComplete="off" spellCheck={false} value={session.mcpToken}
                 onFocus={event => event.currentTarget.select()} />

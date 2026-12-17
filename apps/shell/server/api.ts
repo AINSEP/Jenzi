@@ -17,6 +17,7 @@ import type { AgentEvent } from '@jini-ai/chat/core';
 import { formatIncidentCopy, NOOP_OPERATION_TRACKER } from '@jini-ai/core/errors/reporter';
 import { createSseStream } from '@jini-ai/core/contracts/server';
 import { startTurnWatchdog, turnLimitMs } from './turn-limit.ts';
+import { browserSpeech, localSpeechPort, speechPath, type TranscriptionPort } from './composition/slices/speech.ts';
 import { sendWebResponse } from '@jini-ai/http-kit/node-bridge';
 import { createConfirmationStore, renderConfirmationDocument } from '@jini-ai/ui/mcp-ui/surfaces';
 import { appFaces, FacesManifestError, summaryFaces, appIdPattern, phonePreviewOperation, type AgentReply, type EngineSelection, type PreviewArtifact, type PreviewRuntimeReport, type WindowEvent, type WorkspaceSource } from '../src/shared/contracts.ts';
@@ -97,7 +98,10 @@ function json(response: ServerResponse, status: number, value: unknown) {
 }
 
 /** Host browser actions and the PTY routes on the same loopback origin. */
-export async function createApi({ storeFixture, guideDirectory, easRunner, scopedWorkspace, dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials, warmCliInventory }: {
+export async function createApi({ renderBrowserPreview, speechPort: suppliedSpeech,
+  storeFixture, guideDirectory, easRunner, scopedWorkspace, dataDir, repoRoot, origin, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials, warmCliInventory }: {
+  renderBrowserPreview?: import('./composition/slices/trash.ts').PreviewRenderer;
+  speechPort?: TranscriptionPort;
   easRunner?: import('./composition/slices/expo-build.ts').EasRunner;
   dataDir: string; repoRoot: string; origin: string; folderPicker: NativeFolderPicker; portPlan: PortPlan;
   linkedPreview?: LinkedPreviewListeners; agyConfigHome?: string; pluginSurfaceHandlers?: PluginSurfaceHandlers; skillFetch?: typeof fetch;
@@ -111,6 +115,7 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
     scopedWorkspace: Boolean(storeFixture) || scopedWorkspace || opencodeProfileAdmitted({ profile: dataDir }),
   });
   const chatEdits = await chatEditPolicy(dataDir);
+  const speechPort = localSpeechPort(dataDir, suppliedSpeech);
   const stores = storeFixture && bindStorePublishing(dataDir, operator.id, storeFixture);
   const observability = await createObservability(dataDir);
   const { reporter, ingress } = observability;
@@ -195,9 +200,12 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
   const chatRuns = createChatRuns(history.runs, shutdown.signal, error =>
     reporter.record({ error, step: 'Checkpoint chat reply', operation: 'jenzi.chat' }));
   const approvalTtl = 90_000;
+  // A Memory action belongs to the sampled Metro child, not its reusable PID
+  // or app id. Keep this proof separate from the phone debugger session.
+  const memoryStops = new WeakMap<object, string>();
   const workspaceApprovalTokens = createConfirmationStore({ randomToken: randomUUID, ttlMs: approvalTtl });
   const packageChoice = createPackageChoices(approvalTtl);
-  const workspaceApprovals = new Map<string, { windowId: string; requiresLauncher: boolean;
+  const workspaceApprovals = new Map<string, { windowId: string;
     answer: (input: Record<string, unknown>) => void }>();
   function workspaceConfirmation(windowId: string, signal: AbortSignal, emit: (event: WindowEvent) => void,
     inline = false): NonNullable<AgentToolScope['onConfirm']> {
@@ -209,9 +217,8 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
       const toolName = 'workspace.confirmation_answer';
       try {
         const waiting = AbortSignal.any([signal, ...(toolSignal ? [toolSignal] : []), AbortSignal.timeout(approvalTtl)]);
-        const requiresLauncher = review?.operation === 'workspace.run_tests' || review?.operation === 'workspace.phone_qr';
         const answer = await resolveApproval({ signal: waiting, askHuman: () => new Promise(resolve => {
-          workspaceApprovals.set(token, { windowId, requiresLauncher, answer(input) {
+          workspaceApprovals.set(token, { windowId, answer(input) {
             if (waiting.aborted) throw new BadRequest('This approval is no longer active.');
             if (input.selections !== undefined || input.customAnswer !== undefined) throw new BadRequest('This card has no package choices.');
             if (!workspaceApprovalTokens.redeem({ token, binding }).ok) throw new BadRequest('This approval expired or was already answered.');
@@ -240,7 +247,7 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
       const result: { value?: ReturnType<typeof choice.answer> } = {};
       try {
         const answer = await resolveApproval({ signal: waiting, askHuman: () => new Promise(resolve => {
-          workspaceApprovals.set(token, { windowId, requiresLauncher: true, answer(input) {
+          workspaceApprovals.set(token, { windowId, answer(input) {
             if (waiting.aborted) throw new BadRequest('This package request is no longer active.');
             result.value = choice.answer(input);
             resolve(result.value.decision === 'approve' ? { confirmed: true } : { confirmed: false, reason: 'declined' });
@@ -858,10 +865,25 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
   }
 
   function handleRequest(request: IncomingMessage, response: ServerResponse, next: () => void) {
-    const { status, launcher } = access.admit(request);
+    const { status } = access.admit(request);
     if (status !== 200) return json(response, status, { error: status === 415 ? 'Expected application/json.' : 'Local access denied.' });
+    // Local access authenticates locked and scoped sessions first. The desktop and
+    // regular browser then share the same origin checks, never a bearer credential.
+    const browserAction = request.headers.origin === origin && request.headers['sec-fetch-site'] === 'same-origin'
+      && request.headers.authorization === undefined;
     const receivedAt = Date.now();
     const path = (request.url ?? '').split('?', 1)[0]!;
+    if (path === speechPath) {
+      if (request.method !== 'POST' || !browserAction) return json(response, 403, { error: 'Use voice input from Jenzi.' });
+      const active = () => !response.destroyed && !shutdown.signal.aborted;
+      const task = browserSpeech(request, speechPort, active).then(({ status, body }) => {
+        if (active()) json(response, status, body);
+        else if (!response.destroyed) response.end();
+      });
+      pending.add(task);
+      void task.finally(() => pending.delete(task));
+      return;
+    }
     if (path.startsWith('/api/ship/')) {
       const task = projects.shipping.download(request, response, path);
       pending.add(task);
@@ -919,9 +941,12 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
             return;
           }
           if (pathname === '/api/design/preview-shot' && request.method === 'POST') {
+            if (!browserAction) return json(response, 403, { error: 'Capture Preview from the local Jenzi window.' });
             const [requestId, viewId] = [params.get('request') ?? '', params.get('view') ?? ''];
+            const render = params.get('render') === 'browser';
             if (params.has('failed')) await projects.design.previewShots.fail(requestId, viewId, params.get('failed') ?? '');
-            else await projects.design.previewShots.complete(requestId, viewId, request, signal);
+            else if (render && !renderBrowserPreview) await projects.design.previewShots.fail(requestId, viewId, 'Keep the Jenzi desktop app running for browser captures.');
+            else await projects.design.previewShots.complete(requestId, viewId, request, signal, render ? renderBrowserPreview : undefined);
             if (!response.destroyed) json(response, 200, {});
             return;
           }
@@ -1012,11 +1037,35 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
         const input = object(value);
         if (typeof tool === 'string' && /^(workspace|design)\./.test(tool)
           && typeof input.id === 'string' && appIdPattern.test(input.id)) failedApp = input.id;
+        if (tool === 'observability.memory' || tool === 'observability.memory_stop') {
+          if (!browserAction) return json(response, 403, { error: 'Use Memory in Jenzi.' });
+          if (tool === 'observability.memory_stop') {
+            const metro = projects.liveMetro();
+            if (!readMemorySnapshot || !metro || metro.appId !== input.id || typeof input.token !== 'string'
+              || memoryStops.get(metro.identity) !== input.token) throw new BadRequest('That phone preview is no longer available.');
+            signal.throwIfAborted();
+            memoryStops.delete(metro.identity);
+            await projects.stopPhonePreview(metro.appId);
+            return json(response, 200, {});
+          }
+          // Discover support without asking desktop to sample on a browser-only boot.
+          if (!readMemorySnapshot || input.panelOpen === undefined) return json(response, 200, { available: !!readMemorySnapshot });
+          if (typeof input.panelOpen !== 'boolean') throw new BadRequest('Invalid Memory panel state.');
+          const metro = projects.liveMetro();
+          const snapshot = await readMemorySnapshot({ panelOpen: input.panelOpen });
+          signal.throwIfAborted();
+          let stop;
+          if (metro && metro.identity === projects.liveMetro()?.identity &&
+              snapshot.groups.some(group => group.canStop && group.appId === metro.appId)) {
+            const token = memoryStops.get(metro.identity) ?? randomUUID();
+            memoryStops.set(metro.identity, token);
+            stop = { id: metro.appId, token };
+          }
+          return json(response, 200, { available: true, snapshot, stop });
+        }
         if (tool === 'store.fixture' && stores) {
-          // No delegated registration. Only the launched shell's own frame can submit keys and answer a release card.
-          if (!launcher || request.headers.origin !== origin || request.headers.authorization !== undefined ||
-              request.headers['sec-fetch-site'] !== 'same-origin' || typeof input.windowId !== 'string' || !appIdPattern.test(input.windowId)) {
-            return json(response, 403, { error: 'Use Secrets in the owner window.' });
+          if (!browserAction || typeof input.windowId !== 'string' || !appIdPattern.test(input.windowId)) {
+            return json(response, 403, { error: 'Use Secrets in Jenzi.' });
           }
           response.setHeader('Cache-Control', 'no-store');
           const error = { error: 'The store action was declined or changed. Refresh the fixture status.' };
@@ -1034,17 +1083,15 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
           return;
         }
         if (tool === 'settings.chat_edits.get' || tool === 'settings.chat_edits.set') {
-          if (!launcher || request.headers.authorization || request.headers['sec-fetch-site'] !== 'same-origin') {
-            return json(response, 403, { error: 'Use the Settings window launched by Jenzi.' });
+          if (!browserAction) {
+            return json(response, 403, { error: 'Use Chat permissions in Jenzi Settings.' });
           }
           return json(response, 200, tool === 'settings.chat_edits.get' ? chatEdits.get() : await chatEdits.set(input));
         }
         if (tool === 'settings.local_access.get') return json(response, 200, access.get());
         if (tool === 'settings.local_access.session' || tool === 'settings.local_access.set') {
-          // Only the launcher can exchange its private proof for visible credentials.
-          // A delegated tool, a bearer or an ordinary open client never receives them.
-          if (!launcher || request.headers.authorization || request.headers['sec-fetch-site'] !== 'same-origin') {
-            return json(response, 403, { error: 'Use Local access in the launched Settings window.' });
+          if (!browserAction) {
+            return json(response, 403, { error: 'Use Local access in Jenzi Settings.' });
           }
           if (tool === 'settings.local_access.set' && input.mode === 'open') {
             if (request.headers.accept !== 'text/event-stream') throw new BadRequest('Use the unlock confirmation card.');
@@ -1063,11 +1110,13 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
           if (tool === 'settings.local_access.set') await access.set(input.mode, signal);
           return json(response, 200, access.ownerSession(response));
         }
+        if ((tool === 'secrets.save' || tool === 'secrets.delete') && !browserAction) {
+          return json(response, 403, { error: 'Use Secrets in Jenzi.' });
+        }
         const cloudflareOwner = tool === 'shipping.cloudflare_save' || tool === 'shipping.cloudflare_connection';
         const shipRequest = cloudflareOwner || isShippingTool(tool) || tool === 'shipping.credential_save' || tool === 'shipping.providers' || tool === watchSourcePushReceipt;
         if (shipRequest) response.setHeader('Cache-Control', 'no-store');
-        if (shipRequest &&
-            (request.headers['sec-fetch-site'] !== 'same-origin' || request.headers.authorization !== undefined)) {
+        if (shipRequest && !browserAction) {
           return json(response, 403, { error: 'Open the app in the local Jenzi shell.' });
         }
         if (tool === watchSourcePushReceipt) {
@@ -1078,9 +1127,6 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
           await streamShipping(tool, input, response, signal);
           return;
         }
-        if (cloudflareOwner && (!launcher || request.headers.origin !== origin)) {
-          return json(response, 403, { error: 'Use the Secrets form in the owner window.' });
-        }
         if (cloudflareOwner || tool === 'shipping.credential_save' || tool === 'shipping.providers') {
           try {
             const result = await projects.shipping.ownerDispatch(tool, input, signal);
@@ -1090,12 +1136,8 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
           }
           return;
         }
-        // Debugger access and phone logs stay in the launched owner frame. A delegated
-        // bearer or a local client fabricating browser headers cannot operate a device.
-        const phoneOwner = launcher && request.headers.origin === origin && request.headers.authorization === undefined
-          && request.headers['sec-fetch-site'] === 'same-origin';
         if (tool === 'workspace.phone_control') {
-          if (!phoneOwner) return json(response, 403, { error: 'Use phone controls in the launched Jenzi window.' });
+          if (!browserAction) return json(response, 403, { error: 'Use phone controls in Jenzi Preview.' });
           const id = string(input.id, 36);
           const sessionId = string(input.sessionId, 36);
           if (!appIdPattern.test(id) || !appIdPattern.test(sessionId)) throw new BadRequest('Invalid phone session.');
@@ -1115,6 +1157,14 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
           const id = string(input.id, 36);
           if (!appIdPattern.test(id)) throw new BadRequest('Invalid app ID.');
           const session = input.session;
+          const clearSession = input.clearSession;
+          if (clearSession !== undefined) {
+            if (!browserAction) return json(response, 403, { error: 'Restart from the local phone preview.' });
+            if (session !== undefined || input.lastGood !== undefined || typeof clearSession !== 'string' ||
+                !appIdPattern.test(clearSession) || !projects.phoneRuntime(id, clearSession)) {
+              throw new BadRequest('Open the current phone preview before clearing its cache.');
+            }
+          }
           if (session !== undefined && (typeof session !== 'number' || !Number.isSafeInteger(session) || session < 1 || input.lastGood !== undefined)) {
             throw new BadRequest('Invalid phone session.');
           }
@@ -1122,12 +1172,12 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
             await projects.openPhonePreview(id, signal, (url, revision, notice) => {
               if (!response.headersSent) response.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
               response.write(JSON.stringify({ url, revision, notice, session: projects.assistantPhoneSession(id),
-                sessionId: phoneOwner ? projects.phoneSessionId(id) : undefined }) + '\n');
+                sessionId: browserAction ? projects.phoneSessionId(id) : undefined }) + '\n');
             }, input.lastGood === undefined ? undefined : string(input.lastGood, 100), {
-              session, update(frame) {
-                if (!phoneOwner && frame.type === 'devices') return;
+              session, clearSession, update(frame) {
+                if (!browserAction && frame.type === 'devices') return;
                 // Keep revision receipts usable on read-only surfaces that received no control session id.
-                const receipt = phoneOwner ? frame : { ...frame, sessionId: undefined };
+                const receipt = browserAction ? frame : { ...frame, sessionId: undefined };
                 if (!response.destroyed && !signal.aborted) response.write(JSON.stringify(receipt) + '\n');
               },
             });
@@ -1140,15 +1190,11 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
           return;
         }
         if (tool === 'workspace.confirmation_answer') {
-          if (stores && !launcher) return json(response, 403, { error: 'Use the owner window.' });
-          if (request.headers['sec-fetch-site'] !== 'same-origin' || request.headers.authorization !== undefined)
+          if (!browserAction)
             return json(response, 403, { error: 'Use the approval card in the local Jenzi shell.' });
           const token = string(input.token, 36);
           const offer = workspaceApprovals.get(token);
           if (!offer || offer.windowId !== input.windowId) throw new BadRequest('This approval is not active in this window.');
-          if (offer.requiresLauncher && (!launcher || request.headers.origin !== origin)) {
-            return json(response, 403, { error: 'Approve this request in the owner window.' });
-          }
           if (input.decision !== 'approve' && input.decision !== 'deny') throw new BadRequest('Choose Allow once or Deny.');
           signal.throwIfAborted();
           offer.answer(input);
@@ -1156,7 +1202,7 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
         }
         if (tool === 'workspace.expo_offer' || tool === 'workspace.expo_answer') {
           // Neither delegated tools nor preview iframes can request or answer this owner-shell card.
-          if (request.headers['sec-fetch-site'] !== 'same-origin') return json(response, 403, { error: 'Use the local preview approval card.' });
+          if (!browserAction) return json(response, 403, { error: 'Use the local preview approval card.' });
           const result = await expoSetup({ tool, input, signal });
           if (!response.destroyed) json(response, 200, result);
           return;
@@ -1181,18 +1227,15 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
           await streamReply(input, response, signal, receivedAt, ownerCookie);
           return;
         }
-        if (tool === 'workspace.run_tests' && (!launcher || request.headers.origin !== origin ||
-          request.headers['sec-fetch-site'] !== 'same-origin' || request.headers.authorization !== undefined)) {
-          return json(response, 403, { error: 'Review app tests in the owner window.' });
+        if (tool === 'workspace.run_tests' && !browserAction) {
+          return json(response, 403, { error: 'Review app tests in Jenzi Workspace.' });
         }
-        if ((tool === 'expo.dev_build' || tool === 'expo.dev_build_usage') &&
-          (!launcher || request.headers.origin !== origin || request.headers['sec-fetch-site'] !== 'same-origin' || request.headers.authorization !== undefined)) {
+        if ((tool === 'expo.dev_build' || tool === 'expo.dev_build_usage') && !browserAction) {
           // Only the owner's confirmation dialog in the local shell may start a build that spends Expo quota.
           return json(response, 403, { error: 'Start the build from the Expo page in the local Jenzi shell.' });
         }
-        if (tool === 'workspace.add_code_checks' &&
-          (!launcher || request.headers.origin !== origin || request.headers['sec-fetch-site'] !== 'same-origin' || request.headers.authorization !== undefined)) {
-          return json(response, 403, { error: 'Only the owner window can add code checks to this app.' });
+        if (tool === 'workspace.add_code_checks' && !browserAction) {
+          return json(response, 403, { error: 'Add code checks in Jenzi Workspace.' });
         }
         if (tool === 'workspace.preview_errors' && request.headers['sec-fetch-site'] !== 'same-origin') {
           return json(response, 403, { error: 'Preview reports must come from the local shell.' });
@@ -1247,7 +1290,7 @@ export async function createApi({ storeFixture, guideDirectory, easRunner, scope
     return { sharedAppIds, owned: metro ? [{ ...metro, kind: 'metro' }] : [] };
   }
 
-  return { handle, sessionHeaders: access.sessionHeaders, admitUpgrade: (request: IncomingMessage) => access.admit(request, true).status === 200, readApp: projects.readApp, memoryPreviews, stopPhonePreview: projects.stopPhonePreview, closePreviewWindow, async close() {
+  return { handle, speechPort, sessionHeaders: access.sessionHeaders, admitUpgrade: (request: IncomingMessage) => access.admit(request, true).status === 200, readApp: projects.readApp, memoryPreviews, stopPhonePreview: projects.stopPhonePreview, closePreviewWindow, async close() {
     shutdown.abort();
     for (const view of previewViews.values()) clearTimeout(view.expiry);
     await Promise.allSettled([terminals.close(), agents.dispose(), ...pending]);

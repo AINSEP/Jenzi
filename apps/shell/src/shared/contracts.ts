@@ -17,6 +17,7 @@ import type { Board } from '../../../../examples/linked-task-list/core/types.ts'
 import type { PageContext } from './shell-pages.ts';
 import type { AppearanceSettings, AppearanceState, PackageManifest, ThemePackageUpload } from '../../server/composition/slices/appearance.ts';
 import type { SecretMetadata } from '../../server/composition/slices/secrets.ts';
+import type { MemorySnapshot } from '../../server/composition/observability.ts';
 
 import type { AppTestReview, AppTestOutcome } from '../features/workspace/ports.ts';
 export type { AppTestReview, AppTestOutcome };
@@ -81,6 +82,7 @@ export const phonePreviewOperation = 'workspace.phone_preview';
 export type PhonePreviewStatus = 'pending' | 'ready' | 'stopped' | 'sdk-required';
 export type AgentReply = { text: string; workspace?: WorkspaceSource; app?: AppSummary; error?: string; errorId?: string };
 export type LocalAccessSession = { mode: 'open' } | { mode: 'locked'; mcpToken: string };
+export type MemoryStop = { id: string; token: string };
 type ExpoBuildStarted = { buildId: string; url: string; startedAt: string; platform: 'android'; profile: 'development' };
 export type Operations = DesignOperations & ChatOperations & {
   'settings.chat_edits.get': { input: Record<string, never>; output: { enabled: boolean } };
@@ -88,6 +90,8 @@ export type Operations = DesignOperations & ChatOperations & {
   'settings.local_access.get': { input: Record<string, never>; output: { mode: 'open' | 'locked' } };
   'settings.local_access.session': { input: Record<string, never>; output: LocalAccessSession };
   'settings.local_access.set': { input: { mode: 'locked' }; output: LocalAccessSession };
+  'observability.memory': { input: { panelOpen?: boolean }; output: { available: boolean; snapshot?: MemorySnapshot; stop?: MemoryStop } };
+  'observability.memory_stop': { input: MemoryStop; output: Record<string, never> };
   'observability.status': { input: Record<string, never>; output: { enabled: boolean; serviceName: string | null; canSendTestError: boolean; exportEnabled: boolean; capturing: boolean } };
   'plugins.list': { input: Record<string, never>; output: { plugins: PluginSummary[] } };
   'plugins.install': { input: { path: string }; output: PluginSummary };
