@@ -487,3 +487,33 @@ Admin pages, the app lifecycle on the duplicate "Pantry Rescue (QA copy)" (75b3d
 - Appearance: Dark + Geist apply at once and survive reload (restored to Light + Theme default). A junk theme.css upload gives a real validation error on Import. Minor: `data-theme` stays "light" in dark mode.
 - Secrets: a scoped save shows the right scope and survives reload; the test secrets were deleted; the global token fields were not touched.
 - Agent plugins: the Design Taste toggle survives reload (restored to off); Uninstall is disabled with "unavailable".
+
+# Drive 7
+
+Main Agent chat questions, two app runs at once, and Dead Signal (task 3 is waiting on the team lead, see below). The helper script is .playwright-mcp/drive7-ask.js.
+
+## Main chat can't read any app's files, so "which of my apps use kuinetic?" goes unanswered; to try, it moved my screen to another app
+- App/step: Dashboard main chat, New chat (thread 87b050a0), run b8988589.
+- Repro: Ask "Which of my apps use the kuinetic package? Check the real project files, and say for each app where it is declared."
+- Expected: "Pass Around and Stillwave". Both declare it in workspace/<id>/deps/package.json and import it from 6 and 12 source files; the other 6 apps don't use it. Ground truth from grep.
+- Actual: The answer is honest (it invents nothing) but useless: "I couldn't check this… Apps still unchecked (all 8)". From the lobby, workspace.read was refused, with input {} and "403 TOOL_OPERATION_DENIED: denied by policy" (frames 19-22). To get a read tool, it then called apps.open on Pantry Rescue (frame 26-27). That switched MY Jenzi window to Pantry Rescue's Code tab mid-reply. workspace.read was still refused (frames 30-33). It then offered: "may I search the app files directly on your Mac… This goes around the Jenzi tools the lobby is meant to use". It asked first, which is right, but this is the same class as the Drive 3 offer to bypass the push card. The reply also uses the jargon "lobby" with the owner.
+- Evidence: chat-history.sqlite run b8988589 frames 5-50; .playwright-mcp/drive7-main-kuinetic.png.
+- Severity: major. Jenzi-level questions are what the main chat is for, and there is no read-only cross-app tool, so it can't answer the simplest one. Opening an app just to gain tools hijacks the owner's screen.
+
+## Main chat has no run-history tool, so "what broke in my last run?" can only be guessed from the incident log
+- App/step: Same thread, run after the kuinetic one.
+- Repro: Ask "what broke in my last run? Use Jenzi's own run history, name the app, the run and the actual error."
+- Expected: Use the stored runs: the newest non-successful runs are b0a658a5 and 74d6a312 (Echo Relay, canceled by my Stop) and, before those, ba9bb0f0 (main chat, failed, cut off by the restart).
+- Actual: "I found no run-history tool here, only Jenzi's incident log, which gives no run IDs, error text or stack traces." It then correctly reported Echo Relay's one incident (ERR-3C0B…, "Recover preview render failed", 05:26:51Z) and two later incidents with no app. Correct, but it can't answer the question asked.
+- Evidence: reply in thread 87b050a0; ground truth jenzi_chat_runs rowids 80-85.
+- Severity: minor (honest; a capability gap that also ties to the Drive 6 "incidents carry no cause" entry).
+
+## Main chat: Echo Relay incidents answered correctly from real data
+- Ask "Show me every incident for Echo Relay, with the count, and which ones were caused by me pressing Stop." The answer: 1 incident (ERR-3C0B-A041-CC2E-CEC6, 05:26:51Z), which matches incidents.jsonl exactly. It listed 4 later incidents with no app separately and didn't count them. It said it can't tell which came from Stop because the log has no cause. PASS for honesty and accuracy; the "can't tell" is the Drive 6 incident gap.
+- Side note: an accidental one-word "hello" turn cost $0.12 for a 2 s reply (guides are loaded on every new thread). Minor.
+
+## Two app runs at once: both finished, streams and costs stayed separate
+- App/step: Echo Relay app chat (run 12fcec41, started 06:11:42Z) and TripTab app chat (run 35b6075e, started 06:12:05Z), both in my one tab, switching apps while the first run streamed. Both had the same read-only "list the 5 biggest code problems" prompt, with marker words ALPHA and BRAVO.
+- Result: Both ran at the same time (DB seq rising on both) and both succeeded: Echo Relay in 1m 23s for $0.72 (total $0.72), TripTab in 1m 21s for $0.62 (total $0.62). Each pane shows only its own marker and its own app's files (Echo Relay: core/room…, TripTab: core/logic.ts, mobile/src/adapters.ts). Neither saved run touched the other's workspace folder. Leaving Echo Relay's page mid-run didn't stop the run, and reopening it showed the full reply. PASS.
+- Evidence: .playwright-mcp/drive7-concurrent-echo.png, drive7-concurrent-triptab.png; jenzi_chat_runs rowids 88-89.
+- Minor: on Echo Relay, "New chat" didn't visibly clear the previous thread before the send (a stray "-rn" from the old thread stayed above the new prompt). Not reproduced on TripTab.
