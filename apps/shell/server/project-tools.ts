@@ -238,7 +238,7 @@ const repairTools = new Set(['workspace.preview_status', 'workspace.read', 'work
 type PackageConfirmation = (offer: {
   title: string; description: string; registry: string; packages: { name: string; version?: string }[];
 }, toolSignal: AbortSignal) => Promise<{ decision: 'approve' | 'deny' | 'message'; selections: string[]; freeText?: string }>;
-export type AgentToolScope = { previewRepair?: PreviewRepairTurn; ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; designTurn?: DesignTurn; onConfirmPackages?: PackageConfirmation; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; onTerminal?: (event: Extract<WindowEvent, { type: 'terminal' }>) => void; onLocalAccessChanged?: (mode: 'open' | 'locked') => void; onExecutionSettingsChanged?: () => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[]; appEntries?: boolean; ownerEntries?: ReturnType<ReturnType<typeof bindAppBackend>['ownerEntries']> };
+export type AgentToolScope = { previewRepair?: PreviewRepairTurn; ainsep?: ReturnType<typeof import('./ainsep-tools.ts').ainsepRun>; workspace?: WorkspaceScope; onCreated?: (appId: string) => void; designTurn?: DesignTurn; onConfirmPackages?: PackageConfirmation; onConfirm?: (card: Confirmation) => Promise<'confirm' | 'deny'>; cwd?: string; resumeSessionId?: string | null; onToolActivity?: () => void; onLanding?: (event: Extract<WindowEvent, { type: 'navigate' | 'history' }>) => void; onTerminal?: (event: Extract<WindowEvent, { type: 'terminal' }>) => void; onLocalAccessChanged?: (mode: 'open' | 'locked') => void; onExecutionSettingsChanged?: () => void; windowId?: string; pageContext?: PageContext | null; userMessage?: string; replyLength?: 'short' | 'detailed'; preferSubagents?: boolean; folders?: string[]; appEntries?: boolean; ownerEntries?: ReturnType<ReturnType<typeof bindAppBackend>['ownerEntries']> };
 
 /** Honor direct stay-put instructions even if the model still calls apps.open. */
 function asksToStay(message: string) {
@@ -672,6 +672,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (creating.has(scope)) throw new BadRequest('This turn already started creating an app. Check the app list before retrying.');
     creating.add(scope);
     const app = await createApp(input).catch(error => { creating.delete(scope); throw error; });
+    scope.onCreated?.(app.id);
     // Keep the latch once saved, even if binding fails. Never retry the creation.
     try {
       const snapshot = await projects.readSource(app.id, signal);

@@ -33,6 +33,7 @@ export type CodeCitation = { path: string; start?: number; end?: number };
 export type ChatOperations = {
   'chat.file_links': { input: { appId: string; targets: string[] }; output: CodeCitation[] };
   'chat.list': { input: { appId?: string }; output: ChatConversation[] };
+  'chat.creation': { input: { appId: string }; output: { threadId: string } | null };
   'chat.recent': { input: { limit?: number }; output: RecentChat[] };
   'chat.create': { input: { appId?: string }; output: ChatConversation };
   'chat.messages': { input: { appId?: string; id: string }; output: ChatMessage[] };

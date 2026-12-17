@@ -16,7 +16,7 @@ import { subscribeWorkspace } from '../../shared/workspace-events';
 import { appIdPattern, type AgentReply } from '../../shared/contracts';
 import { useAssistantDockResult } from './chat.hooks';
 import { displayedLaunchOptions, nativeLaunchOptions, supportsMultiAgent } from '../../shared/engine-policy';
-import { appAdminPath, codeCitationPath } from '../../shared/shell-pages';
+import { appAdminPath, codeCitationPath, pagePaths } from '../../shared/shell-pages';
 
 export { DockKit } from '@jenzi/chat/react';
 
@@ -28,6 +28,7 @@ const ports: ChatDockPorts = {
   }),
   createPortal,
   openCode: (id, citation) => navigation.navigate({ base: '', routePath: codeCitationPath(id, citation) }),
+  openMainChat: () => navigation.navigate({ base: '', routePath: pagePaths.chat }),
   statusOf: error => error instanceof ApiError ? error.status : undefined,
   isAppId: id => appIdPattern.test(id),
   readPageContext,

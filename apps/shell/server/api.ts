@@ -165,7 +165,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     observedKey?: string;
     lease: ReturnType<ReturnType<typeof createProjectTools>['openPreviewView']>;
     stopWatching: () => void;
-    notify?: () => void; disconnect?: () => void; expiry?: NodeJS.Timeout;
+    change: string; notify?: () => void; disconnect?: () => void; expiry?: NodeJS.Timeout;
   };
   const previewViews = new Map<string, PreviewConnection>();
   const repairs = createPreviewRepairs();
@@ -173,7 +173,10 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
 
   const previewObservation = (id: string, windowId?: string) => observePreview(previewViews.values(), id, windowId);
   const notifyWorkspace = (id: string) => {
-    for (const view of previewViews.values()) if (view.id === id) view.notify?.();
+    for (const view of previewViews.values()) if (view.id === id) {
+      view.change = randomUUID();
+      view.notify?.();
+    }
   };
   const [plugins, guidanceSeed] = await Promise.all([bindPlugins(dataDir, pluginSurfaceHandlers), seedJenziGuidance({ dataDir, guideDirectory }).catch(() => {
     console.warn('[Jenzi] Local guidance is unavailable. Chat and workspace tools are still available.');
@@ -339,7 +342,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     if (view && (view.id !== id || view.windowId !== windowId)) return;
     if (!view) {
       if (previewViews.size >= 24) return;
-      view = { id, windowId, errors: [], offers: new Map(), lease: projects.openPreviewView(id), stopWatching: projects.watchSource(id) };
+      view = { id, windowId, change: randomUUID(), errors: [], offers: new Map(), lease: projects.openPreviewView(id), stopWatching: projects.watchSource(id) };
       previewViews.set(viewId, view);
     }
     return view;
@@ -642,6 +645,13 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       pageContext: windowId ? turnPageContext(input.pageContext) : null, preferSubagents: !repair && input.preferSubagents !== false,
       previewRepair: repair?.turn };
     const attachmentRunId = randomUUID();
+    if (admitted && !id && threadId && replyId) {
+      scope.onCreated = appId => {
+        // The app already exists. A failed link must never invite a second creation.
+        try { history.runs.linkCreation(operator.id, threadId, replyId, appId); }
+        catch (error) { reporter.record({ error, step: 'Link app creation chat', operation: 'jenzi.chat' }); }
+      };
+    }
     if (windowId && onWindowEvent) {
       const emit = (event: WindowEvent) => onWindowEvent(event.type === 'confirmation' ? { ...event, replyId } : event);
       scope.onConfirm = workspaceConfirmation(windowId, signal, emit, { scope, replyId });
@@ -1101,12 +1111,13 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
             }
             if (item.topic === 'preview' && viewId) {
               const connection = previewConnection(id, viewId, windowId);
-              if (connection) return watchView(viewId, connection, () => send('changed'));
+              if (connection) return watchView(viewId, connection, () => send(connection.change));
             }
             throw new BadRequest('Invalid workspace subscription.');
           }, () => openToolStream(response, signal));
         }
         const { tool, input: value } = body;
+        if (tool === 'chat.creation' && !browserAction) return json(response, 403, { error: 'Use the app chat.' });
         const input = object(value);
         if (typeof tool === 'string' && /^(workspace|design)\./.test(tool)
           && typeof input.id === 'string' && appIdPattern.test(input.id)) failedApp = input.id;

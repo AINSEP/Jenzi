@@ -16,6 +16,7 @@ export interface ChatDockPorts extends ConfirmationTransport {
   watchApprovals: (appId: string, receive: (reviews: Extract<WindowEvent, { type: 'confirmation' }>[]) => void) => () => void;
   createPortal: (children: ReactNode, target: Element) => ReactNode;
   openCode: (appId: string, citation: CodeCitation) => void;
+  openMainChat: () => void;
   statusOf: (error: unknown) => number | undefined;
   isAppId: (id: string) => boolean;
   readPageContext: () => unknown;

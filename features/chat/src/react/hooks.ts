@@ -345,6 +345,24 @@ export function rememberAppChat({ appId, threadId }: { appId: string; threadId: 
   try { createLastConversationStore({ scope: 'jenzi:' + appId }).write(threadId); } catch { /* storage unavailable */ }
 }
 
+/** Keep the original transcript in main chat. Only the explicit link switches scopes. */
+export function useCreationChat(appId: string | undefined, ports: ChatDockPorts) {
+  const [target, setTarget] = useState<{ appId: string; threadId: string }>();
+  useEffect(() => {
+    if (!appId) return;
+    const controller = new AbortController();
+    void ports.invoke('chat.creation', { appId }, controller.signal).then(result => {
+      if (!controller.signal.aborted && result) setTarget({ appId, threadId: result.threadId });
+    }, () => { /* An unavailable link must not block this app's chat. */ });
+    return () => controller.abort();
+  }, [appId, ports]);
+  if (!target || target.appId !== appId) return;
+  return () => {
+    rememberAppChat({ appId: 'agent', threadId: target.threadId });
+    ports.openMainChat();
+  };
+}
+
 /** Poll the other apps' chats only while a chat surface (docked or full page) is on screen. */
 function useRecentAppChats(invoke: ChatInvoke, enabled: boolean) {
   const [recent, setRecent] = useState<RecentChat[]>([]);

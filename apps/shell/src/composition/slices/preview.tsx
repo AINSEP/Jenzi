@@ -19,8 +19,14 @@ export const previewHost: PreviewHost = {
   subscribeChanges(id, viewId, onChange) {
     const nativeWindow = window.jenziPreview && window.location.pathname === livePreviewRoute
       ? new URLSearchParams(window.location.search).get('previewWindow') : undefined;
+    let seen: string | undefined;
     return subscribeWorkspace({ topic: 'preview', id, viewId,
-      windowId: nativeWindow && appIdPattern.test(nativeWindow) ? nativeWindow : shellWindowId() }, onChange);
+      windowId: nativeWindow && appIdPattern.test(nativeWindow) ? nativeWindow : shellWindowId() }, change => {
+      // Joining a different tab replaces the stream, not this preview.
+      if (typeof change !== 'string' || change === seen) return;
+      seen = change;
+      onChange();
+    });
   },
   render: (id, viewId, signal) => invoke('workspace.preview', { id, viewId }, signal),
   shown: input => invoke('workspace.preview_shown', input),

@@ -24,7 +24,7 @@ import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import '@jini-ai/chat/react/styles/chat-settings.css';
 import { InlineConfirmation, ToolConfirmationCard } from './tool-confirmation';
 import { useConfirmationOffer } from './approval-hooks';
-import { bindScopedThread, type AppChatLinks, type DraftTarget, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useNewChatAction, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
+import { bindScopedThread, type AppChatLinks, type DraftTarget, useCreationChat, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useNewChatAction, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
 import { createRuntimeAccess } from './runtime-inventory';
 import { UnsupportedAgents } from './unsupported-agents';
 import { isDesktop, createNativeFolderPickerDeps, useScopedFolderDrop } from './folders';
@@ -89,12 +89,14 @@ function useDockChatPane(options: UseChatPaneOptions) {
 }
 
 function ChatScopeHeader() {
-  const { appId, title, chats } = useDockHost();
+  const { appId, title, chats, ports } = useDockHost();
+  const openCreation = useCreationChat(appId, ports);
   const { start, failed } = useNewChatAction(chats);
   const scope = appId ? `App: ${title}` : 'Jenzi';
   return <>
     <div className="jenzi-chat-scope" role="group" aria-label="Chat scope">
       <strong title={scope}>{scope}</strong>
+      {openCreation && <button type="button" onClick={openCreation}>Creation chat</button>}
       <button type="button" disabled={!!chats.opening} onClick={start}>
         <RemixIcon name="add-line" size={15} />New chat
       </button>

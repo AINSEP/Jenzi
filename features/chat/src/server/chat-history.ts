@@ -31,6 +31,9 @@ function openDatabase(dataDir: string) {
       fingerprint TEXT NOT NULL, status TEXT NOT NULL, seq INTEGER NOT NULL DEFAULT 0,
       UNIQUE(owner, scope, thread, replyId)
     );
+    CREATE TABLE IF NOT EXISTS jenzi_chat_creations (
+      appId TEXT PRIMARY KEY, runId TEXT NOT NULL REFERENCES jenzi_chat_runs(runId) ON DELETE CASCADE
+    );
     CREATE TABLE IF NOT EXISTS jenzi_chat_run_frames (
       runId TEXT NOT NULL REFERENCES jenzi_chat_runs(runId) ON DELETE CASCADE,
       seq INTEGER NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (runId, seq)
@@ -122,6 +125,11 @@ export function createChatHistory(dataDir: string, readApp: (id: string) => Prom
   }
   const runs = {
     lookup, byId, frames, events,
+    linkCreation(owner: string, thread: string, replyId: string, appId: string) {
+      const run = lookup({ owner, thread, replyId, scope: 'agent' });
+      if (!run || run.status !== 'running') throw invalidInput('The creation turn is no longer active.');
+      database().prepare('INSERT INTO jenzi_chat_creations (appId, runId) VALUES (?, ?)').run(appId, run.runId);
+    },
     claim(key: Parameters<typeof lookup>[0], fingerprint: string, agentId?: string) {
       return transaction(db => {
         const existing = lookup(key);
@@ -185,6 +193,12 @@ export function createChatHistory(dataDir: string, readApp: (id: string) => Prom
     const store = createSqliteChatStore({ kernel, scope: { scopeId, ownerKind: 'user', ownerId: owner }, clock: { nowMs: Date.now } });
     switch (tool) {
       case 'chat.list': return store.list();
+      case 'chat.creation': {
+        if (!appId) throw invalidInput('Choose an app first.');
+        const row = db.prepare(`SELECT r.thread FROM jenzi_chat_creations a JOIN jenzi_chat_runs r ON r.runId = a.runId
+          WHERE a.appId = ? AND r.owner = ? AND r.scope = 'agent'`).get(appId, owner);
+        return row ? { threadId: String(row.thread) } : null;
+      }
       case 'chat.create': return store.create({ id: randomUUID() });
       case 'chat.messages': {
         const conversationId = chatId(input.id);
