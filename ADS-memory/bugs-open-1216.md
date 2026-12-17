@@ -66,3 +66,12 @@ Fixes:
 
 ## 25. App URLs use the raw id instead of a readable name (owner 12-16, small)
 Example: /secrets?app=2aab7f79-7b20-41f4-931b-e6fa6f9ec08f. Apps have no URL slug, and app.json stores only the id. Give each app a unique slug made from its name (for example `?app=pass-around`, with `-2` added on a clash) and keep it fixed when the app is renamed. Links with the old id must keep working. Use Jini's slug helper if it has one (check Jini/CAPABILITIES.md) rather than writing a new one. Not the same as bug 2, which is the Expo slug in app.json. Small: batch it with other fixes, no job of its own.
+
+## 26. Undo history misses files the assistant writes with shell commands (live QA 12-16, Pass Around 2aab7f79)
+The build turn's Diff lists 32 files and none of the 16 asset files (5 .jpg files and 11 `assets/card-back-N.ts` chunks). turns.jsonl never recorded them, so undoing the build would leave them behind. Related to copies item 2 (Jini's native tool_use receipt capture).
+
+## 27. Images are treated as unable to reach the phone (live QA 12-16)
+While building Pass Around, the assistant said "Jenzi only carries text files to the phone". It base64-encoded each JPG into about 62KB `assets/*-N.ts` chunks. Cause not confirmed: either the guidance or tool results tell it this, or phone sync really drops binary files. Expected: an Expo app uses `require('./assets/x.jpg')` and Metro serves the image. Failing test first: an Expo app with a .jpg asset bundles and shows it in the phone preview. Media library (item 9) depends on this.
+
+## 28. An app built from the main chat starts with an empty app chat (UX, live QA 12-16)
+The build conversation stays in the main Jenzi chat only. The app's chat says "What do you want to build?". Carry a summary or link of the build conversation into the app's chat.
