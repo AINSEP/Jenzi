@@ -38,14 +38,31 @@ test("undo an AI turn without losing the owner's board edit", { timeout: 150_000
   assert.deepEqual([firstMove.x, secondMove.x], [60, 550]);
 
   const tab = await page('/design?app=' + id + '&board=' + boardId);
+  // The Save button stays visible while the async mutation is in flight.
+  const submit = async (button, tool, fields) => {
+    const [response] = await Promise.all([
+      tab.waitForResponse(response => {
+        const request = response.request();
+        if (request.method() !== 'POST' || !response.url().endsWith('/api/tools/call')) return false;
+        const body = request.postDataJSON();
+        return body.tool === tool && body.input.id === id && body.input.boardId === boardId
+          && Object.entries(fields).every(([key, value]) => body.input[key] === value);
+      }),
+      button.click(),
+    ]);
+    assert.equal(response.status(), 200, await response.text());
+  };
   await tab.getByLabel('Selected screen').selectOption(three.id);
-  await tab.getByRole('spinbutton', { name: 'X', exact: true }).fill('1040');
-  await tab.getByRole('button', { name: 'Save screen' }).click();
-  await tab.getByRole('button', { name: 'Save screen' }).waitFor();
+  const editor = tab.locator('form').filter({ has: tab.locator('input[name="title"][value="Screen three"]') });
+  const x = editor.getByRole('spinbutton', { name: 'X', exact: true });
+  assert.equal(await x.inputValue(), String(three.x));
+  await x.fill('1040');
+  await submit(editor.getByRole('button', { name: 'Save screen' }), 'design.screen.update',
+    { screenId: three.id, revision: three.revision, x: 1040 });
   const before = await readBoard();
   assert.equal(before.screens.find(screen => screen.id === three.id).x, 1040);
   await tab.getByText('History', { exact: true }).click({ timeout: 12_000 });
-  await tab.getByRole('button', { name: 'Undo AI turn' }).click();
+  await submit(tab.getByRole('button', { name: 'Undo AI turn' }), 'design.undo_turn', { turnId: before.turns[0].turnId });
   await tab.getByText('Turn undone.', { exact: true }).waitFor();
   const after = await readBoard();
   assert.equal(after.revision, before.revision + 1);
