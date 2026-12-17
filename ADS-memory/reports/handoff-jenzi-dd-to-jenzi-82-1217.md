@@ -35,3 +35,8 @@ The owner asked jenzi-82 to read the jenzi-dd transcript, check every owner requ
 - Jenzi dev server: task bt5ttspd7 (owned by jenzi-dd, so it dies when jenzi-dd is shut down; restart with `npm run dev` from the Jenzi root). It serves 127.0.0.1:5410.
 - Waker btrjp9ryu (inflight check every 10 minutes) also dies with jenzi-dd.
 - A stray qa3-kuinetic-card.png sits at the repo root. Don't commit it.
+
+## jenzi-82 verification (2026-12-17)
+I checked all 58 owner messages in the transcript. The list above holds up. One more item:
+14. **The Pass Around Reverse button doesn't play the tween backwards** (owner 12-17 00:49). It was never logged or fixed. It's now bug 37 in ADS-memory/bugs-open-1216.md.
+The owner's message "fix this where you rolled your own bullshit instead of using jini's" (19:44) is in the transcript, so it's a direct owner go for items 1 and 2. The other copies Jenzi made of Jini's code are in ADS-memory/reports/hand-rolled-vs-jini-1217.md (c8530b7).
