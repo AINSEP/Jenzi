@@ -22,13 +22,17 @@ export function subscribeWorkspace(request: Request, receive: (value: unknown) =
       worker.onerror = fallback;
       port.onmessage = ({ data }: MessageEvent<Update | null>) => {
         if (!data) return fallback();
-        if (data.key === subscription.key) receive(data.value);
+        if (data.key === subscription.key) {
+          if (data.cursor !== undefined) Object.assign(subscription, { after: data.cursor });
+          receive(data.value);
+        }
       };
       stop = () => {
         worker.onerror = null;
         port.onmessage = null;
+        // The peer detaches this subscription and closes the port. Closing
+        // here could discard the final message during a bfcache transition.
         port.postMessage(null);
-        port.close();
       };
       port.postMessage(subscription);
     } catch { fallback(); }

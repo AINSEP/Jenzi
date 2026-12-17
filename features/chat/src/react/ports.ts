@@ -13,6 +13,7 @@ export type ConfirmationTransport = {
 type LaunchPolicy = NativeToolPolicyInput & { nativeCapabilities: NativeCapabilities };
 
 export interface ChatDockPorts extends ConfirmationTransport {
+  watchApprovals: (appId: string, receive: (reviews: Extract<WindowEvent, { type: 'confirmation' }>[]) => void) => () => void;
   createPortal: (children: ReactNode, target: Element) => ReactNode;
   openCode: (appId: string, citation: CodeCitation) => void;
   statusOf: (error: unknown) => number | undefined;

@@ -12,6 +12,7 @@ import { navigation } from '../../app/hooks';
 import { stepPageHistory } from '../../app/history.hooks';
 import { readPageContext } from '../../app/page-context';
 import { ApiError, invoke, shellWindowId } from '../../shared/api';
+import { subscribeWorkspace } from '../../shared/workspace-events';
 import { appIdPattern, type AgentReply } from '../../shared/contracts';
 import { useAssistantDockResult } from './chat.hooks';
 import { displayedLaunchOptions, nativeLaunchOptions, supportsMultiAgent } from '../../shared/engine-policy';
@@ -22,6 +23,9 @@ export { DockKit } from '@jenzi/chat/react';
 const transport = { invoke, shellWindowId };
 const ports: ChatDockPorts = {
   ...transport,
+  watchApprovals: (id, receive) => subscribeWorkspace({ topic: 'approvals', id }, data => {
+    if (Array.isArray(data)) receive(data);
+  }),
   createPortal,
   openCode: (id, citation) => navigation.navigate({ base: '', routePath: codeCitationPath(id, citation) }),
   statusOf: error => error instanceof ApiError ? error.status : undefined,

@@ -66,29 +66,65 @@ function inlineChoice({ token, card, packageChoice }: Offer, transport: Confirma
   };
 }
 
-/** Keep answer rights out of persisted messages. Each reply drains its own queue in arrival order. */
-export function useConfirmationOffer(transport: ConfirmationTransport) {
-  const [offers, setOffers] = useState<Offer[]>([]);
-  const close = useCallback((token: string) => setOffers(current => current.filter(item => item.token !== token)), []);
+// A sibling can have the dock closed, another thread selected, or no chat at all.
+// Move the same review out of the transcript when the owning row isn't mounted.
+function useVisibleReplies(offers: Offer[], open: boolean) {
+  const [attached, setAttached] = useState<string[]>([]);
+  useLayoutEffect(() => {
+    if (!offers.length || !open) return;
+    const update = () => {
+      const ids = offers.map(item => item.replyId).filter(id => document.querySelector(
+        '[data-agent-element="chat-transcript"] [data-message-id="' + CSS.escape(id) + '"]'));
+      setAttached(last => ids.length === last.length && ids.every((id, i) => last[i] === id) ? last : ids);
+    };
+    update();
+    const observer = new MutationObserver(update);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [offers, open]);
+  return attached;
+}
+
+/** Merge the initiating stream with app snapshots. Neither lives in chat history. */
+export function useConfirmationOffer(transport: ChatDockPorts, appId: string | undefined, open: boolean) {
+  const [local, setLocal] = useState<Offer[]>([]);
+  const [shared, setShared] = useState<Offer[]>([]);
+  const close = useCallback((token: string) => {
+    setLocal(rows => rows.filter(item => item.token !== token));
+    setShared(rows => rows.filter(item => item.token !== token));
+  }, []);
+  useLayoutEffect(() => {
+    if (!appId) return;
+    const stop = transport.watchApprovals(appId, snapshot => {
+      setShared(snapshot.filter((item): item is Offer => !!item.html && !!item.replyId));
+    });
+    const clear = () => { setShared([]); setLocal([]); };
+    window.addEventListener('pagehide', clear);
+    return () => { stop(); window.removeEventListener('pagehide', clear); };
+  }, [transport, appId]);
   const onConfirmation = useCallback((event: Event) => {
     const { html, token, replyId } = event;
     if (!html) return close(token);
     if (!replyId) return;
-    setOffers(current => current.some(item => item.token === token) ? current : [...current, { ...event, html, replyId }]);
+    setLocal(current => current.some(item => item.token === token) ? current : [...current, { ...event, html, replyId }]);
   }, [close]);
+  const offers = useMemo(() => [...new Map([...shared, ...local].map(row => [row.token, row])).values()], [local, shared]);
+  const attached = useVisibleReplies(offers, open);
   return useMemo(() => {
     const cards: Record<string, ApprovalCardProps[]> = {};
     const documents: Offer[] = [];
+    const pending: { offer: Offer; choice?: ApprovalCardProps }[] = [];
     const active = new Set<string>();
     for (const offer of offers) {
       if (active.has(offer.replyId)) continue;
       active.add(offer.replyId);
       const choice = inlineChoice(offer, transport, close);
-      if (choice) cards[offer.replyId] = [choice];
+      if (!open || !attached.includes(offer.replyId)) pending.push({ offer, choice });
+      else if (choice) cards[offer.replyId] = [choice];
       else documents.push(offer);
     }
-    return { onConfirmation, cards, documents, close };
-  }, [offers, transport, onConfirmation, close]);
+    return { onConfirmation, cards, documents, pending, close };
+  }, [offers, transport, onConfirmation, close, open, attached]);
 }
 
 function formAnswer(params: { name?: string; arguments?: Record<string, unknown> } | undefined,

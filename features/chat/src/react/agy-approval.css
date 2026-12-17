@@ -16,6 +16,22 @@ dialog.jenzi-tool-confirmation::backdrop { background: var(--overlay); }
   margin-block: .75rem;
 }
 
+.jenzi-app-reviews {
+  position: fixed;
+  inset: auto 1rem 1rem auto;
+  z-index: 90;
+  box-sizing: border-box;
+  width: min(30rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: var(--shadow-md);
+}
+.jenzi-app-reviews .jini-approval-card,
 .jini-chat-pane .jini-approval-card {
   min-width: 0;
   margin-block: .75rem;

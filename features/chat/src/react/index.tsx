@@ -14,7 +14,7 @@ import { conversationTitleForDisplay, formatActivityClock, isTerminalRunStatus, 
 import { citationLabel } from '../workspace-citations.ts';
 import { useCitationChips } from './citation-hooks';
 import {
-  ChatSettingsDialog, ConversationTitle, JiniChatProvider, ChatSurfacesProvider, createDaemonAttachmentUploader,
+  ApprovalCard, ChatSettingsDialog, ConversationTitle, JiniChatProvider, ChatSurfacesProvider, createDaemonAttachmentUploader,
   createExtEventRendererRegistry, useChatSettingsDialog, useT, type ChatSurfaces,
 } from '@jini-ai/chat/react';
 import { ChatPane, type ChatPaneProps, type UseChatPaneOptions } from '@jini-ai/chat/react/chat-pane';
@@ -22,7 +22,7 @@ import { RemixIcon } from '@jini-ai/ui';
 import { Button } from '@jini-ai/ui-kit/react';
 import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import '@jini-ai/chat/react/styles/chat-settings.css';
-import { InlineConfirmation } from './tool-confirmation';
+import { InlineConfirmation, ToolConfirmationCard } from './tool-confirmation';
 import { useConfirmationOffer } from './approval-hooks';
 import { bindScopedThread, type AppChatLinks, type DraftTarget, useDockPreferences, useEngineSelection, useFullDockTitleTooltip, useNewChatAction, useScopedChatPane, useScopedTransport, type SendPreviewRepair } from './hooks';
 import { createRuntimeAccess } from './runtime-inventory';
@@ -203,7 +203,7 @@ export function bindChatDock(ports: ChatDockPorts) {
   };
 
   const fullPermissions = { enabled: true, canEdit: false, nativeToolPolicy: nativeLaunchOptions, onChange: noop,
-    unavailableReason: 'Use Multi-agent in the dock settings to control subagents. Other local CLI permissions are fixed.', capabilities: Object.entries(nativeLaunchOptions.nativeCapabilities)
+    unavailableReason: 'Jenzi keeps app tools scoped to this chat. Personal connectors, shell commands and native subagents stay off.', capabilities: Object.entries(nativeLaunchOptions.nativeCapabilities)
       .map(([key, enabled]) => {
         const [label, description] = permissionLabels[key as keyof typeof permissionLabels];
         return { key, enabled, label, description };
@@ -339,7 +339,7 @@ export function bindChatDock(ports: ChatDockPorts) {
         useWiredAssistantSubagentsSettings: ({ mode, agentId }) => {
           const { preferences, engine } = useDockHost();
           return { tooltipKey: mode === 'local-cli' && supportsMultiAgent(agentId, engine.selected)
-            && preferences.runtime.preferences.preferSubagents ? 'Multi-agent is on' : null };
+            && preferences.runtime.preferences.preferSubagents ? 'Multi-agent is preferred. Native subagents stay off in Jenzi.' : null };
         },
       },
       deps: {
@@ -364,7 +364,7 @@ export function bindChatDock(ports: ChatDockPorts) {
     const preferences = useDockPreferences();
     const engine = useEngineSelection(ports.execution, runtimeAccess);
     const byokConnected = ports.execution.useCredentialConnected(engine.executionConfig, engine.setExecutionConfig);
-    const approvals = useConfirmationOffer(ports);
+    const approvals = useConfirmationOffer(ports, app?.id, open);
     const transport = useScopedTransport({ ports, config: { appId: app?.id, chats, executionMode: engine.executionConfig.mode, configLoaded: engine.configLoaded,
       runtimeAccess, unsupportedReason: engine.unavailable?.reason,
       replyLength: preferences.runtime.preferences.replyLength, preferSubagents: preferences.runtime.preferences.preferSubagents,
@@ -372,6 +372,14 @@ export function bindChatDock(ports: ChatDockPorts) {
     return <DockHost.Provider value={{ ports, title: app?.name ?? 'Assistant', appId: app?.id, open, close, page, chats, preferences, engine, transport, byokConnected, repairSender, draftTarget, approvals }}>
       <ChatSurfacesProvider surfaces={surfaces}>
         <BoundAssistantDock principalId="jenzi-operator" query={null} useConversationDeepLink={noop} />
+        {!!approvals.pending.length && ports.createPortal(
+          <section className="jenzi-app-reviews" aria-label="Pending approvals">
+            <strong>{app?.name ?? 'Jenzi'}</strong>
+            {approvals.pending.map(({ offer, choice }) => choice
+              ? <ApprovalCard key={offer.token} {...choice} />
+              : <ToolConfirmationCard key={offer.token} {...offer} inline transport={ports}
+                  onClose={() => approvals.close(offer.token)} />)}
+          </section>, document.body)}
       </ChatSurfacesProvider>
     </DockHost.Provider>;
   };

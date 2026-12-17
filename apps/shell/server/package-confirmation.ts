@@ -67,7 +67,7 @@ export function createPackageChoices(ttlMs: number) {
     const token = tickets.mint({ principalId, question });
     const redeem = (selections: string[]) => tickets.redeem({ ticket: token, principalId, params: { selections } });
     return {
-      token, html: () => render(question, offer.registry, { token, windowId }),
+      token, html: (recipient = windowId) => render(question, offer.registry, { token, windowId: recipient }),
       answer(input: Record<string, unknown>) {
         const decision = selection(question, input);
         if (!redeem(decision.selections)) throw new BadRequest('This package request expired or was already answered.');
