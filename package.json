@@ -18,7 +18,8 @@
   },
   "pnpm": {
     "patchedDependencies": {
-      "@jini-ai/chat@0.7.20": "patches/@jini-ai__chat@0.7.20.patch"
+      "@jini-ai/chat@0.7.20": "patches/@jini-ai__chat@0.7.20.patch",
+      "@jini-ai/vibecoding@0.7.12": "patches/@jini-ai__vibecoding@0.7.12.patch"
     },
     "overrides": {
       "@jini-ai/protocol": "0.7.20",

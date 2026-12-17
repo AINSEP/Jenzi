@@ -26,6 +26,9 @@ patchedDependencies:
   '@jini-ai/chat@0.7.20':
     hash: vmgn4vyfc2xf466lx4nfsggwue
     path: patches/@jini-ai__chat@0.7.20.patch
+  '@jini-ai/vibecoding@0.7.12':
+    hash: jferdpudsztimh4le72op6tb54
+    path: patches/@jini-ai__vibecoding@0.7.12.patch
 
 importers:
 
@@ -195,7 +198,7 @@ importers:
         version: 0.7.12(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@jini-ai/vibecoding':
         specifier: 0.7.12
-        version: 0.7.12(react@19.3.0)
+        version: 0.7.12(patch_hash=jferdpudsztimh4le72op6tb54)(react@19.3.0)
       '@jini-ai/voice':
         specifier: 0.7.20
         version: 0.7.20(electron@43.8.13)(react@19.3.0)
@@ -5917,7 +5920,7 @@ snapshots:
       react: 19.3.0
       react-dom: 19.3.0(react@19.3.0)
 
-  '@jini-ai/vibecoding@0.7.12(react@19.3.0)':
+  '@jini-ai/vibecoding@0.7.12(patch_hash=jferdpudsztimh4le72op6tb54)(react@19.3.0)':
     dependencies:
       '@jini-ai/core': 0.7.23
       parse5: 7.3.0
