@@ -99,3 +99,15 @@ test('approval to trash an identically named app identifies which app before the
   assert.equal(turn.approvals, 1);
   assert.equal((await apps()).length, 2);
 });
+
+test('an app chat cannot present or execute a Trash request for its sibling', timeout, async t => {
+  const { fx, first, second, apps } = await duplicates(t);
+  const turn = await fx.turn([{ toolId: 'apps.trash', input: { id: second.id } }], first.id, {
+    // The wrong workspace must be rejected before a card can be offered.
+    onApproval: () => 'approve',
+  });
+  assert.equal(turn.approvals, 0);
+  assert.equal(turn.results[0].isError, true);
+  assert.deepEqual(new Set((await apps()).map(app => app.id)), new Set([first.id, second.id]));
+  assert.deepEqual((await fx.call('trash.list', {})).items, []);
+});
