@@ -43,3 +43,16 @@ Each fix: failing test first, 5 Whys with a Root: line, no local tsc (tsrs + sco
 - "Through Jenzi: start Metro" failed after 40s: `The Android bundle did not compile: Unable to resolve module fs from qa-data/expo/sdk-58.1.1/node_modules/expo-build-properties/build/android.js`. expo-build-properties is a build-time config plugin and must never reach the app bundle. Suspect the shared SDK module resolution (8113786) or bundledNativeModules.json listing it. Plain Expo on the same runner bundled fine, and Liquid Glass rendered ("OK: Liquid Glass live (API true)", NativeTabs glass bar).
 - Also: the plain-Expo Maestro steps for the glass screens took their screenshots, then timed out (4 min each). That's a flow or timeout problem in phone-qa, not the app.
 - Failing test first: stage the probe app through Jenzi and bundle it for iOS and Android; expect no config-plugin module in the bundle.
+
+## 22. The phone dev panel never shows in a browser tab (found 12-16 by live QA)
+`PhoneDev` (devices, Reload, inspector, perf monitor, dev menu, console, "send to assistant") renders only when the server returns a `sessionId`. The server returns one only for the desktop window, because `phoneOwner` needs the `x-jenzi-session` header, which only desktop.mjs:226 adds (api.ts:1095-1130). The owner uses Jenzi at http://127.0.0.1:5410 in a browser as well, and saw only the QR code and "Stop phone preview".
+Expected: the window that started the phone preview owns the panel, whether that's the desktop app or a local browser tab.
+Failing test first: start the phone preview from a browser page and expect the dev controls.
+
+## 23. The assistant asks in plain text instead of showing an approval card for packages (found 12-16)
+In Dead Signal's chat, "add date-fns and zustand, ask me first" got a reply asking for approval in plain text. No inline approval card appeared, although 43449f6 and d4e9511 added one card for many packages. The package request tool wasn't called until the user said yes in text.
+Expected: the assistant calls the package request tool straight away, and the card is the question.
+Failing AI-task test first: the user asks for two packages and the run ends with one pending approval card listing both.
+
+## 24. No "clear cache" phone control (owner expected one, 12-16)
+The phone panel has Reload, Element inspector, Performance monitor, Open dev menu and Open dev tools. Clearing the cache works only as an assistant restart (8a80f8a). Add a "Restart and clear cache" button next to Reload.
