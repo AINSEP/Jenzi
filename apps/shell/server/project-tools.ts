@@ -43,6 +43,7 @@ import { createProjects, isSourcePath, maxSourceBytes } from './projects.ts';
 import { phoneLogsResult, phoneRuntimeErrors } from './phone-logs.ts';
 import { offlineTodoFiles, phoneSwitch } from './starter.ts';
 import { whileToolRuns } from './turn-limit.ts';
+import { reviewTool } from './tool-approval.ts';
 
 export class BadRequest extends Error {}
 
@@ -1133,6 +1134,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     const memory = readMemorySnapshot ? [bindMemoryReadTool(readMemorySnapshot, scopeOf, principalId)] : [];
     const storeTools = fixtureStatus ? [fixtureStatus(scopeOf, principalId)] : [];
     return [logs, ...storeTools, ...memory, ...settings, ...integrationTools, ...entryTools, ...toolIds.map(catalogEntry).map<ToolRegistration>(({ tool, capability }) => {
+      // Shipping plans and package selection own their own review inside callFromAgent.
+      const review = tool !== 'shipping.push' && tool !== 'shipping.publish' && tool !== 'workspace.add_package' &&
+        (tool === 'workspace.terminal' || needsApproval(isDesignTool(tool) ? [designCapabilities[tool].risk] : effects[tool]));
       const scoped = (runId: string) => {
         const scope = scopeOf({ runId });
         return scope && availableIn(tool, Boolean(scope.workspace)) ? scope : null;
@@ -1147,9 +1151,6 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
             ] } },
           } : capability.inputSchema,
           readOnly: capability.risk === 'read', inputExample: capability.inputExample,
-          // Shipping and package selection require their own window-bound review inside the handler.
-          requiresConfirmation: tool !== 'shipping.push' && tool !== 'shipping.publish' && tool !== 'workspace.add_package' &&
-            (tool === 'workspace.terminal' || needsApproval(isDesignTool(tool) ? [designCapabilities[tool].risk] : effects[tool])),
           // A package request can spend 90s waiting for the owner and another 90s in npm.
           // A share can wait for Metro startup and both native bundle checks.
           // Test review and npm already have separate deadlines. A shared descriptor timer cuts into the runner's budget.
@@ -1187,13 +1188,18 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
           }
           return 'allow';
         } },
-        handler: async context => {
+        handler: async (context, options) => {
           const { run, input, signal } = context;
           const scope = scoped(run.id);
           if (!scope) throw new BadRequest('Tool unavailable in this chat.');
           const app = scope.workspace;
           return whileToolRuns(scope.onToolActivity, async () => observability.withApp(app && { appId: app.id, revision: app.snapshot.revision.revisionId }, async () => {
             try {
+              if (review) {
+                await reviewTool(tool, context, options, scope, confirmation);
+                signal.throwIfAborted();
+                if (scoped(run.id) !== scope) throw new ToolInputError({ message: 'This chat is no longer active. Request a new review.' });
+              }
               return await (isSkillsTool(tool) ? skillsTools.execute(tool, context) : callFromAgent(tool, object(input), scope, signal));
             } catch (error) {
               if (error instanceof BadRequest || error instanceof FacesManifestError || error instanceof ExpoSetupRequired) {

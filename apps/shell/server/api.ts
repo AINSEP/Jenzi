@@ -30,6 +30,7 @@ import { createObservability, type MemoryPreviews, type ReadMemorySnapshot } fro
 import { createObservabilityRoutes } from './composition/observability-routes.ts';
 import { staleCode, isShippingTool, watchSourcePushReceipt, type ShippingTransport } from './composition/slices/shipping.ts';
 import { BadRequest, createProjectTools, isLocalModelSelection, object, string, type AgentToolScope } from './project-tools.ts';
+import { ApprovalExpired } from './tool-approval.ts';
 import { createPackageChoices } from './package-confirmation.ts';
 import { createWorkspaceApprovals } from './workspace-approvals.ts';
 import { expoApprovalDocument, hasExpoCopy } from './expo-approval.ts';
@@ -109,7 +110,7 @@ async function ownerDecision(signal: AbortSignal, deadline: AbortSignal,
   if (answer.confirmed) return 'confirm' as const;
   if (answer.reason === 'declined') return 'deny' as const;
   if (answer.reason === 'expired' || (deadline.aborted && signal.reason === deadline.reason)) {
-    throw new BadRequest('Approval expired without an answer. Request a new review.');
+    throw new ApprovalExpired();
   }
   throw new BadRequest('Approval was interrupted. Request a new review.');
 }
