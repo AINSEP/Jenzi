@@ -65,7 +65,9 @@ export function createAndroidPhone(share: Share, run?: AndroidPhoneRun) {
     const state: State = sessions.get(live.signal) ?? { targets: [], busy: false };
     if (state.busy) throw new ToolInputError({ message: 'Wait for the current Android action to finish.' });
     const chosen = state.targets.find(item => item.id === target);
-    if (action !== 'list' && !chosen) throw select();
+    if (action !== 'list' && !chosen) throw new ToolInputError({
+      message: 'Choose an Android phone from the current list in Preview. Real iPhones are not supported by Android controls. For iPhone preview logs and screenshots, use the Expo bridge.',
+    });
     if (action === 'disconnect') {
       if (state.active?.target !== target) throw select();
       delete state.active;
