@@ -120,6 +120,7 @@ export const parity = {
   'apps.create': { tool: 'apps.create' },
   'apps.rename': { tool: 'workspace.rename_app' },
   'chat.list': chat,
+  'chat.creation': chat,
   'chat.file_links': chat,
   'chat.recent': chat,
   'chat.create': chat,

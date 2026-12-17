@@ -568,7 +568,9 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       history.dispatch('chat.list', { appId: id }), execution.load(),
     ]);
     signal.throwIfAborted();
-    if (!Array.isArray(threads) || !threads.some(thread => thread.id === threadId)) throw new BadRequest('Open the current app chat first.');
+    if (!Array.isArray(threads) || !threads.some(thread => 'id' in thread && thread.id === threadId)) {
+      throw new BadRequest('Open the current app chat first.');
+    }
     if (input.requestedMode !== committed.mode) throw new BadRequest('The execution mode changed. Refresh and try again.');
     // Resolve once, including the provider credential. Another window can
     // commit a different picker value between the click and this admission.
