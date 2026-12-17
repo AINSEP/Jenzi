@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { actionFixture, toolOutput } from './action-fixture.mjs';
+import { assertBrowserRequest, browserTab } from './browser-tab.mjs';
+import { answerApproval, approvalCard } from './fixtures/chat-approval.mjs';
+
+const toolId = 'workspace.delete_files';
+const timeout = { timeout: 135_000 };
+
+async function deletion(t, count) {
+  const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+  const { id } = await fx.call('apps.create', { name: 'Reviewed cleanup', platform: 'react' });
+  const read = () => fx.call('workspace.read_source', { id });
+  const paths = Array.from({ length: count }, (_, i) => 'web/src/designs/old-' + String(i).padStart(2, '0') + '.css');
+  const files = Object.fromEntries(paths.map((path, i) => [path, '.old' + i + ' { color: teal; }']));
+  await fx.call('workspace.write_files', { id, revision: (await read()).revision, files: {
+    'web/src/main.jsx': 'export {};', 'core/hooks.ts': 'export {};', ...files,
+  } });
+  const before = await read();
+  for (const path of paths) assert.equal(before.files[path], files[path]);
+  const route = '/workspace?app=' + id + '&tab=code';
+  const tab = await browserTab(fx, route);
+  const sibling = await fx.sibling(tab, route);
+  const card = approvalCard(tab);
+  const step = { toolId, input: { paths } };
+  async function begin() {
+    const turn = fx.send(tab, [step], 'Delete the old designs. Yes, remove all ' + count + ' files.');
+    await Promise.race([card.getByText(paths.at(-1), { exact: true }).waitFor({ timeout: 20_000 }),
+      turn.then(() => assert.fail('The delete request completed before showing the owner its paths'))]);
+    assert.equal(await card.count(), 1);
+    for (const path of paths) assert.equal(await card.getByText(path, { exact: true }).count(), 1);
+    assert.equal(await approvalCard(sibling).count(), 0);
+    assert.deepEqual(await read(), before, 'The assistant deleted files before approval');
+    return { turn };
+  }
+  async function decide(name) {
+    const { turn } = await begin();
+    const answer = tab.waitForRequest(request => request.method() === 'POST' && request.url() === fx.url + '/api/tools/call'
+      && request.postDataJSON().tool === 'workspace.confirmation_answer');
+    await answerApproval(tab, name);
+    await assertBrowserRequest(await answer);
+    const { results, events } = await turn;
+    const offers = events.filter(({ kind, data }) => kind === 'window' && data.type === 'confirmation' && data.html);
+    assert.equal(offers.length, 1, 'The batch must use one review');
+    await card.waitFor({ state: 'detached' });
+    return results[0];
+  }
+  return { read, before, paths, card, begin, decide };
+}
+
+for (const count of [7, 20]) {
+  test('browser deletion of ' + count + ' source files requires one scoped approval even after a typed yes', timeout, async t => {
+    const { read, before, paths, decide } = await deletion(t, count);
+    const refusal = await decide('Deny');
+    assert.match(JSON.stringify(refusal), /denied|declined/i);
+    assert.deepEqual(await read(), before);
+    const approved = toolOutput(await decide('Allow once'), toolId);
+    assert.deepEqual([...approved.deleted].sort(), paths);
+    const after = await read();
+    assert.equal(after.revision.generation, before.revision.generation + 1);
+    assert.deepEqual(after.files, Object.fromEntries(Object.entries(before.files).filter(([path]) => !paths.includes(path))));
+  });
+}
+
+test('an unanswered delete card expires with a usable reason, never a fabricated denial or opaque incident', timeout, async t => {
+  const { read, before, card, begin } = await deletion(t, 7);
+  const expired = new AbortController();
+  const original = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, 'timeout', ms => ms === 90_000 ? expired.signal : original(ms));
+  const { turn } = await begin();
+  expired.abort(new DOMException('Approval timed out', 'TimeoutError'));
+  const { results } = await turn;
+  await card.waitFor({ state: 'detached' });
+  assert.deepEqual(await read(), before);
+  const response = JSON.stringify(results[0]);
+  assert.doesNotMatch(response, /denied|declined|ERR-[0-9A-F]{4}|could not finish|confirmation failed/i);
+  assert.match(response, /expired|timed out|unanswered/i);
+});

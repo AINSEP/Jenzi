@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { actionFixture, toolOutput } from './action-fixture.mjs';
+import { browserTab } from './browser-tab.mjs';
+import { phoneDev } from './fixtures/phone-dev.mjs';
+import { readQr } from './phone-preview.mjs';
+import { useFixturePorts } from './sandbox-shell.mjs';
+
+async function safeFailure(fx, result, expected) {
+  assert.equal(result.isError, true);
+  const message = result.content.filter(item => item.type === 'text').map(item => item.text).join('\n');
+  const incidents = await readFile(join(fx.profile, 'observability', 'incidents.jsonl'), 'utf8').catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+    return '';
+  });
+  for (const text of [message, incidents]) {
+    assert.ok(!text.includes(fx.profile) && !text.includes(fx.scratch), 'Leaked an absolute fixture path');
+    assert.ok(!/fixture-private-value|\/Users\/fixture-owner|data:image|iVBORw0KGgo/.test(text), 'Leaked private content');
+  }
+  assert.doesNotMatch(message, /ERR-0000-0000-0000-0000|tool could not finish/i);
+  assert.match(message, expected);
+  return message;
+}
+
+test('a delegated Both build failure identifies the missing import and preserves the prior revision',
+  { timeout: 105_000 }, async t => {
+    useFixturePorts(t, '5790-5799');
+    const fx = await actionFixture(t, { sandbox: true, previewListeners: true, selectFixtureModel: true,
+      scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT });
+    const tab = await browserTab(fx);
+    const read = { toolId: 'workspace.read', read: true, input: { includeRevision: true } };
+    const files = {
+      'core/ledger/hooks.ts': 'import { balance } from "./logic";\nexport const total = balance();\n',
+      'core/ledger/data.ts': 'export const token = "fixture-private-value";\n',
+      'web/src/App.tsx': 'import { total } from "../../core/ledger/hooks";\nexport function App(){return <p>{total}</p>}\n',
+    };
+    const { results: [created, before, failure, after] } = await fx.send(tab, [
+      { toolId: 'apps.create', input: { name: 'Lunch ledger', platform: 'linked' } }, read,
+      { toolId: 'workspace.write_files', input: { files } }, read,
+    ], 'Create Lunch ledger and save the batch, then check its revision.');
+    const { id } = toolOutput(created, 'apps.create');
+    const initial = toolOutput(before, 'workspace.read').revision;
+    assert.ok(initial?.revisionId);
+    assert.deepEqual(toolOutput(after, 'workspace.read').revision, initial);
+    const saved = await fx.call('workspace.read_source', { id });
+    assert.deepEqual(saved.revision, initial);
+    assert.ok(!Object.hasOwn(saved.files, 'core/ledger/data.ts'));
+    const message = await safeFailure(fx, failure, /\.\/logic/);
+    assert.match(message, /core\/ledger\/hooks\.ts/);
+    assert.match(message, /import|resolv|module|not found/i);
+  });
+
+test('an unavailable delegated phone design capture explains setup without displacing another phone',
+  { timeout: 90_000 }, async t => {
+    const fx = await phoneDev(t, { browser: true });
+    const { port } = await fx.start();
+    const device = await fx.connect('ios');
+    const { id } = await fx.call('apps.create', { name: 'Other phone', platform: 'expo', phoneStarter: true });
+    const { id: boardId } = await fx.call('design.board.create', { id, title: 'Prototype' });
+    const tab = await fx.sibling(fx.tab, '/workspace?app=' + id + '&tab=code');
+    const ownerPage = fx.tab.url(), chatPage = tab.url();
+    const { results: [failure] } = await fx.send(tab, [
+      { toolId: 'design.preview.capture', input: { boardId, face: 'phone', name: 'Prototype' } },
+    ], 'Capture the phone face for this board without changing windows.');
+    assert.equal(fx.tab.url(), ownerPage);
+    assert.equal(tab.url(), chatPage);
+    assert.equal((await fx.launches()).length, 1);
+    assert.equal(Number((await readQr(fx.tab, 5000)).port), port);
+    assert.deepEqual(device.received, []);
+    assert.deepEqual((await fx.call('design.board.open', { id, boardId })).assets, []);
+    // The Mobile SDK is installed, but the linked web-capture dependencies are absent.
+    const message = await safeFailure(fx, failure, /expo|phone|mobile/i);
+    assert.match(message, /download|install|approval|setup|set up|dependencies/i);
+  });
