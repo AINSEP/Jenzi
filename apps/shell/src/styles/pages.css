@@ -154,6 +154,8 @@
 }
 .jenzi-secrets .jini-secret-toggle:is(:hover:not(:disabled), :focus-visible) { color: var(--accent-text); }
 .jenzi-secrets .jini-secret-toggle:focus-visible { outline-offset: -5px; }
+.jenzi-secret-tokens form { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
+.jenzi-secret-tokens form .jini-field { align-self: stretch; }
 .jenzi-secrets .jini-secret-toggle:disabled { opacity: .5; cursor: not-allowed; }
 :is(.jenzi-trash, .jenzi-secrets) .jini-toolbar {
   display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap;
