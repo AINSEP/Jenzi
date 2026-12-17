@@ -2,7 +2,7 @@ import { backup, DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { redactSecrets, ToolInputError } from '@jini-ai/core';
-import type { SaveExternalMcpServerInput } from '@jini-ai/core/contracts/hosted-mcp';
+import type { ExternalMcpServerRepoPort, SaveExternalMcpServerInput } from '@jini-ai/core/contracts/hosted-mcp';
 import type { SqliteClient } from '@jini-ai/core/contracts/storage';
 import { VaultError, type VaultMeta } from '@jini-ai/core/contracts/vault';
 import { sqliteKernel } from '@jini-ai/db/kernel/sqlite';
@@ -43,7 +43,7 @@ export class McpEndpointUnavailable extends ToolInputError {
   constructor() { super({ message: 'Could not reach the MCP server. Check the URL and that the server accepts anonymous connections.' }); }
 }
 
-function openRepository(dataDir: string, testOrigin?: string) {
+function openRepository(dataDir: string, testOrigin?: string): { repo: ExternalMcpServerRepoPort; close: () => void } {
   const connect = mcpHttpSession(testOrigin);
   async function verify(url: string | null) {
     if (!url) throw new ExternalMcpValidationError('Enter the MCP server URL.', 'url');
