@@ -39,6 +39,31 @@ for (const leave of ['Code', 'another page', 'close tab']) {
   });
 }
 
+test('reloading Preview reattaches the browser to the same Metro and connected phone until the owner stops it', timeout, async t => {
+  const fx = await phoneDev(t, { browser: true });
+  const { port } = await fx.start();
+  const phone = await fx.connect('ios');
+  const [{ pid }] = await fx.launches();
+  const device = fx.panel.getByRole('button', { name: /Birch.*iOS/i });
+  await device.waitFor({ timeout: 10_000 });
+  await fx.tab.reload({ waitUntil: 'domcontentloaded' });
+  assert.equal(Number((await readQr(fx.tab, 15_000)).port), port);
+  const stop = fx.panel.getByRole('button', { name: 'Stop phone preview', exact: true });
+  await stop.waitFor({ timeout: 5000 });
+  await device.waitFor({ timeout: 10_000 });
+  assert.deepEqual((await fx.launches()).map(run => run.pid), [pid]);
+  assert.equal(await (await status(port)).text(), 'packager-status:running');
+  // A cached QR cannot deliver a command to the original, still-open phone socket.
+  await fx.panel.getByRole('button', { name: 'Open dev menu', exact: true }).click();
+  const deadline = Date.now() + 5000;
+  while (!phone.received.length && Date.now() < deadline) await delay(50);
+  assert.deepEqual(phone.received.map(frame => frame.method), ['devMenu']);
+  await stop.click();
+  await expectRelease(phone, pid);
+  await qr(fx.tab).waitFor({ state: 'hidden', timeout: 5000 });
+  await assert.rejects(status(port), error => error.cause?.code === 'ECONNREFUSED');
+});
+
 test('a second browser app identifies the busy phone preview and waits for an explicit owner stop', timeout, async t => {
   const fx = await phoneDev(t, { browser: true });
   const { port } = await fx.start();
