@@ -17,6 +17,9 @@
     "jenzi:boundaries:ci": "node development/scripts/boundaries.mjs --check-baseline"
   },
   "pnpm": {
+    "patchedDependencies": {
+      "@jini-ai/chat@0.7.20": "patches/@jini-ai__chat@0.7.20.patch"
+    },
     "overrides": {
       "@jini-ai/protocol": "0.7.20",
       "react": "19.3.0",

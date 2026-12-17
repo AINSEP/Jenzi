@@ -549,7 +549,7 @@ test('Reloading app Secrets keeps the selected app in the next assistant turn.',
 });
 
 test('Shared chat renders a level-four heading instead of raw Markdown markers',
-  { timeout: 90_000, todo: 'The shared Jini renderer only recognizes levels 1–3' }, async t => {
+  { timeout: 90_000 }, async t => {
   const f = await journey(t);
   const caller = await f.page('/agent-chat', { waitUntil: 'domcontentloaded' });
   await f.send(caller, [], 'Fixture markdown depth');
