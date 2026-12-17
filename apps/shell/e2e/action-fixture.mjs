@@ -91,7 +91,7 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
   }
   const session = { url: shell.url, sessionHeaders: () => shell.sessionHeaders() };
   const { request, call } = shellTools(session);
-  async function page(route = '/agent-chat', navigationOptions) {
+  async function page(route = '/agent-chat', navigationOptions, prepareContext) {
     browser ??= await launchChromium();
     const context = await browser.newContext({ viewport: { width: 1440, height: 950 } });
     if (repoLocal) await context.route('**/*', route => {
@@ -103,7 +103,8 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
         Number(url.port) >= Number(previewRange[1]) && Number(url.port) <= Number(previewRange[2])) return route.fallback();
       return route.abort();
     });
-    await bindShellSession(context, session);
+    if (prepareContext) await prepareContext(context);
+    else await bindShellSession(context, session);
     const tab = await context.newPage();
     if (selectFixtureModel) {
       // Same deterministic inventory as the AI Providers browser fixture. Agent replies
