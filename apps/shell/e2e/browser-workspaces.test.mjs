@@ -82,6 +82,31 @@ test('a stalled user save before start leaves a recoverable message across reloa
   assert.equal((await fx.call('agent.reply.status', { id, threadId, replyId: starts[0].replyId })).status, 'succeeded');
 });
 
+test('a disconnected browser backs off while following the same run and recovers without resending', timeout, async t => {
+  const fx = await actionFixture(t, scope);
+  const [{ tab }] = await workspaces(fx, 1);
+  const attempts = [];
+  const starts = [];
+  await tab.route('**/api/tools/call', route => {
+    const { tool, input } = route.request().postDataJSON();
+    if (tool === 'agent.reply.start') starts.push(input);
+    if (tool === 'agent.reply.follow') {
+      attempts.push({ runId: input.runId, at: performance.now() });
+      if (attempts.length <= 4) return route.abort('connectionrefused');
+    }
+    return route.fallback();
+  });
+  const { events } = await fx.send(tab, [], 'Describe this app after a temporary connection interruption.');
+  assert.equal(starts.length, 1);
+  assert.equal(attempts.length, 5);
+  assert.ok(attempts[0].runId && attempts.every(row => row.runId === attempts[0].runId));
+  assert.equal(events.filter(row => row.kind === 'end').length, 1);
+  const delays = attempts.slice(1).map((row, i) => Math.round(row.at - attempts[i].at));
+  t.diagnostic(JSON.stringify({ followRetryMs: delays }));
+  // A constant 300 ms loop generates about 600 failing requests in three minutes.
+  assert.ok(delays[3] >= 1000 && delays[3] > delays[0], 'Repeated refusals must slow reconnect attempts');
+});
+
 test('simultaneous browser apps.open effects land only in the calling tabs and leave the launcher window alone', timeout, async t => {
   const fx = await actionFixture(t, scope);
   const owner = await fx.page('/agent-chat');

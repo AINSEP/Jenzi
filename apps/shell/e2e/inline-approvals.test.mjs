@@ -98,6 +98,8 @@ test('a rejected approval post followed by card expiry never reports an owner de
     const calls = await recordNpm(fx.scratch);
     const { id } = await fx.call('apps.create', { name: 'Interrupted approval', platform: 'react' });
     const tab = await browserTab(fx, '/workspace?app=' + id + '&tab=code');
+    const sibling = await fx.sibling(tab, '/secrets?app=' + id);
+    const pending = sibling.locator('iframe[title="Confirm action"]');
     // Control just the owner-card deadline. The real HTTP guard, choice store and AI bridge run normally.
     const expire = new AbortController();
     const timeout = AbortSignal.timeout.bind(AbortSignal);
@@ -110,9 +112,13 @@ test('a rejected approval post followed by card expiry never reports an owner de
     assert.equal(response.request().postDataJSON().input.decision, 'approve');
     assert.equal(response.status(), 403);
     await tab.locator(transcript).getByRole('alert').first().waitFor();
-    expire.abort(new DOMException('Approval timed out', 'TimeoutError'));
+    try {
+      await pending.contentFrame().getByRole('button', { name: 'Approve', exact: true }).click({ trial: true, timeout: 12_000 });
+    } finally { expire.abort(new DOMException('Approval timed out', 'TimeoutError')); }
     const { results } = await card.turn;
     await card.frames.waitFor({ state: 'detached' });
+    await pending.waitFor({ state: 'detached', timeout: 12_000 });
+    assert.equal((await fx.request(answer, response.request().postDataJSON().input)).status, 400);
     const result = JSON.stringify(results[0]);
     assert.doesNotMatch(result, /denied|declined|refused/i);
     assert.match(result, /expired|timed out|cancelled|canceled|interrupted|unavailable|unanswered/i);

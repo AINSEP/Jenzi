@@ -22,6 +22,7 @@ async function deletion(t, count) {
   const tab = await browserTab(fx, route);
   const sibling = await fx.sibling(tab, route);
   const card = approvalCard(tab);
+  const siblingCard = sibling.locator('[data-card-id]');
   const step = { toolId, input: { paths } };
   async function begin() {
     const turn = fx.send(tab, [step], 'Delete the old designs. Yes, remove all ' + count + ' files.');
@@ -29,7 +30,9 @@ async function deletion(t, count) {
       turn.then(() => assert.fail('The delete request completed before showing the owner its paths'))]);
     assert.equal(await card.count(), 1);
     for (const path of paths) assert.equal(await card.getByText(path, { exact: true }).count(), 1);
-    assert.equal(await approvalCard(sibling).count(), 0);
+    await siblingCard.getByText(paths.at(-1), { exact: true }).waitFor({ timeout: 12_000 });
+    assert.equal(await siblingCard.count(), 1);
+    for (const path of paths) assert.equal(await siblingCard.getByText(path, { exact: true }).count(), 1);
     assert.deepEqual(await read(), before, 'The assistant deleted files before approval');
     return { turn };
   }
@@ -43,9 +46,10 @@ async function deletion(t, count) {
     const offers = events.filter(({ kind, data }) => kind === 'window' && data.type === 'confirmation' && data.html);
     assert.equal(offers.length, 1, 'The batch must use one review');
     await card.waitFor({ state: 'detached' });
+    await siblingCard.waitFor({ state: 'detached', timeout: 12_000 });
     return results[0];
   }
-  return { read, before, paths, card, begin, decide };
+  return { read, before, paths, card, siblingCard, begin, decide };
 }
 
 for (const count of [7, 20]) {
@@ -63,7 +67,7 @@ for (const count of [7, 20]) {
 }
 
 test('an unanswered delete card expires with a usable reason, never a fabricated denial or opaque incident', timeout, async t => {
-  const { read, before, card, begin } = await deletion(t, 7);
+  const { read, before, card, siblingCard, begin } = await deletion(t, 7);
   const expired = new AbortController();
   const original = AbortSignal.timeout.bind(AbortSignal);
   t.mock.method(AbortSignal, 'timeout', ms => ms === 90_000 ? expired.signal : original(ms));
@@ -71,6 +75,7 @@ test('an unanswered delete card expires with a usable reason, never a fabricated
   expired.abort(new DOMException('Approval timed out', 'TimeoutError'));
   const { results } = await turn;
   await card.waitFor({ state: 'detached' });
+  await siblingCard.waitFor({ state: 'detached', timeout: 12_000 });
   assert.deepEqual(await read(), before);
   const response = JSON.stringify(results[0]);
   assert.doesNotMatch(response, /denied|declined|ERR-[0-9A-F]{4}|could not finish|confirmation failed/i);

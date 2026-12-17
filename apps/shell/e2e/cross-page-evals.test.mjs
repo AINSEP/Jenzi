@@ -97,7 +97,7 @@ async function journey(t, github) {
     });
     const noObserverApproval = async () => {
       assert.equal(observer.url(), fx.url + observerRoute, 'Agent actions must not navigate the observer');
-      assert.equal(await activeCard(observer).count(), 0, 'Only the caller may see an inline approval');
+      assert.equal(await activeCard(observer).count(), 0, 'An observer outside the app must not see its approvals');
       assert.equal(await observer.locator('iframe[title="Confirm action"]').count(), 0);
       assert.equal(await observer.getByRole('dialog', { name: 'Confirm action' }).count(), 0);
     };

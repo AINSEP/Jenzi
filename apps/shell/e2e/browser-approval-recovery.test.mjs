@@ -96,7 +96,7 @@ for (const lost of ['start', 'follow', 'answer']) {
       if (lost === 'follow') {
         await ready(tab, replyId);
         sibling = await fx.sibling(tab, '/apps');
-        // A second window following the same run must never receive this tab's approval.
+        // The /apps list has no bound app. Reading a run cannot subscribe that page to an app's approvals.
         await sibling.evaluate(async input => {
           const response = await fetch('/api/tools/call', { method: 'POST',
             headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
