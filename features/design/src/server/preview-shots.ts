@@ -10,6 +10,7 @@ import { Readable } from 'node:stream';
 export type PreviewTarget = {
   windowId?: string; revision: string; screen?: string; phoneHtml?: string; current: () => Promise<boolean>;
 };
+export type PreviewRenderer = (input: { snapshot: Buffer; phoneHtml?: string; screen?: string; signal: AbortSignal }) => Promise<Buffer>;
 type Job = { requestId: string; id: string; boardId: string; name: string; claim?: string; saving?: true;
   signal: AbortSignal; target?: PreviewTarget; result?: ReferenceImage | string };
 type Add = (id: string, boardId: string, name: string, request: BodyStream, signal: AbortSignal) => Promise<ReferenceImage | undefined>;
@@ -62,20 +63,24 @@ export function createPreviewShots(store: ReturnType<typeof createBoardStore>, a
       }
       return null;
     },
-    async complete(requestId: string, viewId: string, request: BodyStream, signal = new AbortController().signal) {
+    async complete(requestId: string, viewId: string, request: BodyStream, signal = new AbortController().signal, render?: PreviewRenderer) {
       const job = jobs.get(store.designId(requestId, 'capture'));
       if (!job || job.claim !== store.designId(viewId, 'view') || job.result || job.saving) return;
       job.saving = true;
       try {
         // A save or cancelled turn during the upload must not attach obsolete pixels to the board.
-        const bytes = await boundedBody(request, maxReferenceBytes);
+        const active = AbortSignal.any([signal, job.signal]);
+        const snapshot = await boundedBody(request, maxReferenceBytes);
+        active.throwIfAborted();
+        // Resolve the mobile document only from the claimed job, never from browser input.
+        if (render && (!job.target || !jobs.has(requestId) || !await job.target.current())) invalid('The preview source changed. Capture again.');
+        const bytes = render ? await render({ snapshot, phoneHtml: job.target?.phoneHtml, screen: job.target?.screen, signal: active }) : snapshot;
         if (job.target?.phoneHtml) {
           const image = imageHeader(bytes);
           if (image.mimeType !== 'image/png' || image.width !== 390 || image.height !== 844) invalid('Expected a 390 × 844 Expo web PNG.');
         }
         if (job.target && !await job.target.current()) invalid('The preview source changed. Capture again.');
         if (!jobs.has(requestId)) return;
-        const active = AbortSignal.any([signal, job.signal]);
         active.throwIfAborted();
         job.result = await add(job.id, job.boardId, job.name, Readable.from([bytes]), active) ?? 'The board changed before the screenshot was saved.';
       }

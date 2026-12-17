@@ -1,3 +1,5 @@
+import { previewSnapshot } from './preview-snapshot.mjs';
+
 export const previewRuntimeEvent = 'jenzi:preview-runtime-error';
 export const maxPreviewErrorLength = 500;
 export const previewRenderFailureMessage = 'Preview could not render';
@@ -22,8 +24,9 @@ export function redactPreviewMessage(text, limit) {
  * @param {(value: string, limit: number) => string} clean
  * @param {number} limit
  * @param {string} renderMessage
+ * @param {typeof previewSnapshot} snapshot
  */
-function installReporter(type, clean, limit, renderMessage) {
+function installReporter(type, clean, limit, renderMessage, snapshot) {
   // Only the embedding shell can request an app-defined hash route. Never click controls or visit another origin.
   window.addEventListener('message', event => {
     if (event.source !== window.parent || event.data?.type !== 'jenzi:preview-shot' || !event.ports[0]) return;
@@ -34,7 +37,11 @@ function installReporter(type, clean, limit, renderMessage) {
     const ready = () => {
       const view = document.querySelector(screen ? '[data-jenzi-screen="' + screen + '"]' : '#root');
       if (view?.getClientRects().length && view.childNodes.length && getComputedStyle(view).visibility === 'visible') {
-        requestAnimationFrame(() => event.ports[0].postMessage('ready'));
+        requestAnimationFrame(() => {
+          if (!event.data.snapshot) return event.ports[0].postMessage('ready');
+          try { event.ports[0].postMessage({ nodes: snapshot() }); }
+          catch { event.ports[0].postMessage('unavailable'); }
+        });
       } else if (Date.now() < until) setTimeout(ready, 50);
     };
     requestAnimationFrame(ready);
@@ -72,4 +79,4 @@ function installReporter(type, clean, limit, renderMessage) {
 
 export const previewErrorScript = '(' + installReporter.toString() + ')(' +
   JSON.stringify(previewRuntimeEvent) + ', ' + redactPreviewMessage.toString() + ', ' + maxPreviewErrorLength +
-  ', ' + JSON.stringify(previewRenderFailureMessage) + ');';
+  ', ' + JSON.stringify(previewRenderFailureMessage) + ', ' + previewSnapshot.toString() + ');';
