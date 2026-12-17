@@ -808,6 +808,35 @@ async function holdChatResponse(t, page, tool, matches = () => true) {
   };
 }
 
+test('New chat hides the previous reply while opening and cannot carry a stale fragment into the first turn',
+  { timeout: 45_000 }, async t => {
+    const fragment = 'Old Echo Relay marker -rn';
+    const { page, id, legacyId } = await workspace(t, {
+      messages: [user('Old dashboard plan'), assistant(fragment)], setupPage: stubInventory,
+    });
+    const panel = dock(page);
+    const old = panel.getByText(fragment, { exact: true });
+    await visible(old);
+    const pending = await holdChatResponse(t, page, 'chat.create');
+    await panel.getByRole('group', { name: 'Chat scope' }).getByRole('button', { name: 'New chat', exact: true }).click();
+    await pending.arrived;
+    try {
+      await old.waitFor({ state: 'hidden', timeout: 3000 });
+      assert.equal(await panel.getByPlaceholder('Message Jenzi…').isEditable(), false);
+    } finally { await pending.release(); }
+    const second = await until(() => active(page), value => value && value !== legacyId, 'The new chat did not open');
+    assert.equal(await panel.getByPlaceholder('Message Jenzi…').inputValue(), '');
+    const prompt = 'Start the fresh planning session';
+    const request = await send(page, prompt);
+    assert.equal(request.threadId, second);
+    assert.doesNotMatch(request.prompt, /Old Echo Relay|Old dashboard plan/);
+    await visible(panel.getByText('Fixture engine replied.', { exact: true }));
+    assert.equal(await old.count(), 0);
+    const transcript = thread => call('chat.messages', { id: thread, appId: id }).then(response => response.json());
+    assert.deepEqual((await transcript(second)).map(row => row.content), [prompt, 'Fixture engine replied.']);
+    assert.deepEqual((await transcript(legacyId)).map(row => row.content), ['Old dashboard plan', fragment]);
+  });
+
 test('the dock cannot send from the old thread while New chat is pending', { timeout: 30_000 }, async t => {
   const { page } = await workspace(t, { setupPage: stubInventory });
   const first = await send(page, 'Fixture original thread');

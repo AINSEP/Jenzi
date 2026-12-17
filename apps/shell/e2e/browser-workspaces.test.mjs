@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { assertBrowserRequest, browserTab } from './browser-tab.mjs';
+import { appLink } from './fixtures/app-link.mjs';
 
 const timeout = { timeout: 100_000 };
 const scope = { scratchRoot: process.env.JENZI_TEST_SCRATCH_ROOT, sandbox: true, selectFixtureModel: true };
@@ -107,7 +108,7 @@ test('a disconnected browser backs off while following the same run and recovers
   assert.ok(delays[3] >= 1000 && delays[3] > delays[0], 'Repeated refusals must slow reconnect attempts');
 });
 
-test('simultaneous browser apps.open effects land only in the calling tabs and leave the launcher window alone', timeout, async t => {
+test('simultaneous apps.open links never move a tab and only the owner can follow one from its calling chat', timeout, async t => {
   const fx = await actionFixture(t, scope);
   const owner = await fx.page('/agent-chat');
   const original = owner.url();
@@ -133,13 +134,25 @@ test('simultaneous browser apps.open effects land only in the calling tabs and l
     await Promise.all(responses.map(row => assertBrowserRequest(row.request())));
   } finally { await writeFile(join(fx.scratch, gate), ''); }
   const completed = await turns;
+  const links = [];
   for (const [index, { tab, id }] of rows.entries()) {
     const expected = '/workspace?app=' + id + '&tab=' + (index === 0 ? 'preview' : 'diff');
     const { results, events } = completed[index];
     assert.equal(toolOutput(results[0], 'apps.open').route, expected);
-    const routes = events.filter(event => event.kind === 'window' && event.data.type === 'navigate');
-    assert.deepEqual(routes.map(event => event.data.route), [expected]);
+    const link = await appLink(tab, events, fx.url + workspace(id), expected);
+    assert.equal(await link.evaluate(node => node.closest('[data-message-id]').dataset.messageId),
+      responses[index].request().postDataJSON().input.replyId);
+    assert.match(await link.innerText(), index === 0 ? /Preview/i : /Diff/i);
+    for (const other of [rows[1 - index].tab, owner]) {
+      assert.equal(await other.locator('[data-agent-element="chat-transcript"] a[href="' + expected + '"]').count(), 0);
+    }
+    await tab.getByRole('tabpanel', { name: 'Code' }).waitFor({ timeout: 8000 });
+    links.push({ tab, link, expected });
+  }
+  for (const [index, { tab, link, expected }] of links.entries()) {
+    await link.click();
     await tab.waitForURL(fx.url + expected, { timeout: 8000 });
+    if (index === 0) assert.equal(rows[1].tab.url(), fx.url + workspace(rows[1].id));
   }
   assert.equal(owner.url(), original);
   assert.deepEqual(navigations, []);
