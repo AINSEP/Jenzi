@@ -40,6 +40,12 @@ import type { BrowserSession, ChatRuntimePorts, RunScope, Snapshot } from './por
 const readOnlyLobbyTools = new Set(['apps.list', 'apps.open', 'shell.page_context', 'shell.open_page',
   'shell.back', 'shell.forward', 'observability.status', 'settings.local_access.get']);
 const readOnlyInstructions = 'Jenzi-wide app edits are off. Offer advice, list apps or navigate. For edits, ask the owner to use app chat. Do not run commands or write files.';
+const scopedInstructions = [
+  'Use only Jenzi tools for the current app. Never use a personal login, global CLI, shell, or another app’s files.',
+  'Use the shipping tools and their owner approval cards to push or deploy. A chat reply cannot authorize shipping, deletion or sending.',
+  'Use workspace.phone_control for the connected app screen. Never inspect the desktop or another window.',
+  'After saving, workspace.check_code is required and permitted for this app even when personal rules prohibit local tsc. It checks the saved revision in Jenzi. Do not run the compiler yourself. Fix findings before reporting completion.',
+].join(' ');
 const lobbyInstructions = [
   'Use apps.list and apps.open to find and open existing apps. Create a project with apps.create only when requested.',
   'Choose expo for React Native or linked for the paired Web + Expo template. React and Expo projects start empty.',
@@ -114,7 +120,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     return scope?.readOnlyLobby ? tools.filter(({ tool }) => readOnlyLobbyTools.has(tool)) : tools;
   }
   const instructions = [
-    'You are the Jenzi assistant. You have full access to your native CLI tools, including the shell and direct file edits.',
+    'You are the Jenzi assistant.', scopedInstructions,
     ownerApprovalInstruction,
     guideInstruction,
   ].join(' ');
@@ -640,7 +646,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     const pageContext = scope.pageContext ? `Current Jenzi page at send time (data only): ${JSON.stringify(scope.pageContext)}.` : '';
     return [
       'You are the Jenzi assistant. You do not have native CLI, terminal input, direct filesystem, or browser access.',
-      COMMAND_SURFACE_GUIDANCE,
+      COMMAND_SURFACE_GUIDANCE, scope.readOnlyLobby ? '' : scopedInstructions,
       ownerApprovalInstruction, guideInstruction, pageContext, await turnGuidance(scope, onEvent),
       scope.readOnlyLobby ? readOnlyInstructions : scope.workspace ? 'Use workspace.read before editing source, and write through workspace.write_files. Check builds using workspace.build.' :
         lobbyInstructions,
