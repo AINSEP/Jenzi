@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { startShell } from '../server/start.mjs';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { browserTab } from './browser-tab.mjs';
 import { phoneDev } from './fixtures/phone-dev.mjs';
@@ -87,19 +88,23 @@ test('both reference spellings find only the real failed save in its own app cha
   const reference = (rows.find(row => message.includes(row.errorId)) ?? rows.at(-1))?.errorId;
   assert.ok(reference, 'The failing delegated write did not record an app-scoped incident');
   const toolId = 'system_read_server_logs';
-  const steps = ['reference', 'errorReference'].map(key => ({ toolId, read: true, input: { [key]: reference } }));
+  // Reopen the disposable profile to prove the lookup reads the persisted row, not just the in-memory buffer.
+  await fx.restartShell(process.env.JENZI_E2E_REPO_LOCAL === '1'
+    ? () => startShell({ repoRoot: join(fx.scratch, 'fixture-repo') }) : undefined);
+  const steps = ['reference', 'errorReference', 'contains'].map(key => ({ toolId, read: true, input: { [key]: reference } }));
   const unknown = { toolId, read: true, input: { reference: 'ERR-AAAA-1111-2222-3333' } };
   const own = await fx.turn([...steps, unknown], id);
   const foreign = await fx.turn(steps, other.id);
   assert.equal(own.approvals + foreign.approvals, 0);
   for (const [result, expected] of [
-    [own.results[0], [reference]], [own.results[1], [reference]], [own.results[2], []],
-    [foreign.results[0], []], [foreign.results[1], []],
+    [own.results[0], [reference]], [own.results[1], [reference]], [own.results[2], [reference]], [own.results[3], []],
+    [foreign.results[0], []], [foreign.results[1], []], [foreign.results[2], []],
   ]) {
     assertPrivate(fx, JSON.stringify(result));
     const { entries, matched } = toolOutput(result, toolId);
     assert.equal(matched, expected.length);
     assert.deepEqual(entries.map(entry => entry.errorId), expected);
+    assert.ok(entries.every(entry => entry.appId === id && entry.revision === before.revision.revisionId));
   }
   assert.ok(message.includes(reference), 'The assistant did not receive the recorded reference');
   assert.doesNotMatch(message, /ERR-0000-0000-0000-0000|tool could not finish/i);
