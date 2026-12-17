@@ -13,6 +13,11 @@ const toolId = 'workspace.android_phone';
 const wait = { timeout: 8000 };
 const timeout = { timeout: 100_000 };
 const control = (region, name) => region.getByRole('button', { name, exact: true });
+function unsupportedIPhone(reply) {
+  assert.match(reply, /real iPhones? (?:are|is) not supported/i);
+  assert.match(reply, /Expo bridge/i);
+  assert.doesNotMatch(reply, /physical-iphone|_adb-tls-connect/i);
+}
 
 async function setup(t, browser) {
   const driver = androidDriver();
@@ -53,7 +58,9 @@ test('locked browser pairs only the chosen wireless Android with this Expo sessi
   const before = calls.length;
   for (const change of [{}, { sessionId: randomUUID() }, { target: serial }, { target: 'physical-iphone' },
     { action: 'open', url: 'exp://attacker.invalid:5555' }, { action: 'shell', command: 'date' }]) {
-    assert.ok(!(await fx.request(toolId, { ...input, ...change })).ok);
+    const response = await fx.request(toolId, { ...input, ...change });
+    assert.ok(!response.ok);
+    if (change.target === 'physical-iphone') unsupportedIPhone((await response.json()).error);
   }
   assert.equal(calls.length, before, 'Unapproved or forged targets must be rejected before invoking adb');
   const opened = await click('Open in Expo Go');
@@ -85,9 +92,13 @@ test('locked browser pairs only the chosen wireless Android with this Expo sessi
 
 test('desktop and app assistant use the same approved Android and Agent Door gestures, scoped logs and screenshot', timeout, async t => {
   const { fx, click, calls, state, flows } = await setup(t, false);
+  state.serial = 'adb-fixture-S908U-paired._adb-tls-connect._tcp';
+  state.model = 'SM-S908U';
   const listed = await click('List Android phones');
   const { sessionId } = listed.request().postDataJSON().input;
-  const [{ id: target }] = (await listed.json()).devices;
+  const [{ id: target, name }] = (await listed.json()).devices;
+  assert.equal(name, 'SM-S908U');
+  assert.notEqual(target, state.serial);
   assert.ok((await click('Open in Expo Go')).ok());
   const action = (action, args = {}) => ({ toolId, input: { action, sessionId, target, ...args } });
   const { results, events } = await fx.send(fx.tab, [
@@ -98,6 +109,8 @@ test('desktop and app assistant use the same approved Android and Agent Door ges
   ], 'Reopen my app on the paired Android phone and inspect the checkout.');
   const [list, open, tap, swipe, type, logs, shot] = results;
   assert.equal(toolOutput(list, toolId).devices[0].id, target);
+  assert.equal(toolOutput(list, toolId).devices[0].name, 'SM-S908U');
+  assert.ok(!JSON.stringify(results).includes(state.serial));
   for (const result of [open, tap, swipe, type]) assert.ok(!result.isError);
   assert.equal(calls.filter(args => args[4] === 'am').length, 2);
   assert.deepEqual(flows, [
@@ -112,16 +125,18 @@ test('desktop and app assistant use the same approved Android and Agent Door ges
   assert.ok(!JSON.stringify(events).includes(phonePng));
   const count = calls.length;
   const invalid = await fx.send(fx.tab, [action('open', { url: 'exp://wrong.invalid' }),
-    action('tap', { x: -5, y: 56 }), action('screenshot', { sessionId: randomUUID() }), action('screenshot', { target: serial })]);
+    action('tap', { x: -5, y: 56 }), action('screenshot', { sessionId: randomUUID() }), action('screenshot', { target: serial }),
+    action('screenshot', { target: state.serial }), action('screenshot', { target: 'physical-iphone' })]);
   for (const rejected of invalid.results) assert.ok(rejected.isError);
+  unsupportedIPhone(JSON.stringify(invalid.results.at(-1)));
   assert.equal(calls.length, count);
   state.maestro = false;
   const input = { id: fx.id, sessionId, target };
   await fx.call(toolId, { ...input, action: 'tap', x: 7, y: 9 });
   await fx.call(toolId, { ...input, action: 'type', text: 'some words' });
   assert.deepEqual(calls.filter(args => args[4] === 'input'), [
-    ['adb', '-s', serial, 'shell', 'input', 'tap', '7', '9'],
-    ['adb', '-s', serial, 'shell', 'input', 'text', 'some%swords'],
+    ['adb', '-s', state.serial, 'shell', 'input', 'tap', '7', '9'],
+    ['adb', '-s', state.serial, 'shell', 'input', 'text', 'some%swords'],
   ]);
   assert.ok(!(await fx.request(toolId, { ...input, action: 'type', text: 'oh; pwd' })).ok);
   assert.equal(calls.filter(args => args[4] === 'input').length, 2);

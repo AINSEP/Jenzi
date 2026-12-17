@@ -9,14 +9,14 @@ export const privateOutput = /192\.168\.1\.41|previous-run|other-process|other-t
 // adb output and generates its temporary Maestro flow for each gesture.
 export function androidDriver() {
   const calls = [], flows = [];
-  const state = { installed: true, foreground: 'host.exp.exponent', transport: 7, maestro: true };
+  const state = { installed: true, foreground: 'host.exp.exponent', transport: 7, maestro: true, serial, model: 'Atlas_Pixel' };
   const missing = binary => Object.assign(new Error(binary + ' not found'), { code: 'ENOENT' });
   async function run(binary, args, signal) {
     signal.throwIfAborted();
     calls.push([binary, ...args]);
     if (binary === 'maestro') {
       if (!state.maestro) throw missing(binary);
-      assert.deepEqual(args.slice(0, 3), ['--udid', serial, 'test']);
+      assert.deepEqual(args.slice(0, 3), ['--udid', state.serial, 'test']);
       const file = await readFile(args.at(-1), 'utf8');
       flows.push(JSON.parse(file.trim().split('\n').at(-1)));
       return Buffer.alloc(0);
@@ -25,12 +25,12 @@ export function androidDriver() {
     if (!state.installed) throw missing(binary);
     if (args.join(' ') === 'devices -l') return Buffer.from([
       'List of devices attached',
-      serial + ' device product:panther model:Atlas_Pixel transport_id:' + state.transport,
+      state.serial + ' device product:fixture model:' + state.model + ' transport_id:' + state.transport,
       '192.168.1.42:38231 offline model:Offline transport_id:8',
       '192.168.1.43:38123 unauthorized model:Denied transport_id:9',
       'emulator-5554 device model:Simulator transport_id:10',
     ].join('\n'));
-    assert.deepEqual(args.slice(0, 2), ['-s', serial]);
+    assert.deepEqual(args.slice(0, 2), ['-s', state.serial]);
     const command = args.slice(2).join(' ');
     if (command === 'shell pm list packages host.exp.exponent') return Buffer.from('package:host.exp.exponent\n');
     if (command.startsWith('shell am start ')) return Buffer.from('Starting: Intent\n');
