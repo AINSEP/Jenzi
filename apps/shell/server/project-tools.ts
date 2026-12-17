@@ -8,7 +8,7 @@ import { storeReadiness, type bindStorePublishing } from './composition/slices/s
 import { bindMemoryReadTool, memoryToolDefinition, type ReadMemorySnapshot, type ShellObservability } from './composition/observability.ts';
 import type { PreviewViewLease } from '../composition/preview-contract.ts';
 import { observabilityWorkspaceId } from './composition/observability-routes.ts';
-import { serverLogsAgentToolCatalog } from '@jini-ai/diagnostics/server-logs/agent-tools';
+import { delegatedFailure, incidentFilters, incidentTool } from './delegated-diagnostics.ts';
 import { buildServerLogsRegistrations } from '@jini-ai/diagnostics/server-logs/tool-registrations';
 import { executionToolCatalog, type ExecutionSettings } from './composition/slices/execution.ts';
 import { isSkillsTool, skillsCapabilities, skillsEffects, type SkillsManagementTools } from './composition/slices/skills.ts';
@@ -226,7 +226,7 @@ export const engineToolCatalog = (workspace: boolean, appEntries = false, deskto
   ...executionToolCatalog.map(domainCatalogEntry),
   ...integrationToolCatalog.map(domainCatalogEntry),
   ...(workspace && appEntries ? appEntryToolCatalog.map(domainCatalogEntry) : []),
-  ...serverLogsAgentToolCatalog.map(domainCatalogEntry),
+  domainCatalogEntry(incidentTool),
   ...(desktopMemory ? [domainCatalogEntry(memoryToolDefinition)] : []),
 ];
 
@@ -1073,13 +1073,15 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     });
     const logs: ToolRegistration = {
       ...published!,
-      descriptor: { ...published!.descriptor, description: 'Read redacted local incidents or search for an ERR reference. In app chat only the active app is visible. Lobby chat can read the whole installation. Read-only.' },
+      descriptor: { ...published!.descriptor, description: incidentTool.description, inputSchema: incidentTool.inputSchema },
       policy: { authorize: (input) => scopeOf({ runId: input.run.id }) && input.principal.id === principalId
         ? published!.policy.authorize(input) : 'deny' },
       handler: (input, options) => {
         const scope = scopeOf({ runId: input.run.id });
         if (!scope) throw new ToolInputError({ message: 'No active Jenzi chat.' });
-        return whileToolRuns(scope.onToolActivity, async () => readScope.run({ appId: scope.workspace?.id }, () => published!.handler(input, options)));
+        const filters = incidentFilters(object(input.input));
+        return whileToolRuns(scope.onToolActivity, async () => readScope.run({ appId: scope.workspace?.id },
+          () => published!.handler({ ...input, input: filters }, options)));
       },
     };
     const settings = execution.toolRegistrations(async ({ ctx, key, scope: level, value, reason }) => {
@@ -1189,14 +1191,20 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
           const { run, input, signal } = context;
           const scope = scoped(run.id);
           if (!scope) throw new BadRequest('Tool unavailable in this chat.');
-          try {
-            const app = scope.workspace;
-            return await whileToolRuns(scope.onToolActivity, async () => observability.withApp(app && { appId: app.id, revision: app.snapshot.revision.revisionId },
-              () => isSkillsTool(tool) ? skillsTools.execute(tool, context) : callFromAgent(tool, object(input), scope, signal)));
-          } catch (error) {
-            if (error instanceof BadRequest || error instanceof FacesManifestError) throw new ToolInputError({ message: error.message });
-            throw error;
-          }
+          const app = scope.workspace;
+          return whileToolRuns(scope.onToolActivity, async () => observability.withApp(app && { appId: app.id, revision: app.snapshot.revision.revisionId }, async () => {
+            try {
+              return await (isSkillsTool(tool) ? skillsTools.execute(tool, context) : callFromAgent(tool, object(input), scope, signal));
+            } catch (error) {
+              if (error instanceof BadRequest || error instanceof FacesManifestError || error instanceof ExpoSetupRequired) {
+                throw new ToolInputError({ message: error.message });
+              }
+              if (app && !signal.aborted && !(error instanceof ToolInputError)) {
+                throw delegatedFailure(tool, error, observability.reporter);
+              }
+              throw error;
+            }
+          }));
         },
       };
     })];
