@@ -120,6 +120,53 @@ test('the assistant starts and restarts its phone preview without prompts, clear
     proveTool(t, toolId, 'workspace');
   });
 
+for (const transport of ['inspector', 'bridge']) {
+  test('phone ' + transport + ' reports the same redacted crash to the panel and both assistant tools',
+    { timeout: 105_000 }, async t => {
+      const fx = await phoneDev(t, { source: phoneSource });
+      const { cwd, port } = await fx.start();
+      const bridge = transport === 'bridge' ? await connectBridge(t, { cwd, port, standalone: true }) : undefined;
+      if (bridge) {
+        assert.equal(bridge.receipt.message, 'Missing trolley price');
+        assert.equal(bridge.receipt.hasStack, true);
+      } else await fx.connect('ios');
+
+      const crash = fx.panel.getByRole('alert').filter({ hasText: 'Missing trolley price' });
+      await crash.filter({ hasText: 'calculateSubtotal' }).waitFor({ timeout: 15_000 });
+      const visible = await crash.locator('pre').textContent();
+      assert.match(visible, /Missing trolley price/);
+      assert.match(visible, /calculateSubtotal/);
+      const privateText = /ghp_a{36}|\/Users\/owner/;
+      assert.doesNotMatch(await fx.panel.innerText(), privateText);
+      const steps = ['workspace.phone_logs', 'workspace.preview_status'].map(toolId => ({ toolId, input: {}, read: true }));
+      async function inspect(tab) {
+        const { results, events } = await fx.send(tab, steps, 'What just went wrong on this app’s phone?');
+        assert.ok(!events.some(event => event.kind === 'window' && event.data.type === 'confirmation'));
+        assert.doesNotMatch(JSON.stringify(results), privateText);
+        return results.map((result, index) => toolOutput(result, steps[index].toolId));
+      }
+      const [tail, status] = await inspect(fx.tab);
+      assert.match(tail.logs, /Fetching the trolley/);
+      assert.ok(tail.logs.includes(visible), 'Phone logs lost the visible error or stack');
+      const [error] = status.phone.runtimeErrors;
+      assert.equal(error.message, visible);
+      assert.equal(error.platform, 'ios');
+      assert.ok(error.deviceId && tail.devices.some(device => device.id === error.deviceId));
+      assert.doesNotMatch(JSON.stringify(status.runtimeErrors), /Missing trolley price|calculateSubtotal/);
+
+      const other = await fx.call('apps.create', { name: 'Phone isolation', platform: 'expo', phoneStarter: true });
+      const unrelated = await fx.page('/workspace?app=' + other.id + '&tab=code');
+      const [otherLogs, otherStatus] = await inspect(unrelated);
+      assert.doesNotMatch(JSON.stringify([otherLogs, otherStatus]), /trolley|calculateSubtotal/i);
+      assert.deepEqual(otherStatus.phone.runtimeErrors, []);
+      assert.ok(!JSON.stringify([otherLogs, otherStatus]).includes(error.deviceId));
+      assert.equal(await crash.locator('pre').textContent(), visible);
+      if (bridge) assert.equal(bridge.captures, 0);
+      proveTool(t, 'workspace.phone_logs', 'workspace');
+      proveTool(t, 'workspace.preview_status', 'workspace');
+    });
+}
+
 test('the app assistant sees live phone errors, captures one device as an image and reloads its Metro session',
   { timeout: 120_000 }, async t => {
     const fx = await phoneDev(t, { source: phoneSource });

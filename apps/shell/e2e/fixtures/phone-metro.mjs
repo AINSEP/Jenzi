@@ -7,13 +7,30 @@ import { resolve } from 'node:path';
 
 const playwright = createRequire(import.meta.resolve('playwright/package.json'));
 const { wsServer: WebSocketServer } = playwright('playwright-core/lib/utilsBundle');
-const sockets = new WebSocketServer({ noServer: true });
+const sockets = new WebSocketServer({ noServer: true, verifyClient });
 const port = Number(process.argv[process.argv.indexOf('--port') + 1]);
 const origin = 'http://127.0.0.1:' + port;
 const pages = new Map();
 const inspectors = new Map();
 const peers = new Map();
 let nextId = 0;
+
+// InspectorProxy.verifyClient rejects at upgrade time, before any CDP frames.
+// This fixture accepts only the exact loopback origin Jenzi owns for this Metro.
+let attempts = 0;
+function verifyClient(info) {
+  if (new URL(info.req.url, origin).pathname !== '/inspector/debug') return true;
+  attempts++;
+  const accepted = info.origin === origin && !(attempts <= 2 && existsSync('reject-inspector-twice'));
+  appendFileSync('inspector-upgrades.jsonl', JSON.stringify({
+    origin: info.origin ?? null, path: info.req.url, at: performance.now(), accepted,
+  }) + '\n');
+  if (!accepted) {
+    console.error("ERROR Connection from DevTools failed to be established for origin '%s' and path '%s'. Was expecting origin: '%s', or origin hostname to be one of: localhost, 127.0.0.1, 0.0.0.0, [::]",
+      info.origin, info.req.url, origin);
+  }
+  return accepted;
+}
 
 // @expo/cli 58.1.23 createMessageSocket.js and utils/socketMessages.js. Only two
 // client broadcasts are allowed. Targeted requests use socket IDs from getpeers.
@@ -121,5 +138,6 @@ http.on('upgrade', (req, stream, head) => {
 });
 http.listen(port, '127.0.0.1', () => {
   writeFileSync('debugger.log', '');
+  writeFileSync('inspector-upgrades.jsonl', '');
   console.log('Waiting on ' + origin);
 });

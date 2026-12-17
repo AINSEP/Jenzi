@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -19,6 +19,27 @@ async function eventually(observe, expected) {
   }
   assert.fail(expected);
 }
+
+test('Metro receives the exact loopback inspector Origin and rejected handshakes back off before recovery', timeout, async t => {
+  const fx = await phoneDev(t);
+  const { cwd, port } = await fx.start();
+  await writeFile(join(cwd, 'reject-inspector-twice'), '');
+  const attempts = async () => (await readFile(join(cwd, 'inspector-upgrades.jsonl'), 'utf8'))
+    .trim().split('\n').filter(Boolean).map(JSON.parse);
+  const client = await fx.connect('ios');
+  const expected = 'http://127.0.0.1:' + port;
+  const first = await eventually(async () => (await attempts())[0], 'The shell never attempted a Metro inspector upgrade');
+  assert.equal(first.origin, expected, 'Metro rejects an inspector handshake with missing or incorrect Origin');
+  // The platform is available only after the accepted socket exchanges real inspector frames.
+  await fx.panel.getByRole('button', { name: client.name + ' · iOS', exact: true }).waitFor({ timeout: 20_000 });
+  const rows = await attempts();
+  assert.deepEqual(rows.map(row => row.accepted), [false, false, true]);
+  assert.deepEqual(rows.map(row => row.origin), [expected, expected, expected]);
+  assert.ok(rows.every(row => row.path === '/inspector/debug?device=123452&page=1'));
+  const gaps = rows.slice(1).map((row, i) => Math.round(row.at - rows[i].at));
+  t.diagnostic(JSON.stringify({ inspectorAttempts: rows.length, retryMs: gaps }));
+  assert.ok(gaps[0] >= 1900 && gaps[1] >= 3900, 'Rejected inspector upgrades must back off beyond the 1s discovery poll');
+});
 
 async function reload(fx, client, browser) {
   const row = fx.panel.getByRole('listitem').filter({ hasText: client.name });
