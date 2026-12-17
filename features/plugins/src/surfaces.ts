@@ -32,12 +32,12 @@ export function createPluginSurfaceHost(options: {
   }
   const failure = (code: string, message: string): AdminSurfaceActionOutcome => ({ ok: false, error: { code, message, retryable: false } });
   return {
-    async list(pluginId: string): Promise<{ readonly surfaces: readonly PluginSurfaceSummary[] }> {
+    async list(pluginId: string, frameSource?: (surface: AdminSurfaceDescriptor) => string): Promise<{ readonly surfaces: readonly PluginSurfaceSummary[] }> {
       const plugin = await admittedPlugin(service, pluginId);
       if (plugin === undefined) return { surfaces: [] };
       return { surfaces: plugin.surfaces.map((surface) => ({
         id: surface.id, title: surface.title, actions: surface.actions,
-        src: `${mountPath}/${pluginId}/${surface.id}/${surface.entry}`,
+        src: frameSource?.(surface) ?? `${mountPath}/${pluginId}/${surface.id}/${surface.entry}`,
       })) };
     },
     async serve(required: { readonly pluginId: string; readonly surfaceId: string; readonly path: string }): Promise<ServeResult> {

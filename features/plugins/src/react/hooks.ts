@@ -28,7 +28,7 @@ export function createPluginsController(deps: { readonly client: PluginsClient }
   const { client } = deps;
   let state: PluginsState = { status: 'idle', plugins: [], busyId: null, error: null };
   const listeners = new Set<() => void>();
-  const set = (patch: Partial<PluginsState>) => { state = { ...state, ...patch }; for (const listener of [...listeners]) listener(); };
+  const set = (patch: Partial<PluginsState>) => { state = { ...state, ...patch }; for (const listener of listeners) listener(); };
   const message = (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong.');
 
   async function refresh(): Promise<void> {

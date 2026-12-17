@@ -188,6 +188,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     console.warn('[Jenzi] Local guidance is unavailable. Chat and workspace tools are still available.');
     return undefined;
   })]);
+  plugins.service.onActivationChange(({ id }) => access.pluginAssets.revoke(id));
   const agentPlugins = await bindAgentPlugins(dataDir, providerActivations(plugins.service));
   const skills = await bindSkills({ dataDir, origin, ownerId: operator.id, observability, skillFetch });
   await followPluginActivation(plugins.service, agentPlugins.service);
@@ -938,7 +939,9 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     const pluginId = decodeURIComponent(plugin!);
     if (!operation) {
       if (request.method !== 'GET') return json(response, 405, { error: 'Expected a GET request.' });
-      return json(response, 200, await plugins.surfaces.list(pluginId));
+      const frameSource = access.get().mode === 'locked' && request.headers['sec-fetch-site'] === 'same-origin'
+        && request.headers.authorization === undefined ? access.pluginAssets.forPlugin(pluginId) : undefined;
+      return json(response, 200, await plugins.surfaces.list(pluginId, frameSource));
     }
     if (request.method !== 'POST' || request.headers['content-type'] !== 'application/json') {
       return json(response, 400, { error: 'Expected a JSON POST request.' });
