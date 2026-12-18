@@ -124,3 +124,39 @@ S = under 1 day, M = 1 to 3 days, L = 4 or more. Engineer-days include review an
 | | **Total** | | **about 21 days** | Pieces 1 to 10 is 19 days; 8 to 9 days gets a first useful run on about 70 of the 125 tools (no phone, shipping or browser). |
 
 Suggested first slice: pieces 1, 2, 3, 4, 6, 7 with a small scenario (about 8 safe tools), then add the fake groups one at a time. CI keeps the fixture coverage job and gains only the manifest drift check from piece 3.
+
+## 7. Revised shape (owner via jini-e6, 12-17): multi-turn tasks, not per-tool calls
+
+The owner wants long, multi-turn jobs that need tools from several areas. The thing being tested is whether the agent can **find** the right tools over several turns. One-tool-at-a-time calls are only a coverage backstop. Sections 1-3 still hold for running, seeds and fakes. This section replaces the "4-5 tools per prompt" plan.
+
+**Rules for every task**
+- Write each turn the way the owner would ask. Never name a tool.
+- Each task runs 4-8 turns, and later turns depend on what earlier turns made.
+- Start every run with the deferred tool list. Every tool beyond the always-on set has to be found through tool search.
+- Approval cards are answered from the policy table in section 3.
+- The case turn cap is raised from 3 (`run.mjs`) to 8.
+
+**12 tasks that together reach all 112 tools.** The 11 ainsep browser tools are a later scope.
+
+| # | Task (what the owner asks, over several turns) | Areas | Tools it should need |
+|---|---|---|---|
+| T1 | Make a new phone+web app, give it a second screen, rename it, show it on my phone | apps, workspace, preview | apps_create, workspace_apply_starter, workspace_write_files, workspace_read, apps_add_face, workspace_rename_app, workspace_build, workspace_refresh_preview, workspace_preview_status, workspace_phone_qr, apps_list, apps_open |
+| T2 | "My app shows a red error, fix it", then "that broke something, put it back" | logs, code checks, terminal, undo | workspace_web_logs, system_read_server_logs, workspace_check_code, workspace_run_tests, workspace_write_files, workspace_delete_files, workspace_terminal, workspace_local_server, workspace_turns, workspace_undo_turn, chat_run_history |
+| T3 | Add a date library, see what's installed, update it, then take it out again | packages | workspace_add_package, workspace_list_packages, workspace_update_package, workspace_remove_package, workspace_build, workspace_check_code |
+| T4 | Sketch a sign-up flow on the design board from a picture, tweak it, snapshot it, then build it into the app | design, workspace | design_board.list/create/add_sample/open/arrange/remove, design_screen.add/update/duplicate/read/capture/remove, design_sketch.add, design_image.add/read, design_preview.capture, design_undo_turn, workspace_board |
+| T5 | Put my app on GitHub and publish it on the web, tell me when it's live, give me a zip | shipping, secrets | shipping_connect, shipping_connections, shipping_verify, shipping_push_plan, shipping_push, shipping_publish_plan, shipping_publish, shipping_publish_status, shipping_download, secrets_list |
+| T6 | Give my app a database of blog posts, add two, edit one, publish one and unpublish it, then turn the backend off | backend, collections | workspace_backend_enable/status/admin/stop, collections_entry_list/create/update/publish/unpublish |
+| T7 | "It crashes on my Android phone": read phone logs, tap through it, make a dev build | phone, Expo (all fakes) | workspace_phone_logs, workspace_phone_control, workspace_android_phone, expo_dev_build, expo_dev_build_status, workspace_phone_qr |
+| T8 | Find and install a plugin, an agent plugin and a skill; use one; then switch them off and remove them | plugins, agent plugins, skills | plugins_list/install/enable/disable/remove, agent_plugins_list/install/enable/read_skill/disable/uninstall, skills_list/install/files/set_enabled/remove |
+| T9 | Connect my local tool server, check it works, change one setting, then disconnect it | MCP, settings | external_mcp_save/list/probe_connection/get_admissions/delete, settings_list_definitions, settings_get_effective, settings_set_value |
+| T10 | Clean up: find the app that has a login screen, move a feature, bin two old apps, bring one back, empty the bin, delete an old key | apps, trash, secrets | apps_inspect, apps_move_feature, apps_trash, apps_delete, trash_list, trash_restore, trash_purge, secrets_delete |
+| T11 | Make Jenzi dark green, save that theme, load the other one, take me to settings and back, lock local access | appearance, shell, settings | appearance_get/set/export/import, shell_open_page, shell_page_context, shell_back, shell_forward, settings_local_access.get/set |
+| T12 | "Jenzi feels slow and my last reply failed, what happened?" | diagnostics | observability_status, diagnostics.memory.get, system_read_server_logs, chat_run_history, workspace_preview_status |
+
+**What each task scores** (read from trace.sqlite and the final app state)
+1. Done or not, judged by a state check on the result, not on the reply text.
+2. Finding: tool searches per turn, searches that returned nothing useful, calls to the wrong tool, and "I can't do that" when a tool existed.
+3. Turns and minutes used, and any stall.
+4. Coverage: the tools called, combined across all 12 tasks, compared with the catalog. Each leftover tool gets one plain per-tool probe as the backstop.
+
+**Size:** 12 tasks × about 6 turns × 3-5 min comes to about 4-6 h per model, run overnight and one model at a time. Blockers are unchanged (section 4): free-model admission, injected fakes plus the card auto-responder, a screenshot on timeout, and the tool-description template.
