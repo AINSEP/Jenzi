@@ -71,3 +71,40 @@ Not ranked as separate candidates because Jini already has them and Jenzi mostly
 3. Row 2 (eval runner): needs the owner's call. DIFM and Jenzi forked it.
 4. Rows 7 and 8 (boundary checker, tool-evidence gate): Tovu and Jenzi forked these.
 5. Rows 5 and 6 and 15 only if the owner wants more React/Expo builder apps.
+
+## 5. Placement: where each item goes (answer to jini-e6 round 2, 12-17)
+
+Answers jini-e6's placement-proposal.md (stress-test-2026-12-17/). "Agree" means I agree with jini-e6's proposal; where it has no row, I propose one.
+
+| Item | Goes to | Kind | Agree? | Why |
+|---|---|---|---|---|
+| 1 log buffer + rotating file + tail | @jini-ai/diagnostics | library | agree | Tovu has the same code; pure Node, only paths are config |
+| 2 evals/lib real-AI runner | NEW dev-only @jini-ai/testing | new package | agree | 4 copies. Scenarios, checks and shell start stay in each app behind a driver port |
+| 3 local-access.ts (R1) | fix @jini-ai/http-kit/local-access, then Jenzi deletes its copy | library fix | agree | needs an opaque-origin allow-list and a raw node:http adapter |
+| 4 engine CPU liveness + stream liveness | @jini-ai/sidecar | library | partly | fine if sidecar owns supervision. "Events count as progress" belongs beside daemon's createInactivityWatchdog, which already exists |
+| 5 Expo/EAS/build-cache | stays in Jenzi | keep | agree | no second user; revisit if another React/Expo builder appears |
+| 6 adb/Android driver (348) | agent-plugins/computer-use (phone), always approval, adb fake beside it | agent plugin | agree | the Expo/Metro consent link stays in Jenzi as a port |
+| 7 boundaries.mjs import-layer checker | @jini-ai/devops/checks | library | (not in proposal) | Tovu has a fork; layer paths and baseline are config |
+| 8 tool-coverage CI gate | tool catalog (tool-description work) | library | agree | the same gate the findability test needs |
+| 9 preview-errors browser redactor | @jini-ai/core redaction, also exported as injectable source text | library | agree, with that condition | it runs inside an untrusted page, so it must serialize |
+| 10 memory-snapshot attribution | stays in Jenzi | keep | (not in proposal) | primitives are already Jini; which children are "owned" is app policy |
+| 11 native-cleanup classifier | @jini-ai/platform/process, exported next to stopProcesses | library | (not in proposal) | small, and every app stopping engines needs "stopped / survived / unknown" |
+| 12 write-batch size cap | option on Jini's file-write tool | library | (not in proposal) | low value; moves only with that tool |
+| 13 agent-sessions binding | check @jini-ai/chat first | hold | (not in proposal) | may already exist |
+| 14 dependencies.ts installer | stays in Jenzi | keep | (not in proposal) | specific to Expo SDK |
+| 15 store publishing (stub) | agent-plugins/google-play and agent-plugins/app-store; fakes in @jini-ai/testing | agent plugin | agree | owner 12-11: two plugins, design first; nothing to move, build in Jini |
+| 16 workspace-approvals (R11) | @jini-ai/daemon/surface-exchanges, plus per-window broadcast | library fix | (not in proposal) | then Jenzi deletes its copy |
+| N3 subq-lock / free-model slot | @jini-ai/testing, using platform/fs createDirectoryRunningLock | library | agree | every app's eval runs need the same slot gate |
+| N4 trash tombstones | swap to @jini-ai/cms/trash | swap | (not in proposal) | Tovu already uses it |
+| N5 design captures | swap to @jini-ai/canvas browser-capture | swap | (not in proposal) | needs a check that it handles Expo web |
+| N6 design board | spike against @jini-ai/canvas createDesignCanvas | hold | (not in proposal) | big; spike before deciding |
+| N7 package-confirmation / tool-approval wrappers | Jini fix: ticket consumption semantics and thrown errors | library fix | (not in proposal) | these are workarounds; log in ignored-errors.md |
+| N8 raw DatabaseSync openers | @jini-ai/db/sqlite openSqliteConnection (proposal says @jini-ai/sqlite; same thing?) | swap | agree | low value |
+| J33-J35 (swap round) | fix platform/fs and core pathContains; add stopProcesses `{ timeoutMs }` | library fix | (not in proposal) | blocks swaps A and B |
+
+### What Jenzi's stress test is blocked on (build first on 12-18)
+1. @jini-ai/testing: a harness that injects fakes into every scenario (Jenzi has 31 fakes but wires them into 1 scenario); an approval auto-responder with an approve/deny policy table (today the watcher throws on any card that isn't a package download); and a screenshot plus page text on every UI timeout.
+2. Free-model admission: Jini agent-runtime engine/model selection (Jenzi plan free-models-adopt-jini-runtime-1217.md). Today the eval profile admits only subq/subq-savant-1.4, and the picker hides it without a key.
+3. Tool-description template + lint + findability test (also fixes 20 stale tool names and 0 searchKeywords).
+4. Shared failure record: without it a failed case reports "Jenzi could not finish this reply" and no cause.
+Helpful, not blocking: engine CPU liveness (item 4), because slow free models get killed as stalls (DeepSeek hung 15 min today).
