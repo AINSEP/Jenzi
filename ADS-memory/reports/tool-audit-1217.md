@@ -176,3 +176,25 @@ Web-preview screenshot/click; phone screenshot on a real phone (bugs 34/36); bin
 
 - Test hits are a text heuristic over 258 test files. Real-AI evidence comes from reports, not traces, so a tool may have real use that no report names; the chat-history.sqlite query would settle this.
 - Evals for design/test-app were never run for real (on hold pending owner authorization).
+
+## Real-AI usage from the owner's chat history (12-17, owner approved, read-only)
+
+Source: `~/Library/Application Support/Jenzi/workspace/chat-history.sqlite`, table `jenzi_chat_run_frames`. It holds 90 runs from 12-05 to 12-17. Most turns used Claude; a few used Codex or Antigravity. Only tool ids and counts were taken, no message text. Wrapper calls (`execute_delegated_tool`, `call_mcp_tool`, `mcp__jini__tool_<id>_<hash>`) are counted under the tool they ran.
+
+- **35 of 112 catalog tools have been used by a real AI at least once. 77 never have.** The earlier "11 with evidence" undercounted: it saw only reports, not this history.
+- **Tool finding is busy:** 103 `search_tools`, 62 `describe_tool` and 67 `ToolSearch` calls in 90 runs, so about 2.6 lookups per run.
+- **Tools that fail most when a real AI calls them** (calls / errors / runs):
+  - `workspace_run_tests` 12/12/6: every call failed.
+  - `agent_plugins_read_skill` 4/4/1: every call failed.
+  - `design_preview.capture` 7/6/3.
+  - `workspace_phone_qr` 34/14/9.
+  - `apps_add_face` 6/4/1.
+  - `workspace_delete_files` 6/4/2.
+  - `workspace_add_package` 24/10/7.
+  - `workspace_check_code` 80/22/18.
+  - `workspace_write_files` 183/43/30.
+- **Most used:** `workspace_read` 500, `workspace_write_files` 183, `workspace_check_code` 80, `apps_open` 72, `system_read_server_logs` 44, `workspace_preview_status` 43.
+- **Full per-tool table:** `ADS-memory/.local-artifacts/chat-history-tool-counts-1217.tsv` (counts only).
+
+**Never used by a real AI:**
+agent_plugins_disable agent_plugins_enable agent_plugins_install agent_plugins_uninstall appearance_export appearance_get appearance_import appearance_set apps_delete apps_inspect apps_move_feature apps_trash chat_run_history collections_entry_create collections_entry_list collections_entry_publish collections_entry_unpublish collections_entry_update design_board.add_sample design_screen.add design_screen.capture design_screen.duplicate design_screen.read design_screen.remove design_screen.update design_undo_turn diagnostics.memory.get expo_dev_build expo_dev_build_status external_mcp_delete external_mcp_get_admissions external_mcp_list external_mcp_probe_connection external_mcp_save observability_status plugins_disable plugins_enable plugins_install plugins_list plugins_remove secrets_delete settings_get_effective settings_list_definitions settings_local_access.get settings_local_access.set settings_set_value shell_back shell_forward shell_open_page shipping_connect shipping_download shipping_publish shipping_publish_plan shipping_publish_status shipping_push shipping_push_plan shipping_verify skills_files skills_install skills_list skills_remove skills_set_enabled trash_purge trash_restore workspace_android_phone workspace_apply_starter workspace_backend_enable workspace_backend_stop workspace_local_server workspace_phone_control workspace_remove_package workspace_rename_app workspace_terminal workspace_turns workspace_undo_turn workspace_update_package workspace_web_logs 
