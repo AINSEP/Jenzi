@@ -99,7 +99,7 @@ Answers jini-e6's placement-proposal.md (stress-test-2026-12-17/). "Agree" means
 | N5 design captures | swap to @jini-ai/canvas browser-capture | swap | (not in proposal) | needs a check that it handles Expo web |
 | N6 design board | spike against @jini-ai/canvas createDesignCanvas | hold | (not in proposal) | big; spike before deciding |
 | N7 package-confirmation / tool-approval wrappers | Jini fix: ticket consumption semantics and thrown errors | library fix | (not in proposal) | these are workarounds; log in ignored-errors.md |
-| N8 raw DatabaseSync openers | @jini-ai/db/sqlite openSqliteConnection (proposal says @jini-ai/sqlite; same thing?) | swap | agree | low value |
+| N8 raw DatabaseSync openers | @jini-ai/db/sqlite openSqliteConnection (jini-e6 confirmed 12-17: no @jini-ai/sqlite package; proposal corrected) | swap | agree | low value |
 | J33-J35 (swap round) | fix platform/fs and core pathContains; add stopProcesses `{ timeoutMs }` | library fix | (not in proposal) | blocks swaps A and B |
 
 ### What Jenzi's stress test is blocked on (build first on 12-18)
