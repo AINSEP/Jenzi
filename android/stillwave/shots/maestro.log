@@ -1,0 +1,39 @@
+Running on test
+ > Flow dismiss
+Tap on (Optional) "Open"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Open
+Tap on (Optional) "Continue"... COMPLETED
+Tap on (Optional) "Got it"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Got it
+Running on test
+ > Flow dismiss
+Tap on (Optional) "Open"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Open
+Tap on (Optional) "Continue"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Continue
+Tap on (Optional) "Got it"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Got it
+Running on test
+ > Flow dismiss
+Tap on (Optional) "Open"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Open
+Tap on (Optional) "Continue"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Continue
+Tap on (Optional) "Got it"... WARNED
+
+
+ Warning: Element not found: Text matching regex: Got it

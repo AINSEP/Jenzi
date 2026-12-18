@@ -1,0 +1,3 @@
+[phone-qa] skipped 2 packages with no JS entry: expo-app-loader-provider, unimodules-app-loader
+[phone-qa] 120 modules -> /home/runner/work/Jenzi/Jenzi/qa-work/probe/mobile/src/probe/screens/modules.generated.ts
+[phone-qa] pruned 0 probe screens: none

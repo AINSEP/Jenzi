@@ -1,0 +1,185 @@
+{
+  "app": "probe-vanilla",
+  "platform": "android",
+  "served": true,
+  "finished": true,
+  "url": "exp://10.1.0.28:8090",
+  "seconds": 1332,
+  "status": {},
+  "flows": [
+    {
+      "flow": "native-tabs",
+      "exit": 0
+    }
+  ],
+  "probe": [
+    {
+      "id": "native-tabs",
+      "maestro": 1,
+      "status": {
+        "verdict": null
+      }
+    },
+    {
+      "id": "camera",
+      "maestro": 1,
+      "status": {
+        "verdict": null
+      }
+    },
+    {
+      "id": "expo-maps",
+      "maestro": 1,
+      "status": {
+        "verdict": null
+      }
+    },
+    {
+      "id": "react-native-maps",
+      "maestro": 0,
+      "status": {
+        "verdict": null
+      }
+    },
+    {
+      "id": "skia",
+      "maestro": 0,
+      "status": {
+        "verdict": null
+      }
+    },
+    {
+      "id": "image-manipulator",
+      "maestro": 0,
+      "status": {
+        "verdict": null
+      }
+    },
+    {
+      "id": "glass",
+      "maestro": 0,
+      "status": {
+        "verdict": null
+      }
+    },
+    {
+      "id": "swiftui-glass",
+      "maestro": 0,
+      "status": {
+        "verdict": null
+      }
+    },
+    {
+      "id": "blur",
+      "maestro": 0,
+      "status": {
+        "verdict": null
+      }
+    },
+    {
+      "id": "mesh-gradient",
+      "maestro": 0,
+      "status": {
+        "verdict": null
+      }
+    },
+    {
+      "id": "symbols",
+      "maestro": 0,
+      "status": {
+        "verdict": null
+      }
+    },
+    {
+      "id": "image",
+      "maestro": 0,
+      "status": {
+        "verdict": null
+      }
+    },
+    {
+      "id": "audio",
+      "maestro": 0,
+      "status": {
+        "verdict": null
+      }
+    },
+    {
+      "id": "haptics",
+      "maestro": 0,
+      "status": {
+        "verdict": null
+      }
+    },
+    {
+      "id": "notifications",
+      "maestro": 1,
+      "status": {
+        "verdict": null
+      }
+    },
+    {
+      "id": "location",
+      "maestro": 0,
+      "status": {
+        "verdict": null
+      }
+    },
+    {
+      "id": "storage",
+      "maestro": 0,
+      "status": {
+        "verdict": null
+      }
+    },
+    {
+      "id": "device",
+      "maestro": 0,
+      "status": {
+        "verdict": null
+      }
+    },
+    {
+      "id": "svg",
+      "maestro": 0,
+      "status": {
+        "verdict": null
+      }
+    },
+    {
+      "id": "reanimated",
+      "maestro": 0,
+      "status": {
+        "verdict": null
+      }
+    },
+    {
+      "id": "flash-list",
+      "maestro": 0,
+      "status": {
+        "verdict": null
+      }
+    },
+    {
+      "id": "webview",
+      "maestro": 0,
+      "status": {
+        "verdict": null
+      }
+    },
+    {
+      "id": "compose",
+      "maestro": 0,
+      "status": {
+        "verdict": null
+      }
+    },
+    {
+      "id": "all-modules",
+      "maestro": 0,
+      "status": {
+        "verdict": null
+      }
+    }
+  ]
+}

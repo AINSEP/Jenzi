@@ -1,0 +1,10 @@
+{
+  "app": "starter",
+  "state": "ready",
+  "at": "2026-12-18T09:22:59.569Z",
+  "url": "exp://192.168.64.8:8081",
+  "linked": false,
+  "name": "Jenzi Mobile starter",
+  "installSeconds": 0,
+  "readySeconds": 54
+}

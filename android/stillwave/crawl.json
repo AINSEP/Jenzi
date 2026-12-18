@@ -1,0 +1,194 @@
+{
+  "platform": "android",
+  "startedAt": "2026-12-18T08:24:41.842Z",
+  "taps": [
+    {
+      "label": "Fri, Dec 18",
+      "input": false,
+      "point": [
+        41,
+        57
+      ],
+      "tapped": true,
+      "screenshot": "crawl-01-Fri-Dec-18.png",
+      "changed": true,
+      "appeared": [
+        "Welcome to Google Calendar",
+        "Make the most of every day.",
+        "next page"
+      ],
+      "vanished": [
+        "At a glance",
+        "Fri, Dec 18",
+        "Home",
+        "Phone",
+        "Messages",
+        "Predicted app: Gmail",
+        "Chrome",
+        "Camera",
+        "Google search",
+        "Google app",
+        "Voice search",
+        "Google Lens"
+      ]
+    },
+    {
+      "label": "Phone",
+      "input": false,
+      "point": [
+        36,
+        495
+      ],
+      "tapped": true,
+      "screenshot": "crawl-02-Phone.png",
+      "changed": false,
+      "appeared": [],
+      "vanished": []
+    },
+    {
+      "label": "Messages",
+      "input": false,
+      "point": [
+        98,
+        495
+      ],
+      "tapped": true,
+      "screenshot": "crawl-03-Messages.png",
+      "changed": false,
+      "appeared": [],
+      "vanished": []
+    },
+    {
+      "label": "Predicted app: Gmail",
+      "input": false,
+      "point": [
+        160,
+        495
+      ],
+      "tapped": true,
+      "screenshot": "crawl-04-Predicted-app-Gmail.png",
+      "changed": false,
+      "appeared": [],
+      "vanished": []
+    },
+    {
+      "label": "Chrome",
+      "input": false,
+      "point": [
+        222,
+        495
+      ],
+      "tapped": true,
+      "screenshot": "crawl-05-Chrome.png",
+      "changed": false,
+      "appeared": [],
+      "vanished": []
+    },
+    {
+      "label": "Camera",
+      "input": false,
+      "point": [
+        284,
+        495
+      ],
+      "tapped": true,
+      "screenshot": "crawl-06-Camera.png",
+      "changed": false,
+      "appeared": [],
+      "vanished": []
+    },
+    {
+      "label": "Google search",
+      "input": false,
+      "point": [
+        160,
+        567
+      ],
+      "tapped": true,
+      "screenshot": "crawl-07-Google-search.png",
+      "changed": false,
+      "appeared": [],
+      "vanished": []
+    },
+    {
+      "label": "Google app",
+      "input": false,
+      "point": [
+        40,
+        566
+      ],
+      "tapped": true,
+      "screenshot": "crawl-08-Google-app.png",
+      "changed": false,
+      "appeared": [],
+      "vanished": []
+    },
+    {
+      "label": "Voice search",
+      "input": false,
+      "point": [
+        232,
+        567
+      ],
+      "tapped": true,
+      "screenshot": "crawl-09-Voice-search.png",
+      "changed": false,
+      "appeared": [],
+      "vanished": []
+    },
+    {
+      "label": "Google Lens",
+      "input": false,
+      "point": [
+        280,
+        567
+      ],
+      "tapped": true,
+      "screenshot": "crawl-10-Google-Lens.png",
+      "changed": true,
+      "appeared": [
+        "Easy to scan and lovely to look at",
+        "Schedule View puts images and maps on your calendar.",
+        "Uses device location.",
+        "Got it"
+      ],
+      "vanished": [
+        "Welcome to Google Calendar",
+        "Make the most of every day.",
+        "next page"
+      ]
+    }
+  ],
+  "notes": [],
+  "initialTexts": [
+    "At a glance",
+    "Fri, Dec 18",
+    "Home",
+    "Phone",
+    "Messages",
+    "Predicted app: Gmail",
+    "Chrome",
+    "Camera",
+    "Google search",
+    "Google app",
+    "Voice search",
+    "Google Lens"
+  ],
+  "targets": [
+    "Fri, Dec 18",
+    "Phone",
+    "Messages",
+    "Predicted app: Gmail",
+    "Chrome",
+    "Camera",
+    "Google search",
+    "Google app",
+    "Voice search",
+    "Google Lens"
+  ],
+  "scroll": {
+    "ok": true,
+    "screenshot": "crawl-99-scrolled.png"
+  },
+  "finishedAt": "2026-12-18T08:27:49.754Z"
+}

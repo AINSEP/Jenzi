@@ -1,0 +1,1357 @@
+{
+  "sdkExpo": null,
+  "staged": 120,
+  "rows": [
+    {
+      "import": "@expo/dom-webview",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "@expo/fingerprint",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "@expo/metro-runtime",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": true
+    },
+    {
+      "import": "@expo/ui",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": true
+    },
+    {
+      "import": "@expo/ui/jetpack-compose",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": true
+    },
+    {
+      "import": "@expo/ui/swift-ui",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": true
+    },
+    {
+      "import": "@expo/ui/swift-ui/modifiers",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": true
+    },
+    {
+      "import": "@expo/vector-icons",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "@react-native-async-storage/async-storage",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "@react-native-community/datetimepicker",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "@react-native-community/netinfo",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "@react-native-community/slider",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "@react-native-community/viewpager",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "@react-native-masked-view/masked-view",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "@react-native-picker/picker",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "@react-native-segmented-control/segmented-control",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "@sentry/react-native",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "@shopify/flash-list",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "@shopify/react-native-skia",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "@stripe/stripe-react-native",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "eslint-config-expo",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-analytics-amplitude",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-app-auth",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-app-intents",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-app-loader-provider",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-app-metrics",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-apple-authentication",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-application",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-asset",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-audio",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-auth-session",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-background-fetch",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-background-task",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-battery",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-blur",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-brightness",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-brownfield",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-build-properties",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-calendar",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-camera",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-cellular",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-checkbox",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-clipboard",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-constants",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-contacts",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-crypto",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-dev-client",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-device",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-document-picker",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-eas-client",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-file-system",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-font",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-gl",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-glass-effect",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-google-app-auth",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-haptics",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-hinge",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-image",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-image-loader",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-image-manipulator",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-image-picker",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-insights",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-intent-launcher",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-keep-awake",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-linear-gradient",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-linking",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-live-photo",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-local-authentication",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-localization",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-location",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-mail-composer",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-manifests",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-maps",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-mcp",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-media-library",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-mesh-gradient",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-module-template",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-modules-core",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-navigation-bar",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-network",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-notifications",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-observe",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-print",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-router",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-router/native-tabs",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-screen-capture",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-screen-orientation",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-secure-store",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-sensors",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-server",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-sharing",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-sms",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-speech",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-splash-screen",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-sqlite",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-sqlite/kv-store",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-status-bar",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-store-review",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-symbols",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-system-ui",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-task-manager",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-tracking-transparency",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-updates",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-video",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-video-thumbnails",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-web-browser",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo-widgets",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "expo/fetch",
+      "inBundledList": false,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": true
+    },
+    {
+      "import": "jest-expo",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "lottie-react-native",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "react",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": true
+    },
+    {
+      "import": "react-dom",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": true
+    },
+    {
+      "import": "react-native",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": true
+    },
+    {
+      "import": "react-native-bootsplash",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "react-native-gesture-handler",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "react-native-keyboard-controller",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "react-native-maps",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "react-native-pager-view",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "react-native-reanimated",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "react-native-safe-area-context",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": true
+    },
+    {
+      "import": "react-native-screens",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "react-native-svg",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "react-native-view-shot",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "react-native-web",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": true
+    },
+    {
+      "import": "react-native-webview",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "react-native-worklets",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "react-server-dom-webpack",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "sentry-expo",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "unimodules-app-loader",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    },
+    {
+      "import": "unimodules-image-loader-interface",
+      "inBundledList": true,
+      "stagedByJenzi": true,
+      "installed": true,
+      "moveFeature": {
+        "ok": true
+      },
+      "bothTemplateHasIt": false
+    }
+  ],
+  "scaffold": {
+    "indexJs": "import { registerRootComponent } from 'expo';\nimport App from './src/App';\n\nregisterRootComponent(App);\n",
+    "appJson": "{\n  \"expo\": {\n    \"name\": \"Jenzi Expo app\",\n    \"slug\": \"jenzi-expo-app\"\n  }\n}\n",
+    "packageJsonMain": "index.js",
+    "assets": {
+      "mobile/src/assets/logo.png": false,
+      "mobile/src/assets/tone.wav": false,
+      "mobile/src/assets/font.ttf": false,
+      "mobile/assets/icon.png": false,
+      "mobile/app.json": true,
+      "mobile/index.js": true,
+      "mobile/app/_layout.tsx": true
+    }
+  },
+  "metro": {
+    "expo-camera": {
+      "state": "ready",
+      "seconds": 6,
+      "logError": "Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.\nWarning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted."
+    },
+    "expo-maps": {
+      "state": "ready",
+      "seconds": 6,
+      "logError": "Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.\nWarning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted."
+    },
+    "react-native-maps": {
+      "state": "ready",
+      "seconds": 6,
+      "logError": "Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.\nWarning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted."
+    },
+    "@shopify/react-native-skia": {
+      "state": "ready",
+      "seconds": 6,
+      "logError": "Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.\nWarning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted."
+    },
+    "expo-image-manipulator": {
+      "state": "ready",
+      "seconds": 6,
+      "logError": "Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.\nWarning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted."
+    },
+    "expo-router": {
+      "state": "ready",
+      "seconds": 6,
+      "logError": "Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.\nWarning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted."
+    },
+    "expo-glass-effect": {
+      "state": "ready",
+      "seconds": 6,
+      "logError": "Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.\nWarning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted."
+    }
+  }
+}

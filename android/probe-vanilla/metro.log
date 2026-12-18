@@ -1,0 +1,45 @@
+Starting project at /home/runner/work/Jenzi/Jenzi/qa-work/vanilla
+Metro is running in CI mode, reloads are disabled. Remove CI=true to enable watch mode.
+Starting Metro Bundler
+
+
+TypeScript: A tsconfig.json has been auto-generated
+
+Waiting on http://localhost:8090
+
+Logs for your project will appear below.
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+Android Bundled 22716ms node_modules/expo-router/entry.js (2787 modules)
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+Android Bundled 96ms node_modules/expo-router/entry.js (1 module)
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+Android Bundled 105ms node_modules/expo-router/entry.js (1 module)
+ WARN  [Reanimated] Reduced motion setting is enabled on this device. This warning is visible only in the development mode. Some animations will be disabled by default. You can override the behavior for individual animations, see https://docs.swmansion.com/react-native-reanimated/docs/guides/troubleshooting#reduced-motion-setting-is-enabled-on-this-device.
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+Android Bundled 103ms node_modules/expo-router/entry.js (1 module)
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+Android Bundled 98ms node_modules/expo-router/entry.js (1 module)
+ WARN  Unable to get the view config for default view from module ExpoMeshGradient
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+Android Bundled 104ms node_modules/expo-router/entry.js (1 module)
+ WARN  [expo-notifications] Push notifications (remote notifications) are unavailable in Expo Go on Android since SDK 53. Local notifications remain available. Use a development build for push notifications: https://docs.expo.dev/develop/development-builds/introduction/
+ WARN  `expo-notifications` functionality is not fully supported in Expo Go:
+We recommend you instead use a development build to avoid limitations. Learn more: https://expo.fyi/dev-client.
+ WARN  [Reanimated] Reduced motion setting is enabled on this device. This warning is visible only in the development mode. Some animations will be disabled by default. You can override the behavior for individual animations, see https://docs.swmansion.com/react-native-reanimated/docs/guides/troubleshooting#reduced-motion-setting-is-enabled-on-this-device.
+ ERROR  Text strings must be rendered within a <Text> component. 
+
+Code: NativeViewManagerAdapter.native.js
+[0m [90m 147 |[39m         }
+ [90m 148 |[39m         render() {
+[31m[1m>[22m[39m[90m 149 |[39m             [36mreturn[39m [90m/*#__PURE__*/[39m _jsx([33mReactNativeComponent[39m[33m,[39m {
+ [90m     |[39m                                      [31m[1m^[22m[39m
+ [90m 150 |[39m                 [33m...[39mmapAriaProps([36mthis[39m[33m.[39mprops)[33m,[39m
+ [90m 151 |[39m                 ref[33m:[39m [36mthis[39m[33m.[39mnativeRef
+ [90m 152 |[39m             })[33m;[39m[0m
+Call Stack
+  NativeComponent#render (node_modules/expo-modules-core/build/NativeViewManagerAdapter.native.js:149:38)
+  Component (node_modules/@expo/ui/build/jetpack-compose/Button/index.js:22:34)
+  Compose (probe/screens/Compose.tsx:13:56)
+  ProbeApp (probe/ProbeApp.tsx:24:24)
+  Index (app/index.tsx:6:10)
+  Layout (app/_layout.tsx:6:5)

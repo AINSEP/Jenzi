@@ -1,0 +1,55 @@
+Starting project at /home/runner/work/Jenzi/Jenzi/qa-data/expo/phone/session-yeX5PV/mobile
+Starting Metro Bundler
+
+Skipping TypeScript setup: EXPO_NO_TYPESCRIPT_SETUP is enabled.
+Waiting on http://localhost:8081
+
+Logs for your project will appear below.
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+ WARN  The package /home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router contains an invalid package.json configuration. Consider raising this issue with the package maintainer(s).
+Reason: The resolution for "/home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store" defined in "exports" is /home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store.js, however this file does not exist. Falling back to file-based resolution.
+ WARN  The package /home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router contains an invalid package.json configuration. Consider raising this issue with the package maintainer(s).
+Reason: The resolution for "/home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store" defined in "exports" is /home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store.js, however this file does not exist. Falling back to file-based resolution.
+ WARN  The package /home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router contains an invalid package.json configuration. Consider raising this issue with the package maintainer(s).
+Reason: The resolution for "/home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store" defined in "exports" is /home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-router/build/global-state/router-store.js, however this file does not exist. Falling back to file-based resolution.
+Android Bundling failed 3784ms jenzi-phone-entry.js (4366 modules)
+The package at "../../../sdk-58.1.1/node_modules/expo-build-properties/build/pluginConfig.js" attempted to import the Node standard library module "fs".
+It failed because the native React runtime does not include the Node standard library.
+Learn more: https://docs.expo.dev/workflow/using-libraries/#using-third-party-libraries
+[0m [90m 29 |[39m }
+ [90m 30 |[39m [36mfunction[39m _fs() {
+[31m[1m>[22m[39m[90m 31 |[39m     [36mconst[39m data [33m=[39m [90m/*#__PURE__*/[39m _interop_require_default(require([32m"fs"[39m))[33m;[39m
+ [90m    |[39m                                                                  [31m[1m^[22m[39m
+ [90m 32 |[39m     _fs [33m=[39m [36mfunction[39m() {
+ [90m 33 |[39m         [36mreturn[39m data[33m;[39m
+ [90m 34 |[39m     }[33m;[39m[0m
+
+Import stack:
+
+ ../../../sdk-58.1.1/node_modules/expo-build-properties/build/pluginConfig.js
+ | import "fs"
+
+ ../../../sdk-58.1.1/node_modules/expo-build-properties/build/withBuildProperties.js
+ | import "./pluginConfig"
+
+ src/probe/screens/modules.generated.ts
+ | import "expo-build-properties"
+
+ src/probe/screens/AllModules.tsx
+ | import "./modules.generated"
+
+ src/probe/screens.ts
+ | import "./screens/AllModules"
+
+ src/App.tsx
+ | import "./probe/screens"
+
+ index.js
+ | import "./src/App"
+
+ jenzi-phone-entry.js
+ | import "jenzi-original-entry"
+
+ 
+ | import "./jenzi-phone-entry"
+

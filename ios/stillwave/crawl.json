@@ -1,0 +1,398 @@
+{
+  "platform": "ios",
+  "startedAt": "2026-12-18T08:39:53.213Z",
+  "taps": [
+    {
+      "label": "Open library",
+      "input": false,
+      "point": [
+        44,
+        80
+      ],
+      "tapped": true,
+      "screenshot": "crawl-01-Open-library.png",
+      "changed": true,
+      "appeared": [
+        "dismiss popup",
+        "Sheet Grabber",
+        "Library",
+        "Add music from your device",
+        "Close Library",
+        "Search songs and artists",
+        "All songs",
+        "Favorites",
+        "Imports",
+        "Still Water, Stillwave · 2:38",
+        "Still Water",
+        "Stillwave · 2:38"
+      ],
+      "vanished": [
+        "Open library",
+        "Now Playing",
+        "Sleep timer",
+        "Stillwave",
+        "Add to favorites",
+        "Seek",
+        "Shuffle",
+        "Previous",
+        "Play",
+        "Next",
+        "Repeat off",
+        "Up next"
+      ]
+    },
+    {
+      "label": "Now Playing",
+      "input": false,
+      "point": [
+        205,
+        80
+      ],
+      "tapped": true,
+      "screenshot": "crawl-02-Now-Playing.png",
+      "changed": true,
+      "appeared": [
+        "Open library",
+        "Now Playing",
+        "Sleep timer",
+        "Stillwave",
+        "Add to favorites",
+        "Seek",
+        "Shuffle",
+        "Previous",
+        "Play",
+        "Next",
+        "Repeat off",
+        "Up next"
+      ],
+      "vanished": [
+        "dismiss popup",
+        "Sheet Grabber",
+        "Library",
+        "Add music from your device",
+        "Close Library",
+        "Search songs and artists",
+        "All songs",
+        "Favorites",
+        "Imports",
+        "Still Water, Stillwave · 2:38",
+        "Still Water",
+        "Stillwave · 2:38"
+      ]
+    },
+    {
+      "label": "Sleep timer",
+      "input": false,
+      "point": [
+        366,
+        80
+      ],
+      "tapped": true,
+      "screenshot": "crawl-03-Sleep-timer.png",
+      "changed": true,
+      "appeared": [
+        "dismiss popup",
+        "Sheet Grabber",
+        "Close Sleep timer",
+        "Music fades out gently, then stops.",
+        "Off, ✓ Selected",
+        "Off",
+        "✓ Selected",
+        "5 minutes",
+        "15 minutes",
+        "30 minutes",
+        "45 minutes",
+        "1 hour"
+      ],
+      "vanished": [
+        "Open library",
+        "Now Playing",
+        "Lunar Tide",
+        "Stillwave",
+        "Add to favorites",
+        "Seek",
+        "Shuffle",
+        "Previous",
+        "Play",
+        "Next",
+        "Repeat off",
+        "Up next"
+      ]
+    },
+    {
+      "label": "Lunar Tide",
+      "input": false,
+      "point": [
+        99,
+        541
+      ],
+      "tapped": true,
+      "screenshot": "crawl-04-Lunar-Tide.png",
+      "changed": true,
+      "appeared": [
+        "Open library",
+        "Now Playing",
+        "Lunar Tide",
+        "Stillwave",
+        "Add to favorites",
+        "Seek",
+        "Shuffle",
+        "Previous",
+        "Play",
+        "Next",
+        "Repeat off",
+        "Up next"
+      ],
+      "vanished": [
+        "dismiss popup",
+        "Sheet Grabber",
+        "Close Sleep timer",
+        "Music fades out gently, then stops.",
+        "Off, ✓ Selected",
+        "Off",
+        "✓ Selected",
+        "5 minutes",
+        "15 minutes",
+        "30 minutes",
+        "45 minutes",
+        "1 hour"
+      ]
+    },
+    {
+      "label": "Stillwave",
+      "input": false,
+      "point": [
+        52,
+        574
+      ],
+      "tapped": true,
+      "screenshot": "crawl-05-Stillwave.png",
+      "changed": false,
+      "appeared": [],
+      "vanished": []
+    },
+    {
+      "label": "Add to favorites",
+      "input": false,
+      "point": [
+        366,
+        561
+      ],
+      "tapped": true,
+      "screenshot": "crawl-06-Add-to-favorites.png",
+      "changed": true,
+      "appeared": [
+        "Remove from favorites"
+      ],
+      "vanished": [
+        "Add to favorites"
+      ]
+    },
+    {
+      "label": "Seek",
+      "input": false,
+      "point": [
+        201,
+        620
+      ],
+      "tapped": true,
+      "screenshot": "crawl-07-Seek.png",
+      "changed": true,
+      "appeared": [],
+      "vanished": []
+    },
+    {
+      "label": "Shuffle",
+      "input": false,
+      "point": [
+        44,
+        722
+      ],
+      "tapped": true,
+      "screenshot": "crawl-08-Shuffle.png",
+      "changed": true,
+      "appeared": [
+        "Shuffle, on",
+        "Pine Island"
+      ],
+      "vanished": [
+        "Shuffle",
+        "End of queue"
+      ]
+    },
+    {
+      "label": "Previous",
+      "input": false,
+      "point": [
+        117,
+        722
+      ],
+      "tapped": true,
+      "screenshot": "crawl-09-Previous.png",
+      "changed": true,
+      "appeared": [],
+      "vanished": []
+    },
+    {
+      "label": "Play",
+      "input": false,
+      "point": [
+        204,
+        722
+      ],
+      "tapped": true,
+      "screenshot": "crawl-10-Play.png",
+      "changed": true,
+      "appeared": [
+        "Pause"
+      ],
+      "vanished": [
+        "Play"
+      ]
+    },
+    {
+      "label": "Next",
+      "input": false,
+      "point": [
+        292,
+        722
+      ],
+      "tapped": true,
+      "screenshot": "crawl-11-Next.png",
+      "changed": true,
+      "appeared": [
+        "Add to favorites",
+        "Still Water"
+      ],
+      "vanished": [
+        "Lunar Tide",
+        "Remove from favorites"
+      ]
+    },
+    {
+      "label": "Repeat off",
+      "input": false,
+      "point": [
+        366,
+        722
+      ],
+      "tapped": true,
+      "screenshot": "crawl-12-Repeat-off.png",
+      "changed": true,
+      "appeared": [
+        "Repeat all",
+        "Afterglow"
+      ],
+      "vanished": [
+        "Pine Island",
+        "Repeat off"
+      ]
+    },
+    {
+      "label": "Up next",
+      "input": false,
+      "point": [
+        60,
+        796
+      ],
+      "tapped": true,
+      "screenshot": "crawl-13-Up-next.png",
+      "changed": true,
+      "appeared": [
+        "dismiss popup",
+        "Sheet Grabber",
+        "Queue",
+        "Close Queue",
+        "Now playing",
+        "Stillwave · 2:38",
+        "Then, on repeat",
+        "Afterglow, Stillwave · 2:43",
+        "Stillwave · 2:43",
+        "Lunar Tide, Stillwave · 2:50",
+        "Lunar Tide",
+        "Stillwave · 2:50"
+      ],
+      "vanished": [
+        "Open library",
+        "Now Playing",
+        "Sleep timer",
+        "Stillwave",
+        "Add to favorites",
+        "Seek",
+        "Shuffle, on",
+        "Previous",
+        "Pause",
+        "Next",
+        "Repeat all",
+        "Up next"
+      ]
+    },
+    {
+      "label": "End of queue",
+      "input": false,
+      "point": [
+        82,
+        814
+      ],
+      "tapped": true,
+      "screenshot": "crawl-14-End-of-queue.png",
+      "changed": true,
+      "appeared": [],
+      "vanished": []
+    },
+    {
+      "label": "Open queue",
+      "input": false,
+      "point": [
+        350,
+        806
+      ],
+      "tapped": true,
+      "screenshot": "crawl-15-Open-queue.png",
+      "changed": true,
+      "appeared": [],
+      "vanished": []
+    }
+  ],
+  "notes": [],
+  "initialTexts": [
+    "Expo Go",
+    "Open library",
+    "Now Playing",
+    "Sleep timer",
+    "Lunar Tide",
+    "Stillwave",
+    "Add to favorites",
+    "Seek",
+    "Shuffle",
+    "Previous",
+    "Play",
+    "Next",
+    "Repeat off",
+    "Up next",
+    "End of queue",
+    "Open queue"
+  ],
+  "targets": [
+    "Open library",
+    "Now Playing",
+    "Sleep timer",
+    "Lunar Tide",
+    "Stillwave",
+    "Add to favorites",
+    "Seek",
+    "Shuffle",
+    "Previous",
+    "Play",
+    "Next",
+    "Repeat off",
+    "Up next",
+    "End of queue",
+    "Open queue"
+  ],
+  "scroll": {
+    "ok": true,
+    "screenshot": "crawl-99-scrolled.png"
+  },
+  "finishedAt": "2026-12-18T09:21:32.844Z"
+}

@@ -1,0 +1,5 @@
+[phone-qa] failed PhoneBundleError: The Android bundle did not compile: Unable to resolve module fs from /home/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-build-properties/build/pluginConfig.js: fs could not be found within the project or in these directories:
+    at checkPhoneBundles (file:///home/runner/work/Jenzi/Jenzi/features/preview/src/server/expo-phone-lan.ts:120:27)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async runPhonePreview (file:///home/runner/work/Jenzi/Jenzi/features/preview/src/server/expo-phone-lan.ts:215:5)
+    at async file:///home/runner/work/Jenzi/Jenzi/development/phone-qa/serve.mts:113:3

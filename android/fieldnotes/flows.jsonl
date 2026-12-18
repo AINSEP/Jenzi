@@ -1,0 +1,5 @@
+{"flow":"01-open","exit":0}
+{"flow":"02-filters","exit":0}
+{"flow":"03-add-task","exit":1}
+{"flow":"04-complete-task","exit":0}
+{"flow":"05-appearance","exit":1}

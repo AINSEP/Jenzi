@@ -1,0 +1,10 @@
+{
+  "app": "dir:/Users/runner/work/Jenzi/Jenzi/development/phone-qa/apps/stillwave",
+  "state": "ready",
+  "at": "2026-12-18T08:31:56.615Z",
+  "url": "exp://192.168.64.8:8081",
+  "linked": false,
+  "name": "Stillwave",
+  "installSeconds": 120,
+  "readySeconds": 157
+}

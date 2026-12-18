@@ -1,0 +1,228 @@
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow dismiss
+Tap on (Optional) "Open"... COMPLETED
+Tap on (Optional) "Continue"... WARNED
+Tap on (Optional) "Got it"... WARNED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow .ready
+Tap on (Optional) "Continue"... WARNED
+Assert that id: probe-list is visible... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow dismiss
+Tap on (Optional) "Open"... WARNED
+Tap on (Optional) "Continue"... WARNED
+Tap on (Optional) "Got it"... WARNED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow .probe-native-tabs
+Scrolling DOWN until id: open-native-tabs is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Tap on id: open-native-tabs... COMPLETED
+Assert that (Optional) "(OK|FAILED).*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED).*"... COMPLETED
+VERDICT ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-native-tabs... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow back
+Tap on id: probe-back... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow .probe-camera
+Scrolling DOWN until id: open-camera is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Tap on id: open-camera... COMPLETED
+Assert that (Optional) "(OK|FAILED).*" is visible... WARNED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED).*"... COMPLETED
+VERDICT ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-camera... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow back
+Tap on id: probe-back... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow .probe-expo-maps
+Scrolling DOWN until id: open-expo-maps is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Tap on id: open-expo-maps... COMPLETED
+Assert that (Optional) "(OK|FAILED).*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED).*"... COMPLETED
+VERDICT ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-expo-maps... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow back
+Tap on id: probe-back... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow .probe-react-native-maps
+Scrolling DOWN until id: open-react-native-maps is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Tap on id: open-react-native-maps... COMPLETED
+Assert that (Optional) "(OK|FAILED).*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED).*"... COMPLETED
+VERDICT ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-react-native-maps... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow back
+Tap on id: probe-back... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow .probe-skia
+Scrolling DOWN until id: open-skia is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Tap on id: open-skia... COMPLETED
+Assert that (Optional) "(OK|FAILED).*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED).*"... COMPLETED
+VERDICT ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-skia... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow back
+Tap on id: probe-back... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow .probe-image-manipulator
+Scrolling DOWN until id: open-image-manipulator is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Tap on id: open-image-manipulator... COMPLETED
+Assert that (Optional) "(OK|FAILED).*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED).*"... COMPLETED
+VERDICT ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-image-manipulator... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow back
+Tap on id: probe-back... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow .probe-glass
+Scrolling DOWN until id: open-glass is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Tap on id: open-glass... COMPLETED
+Assert that (Optional) "(OK|FAILED).*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED).*"... COMPLETED
+VERDICT ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-glass... COMPLETED
+Scroll vertically... COMPLETED
+Wait for animation to end within 3000 ms... COMPLETED
+Take screenshot probe-glass-scrolled... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow back
+Tap on id: probe-back... COMPLETED
+Assert that id: probe-list is visible... FAILED
+
+Assertion is false: id: probe-list is visible
+
+Assertion 'id: probe-list is visible' failed. Check the UI hierarchy in debug artifacts to verify the element state and properties.
+
+Possible causes:
+- Element selector may be incorrect - check if there are similar elements with slightly different names/properties.
+- Element may be temporarily unavailable due to loading state
+- This could be a real regression that needs to be addressed
+
+==== Debug output (logs & screenshots) ====
+
+/Users/runner/.maestro/tests/2026-12-18_090116
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow dismiss
+Tap on (Optional) "Open"... WARNED
+Tap on (Optional) "Continue"... WARNED
+Tap on (Optional) "Got it"... WARNED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow .probe-swiftui-glass
+Scrolling DOWN until id: open-swiftui-glass is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Tap on id: open-swiftui-glass... COMPLETED
+Assert that (Optional) "(OK|FAILED).*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED).*"... COMPLETED
+VERDICT ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-swiftui-glass... COMPLETED
+Tap on (Optional) "Show glass sheet"... COMPLETED
+Wait for animation to end within 3000 ms... COMPLETED
+Take screenshot probe-swiftui-glass-sheet... COMPLETED
+Tap on (Optional) "Close sheet"... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow back
+Tap on id: probe-back... COMPLETED
+Assert that id: probe-list is visible... FAILED
+
+Assertion is false: id: probe-list is visible
+
+Assertion 'id: probe-list is visible' failed. Check the UI hierarchy in debug artifacts to verify the element state and properties.
+
+Possible causes:
+- Element selector may be incorrect - check if there are similar elements with slightly different names/properties.
+- Element may be temporarily unavailable due to loading state
+- This could be a real regression that needs to be addressed
+
+==== Debug output (logs & screenshots) ====
+
+/Users/runner/.maestro/tests/2026-12-18_090603
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow dismiss
+Tap on (Optional) "Open"... WARNED
+Tap on (Optional) "Continue"... WARNED
+Tap on (Optional) "Got it"... WARNED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow .probe-blur
+Scrolling DOWN until id: open-blur is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Tap on id: open-blur... COMPLETED
+Assert that (Optional) "(OK|FAILED).*" is visible... WARNED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED).*"... WARNED
+VERDICT ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-blur... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow back
+Tap on id: probe-back... FAILED
+
+Element not found: Id matching regex: probe-back
+
+Element with Id matching regex: probe-back not found. Check the UI hierarchy in debug artifacts to verify if the element exists.
+
+Possible causes:
+- Element selector may be incorrect - check if there are similar elements with slightly different names/properties.
+- Element may be temporarily unavailable due to loading state.
+- This could be a real regression that needs to be addressed.
+
+==== Debug output (logs & screenshots) ====
+
+/Users/runner/.maestro/tests/2026-12-18_091022
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow dismiss
+Tap on (Optional) "Open"... WARNED
+Tap on (Optional) "Continue"... WARNED
+Tap on (Optional) "Got it"... WARNED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow .probe-mesh-gradient
+Scrolling DOWN until id: open-mesh-gradient is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Tap on id: open-mesh-gradient... COMPLETED
+Assert that (Optional) "(OK|FAILED).*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED).*"... COMPLETED
+VERDICT ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-mesh-gradient... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow back
+Tap on id: probe-back... COMPLETED
+Assert that id: probe-list is visible... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow .probe-symbols
+Scrolling DOWN until id: open-symbols is visible with speed 40, visibility percentage 100%, timeout 20000 ms, with centering disabled... COMPLETED
+Tap on id: open-symbols... COMPLETED
+Assert that (Optional) "(OK|FAILED).*" is visible... COMPLETED
+Set Maestro clipboard to none... COMPLETED
+Copy text from element with "(OK|FAILED).*"... COMPLETED
+VERDICT ${maestro.copiedText}... COMPLETED
+Wait for animation to end within 4000 ms... COMPLETED
+Take screenshot probe-symbols... COMPLETED
+Running on iPhone 17 Pro - iOS 26.5 - 8060E8D6-ADAF-40E7-B4A5-AB3667C76B6F
+ > Flow back
+Tap on id: probe-back... COMPLETED
+Assert that id: probe-list is visible... COMPLETED

@@ -1,0 +1,11 @@
+Starting project at /Users/runner/work/Jenzi/Jenzi/qa-data/expo/phone/session-eey9KA/mobile
+Starting Metro Bundler
+
+Skipping TypeScript setup: EXPO_NO_TYPESCRIPT_SETUP is enabled.
+Waiting on http://localhost:8081
+
+Logs for your project will appear below.
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+Android Bundled 25491ms jenzi-phone-entry.js (922 modules)
+Warning: Unable to resolve manifest assets. Icons and fonts might not work. This operation was aborted.
+iOS Bundled 16119ms jenzi-phone-entry.js (936 modules)

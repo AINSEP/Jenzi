@@ -1,0 +1,16 @@
+{
+  "app": "probe",
+  "platform": "ios",
+  "served": false,
+  "finished": true,
+  "url": "",
+  "seconds": 217,
+  "status": {
+    "app": "dir:/Users/runner/work/Jenzi/Jenzi/qa-work/probe",
+    "state": "failed",
+    "at": "2026-12-18T08:28:52.254Z",
+    "error": "The Android bundle did not compile: Unable to resolve module fs from /Users/runner/work/Jenzi/Jenzi/qa-data/expo/sdk-58.1.1/node_modules/expo-build-properties/build/android.js: fs could not be found within the project or in these directories:"
+  },
+  "flows": [],
+  "probe": []
+}
