@@ -7,25 +7,28 @@ import { answerApproval, approvalCard } from './fixtures/chat-approval.mjs';
 const toolId = 'workspace.delete_files';
 const timeout = { timeout: 135_000 };
 
-async function deletion(t, count) {
+async function deletion(t, count, { createdThisTurn = false } = {}) {
   const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
   const { id } = await fx.call('apps.create', { name: 'Reviewed cleanup', platform: 'react' });
   const read = () => fx.call('workspace.read_source', { id });
   const paths = Array.from({ length: count }, (_, i) => 'web/src/designs/old-' + String(i).padStart(2, '0') + '.css');
   const files = Object.fromEntries(paths.map((path, i) => [path, '.old' + i + ' { color: teal; }']));
   await fx.call('workspace.write_files', { id, revision: (await read()).revision, files: {
-    'web/src/main.jsx': 'export {};', 'core/hooks.ts': 'export {};', ...files,
+    'web/src/main.jsx': 'export {};', 'core/hooks.ts': 'export {};', ...(createdThisTurn ? {} : files),
   } });
   const before = await read();
-  for (const path of paths) assert.equal(before.files[path], files[path]);
+  for (const path of paths) assert.equal(before.files[path], createdThisTurn ? undefined : files[path]);
   const route = '/workspace?app=' + id + '&tab=code';
   const tab = await browserTab(fx, route);
   const sibling = await fx.sibling(tab, route);
   const card = approvalCard(tab);
   const siblingCard = sibling.locator('[data-card-id]');
-  const step = { toolId, input: { paths } };
+  const steps = [
+    ...(createdThisTurn ? [{ toolId: 'workspace.write_files', input: { files: paths.map(path => ({ path, content: files[path] })) } }] : []),
+    { toolId, input: { paths } },
+  ];
   async function begin() {
-    const turn = fx.send(tab, [step], 'Delete the old designs. Yes, remove all ' + count + ' files.');
+    const turn = fx.send(tab, steps, 'Delete the old designs. Yes, remove all ' + count + ' files.');
     await Promise.race([card.getByText(paths.at(-1), { exact: true }).waitFor({ timeout: 20_000 }),
       turn.then(() => assert.fail('The delete request completed before showing the owner its paths'))]);
     assert.equal(await card.count(), 1);
@@ -33,7 +36,17 @@ async function deletion(t, count) {
     await siblingCard.getByText(paths.at(-1), { exact: true }).waitFor({ timeout: 12_000 });
     assert.equal(await siblingCard.count(), 1);
     for (const path of paths) assert.equal(await siblingCard.getByText(path, { exact: true }).count(), 1);
-    assert.deepEqual(await read(), before, 'The assistant deleted files before approval');
+    const danger = card.getByText(/^Danger:/);
+    if (createdThisTurn) {
+      assert.equal(await danger.count(), 0);
+      assert.deepEqual((await read()).files, { ...before.files, ...files });
+    } else {
+      assert.equal(await danger.count(), 1);
+      assert.match(await danger.innerText(), /did not create this turn/);
+      if (count > 10) assert.match(await danger.innerText(), /more than 10 files/);
+      else assert.doesNotMatch(await danger.innerText(), /more than 10 files/);
+      assert.deepEqual(await read(), before, 'The assistant deleted files before approval');
+    }
     return { turn };
   }
   async function decide(name) {
@@ -47,7 +60,7 @@ async function deletion(t, count) {
     assert.equal(offers.length, 1, 'The batch must use one review');
     await card.waitFor({ state: 'detached' });
     await siblingCard.waitFor({ state: 'detached', timeout: 12_000 });
-    return results[0];
+    return results.at(-1);
   }
   return { read, before, paths, card, siblingCard, begin, decide };
 }
@@ -60,6 +73,8 @@ for (const count of [7, 20]) {
     assert.deepEqual(await read(), before);
     const approved = toolOutput(await decide('Allow once'), toolId);
     assert.deepEqual([...approved.deleted].sort(), paths);
+    assert.match(approved.danger, /^Danger: .*did not create this turn/);
+    if (count > 10) assert.match(approved.danger, /more than 10 files/);
     const after = await read();
     assert.equal(after.revision.generation, before.revision.generation + 1);
     assert.deepEqual(after.files, Object.fromEntries(Object.entries(before.files).filter(([path]) => !paths.includes(path))));
@@ -80,4 +95,12 @@ test('an unanswered delete card expires with a usable reason, never a fabricated
   const response = JSON.stringify(results[0]);
   assert.doesNotMatch(response, /denied|declined|ERR-[0-9A-F]{4}|could not finish|confirmation failed/i);
   assert.match(response, /expired|timed out|unanswered/i);
+});
+
+test('a small batch of disposable files the assistant created in this turn still needs approval without a danger line', timeout, async t => {
+  const { read, before, paths, decide } = await deletion(t, 2, { createdThisTurn: true });
+  const approved = toolOutput(await decide('Allow once'), toolId);
+  assert.deepEqual([...approved.deleted].sort(), paths);
+  assert.equal(approved.danger, undefined);
+  assert.deepEqual((await read()).files, before.files);
 });
