@@ -1,7 +1,9 @@
-import JSZip from 'jszip';
 import { open } from 'node:fs/promises';
 import { AgentPluginError } from './errors.ts';
-import type { AgentPluginArchiveEntry, AgentPluginArchiveReaderPort } from '@jini-ai/core/contracts/site/agent-plugins-lifecycle';
+import yauzl from 'yauzl';
+import { AgentPluginArchiveAdmissionError, createYauzlAgentPluginArchiveReader,
+  type ArchiveAdmissionError, type ValidatedPluginArchive } from '@jini-ai/agent-plugins/lifecycle/yauzl';
+import type { AgentPluginErrorCode } from './errors.ts';
 
 export const maxZipBytes = 512_000;
 export const zipSizeError = () => new AgentPluginError('AGENT_PLUGIN_TOO_LARGE', 'Agent plugin ZIP files must be 512,000 bytes or smaller.');
@@ -23,32 +25,25 @@ export async function readLocalZip(path: string) {
   } finally { await file.close(); }
 }
 
-/** jszip stores a symlink as a file whose unix mode is S_IFLNK; the target is the file's content. */
-const S_IFMT = 0o170000;
-const S_IFLNK = 0o120000;
-
-/** Reads a plugin ZIP for Jini's installer. Names are the raw ones: jszip's sanitised name would hide `../`. */
-export const jszipArchiveReader: AgentPluginArchiveReaderPort = {
-  async *entries({ archive }) {
-    const zip = await JSZip.loadAsync(archive);
-    for (const file of Object.values(zip.files) as (JSZip.JSZipObject & { unsafeOriginalName?: string })[]) {
-      const entryPath = file.unsafeOriginalName ?? file.name;
-      if (file.dir) { yield { kind: 'directory', entryPath } satisfies AgentPluginArchiveEntry; continue; }
-      if (typeof file.unixPermissions === 'number'
-        && (file.unixPermissions & S_IFMT) === S_IFLNK) {
-        yield { kind: 'symlink', entryPath, linkTarget: await file.async('string') };
-        continue;
-      }
-      const bytes = await file.async('uint8array');
-      yield { kind: 'file', entryPath, declaredSize: bytes.byteLength,
-        executable: typeof file.unixPermissions === 'number' && (file.unixPermissions & 0o111) !== 0,
-        openReadStream: () => (async function* () { yield bytes; })() };
-    }
-  },
+const archiveReader = createYauzlAgentPluginArchiveReader({ yauzl }, {
+  maxArchiveBytes: maxZipBytes, maxEntries: 1500, maxNameBytes: 4096,
+  maxManifestBytes: 128_000, maxEntryBytes: 1_210_000, maxTotalEntryBytes: 7_200_000,
+});
+const admissionCodes: Record<ArchiveAdmissionError, AgentPluginErrorCode> = {
+  'unsafe-entry': 'AGENT_PLUGIN_UNSAFE_ARCHIVE',
+  'invalid-archive': 'AGENT_PLUGIN_INVALID_MANIFEST',
+  'missing-manifest': 'AGENT_PLUGIN_INVALID_MANIFEST',
+  'limit-exceeded': 'AGENT_PLUGIN_TOO_LARGE',
 };
 
-/** Text of one file in a ZIP (for the manifest preflight), or undefined when it is absent. */
-export async function readZipText(archive: Uint8Array, path: string): Promise<string | undefined> {
-  const zip = await JSZip.loadAsync(archive);
-  return zip.file(path)?.async('string');
+export async function withValidatedZip<T>(bytes: Uint8Array, run: (archive: ValidatedPluginArchive) => Promise<T>): Promise<T> {
+  if (bytes.byteLength > maxZipBytes) throw zipSizeError();
+  try {
+    const archive = await archiveReader.open({ archive: bytes });
+    try { return await run(archive); }
+    finally { archive.close(); }
+  } catch (error) {
+    if (!(error instanceof AgentPluginArchiveAdmissionError)) throw error;
+    throw new AgentPluginError(admissionCodes[error.code], error.message, { cause: error });
+  }
 }

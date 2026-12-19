@@ -27,7 +27,7 @@ import { createTurnTrace } from './turn-trace.ts';
 import { createChatEventLog, projectChatPayload } from './chat-event-log.ts';
 import { watchEngineLiveness } from './engine-liveness.ts';
 import { withStreamLiveness } from './stream-liveness.ts';
-import { createAgentSessions, sessionKey } from './agent-sessions.ts';
+import { codexStateNamespace, createAgentSessions } from './agent-sessions.ts';
 import { agyBridgeServer, createAgySetup } from './agy-setup.ts';
 
 import type { AgentInventory, EngineId, EngineSelection } from '../contract.ts';
@@ -566,7 +566,8 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       scope.appEntries = !!scope.workspace && await workspace.appEntriesAvailable(scope.workspace.id);
       const tools = scopedTools(scope);
       const toolScope = createHash('sha256').update(JSON.stringify([scope.cwd, scope.workspace?.snapshot.platform, tools, options, ...(scope.readOnlyLobby ? ['read-only-lobby'] : []), ...(scope.folders?.length ? [scope.folders] : [])])).digest('hex');
-      const session = conversationId ? sessions.begin({ conversationId, key: sessionKey(selection, toolScope),
+      const session = conversationId ? sessions.begin({ conversationId, fence: { ...selection, toolScope,
+        nativeStateNamespace: selection.agentId === 'codex' ? codexStateNamespace : undefined },
         previousReplyId: turn.message && replyId ? previousReplyId : undefined }) : undefined;
       binding = session?.binding;
       const runAttempt = (resume: string | null) => {
@@ -582,7 +583,7 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       if (!result.text) throw new Error('The engine did not return a reply.');
       // A lobby session that acquired a workspace must not carry that authority
       // or the new app context into the next unscoped request.
-      if (workspaceId || !scope.workspace) completedSessionId = result.sessionRef;
+      if (!signal.aborted && (workspaceId || !scope.workspace)) completedSessionId = result.sessionRef;
       return result.text;
     } finally {
       const active = scope.workspace;
