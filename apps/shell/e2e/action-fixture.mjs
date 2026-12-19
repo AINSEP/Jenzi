@@ -146,7 +146,7 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     // On /chat the toggle returns to the previous page. Never navigate away before testing the full-page composer.
     if (!fullPage && !await dock.isVisible()) await tab.getByRole('button', { name: 'Toggle assistant', exact: true }).click();
     await dock.getByPlaceholder('Message Jenzi…').fill(prompt(steps, target, message));
-    await observeReply(tab);
+    const { reply } = await observeReply(tab, target);
     const turnResponse = tab.waitForResponse(response => {
       const request = response.request();
       return request.method() === 'POST' && response.url().endsWith('/api/tools/call')
@@ -162,7 +162,7 @@ export async function actionFixture(t, { scratchRoot = tmpdir(), probeCodex = fa
     if (response.status() !== 202) {
       assert.fail('The composer reply did not receive a run receipt: ' + response.status() + ' ' + (await response.text()).slice(0, 500));
     }
-    const events = parseEvents(await tab.evaluate(() => window.__fixtureReply));
+    const events = parseEvents(await reply);
     assert.equal(events.find(({ kind }) => kind === 'end')?.data.status, 'succeeded', JSON.stringify(events.slice(-5)));
     assertTurn(events);
     return { events, results: await records(steps, target) };
