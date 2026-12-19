@@ -26,17 +26,17 @@
     "typecheck": "tsrs --noEmit"
   },
   "dependencies": {
-    "@jini-ai/agent-plugins": "0.7.30",
-    "@jini-ai/core": "0.7.29",
-    "@jini-ai/db": "0.7.30",
-    "@jini-ai/platform": "0.7.29",
+    "@jini-ai/agent-plugins": "0.7.31",
+    "@jini-ai/core": "0.7.31",
+    "@jini-ai/db": "0.7.31",
+    "@jini-ai/platform": "0.7.31",
     "@jini-ai/plugins": "0.7.30",
-    "@jini-ai/ui": "0.7.30",
-    "@jini-ai/ui-kit": "0.7.12",
+    "@jini-ai/ui": "0.7.31",
+    "@jini-ai/ui-kit": "0.7.31",
     "zod": "4.6.7"
   },
   "peerDependencies": {
-    "@jini-ai/admin": "0.7.30",
+    "@jini-ai/admin": "0.7.31",
     "react": "19.3.0"
   },
   "devDependencies": {

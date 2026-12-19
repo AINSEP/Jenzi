@@ -15,10 +15,10 @@
   },
   "dependencies": {
     "@excalidraw/excalidraw": "0.18.1",
-    "@jini-ai/canvas": "0.7.30",
-    "@jini-ai/core": "0.7.29",
-    "@jini-ai/platform": "0.7.29",
-    "@jini-ai/ui": "0.7.30",
+    "@jini-ai/canvas": "0.7.31",
+    "@jini-ai/core": "0.7.31",
+    "@jini-ai/platform": "0.7.31",
+    "@jini-ai/ui": "0.7.31",
     "html2canvas-pro": "2.4.0",
     "parse5": "7.3.0"
   }
