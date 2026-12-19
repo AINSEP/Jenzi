@@ -31,8 +31,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: {path: Jenzi, persist-credentials: false}
-      - uses: actions/checkout@v4
-        with: {repository: AINSEP/Jini, path: Jini, ref: 7e278ef3fcbcacc50f0dbf3acc2f97274c14ceb1, persist-credentials: false}
       - uses: actions/setup-node@v4
         with: {node-version: 24.22.3}
       - uses: actions/setup-java@v4

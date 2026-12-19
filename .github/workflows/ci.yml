@@ -27,8 +27,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: {path: Jenzi, fetch-depth: 0, persist-credentials: false}
-      - uses: actions/checkout@v4
-        with: {repository: AINSEP/Jini, path: Jini, ref: 7e278ef3fcbcacc50f0dbf3acc2f97274c14ceb1, persist-credentials: false}
       - uses: actions/setup-node@v4
         with: {node-version: 24.22.3}
       - uses: actions/cache@v4
@@ -36,7 +34,7 @@ jobs:
           path: |
             .ci/pnpm
             .ci/chromium
-          key: ${{ runner.os }}-${{ runner.arch }}-ci-${{ hashFiles('Jini/pnpm-lock.yaml', 'Jenzi/pnpm-lock.yaml') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-ci-${{ hashFiles('Jenzi/pnpm-lock.yaml') }}
       - id: setup
         run: bash development/ci/setup.sh
       - name: Engine-free eval harness and discovery
@@ -83,8 +81,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: {path: Jenzi, persist-credentials: false}
-      - uses: actions/checkout@v4
-        with: {repository: AINSEP/Jini, path: Jini, ref: 7e278ef3fcbcacc50f0dbf3acc2f97274c14ceb1, persist-credentials: false}
       - uses: actions/setup-node@v4
         with: {node-version: 24.22.3}
       - run: bash development/ci/setup.sh
