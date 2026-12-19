@@ -721,7 +721,7 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
 - [ ] When Jini #213 publishes: swap C1 http-kit/node-bridge readBoundedBytes + sendBoundedBodyRefusal (Design binary bodies), C2 platform/shell execFileBytes (Android screenshots). File:lines in ADS-memory/reports/jini-gap-specs-2-1219.md.
 - [ ] (12-19) When Jini publishes vibebin (byte FileChange, 0.7.30/31): adopt it for #27 phone images per ADS-memory/reports/debate-1219/decision.md Q1.
 - [ ] (12-19) When Jini publishes deleteb (turn-scoped delete approval and native-delete hook, opt-in ports): wire both into Jenzi. Design per jini-98 12-19: it batches all delete calls in ONE assistant message into one card, and the card may offer a turn-scoped grant for a directory (the owner picks it, so "always ask" holds). Keep the PR #27 guidance (all paths in one call, in one message).
-- [ ] (12-19) project-tools.ts split by layer (decision.md Q2): start after PR #27 merges.
+- [ ] (12-19) project-tools.ts split by layer (decision.md Q2): launched 12-19 as PR #30 (job U).
 - [ ] Stillwave #4/#5: DEVICE-BLOCKED (needs an Android device). Owner 12-19: later; no jobs to be spent on them.
 - [ ] (12-19) Before the first local AI test: evals/run.mjs fails at start with "Cannot find package @jini-ai/devops" (imported by apps/shell/server/port-plan.ts). Check the install or dependency first. AI tests stay held until the swaps and fixes are in and CI is green (owner via jini-98 12-19).
   - When AI tests start: a local dev build on the latest Jini packages is enough. No push or publish needed (owner via jini-98 12-19).
