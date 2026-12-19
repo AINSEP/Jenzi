@@ -4,7 +4,7 @@ Branch `jenzi/cloud-suite-1218`. Review and Jenzi CI run against `jenzi/real-ai-
 
 | Item | Status | Evidence |
 | --- | --- | --- |
-| 1. Shared runner | Done | `b472d1e` starts one disposable profile, one shell and one Chromium process. Each case uses a fresh Chromium context in that process. |
+| 1. Shared runner | Done | `b472d1e` starts one disposable profile, one shell and one Chromium process. `f175401` factors suite admission and dry-run output. Each case uses a fresh Chromium context in that process. |
 | 2. Reset and census | Done | `15eb453`, `5319376`, `888d6f8`, `3eb2f07` stop durable runs, cancel approvals, drain previews, remove disposable app/chat state and verify the server census. A dirty reset records the state, retries and skips dispatch for that case. |
 | 3. Reports | Done | `90c5da7` preserves case evidence and adds a Markdown summary with status, duration and attempted turns. |
 | 4. Suite cases | Done | `df87885` adds 15 Linux-eligible cases derived from existing evals and web, design, diagnostics and navigation portions of the stress-test plan. |
