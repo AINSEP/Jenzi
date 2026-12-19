@@ -198,9 +198,12 @@ test('React web and Expo app turns carry their required guides and Orc-BASH stru
       ]);
       assert.deepEqual([delivered[0].skillName, ...delivered[0].availableSkills].sort(), pinned);
     }
-    assert.match(overlay, /Ask the owner before you download, publish, send, spend, or delete/, `${platform}: the owner-approval rule left the prompt`);
+    assert.match(overlay, /Ask the owner before you download, publish, send, spend, or delete user data/, `${platform}: the owner-approval rule left the prompt`);
     // Check the instruction actually injected into the CLI. A scripted tool call alone cannot prove the model saw this rule.
     const approval = overlay.slice(overlay.indexOf('Ask the owner before you download'), overlay.indexOf('Ask the owner before you download') + 1200);
+    assert.match(approval, /Proceed without asking for free local work.*starting an already-installed phone preview.*removing duplicate files you generated for the current task/,
+      `${platform}: free local work still needs a preliminary consent prompt`);
+    assert.match(approval, /Follow any approval card required by the tool\./, `${platform}: existing tool gates still apply`);
     assert.match(approval, /workspace\.add_package/, `${platform}: missing package approval guidance`);
     assert.match(approval, /(?:call|invoke|use)\b.{0,180}\b(?:directly|immediately|right away|straight away)/i,
       `${platform}: the tool must present the question before a download`);

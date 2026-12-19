@@ -28,7 +28,7 @@ export function useDesign({ id, route, boardId, screenId, navigate, replaceRoute
   const board = hasBoard && appData?.board?.id === boardId ? appData?.board : undefined;
   const empty = appData !== undefined && !list.length;
   const missingBoard = !!boardId && appData !== undefined && !hasBoard;
-  const opening = !!id && !board && !error && (!appData || (boardId ? hasBoard : !!list.length));
+  const opening = !!id && !board && !error && (!appData || hasBoard);
   const pendingScreenId = boardId ? undefined : screenId;
   const screen = board?.screens.find(item => item.id === (screenId ?? selection)) ?? board?.screens[0];
   usePageDetails(route, { appId: id, boardId: board?.id, screenId: screen?.id,
@@ -46,8 +46,10 @@ export function useDesign({ id, route, boardId, screenId, navigate, replaceRoute
     if (signal.aborted) return;
     setData(current => signal.aborted ? current : { id, list: nextList, board: current?.id === id ? current.board : undefined });
     if (!boardId) {
-      // Refreshes after actions do not navigate. The current route owns default selection.
-      if (visit && nextList.length) {
+      // Only the first successful load may select a default, even if the list was empty.
+      const entering = visit?.entering;
+      if (visit) visit.entering = false;
+      if (entering && nextList.length) {
         const { lastBoardId } = await invoke('design.view.read', { id }, signal);
         const next = nextList.find(item => item.id === lastBoardId) ?? nextList[0];
         if (!signal.aborted) replaceRoute(designPath(id, next.id, pendingScreenId));
