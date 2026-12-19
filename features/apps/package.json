@@ -16,6 +16,6 @@
   "dependencies": {
     "@jini-ai/platform": "0.7.31",
     "@jini-ai/ui": "0.7.31",
-    "@jini-ai/ui-kit": "0.7.31"
+    "@jini-ai/ui-kit": "0.7.32"
   }
 }
