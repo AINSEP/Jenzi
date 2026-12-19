@@ -23,7 +23,7 @@ import type { bindStorePublishing } from './composition/slices/store-publishing.
 import { designCapabilities, type bindTrash } from './composition/slices/trash.ts';
 import { delegatedFailure, incidentFilters, incidentTool } from './delegated-diagnostics.ts';
 import { dependencyPins, packageEditRefusal, packageRefusal, packageRequest, packageRequests, packageRegistry } from './dependencies.ts';
-import { agentCatalogEntry, availableIn, BadRequest, effects, isDesignTool, isLocalModelSelection, maxDeleteFiles,
+import { agentCatalogEntry, availableIn, BadRequest, catalogEntry, effects, isDesignTool, isLocalModelSelection, maxDeleteFiles,
   normalizeWriteBatch, object, string, toolIds, type ProjectTool } from './project-tool-catalog.ts';
 import type { AgentToolScope } from './project-tools.ts';
 import { isSourcePath } from './projects.ts';
@@ -127,7 +127,7 @@ export function bindProjectToolPolicy({ apps, secrets, trash, expo, expoBuild, p
     if (tool === 'plugins.remove') return plugins.removeConfirmation(object(args).id);
     if (tool === 'agent_plugins.uninstall') return agentPlugins.uninstallConfirmation(object(args).id);
     if (tool === 'secrets.delete' || tool === 'apps.trash') return removalConfirmation(tool, args);
-    return workspaceConfirmation(tool, args, signal);
+    return workspaceConfirmation(tool, args, signal, danger);
   }
 
   async function removalConfirmation(tool: 'secrets.delete' | 'apps.trash', args: unknown): Promise<Confirmation | undefined> {
@@ -146,7 +146,7 @@ export function bindProjectToolPolicy({ apps, secrets, trash, expo, expoBuild, p
       details: [{ label: 'App', value: app.name }, { label: 'App ID', value: app.id }] };
   }
 
-  async function workspaceConfirmation(tool: string, args: unknown, signal: AbortSignal): Promise<Confirmation | undefined> {
+  async function workspaceConfirmation(tool: string, args: unknown, signal: AbortSignal, danger?: string): Promise<Confirmation | undefined> {
     if (tool === 'trash.purge') return { title: 'Delete these items permanently?',
       description: 'The selected items cannot be restored after this action.', details: await trash.describe(object(args).ids, signal) };
     if (tool === 'workspace.terminal') {
@@ -255,7 +255,7 @@ export function bindProjectToolPolicy({ apps, secrets, trash, expo, expoBuild, p
     }, principalId);
     const memory = readMemorySnapshot ? [bindMemoryReadTool(readMemorySnapshot, scopeOf, principalId)] : [];
     const storeTools = fixtureStatus ? [fixtureStatus(scopeOf, principalId)] : [];
-    return [logs, ...storeTools, ...memory, ...settings, ...integrationTools, ...entryTools, ...toolIds.map(agentCatalogEntry).map<ToolRegistration>(({ tool, capability }) => {
+    return [logs, ...storeTools, ...memory, ...settings, ...integrationTools, ...entryTools, ...toolIds.map(catalogEntry).map<ToolRegistration>(({ tool, capability }) => {
       // Shipping plans and package selection own their own review inside callFromAgent.
       const review = tool !== 'shipping.push' && tool !== 'shipping.publish' && tool !== 'workspace.add_package' &&
         (tool === 'workspace.terminal' || needsApproval(isDesignTool(tool) ? [designCapabilities[tool].risk] : effects[tool]));
@@ -266,7 +266,7 @@ export function bindProjectToolPolicy({ apps, secrets, trash, expo, expoBuild, p
       return {
         descriptor: { id: tool, description: capability.description,
           // The handler normalizes legacy path maps, but the model gateway validates before it runs.
-          inputSchema: capability.inputSchema,
+          inputSchema: agentCatalogEntry(tool).capability.inputSchema,
           readOnly: capability.risk === 'read', inputExample: capability.inputExample,
           // A package request can spend 90s waiting for the owner and another 90s in npm.
           // A share can wait for Metro startup and both native bundle checks.
