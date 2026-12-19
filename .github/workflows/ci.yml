@@ -45,6 +45,11 @@ jobs:
         run: node --test development/ci/suite-plan.test.mjs evals/lib/chat-check.selftest.mjs evals/lib/test-app.selftest.mjs
       - if: "!cancelled() && steps.setup.outcome == 'success' && matrix.shard == 0"
         run: bash development/ci/check-source.sh
+      - name: Jini-first placement check
+        if: "!cancelled() && steps.setup.outcome == 'success' && matrix.shard == 0 && github.event_name == 'pull_request'"
+        run: node development/ci/check-jini-first.mjs --base ${{ github.event.pull_request.base.sha }}
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
       # Keep the source check mandatory and still collect this shard's trace on a source failure.
       - if: "!cancelled() && steps.setup.outcome == 'success'"
         run: node development/ci/run-suite.mjs ${{ matrix.shard }} 4

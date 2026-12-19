@@ -6,6 +6,7 @@
 - One commit per item. Stage only your files (`git add <files>`), never `git add -A`; never checkout/restore/stash a file you didn't change. Don't commit qa3-kuinetic-card.png. Trailer: `Co-Authored-By: Codex gpt-6.2-sol <noreply@openai.com>`. Push after every 3 commits and at the end.
 - No structural or folder-placement changes (they wait for the three-model debate). No new secrets. Don't start Expo, Metro, simulators or the desktop app. Never print env values.
 - Jini-first gate (owner 12-19): before you add any generic helper (diff, parser, process/ps, lockfile, HTTP body, UI primitive, connector, checker script), grep /Users/la/Programming/Jini/packages/*/src for it. CAPABILITIES.md is incomplete (it lacks e.g. platform/process). If Jini has it, import it. If Jini lacks it, do not write it in Jenzi: stop on that item and list it under "Jini gaps". Your report must list every new non-glue file and the Jini grep you ran.
+- Every PR body has a line `Jini check: <Jini entry points used, or gap specs filed, or "no generic code">`. CI runs development/ci/check-jini-first.mjs and fails without it. Run that script locally before you push (`node development/ci/check-jini-first.mjs --base origin/<target>`).
 - If a Jini piece doesn't fit, stop on that item and write the exact gap (package, export, what Jenzi needs) in the report. No shims or lint suppressions.
 - Report: write the named report under ADS-memory/reports/, giving each item: done (sha), stale (where), stopped (exact gap), or not reached. Include tsrs/oxlint results. Commit it last and push.
 
