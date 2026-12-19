@@ -3,10 +3,11 @@ import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
+import { engineToolCatalog } from '../server/project-tools.ts';
 import { expoDependencies } from '../server/starter.ts';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { fakeExpoInstall } from './fake-expo-install.mjs';
-import { name as sibling, recordNpm, registryFixture, scratchRoot, version } from './package-registry-fixture.mjs';
+import { name as sibling, npmOutsidePath, recordNpm, registryFixture, scratchRoot, version } from './package-registry-fixture.mjs';
 
 const name = '@jenzi-fixture/widget', leaf = 'widget-leaf';
 const list = 'workspace.list_packages', update = 'workspace.update_package', remove = 'workspace.remove_package';
@@ -118,3 +119,32 @@ test('Expo Go packages cannot be updated or removed from app chat', { timeout: 9
   assert.equal(await readFile(manifest, 'utf8'), before);
   await assert.rejects(stat(join(profile, id, 'deps')), { code: 'ENOENT' });
 });
+
+for (const platform of ['expo', 'react']) {
+  test('chat installs reviewed packages into a new ' + platform + ' app from the desktop user toolchain', { timeout: 90_000 }, async t => {
+    const pins = [{ name: 'date-fns', version: '4.1.0' }, { name: 'zod', version: '4.1.13' }];
+    const { requests } = await registryFixture(t, { packages: pins });
+    const f = await actionFixture(t, { scratchRoot });
+    const toolId = 'workspace.add_package';
+    const { capability: { inputExample } } = engineToolCatalog(true).find(entry => entry.tool === toolId);
+    const steps = [
+      { toolId: 'apps.create', input: { name: 'Reviewed packages', platform } },
+      { toolId, input: inputExample },
+    ];
+    await npmOutsidePath(f.scratch, async (useDesktopPath, npmCalls) => {
+      const outcome = await f.turn(steps, undefined, { onApproval: ({ html }) => {
+        for (const { name } of pins) assert.ok(html.includes(name));
+        assert.deepEqual(requests, []);
+        useDesktopPath();
+        return { decision: 'approve', selections: pins.map(({ name }) => name) };
+      } });
+      const { id } = toolOutput(outcome.results[0], steps[0].toolId);
+      assert.equal(outcome.approvals, 1);
+      assert.deepEqual(toolOutput(outcome.results[1], toolId).packages, pins);
+      assert.deepEqual((await npmCalls()).map(argv => argv[0]), ['install']);
+      for (const { name, version } of pins) {
+        assert.equal((await readJson(join(f.profile, id, 'deps', 'node_modules', name, 'package.json'))).version, version);
+      }
+    });
+  });
+}

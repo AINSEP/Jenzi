@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { browserTab, assertBrowserRequest } from './browser-tab.mjs';
+import { npmOutsidePath } from './package-registry-fixture.mjs';
 
 test('a custom test script without conventionally named files still requires review and reports the real exit', async t => {
   const f = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
@@ -185,3 +186,39 @@ test('saved app tests require one owner decision per revision in Workbench and c
   assert.deepEqual([cancellationResult.status, staleResult.status], ['cancelled', 'stale']);
   assert.doesNotMatch(JSON.stringify([cancellationResult, staleResult]), /denied|declined/i);
 });
+
+for (const platform of ['expo', 'react']) {
+  test('chat runs reviewed ' + platform + ' tests using npm from the desktop user toolchain', { timeout: 90_000 }, async t => {
+    const f = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+    const marker = join(f.scratch, 'reviewed-test-ran');
+    const path = '__tests__/unit/smoke.test.mjs';
+    const content = [
+      "import test from 'node:test';",
+      "import { writeFileSync } from 'node:fs';",
+      `test('the reviewed suite ran', () => writeFileSync(${JSON.stringify(marker)}, 'ran'));`,
+    ].join('\n');
+    const entry = platform === 'expo'
+      ? [{ path: 'mobile/src/App.tsx', content: 'export default function App() { return null; }' },
+        { path: 'core/hooks.ts', content: 'export {};' }]
+      : [{ path: 'web/src/App.jsx', content: 'export default function App() { return null; }' }];
+    const steps = [
+      { toolId: 'apps.create', input: { name: 'Reviewed task', platform } },
+      { toolId: 'workspace.write_files', input: { files: [...entry, { path, content }] } },
+      { toolId: 'workspace.run_tests', input: {} },
+    ];
+    await npmOutsidePath(f.scratch, async (useDesktopPath, npmCalls) => {
+      const outcome = await f.turn(steps, undefined, { onApproval: async ({ html }) => {
+        assert.match(html, /smoke\.test\.mjs/);
+        await assert.rejects(readFile(marker), { code: 'ENOENT' });
+        useDesktopPath();
+        return 'approve';
+      } });
+      toolOutput(outcome.results[0], steps[0].toolId);
+      toolOutput(outcome.results[1], steps[1].toolId);
+      assert.equal(outcome.approvals, 1);
+      assert.equal(toolOutput(outcome.results[2], steps[2].toolId).status, 'passed');
+      assert.equal(await readFile(marker, 'utf8'), 'ran');
+      assert.deepEqual((await npmCalls()).map(argv => argv[0]), ['test']);
+    });
+  });
+}
