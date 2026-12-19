@@ -7,3 +7,6 @@ Branch: new branch jenzi/cloud-coverage-1219 from origin/jenzi/real-ai-evals-121
    Write tests for the rest. Tests go next to the existing tests for that area and follow its style. Test behavior through the public entry points. Cover the error and edge branches.
 3. Report in ADS-memory/reports/coverage-1219.md: the before and after coverage for each area and for each of the 10 files, plus the test counts before and after.
 Rules: no local tsc, eslint or tests; use only scoped tsrs and oxlint. CI runs the suite. Never force-push.
+
+## Untested behaviours
+Also list the behaviours with no test (route, tool, command or UI action with no test covering it), biggest gaps first, and write real tests for the top ones under the same rules.
