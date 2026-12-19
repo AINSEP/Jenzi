@@ -6,6 +6,8 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
+// Resolve real npm with the runner's PATH even after the shell fixture isolates its own PATH.
+const runnerPath = process.env.PATH;
 const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT ?? join(homedir(), '.local/share/jenzi-test-scratch/fix-job2');
 const registryPort = Number(process.env.JENZI_PORT_RANGE?.split('-').at(-1) ?? 5459);
 const registry = 'http://127.0.0.1:' + registryPort;
@@ -106,7 +108,7 @@ export async function registryFixture(t, { foreign = false, prefix = false, pack
 export async function recordNpm(scratch) {
   const bin = join(scratch, 'bin', 'npm');
   await mkdir(join(scratch, 'bin'), { recursive: true });
-  const { stdout } = await promisify(execFile)('/bin/sh', ['-c', 'command -v npm']);
+  const { stdout } = await promisify(execFile)('/bin/sh', ['-c', 'command -v npm'], { env: { PATH: runnerPath } });
   await symlink(stdout.trim(), bin + '.real');
   await writeFile(bin + '.calls', '');
   await writeFile(bin, `#!/bin/sh
