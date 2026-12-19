@@ -6,3 +6,4 @@ Decisions only the owner can make; work continued on defaults.
 4. #27 phone images and PR #10 project-tools split: structural, waiting on the three-model debate.
 Note: GitHub runners queued ~1h tonight across all PRs; merges are slow, not red.
 5. Step-3 metrics cloud job (brief ADS-memory/codex-jobs/metrics-step3-1219.md) was NOT launched: the Mac's no-tsc hook and then auto mode blocked the launch, because the brief asks the cloud box to run coverage, eslint, the complexity gate and tsc. Your call: allow that one cloud launch, or have CI produce the numbers.
+6. PR #19 (approvals): I kept "ask before you delete" for all deletes, not only user data. The assistant may still remove duplicate files it made for the current task without asking. Say if you want deletes of other project files to go unasked too.
