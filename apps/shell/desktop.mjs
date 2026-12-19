@@ -12,7 +12,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { createAppWindow } from '@jini-ai/desktop-host/electron/windows';
 import { installAppWindowNavigationPolicy } from '@jini-ai/desktop-host/electron/navigation-policy';
-import { routeQuitSignals } from '@jini-ai/desktop-host/shutdown';
+import { createShutdownTracker, decideBeforeQuit, routeQuitSignals } from '@jini-ai/desktop-host/shutdown';
 import { isSessionPath } from './server/browser-session.mjs';
 import { startShell, startupPhase } from './server/start.mjs';
 import { createPortPlan } from './server/port-plan.ts';
@@ -103,8 +103,8 @@ function openWindow({ url, title, width = 1440, height = 900, minWidth = 1024, m
 
 /** Bind native preview actions to the main frame of the current shell or its own pop-out. */
 /** @param {Awaited<ReturnType<typeof startShell>>} shell
- * @param {{ownerPreload: string, isQuitting: () => boolean}} voice */
-function bindPreviewWindows(shell, { ownerPreload, isQuitting }) {
+ * @param {{ownerPreload: string, isQuitting: () => boolean, shutdown: ReturnType<typeof createShutdownTracker>}} options */
+function bindPreviewWindows(shell, { ownerPreload, isQuitting, shutdown }) {
   /** @type {BrowserWindow | undefined} */
   let owner;
   /** @type {{ window: BrowserWindow, appId: string } | undefined} */
@@ -142,7 +142,9 @@ function bindPreviewWindows(shell, { ownerPreload, isQuitting }) {
     previous?.window.close();
     window.once('closed', () => {
       // A native pop-out close with the owner still open is deliberate. Owner teardown and quit are not.
-      if (!isQuitting() && owner && !owner.isDestroyed()) void shell.closePreviewWindow(previewWindowId).catch(() => {});
+      if (!isQuitting() && owner && !owner.isDestroyed()) {
+        void shutdown.track({ promise: shell.closePreviewWindow(previewWindowId) });
+      }
       if (preview !== entry) return;
       preview = undefined;
       if (!owner || owner.isDestroyed()) return;
@@ -231,9 +233,13 @@ export async function startDesktop({ speechPort } = {}) {
   });
   readPreviews = shell.memoryPreviews;
   let closeBindings = () => {};
-  let quitting = false;
+  const shutdown = createShutdownTracker({});
+  /** @type {Parameters<typeof decideBeforeQuit>[0]['phase']} */
+  let quitPhase = 'idle';
   try {
-    const { open: openShellWindow, closeSpeech, ownerContents } = bindPreviewWindows(shell, { ownerPreload, isQuitting: () => quitting });
+    const { open: openShellWindow, closeSpeech, ownerContents } = bindPreviewWindows(shell, {
+      ownerPreload, isQuitting: () => quitPhase !== 'idle', shutdown,
+    });
     closeBindings = closeSpeech;
     const closeMemory = bindMemoryHost({ ipcMain, origin: shell.url, paths: ownerPaths, ownerContents,
       readSnapshot: readMemorySnapshot, stopPhonePreview: shell.stopPhonePreview });
@@ -243,12 +249,24 @@ export async function startDesktop({ speechPort } = {}) {
     console.log(`Jenzi desktop is running at ${shell.url} (PID ${process.pid}, CDP ${cdpURL ?? 'off'})`);
     app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) openShellWindow(); });
     app.on('window-all-closed', () => app.quit());
-    for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => app.quit());
-    app.once('before-quit', (event) => {
+    app.on('before-quit', (event) => {
+      const action = decideBeforeQuit({ phase: quitPhase, nothingToDrain: false });
+      if (action === 'proceed') return;
       event.preventDefault();
-      quitting = true;
+      if (action === 'hold') return;
+      quitPhase = 'draining';
       closeBindings();
-      void shell.close().finally(() => app.quit());
+      void shutdown.track({ promise: shell.close().catch((error) => console.error('Could not close Jenzi shell:', error)) });
+      void shutdown.drain().then(() => {
+        quitPhase = 'drained';
+        app.quit();
+      });
+    });
+    routeQuitSignals({
+      processLike: { on: ({ signal, listener }) => process.on(signal, listener) },
+      quit: () => app.quit(),
+      forceExit: () => app.exit(1),
+      deadlineMs: 15_000,
     });
   } catch (error) {
     closeBindings();
