@@ -125,7 +125,7 @@ test('switching the app during an unsaved draft clears it before another scope c
   await name.fill(key);
   await field.fill(secret());
   await tab.getByRole('navigation', { name: 'Jenzi navigation' }).getByRole('combobox', { name: 'Switch app' }).selectOption(other.id);
-  await tab.waitForURL(url => url.pathname === '/secrets' && url.searchParams.get('app') === other.id);
+  await tab.waitForURL(url => url.pathname === '/secrets' && url.searchParams.get('app') === other.slug);
   await tab.waitForFunction(id => document.querySelector('#jenzi-secret-scope')?.value === id, other.id);
   assert.ok(await name.inputValue() === '' && await field.inputValue() === '');
   assert.deepEqual(await rows(), []);

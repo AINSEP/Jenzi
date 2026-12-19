@@ -22,10 +22,11 @@ import { buildAddOnPanels } from '../composition/add-ons';
 import { AppUnavailable, routeAppId, useAppNav } from '../composition/app-nav';
 import { ShellSidebar, assistantIcon, navIcons } from '../composition/sidebar';
 import { panelNavigation, stepPageHistory, useHistoryNav } from './history.hooks';
+import { usePageAppId } from './page-context';
 import { PageHeader } from '../shared/PageHeader';
-import { hasReactWeb } from '../shared/contracts';
+import { appIdPattern, hasReactWeb } from '../shared/contracts';
 import { appAdminSection } from '../shared/shell-pages';
-import { navigation, themeEnvironment, useAppChatLinks, useLocalSession, usePhoneReport, useRepairSender, useShell, useChatPage, useShellDock, useShellTheme, useSkipLinkFocus, useTranslatedNav, subscribePluginRefresh } from './hooks';
+import { navigation, themeEnvironment, useAppChatLinks, useAppPageNavigation, useLocalSession, usePhoneReport, useRepairSender, useShell, useChatPage, useShellDock, useShellTheme, useSkipLinkFocus, useTranslatedNav, subscribePluginRefresh } from './hooks';
 
 const shellLabels: AdminShellLabels = {
   navigation: 'Jenzi navigation', openNavigation: 'Open navigation', closeNavigation: 'Close navigation',
@@ -116,8 +117,12 @@ function recoverPanel(panel: AdminShellPanel): AdminShellPanel {
 export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useShell } = {}) {
   const { apps, activeApp, pathname, route } = useShellHook();
   const query = new URLSearchParams(route.split('?')[1]);
+  const appRef = routeAppId(pathname, query);
+  const routeApp = appRef && (appRef === activeApp?.id || appRef === activeApp?.slug) ? activeApp : undefined;
+  const appPage = useAppPageNavigation(appRef, routeApp?.id);
+  usePageAppId(route, routeApp?.id);
   const workspaceApp = ['/workspace', '/design'].includes(pathname) ||
-    (['/app-admin', '/secrets', '/expo'].includes(pathname) && query.get('app') === activeApp?.id) ? activeApp : undefined;
+    (['/app-admin', '/secrets', '/expo'].includes(pathname) && routeApp) ? activeApp : undefined;
   const previewWindow = useShellPreviewWindow();
   const { dockApp, chatOpen, openChat, closeChat, workspaceReply, dockRef, fabRef, onReply, onSettled, openDesignDraft } =
     useShellDock(pathname, workspaceApp, apps.refresh);
@@ -158,7 +163,7 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
       ? <WorkspaceWithPreview key={activeApp.id} app={activeApp} refreshApps={apps.refresh} previewWindow={previewWindow} renameApp={apps.rename}
           onRepair={repairPreview}
           terminal={<WorkspaceTerminal appId={activeApp.id} />}
-          route={route} replaceRoute={replaceRoute}
+          route={route} replaceRoute={appPage.replace}
           initialWorkspace={workspaceReply?.id === activeApp.id ? workspaceReply.reply?.workspace : undefined}
           agentUpdate={workspaceReply?.id === activeApp.id ? workspaceReply : undefined}
         />
@@ -178,25 +183,25 @@ export function Shell({ useShellHook = useShell }: { useShellHook?: typeof useSh
     { id: 'design', description: 'Design app screens',
       render: () => unavailable ? <AppUnavailable title="Design" /> : <Suspense fallback={<p role="status">Opening Design…</p>}><Design
         apps={apps.apps} id={activeApp?.id} route={route} boardId={query.get('board') ?? undefined}
-        screenId={query.get('screen') ?? undefined} navigate={openRoute} replaceRoute={replaceRoute} openDraft={openDesignDraft} /></Suspense> },
+        screenId={query.get('screen') ?? undefined} navigate={appPage.open} replaceRoute={appPage.replace} openDraft={openDesignDraft} /></Suspense> },
     ...buildAddOnPanels({ focusedPlugin: query.get('plugin') ?? undefined, onRefresh: subscribePluginRefresh, loadingLabel: t('Loading…') }),
     { id: 'settings', description: 'Manage Jenzi preferences', nav: { label: 'Settings', group: administration, order: 10 },
       render: () => <SettingsPage interfaceSettings={interfaceSettings} tab={query.get('tab')} replaceRoute={replaceRoute} /> },
     { id: 'appearance', description: 'Change how Jenzi looks', nav: { label: 'Appearance', group: administration, order: 15 },
       render: () => <Appearance /> },
     { id: 'secrets', description: 'Manage app and project credentials', nav: { label: 'Secrets', group: administration, order: 20 },
-      render: () => unavailable || query.get('app') === '' ? <AppUnavailable title="Secrets" />
+      render: () => unavailable || appRef === '' ? <AppUnavailable title="Secrets" />
+        : appRef && !routeApp && !appIdPattern.test(appRef) ? <p role="status">{t('Loading…')}</p>
         : <>
-          {/* The URL owns the scope while the sidebar loads. Undefined opens the global vault. */}
-          <Secrets appId={routeAppId(pathname, query)} />
-          {appNav.status === 'ready' && appNav.app && query.get('app') === appNav.app.id && !appNav.app.facesError && <>
+          <Secrets appId={routeApp?.id ?? appRef} />
+          {appNav.status === 'ready' && appNav.app && routeApp && !appNav.app.facesError && <>
             <PublishingDestinations key={appNav.app.id} id={appNav.app.id} web={hasReactWeb(appNav.app)} />
             {mobileStoreFixture(appNav.app) && <StorePublishingPage key={appNav.app.id} id={appNav.app.id} />}
           </>}
         </> },
     { id: 'app-admin', description: 'The app’s own local Admin',
       render: () => appNav.app ? <AppAdminPage app={appNav.app} section={appAdminSection(query.get('section'))}
-        local={query.get('local') === '1'} entry={query.get('entry') ?? undefined} navigate={openRoute} />
+        local={query.get('local') === '1'} entry={query.get('entry') ?? undefined} navigate={appPage.open} />
         : appNav.status === 'loading' ? <p role="status">{t('Loading…')}</p> : <AppUnavailable title="App admin" /> },
     { id: 'observability', description: 'Read local incidents and tool gaps',
       nav: { label: 'Observability', group: administration, order: 25 },

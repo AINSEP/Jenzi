@@ -112,14 +112,14 @@ test('page history stays in Jenzi and is shared by chrome, shortcuts and agent t
   const app = await call('apps.create', { name: 'Navigation fixture', platform: 'react' });
   await nav.getByRole('link', { name: 'Apps', exact: true }).click();
   await tab.getByRole('link', { name: app.name, exact: true }).click();
-  await tab.waitForURL(url + '/workspace?app=' + app.id);
+  await tab.waitForURL(url + '/workspace?app=' + app.slug);
   await dock.getByPlaceholder('Message Jenzi…').fill('Keep this workspace draft');
   await tab.getByRole('group', { name: 'App controls' }).getByRole('button', { name: 'Settings', exact: true }).click();
   await tab.waitForURL(url + '/settings');
   assert.equal(await dock.getByPlaceholder('Message Jenzi…').inputValue(), 'Keep this workspace draft',
     'Opening Settings from a workspace must retain the open project chat');
   await back.click();
-  await tab.waitForURL(url + '/workspace?app=' + app.id);
+  await tab.waitForURL(url + '/workspace?app=' + app.slug);
   assert.equal(await dock.getByPlaceholder('Message Jenzi…').inputValue(), 'Keep this workspace draft');
   await assistant.click();
   // On an app page the sidebar shows the app tab; Dashboard is in the Jenzi tab.
@@ -145,7 +145,7 @@ test('workspace drafts stay with their project across Apps and Jenzi Back', { ti
   const field = dock.getByPlaceholder('Message Jenzi…');
   const open = async app => {
     await tab.getByRole('link', { name: app.name, exact: true }).click();
-    await tab.waitForURL(url + '/workspace?app=' + app.id);
+    await tab.waitForURL(url + '/workspace?app=' + app.slug);
   };
   await open(first);
   await tab.getByRole('button', { name: 'Toggle assistant' }).click();
@@ -157,7 +157,7 @@ test('workspace drafts stay with their project across Apps and Jenzi Back', { ti
   assert.equal(await field.inputValue(), '', 'Apps should show its distinct global composer');
   assert.equal(await original.evaluate(element => element.isConnected), false);
   await back.click();
-  await tab.waitForURL(url + '/workspace?app=' + first.id);
+  await tab.waitForURL(url + '/workspace?app=' + first.slug);
   assert.equal(await field.inputValue(), marker, 'Jenzi Back should restore the unsent workspace draft');
 
   await apps.click();

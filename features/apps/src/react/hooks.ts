@@ -19,7 +19,7 @@ export function useAppsPageControls() {
   return { createButton, prepareNameField };
 }
 
-export function useApps({ port, openApp, route }: { port: AppsPort; openApp: (id: string) => void; route: string }) {
+export function useApps({ port, openApp, route }: { port: AppsPort; openApp: (app: AppSummary) => void; route: string }) {
   const [refreshCount, setRefreshCount] = useState(0);
   const refresh = useCallback(() => setRefreshCount((count) => count + 1), []);
   const [apps, setApps] = useState<AppSummary[]>([]);
@@ -52,7 +52,7 @@ export function useApps({ port, openApp, route }: { port: AppsPort; openApp: (id
       setName('');
       setPlatform('react');
       setShowForm(false);
-      openApp(app.id);
+      openApp(app);
     } catch (failure) {
       setError((failure as Error).message);
     } finally {

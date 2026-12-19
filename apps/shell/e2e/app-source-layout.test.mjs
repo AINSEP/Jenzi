@@ -108,7 +108,8 @@ test('new Web and Mobile apps start on web/, mobile/ and core/, and a src/ app s
   await form.getByRole('radio', { name: 'React Native (Expo)', exact: true }).check();
   await form.getByRole('button', { name: 'Create app', exact: true }).click();
   await page.waitForURL(shell.url + '/workspace?app=*');
-  const id = new URL(page.url()).searchParams.get('app');
+  const slug = new URL(page.url()).searchParams.get('app');
+  const { id } = (await call('apps.list', {})).find(app => app.slug === slug);
   assert.ok(id && id !== mobile);
   const { files, platform, revision } = await call('workspace.read_source', { id });
   assert.equal(platform, 'expo');

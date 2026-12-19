@@ -1,9 +1,10 @@
 import { useState } from 'react';
+import { appByRoute } from '@jenzi/apps/contract';
 import { appDisplayName } from '../../../composition/app-catalog';
 import { appKind, appKindLabels, platformFaces, type AppSummary } from '../../shared/contracts';
 import { designPath } from '../../shared/design';
 import { workspacePath } from '../../shared/paths';
-import { appAdminPath, appAdminSection, carriesAppId, expoPath, pagePaths, shellPage, workspaceLandingPath, type AppAdminSection } from '../../shared/shell-pages';
+import { appAdminPath, appAdminSection, carriesAppId, expoPath, pagePaths, shellPage, shippingPath, workspaceLandingPath, type AppAdminSection } from '../../shared/shell-pages';
 
 export type SidebarTab = 'jenzi' | 'app';
 /** A sidebar row. `admin` rows belong to the app's own Admin; `soon` ones open a being-built page. */
@@ -22,20 +23,21 @@ export const mobileStoreFixture = (app: AppSummary) => typeof __JENZI_STORE_FIXT
 
 export function appSections(app: AppSummary, pathname: string, query: URLSearchParams): AppSection[] {
   const workspace = pathname === pagePaths.workspace;
+  const ref = app.slug ?? app.id;
   const sections: AppSection[] = [
-    { id: 'app-build', label: 'Build', href: workspacePath(app.id), icon: 'hammer-line', active: workspace },
-    { id: 'app-design', label: 'Design', href: designPath(app.id), icon: 'palette-line', active: pathname === pagePaths.design },
+    { id: 'app-build', label: 'Build', href: workspacePath(ref), icon: 'hammer-line', active: workspace },
+    { id: 'app-design', label: 'Design', href: designPath(ref), icon: 'palette-line', active: pathname === pagePaths.design },
   ];
   // The Expo page (the phone QR) exists only for apps with a mobile face: Mobile and Both.
   if (!app.facesError && (app.faces ?? platformFaces(app.platform)).mobile) {
-    sections.push({ id: 'app-expo', label: 'Expo', href: expoPath(app.id), icon: 'smartphone-line', active: pathname === pagePaths.expo });
+    sections.push({ id: 'app-expo', label: 'Expo', href: expoPath(ref), icon: 'smartphone-line', active: pathname === pagePaths.expo });
   }
-  sections.push({ id: 'app-secrets', label: 'Secrets', href: pagePaths.secrets + '?app=' + encodeURIComponent(app.id),
+  sections.push({ id: 'app-secrets', label: 'Secrets', href: shippingPath(ref),
     icon: 'key-2-line', active: pathname === pagePaths.secrets });
   const adminSection = pathname === pagePaths['app-admin'] ? appAdminSection(query.get('section')) : undefined;
   const localAdmin = pathname === pagePaths['app-admin'] && query.get('local') === '1';
   for (const [section, label, icon] of adminRows) {
-    sections.push({ id: 'app-admin-' + section, label, href: appAdminPath(app.id, section, localAdmin), icon,
+    sections.push({ id: 'app-admin-' + section, label, href: appAdminPath(ref, section, localAdmin), icon,
       active: adminSection === section, admin: true, soon: true });
   }
   return sections;
@@ -52,7 +54,8 @@ function switchTarget(next: AppSummary, sections: readonly AppSection[]) {
   const current = sections.find(section => section.active)?.id;
   const same = appSections(next, '', new URLSearchParams()).find(section => section.id === current);
   if (same) return same.href;
-  return current === 'app-expo' ? workspaceLandingPath(next.id, 'Preview') : workspacePath(next.id);
+  const ref = next.slug ?? next.id;
+  return current === 'app-expo' ? workspaceLandingPath(ref, 'Preview') : workspacePath(ref);
 }
 
 /**
@@ -71,14 +74,14 @@ export function useAppNav({ apps, loading, activeApp, pathname, route, navigate 
   const routeTab: SidebarTab = appPage ? 'app' : 'jenzi';
   const [picked, setPicked] = useState({ route, tab: routeTab });
   if (picked.route !== route) setPicked({ route, tab: routeTab });
-  const app = linkedId ? apps.find(item => item.id === linkedId) : activeApp;
+  const app = linkedId ? appByRoute(apps, linkedId) : activeApp;
   const status: AppNavStatus = app ? 'ready' : loading ? 'loading' : linkedId ? 'unavailable' : 'none';
   const sections = app ? appSections(app, appPage ? pathname : '', query) : [];
   const switchApp = (value: string) => {
     if (value === allAppsValue) return navigate(pagePaths.apps);
     const next = apps.find(item => item.id === value);
     if (next && pathname === pagePaths.workspace && query.get('tab') === 'preview') {
-      return navigate(workspaceLandingPath(next.id, 'Preview'));
+      return navigate(workspaceLandingPath(next.slug ?? next.id, 'Preview'));
     }
     if (next) navigate(switchTarget(next, sections));
   };

@@ -150,7 +150,7 @@ test('Preview by kind: Web shows the page, Mobile the phone QR by itself, Both a
   const sidebar = page.getByRole('navigation', { name: 'Jenzi navigation' });
   assert.equal(await sidebar.getByRole('link', { name: 'Expo preview', exact: true }).count(), 0);
   await sidebar.getByRole('link', { name: 'Expo', exact: true }).click();
-  await page.waitForURL(shell.url + '/expo?app=' + expo);
+  await page.waitForURL(shell.url + '/expo?app=expo-only');
   await page.getByRole('heading', { name: 'Expo', exact: true, level: 1 }).waitFor();
   // Owner 12-10: a beginner can ask what Expo is, and the shared modal answers in plain words.
   await page.getByRole('button', { name: 'What is Expo?', exact: true }).click();

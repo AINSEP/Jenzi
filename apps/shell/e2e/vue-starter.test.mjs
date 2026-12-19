@@ -41,9 +41,10 @@ test('Vue New App seeds source and renders an interactive Preview offline', { ti
   await radio.check();
   await form.getByRole('button', { name: 'Create app', exact: true }).click();
   await tab.waitForURL(url + '/workspace?app=*');
-  const id = new URL(tab.url()).searchParams.get('app');
-  assert.ok(id);
-  assert.deepEqual((await call('apps.list', {})).map(app => [app.id, app.name, app.platform]), [[id, name, 'vue']]);
+  const slug = new URL(tab.url()).searchParams.get('app');
+  const apps = await call('apps.list', {});
+  const { id } = apps.find(app => app.slug === slug);
+  assert.deepEqual(apps.map(app => [app.id, app.name, app.platform]), [[id, name, 'vue']]);
   const before = await call('workspace.read_source', { id });
   assert.equal(before.platform, 'vue');
   assert.deepEqual(Object.keys(before.files).sort(), ['__tests__/e2e/README.md', '__tests__/integration/README.md',
@@ -66,7 +67,7 @@ test('Vue New App seeds source and renders an interactive Preview offline', { ti
   await tab.getByRole('link', { name, exact: true }).click();
   await tab.getByRole('tab', { name: 'Preview', exact: true }).click();
   await iframe.getByRole('button', { name: 'Edited count: 0', exact: true }).waitFor();
-  assert.equal(new URL(tab.url()).searchParams.get('app'), id);
+  assert.equal(new URL(tab.url()).searchParams.get('app'), slug);
   assert.equal(await tab.getByRole('region', { name: 'Real phone preview' }).count(), 0);
   assert.equal(await tab.getByRole('button', { name: 'Show phone preview' }).count(), 0);
   assert.equal(await readFile(installerLog, 'utf8'), '', 'Create or Preview invoked a package command');

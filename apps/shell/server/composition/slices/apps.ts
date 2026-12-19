@@ -1,4 +1,5 @@
 import { createAppDirectory } from '@jenzi/apps/server';
+import { toSlug } from '@jini-ai/cms/html/site/slug';
 import { phoneStarter, vueAppFiles } from '../../starter.ts';
 import { checkEntry, codeCheckPatch, withCodeChecks } from '../../app-code-checks.ts';
 import { addAppTestLayout, isAppTestPath } from '../../app-test-layout.ts';
@@ -16,5 +17,5 @@ export const bindAppDirectory = (dataDir: string, invalid: (message: string) => 
   starters: {
     linked: async () => workspaceScaffold.prepareStarter(await provisionLinkedStarter()),
     vue: () => workspaceScaffold.prepareStarter(vueAppFiles),
-  }, invalid,
+  }, invalid, slugify: name => toSlug({ text: name }).slice(0, 100).replace(/-+$/, ''),
 });

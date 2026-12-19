@@ -2,7 +2,7 @@ import { useId, type ComponentType, type ReactNode } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
 import { SiteCard } from '@jini-ai/ui/site-card';
 import { Button, ConfirmDialog, IconButton, TextField } from '@jini-ai/ui-kit/react';
-import { appDisplayName, appKind, appKindLabels, summaryFaces, type AppPlatform } from '../contract';
+import { appDisplayName, appKind, appKindLabels, summaryFaces, type AppPlatform, type AppSummary } from '../contract';
 import { useAppsPageControls, type useApps } from './hooks';
 
 export { useApps, type AppsPort } from './hooks';
@@ -38,9 +38,9 @@ function PlatformPicker({ value, onChange, disabled }: {
   </fieldset>;
 }
 
-export function AppRows({ apps, appHref }: { appHref: (id: string) => string; apps: ReturnType<typeof useApps>['apps'] }) {
+export function AppRows({ apps, appHref }: { appHref: (app: AppSummary) => string; apps: ReturnType<typeof useApps>['apps'] }) {
   return <ul className="app-list">
-    {apps.map((app) => <li key={app.id}><a className="app-row" href={appHref(app.id)}>
+    {apps.map((app) => <li key={app.id}><a className="app-row" href={appHref(app)}>
       <span className="app-icon"><RemixIcon name="code-s-slash-line" size={17} /></span>
       <span><strong>{appDisplayName(app, apps)}</strong><small>{app.facesError ?? appKindLabels[appKind(summaryFaces(app))]}</small></span>
       <RemixIcon name="arrow-right-s-line" className="row-arrow" size={18} />
@@ -49,7 +49,7 @@ export function AppRows({ apps, appHref }: { appHref: (id: string) => string; ap
 }
 
 export function AppsPage({ useAppsHook, appHref, Header }: {
-  useAppsHook: () => ReturnType<typeof useApps>; appHref: (id: string) => string;
+  useAppsHook: () => ReturnType<typeof useApps>; appHref: (app: AppSummary) => string;
   Header: ComponentType<{ title: string; description?: string; actions?: ReactNode }>;
 }) {
   const model = useAppsHook();
@@ -90,7 +90,7 @@ export function AppsPage({ useAppsHook, appHref, Header }: {
               </div>
             </form>
           </li> : <li key={app.id}>
-            <a className="app-card-link" href={appHref(app.id)} aria-label={model.displayName(app)}>
+            <a className="app-card-link" href={appHref(app)} aria-label={model.displayName(app)}>
               <SiteCard name={model.displayName(app)} details={app.facesError ?? appKindLabels[appKind(summaryFaces(app))]} />
             </a>
             <div className="jini-site-card__actions">

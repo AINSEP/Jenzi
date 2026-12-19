@@ -105,7 +105,8 @@ test('normal desktop New app opens Fieldnotes with pinned guidance and preserves
   await page.getByRole('radio', { name: 'Web + Expo', exact: true }).check(timeout);
   await page.getByRole('button', { name: 'Create app', exact: true }).click(timeout);
   await page.getByRole('tab', { name: 'Preview' }).click(timeout);
-  const id = new URL(page.url()).searchParams.get('app');
+  const slug = new URL(page.url()).searchParams.get('app');
+  const { id } = (await call('apps.list', {})).find(app => app.slug === slug);
   const web = page.frameLocator('iframe[title="React web preview"]');
   await web.getByRole('heading', { name: /Small steps/ }).waitFor({ timeout: 75_000 });
   // A Both app's Preview opens on its Web face; the phone QR is behind the Phone face.

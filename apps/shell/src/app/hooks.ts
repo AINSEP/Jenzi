@@ -5,18 +5,19 @@ import { requestAssistantPrompt } from '@jini-ai/admin/shell/lib/assistant-promp
 import { isEscapeOwnedByInnerLayer } from '@jini-ai/admin/shell/lib/escape-owned-by-inner-layer';
 import { orFallbackSync } from '@jini-ai/core/errors/idioms';
 import { useT } from '@jini-ai/ui';
+import { appByRoute } from '@jenzi/apps/contract';
 import type { AgentReply, AppSummary } from '../shared/contracts';
 import { addonsRoute, navigation, replacePluginAlias } from './history.hooks';
-import { useApps } from '../composition/slices/apps';
+import { appWorkspacePath, useApps } from '../composition/slices/apps';
 import { applyAdminTheme, defaultAdminTheme, resolveColorScheme } from '@jini-ai/ui/theme';
 import { workspacePath } from '../shared/paths';
-import { addonsPaths, pagePaths } from '../shared/shell-pages';
+import { addonsPaths, carriesAppId, pagePaths, shellPage } from '../shared/shell-pages';
 
 export { navigation } from './history.hooks';
 const base = '';
 const subscribe = (onChange: () => void) => navigation.subscribe({ base, onChange });
 const readRoute = () => navigation.readRoute({ base });
-const openApp = (id: string) => navigation.navigate({ base, routePath: workspacePath(id) });
+const openApp = (app: AppSummary) => navigation.navigate({ base, routePath: appWorkspacePath(app) });
 const localSession: AdminShellSessionController = {
   state: { status: 'authenticated', session: { user: { id: 'local', username: 'Local operator' } } },
   refresh: async () => {}, logout: async () => {},
@@ -100,7 +101,8 @@ export function useShell() {
   const requestedId = query.get('app');
   const providerId = query.get('plugin');
   const [lastId, setLastId] = useState(() => sessionStorage.getItem('jenzi-current-app'));
-  const activeApp = apps.apps.find(({ id }) => id === (requestedId ?? lastId));
+  const activeApp = appByRoute(apps.apps, requestedId ?? lastId);
+  const activeId = activeApp?.id;
   useEffect(() => {
     const { redirectPath } = addonsRoute(route);
     if (redirectPath) navigation.navigate({ base, routePath: redirectPath }, { replace: true });
@@ -116,11 +118,26 @@ export function useShell() {
     navigation.navigate({ base, routePath: requestedId ? workspacePath(requestedId) : pagePaths.workspace }, { replace: true });
   }, [pathname, requestedId]);
   useEffect(() => {
-    if (!requestedId || activeApp?.id !== requestedId) return;
-    sessionStorage.setItem('jenzi-current-app', requestedId);
-    setLastId(requestedId);
-  }, [activeApp?.id, requestedId]);
+    if (!requestedId || !activeId) return;
+    sessionStorage.setItem('jenzi-current-app', activeId);
+    setLastId(activeId);
+  }, [activeId, requestedId]);
   return { apps, activeApp, pathname, route };
+}
+
+/** Keep the address readable when page controls generate a route using the app's internal ID. */
+export function useAppPageNavigation(ref: string | undefined, appId: string | undefined) {
+  return useMemo(() => {
+    function navigate(routePath: string, replace = false) {
+      const url = new URL(routePath, window.location.origin);
+      if (ref && appId && ref !== appId && carriesAppId(shellPage(url.pathname)) && url.searchParams.get('app') === appId) {
+        url.searchParams.set('app', ref);
+        routePath = url.pathname + url.search + url.hash;
+      }
+      navigation.navigate({ base, routePath }, { replace });
+    }
+    return { open: (path: string) => navigate(path), replace: (path: string) => navigate(path, true) };
+  }, [ref, appId]);
 }
 
 export const themeEnvironment = {
@@ -160,7 +177,10 @@ export function subscribePluginRefresh(listener: () => void) {
 export function useAppChatLinks(apps: readonly AppSummary[], openRoute: (route: string) => void) {
   return useMemo(() => ({
     apps: apps.map(({ id, name }) => ({ id, name })),
-    open: (appId: string) => openRoute(workspacePath(appId)),
+    open: (appId: string) => {
+      const app = apps.find(({ id }) => id === appId);
+      openRoute(app ? appWorkspacePath(app) : workspacePath(appId));
+    },
   }), [apps, openRoute]);
 }
 

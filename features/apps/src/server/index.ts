@@ -41,15 +41,52 @@ async function readFaces(filesDir: string, platform: AppPlatform): Promise<{ pre
   }
 }
 
-export function createAppDirectory(dataDir: string, { starters, invalid }: {
+export function createAppDirectory(dataDir: string, { starters, invalid, slugify }: {
   starters: Partial<Record<AppPlatform, () => Starter | Promise<Starter>>>; invalid: (message: string) => never;
+  slugify?: (name: string) => string;
 }) {
+  const slugPath = join(dataDir, '.jenzi-app-slugs.json');
+  async function readSlugs(): Promise<Record<string, string>> {
+    if (!slugify) return {};
+    return JSON.parse(await readFile(slugPath, 'utf8').catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return '{}';
+      throw error;
+    }));
+  }
+
+  function attachSlug(app: AppSummary, slugs: Record<string, string>): AppSummary {
+    return slugs[app.id] ? { ...app, slug: slugs[app.id] } : app;
+  }
+
+  async function registerSlugs(apps: AppSummary[]) {
+    if (!slugify || apps.length === 0) return {};
+    const saved = await readSlugs();
+    if (apps.every(app => saved[app.id])) return saved;
+    return withFileLock({ lockPath: slugPath + '.lock', async run() {
+      const slugs = await readSlugs();
+      // Reserve an alias for its app ID through Trash and restore. An old bookmark
+      // must never open a different app that happens to have the same name.
+      const taken = new Set(Object.values(slugs));
+      for (const app of apps) {
+        if (slugs[app.id]) continue;
+        const candidate = slugify(app.name);
+        const base = appIdPattern.test(candidate) ? 'app-' + candidate : candidate || 'app';
+        let slug = base;
+        for (let index = 2; taken.has(slug); index++) slug = base + '-' + index;
+        slugs[app.id] = slug;
+        taken.add(slug);
+      }
+      await writeJsonFileAtomicAsync({ filePath: slugPath, data: slugs });
+      return slugs;
+    } });
+  }
+
   function location(id: string) {
     if (!appIdPattern.test(id)) throw new Error('Invalid app ID.');
     return join(dataDir, id);
   }
 
-  async function summary(id: string): Promise<AppSummary> {
+  async function readSummary(id: string): Promise<AppSummary> {
     const app = JSON.parse(await readFile(join(location(id), 'app.json'), 'utf8')) as AppSummary;
     app.platform ??= 'react';
     const { present, faces, facesError } = await readFaces(join(location(id), 'files'), app.platform);
@@ -63,6 +100,10 @@ export function createAppDirectory(dataDir: string, { starters, invalid }: {
     return { ...app, platform: manifests.some(stat => stat?.isFile()) ? 'expo' : app.platform ?? 'react' };
   }
 
+  async function summary(id: string): Promise<AppSummary> {
+    return attachSlug(await readSummary(id), await readSlugs());
+  }
+
   async function list(): Promise<AppSummary[]> {
     await mkdir(dataDir, { recursive: true });
     const entries = await readdir(dataDir, { withFileTypes: true });
@@ -70,12 +111,13 @@ export function createAppDirectory(dataDir: string, { starters, invalid }: {
     for (const entry of entries) {
       if (!entry.isDirectory() || !appIdPattern.test(entry.name)) continue;
       try {
-        apps.push(await summary(entry.name));
+        apps.push(await readSummary(entry.name));
       } catch (error) {
         if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
       }
     }
-    return apps.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const slugs = await registerSlugs([...apps].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)));
+    return apps.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(app => attachSlug(app, slugs));
   }
 
   async function create(name: string, platform: AppPlatform,
@@ -91,8 +133,7 @@ export function createAppDirectory(dataDir: string, { starters, invalid }: {
         await mkdir(root);
         if (typeof initialize === 'function') await initialize(app.id, root);
         else await writeStarter(root, initialize.starter);
-        await writeJsonFileAtomicAsync({ filePath: join(directory, 'app.json'), data: app });
-        return app;
+        return await publishApp(directory, app);
       } catch (error) {
         await rm(directory, { recursive: true, force: true });
         throw error;
@@ -101,8 +142,13 @@ export function createAppDirectory(dataDir: string, { starters, invalid }: {
     await mkdir(directory, { recursive: true });
     const provisionStarter = starters[platform];
     if (provisionStarter) await writeStarter(join(directory, 'files'), await provisionStarter());
-    await writeFile(join(directory, 'app.json'), JSON.stringify(app), { flag: 'wx' });
-    return app;
+    return publishApp(directory, app);
+  }
+
+  async function publishApp(directory: string, app: AppSummary) {
+    const slugs = await registerSlugs([app]);
+    await writeJsonFileAtomicAsync({ filePath: join(directory, 'app.json'), data: app });
+    return attachSlug(app, slugs);
   }
 
   async function updateMetadata(id: string, patch: { name: string } | { platform: AppPlatform }, signal: AbortSignal) {

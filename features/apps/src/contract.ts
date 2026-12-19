@@ -1,7 +1,12 @@
 export const appPlatforms = { react: 'React', vue: 'Vue', expo: 'React Native (Expo)', linked: 'Web + Expo' } as const;
 export type AppPlatform = keyof typeof appPlatforms;
-export type AppSummary = { id: string; name: string; createdAt: string; platform: AppPlatform; faces?: AppFaces; facesError?: string };
+export type AppSummary = { id: string; slug?: string; name: string; createdAt: string; platform: AppPlatform; faces?: AppFaces; facesError?: string };
 export const appIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+export function appByRoute(apps: readonly AppSummary[], ref: string | null | undefined) {
+  if (!ref) return undefined;
+  return appIdPattern.test(ref) ? apps.find(app => app.id === ref) : apps.find(app => app.slug === ref);
+}
 
 /** Disambiguate only display labels. Persist the original name and bind actions to the full ID. */
 export function appDisplayName(app: AppSummary, apps: readonly AppSummary[]) {

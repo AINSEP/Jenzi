@@ -8,7 +8,7 @@ const title = 'Pantry Rescue';
 const shortId = app => app.id.slice(0, 8);
 const label = app => new RegExp(title + '.*' + shortId(app));
 const card = (tab, app) => tab.getByRole('list', { name: 'Your apps' })
-  .getByRole('listitem').filter({ has: tab.locator('a[href*="' + app.id + '"]') });
+  .getByRole('listitem').filter({ has: tab.locator('a[href="/workspace?app=' + app.slug + '"]') });
 
 async function duplicates(t) {
   const fx = await actionFixture(t, { sandbox: true });
@@ -72,7 +72,7 @@ test('duplicate app names carry the same stable identity in cards, Secret scope 
   assert.ok(await scope.isEnabled());
   assert.ok(await token.isEnabled());
   await switcher.selectOption(second.id);
-  await tab.waitForURL(url => url.searchParams.get('app') === second.id);
+  await tab.waitForURL(url => url.searchParams.get('app') === second.slug);
   await tab.waitForFunction(id => document.querySelector('#jenzi-secret-scope')?.value === id, second.id);
 });
 
