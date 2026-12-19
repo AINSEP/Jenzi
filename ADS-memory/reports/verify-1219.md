@@ -88,7 +88,7 @@ The root test run used Vitest 2.1.9 with V8 coverage over shell and feature JS/T
 The Expo CDN failure is environment-blocked. The first root run had 440 passes and four failures. All three timeouts passed on the repeat with the browser shards stopped. The representative baseline is 443 passed, 0 application failures, 0 skipped and 1 environment-blocked. The five Node-native files reported zero Vitest tests under the root command. They ran independently with Node alongside the CI tool checks, giving 20 passed, 0 failed and 0 skipped, including 9 tests from the five workspace files.
 
 - Standalone plugins command · 0 passed, 0 failed assertions, 0 skipped; suite discovery failed with `No test files found`. The root command registered 43 passing tests for that package.
-- Linked starter · locked install, code checks and core/web/mobile tsrs passed. The installed Expo 58.1.1 catalog matched the checked-in Expo catalog byte for byte. The separate contrast browser test was environment-blocked. Native Electron and real Expo launch checks are reserved for CI under the overnight rules.
+- Linked starter · locked install, code checks and core/web/mobile tsrs passed. The installed Expo 58.1.1 catalog matched the checked-in Expo catalog byte for byte. The separate contrast browser test was environment-blocked with pinned Chromium. The identical test passed on the final source with system Chromium. Native Electron and real Expo launch checks are reserved for CI under the overnight rules.
 - Oxlint · 14 warnings and zero errors. Boundary check passed with 9 reviewed findings.
 
 ### Baseline CI harness and browser shard limits
@@ -215,10 +215,12 @@ Root Vitest total: 453 passed, 0 failed, 0 skipped, 0 suite load errors.
 - `2471d3b2` · Test discovery. Five files previously registered zero cases in the default root runner. The same nine cases now pass in Vitest with their original assertions and cleanup. No cases were added to or removed from the combined workspace total.
 - Final oxlint had zero errors and 14 baseline warnings. The Jini placement check passed.
 
-The local full four-shard browser sweep, tool evidence aggregation, starter contrast, and native desktop or Expo launch jobs remain unverified. Those checks require their GitHub Actions runners or the pinned browser. The after percentages cover the local root suite and do not incorporate the partial shard attempts.
+The synthetic store approval journey and the linked starter contrast test each passed with system Chromium. The local full four-shard browser sweep, tool evidence aggregation, and native desktop or Expo launch jobs remain unverified. Those checks require their GitHub Actions runners or the pinned browser. The after percentages cover the local root suite and do not incorporate the partial shard attempts.
 
 ### GitHub Actions
 
 The last draft workflow, run 50549164787, skipped jobs under the draft gate. The ready workflow is tracked on PR #40.
 
 On ready head `1ec5d026`, Jenzi CI run [50549260649](https://github.com/AINSEP/Jenzi/actions/runs/50549260649) was cancelled before any job step started. The companion run [50549260714](https://github.com/AINSEP/Jenzi/actions/runs/50549260714) skipped all jobs under the draft gate. Neither run produced application test results. This report update synchronizes the already-ready PR and requests a fresh CI run.
+
+The ready-PR synchronization run [50549322690](https://github.com/AINSEP/Jenzi/actions/runs/50549322690), on report head `a7e357a5`, was queued with all six scheduled jobs awaiting runners when checked.
