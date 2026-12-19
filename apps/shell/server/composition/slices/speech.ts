@@ -1,6 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 import { speechSampleLimit, speechSampleRate } from '@jenzi/voice-input';
+import { readBoundedBody } from '@jini-ai/http-kit/node-bridge';
 import { encodeMonoWav, type TranscriptionPort } from '@jini-ai/voice/desktop';
 import { buildDefaultTranscriptionPort } from '@jini-ai/voice/macos';
 
@@ -42,20 +43,15 @@ const unavailable = { status: 503, body: { error: 'On-device speech recognition 
 
 /** Audio exceeds the generic tool body limit. Bound it here without raising that limit for other requests. */
 export async function browserSpeech(request: IncomingMessage, port: TranscriptionPort, active: () => boolean) {
+  const result = await readBoundedBody({ incoming: request }, { maxBytes: maxPcm + 256 });
+  if (!result.ok) {
+    if (result.reason !== 'too-large') return invalid;
+    request.resume();
+    return tooLarge;
+  }
   let input: { action?: unknown; pcm?: unknown } | null;
-  try {
-    const chunks: Buffer[] = [];
-    let bytes = 0;
-    for await (const chunk of request.iterator({ destroyOnReturn: false })) {
-      bytes += chunk.length;
-      if (bytes > maxPcm + 256) {
-        request.resume();
-        return tooLarge;
-      }
-      chunks.push(chunk);
-    }
-    input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  } catch { return invalid; }
+  try { input = JSON.parse(Buffer.from(result.bytes).toString('utf8')); }
+  catch { return invalid; }
   if (!active()) return unavailable;
   try {
     if (input?.action === 'availability') return { status: 200, body: await port.isAvailable() };
