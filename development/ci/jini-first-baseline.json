@@ -29,9 +29,6 @@
  "features/chat/src/react/index.tsx": [
   "scheduler"
  ],
- "features/chat/src/server/engine-liveness.ts": [
-  "process-usage"
- ],
  "features/design/src/react/capture.ts": [
   "csv-xlsx"
  ],
