@@ -28,13 +28,32 @@ function retryContext(events: AgentEvent[]) {
 }
 
 // Bind Jini's SQLite port to the Node/Electron runtime's built-in driver.
-function openDatabase(dataDir: string) {
+async function openDatabase(dataDir: string) {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const name = join(dataDir, 'chat-history.sqlite');
   const db = new DatabaseSync(name);
+  const client: SqliteClient = {
+    name, memory: false,
+    get inTransaction() { return db.isTransaction; },
+    exec: (sql) => db.exec(sql),
+    pragma: (sql) => db.exec('PRAGMA ' + sql),
+    close: () => db.close(),
+    backup: (file) => backup(db, file),
+    prepare(sql) {
+      const stmt = db.prepare(sql);
+      // Jini's better-sqlite3-shaped kernel binds positional parameters as one array.
+      // node:sqlite expects positional values as separate arguments instead.
+      const bind = (params: unknown[]) => (Array.isArray(params[0]) ? params[0] : params) as SQLInputValue[];
+      return { reader: stmt.columns().length > 0,
+        all: (...params) => stmt.all(...bind(params)),
+        run: (...params) => stmt.run(...bind(params)),
+        iterate: (...params) => stmt.iterate(...bind(params)) };
+    },
+  };
   try {
     db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;');
-    migrateChatHistory(db);
+    const kernel = sqliteKernel<ChatDatabase>({ source: client });
+    await migrateChatHistory(db, kernel);
     // Keep the older marker as a reservation for profiles that already ran the first implementation.
     db.exec('CREATE TABLE IF NOT EXISTS jenzi_chat_imports (id TEXT PRIMARY KEY, scope TEXT NOT NULL)');
     db.exec(`CREATE TABLE IF NOT EXISTS jenzi_chat_import_receipts (
@@ -66,33 +85,15 @@ function openDatabase(dataDir: string) {
       WHERE id IN (SELECT runId FROM jenzi_chat_runs WHERE status IN ('queued','running'));
     UPDATE jenzi_chat_runs SET status = 'failed', seq = seq + 1 WHERE status IN ('queued','running');
     COMMIT;`);
+    return { db, client, kernel };
   } catch (error) {
     db.close();
     throw error;
   }
-  const client: SqliteClient = {
-    name, memory: false,
-    get inTransaction() { return db.isTransaction; },
-    exec: (sql) => db.exec(sql),
-    pragma: (sql) => db.exec('PRAGMA ' + sql),
-    close: () => db.close(),
-    backup: (file) => backup(db, file),
-    prepare(sql) {
-      const stmt = db.prepare(sql);
-      // Jini's better-sqlite3-shaped kernel binds positional parameters as one array.
-      // node:sqlite expects positional values as separate arguments instead.
-      const bind = (params: unknown[]) => (Array.isArray(params[0]) ? params[0] : params) as SQLInputValue[];
-      return { reader: stmt.columns().length > 0,
-        all: (...params) => stmt.all(...bind(params)),
-        run: (...params) => stmt.run(...bind(params)),
-        iterate: (...params) => stmt.iterate(...bind(params)) };
-    },
-  };
-  return { db, client, kernel: sqliteKernel<ChatDatabase>({ source: client }) };
 }
 
 
-export function createChatHistory(dataDir: string, readApp: (id: string) => Promise<unknown>, {
+export async function createChatHistory(dataDir: string, readApp: (id: string) => Promise<unknown>, {
   isAppId, invalidInput, object, string, workspace,
 }: {
   isAppId: (value: string) => boolean;
@@ -117,8 +118,8 @@ export function createChatHistory(dataDir: string, readApp: (id: string) => Prom
     return row as unknown as ChatMessage;
   }
 
-  let connection: ReturnType<typeof openDatabase> | undefined;
-  const database = () => (connection ??= openDatabase(dataDir)).db;
+  const connection = await openDatabase(dataDir);
+  const database = () => connection.db;
   function transaction<T>(work: (db: DatabaseSync) => T): T {
     const db = database();
     db.exec('BEGIN IMMEDIATE');
@@ -245,7 +246,7 @@ export function createChatHistory(dataDir: string, readApp: (id: string) => Prom
       return targets.flatMap(target => resolveCitation(target, roots, files) ?? []);
     }
     const scopeId = appId ?? 'agent';
-    const { db, kernel } = connection ??= openDatabase(dataDir);
+    const { db, kernel } = connection;
     const owner = 'jenzi-operator';
     const store = createSqliteChatStore({ kernel, scope: { scopeId, ownerKind: 'user', ownerId: owner }, clock: { nowMs: Date.now } });
     switch (tool) {
@@ -332,5 +333,5 @@ export function createChatHistory(dataDir: string, readApp: (id: string) => Prom
       default: throw invalidInput('Unknown chat action.');
     }
   }
-  return { dispatch, runs, close: () => connection?.client.close() };
+  return { dispatch, runs, close: () => connection.client.close() };
 }

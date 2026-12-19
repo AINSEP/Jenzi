@@ -7,7 +7,7 @@ import { createChatHistory } from '@jenzi/chat/server';
 
 test('the shared run lookup for follow, stop and status requires the exact chat scope', async t => {
   const dir = mkdtempSync(join(process.env.JENZI_TEST_SCRATCH_ROOT ?? tmpdir(), 'jenzi-run-scope-'));
-  const history = createChatHistory(dir, async () => undefined, {
+  const history = await createChatHistory(dir, async () => undefined, {
     isAppId: value => /^[\w-]+$/.test(value), invalidInput: message => new Error(message),
     object: value => value, string: value => String(value ?? ''),
   });

@@ -202,7 +202,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     skills.bindManagementTools(), appBackend, integrations, operator.id, access, installedSkills.structureFor, shippingTransport, readMemorySnapshot, stores?.registration, easRunner, localServerLanAddress, androidPhoneRun, recentRuns);
   await projects.reconcilePreview();
   const { designId } = projects.design;
-  const { agents, history, attachments } = bindChat({ protectedRelease: Boolean(stores), dataDir, repoRoot, origin, projects, portPlan, observability,
+  const { agents, history, attachments } = await bindChat({ protectedRelease: Boolean(stores), dataDir, repoRoot, origin, projects, portPlan, observability,
     agyConfigHome, providerAdapters, installedSkills, engineCredentials });
   const folders = bindFolders(folderPicker);
   const observabilityRoutes = createObservabilityRoutes(origin, observability, operator.id, agents.listToolGaps);

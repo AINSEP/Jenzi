@@ -17,7 +17,7 @@ function history(dir) {
 test('chat.recent lists chats from the Dashboard and every app, with the app each belongs to', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'jenzi-recent-'));
   try {
-    const chats = history(dir);
+    const chats = await history(dir);
     const dash = await chats.dispatch('chat.create', {});
     const first = await chats.dispatch('chat.create', { appId: 'app-one' });
     const second = await chats.dispatch('chat.create', { appId: 'app-two' });
@@ -33,7 +33,7 @@ test('chat.recent lists chats from the Dashboard and every app, with the app eac
 test('chat.recent flags a chat with a running reply and honours the limit', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'jenzi-recent-'));
   try {
-    const chats = history(dir);
+    const chats = await history(dir);
     for (let i = 0; i < 5; i++) await chats.dispatch('chat.create', { appId: 'app-one' });
     assert.equal((await chats.dispatch('chat.recent', { limit: 2 })).length, 2);
     assert.ok((await chats.dispatch('chat.recent', {})).every(chat => chat.running === false));
@@ -45,7 +45,7 @@ const pause = () => new Promise(resolve => setTimeout(resolve, 5));
 test('chat.recent keeps a queued or running chat in the list even when newer chats fill the limit', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'jenzi-recent-'));
   try {
-    const chats = history(dir);
+    const chats = await history(dir);
     const busy = await chats.dispatch('chat.create', { appId: 'app-one' });
     await pause();
     chats.runs.claim({ owner: 'jenzi-operator', scope: 'app-one', thread: busy.id, replyId: 'reply-1' }, 'fingerprint-1');
