@@ -135,9 +135,30 @@ for (const platform of Object.keys(patches)) test('lobby writes, builds, lands a
   for (const path of Object.keys(patches[platform])) assert.ok(turns[0].changes.some(change => change.path === path));
 });
 
+for (const platform of ['expo', 'react']) test('the write catalog advertises both accepted file shapes for ' + platform,
+  { timeout: 75_000 }, async t => {
+    const f = await fixture(t);
+    const toolId = 'workspace.write_files';
+    const { results: [created, described, written] } = await f.turn([
+      create(platform), { toolId: 'describe_tool', input: { id: toolId }, mcp: true },
+      { toolId, input: { files: patches[platform] } },
+    ]);
+    const { id } = toolOutput(created, 'apps.create');
+    const output = toolOutput(written, toolId);
+    const saved = await f.call('workspace.read_source', { id });
+    assert.equal(output.revision, saved.revision.revisionId);
+    for (const [path, content] of Object.entries(patches[platform])) assert.equal(saved.files[path], content);
+    assert.ok(!described.isError, JSON.stringify(described));
+    const descriptor = described.structuredContent ?? JSON.parse(described.content[0].text);
+    for (const schema of [descriptor.inputSchema, engineToolCatalog(true).find(row => row.tool === toolId).capability.inputSchema]) {
+      assert.deepEqual(schema.properties.files.anyOf.map(({ type }) => type), ['array', 'object']);
+    }
+    assert.deepEqual(descriptor.inputExample.files.map(file => Object.keys(file).sort()), [['content', 'path']]);
+  });
+
 test('project capacity does not set the per-call write, face or delete limits', () => {
   const catalog = new Map(engineToolCatalog(true).map(({ tool, capability }) => [tool, capability.inputSchema.properties]));
-  assert.equal(catalog.get('workspace.write_files').files.maxItems, 25);
+  assert.equal(catalog.get('workspace.write_files').files.anyOf[0].maxItems, 25);
   assert.equal(catalog.get('apps.add_face').files.maxItems, 25);
   assert.equal(catalog.get('workspace.delete_files').paths.maxItems, 48);
 });
