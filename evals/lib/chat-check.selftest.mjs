@@ -1048,3 +1048,27 @@ test('phone restart distinguishes retained alerts from a recurrence', async t =>
     return true;
   });
 });
+
+test('picker readback requires a concrete saved model', () => {
+  const config = { mode: 'local-cli', localCli: { agentId: 'claude', modelByAgentId: {} } };
+  assert.equal(selectionPersisted(config, { engine: 'claude', model: undefined }), false);
+});
+
+test('picker readback waits for the saved model and effort', async t => {
+  const { waitForPersistedSelection } = await import('./chat-check.mjs');
+  const check = await startCheck({ headless: true });
+  t.after(() => check.close());
+  const page = await check.page();
+  const settings = (modelByAgentId, reasoning) => ({
+    mode: 'local-cli', localCli: { agentId: 'claude', modelByAgentId, reasoningByAgentId: { claude: reasoning } },
+  });
+  const saved = settings({ claude: 'fixture-model' }, 'high');
+  const responses = [settings({}, 'high'), settings({ claude: 'fixture-model' }, 'low'), saved];
+  let reads = 0;
+  await page.route('http://fixture.test/', route => route.fulfill({ contentType: 'text/html', body: '<main>Picker</main>' }));
+  await page.route('**/api/ai-providers/settings', route => route.fulfill({ json: responses[Math.min(reads++, 2)] }));
+  await page.goto('http://fixture.test/');
+  const actual = await waitForPersistedSelection(page, { engine: 'claude', model: 'fixture-model', reasoning: 'high' });
+  assert.deepEqual(actual, saved);
+  assert.equal(reads, 3);
+});
