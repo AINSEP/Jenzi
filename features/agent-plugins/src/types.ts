@@ -1,3 +1,5 @@
+import type { ValidatedPluginArchive } from '@jini-ai/agent-plugins/lifecycle/yauzl';
+
 export type AgentPluginOrigin = 'bundled' | 'operator-installed';
 
 export type AgentPluginSkillInput = { id: string; skill?: string; file?: string };
@@ -23,7 +25,7 @@ export interface AgentPluginRow {
 export interface AgentPluginStore {
   list(): Promise<AgentPluginRow[]>;
   installFolder(path: string): Promise<void>;
-  installZip(bytes: Uint8Array): Promise<void>;
+  installZip(bytes: Uint8Array, validated?: ValidatedPluginArchive): Promise<void>;
   setEnabled(pluginId: string, enabled: boolean, actor: string): Promise<void>;
   remove(pluginId: string): Promise<void>;
   reconcileLinked?(pluginId: string, resolveEnabled: () => Promise<boolean>): Promise<boolean>;
