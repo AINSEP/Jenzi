@@ -5,7 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { expoGoDependencies } from '../../features/preview/src/server/expo-go-modules.ts';
+import { expoGoDependencies, sdkConfigPlugins } from '../../features/preview/src/server/expo-go-modules.ts';
 import { expoDependencies } from '../../apps/shell/server/starter.ts';
 
 const { values: args } = parseArgs({ options: { sdk: { type: 'string' }, package: { type: 'string' }, out: { type: 'string' }, prune: { type: 'string' } } });
@@ -19,6 +19,8 @@ if (args.sdk) {
 // Build tools and type-only packages have no phone entry; requiring them breaks the bundle, not the capability.
 const skip = new Set(['@expo/fingerprint', 'expo-module-template', 'react-native-bootsplash']);
 names = [...new Set(names)].filter((name) => !skip.has(name)).sort();
+const configPlugins = new Set(args.sdk ? await sdkConfigPlugins(args.sdk, names) : []);
+names = names.filter(name => !configPlugins.has(name));
 // Some packages in Expo's bundledNativeModules list (expo-app-loader-provider, unimodules-app-loader) ship no JS entry,
 // and Metro fails the whole bundle on one unresolvable require. Keep only packages whose entry Metro can find.
 if (args.sdk) {
@@ -51,10 +53,10 @@ if (args.prune && args.sdk) {
     const text = file ? await readFile(file, 'utf8') : '';
     const missing = [...text.matchAll(/from '([^.'][^']*)'|require\('([^.'][^']*)'\)/g)].map((match) => match[1] ?? match[2]!)
       .map((spec) => spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0]!)
-      .filter((root) => !existsSync(join(args.sdk!, root, 'package.json')));
+      .filter((root) => configPlugins.has(root) || !existsSync(join(args.sdk!, root, 'package.json')));
     if (!missing.length) return line;
     dropped.push(`${screen[1]}: ${[...new Set(missing)].join(', ')}`);
-    return `  // phone-qa: dropped, the staged SDK lacks ${[...new Set(missing)].join(', ')}\n  // ${line.trim()}`;
+    return `  // phone-qa: dropped, unavailable to the phone runtime: ${[...new Set(missing)].join(', ')}\n  // ${line.trim()}`;
   }));
   await writeFile(args.prune, kept.join('\n'));
   console.log(`[phone-qa] pruned ${dropped.length} probe screens: ${dropped.join(' | ') || 'none'}`);

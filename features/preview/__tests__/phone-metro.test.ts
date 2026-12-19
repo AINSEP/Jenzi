@@ -1,8 +1,11 @@
+import { execFile } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
 import { createExpoPreview } from '../src/server/expo-preview.ts';
 
@@ -35,11 +38,19 @@ async function put(dir: string, path: string, contents = '') {
   await writeFile(file, contents);
 }
 
+async function fixturePlugin(sdk: string, name: string, main: string) {
+  await put(sdk, name + '/package.json', JSON.stringify({ name, main }));
+  await put(sdk, name + '/app.plugin.js', "module.exports = require('./build/withConfig');");
+  await put(sdk, name + '/build/withConfig.js', 'module.exports = config => config;');
+  await put(sdk, name + '/' + main);
+}
+
 it.each(['src', 'faces'] as const)('resolves Expo Go packages to one SDK copy from either importer (%s)', async layout => {
   const dataDir = await realpath(await mkdtemp(join(tmpdir(), 'jenzi-metro-')));
   const sdk = join(dataDir, 'expo', 'sdk-58.1.1', 'node_modules');
   const appModules = join(dataDir, 'deps', 'node_modules');
-  const bundled = { 'react-native-worklets': '~1.0.0', 'react-native-reanimated': '~2.0.0', '@fixture/new-native': '~3.0.0' };
+  const bundled = { 'react-native-worklets': '~1.0.0', 'react-native-reanimated': '~2.0.0', '@fixture/new-native': '~3.0.0',
+    'expo-build-properties': '~58.0.12', 'expo-camera': '~58.0.15' };
   const imports = ['react-native-worklets', 'react-native-worklets/runtime', 'react-native-reanimated', 'react', 'react/jsx-runtime',
     '@fixture/new-native', '@fixture/new-native/runtime'];
   const unexpected = () => { throw new Error('Phone staging must not start a server'); };
@@ -76,6 +87,8 @@ it.each(['src', 'faces'] as const)('resolves Expo Go packages to one SDK copy fr
         expect(resolve(fromApp, name)).toBe(join(appModules, name, 'index.js'));
       }
       expect(resolve(join(cwd, 'src/App.tsx'), 'consumer')).toBe(fromApp);
+      expect(resolve(fromApp, 'expo-camera/build/index')).toBe(join(sdk, 'expo-camera/build/index.js'));
+      expect(() => resolve(fromApp, 'expo-build-properties/build/withConfig')).toThrow(/config plugin/i);
       if (layout === 'faces') {
         expect(() => resolve(join(cwd, '../core/hooks.ts'), 'react-native-worklets')).toThrow(/core\/ cannot import/);
       }
@@ -97,6 +110,16 @@ it.each(['src', 'faces'] as const)('resolves Expo Go packages to one SDK copy fr
         await put(dir, name + '/package.json', JSON.stringify({ name, main: 'index.js' }));
       }
       for (const name of imports) await put(dir, name + '/index.js');
+    }
+    await fixturePlugin(sdk, 'expo-build-properties', 'build/withConfig.js');
+    await fixturePlugin(sdk, 'expo-camera', 'build/index.js');
+    if (layout === 'faces') {
+      const generator = fileURLToPath(new URL('../../../development/phone-qa/gen-modules.mts', import.meta.url));
+      const probe = join(dataDir, 'modules.generated.ts');
+      await promisify(execFile)(process.execPath, [generator, '--sdk', sdk, '--out', probe]);
+      const generated = await readFile(probe, 'utf8');
+      expect(generated).toContain('require("expo-camera")');
+      expect(generated).not.toContain('expo-build-properties');
     }
     for (const name of ['react-native-worklets-extra', '@fixture/new-native-extra']) {
       await put(sdk, name + '/index.js');

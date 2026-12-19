@@ -9,7 +9,7 @@ import { needsPhoneRestart, phoneMirror, phoneRefreshQueue, recheckPhone } from 
 type Files = Record<string, string>;
 import type { MetroChild, PhoneBuild } from './expo-phone-lan.ts';
 import type { PreviewPhoneRunner } from './expo-host.ts';
-import { sdkPackages } from './expo-go-modules.ts';
+import { sdkConfigPlugins, sdkPackages } from './expo-go-modules.ts';
 import { linkedMetroConfig } from './linked.ts';
 
 type LinkedPhone = { files: Files; modules: string; metroConfig: string; mobile: string; board: NonNullable<PhoneBuild['board']> };
@@ -37,9 +37,10 @@ function phoneSettings(source: string, starter: string | undefined, name: string
  * subpaths, so a nested app dependency and Expo UI cannot load different native runtimes. Retain the
  * existing resolver for shared-core checks and for Metro's ordinary platform and package exports logic.
  */
-function phoneResolver(sdkNames: string[], root: string, starterModules?: string) {
+function phoneResolver(sdkNames: string[], configPlugins: string[], root: string, starterModules?: string) {
   return `
 const sdkNames = new Set(${JSON.stringify(sdkNames)});
+const configPlugins = new Set(${JSON.stringify(configPlugins)});
 const sdkModules = config.resolver.nodeModulesPaths[0];
 ${starterModules ? `const starterModules = require('node:fs').realpathSync(${JSON.stringify(starterModules)});
 config.watchFolders.push(starterModules);
@@ -54,6 +55,7 @@ const resolvePhone = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, name, platform) => {
   const [first, second] = name.split('/', 2);
   const pkg = first.startsWith('@') ? first + '/' + second : first;
+  if (configPlugins.has(pkg)) throw new Error(pkg + ' is an Expo config plugin. Declare it in app.json instead of importing it.');
   const lookup = sdkNames.has(pkg) ? { ...context, disableHierarchicalLookup: true,
     nodeModulesPaths: [sdkModules], extraNodeModules: undefined } : context;
   return (resolvePhone ?? context.resolveRequest)(lookup, name, platform);
@@ -213,10 +215,12 @@ export function createPhonePreview({ dataDir, expoModules, expoDependencies, met
         // A faces app gets a Both app's Metro config: it watches core/ and keeps core/ off platform imports.
         // Linked apps run Expo and React from the same SDK as Mobile. Keep starter-only packages
         // reachable without letting a starter importer pick a second React from its ancestors.
+        const sdkNames = Object.keys(await sdkPackages(expoModules, expoDependencies));
+        const configPlugins = await sdkConfigPlugins(expoModules, sdkNames);
         const metro = (linked ? linked.metroConfig : onFaces ? linkedMetroConfig(faces) : metroConfig + '\n'
           + "const phoneModules = require('node:fs').realpathSync(resolve(__dirname, 'node_modules'));\n"
           + 'config.watchFolders = [phoneModules]; config.resolver.nodeModulesPaths = [phoneModules];\n')
-          + phoneResolver(Object.keys(await sdkPackages(expoModules, expoDependencies)), '../'.repeat(face.split('/').length - 1), linked?.modules)
+          + phoneResolver(sdkNames, configPlugins, '../'.repeat(face.split('/').length - 1), linked?.modules)
           + bridgeMetro;
         // Preserve the app's settings, entry and assets on every revision, omitting Markdown documentation.
         function stageFiles(input: PhoneSource): Files {
