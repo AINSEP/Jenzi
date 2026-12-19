@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
-# Codex Cloud setup for the "Jenzi" environment (12-18).
-# Repos: AINSEP/Jenzi only. Jenzi takes every @jini-ai/* package from npm, so it needs no Jini checkout and no link: paths.
-# Default branch for tasks: jenzi/real-ai-evals-1211. Each task prompt still starts with
-#   git fetch origin jenzi/real-ai-evals-1211 && git checkout -B eval-run FETCH_HEAD
-# Internet is available only while this script runs, so install everything here.
+# Codex Cloud install script for the "Jenzi" environment (12-18; merged with jini-98's notes and the old env's settings).
+# Repo: AINSEP/Jenzi only. Every @jini-ai/* package comes from npm: no Jini checkout, no link: paths.
+# Repos attach on main; this script checks out the working branch.
 set -euo pipefail
 
-cd "${JENZI_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+cd "${JENZI_DIR:-/workspace/Jenzi}"
 git fetch --depth=50 origin jenzi/real-ai-evals-1211 && git checkout -B eval-run FETCH_HEAD
 
 # Node 24 (CI uses 24.22.3). Use the image's nvm if the default Node isn't 24.
@@ -17,15 +15,21 @@ if ! node -v 2>/dev/null | grep -q '^v24\.'; then
   nvm install 24.22.3 && nvm alias default 24.22.3 && nvm use 24.22.3
 fi
 
-export ELECTRON_SKIP_BINARY_DOWNLOAD=1 EXPO_NO_TELEMETRY=1
-corepack enable
-corepack pnpm install --frozen-lockfile
+export ELECTRON_SKIP_BINARY_DOWNLOAD=1 EXPO_NO_TELEMETRY=1 NODE_USE_ENV_PROXY=1 JENZI_CDP_PORT=off
+export PLAYWRIGHT_BROWSERS_PATH=/workspace/.jenzi-playwright
+export COREPACK_HOME=/workspace/.jenzi-corepack
+mkdir -p "$COREPACK_HOME/shims"
+corepack enable --install-directory "$COREPACK_HOME/shims" pnpm
+export PATH="$COREPACK_HOME/shims:$PATH"
 
-# Headless Chromium plus its Linux system libraries, for the eval driver.
-corepack pnpm -C apps/shell exec playwright install --with-deps chromium
+pnpm install --frozen-lockfile --store-dir /workspace/.jenzi-pnpm-store --reporter=append-only
+
+# Headless Chromium for the eval driver. The image has the browser libraries, so fall back if apt is blocked.
+pnpm -C apps/shell exec playwright install --with-deps chromium \
+  || pnpm -C apps/shell exec playwright install chromium
 
 # The linked Both starter needs its own pinned modules for the Expo web cases.
 (cd examples/linked-task-list && npm ci --ignore-scripts --no-audit --no-fund)
 
-# Do not run tsc, typecheck or builds here; tests run in GitHub CI.
-node -v && corepack pnpm -v && echo "jenzi cloud setup: ok"
+# No tsc, typecheck or builds here: tests run in GitHub CI.
+node -v && pnpm -v && echo "jenzi cloud setup: ok"
