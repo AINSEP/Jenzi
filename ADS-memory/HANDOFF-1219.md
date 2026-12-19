@@ -18,3 +18,10 @@
 ## Update 12-19 ~14:10 (owner via jini-98 + owner direct)
 - Full-suite and coverage jobs CANCELLED (all four threads stopped in the web UI). Draft PRs #38/#39: do not merge.
 - New order: finish swaps + bump (#32, #35, #36, #37; 0.7.32 on ping) and merge. Only then run full suite + coverage, NUMBERS ONLY (no fixes, no new tests), then AI tests. Fixing comes after the merge.
+
+## Phases (owner via jini-98, ~14:20; credits reset, go hard, no waste)
+1. Finish the switch to Jini and merge it: #35, #36, #32 (0.7.32 bump, Codex thread 6b26ff9c), #37. Then tell jini-98 "phase 1 done".
+2. Full suite + coverage in Codex Cloud, numbers only.
+3. Fix the bugs.
+4. jini-98 republishes @jini-ai; then bump.
+5. AI tests.
