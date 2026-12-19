@@ -4,7 +4,7 @@ import { phonePng } from './phone-diagnostics.ts';
 
 export type UsbRun = (binary: 'adb', args: string[], signal: AbortSignal) => Promise<Buffer>;
 
-// As in Jini's Android driver, pin every action to its serial and keep raw output out of errors.
+// Pin every device action to the selected USB serial and keep raw output out of errors.
 const execute: UsbRun = (binary, args, signal) => new Promise((resolve, reject) => {
   // adb needs its normal USB pairing profile, not the shell's credentials or socket overrides.
   const env = { PATH: process.env.PATH, HOME: process.env.HOME, ANDROID_USER_HOME: process.env.ANDROID_USER_HOME };
