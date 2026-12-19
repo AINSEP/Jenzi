@@ -15,4 +15,6 @@ The cloud checkout does not contain Jini’s local `ADS-memory/bugs.md`. The lin
 
 ## Verification
 
-`tsrs` and `oxlint` were skipped because this job changes only Markdown. The existing Design tests are left to Jenzi CI. The Jini repository was accessed read-only.
+The first PR run passed all three cases in `design-board-editable.test.mjs`, including zoom and drag persistence. Shard 1 failed in `cross-page-evals.test.mjs` with “The assistant must leave the current page in place.” Design had independently opened the newly created first board while the fixture still expected the empty app-level URL. Commit `57d8ef576ed76c86dec2140f9316b093a430f72d` waits for the exact first-board route before following the assistant link to the selected screen. The fixture still checks the assistant’s navigation events and requires the real link click. [First Jenzi CI run](https://github.com/AINSEP/Jenzi/actions/runs/50462053937)
+
+Scoped `pnpm exec oxlint` passed for the changed Shell E2E file. `tsrs` was skipped because Shell’s TypeScript project excludes the E2E file and the patch changes no TypeScript. All tests run in Jenzi CI. The Jini repository was accessed read-only.
