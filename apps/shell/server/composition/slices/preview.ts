@@ -31,7 +31,7 @@ export async function phoneCaptureHtml(expo: ExpoPreviewRuntime<Board>, files: R
     entry: legacy ? 'src/App.tsx' : mobile + '/src/App.tsx', core: legacy ? 'src/rules/' : core + '/' });
 }
 const shellRoot = fileURLToPath(new URL('../../../', import.meta.url));
-const vueRuntime = new URL('../../assets/vue/vue.runtime.esm-browser.prod.js', import.meta.url);
+const vueRuntime = new URL('../../../assets/vue/vue.runtime.esm-browser.prod.js', import.meta.url);
 export const provisionLinkedStarter = () => linkedStarterFiles(linkedTemplate);
 
 export function bindExpoPreview(dataDir: string, origin: string, portPlan: PortPlan, linkedPreview?: LinkedPreviewListeners,
