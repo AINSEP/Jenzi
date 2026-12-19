@@ -162,8 +162,12 @@ function bindPreviewWindows(shell, { ownerPreload, isQuitting, shutdown }) {
     return preview?.appId;
   });
   ipcMain.handle('jenzi:preview:capture-phone', async (event, appId, html, screen) => {
-    const ownsApp = () => fromOwner(event) && new URL(event.sender.getURL()).searchParams.get('app') === appId;
-    if (typeof appId !== 'string' || !appIdPattern.test(appId) || !ownsApp()) throw new Error('Invalid phone capture window.');
+    const ownerRef = () => fromOwner(event) ? new URL(event.sender.getURL()).searchParams.get('app') : undefined;
+    const ref = ownerRef();
+    if (!ref || typeof appId !== 'string' || !appIdPattern.test(appId)) throw new Error('Invalid phone capture window.');
+    const appRef = ref === appId ? appId : (await shell.readApp(appId).catch(() => undefined))?.slug;
+    const ownsApp = () => ref === appRef && ownerRef() === ref;
+    if (!ownsApp()) throw new Error('Invalid phone capture window.');
     const png = await capturePhone(html, screen);
     if (!ownsApp()) throw new Error('The active app changed.');
     return png;

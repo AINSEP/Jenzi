@@ -287,7 +287,7 @@ async function assertPixel(page, encoded, expected) {
 
 // Expo web rendered at phone dimensions. The separate linked-starter job owns Android/iOS bundling.
 async function captureExpoWeb(page, shots) {
-  const { id } = await pageTool(page, 'apps.create', { name: 'Phone layout', platform: 'expo' });
+  const { id, slug } = await pageTool(page, 'apps.create', { name: 'Phone layout', platform: 'expo' });
   const call = (tool, input = {}) => pageTool(page, tool, { id, ...input });
   const { revision } = await call('workspace.read_source');
   await call('workspace.write_files', { revision, files: {
@@ -301,7 +301,7 @@ async function captureExpoWeb(page, shots) {
       export default function Title(){ return <Host style={{ height: 40 }}><Text>Only mobile</Text></Host>; }`,
   } });
   const { id: boardId } = await call('design.board.create', { title: 'Expo web' });
-  await page.goto(origin + '/workspace?app=' + id + '&tab=code');
+  await page.goto(origin + '/workspace?app=' + slug + '&tab=code');
   await page.getByRole('region', { name: 'Workbench' }).getByRole('tabpanel', { name: 'Code' }).waitFor();
   await call('design.preview.capture', { boardId, face: 'phone', name: 'Phone' });
   const { assets } = await call('design.board.open', { boardId });

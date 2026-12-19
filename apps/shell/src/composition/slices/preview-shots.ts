@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { readPageContext } from '../../app/page-context';
 import { invoke, shellWindowId } from '../../shared/api';
 import { appIdPattern, type Operations } from '../../shared/contracts';
 
@@ -50,7 +51,7 @@ function visibleFrame() {
 }
 
 function currentApp() {
-  const id = new URLSearchParams(location.search).get('app');
+  const id = readPageContext().appId ?? new URLSearchParams(location.search).get('app');
   return id && appIdPattern.test(id) ? id : undefined;
 }
 

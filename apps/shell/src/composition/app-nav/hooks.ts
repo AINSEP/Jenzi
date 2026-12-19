@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { appByRoute } from '@jenzi/apps/contract';
-import { appDisplayName } from '../../../composition/app-catalog';
+import { appByRoute, appDisplayName } from '../../../composition/app-catalog';
 import { appKind, appKindLabels, platformFaces, type AppSummary } from '../../shared/contracts';
 import { designPath } from '../../shared/design';
 import { workspacePath } from '../../shared/paths';

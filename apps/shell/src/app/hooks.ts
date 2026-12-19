@@ -5,8 +5,7 @@ import { requestAssistantPrompt } from '@jini-ai/admin/shell/lib/assistant-promp
 import { isEscapeOwnedByInnerLayer } from '@jini-ai/admin/shell/lib/escape-owned-by-inner-layer';
 import { orFallbackSync } from '@jini-ai/core/errors/idioms';
 import { useT } from '@jini-ai/ui';
-import { appByRoute } from '@jenzi/apps/contract';
-import type { AgentReply, AppSummary } from '../shared/contracts';
+import { appByRoute, type AgentReply, type AppSummary } from '../shared/contracts';
 import { addonsRoute, navigation, replacePluginAlias } from './history.hooks';
 import { appWorkspacePath, useApps } from '../composition/slices/apps';
 import { applyAdminTheme, defaultAdminTheme, resolveColorScheme } from '@jini-ai/ui/theme';
