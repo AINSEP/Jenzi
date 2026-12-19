@@ -11,9 +11,6 @@
  "apps/shell/server/daemon-http.ts": [
   "scheduler"
  ],
- "apps/shell/server/dependencies.ts": [
-  "package-lock"
- ],
  "apps/shell/server/projects.ts": [
   "package-lock"
  ],
@@ -31,9 +28,6 @@
  ],
  "features/chat/src/react/index.tsx": [
   "scheduler"
- ],
- "features/chat/src/server/engine-liveness.ts": [
-  "process-usage"
  ],
  "features/design/src/react/capture.ts": [
   "csv-xlsx"

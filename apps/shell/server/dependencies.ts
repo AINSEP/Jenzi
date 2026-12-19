@@ -1,6 +1,7 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { redactSecrets, ToolInputError, ToolInputNormalizationError } from '@jini-ai/core';
+import { verifyPackageLock } from '@jini-ai/devops/checks/package-lock';
 import { withFileLock } from '@jini-ai/platform/fs';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import { expoDependencies } from './starter.ts';
@@ -150,46 +151,16 @@ export function manifestPatch(files: Record<string, string>, edits: Record<strin
   return patch;
 }
 
-function verifyPackageLock(text: string, registry: string, requests: readonly PackageRequest[] = []) {
-  let lock: unknown;
-  try { lock = JSON.parse(text); } catch { /* Report an invalid npm tree below. */ }
-  const packages = record(lock) && record(lock.packages) ? lock.packages : undefined;
-  if (!record(lock) || !packages || requests.some(({ name }) => !Object.hasOwn(packages, 'node_modules/' + name))) {
-    throw new ToolInputError({ message: 'npm did not write a preview package lockfile with a verifiable package tree.' });
+function verifyRegistryLock(lockfileText: string, registry: string, requests: readonly PackageRequest[] = []) {
+  const result = verifyPackageLock({ lockfileText, allowedRegistries: [registry] },
+    { requiredPackages: requests.map(({ name }) => name) });
+  if (result.ok) return;
+  if (result.reason === 'unapproved-resolution') {
+    throw new ToolInputError({ message: 'Lockfile entry ' + result.entry +
+      ' must resolve to a tarball under the approved registry ' + new URL(registry).href +
+      '. Git, local paths, links and URLs outside this registry are not allowed.' });
   }
-  const approved = new URL(registry);
-  const prefix = approved.pathname.endsWith('/') ? approved.pathname : approved.pathname + '/';
-  function check(path: string, entry: unknown, allowUnresolved = false) {
-    if (record(entry) && !entry.link) {
-      if (entry.resolved === undefined && allowUnresolved) return;
-      if (typeof entry.resolved === 'string' && /^https?:\/\//i.test(entry.resolved)) {
-        const url = URL.parse(entry.resolved);
-        // Match on a directory boundary after URL dot-segment normalization.
-        // Under a scoped registry reject encoded separators (including nested
-        // encodings) rather than assuming how the registry routes them.
-        if (url?.origin === approved.origin && !url.username && !url.password && !url.hash &&
-            url.pathname.startsWith(prefix) && (prefix === '/' || !/%(?:2f|5c|25)/i.test(url.pathname))) return;
-      }
-    }
-    throw new ToolInputError({ message: 'Lockfile entry ' + JSON.stringify(path).slice(0, 240) +
-      ' must resolve to a tarball under the approved registry ' + approved.href + '. Git, local paths, links and URLs outside this registry are not allowed.' });
-  }
-  for (const [path, entry] of Object.entries(packages)) {
-    const parent = path.lastIndexOf('/node_modules/');
-    // Bundles with no URL are already inside the parent package's tarball.
-    const bundled = record(entry) && entry.inBundle === true && parent > 0 && Object.hasOwn(packages, path.slice(0, parent));
-    check(path, entry, path === '' || bundled);
-  }
-  // v2 lockfiles also carry a legacy dependency tree. Verify its URLs too.
-  const legacy = record(lock.dependencies) ? Object.entries(lock.dependencies) : [];
-  while (legacy.length) {
-    const [path, entry] = legacy.pop()!;
-    check(path, entry, true);
-    if (record(entry) && record(entry.dependencies)) {
-      for (const child of Object.entries(entry.dependencies)) legacy.push(child);
-    }
-  }
-  return packages;
+  throw new ToolInputError({ message: 'npm did not write a preview package lockfile with a verifiable package tree.' });
 }
 
 /** npm can keep a removed package as a transitive dependency, but the direct pins must reflect only the approved changes. */
@@ -256,7 +227,7 @@ export function changePackages(app: string, change: PackageChange, registry: str
       if (lock !== undefined) {
         const retained = shared ? appLock(lock, shared).text : lock;
         // An older lock can refer to another registry. Check it before npm follows any saved URLs.
-        verifyPackageLock(retained, registry);
+        verifyRegistryLock(retained, registry);
         await writeFile(join(staging, 'package-lock.json'), retained);
       }
       const result = await execFileBuffered('npm', [
@@ -272,7 +243,8 @@ export function changePackages(app: string, change: PackageChange, registry: str
       }
       // Check the entire registry graph before dropping SDK nodes. Ordinary npm peers stay installed.
       const verified = await readIfPresent(join(staging, 'package-lock.json')) ?? '';
-      const packages = verifyPackageLock(verified, registry, remove ? [] : local);
+      verifyRegistryLock(verified, registry, remove ? [] : local);
+      const { packages } = JSON.parse(verified) as { packages: Record<string, unknown> };
       if (shared) await removeSharedPackages(staging, verified, shared);
       const direct = await verifyDirectPins(staging, before, packages, local, remove);
       await rm(join(staging, '.npm-cache'), { recursive: true, force: true });

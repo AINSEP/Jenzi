@@ -1,16 +1,18 @@
-import { execFile } from 'node:child_process';
+import { execFileBytes } from '@jini-ai/platform/shell';
 import { isIPv4 } from 'node:net';
 import { phonePng } from './phone-diagnostics.ts';
 
 export type UsbRun = (binary: 'adb', args: string[], signal: AbortSignal) => Promise<Buffer>;
 
 // Pin every device action to the selected USB serial and keep raw output out of errors.
-const execute: UsbRun = (binary, args, signal) => new Promise((resolve, reject) => {
+const execute: UsbRun = async (binary, args, signal) => {
   // adb needs its normal USB pairing profile, not the shell's credentials or socket overrides.
   const env = { PATH: process.env.PATH, HOME: process.env.HOME, ANDROID_USER_HOME: process.env.ANDROID_USER_HOME };
-  execFile(binary, args, { env, encoding: 'buffer', signal, maxBuffer: 4_000_000, timeout: 3000, killSignal: 'SIGKILL' },
-    (error, output) => error ? reject(new Error('Android USB capture unavailable.')) : resolve(output));
-});
+  const result = await execFileBytes({ command: binary, args, env },
+    { maxStdoutBytes: 4_000_000, maxStderrBytes: 4_000_000, timeoutMs: 3000, signal });
+  if (!result.ok) throw new Error('Android USB capture unavailable.');
+  return Buffer.from(result.stdout.buffer, result.stdout.byteOffset, result.stdout.byteLength);
+};
 
 function wiredSerials(list: string) {
   return list.split(/\r?\n/).flatMap(line => {

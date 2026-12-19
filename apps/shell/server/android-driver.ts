@@ -1,8 +1,8 @@
-import { execFile } from 'node:child_process';
 import { isIPv4 } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createPhoneBackend, PhoneError, type PhoneAction, type PhoneDevice } from '@jini-ai/agent-door/phone';
 import { redactSecrets, ToolInputError } from '@jini-ai/core';
+import { execFileBytes } from '@jini-ai/platform/shell';
 import { phonePng } from './composition/slices/preview.ts';
 import type { AndroidPhoneResult } from '../composition/preview-contract.ts';
 
@@ -12,13 +12,15 @@ const expo = 'host.exp.exponent';
 const invalid = (message: string) => new ToolInputError({ message });
 const unavailable = () => invalid('Keep this preview open in Expo Go on the chosen Android phone and try again.');
 
-const execute: AndroidPhoneRun = (binary, args, signal) => new Promise((resolve, reject) => {
+const execute: AndroidPhoneRun = async (binary, args, signal) => {
   // Keep the owner's pairing profile but never inherit app credentials or adb socket overrides.
   const { PATH, HOME, ANDROID_USER_HOME, ANDROID_HOME, JAVA_HOME } = process.env;
-  execFile(binary, args, { env: { PATH, HOME, ANDROID_USER_HOME, ANDROID_HOME, JAVA_HOME },
-    encoding: 'buffer', maxBuffer: 4_000_000, timeout: binary === 'adb' ? 5000 : 20_000, signal, killSignal: 'SIGKILL' },
-  (error, bytes) => error ? reject(error) : resolve(bytes));
-});
+  const result = await execFileBytes({ command: binary, args, env: { PATH, HOME, ANDROID_USER_HOME, ANDROID_HOME, JAVA_HOME } },
+    { maxStdoutBytes: 4_000_000, maxStderrBytes: 4_000_000, timeoutMs: binary === 'adb' ? 5000 : 20_000, signal });
+  if (result.ok) return Buffer.from(result.stdout.buffer, result.stdout.byteOffset, result.stdout.byteLength);
+  if (result.reason === 'missing-binary') throw Object.assign(new Error('Android tool is missing.'), { code: 'ENOENT' });
+  throw new Error('Android command failed.');
+};
 
 function wireless(serial: string) {
   const [address, port, extra] = serial.split(':');
@@ -58,7 +60,7 @@ export function androidDriver(signal: AbortSignal, run: AndroidPhoneRun = execut
         if (binary === 'adb') throw invalid('adb is missing. On Mac, run brew install android-platform-tools, then pair the phone using Wireless debugging.');
         throw new PhoneError('missing_binary', 'Maestro is unavailable.');
       }
-      // execFile errors can contain the device serial, typed text or logcat output.
+      // The injected runner may report sensitive device details.
       throw invalid('Could not reach Android. Check Wireless debugging and authorize this computer on the phone.');
     }
   }
