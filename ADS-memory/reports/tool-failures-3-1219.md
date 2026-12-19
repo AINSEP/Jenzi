@@ -43,5 +43,5 @@ The catalog and registration now publish the supported filters and a recent-erro
 ## Verification
 
 - Scoped `tsrs -p tsconfig.json --noEmit` and `oxlint` passed in `apps/shell`. Dependencies were installed with the pinned pnpm 9.0.0 and lifecycle scripts disabled.
-- The two edited test files register 14 cases before and 19 after, including parameterized cases. No local tests or builds ran. The draft-first workflow did not record a separate failing CI run before the fixes. GitHub PR #31 carries the CI result for the resulting branch.
+- The two edited test files register 12 cases before and 17 after, including parameterized cases. No local tests or builds ran. The draft-first workflow did not record a separate failing CI run before the fixes. GitHub PR #31 carries the CI result for the resulting branch.
 - The Cloud workspace provided installed Jini packages and had no sibling Jini checkout. No Jini files were edited.
