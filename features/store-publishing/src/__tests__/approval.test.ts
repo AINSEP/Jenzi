@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { test } from 'node:test';
+import { test } from 'vitest';
 import { prepare, type Plan } from '../server/approval.ts';
 import { nextStep, observed, type Receipt } from '../server/status.ts';
 import { dispatch } from '../server/dispatch.ts';

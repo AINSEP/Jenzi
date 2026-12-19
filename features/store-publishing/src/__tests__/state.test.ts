@@ -3,14 +3,14 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { test } from 'vitest';
 import { stores } from '../index.ts';
 import { storePaths } from '../server/paths.ts';
 import { storeState } from '../server/state.ts';
 
 test('two apps and two independently versioned plugins have four CAS files outside source', async t => {
   const root = await mkdtemp(join(process.env.JENZI_TEST_SCRATCH_ROOT ?? tmpdir(), 'store-state-'));
-  t.after(() => rm(root, { force: true, recursive: true }));
+  t.onTestFinished(() => rm(root, { force: true, recursive: true }));
   const paths = new Set();
   for (const appId of [randomUUID(), randomUUID()]) {
     const location = join(root, appId);
