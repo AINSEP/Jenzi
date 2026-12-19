@@ -1,3 +1,4 @@
+import { basename, dirname } from 'node:path';
 import { channel } from 'node:diagnostics_channel';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -45,17 +46,21 @@ export async function startupPhase(phase, work) {
  * localServerLanAddress?: () => string | undefined,
  * androidPhoneRun?: import('./android-driver.ts').AndroidPhoneRun,
  * providerAdapters?: import('@jini-ai/agent-runtime/providers/tool-turn').ProviderTurnAdapters,
- * engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>>, warmCliInventory?: boolean }} options */
+ * engineCredentials?: Partial<Record<'SUBQ_API_KEY', string>>, warmCliInventory?: boolean, evalSession?: boolean }} options */
 export async function startShell({
   renderBrowserPreview, speechPort,
   storeFixture, guideDirectory, easRunner, localServerLanAddress, androidPhoneRun, scopedWorkspace = false, defaultDataDir = join(homedir(), '.jenzi', 'workspace'),
   folderPicker = createNativeFolderPicker({ platform: process.platform, env: process.env }),
-  host = '127.0.0.1', port, portPlan = createPortPlan(port), linkedPreview, agyConfigHome, repoRoot = checkoutRoot, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials, warmCliInventory = false,
+  host = '127.0.0.1', port, portPlan = createPortPlan(port), linkedPreview, agyConfigHome, repoRoot = checkoutRoot, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials, warmCliInventory = false, evalSession = false,
 } = {}) {
   if (host !== '127.0.0.1' && host !== '::1') throw new Error('Jenzi requires a loopback address.');
   const shellPort = portPlan.shellPort;
   const url = `http://${host === '::1' ? '[::1]' : host}:${shellPort}`;
   const dataDir = resolve(process.env.JENZI_SHELL_DATA_DIR || defaultDataDir);
+  if (evalSession && (!scopedWorkspace || basename(dataDir) !== 'profile' ||
+      !basename(dirname(dataDir)).startsWith('jenzi-eval-'))) {
+    throw new Error('Eval session reset requires a disposable, scoped profile.');
+  }
   const api = await startupPhase('api', () => createApi({ renderBrowserPreview, speechPort, localServerLanAddress, androidPhoneRun,
     storeFixture, guideDirectory, easRunner, scopedWorkspace, dataDir, repoRoot, origin: url, folderPicker, portPlan, linkedPreview, agyConfigHome, pluginSurfaceHandlers, skillFetch, providerAdapters, externalMcpTestOrigin, shippingTransport, readMemorySnapshot, engineCredentials, warmCliInventory }));
   markStartup('vite', 'start');
@@ -179,7 +184,9 @@ export async function startShell({
   }
   markStartup('vite', 'end');
   return { url, speechPort: api.speechPort, sessionHeaders: api.sessionHeaders, readApp: api.readApp, memoryPreviews: api.memoryPreviews, stopPhonePreview: api.stopPhonePreview,
-    closePreviewWindow: api.closePreviewWindow, close: async () => { await Promise.all([api.close(), closeVite(server)]); } };
+    closePreviewWindow: api.closePreviewWindow,
+    ...(evalSession && { resetEvalSession: api.resetEvalSession, evalSessionState: api.evalSessionState }),
+    close: async () => { await Promise.all([api.close(), closeVite(server)]); } };
 }
 
 /** Vite 7.2's optimizer close() cancels only the bundle run it can see at that moment. A close

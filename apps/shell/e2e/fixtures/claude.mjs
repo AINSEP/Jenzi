@@ -116,13 +116,17 @@ if (scripted || repairSteps) {
       });
       await request('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'jenzi-action-fixture', version: '1' } });
       mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
-      const advertised = [];
-      let cursor;
-      do {
-        const page = await request('tools/list', cursor ? { cursor } : {});
-        advertised.push(...page.tools);
-        cursor = page.nextCursor;
-      } while (cursor);
+      async function listTools() {
+        const tools = [];
+        let cursor;
+        do {
+          const page = await request('tools/list', cursor ? { cursor } : {});
+          tools.push(...page.tools);
+          cursor = page.nextCursor;
+        } while (cursor);
+        return tools;
+      }
+      let advertised = await listTools();
       let readToolResultPages = 0;
       async function readSavedResults(result) {
         readToolResultPages = 0;
@@ -164,6 +168,7 @@ if (scripted || repairSteps) {
           }
         }
         if (direct || toolId === 'search_tools') {
+          if (!advertised.some(tool => tool.name === toolId)) advertised = await listTools();
           if (!advertised.some(tool => tool.name === toolId)) throw new Error('Missing advertised MCP tool: ' + toolId);
           const result = await readSavedResults(await request('tools/call', { name: toolId, arguments: input }));
           const body = result?.content?.find(block => block.type === 'text')?.text;

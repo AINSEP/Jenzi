@@ -305,5 +305,19 @@ export function createTurnChanges(location: (id: string) => string, maxTreeBytes
       return { conflicts, needsDelete: inverse.needsDelete, workspace };
     });
   }
-  return { list, begin, committed, finish, undo };
+  function deletionFacts(id: string, turnId: string | undefined, paths: string[]) {
+    const turn = [...(active.get(id) ?? [])].find(item => item.turnId === turnId);
+    return {
+      // Undo restores the state before the turn. A file created and deleted
+      // in the same turn has no earlier contents to restore.
+      undoAvailable: !!turn && !turn.untrackedNativeEdit && !turn.pendingShells
+        && [...turn.recorded.keys(), ...paths].every(path => !turn.foreign.has(path)),
+      createdThisTurn: !!turn && paths.every(path => {
+        const change = turn.recorded.get(path);
+        return change?.before === null && change.after !== null && !change.unverified && !turn.foreign.has(path);
+      }),
+    };
+  }
+
+  return { list, begin, committed, finish, undo, deletionFacts };
 }

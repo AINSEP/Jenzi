@@ -6,6 +6,8 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
+// Resolve real npm with the runner's PATH even after the shell fixture isolates its own PATH.
+const runnerPath = process.env.PATH;
 const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT ?? join(homedir(), '.local/share/jenzi-test-scratch/fix-job2');
 const registryPort = Number(process.env.JENZI_PORT_RANGE?.split('-').at(-1) ?? 5459);
 const registry = 'http://127.0.0.1:' + registryPort;
@@ -105,7 +107,8 @@ export async function registryFixture(t, { foreign = false, prefix = false, pack
 /** Record the real npm arguments in this actionFixture's private bin without replacing npm's behavior. */
 export async function recordNpm(scratch) {
   const bin = join(scratch, 'bin', 'npm');
-  const { stdout } = await promisify(execFile)('/bin/sh', ['-c', 'command -v npm']);
+  await mkdir(join(scratch, 'bin'), { recursive: true });
+  const { stdout } = await promisify(execFile)('/bin/sh', ['-c', 'command -v npm'], { env: { PATH: runnerPath } });
   await symlink(stdout.trim(), bin + '.real');
   await writeFile(bin + '.calls', '');
   await writeFile(bin, `#!/bin/sh
@@ -114,4 +117,24 @@ node -e 'require("node:fs").appendFileSync(process.argv[1],JSON.stringify(proces
 exec "$0.real" "$@"
 `, { mode: 0o700 });
   return async () => (await readFile(bin + '.calls', 'utf8')).split('\n').filter(Boolean).map(JSON.parse);
+}
+
+/** Model a desktop launch with npm installed under the user's toolchain prefix. */
+export async function npmOutsidePath(scratch, run) {
+  const prefix = join(scratch, 'user-toolchain');
+  const calls = await recordNpm(prefix);
+  const isolatedBin = join(scratch, 'desktop-path');
+  await mkdir(isolatedBin);
+  await symlink(process.execPath, join(isolatedBin, 'node'));
+  const { PATH: path, NPM_CONFIG_PREFIX: previousPrefix } = process.env;
+  try {
+    await run(() => {
+      process.env.PATH = isolatedBin;
+      process.env.NPM_CONFIG_PREFIX = prefix;
+    }, calls);
+  } finally {
+    process.env.PATH = path;
+    if (previousPrefix === undefined) delete process.env.NPM_CONFIG_PREFIX;
+    else process.env.NPM_CONFIG_PREFIX = previousPrefix;
+  }
 }

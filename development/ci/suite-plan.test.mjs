@@ -29,6 +29,8 @@ test('dry-run plans every JSON file and admits OpenCode only with its exact mode
     assert.match(output, /codex CLI · headed/);
     assert.match(output, /Checks · trace/);
   }
+  // Shared-session suites live in evals/suites/: they use one turn budget, not budget.<engine>.
+  assert.match(dry('--suite', 'evals/suites/one-session.json'), /one profile and one Chromium · 420s per turn/);
   const web = ['--scenario', 'evals/scenarios/web-react.json'];
   assert.match(dry(...web, '--engine', 'codex'), /add-item/);
   const savant = dry(...web, '--engine', 'opencode', '--model', 'subq/subq-savant-1.4');

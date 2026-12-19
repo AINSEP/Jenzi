@@ -31,5 +31,35 @@ pnpm -C apps/shell exec playwright install --with-deps chromium \
 # The linked Both starter needs its own pinned modules for the Expo web cases.
 (cd examples/linked-task-list && npm ci --ignore-scripts --no-audit --no-fund)
 
-# No tsc, typecheck or builds here: tests run in GitHub CI.
+# Check the browser-served shell in an isolated workspace without sending a turn.
+node --input-type=module <<'JS'
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { launchChromium } from './apps/shell/e2e/browser.mjs';
+import { bindShellSession } from './apps/shell/server/browser-session.mjs';
+import { startShell } from './apps/shell/server/start.mjs';
+
+const scratch = await mkdtemp(join(process.cwd(), '.jenzi-cloud-health-'));
+process.env.JENZI_SHELL_DATA_DIR = join(scratch, 'profile');
+let shell, browser;
+try {
+  shell = await startShell({ scopedWorkspace: true });
+  browser = await launchChromium({ headless: true });
+  const page = await browser.newPage();
+  await bindShellSession(page.context(), shell);
+  const healthUrl = new URL('/', shell.url);
+  const response = await page.goto(healthUrl.href, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+  assert.equal(response?.status(), 200, 'Jenzi did not answer its shell URL');
+  await page.locator('#root > *').first().waitFor({ timeout: 60_000 });
+  console.log('Jenzi headless health check passed');
+} finally {
+  try { await browser?.close(); }
+  finally {
+    await shell?.close();
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
+JS
+
 node -v && pnpm -v && echo "jenzi cloud setup: ok"

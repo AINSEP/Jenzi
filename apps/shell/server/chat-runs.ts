@@ -144,5 +144,11 @@ export function createChatRuns(store: Store, shutdown: AbortSignal, report: (err
     return { ...runReceipt(receipt), error: end?.error, events: store.events(row.runId) };
   }
 
-  return { launch, follow, stop };
+  async function stopAll() {
+    const runs = [...active.values()];
+    for (const run of runs) run.stop.abort(new OwnerStop('The owner stopped this reply.', 'AbortError'));
+    await Promise.all(runs.map(run => run.done));
+  }
+
+  return { launch, follow, stop, stopAll };
 }
