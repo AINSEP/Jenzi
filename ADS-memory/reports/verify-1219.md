@@ -224,3 +224,18 @@ The last draft workflow, run 50549164787, skipped jobs under the draft gate. The
 On ready head `1ec5d026`, Jenzi CI run [50549260649](https://github.com/AINSEP/Jenzi/actions/runs/50549260649) was cancelled before any job step started. The companion run [50549260714](https://github.com/AINSEP/Jenzi/actions/runs/50549260714) skipped all jobs under the draft gate. Neither run produced application test results. This report update synchronizes the already-ready PR and requests a fresh CI run.
 
 The ready-PR synchronization run [50549322690](https://github.com/AINSEP/Jenzi/actions/runs/50549322690), on report head `a7e357a5`, was queued with all six scheduled jobs awaiting runners when checked.
+
+## Hosted shard 2 follow-up
+
+Hosted [run 50549488699, job 155975132600](https://github.com/AINSEP/Jenzi/actions/runs/50549488699/job/155975132600) reported three failures in `test (2)`. The 453 passes above are the root Vitest result. The initial Cloud shard sweep stopped after fixture port collisions and interrupted browser runs. We did not rerun these three files individually before marking the PR ready, so the root count did not validate them.
+
+The local follow-up used `development/ci/run-suite.mjs 2 4` with only the three reported files selected from the shard plan. The runner retained its fixture configuration, Node flags, file timeouts, existing linked-crash filter, tool evidence and trace check. Cloud used system Chromium with a shorter Unix socket directory. The first local export attempt reached Chromium's socket path limit, then the shorter path reproduced both hosted export diagnostics.
+
+| File | Before pass / fail | After pass / fail | Evidence and root |
+| --- | ---: | ---: | --- |
+| `jini-agent-door.test.mjs` | 0 / 1 | 1 / 0 | `1575d705` · The coordinated Jini upgrade deliberately replaced the caret range with an exact runtime and peer set. The test now requires an exact 0.7 pin and verifies the installed version equals it. Export and peer assertions remain. |
+| `observability-generated.test.mjs` | 0 / 1 | 1 / 0 | `f3b09bf2` · The generated manifest already followed the reviewed shell UI pin, which moved from the fixture's hardcoded 0.7.23 to 0.7.31. The offline Vite fixture also lacked an alias for `react/jsx-dev-runtime` in the exported scratch package. The test now verifies the manifest against the shell pin, resolves the development JSX entry, and still observes and recovers from the render error in both previews. The Vite resolution warning cleared. |
+| `engineering-guidance.test.mjs` | 14 / 1 | 15 / 0 | `79862f6b` · The intended batched-delete policy moved `building without downloads` to offset 1,257, beyond the test's 1,200-character excerpt. The assertion now reads through the guide-pointer boundary and keeps its consent and guide checks. The linked missing-Expo-guides log occurs in the separate case that deliberately disables `expo-rn`. The normal linked, React and Expo turns loaded all required guides. |
+| **Total** | **14 / 3** | **17 / 0** | No new suites, exclusions or skips. |
+
+The after run exited 0 and produced 14 traced runs, 14 turns and 39 tool calls. The root Vitest count and coverage above were not rerun for this follow-up, which only changed E2E fixtures. No additional Jini package bug was found. The hosted rerun for the fix head was queued when checked.
