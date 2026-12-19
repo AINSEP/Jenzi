@@ -7,6 +7,18 @@ export function failureStatus(item, engine, message) {
     /unknown configuration field `features\.skills`/.test(message) ? 'blocked-on-jini' : 'fail';
 }
 
+export function suiteSummary(dir, run) {
+  const totals = { pass: 0, fail: 0, unverified: 0 };
+  for (const item of run.cases) totals[item.status]++;
+  const lines = [
+    '# ' + run.scenario, '',
+    `Passed ${totals.pass} · Failed ${totals.fail} · Unverified ${totals.unverified}`, '',
+    '| Case | Status | Seconds | Turns attempted |', '| --- | --- | ---: | ---: |',
+    ...run.cases.map(item => `| ${item.id} | ${item.status} | ${(item.ms / 1000).toFixed(1)} | ${item.turns} |`),
+  ];
+  writeFileSync(join(dir, 'suite-summary.md'), lines.join('\n') + '\n');
+}
+
 export function report(dir, run, result) {
   writeFileSync(join(dir, 'result.json'), JSON.stringify(run, null, 2) + '\n');
   const lines = [`# ${run.scenario} · ${run.engine}`, '', `Trace · \`${run.trace}\``, ''];
