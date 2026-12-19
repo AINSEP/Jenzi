@@ -1020,3 +1020,31 @@ test('receipt evidence resolves a single consistent session', async t => {
   assert.equal(await resolveReceiptSession({ ...binding, events: events('ses_bound') }), 'ses_bound');
   await assert.rejects(resolveReceiptSession({ ...binding, events: events('ses_other') }), /session_binding_mismatch/);
 });
+
+test('phone restart distinguishes retained alerts from a recurrence', async t => {
+  const check = await startCheck({ headless: true });
+  t.after(() => check.close());
+  const page = await check.page();
+  await page.setContent(`<section aria-label="Real phone preview" data-checked-revision="one">
+    <p role="alert">Retained
+      Metro failure</p>
+    <button>Restart phone preview</button></section>`);
+  await page.getByRole('button', { name: 'Restart phone preview' }).evaluate(button => {
+    button.onclick = () => setTimeout(() => { button.parentElement.dataset.checkedRevision = 'two'; }, 350);
+  });
+  await checkedPanel(page, 'two', { restart: true, timeoutMs: 2500 });
+  await page.getByRole('button', { name: 'Restart phone preview' }).evaluate(button => {
+    button.onclick = () => {
+      const alert = button.parentElement.querySelector('[role=alert]');
+      const previous = alert.textContent;
+      alert.textContent = '';
+      setTimeout(() => { alert.textContent = previous; }, 150);
+    };
+  });
+  await assert.rejects(checkedPanel(page, 'three', { restart: true, timeoutMs: 2500 }), error => {
+    assert.match(error.message, /PHONE_PANEL_ALERT/);
+    assert.match(error.message, /Retained Metro failure/);
+    assert.doesNotMatch(error.message, /Timeout.*exceeded/);
+    return true;
+  });
+});

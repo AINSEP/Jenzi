@@ -113,6 +113,36 @@ async function withPhoneDiagnostics({ panel, expected, before, label, work }) {
   }
 }
 
+async function observePhoneAlert(page, ignoreInitial) {
+  return page.evaluateHandle(ignore => {
+    const alerts = () => [...document.querySelectorAll('[aria-label="Real phone preview"] [role="alert"]')]
+      .map(node => node.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' ');
+    let previous = ignore ? alerts() : '';
+    const state = { current: '', stop: () => observer.disconnect() };
+    const inspect = () => {
+      const current = alerts();
+      if (current && current !== previous) state.current ||= current;
+      previous = current;
+    };
+    const observer = new MutationObserver(inspect);
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
+    inspect();
+    return state;
+  }, ignoreInitial);
+}
+
+async function startPhonePanel(panel, { prompted, recovered, restart }, timeout) {
+  const button = name => panel.getByRole('button', { name, exact: true });
+  if (prompted) {
+    assert.equal(await panel.getAttribute('data-checked-revision'), null, 'Phone started before the owner clicked Start');
+    assert.equal(await panel.getByRole('img').count(), 0);
+    await button('Start phone preview').click(timeout);
+  } else if (recovered) await button('Show phone preview').click(timeout);
+  else if (restart) {
+    await button('Restart phone preview').or(button('Start phone preview')).click(timeout);
+  }
+}
+
 /**
  * Wait for the owner's Start/Restart and the requested checked revision.
  * `timeoutMs` exists for engine-free tests; live callers wait for both server phases.
@@ -122,33 +152,24 @@ export async function checkedPanel(page, revision, { prompted, restart, recovere
   const panel = phonePanel(page);
   await panel.waitFor(timeout);
   const before = await phonePanelState(panel);
-  const button = name => panel.getByRole('button', { name, exact: true });
-  await withPhoneDiagnostics({ panel, expected: revision, before, label: 'phone action', work: async () => {
-    if (prompted) {
-      assert.equal(await panel.getAttribute('data-checked-revision'), null, 'Phone started before the owner clicked Start');
-      assert.equal(await panel.getByRole('img').count(), 0);
-      await button('Start phone preview').click(timeout);
-    } else if (recovered) await button('Show phone preview').click(timeout);
-    else if (restart) {
-      // A fresh landing can remount the panel. A retained session must expose Restart.
-      await button('Restart phone preview').or(button('Start phone preview')).click(timeout);
-    }
-  } });
-  const checked = panel.and(page.locator('[data-checked-revision="' + revision + '"]'));
-  const alert = panel.getByRole('alert');
-  // Restart can begin with an earlier alert. A new failure ends this wait immediately.
-  const priorAlert = before.alert && (prompted || recovered || restart);
-  await withPhoneDiagnostics({ panel, expected: revision, before, label: 'checked revision wait', work: async () => {
-    if (!priorAlert) return checked.or(alert).first().waitFor(timeout);
-    await page.waitForFunction(({ expected, previous }) => {
-      const region = document.querySelector('[aria-label="Real phone preview"]');
-      const failure = region?.querySelector('[role="alert"]')?.textContent?.trim();
-      return region?.getAttribute('data-checked-revision') === expected || (failure && failure !== previous);
-    }, { expected: revision, previous: before.alert }, timeout);
-  } });
-  const after = await phonePanelState(panel);
-  assert.ok(after.checkedRevision === revision,
-    'PHONE_PANEL_REVISION: ' + phonePanelEvidence({ expected: revision, before, after, label: 'checked revision wait' }));
+  const alert = await observePhoneAlert(page, Boolean(prompted || recovered || restart));
+  try {
+    await withPhoneDiagnostics({ panel, expected: revision, before, label: 'phone action',
+      work: () => startPhonePanel(panel, { prompted, restart, recovered }, timeout) });
+    await withPhoneDiagnostics({ panel, expected: revision, before, label: 'checked revision wait', work: async () => {
+      const ready = await page.waitForFunction(({ expected, state }) => {
+        const region = document.querySelector('[aria-label="Real phone preview"]');
+        if (region?.getAttribute('data-checked-revision') === expected) return { matched: true };
+        return state.current ? { alert: state.current } : null;
+      }, { expected: revision, state: alert }, timeout);
+      const outcome = await ready.jsonValue();
+      await ready.dispose();
+      if (outcome.alert) throw new Error('PHONE_PANEL_ALERT: ' + sanitizePhoneDiagnostic(outcome.alert));
+    } });
+  } finally {
+    await alert.evaluate(state => state.stop()).catch(() => {});
+    await alert.dispose();
+  }
 }
 
 export async function readyPhone({ page, result, item, url }, source, options) {
