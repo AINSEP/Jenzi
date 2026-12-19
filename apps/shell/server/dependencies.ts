@@ -4,7 +4,7 @@ import { redactSecrets, ToolInputError, ToolInputNormalizationError } from '@jin
 import { withFileLock } from '@jini-ai/platform/fs';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import { expoDependencies } from './starter.ts';
-import { sanitizedAppEnv } from './app-task-stage.ts';
+import { appNpmEnv } from './app-task-stage.ts';
 import { appLock, appManifest, removeSharedPackages } from './shared-package-tree.ts';
 
 // npm permits mixed-case names for existing registry packages.
@@ -259,14 +259,12 @@ export function changePackages(app: string, change: PackageChange, registry: str
         verifyPackageLock(retained, registry);
         await writeFile(join(staging, 'package-lock.json'), retained);
       }
-      // npm needs the executable search path, never the shell's provider or session credentials.
-      const env = { ...sanitizedAppEnv(staging), PATH: process.env.PATH ?? '' };
       const result = await execFileBuffered('npm', [
         remove ? 'uninstall' : 'install', '--ignore-scripts', '--no-audit', '--no-fund', '--save-exact', '--global=false',
         '--registry', registry, '--cache', join(staging, '.npm-cache'),
         '--userconfig', join(staging, '.npmrc-user'), '--globalconfig', join(staging, '.npmrc-global'),
         '--', ...local.map(({ name, version }) => remove ? name : name + '@' + (version ?? 'latest')),
-      ], { cwd: staging, env, signal, timeout: 90_000 });
+      ], { cwd: staging, env: appNpmEnv(staging), signal, timeout: 90_000 });
       signal.throwIfAborted();
       if (!result.ok) {
         const detail = result.code === 'ENOENT' ? 'Make npm available on PATH.' : redactSecrets({ input: result.stderr }).slice(-800);
