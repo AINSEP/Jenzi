@@ -312,7 +312,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       }
     };
   }
-  const sdkApprovals = createConfirmationStore();
+  let sdkApprovals = createConfirmationStore();
   async function expoApprovalTarget(rawId: unknown) {
     const id = string(rawId, 36);
     if (!appIdPattern.test(id)) throw new BadRequest('Invalid app ID.');
@@ -1451,7 +1451,27 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     return { sharedAppIds, owned: metro ? [{ ...metro, kind: 'metro' }] : [] };
   }
 
-  return { handle, speechPort, sessionHeaders: access.sessionHeaders, admitUpgrade: (request: IncomingMessage) => access.admit(request, true).status === 200, readApp: projects.readApp, memoryPreviews, stopPhonePreview: projects.stopPhonePreview, closePreviewWindow, async close() {
+  async function evalSessionState() {
+    const apps = await projects.dispatch('apps.list', {}, shutdown.signal) as { id: string }[];
+    const chats = await history.dispatch('chat.list', {}) as { id: string }[];
+    return { apps: apps.map(app => app.id), chats: chats.map(chat => chat.id), runs: [...activeRuns.keys()],
+      approvals: workspaceApprovals.pendingCount(), previews: memoryPreviews() };
+  }
+
+  async function resetEvalSession() {
+    workspaceApprovals.cancelAll();
+    await chatRuns.stopAll();
+    sdkApprovals = createConfirmationStore();
+    const state = await evalSessionState();
+    for (const id of state.apps) {
+      const chats = await history.dispatch('chat.list', { appId: id }) as { id: string }[];
+      for (const chat of chats) await history.dispatch('chat.delete', { appId: id, id: chat.id });
+      await projects.dispatch('apps.delete', { id }, shutdown.signal);
+    }
+    for (const id of state.chats) await history.dispatch('chat.delete', { id });
+  }
+
+  return { handle, speechPort, sessionHeaders: access.sessionHeaders, admitUpgrade: (request: IncomingMessage) => access.admit(request, true).status === 200, readApp: projects.readApp, memoryPreviews, stopPhonePreview: projects.stopPhonePreview, closePreviewWindow, evalSessionState, resetEvalSession, async close() {
     shutdown.abort();
     for (const view of previewViews.values()) clearTimeout(view.expiry);
     await Promise.allSettled([terminals.close(), agents.dispose(), ...pending]);

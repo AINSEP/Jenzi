@@ -16,6 +16,14 @@ export async function readSuite(file, { cloud }) {
     skipped: cloud ? plan.cases.filter(item => item.macOnly) : [] };
 }
 
+async function resetAndVerify(profile) {
+  await profile.reset();
+  const state = await profile.state();
+  const { apps, chats, runs, approvals, previews } = state;
+  assert.ok(!apps.length && !chats.length && !runs.length && !approvals &&
+    !previews.sharedAppIds.length && !previews.owned.length, 'Leftover state: ' + JSON.stringify(state));
+}
+
 export async function runSession(cases, { openProfile, openBrowser, runCase, onResult }) {
   const profile = await openProfile();
   try {
@@ -26,17 +34,18 @@ export async function runSession(cases, { openProfile, openBrowser, runCase, onR
         const result = { id: item.id, status: 'fail', turns: 0, checked: [], evidence: [],
           warnings: [], approvals: [], runs: [], incidents: [] };
         try {
-          await profile.reset();
+          await resetAndVerify(profile);
           await runCase({ profile, browser, item, result });
           result.status = result.unverified?.length ? 'unverified' : 'pass';
         } catch (error) {
           result.error = String(error?.message ?? error).slice(0, 1800);
-          try { await profile.reset(); }
+          try { await resetAndVerify(profile); }
           catch (retry) { result.cleanupErrors = [String(retry?.message ?? retry).slice(0, 1800)]; }
         }
         result.ms = Date.now() - started;
         await onResult(result);
       }
+      await resetAndVerify(profile);
     } finally { await browser.close(); }
   } finally { await profile.close(); }
 }

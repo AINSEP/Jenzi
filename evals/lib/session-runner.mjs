@@ -21,7 +21,8 @@ async function openProfile(run) {
   const shell = await startShell({ scopedWorkspace: true, evalSession: true });
   const { call, request } = shellTools(shell);
   return { shell, profile, scratch, call, request, url: shell.url, close: shell.close,
-    reset: () => bounded(shell.resetEvalSession, 30_000, 'Reset eval session') };
+    reset: () => bounded(shell.resetEvalSession, 30_000, 'Reset eval session'),
+    state: shell.evalSessionState };
 }
 
 async function openBrowser(headless) {
@@ -51,7 +52,7 @@ async function runCase({ profile, browser, item, result, run, seconds, engine })
     verifyTools(item, trace.since(mark).runs);
   } finally {
     try {
-      await page.context().close();
+      await bounded(() => page.context().close(), 20_000, 'Case browser context shutdown');
       if (mark) {
         const { runs, errors } = trace.since(mark);
         result.runs = runs;
