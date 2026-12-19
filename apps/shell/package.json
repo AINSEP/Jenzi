@@ -47,6 +47,7 @@
     "@jini-ai/daemon": "0.7.27",
     "@jini-ai/db": "0.7.12",
     "@jini-ai/desktop-host": "0.7.20",
+    "@jini-ai/devops": "0.7.12",
     "@jini-ai/diagnostics": "0.7.20",
     "@jini-ai/http-kit": "0.7.20",
     "@jini-ai/mcp": "0.7.27",

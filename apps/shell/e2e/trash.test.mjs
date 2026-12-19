@@ -2,7 +2,7 @@ import { answerApproval, approvalCard } from './fixtures/chat-approval.mjs';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
+import { listenTcp } from '../server/port-plan.ts';
 import fs from 'node:fs';
 import fsPromises from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
@@ -30,9 +30,9 @@ mock.module(new URL('../server/composition/phone-runtime.ts', import.meta.url).h
   const host = '127.0.0.1';
   // Stands in for Metro: the phone preview is a plain server at the QR's host and port, with no path prefix.
   const server = createServer((req, res) => res.writeHead(200).end('Stub phone preview'));
-  const { port, release } = await portPlan.bind('Metro', async port => {
-    server.listen(port, host);
-    await once(server, 'listening');
+  const { port, stop } = await portPlan.bind('Metro', {
+    start: port => listenTcp(server, port, host),
+    stop: () => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }),
   });
   const origin = `http://${host}:${port}`;
   try {
@@ -43,8 +43,7 @@ mock.module(new URL('../server/composition/phone-runtime.ts', import.meta.url).h
       send(origin + '/status');
     });
   } finally {
-    await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
-    release();
+    await stop();
   }
 } } });
 

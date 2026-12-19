@@ -51,7 +51,13 @@ export function bindAppBackend(dataDir: string, origin: string, reporter: ErrorR
   let stores: Promise<Stores> | undefined;
   const service = () => stores ??= import('@jenzi/app-backend/server')
     .then(({ createAppStores }) => createAppStores(dataDir, openSqlite, {
-      limiter, bind: (server, address) => portPlan.bind('member site', port => listenTcp(server, port, address)),
+      limiter, bind: (server, address) => portPlan.bind('member site', {
+        start: port => listenTcp(server, port, address),
+        stop: () => new Promise<void>(resolve => {
+          server.close(() => resolve());
+          server.closeAllConnections();
+        }),
+      }),
       report: error => reporter.record({ error, step: 'Serve member request', operation: 'jenzi.app-backend' }),
     }));
   const expected = new URL(origin);

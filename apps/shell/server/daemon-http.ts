@@ -73,7 +73,7 @@ export function createAssistantBridge(portPlan: PortPlan, scopeOf: (input: { run
           for (const route of routes) dispatcher.server.route(withAinsepCatalog(route, hostRoutes, authenticate, scopeOf));
         },
         async listen({ host }) {
-          const { value: server, release } = await portPlan.bind('agent bridge', async (port) => {
+          const { stop } = await portPlan.bind('agent bridge', { async start(port) {
             const server = createServer((incoming, out) => {
               const decision = authenticate({ authorization: incoming.headers.authorization });
               if (!decision.allowed) {
@@ -91,18 +91,11 @@ export function createAssistantBridge(portPlan: PortPlan, scopeOf: (input: { run
             await listenTcp(server, port, host);
             boundPort = port;
             return server;
-          });
-          return {
-            url: `http://${host}:${boundPort}`,
-            close: () => new Promise<void>((resolve, reject) => {
-              server.close((error) => {
-                release();
-                if (error) reject(error);
-                else resolve();
-              });
+          }, stop: server => new Promise<void>((resolve, reject) => {
+              server.close(error => error ? reject(error) : resolve());
               server.closeAllConnections();
-            }),
-          };
+            }) });
+          return { url: `http://${host}:${boundPort}`, close: stop };
         },
       };
     },

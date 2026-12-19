@@ -8,7 +8,7 @@ import type { openAppStore } from './store.ts';
 
 type Store = Awaited<ReturnType<typeof openAppStore>>;
 export type MemberHost = {
-  bind(server: Server, host: string): Promise<{ port: number; release(): void }>;
+  bind(server: Server, host: string): Promise<{ port: number; stop(): Promise<void> }>;
   limiter: RateLimiter;
   report(error: unknown): void;
 };
@@ -80,8 +80,5 @@ export async function serveMembers(host: MemberHost, workspaceId: string, store:
     });
     return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ records }));
   }
-  return { appUrl, async close() {
-    await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
-    lease.release();
-  } };
+  return { appUrl, close: lease.stop };
 }

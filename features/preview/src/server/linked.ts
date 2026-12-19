@@ -332,7 +332,7 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
 
   async function listen(exact = listeners) {
     let staticOrigin: string | undefined;
-    const api = await portPlan.bind('Board API', async (port) => {
+    const api = await portPlan.bind('Board API', { async start(port) {
       const server = createServer((req, res) => {
         const token = /^\/([\da-f-]{36})\/board$/.exec(req.url ?? '')?.[1];
         const record = token && tokens.get(token);
@@ -342,14 +342,13 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
       server.requestTimeout = 10_000;
       await listenTcp(server, port, apiHost);
       return server;
-    }, exact?.apiPort);
+    }, stop: server => new Promise<void>(resolve => {
+      server.close(() => resolve());
+      server.closeAllConnections();
+    }) }, exact?.apiPort);
     const apiOrigin = loopbackOrigin(apiHost, api.port);
-    const closeApi = () => new Promise<void>((resolve) => {
-      api.value.close(() => { api.release(); resolve(); });
-      api.value.closeAllConnections();
-    });
     try {
-      const assets = await portPlan.bind('linked web', (port) => {
+      const assets = await portPlan.bind('linked web', { start(port) {
         const origin = loopbackOrigin(staticHost, port);
         return serveStatic({
           root: dataDir, configFile: false, publicDir: false, appType: 'mpa', build: { outDir: cache.directory },
@@ -378,13 +377,13 @@ export function createLinkedPreview<Board extends { tasks: readonly unknown[] }>
             'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
           } },
         });
-      }, exact?.staticPort);
+      }, stop: server => server.close() }, exact?.staticPort);
       staticOrigin = loopbackOrigin(staticHost, assets.port);
       return { staticOrigin, apiOrigin, listeners: { staticHost, apiHost, staticPort: assets.port, apiPort: api.port }, async close() {
-        await Promise.allSettled([closeApi(), assets.value.close().finally(assets.release)]);
+        await Promise.allSettled([api.stop(), assets.stop()]);
       } };
     } catch (error) {
-      await closeApi();
+      await api.stop();
       throw error;
     }
   }

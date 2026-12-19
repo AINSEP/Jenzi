@@ -60,7 +60,13 @@ export async function openLocalListener(portPlan: PortPlan, host: string,
       body, contentType: mediaType(req.headers['content-type']) });
   }
 
-  const { port, release } = await portPlan.bind('local app server', port => listenTcp(server, port, host));
+  const { port, stop } = await portPlan.bind('local app server', {
+    start: port => listenTcp(server, port, host),
+    stop: () => new Promise<void>(resolve => {
+      server.close(() => resolve());
+      server.closeAllConnections();
+    }),
+  });
   server.on('error', fail);
   const origin = 'http://' + host + ':' + port;
   return {
@@ -75,11 +81,6 @@ export async function openLocalListener(portPlan: PortPlan, host: string,
       res.writeHead(status, { 'Content-Type': mediaType(contentType) + '; charset=utf-8' }).end(body);
       return true;
     },
-    close() {
-      return new Promise<void>(resolve => {
-        server.close(() => { release(); resolve(); });
-        server.closeAllConnections();
-      });
-    },
+    close: stop,
   };
 }

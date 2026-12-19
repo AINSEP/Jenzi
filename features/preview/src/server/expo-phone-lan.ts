@@ -142,22 +142,33 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
   const stop = new AbortController();
   const lifetime = AbortSignal.any([signal, stop.signal]);
   const reserve = createServer();
-  let board: Server | undefined;
   let child: ReturnType<typeof spawn> | undefined;
   let exited: Promise<unknown> | undefined;
-  const releases: (() => void)[] = [];
+  const closeListeners: (() => Promise<void>)[] = [];
   try {
     // Hold Metro's port until Expo CLI takes it, so another Jenzi service cannot claim it meanwhile.
-    const metroLease = await portPlan.bind('Metro', (port) => listenTcp(reserve, port, '0.0.0.0'));
-    releases.push(metroLease.release);
+    const metroLease = await portPlan.bind('Metro', {
+      start: port => listenTcp(reserve, port, '0.0.0.0'),
+      async stop() {
+        await close(reserve);
+        if (!child || child.exitCode !== null || child.signalCode !== null) return;
+        child.kill('SIGTERM');
+        await Promise.race([exited, sleep(1200, undefined, { ref: false })]);
+        if (child.exitCode === null && child.signalCode === null) { child.kill('SIGKILL'); await exited; }
+      },
+    });
+    closeListeners.push(metroLease.stop);
     const metroPort = metroLease.port;
     const build = await stage({ signal: lifetime });
     lifetime.throwIfAborted();
     let boardApi: string | undefined;
     if (build.board) {
-      const server = board = boardServer(build.board, () => boardApi!);
-      const boardLease = await portPlan.bind('phone board', (port) => listenTcp(server, port, lan));
-      releases.push(boardLease.release);
+      const server = boardServer(build.board, () => boardApi!);
+      const boardLease = await portPlan.bind('phone board', {
+        start: port => listenTcp(server, port, lan),
+        stop: () => close(server),
+      });
+      closeListeners.push(boardLease.stop);
       boardApi = 'http://' + lan + ':' + boardLease.port;
     }
     const cwd = build.cwd;
@@ -227,13 +238,6 @@ export async function runPhonePreview({ signal, portPlan, listenTcp, send, stage
     });
   } finally {
     stop.abort();
-    try {
-      await Promise.all([close(reserve), board && close(board), (async () => {
-        if (!child || child.exitCode !== null || child.signalCode !== null) return;
-        child.kill('SIGTERM');
-        await Promise.race([exited, sleep(1200, undefined, { ref: false })]);
-        if (child.exitCode === null && child.signalCode === null) { child.kill('SIGKILL'); await exited; }
-      })()]);
-    } finally { for (const release of releases) release(); }
+    await Promise.all(closeListeners.map(closeListener => closeListener()));
   }
 }

@@ -79,10 +79,11 @@ async function launchPhone(board?: Board, { failingBundle, alternateBanner, host
   const qr = new Promise<string>((resolve) => { sent = resolve; });
   const run = runPhonePreview({
     signal: controller.signal, listenTcp, hostLogin, onLog: (text: string) => logged.push(text), verifyLogin, send: (url: string, notice?: string) => { notices.push(notice); sent(url); },
-    portPlan: { bind: async <T,>(role: string, start: (port: number) => T | Promise<T>) => {
+    portPlan: { async bind(role, { start, stop }) {
       roles.push(role);
       const port = await freePort();
-      return { port, value: await start(port) as T, release() {} };
+      const value = await start(port);
+      return { port, value, async stop() { await stop(value); } };
     } },
     stage: async () => ({ cwd, cli, board }),
   });
