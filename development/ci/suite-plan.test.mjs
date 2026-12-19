@@ -102,3 +102,30 @@ test('OpenCode CLI requires the reviewed plan source', async t => {
   assert.match(result.stderr, /OPEN_CODE_PLAN_PATH/);
   assert.equal(result.stdout, '');
 });
+
+test('eval CLI meets the complexity ceiling', async t => {
+  const { spawnSync } = await import('node:child_process');
+  const { mkdtemp, rm, writeFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = await mkdtemp(join(tmpdir(), 'jenzi-cli-lint-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const config = join(dir, 'oxlint.json');
+  await writeFile(config, JSON.stringify({ rules: { complexity: ['error', { max: 10 }] } }));
+  const result = spawnSync('node_modules/.bin/oxlint', ['-c', config, '--format', 'json', 'evals/run.mjs'], {
+    cwd: new URL('../..', import.meta.url), encoding: 'utf8',
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(JSON.parse(result.stdout).number_of_files, 1);
+});
+
+test('eval CLI diagnoses duplicate engines before launch', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const result = spawnSync(process.execPath, ['evals/run.mjs', '--scenario', 'evals/scenarios/web-react.json',
+    '--engine', 'codex', '--engine', 'codex'], { encoding: 'utf8' });
+  assert.ifError(result.error);
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /EVAL_ENGINE_COUNT: Pass exactly one --engine/);
+});
