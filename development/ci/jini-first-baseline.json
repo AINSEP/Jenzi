@@ -11,9 +11,6 @@
  "apps/shell/server/daemon-http.ts": [
   "scheduler"
  ],
- "apps/shell/server/dependencies.ts": [
-  "package-lock"
- ],
  "apps/shell/server/projects.ts": [
   "package-lock"
  ],
