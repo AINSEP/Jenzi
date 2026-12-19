@@ -106,7 +106,7 @@ test('Vue starter dev binds the assigned PORT offline', { timeout: 90_000 }, asy
     await writeFile(location, source);
   }
   // Reuse installed pins without making any package downloads into the fixture.
-  const vue = fileURLToPath(new URL('../../../../Jini/node_modules/.pnpm/vue@3.5.43_typescript@5.9.3/node_modules/vue/', import.meta.url));
+  const vue = dirname(fileURLToPath(import.meta.resolve('vue/package.json')));
   const vite = dirname(fileURLToPath(import.meta.resolve('vite/package.json')));
   for (const [pkg, path, version] of [['vue', vue, '3.5.43'], ['vite', vite, '7.2.4']]) {
     assert.equal(JSON.parse(await readFile(join(path, 'package.json'), 'utf8')).version, version);
