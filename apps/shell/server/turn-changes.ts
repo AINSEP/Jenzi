@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
+import { pathContains } from '@jini-ai/core/primitives';
 import { withFileLock, writeFileAtomicAsync } from '@jini-ai/platform/fs';
 import { changedFiles, type Files, type WorkspaceSnapshot, type WorkspaceSource, type WorkspaceTurn, type WorkspaceUndo } from '../src/shared/contracts.ts';
 import { reverseChanges } from '../src/shared/reverse-changes.ts';
@@ -163,10 +164,13 @@ export function createTurnChanges(location: (id: string) => string, maxTreeBytes
         if (malformed || !snapshotReceipt()) turn.untrackedNativeEdit = true;
         return;
       }
+      const root = resolve(cwd);
       for (const rawPath of edit.paths) {
-        const path = typeof rawPath === 'string' && rawPath ? relative(cwd, resolve(cwd, rawPath)) : '';
+        const target = typeof rawPath === 'string' && rawPath ? resolve(root, rawPath) : root;
+        const path = relative(root, target);
         const key = path.split(sep).join('/');
-        const limit = path && !isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep) ? sourceLimit(key) : undefined;
+        const inside = path !== '' && pathContains({ root, target }, { separator: sep, caseSensitive: process.platform !== 'win32' });
+        const limit = inside ? sourceLimit(key) : undefined;
         const content = limit ? fileAtReceipt(cwd, path, limit) : undefined;
         const expected = declaredEdit(edit, turn.observed[key]);
         if (content === undefined || (expected !== undefined && expected !== content)) {

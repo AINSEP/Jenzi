@@ -2,11 +2,12 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, constants, lstatSync, mkdirSync, openSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import type { AiTraceSink } from '@jini-ai/core/contracts/ai-trace';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import type { PluginSdk } from '@jini-ai/core/contracts/plugin-sdk';
+import { pathContains } from '@jini-ai/core/primitives';
 import { createPluginContributionCapture, createPluginContributionRegistry, createPluginProviderHost,
   type PluginProviderLease } from '@jini-ai/plugins/host';
 
@@ -45,8 +46,9 @@ function tracePath(file: string, dataDir: string) {
   const target = join(realpathSync(dirname(path)), basename(path));
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const profile = realpathSync(dataDir);
-  const offset = relative(profile, target);
-  if (!offset.startsWith('..' + sep)) throw new Error('Choose a trace file outside the Jenzi profile');
+  if (isAbsolute(relative(profile, target)) || pathContains({ root: profile, target }, { separator: sep, caseSensitive: process.platform !== 'win32' })) {
+    throw new Error('Choose a trace file outside the Jenzi profile');
+  }
   const stat = lstatSync(target, { throwIfNoEntry: false });
   if (stat && (!stat.isFile() || stat.nlink !== 1)) throw new Error('Expected a separate trace file');
   if (stat?.size) {

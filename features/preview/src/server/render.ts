@@ -1,7 +1,8 @@
 import { build, type BuildFailure } from 'esbuild';
 import { ToolInputError } from '@jini-ai/core';
+import { pathContains } from '@jini-ai/core/primitives';
 import { readFile, realpath } from 'node:fs/promises';
-import { isAbsolute, join, posix, relative, sep } from 'node:path';
+import { join, posix, relative, sep } from 'node:path';
 import { coreImportError, isCorePlatformImport } from './core-boundary.ts';
 type WebRenderHost = {
   root: string;
@@ -21,8 +22,8 @@ const bundledImports = new Set(['react', 'react/jsx-runtime', 'react/jsx-dev-run
 const extensions = ['.jsx', '.js', '.tsx', '.ts', '.mjs', '.cjs', '.mts', '.cts', '.css', '.json'];
 
 function inside(directory: string, path: string) {
-  const rel = relative(directory, path);
-  return rel !== '' && rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel);
+  return pathContains({ root: directory, target: path }, { separator: sep, caseSensitive: process.platform !== 'win32' })
+    && relative(directory, path) !== '';
 }
 const unsupported = (path: string) => ({ errors: [{ text: `Unsupported import: ${path}` }] });
 

@@ -1,6 +1,7 @@
 import { lstat, mkdir, readFile, readdir, realpath, rename, rm } from 'node:fs/promises';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
+import { pathContains } from '@jini-ai/core/primitives';
 import type { AdminTrashItemDto, AdminTrashPageDto, AdminTrashPurgeReportDto, AdminTrashRestoreReportDto } from '@jini-ai/core/contracts/site/cms-trash';
 import { withFileLock, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { trashRecord, type TrashActor, type TrashRecord } from './record.ts';
@@ -37,8 +38,9 @@ export function createTrash(dataDir: string, { checkout, isId, listApps, readApp
   async function profile() {
     await mkdir(dataDir, { recursive: true, mode: 0o700 });
     const path = await realpath(dataDir);
-    const rel = relative(checkout, path);
-    if (!rel || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep))) invalid('Trash must be outside the checkout.');
+    if (pathContains({ root: resolve(checkout), target: path }, { separator: sep, caseSensitive: process.platform !== 'win32' })) {
+      invalid('Trash must be outside the checkout.');
+    }
     return path;
   }
   async function gate<T>(signal: AbortSignal, run: (path: string) => Promise<T>) {
