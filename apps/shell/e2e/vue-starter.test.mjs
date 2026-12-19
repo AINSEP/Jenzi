@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { stripVTControlCharacters } from 'node:util';
 import { once } from 'node:events';
 import { mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
@@ -13,6 +14,16 @@ import { actionFixture } from './action-fixture.mjs';
 const scratchRoot = process.env.JENZI_TEST_SCRATCH_ROOT;
 const name = 'Offline Vue app';
 const entry = 'src/main.js';
+
+test('Bundled Vue runtime and license match their recorded SHA-256 hashes', async () => {
+  const directory = new URL('../assets/vue/', import.meta.url);
+  const readme = await readFile(new URL('README.md', directory), 'utf8');
+  for (const file of ['vue.runtime.esm-browser.prod.js', 'LICENSE']) {
+    const contents = await readFile(new URL(file, directory));
+    const hash = createHash('sha256').update(contents).digest('hex');
+    assert.ok(readme.split('\n').includes(`${hash}  ${file}`), `SHA-256 mismatch for ${file}`);
+  }
+});
 
 test('Vue New App seeds source and renders an interactive Preview offline', { timeout: 90_000 }, async t => {
   const { call, page, profile, scratch, url } = await actionFixture(t, { scratchRoot });
@@ -106,7 +117,7 @@ test('Vue starter dev binds the assigned PORT offline', { timeout: 90_000 }, asy
     await writeFile(location, source);
   }
   // Reuse installed pins without making any package downloads into the fixture.
-  const vue = fileURLToPath(new URL('../../../../Jini/node_modules/.pnpm/vue@3.5.43_typescript@5.9.3/node_modules/vue/', import.meta.url));
+  const vue = dirname(fileURLToPath(import.meta.resolve('vue/package.json')));
   const vite = dirname(fileURLToPath(import.meta.resolve('vite/package.json')));
   for (const [pkg, path, version] of [['vue', vue, '3.5.43'], ['vite', vite, '7.2.4']]) {
     assert.equal(JSON.parse(await readFile(join(path, 'package.json'), 'utf8')).version, version);

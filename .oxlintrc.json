@@ -19,6 +19,7 @@
     "AI-Dev-Shop/**",
     ".claude/**",
     "apps/shell/server/assets/**",
+    "apps/shell/assets/vue/**",
     "codebase-analyzer-candidates/**"
   ]
 }
