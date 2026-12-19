@@ -1,0 +1,16 @@
+# Handoff, jenzi-82, 12-19 ~14:30. This supersedes the HANDOFF section in TASKS.md. Codex T1 is editing TASKS.md, so don't edit it until T1's PR merges.
+- Codex jobs. All are gpt-6.2-sol high; logs are in scratchpad/cloud/<name>.log.
+  - T1 (6b26fb41): TASKS.md cleanup on jenzi/cloud-tasks-cleanup-1219. Opens a PR into the eval branch.
+  - FS (6b26fc04): full suite plus fixes. Branch jenzi/cloud-full-suite-1219; PR into the bump branch.
+  - CV (6b26fc05): coverage plus tests. Branch jenzi/cloud-coverage-1219; PR into the bump branch.
+- PRs.
+  - #32 (bump 0.7.31) is red on the Jini IconButton type. Jini publishes the fix in 0.7.32.
+  - #34 is merged into the bump branch. That was a mistake: its CI had been cancelled, not passed. #32 reruns everything.
+  - #35 and #36 are swap PRs whose CI was cancelled. Rerun them after the 0.7.32 ping, and merge only when every non-skipped check is SUCCESS.
+- When jini-98 pings that 0.7.32 is on npm:
+  - launch ADS-memory/codex-jobs/jini-bump-0732-1219.md (it is on branch jenzi/cloud-briefs-1219) on #32;
+  - rerun the CI for #35 and #36.
+- Blocked on Jini 0.7.33: C1, A4, A7, A2, B1, B4. Don't build these in Jenzi.
+- After the swaps merge: start the AI tests (owner OK via jini-98 at 13:50). Send jini-98 one line as each job starts and finishes.
+- Watcher: scratchpad/watch/watch.sh. Run it in the background and re-arm it after each wake.
+- Owner 12-19: use Codex for everything (memory codex-for-everything-1219).
