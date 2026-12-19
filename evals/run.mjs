@@ -10,12 +10,14 @@ import { preferredModels } from './lib/engine-plan.mjs';
 
 async function main() {
   const { values } = parseArgs({ options: {
+    suite: { type: 'string' },
     scenario: { type: 'string', multiple: true },
     engine: { type: 'string', multiple: true },
     model: { type: 'string' },
     headless: { type: 'boolean' },
     'dry-run': { type: 'boolean' },
   } });
+  if (values.suite) return suite(values);
   assert.equal(values.scenario?.length, 1, 'Pass exactly one --scenario <file.json>');
   const [file] = values.scenario;
   assert.ok(file.endsWith('.json'), 'Scenarios must be JSON');
@@ -96,12 +98,45 @@ async function main() {
   // Capture the one allowlisted SubQ credential before the normal scrub. The
   // suite hands it to the admitted OpenCode subprocess only; it is never logged.
   const subqCredential = engine === 'opencode' ? process.env.SUBQ_API_KEY : undefined;
-  for (const key of Object.keys(process.env)) {
-    if (/(?:_API_KEY|_AUTH_TOKEN|_OAUTH_TOKEN|_ACCESS_TOKEN|_SECRETS_KEY)$/.test(key)) delete process.env[key];
-  }
+  scrubCredentials();
   const { run } = await import('./lib/run-suite.mjs');
   process.exit(await run({ scenario, engine, headless, seconds, budget: plan.budget, cases: plan.cases, model: values.model,
     subqCredential, subqKeySet: Boolean(subqCredential) }));
+}
+
+function scrubCredentials() {
+  for (const key of Object.keys(process.env)) {
+    if (/(?:_API_KEY|_AUTH_TOKEN|_OAUTH_TOKEN|_ACCESS_TOKEN|_SECRETS_KEY)$/.test(key)) delete process.env[key];
+  }
+}
+
+function printSuite(scenario, runtime, plan) {
+  console.log('Dry run · ' + scenario + ' · ' + runtime + ' · one profile and one Chromium · ' + plan.seconds + 's per turn');
+  for (const item of plan.cases) console.log(item.id + ' · ' + item.turns.length + ' turns · ' + item.tools.map(group => group.join(' or ')).join(', '));
+  for (const item of plan.skipped) console.log(item.id + ' · Mac or phone-QA only · ' + item.macOnly);
+}
+
+function admitSuite(runtime) {
+  assert.ok(!process.env.CI && !process.env.GITHUB_ACTIONS, 'Live suites are disabled in CI');
+  // The pinned runtime has no external-driver adapter or jini-driver binary.
+  // Refuse before creating a profile, opening Chromium or falling back to Codex CLI.
+  if (runtime === 'external-driver') throw new Error('external-driver runtime not installed');
+  assert.ok(process.platform === 'darwin', 'Live suites require the owner’s Mac');
+  assert.ok(loadavg()[0] <= 40, 'Load above 40. Refusing to start.');
+  scrubCredentials();
+}
+
+async function suite(values) {
+  assert.ok(!values.scenario && !values.engine && !values.model, '--suite selects its own runtime');
+  const { readSuite } = await import('./lib/session-suite.mjs');
+  const plan = await readSuite(values.suite, { cloud: process.platform === 'linux',
+    handsets: !values.headless && process.env.JENZI_EVAL_HANDSETS === '1' && Boolean(process.stdin.isTTY) });
+  const scenario = basename(values.suite, '.json');
+  const runtime = process.env.JINI_EXTERNAL_DRIVER === '1' ? 'external-driver' : 'codex';
+  if (values['dry-run']) return printSuite(scenario, runtime, plan);
+  admitSuite(runtime);
+  const { runSharedSuite } = await import('./lib/session-runner.mjs');
+  process.exit(await runSharedSuite({ scenario, plan, engine: runtime, headless: values.headless ?? false }));
 }
 
 try { await main(); }

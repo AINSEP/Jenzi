@@ -25,6 +25,13 @@ export function createWorkspaceApprovals() {
     if (appId) for (const viewer of viewers) if (viewer.appId === appId) publish(viewer);
   }
   return {
+    pendingCount: () => tickets.size,
+    cancelAll() {
+      for (const [token, { windowId }] of tickets) {
+        try { tickets.get(token)?.answer({ windowId, decision: 'cancel' }); }
+        catch { /* The original request already expired and is unwinding. */ }
+      }
+    },
     set(token: string, ticket: Pending) {
       tickets.set(token, ticket);
       refresh(ticket.appId);
