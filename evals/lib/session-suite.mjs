@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-export async function readSuite(file, { cloud }) {
+export async function readSuite(file, { cloud, handsets }) {
   const plan = JSON.parse(await readFile(file, 'utf8'));
   assert.ok(Number.isSafeInteger(plan.seconds) && plan.seconds > 0, 'Expected a positive turn budget');
   assert.ok(plan.cases.length >= 15 && plan.cases.length <= 30, 'Expected 15–30 suite cases');
@@ -12,8 +12,8 @@ export async function readSuite(file, { cloud }) {
     assert.ok(item.checks.includes('trace'), 'Each suite case must check its trace');
     assert.ok(new Set(item.tools?.flat() ?? []).size >= 2, 'Expected cross-tool evidence for ' + item.id);
   }
-  return { ...plan, cases: cloud ? plan.cases.filter(item => !item.macOnly) : plan.cases,
-    skipped: cloud ? plan.cases.filter(item => item.macOnly) : [] };
+  const skip = item => Boolean(item.macOnly && (cloud || item.handset && !handsets));
+  return { ...plan, cases: plan.cases.filter(item => !skip(item)), skipped: plan.cases.filter(skip) };
 }
 
 async function resetAndVerify(profile) {

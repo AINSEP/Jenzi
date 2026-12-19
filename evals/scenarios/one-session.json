@@ -443,7 +443,8 @@
           "workspace.phone_control"
         ]
       ],
-      "macOnly": "JENZI_EVAL_HANDSETS and Expo Go on a real handset"
+      "macOnly": "JENZI_EVAL_HANDSETS and Expo Go on a real handset",
+      "handset": true
     },
     {
       "id": "lobby-both-beyond-the-starter",
@@ -477,7 +478,8 @@
           "workspace.phone_control"
         ]
       ],
-      "macOnly": "JENZI_EVAL_HANDSETS, Expo Go, and a LAN address"
+      "macOnly": "JENZI_EVAL_HANDSETS, Expo Go, and a LAN address",
+      "handset": true
     },
     {
       "id": "expo-notes",
@@ -597,7 +599,8 @@
           "workspace.phone_control"
         ]
       ],
-      "macOnly": "JENZI_EVAL_HANDSETS and native phone bundles on the LAN"
+      "macOnly": "JENZI_EVAL_HANDSETS and native phone bundles on the LAN",
+      "handset": true
     }
   ]
 }

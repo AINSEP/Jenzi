@@ -109,7 +109,8 @@ async function main() {
 async function suite(values) {
   assert.ok(!values.scenario && !values.engine && !values.model, '--suite selects its own runtime');
   const { readSuite } = await import('./lib/session-suite.mjs');
-  const plan = await readSuite(values.suite, { cloud: process.platform === 'linux' });
+  const plan = await readSuite(values.suite, { cloud: process.platform === 'linux',
+    handsets: !values.headless && process.env.JENZI_EVAL_HANDSETS === '1' && Boolean(process.stdin.isTTY) });
   const scenario = basename(values.suite, '.json');
   const runtime = process.env.JINI_EXTERNAL_DRIVER === '1' ? 'external-driver' : 'codex';
   if (values['dry-run']) {
