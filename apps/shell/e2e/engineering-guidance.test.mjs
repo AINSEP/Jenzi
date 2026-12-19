@@ -201,8 +201,10 @@ test('React web and Expo app turns carry their required guides and Orc-BASH stru
     assert.match(overlay, /Ask the owner before you download, publish, send, spend, or delete/, `${platform}: the owner-approval rule left the prompt`);
     // Check the instruction actually injected into the CLI. A scripted tool call alone cannot prove the model saw this rule.
     const approval = overlay.slice(overlay.indexOf('Ask the owner before you download'), overlay.indexOf('Ask the owner before you download') + 1200);
-    assert.match(approval, /Proceed without asking for free local work.*starting an already-installed phone preview.*removing duplicate files you generated for the current task/,
+    assert.match(approval, /Proceed without asking for free local work.*starting an already-installed phone preview.*building without downloads/,
       `${platform}: free local work still needs a preliminary consent prompt`);
+    // Owner rule 12-19: every delete asks first, batched on one card; no delete counts as free local work.
+    assert.doesNotMatch(approval, /Proceed without asking[^.]*(?:remov|delet)/i, `${platform}: deletes must not be listed as free local work`);
     assert.match(approval, /Follow any approval card required by the tool\./, `${platform}: existing tool gates still apply`);
     assert.match(approval, /workspace\.add_package/, `${platform}: missing package approval guidance`);
     assert.match(approval, /(?:call|invoke|use)\b.{0,180}\b(?:directly|immediately|right away|straight away)/i,

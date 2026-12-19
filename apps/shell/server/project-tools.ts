@@ -156,7 +156,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   const registry = process.env.JENZI_NPM_REGISTRY;
   const { offerUndo, takeUndoOffer, canDeleteSecret, confirmation, registrations } = bindProjectToolPolicy({
     apps, secrets, trash, expo, expoBuild, plugins, agentPlugins, skillsTools, execution, integrations,
-    observability, registry, readMemorySnapshot, fixtureStatus, callFromAgent,
+    observability, registry, readMemorySnapshot, fixtureStatus, deletionFacts: projects.deletionFacts, callFromAgent,
   });
 
   function pageForTab({ tabName, tab }: { tabName: string | undefined; tab: ReturnType<typeof workbenchTab> }) {
@@ -543,7 +543,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     return Object.hasOwn(args, 'packages') ? { packages: pins } : pins[0];
   }
 
-  async function callFromAgent(tool: ProjectTool, args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal) {
+  async function callFromAgent(tool: ProjectTool, args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal, danger?: string) {
     signal.throwIfAborted();
     const workspace = scope.workspace;
     if ((scope.previewRepair && !repairTools.has(tool)) || !availableIn(tool, Boolean(workspace))) throw new BadRequest('Tool unavailable in this chat.');
@@ -800,7 +800,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const output = await projects.update({ id: workspace.id, expectedRevision: workspace.snapshot.revision,
         deletePaths, signal, turnId: workspace.turnId });
       workspace.snapshot = workspace.updated = output;
-      return { revision: output.revision, deleted: output.changes.map(({ path }) => path) };
+      return { revision: output.revision, deleted: output.changes.map(({ path }) => path), ...(danger && { danger }) };
     }
     if (tool === 'workspace.write_files' || tool === 'workspace.apply_starter') {
       if (scope.retryReads && tool === 'workspace.write_files') {
