@@ -111,17 +111,24 @@ async function suite(values) {
   const { readSuite } = await import('./lib/session-suite.mjs');
   const plan = await readSuite(values.suite, { cloud: process.platform === 'linux' });
   const scenario = basename(values.suite, '.json');
+  const runtime = process.env.JINI_EXTERNAL_DRIVER === '1' ? 'external-driver' : 'codex';
   if (values['dry-run']) {
-    console.log('Dry run · ' + scenario + ' · one profile and one Chromium · ' + plan.seconds + 's per turn');
+    console.log('Dry run · ' + scenario + ' · ' + runtime + ' · one profile and one Chromium · ' + plan.seconds + 's per turn');
     for (const item of plan.cases) console.log(item.id + ' · ' + item.turns.length + ' turns · ' + item.tools.map(group => group.join(' or ')).join(', '));
     for (const item of plan.skipped) console.log(item.id + ' · Mac or phone-QA only · ' + item.macOnly);
     return;
   }
   assert.ok(!process.env.CI && !process.env.GITHUB_ACTIONS, 'Live suites are disabled in CI');
+  // The pinned runtime has no external-driver adapter or jini-driver binary.
+  // Refuse before creating a profile, opening Chromium or falling back to Codex CLI.
+  if (runtime === 'external-driver') throw new Error('external-driver runtime not installed');
   assert.ok(process.platform === 'darwin', 'Live suites require the owner’s Mac');
+  for (const key of Object.keys(process.env)) {
+    if (/(?:_API_KEY|_AUTH_TOKEN|_OAUTH_TOKEN|_ACCESS_TOKEN|_SECRETS_KEY)$/.test(key)) delete process.env[key];
+  }
   assert.ok(loadavg()[0] <= 40, 'Load above 40. Refusing to start.');
   const { runSharedSuite } = await import('./lib/session-runner.mjs');
-  process.exit(await runSharedSuite({ scenario, plan, engine: 'codex', headless: values.headless ?? false }));
+  process.exit(await runSharedSuite({ scenario, plan, engine: runtime, headless: values.headless ?? false }));
 }
 
 try { await main(); }

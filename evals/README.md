@@ -109,3 +109,8 @@ For an authorized live suite, drop `--dry-run`. GitHub Actions runs the
 engine-free selftest. Live suites use the owner’s Codex CLI on macOS and are
 disabled in CI. Each run writes its usual private per-case evidence plus
 `suite-summary.md` with status, time and attempted turns for every case.
+
+Codex Cloud selects Jini's external driver with `JINI_EXTERNAL_DRIVER=1` and
+uses headless Chromium. The pinned Jini package currently lacks the adapter and
+`jini-driver` CLI, so the runner stops before opening the live session. Dry runs
+show the selected runtime and the cases excluded on Linux.
