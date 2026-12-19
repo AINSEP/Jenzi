@@ -32,11 +32,22 @@ export async function observeReply(tab, target) {
       window.fetch = original;
       const decoder = new TextDecoder();
       let text = '';
+      let delivered = false;
+      const deliver = () => {
+        if (delivered) return;
+        delivered = true;
+        console.debug(marker + text);
+      };
       const body = response.body.pipeThrough(new TransformStream({
         transform(chunk, controller) {
           text += decoder.decode(chunk, { stream: true });
-          if (/(?:^|\n\n)event: end\n[^\n]*\n\n/.test(text)) console.debug(marker + text);
+          // The server can put a replay cursor on the line before the event field.
+          if (/(?:^|\n)event: end\n[^\n]*\n\n/.test(text)) deliver();
           controller.enqueue(chunk);
+        },
+        flush() {
+          text += decoder.decode();
+          deliver();
         },
       }));
       return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
