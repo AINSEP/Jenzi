@@ -8,7 +8,7 @@ import { shellTools } from '../../apps/shell/e2e/shell-tools.mjs';
 import { startShell } from '../../apps/shell/server/start.mjs';
 import { evalProfilePrefix } from '../../features/chat/src/contract.ts';
 import { bounded, watchApprovals } from './chat-check.mjs';
-import { report } from './report.mjs';
+import { report, suiteSummary } from './report.mjs';
 import { exercise } from './run-suite.mjs';
 import { runSession } from './session-suite.mjs';
 import { openTrace } from './trace.mjs';
@@ -74,6 +74,7 @@ export async function runSharedSuite({ scenario, plan, engine, headless }) {
     onResult(result) {
       run.cases.push(result);
       report(dir, run, result);
+      suiteSummary(dir, run);
     },
   });
   return run.cases.some(item => item.status === 'fail') ? 1 : run.cases.some(item => item.status !== 'pass') ? 2 : 0;

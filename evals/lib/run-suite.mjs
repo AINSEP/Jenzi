@@ -57,6 +57,7 @@ export async function exercise(context) {
       result.evidence.push('Admission · ' + engine + '/' + persisted.localCli.modelByAgentId[engine]
         + (effort ? ' · ' + effort : '') + ' persisted in the isolated profile');
     }
+    if (result.turns !== undefined) result.turns++;
     const send = () => sendTurn({ page, turn, selection, seconds, trace });
     turns.push(delay ? await pendingPickerRepair(page, selection, send)
       : guidance ? await observeGuidance(send) : await send());
