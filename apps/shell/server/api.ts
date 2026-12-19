@@ -1451,17 +1451,32 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
     return { sharedAppIds, owned: metro ? [{ ...metro, kind: 'metro' }] : [] };
   }
 
+  async function closeEvalPreviewViews() {
+    const views = [...previewViews];
+    for (const [id, view] of views) {
+      view.disconnect?.();
+      clearTimeout(view.expiry);
+      repairs.closeView(id);
+      view.stopWatching();
+      await view.lease.close();
+      previewViews.delete(id);
+    }
+  }
+
   async function evalSessionState() {
     const apps = await projects.dispatch('apps.list', {}, shutdown.signal) as { id: string }[];
     const chats = await history.dispatch('chat.list', {}) as { id: string }[];
-    return { apps: apps.map(app => app.id), chats: chats.map(chat => chat.id), runs: [...activeRuns.keys()],
-      approvals: workspaceApprovals.pendingCount(), previews: memoryPreviews() };
+    const trash = await projects.dispatch('trash.list', {}, shutdown.signal) as { items: { id: string }[] };
+    return { trash: trash.items.map(item => item.id), apps: apps.map(app => app.id), chats: chats.map(chat => chat.id), runs: [...activeRuns.keys()],
+      approvals: workspaceApprovals.pendingCount(), previews: memoryPreviews(),
+      previewViews: [...previewViews.keys()] };
   }
 
   async function resetEvalSession() {
     workspaceApprovals.cancelAll();
     await chatRuns.stopAll();
     sdkApprovals = createConfirmationStore();
+    await closeEvalPreviewViews();
     const state = await evalSessionState();
     for (const id of state.apps) {
       const chats = await history.dispatch('chat.list', { appId: id }) as { id: string }[];
@@ -1469,6 +1484,10 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       await projects.dispatch('apps.delete', { id }, shutdown.signal);
     }
     for (const id of state.chats) await history.dispatch('chat.delete', { id });
+    const trash = await projects.dispatch('trash.list', {}, shutdown.signal) as { items: { id: string }[] };
+    if (trash.items.length) {
+      await projects.dispatch('trash.purge', { ids: trash.items.map(item => item.id) }, shutdown.signal);
+    }
   }
 
   return { handle, speechPort, sessionHeaders: access.sessionHeaders, admitUpgrade: (request: IncomingMessage) => access.admit(request, true).status === 200, readApp: projects.readApp, memoryPreviews, stopPhonePreview: projects.stopPhonePreview, closePreviewWindow, evalSessionState, resetEvalSession, async close() {

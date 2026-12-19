@@ -12,7 +12,7 @@ test('serial cases share the profile and browser and a dirty reset skips only it
     async reset() { reset++; },
     async state() {
       return { apps: reset === 2 ? ['leftover-app'] : [], runs: reset === 2 ? ['open-run'] : [],
-        approvals: reset === 2 ? 1 : 0, chats: [], previews: { sharedAppIds: [], owned: [] } };
+        approvals: reset === 2 ? 1 : 0, chats: [], trash: [], previewViews: [], previews: { sharedAppIds: [], owned: [] } };
     },
     async close() { profileCalls.push('close'); },
   };

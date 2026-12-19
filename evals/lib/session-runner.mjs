@@ -20,8 +20,12 @@ async function openProfile(run) {
     JENZI_SHELL_DATA_DIR: profile, JENZI_TRACE_SQLITE: run.trace, JENZI_TRACE_SCENARIO: run.scenario });
   const shell = await startShell({ scopedWorkspace: true, evalSession: true });
   const { call, request } = shellTools(shell);
+  let reset;
   return { shell, profile, scratch, call, request, url: shell.url, close: shell.close,
-    reset: () => bounded(shell.resetEvalSession, 30_000, 'Reset eval session'),
+    reset() {
+      reset ??= shell.resetEvalSession().finally(() => { reset = undefined; });
+      return bounded(() => reset, 30_000, 'Reset eval session');
+    },
     state: shell.evalSessionState };
 }
 

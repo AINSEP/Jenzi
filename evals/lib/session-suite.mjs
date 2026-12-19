@@ -19,9 +19,9 @@ export async function readSuite(file, { cloud, handsets }) {
 async function resetAndVerify(profile) {
   await profile.reset();
   const state = await profile.state();
-  const { apps, chats, runs, approvals, previews } = state;
+  const { apps, chats, runs, approvals, previews, previewViews, trash } = state;
   assert.ok(!apps.length && !chats.length && !runs.length && !approvals &&
-    !previews.sharedAppIds.length && !previews.owned.length, 'Leftover state: ' + JSON.stringify(state));
+    !trash.length && !previewViews.length && !previews.sharedAppIds.length && !previews.owned.length, 'Leftover state: ' + JSON.stringify(state));
 }
 
 export async function runSession(cases, { openProfile, openBrowser, runCase, onResult }) {

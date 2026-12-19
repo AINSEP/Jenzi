@@ -94,7 +94,7 @@ Once that prerequisite is met, use an isolated owner profile and a disposable Cl
 A suite contains 15–30 ordered multi-turn cases. It starts one disposable Jenzi
 profile, one shell and one Chromium process. Each case gets an isolated browser
 context in that process. Between cases Jenzi stops outstanding replies, cancels
-approval cards, closes preview leases, deletes chats and moves apps to Trash.
+approval cards, closes preview leases, deletes chats and empties the disposable profile’s apps and Trash.
 The runner checks the shell for leftover apps, chats, runs, approvals and
 previews before dispatch. A failed reset fails that case, records the leftover
 state and tries the reset again before moving on.
