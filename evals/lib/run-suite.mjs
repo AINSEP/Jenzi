@@ -37,68 +37,74 @@ async function waitForCapacity() {
 
 export { preferredOption } from './engine-plan.mjs';
 
+async function saveTurnSelection({ page, engine, result }, selection, repick) {
+  const persisted = repick ? await pick(page, selection) : await waitForPersistedSelection(page, selection);
+  const effort = persisted.localCli.reasoningByAgentId?.[engine];
+  if (effort) selection.reasoning = effort;
+  result.evidence.push('Admission · ' + engine + '/' + persisted.localCli.modelByAgentId[engine]
+    + (effort ? ' · ' + effort : '') + ' persisted in the isolated profile');
+}
+
+async function exerciseTurn(context, { turn, selection, delayed, guidance, index, snapshots }) {
+  const { page, seconds, trace, result, admission } = context;
+  if (!delayed) await saveTurnSelection(context, selection, index === 0 || Boolean(turn.model) || snapshots.length > 0);
+  if (result.turns !== undefined) result.turns++;
+  const send = () => sendTurn({ page, turn, selection, seconds, trace, admission });
+  if (delayed) return pendingPickerRepair(page, selection, send);
+  return guidance ? observeGuidance(send) : send();
+}
+
+async function recordModelReceipt(context, last) {
+  const { result } = context;
+  result.evidence.push('Spawn · OpenCode turn settled with its native child joined');
+  const conversationId = (last.input?.id ?? 'jenzi') + '/' + last.input?.threadId;
+  try {
+    const nativeSessionId = await resolveReceiptSession({ events: last.events, profile: context.profile, conversationId });
+    if (!nativeSessionId) throw new ReceiptError('missing_native_session_id', 'The run did not expose an exact OpenCode session ID.');
+    // sendTurn resolved only after the attempt joined its child, so the DB
+    // is read after confirmed native exit.
+    const receipt = readOpenCodeReceipt({ dataRoot: join(context.profile, 'opencode-data'),
+      dbPath: process.env.JENZI_EVAL_OPENCODE_DB, nativeSessionId, shutdownConfirmed: true,
+      runInterval: { start: last.startedAt, end: last.endedAt } });
+    result.evidence.push('Model receipt · ' + receipt.assistants + ' assistant rows · '
+      + receipt.userParents + ' user parent · ' + receipt.observedOutput + ' with output · '
+      + receipt.provider + '/' + receipt.model);
+  } catch (error) {
+    // Keep the independent app behavior observable even when the receipt is not.
+    const failure = error instanceof ReceiptError ? error
+      : new ReceiptError('receipt_unavailable', 'The OpenCode model receipt could not be read.');
+    result.receiptError = failure.message;
+    result.evidence.push('Model receipt · ' + failure.code);
+  }
+}
+
+async function checkpointTurn(context, turn, snapshots) {
+  const current = await checkpoint(context, turn, snapshots.at(-1));
+  snapshots.push(current);
+  if (context.item.checks.includes('phone-start-and-revision')) {
+    current.checkedPhone = await phoneCheckpoint(context, current, snapshots.length === 1);
+  }
+  await verifyHistory(context, snapshots);
+}
+
 export async function exercise(context) {
-  const { item, page, engine, agents, seconds, trace, result } = context;
+  const { item, engine, agents, result } = context;
   const selections = planSelections({ engine, agents, item, requestedModel: context.requestedModel });
   if (item.checks.includes('ios-bundle')) observePhoneSetup(context);
   let before = await prepare(context, item.seed);
   const turns = [];
   const snapshots = [];
   const guidance = item.checks.includes('pinned-guidance');
+  const delayed = item.checks.includes('repair-picker-committed');
   const prompts = guidance ? await guidanceTurns(item.turns, context.scratch) : item.turns;
-  for (const turn of prompts) {
-    const selection = selections[turns.length];
-    const delay = item.checks.includes('repair-picker-committed');
-    if (!delay) {
-      const persisted = !turns.length || turn.model || snapshots.length
-        ? await pick(page, selection) : await waitForPersistedSelection(page, selection);
-      const effort = persisted.localCli.reasoningByAgentId?.[engine];
-      if (effort) selection.reasoning = effort;
-      result.evidence.push('Admission · ' + engine + '/' + persisted.localCli.modelByAgentId[engine]
-        + (effort ? ' · ' + effort : '') + ' persisted in the isolated profile');
-    }
-    if (result.turns !== undefined) result.turns++;
-    const send = () => sendTurn({ page, turn, selection, seconds, trace, admission: context.admission });
-    turns.push(delay ? await pendingPickerRepair(page, selection, send)
-      : guidance ? await observeGuidance(send) : await send());
-    if (engine === 'opencode') {
-      // The CLI stream carries no model receipt. Bind the captured native
-      // session to this run and read the trusted disposable database instead.
-      const last = turns.at(-1);
-      result.evidence.push('Spawn · OpenCode turn settled with its native child joined');
-      const conversationId = (last.input?.id ?? 'jenzi') + '/' + last.input?.threadId;
-      try {
-        const nativeSessionId = await resolveReceiptSession({ events: last.events, profile: context.profile, conversationId });
-        if (!nativeSessionId) throw new ReceiptError('missing_native_session_id', 'The run did not expose an exact OpenCode session ID.');
-        // sendTurn resolved only after the attempt joined its child, so the DB
-        // is read after confirmed native exit.
-        const receipt = readOpenCodeReceipt({ dataRoot: join(context.profile, 'opencode-data'),
-          dbPath: process.env.JENZI_EVAL_OPENCODE_DB, nativeSessionId, shutdownConfirmed: true,
-          runInterval: { start: last.startedAt, end: last.endedAt } });
-        result.evidence.push('Model receipt · ' + receipt.assistants + ' assistant rows · '
-          + receipt.userParents + ' user parent · ' + receipt.observedOutput + ' with output · '
-          + receipt.provider + '/' + receipt.model);
-      } catch (error) {
-        // Keep the independent app behavior observable even when the receipt is not.
-        const failure = error instanceof ReceiptError ? error
-          : new ReceiptError('receipt_unavailable', 'The OpenCode model receipt could not be read.');
-        result.receiptError = failure.message;
-        result.evidence.push('Model receipt · ' + failure.code);
-      }
-    }
-    if (item.checks.includes('added-phone') && turns.length === 1) before = await captureOriginalWeb(context, turns[0]);
-    if (item.checks.includes('created-filled-landed')) {
-      const current = await checkpoint(context, turns.at(-1), snapshots.at(-1));
-      snapshots.push(current);
-      // Keep the first checked session alive across the app-chat edit.
-      if (item.checks.includes('phone-start-and-revision')) {
-        current.checkedPhone = await phoneCheckpoint(context, current, snapshots.length === 1);
-      }
-      await verifyHistory(context, snapshots);
-    }
+  for (const [index, turn] of prompts.entries()) {
+    const finished = await exerciseTurn(context, { turn, selection: selections[index], delayed, guidance, index, snapshots });
+    turns.push(finished);
+    if (engine === 'opencode') await recordModelReceipt(context, finished);
+    if (item.checks.includes('added-phone') && index === 0) before = await captureOriginalWeb(context, finished);
+    if (item.checks.includes('created-filled-landed')) await checkpointTurn(context, finished, snapshots);
   }
   await checkCase({ ...context, before, turns, snapshots });
-  // App behavior is reported first; an unproven model receipt still fails the case.
   if (result.receiptError) assert.fail(result.receiptError);
 }
 
@@ -124,176 +130,194 @@ export async function teardownCase({ check, shell, removeScratch }) {
   return errors;
 }
 
-async function runCase(dir, run, item, { headless, seconds, engine, model, admission, engineCredentials, subqKeySet, lifetime }) {
+function caseResult(run, item, options) {
+  const result = { id: item.id, status: 'fail', checked: [], evidence: [], warnings: [], approvals: [], runs: [], incidents: [] };
+  if (options.engine === 'opencode') {
+    result.evidence.push('CLI · OpenCode ' + (run.cliVersion || 'unknown'));
+    result.evidence.push('SubQ credential · ' + (options.subqKeySet ? 'set' : 'missing'));
+  }
+  run.cases.push(result);
+  return result;
+}
+
+function finish({ dir, run, result, trace, item, engine, started }, error) {
+  result.ms = Date.now() - started;
+  let runs = [], errors = [];
+  try { ({ runs, errors } = trace.since({ run: 0, error: 0 })); }
+  catch (readError) { error ??= readError; }
+  result.runs = runs;
+  result.incidents = [...new Set([...errors.map(row => row.error_id),
+    ...String(error?.message).matchAll(/ERR-[A-F0-9]{4}(?:-[A-F0-9]{4}){3}/g).map(match => match[0])])];
+  if (error) {
+    result.error = error.message.slice(0, 1800);
+    result.status = failureStatus(item, engine, [error.message, ...errors.map(e => e.message), ...runs.map(r => r.error_message)].join('\n'));
+  } else result.status = result.unverified?.length ? 'unverified' : 'pass';
+  if (result.cleanupErrors?.length) {
+    result.status = 'fail';
+    result.error ??= 'EVAL_CLEANUP: Infrastructure cleanup failed.';
+  }
+  try { report(dir, run, result); }
+  finally { trace.close(); }
+}
+
+// jini-first: glue — share Jenzi's termination record and case report across both completion paths.
+export function createCaseFinalizer({ shutdown, failure, ...context }) {
+  let pending;
+  return browser => pending ??= Promise.resolve().then(async () => {
+    const { result } = context;
+    result.cleanupErrors = await shutdown(browser);
+    const disposition = watchdogDisposition(result.cleanupErrors);
+    try { finish(context, failure()); }
+    catch (error) { if (!('hold' in disposition)) throw error; }
+    return disposition;
+  });
+}
+
+const profileVariables = ['JENZI_EVAL_PROFILE_ROOT', 'JENZI_EVAL_OPENCODE_DATA', 'JENZI_EVAL_OPENCODE_CONFIG'];
+
+function restoreCaseEnvironment(previous) {
+  for (const [key, value] of previous) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+}
+
+async function removeCaseScratch(scratch) {
+  const profile = join(scratch, 'profile');
+  const hash = createHash('sha256').update(profile).digest('hex').slice(0, 24);
+  await rm(join(homedir(), '.jenzi-agent-' + hash), { recursive: true, force: true });
+  await unsealDirs({ root: profileGuidance({ profile }) });
+  await rm(scratch, { recursive: true, force: true });
+}
+
+async function shutdownCase(dir, item, state, browser) {
+  const { scratch, shell, shellStarting } = state;
+  const fallback = browser && { close: async () => { await browser.close().catch(() => {}); } };
+  const errors = await teardownCase({ check: state.check ?? fallback, shell, async removeScratch() {
+    if (scratch && !shellStarting) await removeCaseScratch(scratch);
+  } });
+  if (shellStarting) errors.push('EVAL_TERMINATION_UNCONFIRMED: Shell startup was still pending.');
+  try {
+    await writeFile(join(dir, 'termination.json'),
+      JSON.stringify({ case: item.id, confirmed: errors.length === 0, errors }, null, 2) + '\n');
+  } catch (error) {
+    errors.push('EVAL_TERMINATION_RECORD: ' + String(error?.message ?? error).slice(0, 300));
+  }
+  return errors;
+}
+
+async function configureCaseProfile(profile, { engine, scenario, trace }) {
+  if (engine === 'opencode') {
+    const data = join(profile, 'opencode-data');
+    const config = join(profile, 'opencode-config');
+    await Promise.all([mkdir(data, { recursive: true }), mkdir(config, { recursive: true })]);
+    Object.assign(process.env, { JENZI_EVAL_PROFILE_ROOT: profile, JENZI_EVAL_OPENCODE_DATA: data,
+      JENZI_EVAL_OPENCODE_CONFIG: config });
+  }
+  Object.assign(process.env, { JENZI_PORT: '5820', JENZI_PORT_RANGE: '5820-5829', JENZI_CDP_PORT: 'off',
+    JENZI_SHELL_DATA_DIR: profile, JENZI_TRACE_SQLITE: trace, JENZI_TRACE_SCENARIO: scenario });
+}
+
+async function launchCaseShell(state, options) {
+  if (state.watchdogFired) throw state.failure;
+  state.shellStarting = true;
+  try { state.shell = await startShell(options); }
+  finally { state.shellStarting = false; }
+  if (state.watchdogFired) throw state.failure;
+  return state.shell;
+}
+
+async function executeCase({ state, run, item, options, scenario, result, trace }) {
+  const { engine, model, seconds, admission, engineCredentials } = options;
+  state.check.arm(seconds * item.turns.length + 480);
+  const scratch = state.scratch = await mkdtemp(join(tmpdir(), evalProfilePrefix));
+  const profile = join(scratch, 'profile');
+  await configureCaseProfile(profile, { engine, scenario, trace: run.trace });
+  const testApp = run.scenario === 'test-app'
+    ? await (await import('./test-app.mjs')).testAppFixture({ profile, scratch, item }) : undefined;
+  const shell = await launchCaseShell(state, { engineCredentials, scopedWorkspace: true, ...testApp?.options });
+  const { call, request } = shellTools(shell);
+  const agents = await call('agent.inventory', {});
+  const page = await state.check.page();
+  await bindShellSession(page.context(), shell);
+  admission?.revalidate();
+  const context = { item, result, engine, agents, requestedModel: model, page, call, request, admission, url: shell.url, trace, profile, scratch, seconds };
+  await Promise.race([
+    watchApprovals(page, result.approvals, { allowDownloads: item.checks.includes('add-item'), humanRelease: item.seed === 'release' }),
+    testApp ? testApp.exercise(context) : exercise(context),
+  ]);
+}
+
+async function runCase(dir, run, item, options) {
   const started = Date.now();
   const scenario = run.scenario + '/' + item.id;
   const trace = openTrace(run.trace, scenario);
-  const result = { id: item.id, status: 'fail', checked: [], evidence: [], warnings: [], approvals: [], runs: [], incidents: [] };
-  if (engine === 'opencode') {
-    result.evidence.push('CLI · OpenCode ' + (run.cliVersion || 'unknown'));
-    result.evidence.push('SubQ credential · ' + (subqKeySet ? 'set' : 'missing'));
-  }
-  run.cases.push(result);
-  let finished = false;
-  function finish(error) {
-    if (finished) return;
-    finished = true;
-    result.ms = Date.now() - started;
-    let runs = [], errors = [];
-    try { ({ runs, errors } = trace.since({ run: 0, error: 0 })); }
-    catch (readError) { error ??= readError; }
-    result.runs = runs;
-    result.incidents = [...new Set([...errors.map(row => row.error_id),
-      ...String(error?.message).matchAll(/ERR-[A-F0-9]{4}(?:-[A-F0-9]{4}){3}/g).map(match => match[0])])];
-    if (error) {
-      result.error = error.message.slice(0, 1800);
-      result.status = failureStatus(item, engine, [error.message, ...errors.map(e => e.message), ...runs.map(r => r.error_message)].join('\n'));
-    } else result.status = result.unverified?.length ? 'unverified' : 'pass';
-    if (result.cleanupErrors?.length) {
-      result.status = 'fail';
-      result.error ??= 'Infrastructure cleanup failed.';
-    }
-    report(dir, run, result);
-    trace.close();
-  }
-  let check, shell, scratch, failure, teardown, shellStarting, watchdogFired, reportFailure;
-  // The coordinator's canonical wrapper owns the SubQ lock. This process only
-  // verifies that boundary and never releases it, on any exit path.
-  const ownedEnv = ['JENZI_EVAL_PROFILE_ROOT', 'JENZI_EVAL_OPENCODE_DATA', 'JENZI_EVAL_OPENCODE_CONFIG'];
-  const previousEnv = new Map(ownedEnv.map(key => [key, process.env[key]]));
-  // One teardown owns the browser, shell and scratch files. It also records
-  // whether native termination was confirmed for the wrapper.
-  async function shutdown({ browser } = {}) {
-    if (!teardown) teardown = (async () => {
-      const startupPending = shellStarting;
-      const fallback = !check && browser && { close: async () => { await browser.close().catch(() => {}); } };
-      const errors = await teardownCase({ check: check ?? fallback, shell, async removeScratch() {
-        if (!scratch || startupPending) return;
-        const profile = join(scratch, 'profile');
-        const hash = createHash('sha256').update(profile).digest('hex').slice(0, 24);
-        await rm(join(homedir(), '.jenzi-agent-' + hash), { recursive: true, force: true });
-        await unsealDirs({ root: profileGuidance({ profile }) });
-        await rm(scratch, { recursive: true, force: true });
-      } });
-      if (startupPending) errors.push('EVAL_TERMINATION_UNCONFIRMED: Shell startup was still pending.');
-      // The wrapper reads this before releasing the canonical lock.
-      try {
-        await writeFile(join(dir, 'termination.json'),
-          JSON.stringify({ case: item.id, confirmed: errors.length === 0, errors }, null, 2) + '\n');
-      } catch (error) {
-        errors.push('Termination record · ' + String(error?.message ?? error).slice(0, 300));
-      }
-      return errors;
-    })();
-    return teardown;
-  }
+  const result = caseResult(run, item, options);
+  const state = {};
+  const previous = profileVariables.map(key => [key, process.env[key]]);
+  const finalize = createCaseFinalizer({ dir, run, result, trace, item, engine: options.engine, started,
+    shutdown: browser => shutdownCase(dir, item, state, browser), failure: () => state.failure });
   try {
-    check = await startCheck({ headless, lifetime, onWarning(message) {
+    state.check = await startCheck({ headless: options.headless, lifetime: options.lifetime, onWarning(message) {
       result.warnings.push(message);
       console.warn(item.id, message);
-    }, onWatchdog: async ({ browser } = {}) => {
-      watchdogFired = true;
-      failure ??= new Error('EVAL_WATCHDOG: The eval exceeded its hard deadline.');
-      result.cleanupErrors = await bounded(() => shutdown({ browser }), 65_000, 'Eval watchdog cleanup');
-      finish(failure);
-      return watchdogDisposition(result.cleanupErrors);
+    }, onWatchdog: ({ browser } = {}) => {
+      state.watchdogFired = true;
+      state.failure ??= new Error('EVAL_WATCHDOG: The eval exceeded its hard deadline.');
+      return bounded(() => finalize(browser), 65_000, 'Eval watchdog cleanup');
     } });
-    check.arm(seconds * item.turns.length + 480);
-    scratch = await mkdtemp(join(tmpdir(), evalProfilePrefix));
-    const profile = join(scratch, 'profile');
-    if (engine === 'opencode') {
-      // Exact disposable roots for the app and the OpenCode data/config.
-      // XDG is applied only at discovery/probe/launch, never to the host env.
-      const data = join(profile, 'opencode-data');
-      const config = join(profile, 'opencode-config');
-      await Promise.all([mkdir(data, { recursive: true }), mkdir(config, { recursive: true })]);
-      Object.assign(process.env, { JENZI_EVAL_PROFILE_ROOT: profile, JENZI_EVAL_OPENCODE_DATA: data,
-        JENZI_EVAL_OPENCODE_CONFIG: config });
-    }
-    Object.assign(process.env, { JENZI_PORT: '5820', JENZI_PORT_RANGE: '5820-5829', JENZI_CDP_PORT: 'off',
-      JENZI_SHELL_DATA_DIR: profile, JENZI_TRACE_SQLITE: run.trace, JENZI_TRACE_SCENARIO: scenario });
-    const testApp = run.scenario === 'test-app'
-      ? await (await import('./test-app.mjs')).testAppFixture({ profile, scratch, item }) : undefined;
-    if (watchdogFired) throw failure;
-    shellStarting = true;
-    try { shell = await startShell({ engineCredentials, scopedWorkspace: true, ...testApp?.options }); }
-    finally { shellStarting = false; }
-    if (watchdogFired) throw failure;
-    const { call, request } = shellTools(shell);
-    const agents = await call('agent.inventory', {});
-    const page = await check.page();
-    await bindShellSession(page.context(), shell);
-    const allowDownloads = item.checks.includes('add-item');
-    // Inventory and page setup are waits too: the canonical boundary must hold
-    // immediately before the one live case.
-    admission?.revalidate();
-    const context = { item, result, engine, agents, requestedModel: model, page, call, request, admission, url: shell.url, trace, profile, scratch, seconds };
-    await Promise.race([
-      watchApprovals(page, result.approvals, { allowDownloads, humanRelease: item.seed === 'release' }),
-      testApp ? testApp.exercise(context) : exercise(context),
-    ]);
-  } catch (error) { failure = error; }
-  finally {
-    result.cleanupErrors = await shutdown();
-    for (const [key, value] of previousEnv) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-    try { finish(failure); }
-    catch (error) { reportFailure = error; }
+    await executeCase({ state, run, item, options, scenario, result, trace });
+  } catch (error) { state.failure ??= error; }
+  try { return await finalize(); }
+  finally { restoreCaseEnvironment(previous); }
+}
+
+async function verifyTestAppPlan(options) {
+  const { checkPlan } = await import('./test-app-plan.mjs');
+  assert.equal(options.engine, 'codex', 'EVAL_TEST_APP_ENGINE: Test App includes the Codex login preflight.');
+  assert.equal(options.seconds, options.budget?.codex, 'EVAL_TEST_APP_BUDGET: Use the reviewed Test App turn budget.');
+  checkPlan({ cases: options.cases, budget: options.budget },
+    { headless: options.headless, model: options.model });
+}
+
+async function preflightOpenCode(options) {
+  assert.equal(options.model, opencodeEvalModel, `OPEN_CODE_MODEL: OpenCode evals require the exact model ${opencodeEvalModel}`);
+  assert.equal(options.headless, false, 'OPEN_CODE_HEADED: OpenCode evals run headed only');
+  assertOpenCodePlan({ scenario: options.scenario, budget: options.budget, cases: options.cases });
+  assert.equal(options.seconds, options.budget.opencode, 'OPEN_CODE_PLAN_BUDGET: Use the reviewed OpenCode turn budget.');
+  const admission = verifyCanonicalLease({ expectedApp: canonicalLeaseApp({
+    scenario: opencodeEvalCase.scenario, id: opencodeEvalCase.id, model: opencodeEvalModel }) });
+  const version = await execFileBuffered(process.env.OPENCODE_BIN || 'opencode', ['--version'], { timeout: 10_000 });
+  assert.ok(version.ok, 'OPEN_CODE_CLI: Install the OpenCode CLI on the owner’s Mac before a live OpenCode eval.');
+  admission.revalidate();
+  const engineCredentials = options.subqCredential ? { SUBQ_API_KEY: options.subqCredential } : undefined;
+  return { admission, engineCredentials, cliVersion: version.stdout.trim().slice(0, 120) };
+}
+
+async function preflightSuite(options) {
+  assert.ok(Object.hasOwn(preferredModels, options.engine) && process.platform === 'darwin' && !process.env.CI && !process.env.GITHUB_ACTIONS,
+    'EVAL_HOST: Only the owner’s Mac can run these evals.');
+  if (options.scenario === 'test-app') await verifyTestAppPlan(options);
+  if (options.engine === 'opencode') return preflightOpenCode(options);
+  if (options.engine === 'codex') {
+    const status = await execFileBuffered(process.env.CODEX_BIN || 'codex', ['login', 'status'], { timeout: 10_000 });
+    assert.ok(status.ok && /logged in using ChatGPT/i.test(status.stdout + status.stderr),
+      'EVAL_CODEX_LOGIN: Sign in to the Codex CLI with ChatGPT on the owner’s Mac. API key logins are unsupported.');
   }
-  const disposition = watchdogDisposition(result.cleanupErrors);
-  if (!('hold' in disposition) && reportFailure) throw reportFailure;
-  return disposition;
+  return { cliVersion: '' };
 }
 
 export async function run(options) {
-  const opencode = options.engine === 'opencode';
-  assert.ok(Object.hasOwn(preferredModels, options.engine) && process.platform === 'darwin' && !process.env.CI && !process.env.GITHUB_ACTIONS,
-    'Only the owner’s Mac can run these evals');
-  if (options.scenario === 'test-app') {
-    const { checkPlan } = await import('./test-app-plan.mjs');
-    assert.equal(options.engine, 'codex', 'Test App includes the Codex login preflight');
-    assert.equal(options.seconds, options.budget?.codex);
-    checkPlan({ cases: options.cases, budget: options.budget },
-      { headless: options.headless, model: options.model });
-  }
-  if (opencode) {
-    assert.equal(options.model, opencodeEvalModel, `OPEN_CODE_MODEL: OpenCode evals require the exact model ${opencodeEvalModel}`);
-    assert.equal(options.headless, false, 'OPEN_CODE_HEADED: OpenCode evals run headed only');
-    assertOpenCodePlan({ scenario: options.scenario, budget: options.budget, cases: options.cases });
-    assert.equal(options.seconds, options.budget.opencode, 'OPEN_CODE_PLAN_BUDGET: Use the reviewed OpenCode turn budget.');
-  } else if (options.engine === 'codex') {
-    const status = await execFileBuffered(process.env.CODEX_BIN || 'codex', ['login', 'status'], { timeout: 10_000 });
-    assert.ok(status.ok && /logged in using ChatGPT/i.test(status.stdout + status.stderr),
-      'Sign in to the Codex CLI with ChatGPT on the owner’s Mac. API key logins are unsupported.');
-  }
-  // The coordinator's wrapper sources the canonical subq-lock.sh helper and
-  // owns the steward slot. Node verifies the helper's own info record and case
-  // binding, and never acquires or releases the lock itself.
-  const admission = opencode ? verifyCanonicalLease({ expectedApp: canonicalLeaseApp({
-    scenario: opencodeEvalCase.scenario, id: opencodeEvalCase.id, model: opencodeEvalModel }) }) : undefined;
-  const engineCredentials = opencode && options.subqCredential ? { SUBQ_API_KEY: options.subqCredential } : undefined;
-  let cliVersion = '';
-  if (opencode) {
-    // Availability is checked only under the live admission, never in dry-run.
-    const version = await execFileBuffered(process.env.OPENCODE_BIN || 'opencode', ['--version'], { timeout: 10_000 });
-    assert.ok(version.ok, 'Install the OpenCode CLI on the owner’s Mac before a live OpenCode eval.');
-    // The version check is a wait like any other: the boundary must still hold.
-    admission.revalidate();
-    cliVersion = version.stdout.trim().slice(0, 120);
-  }
+  const { admission, engineCredentials, cliVersion } = await preflightSuite(options);
   const root = resolve(import.meta.dirname, '../../ADS-memory/.local-artifacts/evals');
   await mkdir(root, { recursive: true });
   const dir = await mkdtemp(join(root, new Date().toISOString().replaceAll(':', '-') + '-'));
   const run = { scenario: options.scenario, engine: options.scenario === 'test-app' ? 'antigravity → claude → codex' : options.engine,
-    trace: join(dir, 'trace.sqlite'),
-    cliVersion, cases: [] };
+    trace: join(dir, 'trace.sqlite'), cliVersion, cases: [] };
   console.log('Results:', dir);
   for (const item of options.cases) {
     if (run.cases.length) {
       await waitForCapacity();
-      // The grant can change while this run waits behind another holder.
       admission?.revalidate();
     }
     const disposition = await runCase(dir, run, item, { ...options, admission, engineCredentials });

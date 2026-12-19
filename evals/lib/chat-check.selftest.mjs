@@ -1072,3 +1072,52 @@ test('picker readback waits for the saved model and effort', async t => {
   assert.deepEqual(actual, saved);
   assert.equal(reads, 3);
 });
+
+test('suite orchestration meets the complexity ceiling', async t => {
+  const { spawnSync } = await import('node:child_process');
+  const dir = await mkdtemp(join(tmpdir(), 'jenzi-suite-lint-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const config = join(dir, 'oxlint.json');
+  await writeFile(config, JSON.stringify({ rules: { complexity: ['error', { max: 10 }] } }));
+  const result = spawnSync('node_modules/.bin/oxlint', ['-c', config, '--format', 'json', 'evals/lib/run-suite.mjs'], {
+    cwd: new URL('../..', import.meta.url), encoding: 'utf8',
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(JSON.parse(result.stdout).number_of_files, 1);
+});
+
+test('overlapping suite completion paths report the case once', async t => {
+  const { createCaseFinalizer } = await import('./run-suite.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'jenzi-suite-finalize-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const item = { id: 'case', turns: [] };
+  const result = { id: item.id, evidence: [], warnings: [] };
+  const run = { scenario: 'fixture', engine: 'codex', trace: join(dir, 'trace.sqlite'), cases: [result] };
+  const trace = openTrace(run.trace, 'fixture/case');
+  const draining = Promise.withResolvers();
+  const stopStarted = Promise.withResolvers();
+  const log = t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'error', () => {});
+  let stops = 0;
+  let failure;
+  const finalize = createCaseFinalizer({ dir, run, result, trace, item, engine: run.engine, started: Date.now(),
+    failure: () => failure,
+    async shutdown() {
+      stops++;
+      stopStarted.resolve();
+      return draining.promise;
+    },
+  });
+  const normal = finalize();
+  await stopStarted.promise;
+  failure = new Error('EVAL_WATCHDOG: The eval exceeded its hard deadline.');
+  const watchdog = finalize();
+  draining.resolve([]);
+  await Promise.all([normal, watchdog]);
+  assert.equal(stops, 1);
+  assert.equal(log.mock.calls.length, 1);
+  const artifact = JSON.parse(await readFile(join(dir, 'result.json'), 'utf8'));
+  assert.equal(artifact.cases[0].status, 'fail');
+  assert.match(artifact.cases[0].error, /EVAL_WATCHDOG/);
+});
