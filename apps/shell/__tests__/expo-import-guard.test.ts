@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { planFeature } from '../server/move-feature.ts';
-import expoCatalog from '../../../features/preview/src/server/assets/expo/bundledNativeModules.json' with { type: 'json' };
+import expoCatalog from '@jenzi/preview/expo-catalog' with { type: 'json' };
 
 // Jenzi accepts every package in the exact pinned Expo catalog. The linked-starter CI job
 // compares this offline copy byte for byte with the locked Expo dependency.
