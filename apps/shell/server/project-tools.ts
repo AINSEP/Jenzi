@@ -1157,7 +1157,8 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     });
     const logs: ToolRegistration = {
       ...published!,
-      descriptor: { ...published!.descriptor, description: incidentTool.description, inputSchema: incidentTool.inputSchema },
+      descriptor: { ...published!.descriptor, description: incidentTool.description,
+        inputSchema: incidentTool.inputSchema, inputExample: incidentTool.inputExample },
       policy: { authorize: (input) => scopeOf({ runId: input.run.id }) && input.principal.id === principalId
         ? published!.policy.authorize(input) : 'deny' },
       handler: (input, options) => {
