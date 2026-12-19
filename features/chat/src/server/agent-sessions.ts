@@ -1,56 +1,58 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import { createFencedAgentSessionStore, type ResumeBindingRow, type ResumeFence } from '@jini-ai/daemon/store/agent-sessions';
 import { createDurableJsonFile, createNodeDurableJsonPorts } from '@jini-ai/platform/fs/durable-json';
-import type { EngineSelection } from '../contract.ts';
 
-type Binding = { conversationId: string; key: string; attempt: string; replyId?: string; sessionId?: string };
+export const codexStateNamespace = 'jenzi-codex-state-v1';
 
-/** Match the launch selection, tool exposure and native store, never just the engine or workspace. */
-export function sessionKey({ agentId, model, reasoning }: EngineSelection, toolScope: string) {
-  const key = [agentId, model ?? '', reasoning && reasoning !== 'default' ? reasoning : '', toolScope];
-  // Pre-migration Codex IDs live in the owner's home. A key mismatch uses the saved transcript.
-  if (agentId === 'codex') key.push('jenzi-codex-state-v1');
+function legacyKey({ fence }: { fence: ResumeFence }) {
+  const { agentId, model, reasoning, toolScope, nativeStateNamespace } = fence;
+  if (nativeStateNamespace !== (agentId === 'codex' ? codexStateNamespace : undefined)) return undefined;
+  const key = [agentId, model ?? '', reasoning === 'default' ? '' : reasoning ?? '', toolScope];
+  if (nativeStateNamespace) key.push(nativeStateNamespace);
   return JSON.stringify(key);
 }
 
-/** A turn consumes the previous binding. Only this attempt can install its successor. */
+function decodeRow(value: unknown): ResumeBindingRow | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const { conversationId, kind, attempt, fence, key, replyId, sessionId } = value as Record<string, unknown>;
+  if (typeof conversationId !== 'string') return undefined;
+  if (kind === 'attempt' && typeof attempt === 'string' && typeof fence === 'string') {
+    return { conversationId, kind, attempt, fence };
+  }
+  if (typeof replyId !== 'string' || typeof sessionId !== 'string') return undefined;
+  if (kind === 'current' && typeof fence === 'string') return { conversationId, kind, fence, replyId, sessionId };
+  if ((kind === 'legacy' || (kind === undefined && typeof attempt === 'string')) && typeof key === 'string') {
+    return { conversationId, kind: 'legacy', key, replyId, sessionId };
+  }
+  return undefined;
+}
+
 export function createAgentSessions(workDir: string) {
   const file = createDurableJsonFile({
     ...createNodeDurableJsonPorts({}), filePath: join(workDir, 'agent-sessions.json'),
     notices: { prefix: '[Jenzi]', lockTimeout: () => 'Jenzi session storage is busy.' },
   });
 
-  function read(): Binding[] {
+  function read(): ResumeBindingRow[] {
     const result = file.read({});
     if (result.state === 'missing') return [];
     if (result.state !== 'ok' || !Array.isArray(result.value)) throw new Error('Jenzi session storage is unreadable.');
-    return result.value.filter((row): row is Binding => row && typeof row.conversationId === 'string'
-      && typeof row.key === 'string' && typeof row.attempt === 'string'
-      && (row.replyId === undefined || typeof row.replyId === 'string')
-      && (row.sessionId === undefined || typeof row.sessionId === 'string')).slice(-128);
+    return result.value.map(decodeRow).filter((row): row is ResumeBindingRow => row !== undefined).slice(-128);
   }
 
-  return {
-    begin({ conversationId, key, previousReplyId }: { conversationId: string; key: string; previousReplyId?: string }) {
-      return file.withLock({ critical: () => {
-        const rows = read();
-        const prior = rows.find((row) => row.conversationId === conversationId);
-        const binding = { conversationId, key, attempt: randomUUID() };
-        const resumeSessionId = previousReplyId && prior?.key === key && prior.replyId === previousReplyId
-          ? prior.sessionId ?? null : null;
-        file.write({ value: [...rows.filter((row) => row.conversationId !== conversationId), binding].slice(-128) });
-        return { binding, resumeSessionId };
-      } });
+  return createFencedAgentSessionStore({
+    ids: { newId: randomUUID },
+    legacyKey,
+    storage: {
+      transact(change) {
+        return file.withLock({ critical: () => {
+          const previous = read();
+          const { rows, result } = change(previous);
+          if (rows !== previous) file.write({ value: rows });
+          return result;
+        } });
+      },
     },
-    finish({ binding, replyId, sessionId }: { binding: Binding; replyId?: string; sessionId?: string }) {
-      file.withLock({ critical: () => {
-        const rows = read();
-        const index = rows.findIndex((row) => row.attempt === binding.attempt);
-        if (index === -1) return;
-        if (replyId && sessionId) rows[index] = { ...binding, replyId, sessionId };
-        else rows.splice(index, 1);
-        file.write({ value: rows });
-      } });
-    },
-  };
+  });
 }
