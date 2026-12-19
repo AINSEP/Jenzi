@@ -31,7 +31,7 @@ import { codexStateNamespace, createAgentSessions } from './agent-sessions.ts';
 import { agyBridgeServer, createAgySetup } from './agy-setup.ts';
 
 import type { AgentInventory, EngineId, EngineSelection } from '../contract.ts';
-import { canRunBoundedChat, resolveEngineSelection, scanEngineInventory, unsupportedReason } from './engine-inventory.ts';
+import { ambientConfigMessage, canRunBoundedChat, resolveEngineSelection, scanEngineInventory, unsupportedReason } from './engine-inventory.ts';
 import { assertEngineSelectionAdmitted, opencodeChildEnv, opencodeEngineId } from './engine-admission.ts';
 import { nativeJoinOutcome, type NativeJoin } from './native-cleanup.ts';
 import type { BrowserSession, ChatRuntimePorts, RunScope, Snapshot } from './ports.ts';
@@ -147,14 +147,9 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
   // environment. It is added back only to a trusted OpenCode launch below and
   // is never logged or persisted.
   const opencodeCredential = engineCredentials.SUBQ_API_KEY ?? process.env.SUBQ_API_KEY;
-  // Ambient OpenCode config would compete with the bridge's generated config.
-  // Remove it from every child and refuse an admitted OpenCode run if present.
-  const ambientOpenCodeConfig = ['OPENCODE_CONFIG', 'OPENCODE_CONFIG_CONTENT'].filter(key => process.env[key] !== undefined);
-  for (const key of ['OPENCODE_CONFIG', 'OPENCODE_CONFIG_CONTENT']) {
-    // Also remove it from the process env Jini reads when it builds its own
-    // scoped bridge/instruction config at launch.
-    delete process.env[key];
-  }
+  // Discovery and the launch executor already receive the Jini allowlist above.
+  const ambientOpenCodeConfig = ['OPENCODE_CONFIG', 'OPENCODE_CONFIG_CONTENT']
+    .filter(key => process.env[key] !== undefined);
   const runtime = createNativeAgentRuntime({ env }, { appDataDir: dataDir });
   const stateDir = join(dataDir, 'agent');
   const file = createDurableJsonFile({ ...createNodeDurableJsonPorts({}), filePath: join(stateDir, 'conversations.json'),
@@ -470,26 +465,52 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     await rm(receipt, { force: true }).catch(() => {});
   }
 
+  function attemptAttachments({ selection: { agentId }, attachments }: Turn) {
+    // Jini sends stream-JSON image bytes directly. Supplying paths as well would
+    // append private upload locations and ask the locked CLI to read them again.
+    if (!attachments?.imageContents?.length) return attachments;
+    if (runtime.getAgentDef({ id: agentId })?.promptInputFormat !== 'stream-json') return attachments;
+    return { imageContents: attachments.imageContents, extraAllowedDirs: attachments.extraAllowedDirs };
+  }
+
+  function openAttemptBrowser(scope: Scope) {
+    if (scope.previewRepair || scope.readOnlyLobby) return;
+    return browserPorts.openRun(initialBrowserTools, error =>
+      reporter.record({ error, step: 'Refresh AINSEP tool catalog', operation: 'jenzi.chat' }));
+  }
+
+  async function joinAttemptChild(timing: AttemptTiming) {
+    if (timing.agentId !== opencodeEngineId || !timing.nativeChild) return;
+    const joined = await timing.nativeChild.join(10_000);
+    if (joined.status === 'stopped') return;
+    const detail = joined.status === 'survived' ? 'remaining ' + joined.remainingPids.join(', ') : joined.reason;
+    throw new Error('OpenCode native child cleanup is ' + joined.status + ' (' + detail + ') [NATIVE_CHILD_CLEANUP]');
+  }
+
+  async function streamAttempt(daemon: Host, runId: string, onProgress: Turn['onProgress'],
+    output: ReturnType<typeof collectNativeOutput>, conclude: () => ReturnType<typeof concludeAttempt>) {
+    const stream = await daemon.lifecycle.stream({ runId, onEvent: withStreamLiveness(onProgress, output.record) });
+    try {
+      return await conclude();
+    } finally {
+      if (stream.kind === 'ok') stream.unsubscribe();
+    }
+  }
+
   async function attempt({ turn, daemon, timing, resumeSessionId }: {
     turn: Turn; daemon: Host; timing: AttemptTiming; resumeSessionId: string | null;
   }, { observeNativeTool }: { observeNativeTool?: ObserveNativeTool } = {}) {
-    const { selection: { agentId, model, reasoning }, conversationId, scope, signal, attachments, onProgress } = turn;
+    const { selection: { agentId, model, reasoning }, conversationId, scope, signal, onProgress } = turn;
     signal.throwIfAborted();
     const prompt = prepareAttemptPrompt({ turn, resumeSessionId });
-    // Jini sends stream-JSON image bytes directly. Supplying paths as well would
-    // append private upload locations and ask the locked CLI to read them again.
-    const delivery = attachments?.imageContents?.length && runtime.getAgentDef({ id: agentId })?.promptInputFormat === 'stream-json'
-      ? { imageContents: attachments.imageContents, extraAllowedDirs: attachments.extraAllowedDirs }
-      : attachments;
     let activity = false;
     const onToolActivity = () => { activity = true; onProgress(); };
-    const ainsep = scope.previewRepair || scope.readOnlyLobby ? undefined : browserPorts.openRun(initialBrowserTools, error =>
-      reporter.record({ error, step: 'Refresh AINSEP tool catalog', operation: 'jenzi.chat' }));
+    const ainsep = openAttemptBrowser(scope);
     const { runId } = await attemptTiming.run(timing, () => daemon.startTurn({ agentId, prompt },
       // The bridge can attach the first workspace after apps.create. The
       // reply and finally block must own that same journal, including on failure.
       { scope: Object.assign(scope, { ainsep, resumeSessionId, onToolActivity }),
-        model, reasoning, conversationId, attachments: delivery }));
+        model, reasoning, conversationId, attachments: attemptAttachments(turn) }));
     timing.runId = runId;
     let cancellation: Promise<unknown> | undefined;
     const cancel = () => { cancellation ??= daemon.lifecycle.cancel({ runId }).catch((error: unknown) => {
@@ -499,12 +520,8 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
     if (signal.aborted) cancel();
     const output = collectNativeOutput({ timing, turn, onToolActivity }, { observeNativeTool });
     try {
-      const stream = await daemon.lifecycle.stream({ runId, onEvent: withStreamLiveness(onProgress, output.record) });
-      try {
-        return await concludeAttempt({ daemon, runId, signal, resumeSessionId, output, didWork: () => activity, agentId });
-      } finally {
-        if (stream.kind === 'ok') stream.unsubscribe();
-      }
+      return await streamAttempt(daemon, runId, onProgress, output, () =>
+        concludeAttempt({ daemon, runId, signal, resumeSessionId, output, didWork: () => activity, agentId }));
     } finally {
       signal.removeEventListener('abort', cancel);
       if (signal.aborted) {
@@ -514,97 +531,136 @@ export function createAgentRuntime<S extends Snapshot, B extends BrowserSession,
       await closeAttempt({ ainsep, runId, timing });
       // A successful reply is not a successful shutdown. Join this exact
       // child (kept by handle, not reused PID) before returning.
-      if (timing.agentId === opencodeEngineId && timing.nativeChild) {
-        const joined = await timing.nativeChild.join(10_000);
-        if (joined.status !== 'stopped') {
-          throw new Error('OpenCode native child cleanup is ' + joined.status
-            + (joined.status === 'survived' ? ' (remaining ' + joined.remainingPids.join(', ') + ')' : ' (' + joined.reason + ')'));
-        }
-      }
+      await joinAttemptChild(timing);
     }
   }
 
-  async function run(turn: Turn) {
-    const { conversationId, previousReplyId, replyId, workspaceId, scope, signal, receivedAt } = turn;
+  function admittedNativeEngine({ selection, scope }: Turn) {
     // Revalidate here too: a direct run request must not bypass the picker gate.
-    try { assertEngineSelectionAdmitted(turn.selection, { profile: dataDir, env: evalEnv }); }
+    try { assertEngineSelectionAdmitted(selection, { profile: dataDir, env: evalEnv }); }
     catch (error) { throw invalidInput((error as Error).message); }
-    const def = runtime.getAgentDef({ id: turn.selection.agentId });
+    const def = runtime.getAgentDef({ id: selection.agentId });
     const issue = unsupportedReason(def);
     if (!def || issue) throw invalidInput(issue ?? 'Unknown agent engine.');
     if ((scope.readOnlyLobby || scope.previewRepair) && !canRunBoundedChat(def)) {
       throw invalidInput('This engine cannot enforce read-only Jenzi-wide chat or a bounded preview repair. Choose another engine or a hosted provider.');
     }
-    if (turn.selection.agentId === opencodeEngineId && ambientOpenCodeConfig.length) {
-      throw invalidInput('Ambient OpenCode config overrides are not allowed in the eval: ' + ambientOpenCodeConfig.join(', '));
+    if (selection.agentId === opencodeEngineId && ambientOpenCodeConfig.length) {
+      throw invalidInput(ambientConfigMessage(ambientOpenCodeConfig));
     }
+    return def;
+  }
+
+  function nativeLaunchOptions(turn: Turn) {
+    const def = admittedNativeEngine(turn);
+    const { scope } = turn;
     const options = launchOptions(scope.preferSubagents, def.id, false, !!scope.previewRepair || !!scope.readOnlyLobby, def);
     const refusal = assessNativeToolPolicy({ def, policy: options });
     if (refusal) throw invalidInput(refusal);
+    return options;
+  }
+
+  async function beginNativeWorkspace(workspaceId: string, scope: Scope, signal: AbortSignal) {
+    const [cwd, repo] = await Promise.all([workspace.root(workspaceId).then((path) => realpath(path)), realpath(repoRoot)]);
+    if (isInsideRepo(repo, cwd)) throw invalidInput('Move Jenzi workspace data outside its repository before starting an engine.');
+    const snapshot = await workspace.readSource(workspaceId, signal);
+    assertRepairSnapshot(scope, snapshot);
+    scope.cwd = cwd;
+    const journal = workspace.beginTurn(workspaceId, snapshot, cwd, scope.previewRepair ? true : undefined);
+    scope.workspace = { id: workspaceId, snapshot, turnId: journal.turnId };
+    return { startRevision: snapshot.revision.generation, observeNativeTool: journal.observeNativeTool };
+  }
+
+  async function beginNativeSession({ scope, conversationId, message, replyId, previousReplyId }: Turn,
+    selection: EngineSelection, options: ReturnType<typeof nativeLaunchOptions>) {
+    scope.appEntries = !!scope.workspace && await workspace.appEntriesAvailable(scope.workspace.id);
+    const tools = scopedTools(scope);
+    const toolScope = createHash('sha256').update(JSON.stringify([scope.cwd, scope.workspace?.snapshot.platform, tools, options, ...(scope.readOnlyLobby ? ['read-only-lobby'] : []), ...(scope.folders?.length ? [scope.folders] : [])])).digest('hex');
+    return conversationId ? sessions.begin({ conversationId, fence: { ...selection, toolScope,
+      nativeStateNamespace: selection.agentId === 'codex' ? codexStateNamespace : undefined },
+      previousReplyId: message && replyId ? previousReplyId : undefined }) : undefined;
+  }
+
+  function nativeAttempts(turn: Turn, selection: EngineSelection, daemon: Host, timings: AttemptTiming[],
+    observeNativeTool?: ObserveNativeTool) {
+    const { scope, signal, conversationId } = turn;
+    return (resume: string | null) => {
+      const timing: AttemptTiming = { mode: resume ? 'resume' : 'fresh', agentId: selection.agentId, onProgress: turn.onProgress, onEvent: turn.onEvent };
+      timings.push(timing);
+      const execute = () => attempt({ turn: { ...turn, selection }, daemon, timing, resumeSessionId: resume }, { observeNativeTool });
+      if (!tracing) return execute();
+      scope.trace = createTurnTrace(tracing, signal, selection.model, conversationId);
+      return scope.trace.run(execute, result => !result.retry);
+    };
+  }
+
+  async function completeNativeReply(runAttempt: ReturnType<typeof nativeAttempts>, resumeSessionId: string | null, scope: Scope) {
+    let result = await runAttempt(resumeSessionId);
+    if (result.retry && !scope.previewRepair) result = await runAttempt(null);
+    if (!result.text) throw new Error('The engine did not return a reply. [NATIVE_EMPTY_REPLY]');
+    return { text: result.text, sessionRef: result.sessionRef };
+  }
+
+  async function captureNativeEdits(scope: Scope, startRevision: number | undefined) {
+    const active = scope.workspace;
+    if (active?.turnId) {
+      try {
+        const final = await workspace.finishTurn(active.id, active.turnId, AbortSignal.timeout(5_000));
+        if (final && (final.changes.length || final.untrackedNativeEdit || final.revision.generation !== startRevision)) active.updated = final;
+      } catch (error) {
+        reporter.record({ error, step: 'Capture final app edits', operation: 'jenzi.chat' });
+      }
+    }
+  }
+
+  function logNativeTimings({ selection, receivedAt }: Turn, timings: AttemptTiming[]) {
+    const sinceRequest = (at?: number) => at === undefined ? null : at - receivedAt;
+    console.info('[Jenzi] Turn timing', JSON.stringify({ engine: selection.agentId, completionMs: sinceRequest(Date.now()),
+      attempts: timings.map(({ mode, runId, spawnAt, mcpReadyAt, firstTextAt, completionAt }) => ({
+        mode, runId, spawnMs: sinceRequest(spawnAt), mcpReadyMs: sinceRequest(mcpReadyAt),
+        firstTextMs: sinceRequest(firstTextAt), completionMs: sinceRequest(completionAt),
+      })) }));
+  }
+
+  async function prepareNativeRun(turn: Turn) {
+    const workDir = await ensureAgentWorkDir(dataDir, repoRoot);
+    const daemon = await (host ??= startHost(workDir).catch((error: unknown) => { host = undefined; throw error; }));
+    turn.signal.throwIfAborted();
+    const selection = await resolveEngineSelection(turn.selection, runtime);
+    turn.signal.throwIfAborted();
+    return { daemon, selection };
+  }
+
+  function saveNativeSession(binding: ReturnType<typeof sessions.begin>['binding'] | undefined,
+    replyId: string | undefined, sessionId: string | undefined) {
+    if (!binding) return;
+    try { sessions.finish({ binding, replyId, sessionId }); }
+    catch (error) { reporter.record({ error, step: 'Save engine session', operation: 'jenzi.chat' }); }
+  }
+
+  async function run(turn: Turn) {
+    const { replyId, workspaceId, scope, signal } = turn;
+    const options = nativeLaunchOptions(turn);
     let startRevision: number | undefined;
-    let observeNativeTool: ObserveNativeTool | undefined;
     const timings: AttemptTiming[] = [];
     let binding: ReturnType<typeof sessions.begin>['binding'] | undefined;
     let completedSessionId: string | undefined;
     try {
-      if (workspaceId) {
-        const [cwd, repo] = await Promise.all([workspace.root(workspaceId).then((path) => realpath(path)), realpath(repoRoot)]);
-        if (isInsideRepo(repo, cwd)) throw invalidInput('Move Jenzi workspace data outside its repository before starting an engine.');
-        const snapshot = await workspace.readSource(workspaceId, signal);
-        assertRepairSnapshot(scope, snapshot);
-        startRevision = snapshot.revision.generation;
-        scope.cwd = cwd;
-        const journal = workspace.beginTurn(workspaceId, snapshot, cwd, scope.previewRepair ? true : undefined);
-        observeNativeTool = journal.observeNativeTool;
-        scope.workspace = { id: workspaceId, snapshot, turnId: journal.turnId };
-      }
-      const workDir = await ensureAgentWorkDir(dataDir, repoRoot);
-      const daemon = await (host ??= startHost(workDir).catch((error: unknown) => { host = undefined; throw error; }));
-      signal.throwIfAborted();
-      const selection = await resolveEngineSelection(turn.selection, runtime);
-      signal.throwIfAborted();
-      scope.appEntries = !!scope.workspace && await workspace.appEntriesAvailable(scope.workspace.id);
-      const tools = scopedTools(scope);
-      const toolScope = createHash('sha256').update(JSON.stringify([scope.cwd, scope.workspace?.snapshot.platform, tools, options, ...(scope.readOnlyLobby ? ['read-only-lobby'] : []), ...(scope.folders?.length ? [scope.folders] : [])])).digest('hex');
-      const session = conversationId ? sessions.begin({ conversationId, fence: { ...selection, toolScope,
-        nativeStateNamespace: selection.agentId === 'codex' ? codexStateNamespace : undefined },
-        previousReplyId: turn.message && replyId ? previousReplyId : undefined }) : undefined;
+      const journal = workspaceId ? await beginNativeWorkspace(workspaceId, scope, signal) : undefined;
+      startRevision = journal?.startRevision;
+      const { daemon, selection } = await prepareNativeRun(turn);
+      const session = await beginNativeSession(turn, selection, options);
       binding = session?.binding;
-      const runAttempt = (resume: string | null) => {
-        const timing: AttemptTiming = { mode: resume ? 'resume' : 'fresh', agentId: selection.agentId, onProgress: turn.onProgress, onEvent: turn.onEvent };
-        timings.push(timing);
-        const execute = () => attempt({ turn: { ...turn, selection }, daemon, timing, resumeSessionId: resume }, { observeNativeTool });
-        if (!tracing) return execute();
-        scope.trace = createTurnTrace(tracing, signal, selection.model, conversationId);
-        return scope.trace.run(execute, result => !result.retry);
-      };
-      let result = await runAttempt(session?.resumeSessionId ?? null);
-      if (result.retry && !scope.previewRepair) result = await runAttempt(null);
-      if (!result.text) throw new Error('The engine did not return a reply.');
+      const runAttempt = nativeAttempts(turn, selection, daemon, timings, journal?.observeNativeTool);
+      const result = await completeNativeReply(runAttempt, session?.resumeSessionId ?? null, scope);
       // A lobby session that acquired a workspace must not carry that authority
       // or the new app context into the next unscoped request.
       if (!signal.aborted && (workspaceId || !scope.workspace)) completedSessionId = result.sessionRef;
       return result.text;
     } finally {
-      const active = scope.workspace;
-      if (active?.turnId) {
-        try {
-          const final = await workspace.finishTurn(active.id, active.turnId, AbortSignal.timeout(5_000));
-          if (final && (final.changes.length || final.untrackedNativeEdit || final.revision.generation !== startRevision)) active.updated = final;
-        } catch (error) {
-          reporter.record({ error, step: 'Capture final app edits', operation: 'jenzi.chat' });
-        }
-      }
-      if (binding) {
-        try { sessions.finish({ binding, replyId, sessionId: completedSessionId }); }
-        catch (error) { reporter.record({ error, step: 'Save engine session', operation: 'jenzi.chat' }); }
-      }
-      const sinceRequest = (at?: number) => at === undefined ? null : at - receivedAt;
-      console.info('[Jenzi] Turn timing', JSON.stringify({ engine: turn.selection.agentId, completionMs: sinceRequest(Date.now()),
-        attempts: timings.map(({ mode, runId, spawnAt, mcpReadyAt, firstTextAt, completionAt }) => ({
-          mode, runId, spawnMs: sinceRequest(spawnAt), mcpReadyMs: sinceRequest(mcpReadyAt),
-          firstTextMs: sinceRequest(firstTextAt), completionMs: sinceRequest(completionAt),
-        })) }));
+      await captureNativeEdits(scope, startRevision);
+      saveNativeSession(binding, replyId, completedSessionId);
+      logNativeTimings(turn, timings);
     }
   }
 

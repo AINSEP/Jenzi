@@ -105,6 +105,10 @@ function pickerRow(agent: DetectedAgent, def: RuntimeAgentDef | null): AgentInve
     defaultReasoning: def?.defaultReasoning, reasoningInModelId: def?.reasoningInModelId };
 }
 
+export function ambientConfigMessage(names: string[]) {
+  return 'Ambient OpenCode config overrides are not allowed in the eval: ' + names.join(', ') + ' [NATIVE_AMBIENT_CONFIG]';
+}
+
 export async function scanEngineInventory({ runtime, profile, signal, rescan, onAgent, ambientOpenCodeConfig = [],
   evalEnv = runtime.hostEnv }: {
   runtime: NativeAgentRuntime; profile: string; signal: AbortSignal; rescan: boolean;
@@ -112,7 +116,7 @@ export async function scanEngineInventory({ runtime, profile, signal, rescan, on
 }, { detect = detectAgentsStream, probe = nativeProbe(runtime) }: { detect?: typeof detectAgentsStream; probe?: Probe } = {}) {
   const admitted = opencodeProfileAdmitted({ profile, env: evalEnv });
   if (admitted && ambientOpenCodeConfig.length) {
-    throw new Error('Ambient OpenCode config overrides are not allowed in the eval: ' + ambientOpenCodeConfig.join(', '));
+    throw new Error(ambientConfigMessage(ambientOpenCodeConfig));
   }
   const allowed = (id: string) => id !== opencodeEngineId || admitted;
   // Filter neither the registry nor the stream request. Block before any version, auth or catalog
