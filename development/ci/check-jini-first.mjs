@@ -18,7 +18,7 @@ export const RULES = [
 ];
 
 const SCOPE = /^(apps|features)\/.+\.(m?[jt]sx?|cjs)$/;
-const SKIP = /(\/e2e\/|\/__tests__\/|\.test\.|\.spec\.|\/node_modules\/|\/dist\/)/;
+const SKIP = /(\/assets\/vue\/|\/vendor\/|\/e2e\/|\/__tests__\/|\.test\.|\.spec\.|\/node_modules\/|\/dist\/)/;
 const GLUE = /jini-first:\s*glue\s*[—-]\s*\S/;
 
 function git(args) { return execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 << 20 }); }
@@ -35,26 +35,57 @@ export function addedLines(diff) {
   return out;
 }
 
-/** Return findings for added lines; `read(file)` gives the file's current text. */
-export function findings(lines, read) {
+const isCode = text => !/^\s*(\/\/|\/\*|\*|#)/.test(text);
+const inScope = file => SCOPE.test(file) && !SKIP.test(file);
+const usesJini = (body, rule) => body.includes(rule.jini.split(' ')[0]);
+
+/** Rule ids an existing file already matches (its known app-local copies). */
+export function fileRules(body) {
+  if (GLUE.test(body)) return [];
+  const code = body.split('\n').filter(isCode);
+  return RULES.filter(rule => !usesJini(body, rule) && code.some(text => rule.re.test(text))).map(rule => rule.id);
+}
+
+/**
+ * Findings for one diff. A matching added line is a new app-local copy. Extending a file that already
+ * holds a known copy (baseline) with a new export also counts: the copy must shrink, never grow.
+ */
+export function findings(lines, read, baseline = {}) {
   const hits = [];
-  for (const { file, line, text } of lines) {
-    if (!SCOPE.test(file) || SKIP.test(file) || /^\s*(\/\/|\/\*|\*|#)/.test(text)) continue;
+  const byFile = new Map();
+  for (const entry of lines) if (inScope(entry.file)) byFile.set(entry.file, [...(byFile.get(entry.file) ?? []), entry]);
+  for (const [file, added] of byFile) {
     const body = read(file);
     if (GLUE.test(body)) continue;
-    for (const rule of RULES) {
-      if (rule.re.test(text) && !body.includes(rule.jini.split(' ')[0])) hits.push({ file, line, rule, text: text.trim() });
+    for (const rule of RULES.filter(r => !usesJini(body, r))) {
+      const line = added.find(a => isCode(a.text) && rule.re.test(a.text));
+      const grows = fileRules(body).includes(rule.id) && added.find(a => /^\s*export\s/.test(a.text));
+      const hit = line ?? grows;
+      if (hit) hits.push({ file, line: hit.line, rule, text: (line ? '' : 'new export in a file that copies Jini: ') + hit.text.trim(), known: (baseline[file] ?? []).includes(rule.id) });
     }
   }
   return hits;
 }
 
+/** Baseline of today's known copies, each tracked by a swap/move spec. Regenerate only with a spec id. */
+export function snapshot(files, read) {
+  const out = {};
+  for (const file of files.filter(inScope)) { const ids = fileRules(read(file)); if (ids.length) out[file] = ids; }
+  return out;
+}
+
 function main() {
+  const read = file => (existsSync(file) ? readFileSync(file, 'utf8') : '');
+  if (process.argv.includes('--snapshot')) {
+    console.log(JSON.stringify(snapshot(git(['ls-files', 'apps', 'features']).split('\n'), read), null, 1));
+    return;
+  }
   const i = process.argv.indexOf('--base');
   const base = i > 0 ? process.argv[i + 1] : git(['merge-base', 'HEAD', 'origin/main']).trim();
   const lines = addedLines(git(['diff', '-U0', '--no-color', base, '--', 'apps', 'features']));
-  const read = file => (existsSync(file) ? readFileSync(file, 'utf8') : '');
-  const hits = findings(lines, read);
+  const baselinePath = new URL('./jini-first-baseline.json', import.meta.url);
+  const baseline = existsSync(baselinePath) ? JSON.parse(readFileSync(baselinePath, 'utf8')) : {};
+  const hits = findings(lines, read, baseline);
   for (const h of hits) console.log(`${h.file}:${h.line} [${h.rule.id}] use ${h.rule.jini} — ${h.text.slice(0, 120)}`);
   const body = process.env.PR_BODY;
   const noPrLine = body !== undefined && !/^Jini check:\s*\S/m.test(body);

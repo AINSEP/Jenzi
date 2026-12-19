@@ -1,0 +1,50 @@
+{
+ "apps/shell/server/api.ts": [
+  "scheduler"
+ ],
+ "apps/shell/server/app-code-checks.ts": [
+  "package-lock"
+ ],
+ "apps/shell/server/composition/integration-confirmation.ts": [
+  "scheduler"
+ ],
+ "apps/shell/server/daemon-http.ts": [
+  "scheduler"
+ ],
+ "apps/shell/server/dependencies.ts": [
+  "package-lock"
+ ],
+ "apps/shell/server/projects.ts": [
+  "package-lock"
+ ],
+ "apps/shell/server/shared-package-tree.ts": [
+  "package-lock"
+ ],
+ "apps/shell/server/turn-limit.ts": [
+  "scheduler"
+ ],
+ "features/ai-providers/src/credentials.ts": [
+  "csv-xlsx"
+ ],
+ "features/chat/src/react/hooks.ts": [
+  "scheduler"
+ ],
+ "features/chat/src/react/index.tsx": [
+  "scheduler"
+ ],
+ "features/chat/src/server/engine-liveness.ts": [
+  "process-usage"
+ ],
+ "features/design/src/react/capture.ts": [
+  "csv-xlsx"
+ ],
+ "features/preview/src/react/preview-window.hooks.ts": [
+  "scheduler"
+ ],
+ "features/preview/src/server/linked-web-build.mjs": [
+  "csv-xlsx"
+ ],
+ "features/preview/src/server/linked.ts": [
+  "package-lock"
+ ]
+}
