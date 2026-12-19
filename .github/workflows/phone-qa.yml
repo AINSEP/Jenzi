@@ -16,8 +16,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: phone-qa
-  cancel-in-progress: false
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/jenzi/real-ai-evals-1211' }}
 env:
   REF: ${{ inputs.ref || 'jenzi/real-ai-evals-1211' }}
   ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
