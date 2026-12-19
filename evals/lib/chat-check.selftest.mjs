@@ -979,3 +979,27 @@ test('cold phone cases require a scoped SDK answer before the exact revision', {
     await page.close();
   });
 });
+
+test('scratch removal waits for confirmed shell drain after a deadline', async t => {
+  const { teardownCase } = await import('./run-suite.mjs');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const closing = Promise.withResolvers();
+  const closed = Promise.withResolvers();
+  let removals = 0;
+  const pending = teardownCase({
+    check: { async close() { throw new Error('page failed'); } },
+    shell: { async close() { closing.resolve(); await closed.promise; } },
+    async removeScratch() { removals++; },
+  });
+  try {
+    await closing.promise;
+    t.mock.timers.tick(20_000);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(removals, 0);
+  } finally { closed.resolve(); await pending; }
+  assert.equal(removals, 1);
+  const errors = await pending;
+  assert.equal(errors.length, 2);
+  assert.match(errors[0], /page failed/);
+  assert.match(errors[1], /Shell shutdown exceeded 20s/);
+});

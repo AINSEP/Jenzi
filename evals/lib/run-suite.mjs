@@ -114,11 +114,15 @@ export async function teardownCase({ check, shell, removeScratch }) {
   // Closing the page cancels its streaming phone lease. Let the shell drain
   // before removing its files, even if Playwright failed to close cleanly.
   try {
-    // Every step is bounded so a timeout becomes explicit evidence instead of
-    // an open-ended hold with the canonical lock still owned.
     await step('Browser', () => bounded(async () => check?.close({ keepWatchdog: true }), 20_000, 'Browser shutdown'));
-    await step('Shell', () => bounded(async () => shell?.close(), 20_000, 'Shell shutdown'));
-    await step('Scratch', () => bounded(removeScratch, 20_000, 'Scratch cleanup'));
+    let shellFailed = false;
+    const draining = Promise.resolve().then(() => shell?.close()).catch(error => {
+      shellFailed = true;
+      errors.push('EVAL_SHELL_DRAIN: ' + String(error?.message ?? error).slice(0, 600));
+    });
+    await step('Shell', () => bounded(() => draining, 20_000, 'Shell shutdown'));
+    await draining;
+    if (!shellFailed) await step('Scratch', () => bounded(removeScratch, 20_000, 'Scratch cleanup'));
   } finally { check?.disarm?.(); }
   return errors;
 }
@@ -193,7 +197,7 @@ async function runCase(dir, run, item, { headless, seconds, engine, model, admis
     }, onWatchdog: async ({ browser } = {}) => {
       watchdogFired = true;
       failure ??= new Error('EVAL_WATCHDOG: The eval exceeded its hard deadline.');
-      result.cleanupErrors = await shutdown({ browser });
+      result.cleanupErrors = await bounded(() => shutdown({ browser }), 65_000, 'Eval watchdog cleanup');
       finish(failure);
       return watchdogDisposition(result.cleanupErrors);
     } });
