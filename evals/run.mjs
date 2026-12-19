@@ -5,7 +5,7 @@ import { basename, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { opencodeEvalModel } from '../features/chat/src/contract.ts';
 import { assertPagesPlan, releaseScenario } from './lib/pages-plan.mjs';
-import { assertOpenCodePlan } from './lib/opencode-plan.js';
+import { loadOpenCodePlan } from './lib/opencode-plan.js';
 import { preferredModels } from './lib/engine-plan.mjs';
 
 async function main() {
@@ -26,12 +26,12 @@ async function main() {
   const engine = requested === 'agy' ? 'antigravity' : requested;
   assert.ok(Object.hasOwn(preferredModels, engine), 'Unsupported eval engine. Choose codex, claude, antigravity (agy) or opencode.');
   if (engine === 'opencode') {
-    assert.equal(values.model, opencodeEvalModel, `OpenCode requires --model ${opencodeEvalModel}`);
-    assert.ok(!values.headless, 'OpenCode evals run headed on the owner’s Mac');
+    assert.equal(values.model, opencodeEvalModel, `OPEN_CODE_MODEL: OpenCode requires --model ${opencodeEvalModel}`);
+    assert.ok(!values.headless, 'OPEN_CODE_HEADED: OpenCode evals run headed on the owner’s Mac');
   } else if (engine === 'antigravity') {
     if (values.model !== undefined) assert.ok(/^[\w./-]{1,130}$/.test(values.model), 'Pass one exact agy model ID');
   } else assert.equal(values.model, undefined, '--model is only used for OpenCode or Antigravity');
-  const plan = JSON.parse(await readFile(file, 'utf8'));
+  const plan = engine === 'opencode' ? loadOpenCodePlan(file) : JSON.parse(await readFile(file, 'utf8'));
   const scenario = basename(file, '.json');
   const testApp = scenario === 'test-app';
   if (testApp) {
@@ -49,13 +49,6 @@ async function main() {
   }
   assertPagesPlan(scenario, plan.cases);
   if (scenario === releaseScenario) assert.ok(!values.headless, 'Pages release requires a human at the headed owner window');
-  // OpenCode is bound to the one checked-in case. Per-turn model or effort
-  // changes are not part of that admission.
-  if (engine === 'opencode') {
-    assertOpenCodePlan({ scenario, cases: plan.cases });
-    assert.ok(plan.cases.every(item => !item.reasoning && item.turns.every(turn => !turn.model && !turn.reasoning)),
-      'OpenCode evals do not support per-turn model or effort switching');
-  }
   const headless = values.headless ?? false;
   if (values['dry-run']) {
     if (testApp) {

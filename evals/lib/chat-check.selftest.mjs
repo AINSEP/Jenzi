@@ -311,11 +311,12 @@ test('OpenCode admission is isolated to the exact eval profile and exact model',
   const { admittedEngineIds, assertEngineSelectionAdmitted, configuredEnvForAgent, opencodeChildEnv } =
     await import('../../features/chat/src/server/engine-admission.ts');
   const ids = ['claude', 'codex', 'antigravity', 'opencode'];
-  const profile = await mkdtemp(join(tmpdir(), 'jenzi-eval-'));
+  const scratch = await mkdtemp(join(tmpdir(), 'jenzi-eval-'));
+  const profile = join(scratch, 'profile');
   const normal = await mkdtemp(join(tmpdir(), 'jenzi-normal-'));
-  t.after(() => Promise.all([rm(profile, { recursive: true, force: true }), rm(normal, { recursive: true, force: true })]));
+  t.after(() => Promise.all([rm(scratch, { recursive: true, force: true }), rm(normal, { recursive: true, force: true })]));
   for (const root of [profile, normal]) {
-    await mkdir(join(root, 'opencode-data'));
+    await mkdir(join(root, 'opencode-data'), { recursive: true });
     await mkdir(join(root, 'opencode-config'));
   }
   const envFor = root => ({ JENZI_EVAL_PROFILE_ROOT: root, JENZI_EVAL_OPENCODE_DATA: join(root, 'opencode-data'),
@@ -323,6 +324,10 @@ test('OpenCode admission is isolated to the exact eval profile and exact model',
   const env = envFor(profile);
   const admission = { profile, env };
   assert.deepEqual(admittedEngineIds(ids, admission), ids);
+  const nested = join(profile, 'ordinary');
+  await Promise.all(['opencode-data', 'opencode-config'].map(name => mkdir(join(nested, name), { recursive: true })));
+  assert.deepEqual(admittedEngineIds(ids, { profile: nested, env: envFor(nested) }), ids.slice(0, -1));
+  assert.deepEqual(admittedEngineIds(ids, { profile, env: { ...env, JENZI_EVAL_PROFILE_ROOT: normal } }), ids.slice(0, -1));
   // Matching roots inside a normal (non-disposable) profile are still refused.
   assert.deepEqual(admittedEngineIds(ids, { profile: normal, env: envFor(normal) }), ['claude', 'codex', 'antigravity']);
   assert.deepEqual(admittedEngineIds(ids, { profile, env: { ...env, JENZI_EVAL_OPENCODE_DATA: join(normal, 'opencode-data') } }),
@@ -359,14 +364,20 @@ test('OpenCode admission is isolated to the exact eval profile and exact model',
 
 test('OpenCode plan binding accepts only the checked-in one-turn react-todo case', async () => {
   const { assertOpenCodePlan } = await import('./opencode-plan.js');
-  const turns = [{}];
-  assert.doesNotThrow(() => assertOpenCodePlan({ scenario: 'web-react', cases: [{ id: 'react-todo', turns }] }));
-  assert.throws(() => assertOpenCodePlan({ scenario: 'other', cases: [{ id: 'react-todo', turns }] }), /web-react/);
-  assert.throws(() => assertOpenCodePlan({ scenario: 'web-react', cases: [{ id: 'react-todo', turns }, { id: 'x', turns }] }),
-    /exactly/);
-  assert.throws(() => assertOpenCodePlan({ scenario: 'web-react', cases: [{ id: 'other', turns }] }), /react-todo/);
-  assert.throws(() => assertOpenCodePlan({ scenario: 'web-react', cases: [{ id: 'react-todo', turns: [{}, {}] }] }),
-    /one turn/);
+  const { readFile } = await import('node:fs/promises');
+  const plan = JSON.parse(await readFile(new URL('../scenarios/web-react.json', import.meta.url)));
+  const approved = { ...plan, scenario: 'web-react' };
+  const [item] = approved.cases;
+  const rejects = change => assert.throws(() => assertOpenCodePlan({ ...approved, ...change }), /OPEN_CODE_PLAN_CONTENT/);
+  assert.doesNotThrow(() => assertOpenCodePlan(approved));
+  rejects({ scenario: 'other' });
+  rejects({ cases: [item, { ...item, id: 'other' }] });
+  rejects({ cases: [{ ...item, id: 'other' }] });
+  rejects({ cases: [{ ...item, turns: [...item.turns, ...item.turns] }] });
+  rejects({ cases: [{ ...item, turns: [{ say: 'Unreviewed test text' }] }] });
+  rejects({ cases: [{ ...item, checks: [] }] });
+  rejects({ budget: { ...plan.budget, opencode: 1 } });
+  rejects({ extra: true });
 });
 
 test('OpenCode never falls back to another inventory default', async () => {

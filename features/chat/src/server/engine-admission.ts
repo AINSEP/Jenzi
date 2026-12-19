@@ -1,5 +1,6 @@
 import { realpathSync, statSync, type Stats } from 'node:fs';
-import { join, sep } from 'node:path';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
 import { evalProfilePrefix, opencodeEngineId, opencodeEvalModel, type EngineId, type EngineSelection } from '../contract.ts';
 
 export { opencodeEngineId, opencodeEvalModel };
@@ -13,38 +14,32 @@ export type AdmissionInput = {
   stat?: (path: string) => Stats;
 };
 
-/**
- * Admission is proven from the actual disposable data directory, not an
- * ambient path string: the launcher-named root must realpath to it, carry the
- * disposable prefix, and be owned by this user, with both isolated OpenCode
- * roots present, contained and owned.
- */
+function isOwnedDirectory(info: Stats, uid: number | undefined): boolean {
+  return info.isDirectory() && (uid === undefined || info.uid === uid);
+}
+
+// jini-first: glue — match the layout and ownership of the Jenzi eval launcher.
 export function opencodeProfileAdmitted({ profile, env = process.env, uid = process.getuid?.(),
   realpath = realpathSync, stat = statSync }: AdmissionInput): boolean {
-  if (!profile) return false;
-  let root;
-  try { root = realpath(profile); } catch { return false; }
-  if (!root.split(sep).some(part => part.startsWith(evalProfilePrefix))) return false;
-  let owner;
-  try { owner = stat(root); } catch { return false; }
-  if (!owner.isDirectory() || (uid !== undefined && owner.uid !== uid)) return false;
   const named = env.JENZI_EVAL_PROFILE_ROOT;
-  if (!named) return false;
-  let namedRoot;
-  try { namedRoot = realpath(named); } catch { return false; }
-  if (namedRoot !== root) return false;
-  for (const [name, variable] of [['opencode-data', 'JENZI_EVAL_OPENCODE_DATA'],
-    ['opencode-config', 'JENZI_EVAL_OPENCODE_CONFIG']] as const) {
-    const value = env[variable];
-    if (!value) return false;
-    let resolved;
-    try { resolved = realpath(value); } catch { return false; }
-    if (resolved !== join(root, name)) return false;
-    let info;
-    try { info = stat(resolved); } catch { return false; }
-    if (!info.isDirectory() || (uid !== undefined && info.uid !== uid)) return false;
-  }
-  return true;
+  if (!profile || !named) return false;
+  try {
+    const root = realpath(profile);
+    const scratch = dirname(root);
+    const name = basename(scratch);
+    if (root !== realpath(named) || basename(root) !== 'profile' || dirname(scratch) !== realpath(tmpdir())) return false;
+    if (!name.startsWith(evalProfilePrefix) || !/^[a-zA-Z0-9]{6}$/.test(name.slice(evalProfilePrefix.length))) return false;
+    const scratchInfo = stat(scratch);
+    if (!isOwnedDirectory(scratchInfo, uid) || (scratchInfo.mode & 0o777) !== 0o700) return false;
+    if (!isOwnedDirectory(stat(root), uid)) return false;
+    return ([
+      ['opencode-data', env.JENZI_EVAL_OPENCODE_DATA],
+      ['opencode-config', env.JENZI_EVAL_OPENCODE_CONFIG],
+    ] as const).every(([directory, value]) => {
+      const expected = join(root, directory);
+      return Boolean(value && realpath(value) === expected && isOwnedDirectory(stat(expected), uid));
+    });
+  } catch { return false; }
 }
 
 /**
@@ -105,10 +100,10 @@ export function assertEngineSelectionAdmitted({ agentId, model, reasoning }: Pic
   admission: AdmissionInput & { requireModel?: boolean }): void {
   if (agentId !== opencodeEngineId) return;
   const { requireModel = true, ...profileAdmission } = admission;
-  if (!opencodeProfileAdmitted(profileAdmission)) throw new Error('OpenCode is available only in the isolated eval profile.');
+  if (!opencodeProfileAdmitted(profileAdmission)) throw new Error('OPEN_CODE_PROFILE: OpenCode is available only in the isolated eval profile.');
   // A picker save is a draft, not a run: it may briefly carry the inventory's
   // default while the exact model is being chosen. A run always requires the
   // exact model, and the eval reads the final saved value back before sending.
-  if (requireModel && model !== opencodeEvalModel) throw new Error(`OpenCode evals require the exact model ${opencodeEvalModel}.`);
-  if (reasoning) throw new Error('OpenCode evals do not support effort switching.');
+  if (requireModel && model !== opencodeEvalModel) throw new Error(`OPEN_CODE_MODEL: OpenCode evals require the exact model ${opencodeEvalModel}.`);
+  if (reasoning) throw new Error('OPEN_CODE_EFFORT: OpenCode evals do not support effort switching.');
 }

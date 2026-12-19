@@ -41,7 +41,7 @@ test('dry-run plans every JSON file and admits OpenCode only with its exact mode
   assert.throws(() => dry(...web, '--engine', 'opencode', '--model', 'subq/other'), /requires --model/);
   assert.throws(() => dry(...web, '--engine', 'opencode', '--model', 'subq/subq-savant-1.4', '--headless'), /headed/);
   assert.throws(() => dry('--scenario', 'evals/scenarios/picker.json', '--engine', 'opencode',
-    '--model', 'subq/subq-savant-1.4'), /budget\.opencode/);
+    '--model', 'subq/subq-savant-1.4'), /OPEN_CODE_PLAN_PATH/);
   assert.throws(() => dry(...web, '--engine', 'codex', '--model', 'subq/subq-savant-1.4'), /only used for OpenCode or Antigravity/);
   assert.throws(() => dry(...web, ...web), /exactly one/);
   for (const engine of ['claude', 'antigravity', 'agy']) {
@@ -84,4 +84,21 @@ test('Pages discovery rejects a missing release seed, missing check or unknown c
       assert.throws(() => dry(file), /Missing release seed|implemented Pages checks/);
     }
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+
+test('OpenCode CLI requires the reviewed plan source', async t => {
+  const { copyFile, mkdtemp, rm } = await import('node:fs/promises');
+  const { spawnSync } = await import('node:child_process');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = await mkdtemp(join(tmpdir(), 'jenzi-plan-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, 'web-react.json');
+  await copyFile('evals/scenarios/web-react.json', file);
+  const result = spawnSync(process.execPath, ['evals/run.mjs', '--scenario', file,
+    '--engine', 'opencode', '--model', 'subq/subq-savant-1.4'], { encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /OPEN_CODE_PLAN_PATH/);
+  assert.equal(result.stdout, '');
 });

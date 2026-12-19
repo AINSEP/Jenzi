@@ -247,9 +247,10 @@ export async function run(options) {
       { headless: options.headless, model: options.model });
   }
   if (opencode) {
-    assert.equal(options.model, opencodeEvalModel, `OpenCode evals require the exact model ${opencodeEvalModel}`);
-    assert.equal(options.headless, false, 'OpenCode evals run headed only');
-    assertOpenCodePlan({ scenario: options.scenario, cases: options.cases });
+    assert.equal(options.model, opencodeEvalModel, `OPEN_CODE_MODEL: OpenCode evals require the exact model ${opencodeEvalModel}`);
+    assert.equal(options.headless, false, 'OPEN_CODE_HEADED: OpenCode evals run headed only');
+    assertOpenCodePlan({ scenario: options.scenario, budget: options.budget, cases: options.cases });
+    assert.equal(options.seconds, options.budget.opencode, 'OPEN_CODE_PLAN_BUDGET: Use the reviewed OpenCode turn budget.');
   } else if (options.engine === 'codex') {
     const status = await execFileBuffered(process.env.CODEX_BIN || 'codex', ['login', 'status'], { timeout: 10_000 });
     assert.ok(status.ok && /logged in using ChatGPT/i.test(status.stdout + status.stderr),
