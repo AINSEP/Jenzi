@@ -30,3 +30,4 @@
 - Phase 1 done: #32 #35 #36 #37 merged (admin), #26 eval->main merged bae6818f. #38/#39 closed.
 - VF (Sol, thread 6b2702ef, PR #40 -> main): verify numbers then Jenzi-side fixes. Jini-missing reds = report, not copy. 6 Jini-blocked swaps wait for jini-98 publish ping.
 - Savant audit (Astra one-off, owner OK; thread 6b270576): #4 + #8 -> ADS-memory/reports/savant-audit/jenzi.md, draft PR. When it lands: launch Sol fix jobs listed in its "Sol fix jobs" section.
+- ~23:00: org CI jam (77 queued across AINSEP). Evals fix stack (#42 admission, #46 lease, #50 lifetime, #51 evidence, then drain/receipts/phone-wait/picker/suite/cli) kept DRAFT, queued runs cancelled; only the top (fix/savant-cli-1219) goes ready, then merge it -> whole stack lands. Scan every stack PR diff for banned moves first.
