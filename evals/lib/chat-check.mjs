@@ -199,7 +199,7 @@ async function chat(page, say) {
   return { input: response.request().postDataJSON().input, events, startedAt, endedAt };
 }
 
-export async function sendTurn({ page, turn, selection, seconds, trace }) {
+export async function sendTurn({ page, turn, selection, seconds, trace, admission }) {
   // Fail a dropped UI selection before a different provider can receive the prompt.
   const guard = async route => {
     const { tool, input } = route.request().postDataJSON() ?? {};
@@ -207,6 +207,12 @@ export async function sendTurn({ page, turn, selection, seconds, trace }) {
         (input.requestedMode !== 'local-cli' || input.selection?.agentId !== selection.engine ||
           input.selection.model !== selection.model || (selection.reasoning && input.selection.reasoning !== selection.reasoning))) {
       return route.fulfill({ status: 409, json: { error: `Picker expected ${selection.engine}/${selection.model} but sent ${input.requestedMode} ${JSON.stringify(input.selection)}` } });
+    }
+    if (admission && ['agent.reply.start', 'agent.reply'].includes(tool)) {
+      try { admission.revalidate(); }
+      catch {
+        return route.fulfill({ status: 409, json: { error: 'SUBQ_LEASE_DISPATCH: The coordinator lease could not be confirmed before dispatch.' } });
+      }
     }
     return route.fallback();
   };

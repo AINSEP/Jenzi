@@ -58,7 +58,7 @@ export async function exercise(context) {
         + (effort ? ' · ' + effort : '') + ' persisted in the isolated profile');
     }
     if (result.turns !== undefined) result.turns++;
-    const send = () => sendTurn({ page, turn, selection, seconds, trace });
+    const send = () => sendTurn({ page, turn, selection, seconds, trace, admission: context.admission });
     turns.push(delay ? await pendingPickerRepair(page, selection, send)
       : guidance ? await observeGuidance(send) : await send());
     if (engine === 'opencode') {
@@ -219,7 +219,7 @@ async function runCase(dir, run, item, { headless, seconds, engine, model, admis
     // Inventory and page setup are waits too: the canonical boundary must hold
     // immediately before the one live case.
     admission?.revalidate();
-    const context = { item, result, engine, agents, requestedModel: model, page, call, request, url: shell.url, trace, profile, scratch, seconds };
+    const context = { item, result, engine, agents, requestedModel: model, page, call, request, admission, url: shell.url, trace, profile, scratch, seconds };
     await Promise.race([
       watchApprovals(page, result.approvals, { allowDownloads, humanRelease: item.seed === 'release' }),
       testApp ? testApp.exercise(context) : exercise(context),

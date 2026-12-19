@@ -5,7 +5,7 @@ import { basename, join } from 'node:path';
 const maxLeaseAgeMs = 5 * 60_000;
 const futureSkewMs = 60_000;
 
-const hold = message => new Error('HOLD: ' + message);
+const hold = (message, code = 'SUBQ_LEASE_INVALID') => new Error('HOLD: ' + code + ': ' + message);
 const defaultAlive = pid => {
   try { process.kill(pid, 0); return true; }
   catch { return false; }
@@ -42,14 +42,14 @@ export function parseLockInfo(text) {
  * by the coordinator's existing authority and is deliberately not accepted
  * from a caller-supplied file or anonymous environment value.
  *
- * @param {{ env?: Record<string, string | undefined>, ppid?: number, now?: number,
+ * @param {{ env?: Record<string, string | undefined>, ppid?: number, now?: number, clock?: () => number,
  *   expectedApp: string, readFile?: (path: string) => string,
- *   lstat?: (path: string) => { isDirectory: () => boolean, isSymbolicLink: () => boolean },
+ *   lstat?: (path: string) => { isDirectory: () => boolean, isSymbolicLink: () => boolean, dev: number, ino: number },
  *   alive?: (pid: number) => boolean }} input
  * @returns {{ pid: number, app: string, startedAt: number, lockDir: string, revalidate: () => object }}
  * @throws {Error} with a `HOLD:` reason when ownership, freshness or case binding is unproven
  */
-export function verifyCanonicalLease({ env = process.env, ppid = process.ppid, now = Date.now(), expectedApp,
+export function verifyCanonicalLease({ env = process.env, ppid = process.ppid, now = Date.now(), clock = Date.now, expectedApp,
   readFile = path => readFileSync(path, 'utf8'), lstat = lstatSync, alive = defaultAlive }) {
   const lockDir = env.SUBQ_LOCK_DIR;
   assert.ok(lockDir?.startsWith('/'), hold('SUBQ_LOCK_DIR is missing or relative; source the canonical helper in the wrapper'));
@@ -69,9 +69,16 @@ export function verifyCanonicalLease({ env = process.env, ppid = process.ppid, n
     const at = owner.startedAt * 1000;
     assert.ok(at <= atNow + futureSkewMs, hold('the SubQ lock start is in the future'));
     assert.ok(atNow - at <= maxLeaseAgeMs, hold('the SubQ lock is stale; reacquire under the coordinator’s authority'));
-    return { ...owner, lockDir };
+    return { identity: { device: info.dev, inode: info.ino }, lease: { ...owner, lockDir } };
   }
 
   const observed = observe();
-  return { ...observed, revalidate: () => observe(Date.now()) };
+  return { ...observed.lease, revalidate() {
+    const current = observe(clock());
+    if (current.lease.startedAt !== observed.lease.startedAt ||
+        current.identity.device !== observed.identity.device || current.identity.inode !== observed.identity.inode) {
+      throw hold('The coordinator lease changed during preparation.', 'SUBQ_LEASE_CHANGED');
+    }
+    return current.lease;
+  } };
 }

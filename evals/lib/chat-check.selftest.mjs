@@ -674,6 +674,12 @@ test('canonical SubQ lease verifies the helper info owner, parent, freshness and
     /stale/);
   assert.throws(() => verifyCanonicalLease({ env, ppid: 123, now, expectedApp: app, alive: () => false }),
     /no longer running/);
+  await write('123 ' + app + ' ' + (lease.startedAt - 1) + '\n');
+  assert.throws(() => lease.revalidate(), /SUBQ_LEASE_CHANGED/);
+  await write('123 ' + app + ' ' + lease.startedAt + '\n');
+  const expiring = verifyCanonicalLease({ env, ppid: 123, now, expectedApp: app, alive: () => true,
+    clock: () => now + 400_000 });
+  assert.throws(() => expiring.revalidate(), /SUBQ_LEASE_INVALID.*stale/);
   await write('123 ' + app + ' 1600000000\n');
   assert.throws(() => lease.revalidate(), /stale/);
   assert.deepEqual(parseLockInfo('7 app 10\n'), { pid: 7, app: 'app', startedAt: 10 });
@@ -685,6 +691,49 @@ test('canonical SubQ lease verifies the helper info owner, parent, freshness and
   assert.equal(nativeJoinOutcome({ exited: false, censusError: 'process list failed' }).status, 'unknown');
   assert.deepEqual(watchdogDisposition([]), { exit: 2 });
   assert.equal(watchdogDisposition(['Shell shutdown exceeded 20s']).hold, true);
+});
+
+test('dispatch requires a current coordinator lease', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'jenzi-lease-dispatch-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const lockDir = join(dir, '.subq-lock');
+  await mkdir(lockDir);
+  const app = canonicalLeaseApp({ scenario: 'web-react', id: 'react-todo', model: 'subq/subq-savant-1.4' });
+  const now = Date.now();
+  let time = now;
+  await writeFile(join(lockDir, 'info'), '123 ' + app + ' ' + Math.floor(now / 1000) + '\n');
+  const admission = verifyCanonicalLease({ env: { SUBQ_LOCK_DIR: lockDir }, ppid: 123,
+    expectedApp: app, alive: () => true, now, clock: () => time });
+  const check = await startCheck({ headless: true });
+  t.after(() => check.close());
+  const page = await check.page();
+  await page.exposeFunction('finishPreparation', () => { time += 400_000; });
+  await page.route('http://fixture.test/', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: `
+    <aside aria-label="Assistant"><input placeholder="Message Jenzi…">
+      <button onclick="submitTurn()">Send</button></aside>
+    <script>
+      async function submitTurn() {
+        await window.finishPreparation();
+        await fetch('/api/tools/call', { method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ tool: 'agent.reply.start',
+            input: { requestedMode: 'local-cli', selection: { agentId: 'opencode', model: 'fixture' } } }) });
+      }
+    </script>`
+  }));
+  let dispatched = 0;
+  await page.route('**/api/tools/call', route => {
+    dispatched++;
+    return route.fulfill({ status: 500 });
+  });
+  await page.goto('http://fixture.test/');
+  assert.equal(await page.getByRole('complementary', { name: 'Assistant' }).isVisible(), true);
+  page.on('pageerror', error => t.diagnostic(error.message));
+  page.on('requestfailed', request => t.diagnostic(request.failure()?.errorText));
+  const trace = openTrace(join(dir, 'trace.sqlite'), 'lease-dispatch');
+  t.after(() => trace.close());
+  await assert.rejects(sendTurn({ page, turn: { say: 'Fixture prompt' },
+    selection: { engine: 'opencode', model: 'fixture' }, seconds: 10, trace, admission }), /SUBQ_LEASE_DISPATCH/);
+  assert.equal(dispatched, 0);
 });
 
 test('phone diagnostics report the checked revision and only a current alert', async t => {
@@ -826,7 +875,7 @@ test('cold phone cases require a scoped SDK answer before the exact revision', {
         return route.fulfill({ json: {} });
       }
       if (request.url() !== url + '/workspace?app=' + id) return route.abort();
-      return route.fulfill({ contentType: 'text/html', body: `<button role="tab" onclick="document.querySelector('details')?.setAttribute('open', '')">Phone</button>
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<button role="tab" onclick="document.querySelector('details')?.setAttribute('open', '')">Phone</button>
         <section aria-label="Real phone preview"></section>
         <details class="expo-download-approval" ${platform === 'expo' ? 'open' : ''}><summary>Download</summary>
         <iframe title="Expo download approval" sandbox="allow-scripts" srcdoc="<p>Expo SDK ${expoDependencies.expo}</p>
