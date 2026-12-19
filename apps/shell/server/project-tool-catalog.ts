@@ -2,7 +2,7 @@ import { ToolInputNormalizationError, type AgentToolDefinition } from '@jini-ai/
 import { sanitizeCustomModel } from '@jini-ai/agent-runtime';
 import type { CapabilityDef, CapabilityInputSchema } from '@jini-ai/core/contracts/capabilities';
 import { appPlatforms } from '../src/shared/contracts.ts';
-import type { pagePaths } from '../src/shared/shell-pages.ts';
+import { appAdminSections, type pagePaths } from '../src/shared/shell-pages.ts';
 import type { ToolEffect } from '../src/shared/engine-policy.ts';
 import { agentWriteBatchError, maxAgentBatchFiles } from './write-batch.ts';
 import { localServerCapability } from './local-server-entry.ts';
@@ -160,7 +160,7 @@ const capabilities = {
 export type ProjectTool = keyof typeof capabilities;
 type DesignTool = keyof typeof designCapabilities;
 // The host classifies effects. A write's ability to change local state does not make it consequential.
-const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffect[]> = {
+export const effects: Record<Exclude<ProjectTool, DesignTool>, readonly ToolEffect[]> = {
   'apps.inspect': ['read'], 'chat.run_history': ['read'],
   'apps.move_feature': ['write'],
   ...pluginsEffects, ...agentPluginEffects, ...skillsEffects,
