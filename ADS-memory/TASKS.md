@@ -724,3 +724,4 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
 - [ ] (12-19) project-tools.ts split by layer (decision.md Q2): start after PR #27 merges.
 - [ ] Stillwave #4/#5: DEVICE-BLOCKED (needs an Android device). Owner 12-19: later; no jobs to be spent on them.
 - [ ] (12-19) Before the first local AI test: evals/run.mjs fails at start with "Cannot find package @jini-ai/devops" (imported by apps/shell/server/port-plan.ts). Check the install or dependency first. AI tests stay held until the swaps and fixes are in and CI is green (owner via jini-98 12-19).
+  - When AI tests start: a local dev build on the latest Jini packages is enough. No push or publish needed (owner via jini-98 12-19).
