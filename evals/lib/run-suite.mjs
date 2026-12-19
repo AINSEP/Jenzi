@@ -285,7 +285,7 @@ async function preflightOpenCode(options) {
   assert.equal(options.headless, false, 'OPEN_CODE_HEADED: OpenCode evals run headed only');
   assertOpenCodePlan({ scenario: options.scenario, budget: options.budget, cases: options.cases });
   assert.equal(options.seconds, options.budget.opencode, 'OPEN_CODE_PLAN_BUDGET: Use the reviewed OpenCode turn budget.');
-  const admission = verifyCanonicalLease({ expectedApp: canonicalLeaseApp({
+  const admission = verifyCanonicalLease({ canonicalDir: process.env.JENZI_SUBQ_LEASE_DIR, expectedApp: canonicalLeaseApp({
     scenario: opencodeEvalCase.scenario, id: opencodeEvalCase.id, model: opencodeEvalModel }) });
   const version = await execFileBuffered(process.env.OPENCODE_BIN || 'opencode', ['--version'], { timeout: 10_000 });
   assert.ok(version.ok, 'OPEN_CODE_CLI: Install the OpenCode CLI on the owner’s Mac before a live OpenCode eval.');

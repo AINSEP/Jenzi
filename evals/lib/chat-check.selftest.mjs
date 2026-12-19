@@ -686,19 +686,19 @@ test('canonical SubQ lease verifies the helper info owner, parent, freshness and
   const write = text => writeFile(join(lockDir, 'info'), text);
   const env = { SUBQ_LOCK_DIR: lockDir };
   await write('123 ' + app + ' ' + Math.floor(now / 1000) + '\n');
-  const lease = verifyCanonicalLease({ env, ppid: 123, now, expectedApp: app, alive: () => true });
+  const lease = verifyCanonicalLease({ env, canonicalDir: lockDir, ppid: 123, now, expectedApp: app, alive: () => true });
   assert.equal(lease.pid, 123);
   lease.revalidate();
-  assert.throws(() => verifyCanonicalLease({ env, ppid: 124, now, expectedApp: app, alive: () => true }), /owner/);
-  assert.throws(() => verifyCanonicalLease({ env, ppid: 123, now, expectedApp: 'other', alive: () => true }), /bound/);
-  assert.throws(() => verifyCanonicalLease({ env, ppid: 123, now: now + 400_000, expectedApp: app, alive: () => true }),
+  assert.throws(() => verifyCanonicalLease({ env, canonicalDir: lockDir, ppid: 124, now, expectedApp: app, alive: () => true }), /owner/);
+  assert.throws(() => verifyCanonicalLease({ env, canonicalDir: lockDir, ppid: 123, now, expectedApp: 'other', alive: () => true }), /bound/);
+  assert.throws(() => verifyCanonicalLease({ env, canonicalDir: lockDir, ppid: 123, now: now + 400_000, expectedApp: app, alive: () => true }),
     /stale/);
-  assert.throws(() => verifyCanonicalLease({ env, ppid: 123, now, expectedApp: app, alive: () => false }),
+  assert.throws(() => verifyCanonicalLease({ env, canonicalDir: lockDir, ppid: 123, now, expectedApp: app, alive: () => false }),
     /no longer running/);
   await write('123 ' + app + ' ' + (lease.startedAt - 1) + '\n');
   assert.throws(() => lease.revalidate(), /SUBQ_LEASE_CHANGED/);
   await write('123 ' + app + ' ' + lease.startedAt + '\n');
-  const expiring = verifyCanonicalLease({ env, ppid: 123, now, expectedApp: app, alive: () => true,
+  const expiring = verifyCanonicalLease({ env, canonicalDir: lockDir, ppid: 123, now, expectedApp: app, alive: () => true,
     clock: () => now + 400_000 });
   assert.throws(() => expiring.revalidate(), /SUBQ_LEASE_INVALID.*stale/);
   await write('123 ' + app + ' 1600000000\n');
@@ -723,7 +723,7 @@ test('dispatch requires a current coordinator lease', async t => {
   const now = Date.now();
   let time = now;
   await writeFile(join(lockDir, 'info'), '123 ' + app + ' ' + Math.floor(now / 1000) + '\n');
-  const admission = verifyCanonicalLease({ env: { SUBQ_LOCK_DIR: lockDir }, ppid: 123,
+  const admission = verifyCanonicalLease({ env: { SUBQ_LOCK_DIR: lockDir }, canonicalDir: lockDir, ppid: 123,
     expectedApp: app, alive: () => true, now, clock: () => time });
   const check = await startCheck({ headless: true });
   t.after(() => check.close());

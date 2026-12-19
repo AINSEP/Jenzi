@@ -1,11 +1,12 @@
+// jini-first: glue — coordinator-owned lease policy, Jini declined (host-owned)
 import assert from 'node:assert/strict';
-import { lstatSync, readFileSync } from 'node:fs';
+import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 const maxLeaseAgeMs = 5 * 60_000;
 const futureSkewMs = 60_000;
 
-const hold = (message, code = 'SUBQ_LEASE_INVALID') => new Error('HOLD: ' + code + ': ' + message);
+const hold = (message, code = 'SUBQ_LEASE_INVALID') => Object.assign(new Error('HOLD: ' + code + ': ' + message), { code });
 const defaultAlive = pid => {
   try { process.kill(pid, 0); return true; }
   catch { return false; }
@@ -43,23 +44,37 @@ export function parseLockInfo(text) {
  * from a caller-supplied file or anonymous environment value.
  *
  * @param {{ env?: Record<string, string | undefined>, ppid?: number, now?: number, clock?: () => number,
- *   expectedApp: string, readFile?: (path: string) => string,
+ *   canonicalDir: string | undefined, expectedApp: string, readFile?: (path: string) => string,
  *   lstat?: (path: string) => { isDirectory: () => boolean, isSymbolicLink: () => boolean, dev: number, ino: number },
  *   alive?: (pid: number) => boolean }} input
  * @returns {{ pid: number, app: string, startedAt: number, lockDir: string, revalidate: () => object }}
  * @throws {Error} with a `HOLD:` reason when ownership, freshness or case binding is unproven
  */
-export function verifyCanonicalLease({ env = process.env, ppid = process.ppid, now = Date.now(), clock = Date.now, expectedApp,
+export function verifyCanonicalLease({ env = process.env, ppid = process.ppid, now = Date.now(), clock = Date.now, canonicalDir, expectedApp,
   readFile = path => readFileSync(path, 'utf8'), lstat = lstatSync, alive = defaultAlive }) {
-  const lockDir = env.SUBQ_LOCK_DIR;
-  assert.ok(lockDir?.startsWith('/'), hold('SUBQ_LOCK_DIR is missing or relative; source the canonical helper in the wrapper'));
-  assert.equal(basename(lockDir), '.subq-lock', hold('SUBQ_LOCK_DIR is not the helper’s canonical .subq-lock path'));
-  if (env.JENZI_EVAL_PROFILE_ROOT) {
-    assert.ok(!lockDir.startsWith(env.JENZI_EVAL_PROFILE_ROOT + '/'),
-      hold('the SubQ lock cannot live inside the disposable eval profile'));
-  }
+  const suppliedDir = env.SUBQ_LOCK_DIR;
+  const locationError = message => hold(message, 'SUBQ_LEASE_LOCATION');
+  assert.ok(canonicalDir?.startsWith('/'),
+    locationError('JENZI_SUBQ_LEASE_DIR must be set to the coordinator’s absolute lease directory'));
+  assert.ok(suppliedDir?.startsWith('/'),
+    locationError('SUBQ_LOCK_DIR must be set to the helper’s absolute lease directory'));
+  const profileRoot = env.JENZI_EVAL_PROFILE_ROOT;
 
   function observe(atNow = now) {
+    let lockDir;
+    let configuredDir;
+    try {
+      configuredDir = realpathSync(canonicalDir);
+      lockDir = realpathSync(suppliedDir);
+    } catch (error) {
+      throw locationError('Could not resolve JENZI_SUBQ_LEASE_DIR and SUBQ_LOCK_DIR (' + error.code + ')');
+    }
+    assert.equal(lockDir, configuredDir, locationError('SUBQ_LOCK_DIR does not match JENZI_SUBQ_LEASE_DIR'));
+    assert.equal(basename(lockDir), '.subq-lock', hold('the SubQ lock directory must be named .subq-lock'));
+    if (profileRoot) {
+      assert.ok(!suppliedDir.startsWith(profileRoot + '/') && !lockDir.startsWith(profileRoot + '/'),
+        hold('the SubQ lock cannot live inside the disposable eval profile'));
+    }
     const info = lstat(lockDir);
     assert.ok(info.isDirectory() && !info.isSymbolicLink(), hold('the SubQ lock path is not a real directory'));
     const owner = parseLockInfo(readFile(join(lockDir, 'info')));
@@ -75,7 +90,7 @@ export function verifyCanonicalLease({ env = process.env, ppid = process.ppid, n
   const observed = observe();
   return { ...observed.lease, revalidate() {
     const current = observe(clock());
-    if (current.lease.startedAt !== observed.lease.startedAt ||
+    if (current.lease.lockDir !== observed.lease.lockDir || current.lease.startedAt !== observed.lease.startedAt ||
         current.identity.device !== observed.identity.device || current.identity.inode !== observed.identity.inode) {
       throw hold('The coordinator lease changed during preparation.', 'SUBQ_LEASE_CHANGED');
     }
