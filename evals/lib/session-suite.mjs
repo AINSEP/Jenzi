@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+export async function readSuite(file, { cloud }) {
+  const plan = JSON.parse(await readFile(file, 'utf8'));
+  assert.ok(Number.isSafeInteger(plan.seconds) && plan.seconds > 0, 'Expected a positive turn budget');
+  assert.ok(plan.cases.length >= 15 && plan.cases.length <= 30, 'Expected 15–30 suite cases');
+  assert.equal(new Set(plan.cases.map(item => item.id)).size, plan.cases.length, 'Expected unique case IDs');
+  for (const item of plan.cases) {
+    assert.match(item.id, /^[a-z0-9][a-z0-9-]*$/);
+    assert.ok(item.turns.length >= 2 && item.turns.length <= 8 && item.turns.every(turn => turn.say?.trim()), item.id);
+    assert.ok(item.checks.includes('trace'), 'Each suite case must check its trace');
+    assert.ok(new Set(item.tools?.flat() ?? []).size >= 2, 'Expected cross-tool evidence for ' + item.id);
+  }
+  return { ...plan, cases: cloud ? plan.cases.filter(item => !item.macOnly) : plan.cases,
+    skipped: cloud ? plan.cases.filter(item => item.macOnly) : [] };
+}
+
+export async function runSession(cases, { openProfile, openBrowser, runCase, onResult }) {
+  const profile = await openProfile();
+  try {
+    const browser = await openBrowser();
+    try {
+      for (const item of cases) {
+        const started = Date.now();
+        const result = { id: item.id, status: 'fail', turns: 0, checked: [], evidence: [],
+          warnings: [], approvals: [], runs: [], incidents: [] };
+        try {
+          await profile.reset();
+          await runCase({ profile, browser, item, result });
+          result.status = result.unverified?.length ? 'unverified' : 'pass';
+        } catch (error) {
+          result.error = String(error?.message ?? error).slice(0, 1800);
+          try { await profile.reset(); }
+          catch (retry) { result.cleanupErrors = [String(retry?.message ?? retry).slice(0, 1800)]; }
+        }
+        result.ms = Date.now() - started;
+        await onResult(result);
+      }
+    } finally { await browser.close(); }
+  } finally { await profile.close(); }
+}

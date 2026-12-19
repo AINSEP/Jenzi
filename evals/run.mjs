@@ -10,12 +10,14 @@ import { preferredModels } from './lib/engine-plan.mjs';
 
 async function main() {
   const { values } = parseArgs({ options: {
+    suite: { type: 'string' },
     scenario: { type: 'string', multiple: true },
     engine: { type: 'string', multiple: true },
     model: { type: 'string' },
     headless: { type: 'boolean' },
     'dry-run': { type: 'boolean' },
   } });
+  if (values.suite) return suite(values);
   assert.equal(values.scenario?.length, 1, 'Pass exactly one --scenario <file.json>');
   const [file] = values.scenario;
   assert.ok(file.endsWith('.json'), 'Scenarios must be JSON');
@@ -102,6 +104,24 @@ async function main() {
   const { run } = await import('./lib/run-suite.mjs');
   process.exit(await run({ scenario, engine, headless, seconds, budget: plan.budget, cases: plan.cases, model: values.model,
     subqCredential, subqKeySet: Boolean(subqCredential) }));
+}
+
+async function suite(values) {
+  assert.ok(!values.scenario && !values.engine && !values.model, '--suite selects its own runtime');
+  const { readSuite } = await import('./lib/session-suite.mjs');
+  const plan = await readSuite(values.suite, { cloud: process.platform === 'linux' });
+  const scenario = basename(values.suite, '.json');
+  if (values['dry-run']) {
+    console.log('Dry run · ' + scenario + ' · one profile and one Chromium · ' + plan.seconds + 's per turn');
+    for (const item of plan.cases) console.log(item.id + ' · ' + item.turns.length + ' turns · ' + item.tools.map(group => group.join(' or ')).join(', '));
+    for (const item of plan.skipped) console.log(item.id + ' · Mac or phone-QA only · ' + item.macOnly);
+    return;
+  }
+  assert.ok(!process.env.CI && !process.env.GITHUB_ACTIONS, 'Live suites are disabled in CI');
+  assert.ok(process.platform === 'darwin', 'Live suites require the owner’s Mac');
+  assert.ok(loadavg()[0] <= 40, 'Load above 40. Refusing to start.');
+  const { runSharedSuite } = await import('./lib/session-runner.mjs');
+  process.exit(await runSharedSuite({ scenario, plan, engine: 'codex', headless: values.headless ?? false }));
 }
 
 try { await main(); }
