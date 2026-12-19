@@ -651,7 +651,9 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }
     if (tool === 'workspace.phone_qr') {
       const { id, snapshot: { platform } } = workspace;
-      if (!appFaces(platform, workspace.snapshot.files).mobile) throw new BadRequest('This app does not use Expo.');
+      if (!appFaces(platform, workspace.snapshot.files).mobile) {
+        throw new BadRequest('Open Web Preview for this app. A phone QR requires a mobile face.');
+      }
       const busy = await phoneConflict(id);
       if (busy && args.action !== 'show') {
         const installed = await (platform === 'linked' ? expo.linked.installed() : expo.installed());
@@ -665,7 +667,10 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       signal.throwIfAborted();
       const status: PhonePreviewStatus = installed ? expo.phone.status(id) : 'sdk-required';
       if (args.action === 'start' || args.action === 'restart') {
-        if (!installed || (args.action === 'start' && status !== 'stopped')) return { status };
+        if (!installed) {
+          return { status, message: 'Ask the owner to open Phone preview and approve the Expo SDK download, then try again.' };
+        }
+        if (args.action === 'start' && status !== 'stopped') return { status };
         try { return await requestPhoneShare(scope, workspace, args.action, signal); }
         catch (error) {
           const conflict = await phoneConflict(id);
