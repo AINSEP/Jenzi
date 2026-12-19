@@ -2,22 +2,22 @@ import { randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { Readable } from 'node:stream';
+import { readBodyBytes } from '@jini-ai/core/contracts/server';
 import { hasJpegSignature, hasPngSignature } from '@jini-ai/core/primitives';
 import { writeFileAtomicAsync } from '@jini-ai/platform/fs';
 import { maxReferenceBytes, maxReferenceSide, referenceSize, type ImageMime, type ReferenceImage } from '../contract.ts';
 import { type createBoardStore, invalid } from './store.ts';
 
-export type BodyStream = Pick<Readable, 'iterator'>;
+export type BodyStream = Readable;
 
 export async function boundedBody(request: BodyStream, max: number) {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
-    size += chunk.length;
-    if (size > max) invalid('The payload is too large.');
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks, size);
+  // Uploaded and in-memory images share this path. Core reads the bytes while the caller owns the transport.
+  // Node and DOM declarations differ for the same Web stream at runtime.
+  const body = Readable.toWeb(request, { strategy: { highWaterMark: 0 } }) as unknown as ReadableStream<Uint8Array>;
+  const init = { method: 'POST', body, duplex: 'half' };
+  const result = await readBodyBytes({ request: new Request('http://localhost', init) }, { maxBytes: max });
+  if (!result.ok) invalid('The payload is too large.');
+  return Buffer.from(result.value.buffer, result.value.byteOffset, result.value.byteLength);
 }
 
 export function imageHeader(bytes: Buffer): { mimeType: ImageMime; width: number; height: number } {

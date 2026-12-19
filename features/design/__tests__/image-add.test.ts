@@ -1,7 +1,9 @@
 import { mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { expect, test } from 'vitest';
+import { maxReferenceBytes } from '../src/contract.ts';
 import { createDesignTools, designCapabilities } from '../src/server/index.ts';
 
 const appId = 'app-one';
@@ -49,5 +51,19 @@ test('refuses paths outside the app files and files without a picture', async ()
   const { tools, signal, boardId } = await setup();
   for (const path of ['../app.json', '/etc/hosts', 'core/escape/data/app-one/app.json', 'core/art/notes.txt', 'core/art/missing.png']) {
     await expect(tools.dispatch('design.image.add', appId, { boardId, path }, signal)).rejects.toThrow();
+  }
+});
+
+test('refuses an oversized streamed reference upload before its body ends', async () => {
+  const { tools, signal, boardId } = await setup();
+  const upload = new PassThrough();
+  try {
+    const adding = tools.assets.add(appId, boardId, 'Oversized', upload, signal);
+    upload.write(Buffer.alloc(maxReferenceBytes));
+    upload.write(Buffer.from([0]));
+    await expect(adding).rejects.toThrow('The payload is too large.');
+    expect(upload.destroyed).toBe(false);
+  } finally {
+    upload.destroy();
   }
 });
