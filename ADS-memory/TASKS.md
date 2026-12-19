@@ -715,3 +715,4 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
   - Duplicate Pantry Rescue 75b3d0f2 is in Trash.
   - Jini steward from 12-17 is jini-0d.
   - Not yet sent to Codex (paused): a preview 400 shows as "Build an app to see a preview", and nothing warns when browser and server code differ (Drive 7).
+- [ ] Jini gap jobs fix/jenzi-gaps-specs-A/B-1219 (jini-98 12-19). When they publish: B7 pass `'jenzi-codex-state-v1'` as the host session-key encoding option; A3 keep the agent-guidance pin until jini-98 confirms the shipping version. Specs for C1 bounded byte body and C2 raw stdout runner: job G2, report ADS-memory/reports/jini-gap-specs-2-1219.md, then send its path to jini-98.
