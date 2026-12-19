@@ -1,0 +1,3 @@
+# Sonnet 5.5 subagent (Software Architect persona loaded), summary of its report
+- Q1: B, with the asset store owned by Jini. C as the interim guidance. Evidence: FileChange is text-only (vibecoding src/core/project.ts:7-10, :58 TextEncoder); Files = Record<string,string> (contracts.ts:25); changes before/after string (contracts.ts:59-66). Risk: two revisions can mismatch; pin asset hashes into the source revision. Would switch to A if Jini adds a bytes FileChange variant.
+- Q2: B then C: swaps first, then split by layer (catalog/schemas 217-257, policy/confirmation ~742-750, wiring/registrations), because createProjectTools (line 340) is one closure with shared state, so a group split threads state. Cap the wait: if 0.7.29 slips, split the pure layers anyway.

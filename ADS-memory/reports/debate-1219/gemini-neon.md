@@ -1,0 +1,27 @@
+## Q1. Binary files in phone apps (bug #27)
+
+**Pick: D — Option A, fixed at the Jini root first.** Keep one workspace store on Jini's `openFileTreeProject`, add byte read/write and per-kind byte limits in `@jini-ai/vibecoding`, then flow binary assets through revisions, phone sync, and export while keeping LLM text tools text-only.
+
+**Reasons:**
+1. **Jenzi already uses `openFileTreeProject`; the blocker is a Jini API gap.** [projects.ts](file:///Users/la/Programming/Jenzi/apps/shell/server/projects.ts#L192-L197) already opens `openFileTreeProject`, and its store already SHA-256 hashes raw bytes ([store.js](file:///Users/la/Programming/Jenzi/apps/shell/node_modules/@jini-ai/vibecoding/dist/node/store.js#L24-L26)). What blocks binaries is Jini's public surface: `FileChange` only accepts `string` ([project.d.ts](file:///Users/la/Programming/Jenzi/apps/shell/node_modules/@jini-ai/vibecoding/dist/core/project.d.ts#L6-L17)), and `target.snapshot()` UTF-8-decodes every file and throws on binary bytes ([project.js](file:///Users/la/Programming/Jenzi/apps/shell/node_modules/@jini-ai/vibecoding/dist/node/project.js#L285-L292), [L378-L385](file:///Users/la/Programming/Jenzi/apps/shell/node_modules/@jini-ai/vibecoding/dist/node/project.js#L378-L385); called at [projects.ts](file:///Users/la/Programming/Jenzi/apps/shell/server/projects.ts#L452)). Fixing Jini honors both *reuse Jini* and *fix Jini roots in Jini*.
+2. **One atomic revision beats a home-made second store (B) and fixes Expo bundling (C).** Option B duplicates Jini's containment, locking, and hashing in Jenzi and risks split-brain between `require('../assets/...')` code and asset revisions across undo and export. Option C cannot satisfy Metro/Expo static asset staging ([expo-phone.ts](file:///Users/la/Programming/Jenzi/features/preview/src/server/expo-phone.ts#L224-L237)).
+3. **Downstream seams are already byte-ready.** `writeFileAtomicAsync` in [phone-sync.ts](file:///Users/la/Programming/Jenzi/features/preview/src/server/phone-sync.ts#L34-L38) already takes `Uint8Array` ([project-filesystem.d.ts](file:///Users/la/Programming/Jenzi/apps/shell/node_modules/@jini-ai/vibecoding/dist/core/project-filesystem.d.ts#L20-L23)), and C1's `readBoundedBytes` ([jini-gap-specs-2-1219.md](file:///Users/la/Programming/Jenzi/ADS-memory/reports/jini-gap-specs-2-1219.md#L7-L28)) provides bounded binary ingestion without pushing raw bytes into `workspace.write_files`.
+
+**Biggest risk:** Jini release latency, plus memory/budget pressure if binaries share the 64 KB/3.4 MB source caps ([projects.ts](file:///Users/la/Programming/Jenzi/apps/shell/server/projects.ts#L19-L27)) or inflate whole-tree snapshots.
+
+**What would change my mind:** Proof that `openFileTreeProject` must stay strictly small-text-only by Jini design, or multi-hundred-MB media needs requiring external blob streaming rather than tree snapshots.
+
+---
+
+## Q2. Splitting `project-tools.ts`
+
+**Pick: C — Split by layer now** (`catalog`/schemas, `confirmation`/registration policy, `handlers` with a phone controller helper, and `wiring`), fresh on today's 1,420-line file.
+
+**Reasons:**
+1. **Option B waits for swaps that do not touch `project-tools.ts`.** Verified in [TASKS.md](file:///Users/la/Programming/Jenzi/ADS-memory/TASKS.md#L718-L720), [jini-gap-specs-1219.md](file:///Users/la/Programming/Jenzi/ADS-memory/reports/jini-gap-specs-1219.md#L81), and [jini-gap-specs-2-1219.md](file:///Users/la/Programming/Jenzi/ADS-memory/reports/jini-gap-specs-2-1219.md#L7): none of Jini `#209`/`#210`/`#213` replace code inside `project-tools.ts` (A7 explicitly *keeps* all referenced `project-tools.ts` lines and replaces only `turn-changes.ts`). Waiting buys zero shrinkage.
+2. **Domain slices already exist; layers are what is tangled.** [project-tools.ts](file:///Users/la/Programming/Jenzi/apps/shell/server/project-tools.ts#L10-L31) already delegates to 14 `composition/slices/*` modules. What remains in one 1,080-line closure ([L340-L1420](file:///Users/la/Programming/Jenzi/apps/shell/server/project-tools.ts#L340-L1420)) is four orthogonal layers: catalog/schemas ([L90-L250](file:///Users/la/Programming/Jenzi/apps/shell/server/project-tools.ts#L90-L250)), UI/agent handlers ([L531-L1079](file:///Users/la/Programming/Jenzi/apps/shell/server/project-tools.ts#L531-L1079), [L1298-L1399](file:///Users/la/Programming/Jenzi/apps/shell/server/project-tools.ts#L1298-L1399)), security confirmation/authorization policy ([L1081-L1297](file:///Users/la/Programming/Jenzi/apps/shell/server/project-tools.ts#L1081-L1297)), and wiring. Even PR #10's split ([tovu-sanaa-jenzi.md](file:///Users/la/Programming/.artifacts/savant-cloud/reviews-1216/tovu-sanaa-jenzi.md#L3)) was already four layers plus `phone`.
+3. **Isolates security policy from imminent catalog churn.** Jini's shared tool-description template ([TASKS.md](file:///Users/la/Programming/Jenzi/ADS-memory/TASKS.md#L35)) will rewrite `capabilities` ([L90-L191](file:///Users/la/Programming/Jenzi/apps/shell/server/project-tools.ts#L90-L191)); separating catalog from policy and handlers avoids merge collisions and keeps authorization diffs reviewable.
+
+**Biggest risk:** Passing a shared context bag across layer modules adds wiring boilerplate and spreads one new tool's schema, policy, and handler across three files.
+
+**What would change my mind:** An imminent Jini swap (beyond `#209`/`#210`/`#213`, e.g., a Jini-owned tool-registration/policy builder) that deletes >30% of `project-tools.ts`.
