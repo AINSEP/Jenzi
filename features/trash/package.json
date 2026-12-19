@@ -14,9 +14,9 @@
   },
   "dependencies": {
     "@jini-ai/admin": "0.7.31",
-    "@jini-ai/core": "0.7.31",
+    "@jini-ai/core": "0.7.32",
     "@jini-ai/platform": "0.7.31",
     "@jini-ai/ui": "0.7.31",
-    "@jini-ai/ui-kit": "0.7.31"
+    "@jini-ai/ui-kit": "0.7.32"
   }
 }
