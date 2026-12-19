@@ -722,3 +722,4 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
 - [ ] (12-19) When Jini publishes vibebin (byte FileChange, 0.7.30/31): adopt it for #27 phone images per ADS-memory/reports/debate-1219/decision.md Q1.
 - [ ] (12-19) When Jini publishes deleteb (turn-scoped delete approval and native-delete hook, opt-in ports): wire both into Jenzi and replace the interim "all paths in one call" guidance from PR #27.
 - [ ] (12-19) project-tools.ts split by layer (decision.md Q2): start after PR #27 merges.
+- [ ] Stillwave #4/#5: DEVICE-BLOCKED (needs an Android device). Owner 12-19: later; no jobs to be spent on them.
