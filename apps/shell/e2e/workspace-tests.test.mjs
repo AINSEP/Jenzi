@@ -216,7 +216,8 @@ for (const platform of ['expo', 'react']) {
       toolOutput(outcome.results[0], steps[0].toolId);
       toolOutput(outcome.results[1], steps[1].toolId);
       assert.equal(outcome.approvals, 1);
-      assert.equal(toolOutput(outcome.results[2], steps[2].toolId).status, 'passed');
+      const result = toolOutput(outcome.results[2], steps[2].toolId);
+      assert.equal(result.status, 'passed', result.message);
       assert.equal(await readFile(marker, 'utf8'), 'ran');
       assert.deepEqual((await npmCalls()).map(argv => argv[0]), ['test']);
     });
