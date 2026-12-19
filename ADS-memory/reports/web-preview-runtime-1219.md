@@ -5,8 +5,8 @@ Branch `jenzi/cloud-e2-1219`, [PR #22](https://github.com/AINSEP/Jenzi/pull/22),
 | Item | Status |
 | --- | --- |
 | Compare the base, PR #20 and PR #22 and inspect the pinned Node reader | Done. See CI evidence below. |
-| Local app server Stop and disconnect | Fixture change committed as `9fc9828`. CI verification pending. |
-| Web preview logs in a foreign window | Fixture changes committed as `5874e98` and `a0c7264`, with CI correction `25ea489`. CI verification pending. |
+| Local app server Stop and disconnect | Done in `9fc9828`. The original Stop and disconnect case passed in CI. LAN fixture caller corrected in `536b83c`. |
+| Web preview logs in a foreign window | Done in `5874e98` and `a0c7264`, with CI correction `25ea489`. The original case passed in CI. Eval caller compatibility restored in `c94c6fd`. |
 | PR #20 async-crash response timeout | Historical failure. The same case passed on the base and PR #22. Its precise trigger remains unverified. |
 
 ## CI evidence
@@ -53,10 +53,14 @@ The pinned `@jini-ai/http-kit@0.7.20` re-exports `readBoundedBody` from `dist/no
 
 **Layer** — App, shared browser E2E fixture. [First verification run](https://github.com/AINSEP/Jenzi/actions/runs/50496388257)
 
+## Second verification run
+
+The two originally failing cases and the PR #20 async-crash case passed. Shard 0 found two remaining caller regressions. The eval harness reads the page-level reply promise, which is now preserved for those callers. The LAN case still called the removed polling helper and now uses the real listener close event. Shards 1–3, desktop walk and linked starter passed. The final check is pending on the corrected head. [Shard 0](https://github.com/AINSEP/Jenzi/actions/runs/50503276746/job/155831109904)
+
 ## Verification
 
 - Shell-only `pnpm exec tsrs -p tsconfig.json --noEmit` passed.
-- Shell-only `pnpm exec oxlint -c ../../.oxlintrc.json` on the four changed fixture files passed.
+- Shell-only `pnpm exec oxlint -c ../../.oxlintrc.json` on the four changed fixture files passed with zero diagnostics.
 - The two affected suites contain seven tests before and after. The scope, redaction, failure and shutdown assertions remain covered. No tests or builds ran locally. Jenzi CI is the pass/fail authority.
 
 ## Jini gaps
