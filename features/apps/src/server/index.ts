@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { withFileLock, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
+import { openDirectoryAliasIndex, withFileLock, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { appFaces, faceEntryFiles, facesManifestPath, FacesManifestError, type AppFaces, appIdPattern, type AppPlatform, type AppSummary } from '../contract.ts';
 
 type Starter = Record<string, string>;
@@ -45,40 +45,20 @@ export function createAppDirectory(dataDir: string, { starters, invalid, slugify
   starters: Partial<Record<AppPlatform, () => Starter | Promise<Starter>>>; invalid: (message: string) => never;
   slugify?: (name: string) => string;
 }) {
-  const slugPath = join(dataDir, '.jenzi-app-slugs.json');
-  async function readSlugs(): Promise<Record<string, string>> {
-    if (!slugify) return {};
-    return JSON.parse(await readFile(slugPath, 'utf8').catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return '{}';
-      throw error;
-    }));
-  }
+  const aliases = openDirectoryAliasIndex({
+    file: join(dataDir, '.jenzi-app-slugs.json'), isId: id => appIdPattern.test(id),
+  });
 
-  function attachSlug(app: AppSummary, slugs: Record<string, string>): AppSummary {
+  function attachSlug(app: AppSummary, slugs: Readonly<Record<string, string>>): AppSummary {
     return slugs[app.id] ? { ...app, slug: slugs[app.id] } : app;
   }
 
   async function registerSlugs(apps: AppSummary[]) {
     if (!slugify || apps.length === 0) return {};
-    const saved = await readSlugs();
-    if (apps.every(app => saved[app.id])) return saved;
-    return withFileLock({ lockPath: slugPath + '.lock', async run() {
-      const slugs = await readSlugs();
-      // Reserve an alias for its app ID through Trash and restore. An old bookmark
-      // must never open a different app that happens to have the same name.
-      const taken = new Set(Object.values(slugs));
-      for (const app of apps) {
-        if (slugs[app.id]) continue;
-        const candidate = slugify(app.name);
-        const base = appIdPattern.test(candidate) ? 'app-' + candidate : candidate || 'app';
-        let slug = base;
-        for (let index = 2; taken.has(slug); index++) slug = base + '-' + index;
-        slugs[app.id] = slug;
-        taken.add(slug);
-      }
-      await writeJsonFileAtomicAsync({ filePath: slugPath, data: slugs });
-      return slugs;
-    } });
+    return aliases.reserve(apps.map(app => {
+      const candidate = slugify(app.name);
+      return { id: app.id, base: appIdPattern.test(candidate) ? 'app-' + candidate : candidate || 'app' };
+    }));
   }
 
   function location(id: string) {
@@ -101,7 +81,7 @@ export function createAppDirectory(dataDir: string, { starters, invalid, slugify
   }
 
   async function summary(id: string): Promise<AppSummary> {
-    return attachSlug(await readSummary(id), await readSlugs());
+    return attachSlug(await readSummary(id), slugify ? await aliases.read() : {});
   }
 
   async function list(): Promise<AppSummary[]> {

@@ -1,9 +1,9 @@
-import { lstat, mkdir, readFile, readdir, realpath, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, realpath, rm } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import { ToolInputError } from '@jini-ai/core';
 import { pathContains } from '@jini-ai/core/primitives';
 import type { AdminTrashItemDto, AdminTrashPageDto, AdminTrashPurgeReportDto, AdminTrashRestoreReportDto } from '@jini-ai/core/contracts/site/cms-trash';
-import { withFileLock, writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
+import { createMarkedDirectoryStore, withFileLock, type AppTrashMarker } from '@jini-ai/platform/fs';
 import { trashRecord, type TrashActor, type TrashRecord } from './record.ts';
 
 export { trashRecord } from './record.ts';
@@ -47,48 +47,42 @@ export function createTrash(dataDir: string, { checkout, isId, listApps, readApp
     const path = await profile();
     return withFileLock({ lockPath: join(path, '.jenzi-trash.lock'), async run() { signal.throwIfAborted(); return run(path); } });
   }
+  function appStore(path: string) {
+    return createMarkedDirectoryStore<AppTrashMarker>({
+      liveRoot: path, holdingRoot: join(path, '.trash-apps'), marker: leaf,
+      decode(value, directoryId) {
+        const { row, platform } = (value ?? {}) as Partial<AppTrashMarker>;
+        return isId(directoryId) && row?.id === directoryId && row.entityType === 'App' && isId(row.entityId)
+          && typeof row.title === 'string' && (row.by === 'owner' || row.by === 'agent')
+          && typeof row.trashedAt === 'string' && typeof platform === 'string' ? { row, platform } : undefined;
+      },
+    });
+  }
   async function moveApp(value: unknown, by: TrashActor, signal: AbortSignal) {
     const id = requireId(value, 'app');
     return gate(signal, async path => {
-      const from = join(path, id);
-      if (!(await directory(from))) invalid('App not found.');
-      return withAppRemoval({ id, permanent: false }, async () => {
-        const { name, platform } = await readApp(id);
-        const row = trashRecord('App', id, name, by);
-        const holding = join(path, '.trash-apps');
-        if (!(await directory(holding))) await mkdir(holding, { mode: 0o700 });
-        const filePath = join(from, leaf);
-        if ((await stat(filePath))?.isSymbolicLink()) invalid('Invalid app Trash metadata.');
-        await writeJsonFileAtomicAsync({ filePath, data: { row, platform } });
-        signal.throwIfAborted();
-        await rename(from, join(holding, row.id));
-        return {};
+      if (!(await directory(join(path, id)))) invalid('App not found.');
+      const { name, platform } = await readApp(id);
+      const row = trashRecord('App', id, name, by);
+      await appStore(path).moveIn({ entityId: id, id: row.id, metadata: { row, platform }, signal,
+        withCommit: commit => withAppRemoval({ id, permanent: false }, commit),
       });
+      return {};
     });
   }
   async function entries(path: string) {
     const holding = join(path, '.trash-apps');
-    const stored = await directory(holding) ? await readdir(holding, { withFileTypes: true }) : [];
+    const store = appStore(path);
+    const stored = await directory(holding) ? await store.list() : [];
     const result: Entry[] = [];
-    for (const dir of stored) {
-      if (!dir.isDirectory() || !isId(dir.name)) continue;
-      const from = join(holding, dir.name);
-      const marker = join(from, leaf);
-      if (!(await stat(marker))?.isFile()) continue;
-      const { row, platform } = JSON.parse(await readFile(marker, 'utf8')) as { row: TrashRecord; platform: string };
-      if (row.id !== dir.name || row.entityType !== 'App' || !isId(row.entityId)) continue;
+    for (const { id, metadata: { row, platform } } of stored) {
       result.push({ item: dto(row, platform), async settle(purge, signal) {
         signal.throwIfAborted();
-        if (purge) {
-          await withAppRemoval({ id: row.entityId, permanent: true }, async () => {
-            await clearProjectSecrets(row.entityId);
-            await rm(from, { recursive: true, force: true });
-          });
-        } else {
-          const to = join(path, row.entityId);
-          if (await stat(to)) return false;
-          await rename(from, to);
-        }
+        if (!purge) return await store.restore({ id, entityId: row.entityId, signal }) === 'restored';
+        await withAppRemoval({ id: row.entityId, permanent: true }, async () => {
+          await clearProjectSecrets(row.entityId);
+          await rm(join(holding, id), { recursive: true, force: true });
+        });
         return true;
       } });
     }
