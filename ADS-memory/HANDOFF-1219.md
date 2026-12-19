@@ -14,3 +14,7 @@
 - After the swaps merge: start the AI tests (owner OK via jini-98 at 13:50). Send jini-98 one line as each job starts and finishes.
 - Watcher: scratchpad/watch/watch.sh. Run it in the background and re-arm it after each wake.
 - Owner 12-19: use Codex for everything (memory codex-for-everything-1219).
+
+## Update 12-19 ~14:10 (owner via jini-98 + owner direct)
+- Full-suite and coverage jobs CANCELLED (all four threads stopped in the web UI). Draft PRs #38/#39: do not merge.
+- New order: finish swaps + bump (#32, #35, #36, #37; 0.7.32 on ping) and merge. Only then run full suite + coverage, NUMBERS ONLY (no fixes, no new tests), then AI tests. Fixing comes after the merge.
