@@ -14,8 +14,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: phone-bridge-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/jenzi/real-ai-evals-1211' }}
 jobs:
   expo-go:
     runs-on: ubuntu-latest
