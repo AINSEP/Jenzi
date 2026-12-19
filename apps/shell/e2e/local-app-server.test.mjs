@@ -3,7 +3,6 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { connect, Server } from 'node:net';
 import { test } from 'node:test';
-import { setTimeout as delay } from 'node:timers/promises';
 import { proveTool } from '../../../development/ci/tool-evidence.mjs';
 import { actionFixture, toolOutput } from './action-fixture.mjs';
 import { browserTab } from './browser-tab.mjs';
@@ -72,20 +71,24 @@ async function fixture(t) {
   return { fx, id, read, tab, run, contacts: () => contacts, addresses: watchBinds(t) };
 }
 
-async function closed(url) {
+async function closesListener(url, stop) {
   const { hostname, port } = new URL(url);
   assert.equal(hostname, '127.0.0.1');
-  const deadline = AbortSignal.timeout(15_000);
-  while (!deadline.aborted) {
-    const socket = connect(Number(port), hostname);
-    try { await once(socket, 'connect', { signal: deadline }); }
-    catch (error) {
-      if (error.code === 'ECONNREFUSED') return;
-      throw error;
-    } finally { socket.destroy(); }
-    await delay(100);
+  const signal = AbortSignal.timeout(15_000);
+  const socket = connect(Number(port), hostname);
+  try {
+    await once(socket, 'connect', { signal });
+    // Observe shutdown on an established connection before probing the port.
+    await Promise.all([once(socket, 'close', { signal }), stop()]);
+    const probe = connect(Number(port), hostname);
+    try {
+      await assert.rejects(once(probe, 'connect', { signal }), { code: 'ECONNREFUSED' });
+    } finally {
+      probe.destroy();
+    }
+  } finally {
+    socket.destroy();
   }
-  assert.fail('The app listener outlived its owner');
 }
 
 test('a saved Web handler runs without host or credential access and its workspace owns Stop and disconnect',
@@ -120,13 +123,11 @@ test('a saved Web handler runs without host or credential access and its workspa
     assert.equal(toolOutput(cross.results[0], toolId).running, false);
     assert.ok(!JSON.stringify(cross.results).includes(opened.url));
     assert.equal((await run({ action: 'status' })).sessionId, opened.sessionId);
-    await stop.click();
-    await closed(url);
+    await closesListener(url, () => stop.click());
     assert.equal((await run({ action: 'status' })).running, false);
     const next = await run(start);
     assert.notEqual(next.sessionId, opened.sessionId);
-    await tab.close();
-    await closed(next.url);
+    await closesListener(next.url, () => tab.close());
     proveTool(t, toolId, 'workspace');
   });
 
@@ -140,8 +141,7 @@ test('invalid entries and commands cannot create a listener, and host shutdown c
     assert.equal((await run({ action: 'status' })).running, false);
     const opened = await run(start);
     assert.equal(opened.running, true);
-    await fx.restartShell();
-    await closed(opened.url);
+    await closesListener(opened.url, () => fx.restartShell());
   });
 
 test('only a separate LAN request and the owning tab’s approval may expose the saved room handler',
