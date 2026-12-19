@@ -45,7 +45,8 @@ export async function runAppTests({ files, signal, root }: Input): Promise<AppTe
     });
     signal.throwIfAborted();
     if (result.ok) return { status: 'passed', message: 'Tests passed' };
-    const detail = redactSecrets({ input: (result.stderr + '\n' + result.stdout).trim().replaceAll(cwd, '<app>').replaceAll(dirname(root), '<project>') }).slice(-900);
+    const output = (result.stderr + '\n' + result.stdout).trim() || result.error?.message || '';
+    const detail = redactSecrets({ input: output.replaceAll(cwd, '<app>').replaceAll(dirname(root), '<project>') }).slice(-900);
     return { status: 'failed', message: 'Tests failed. ' + (detail || 'The runner stopped or exceeded its time or output limit.') };
   });
 }
