@@ -220,3 +220,5 @@ The local full four-shard browser sweep, tool evidence aggregation, starter cont
 ### GitHub Actions
 
 The last draft workflow, run 50549164787, skipped jobs under the draft gate. The ready workflow is tracked on PR #40.
+
+On ready head `1ec5d026`, Jenzi CI run [50549260649](https://github.com/AINSEP/Jenzi/actions/runs/50549260649) was cancelled before any job step started. The companion run [50549260714](https://github.com/AINSEP/Jenzi/actions/runs/50549260714) skipped all jobs under the draft gate. Neither run produced application test results. This report update synchronizes the already-ready PR and requests a fresh CI run.
