@@ -26,7 +26,7 @@
     "typecheck": "tsrs --noEmit"
   },
   "dependencies": {
-    "@jini-ai/agent-plugins": "0.7.24",
+    "@jini-ai/agent-plugins": "0.7.30",
     "@jini-ai/core": "0.7.29",
     "@jini-ai/db": "0.7.30",
     "@jini-ai/platform": "0.7.29",

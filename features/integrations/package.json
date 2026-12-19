@@ -23,7 +23,7 @@
   },
   "dependencies": {
     "@jini-ai/admin": "0.7.30",
-    "@jini-ai/cms": "0.7.24",
+    "@jini-ai/cms": "0.7.29",
     "@jini-ai/core": "0.7.29",
     "@jini-ai/db": "0.7.30",
     "@jini-ai/mcp": "0.7.30",
