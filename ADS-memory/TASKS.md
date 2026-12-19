@@ -733,3 +733,11 @@ Owner: two SEPARATE features. Regular plugins = HTML/JS; agentic plugins = agent
 - OWNER CORRECTION 12-19 (via jini-98): NO AI tests until the Jini refactor is finished: every app copy from the Jini-first audit swapped to Jini or moved into Jini. Order: 0.7.31 bump, then the bug pass, then the refactor (audit swaps + #209/#210/#213/#251 + already-specced moves as Jini ships them), then coverage. AI tests only on jini-98 go.
 - 0.7.32 (Jini jobs mvjenzi + mvjenzi2): C1, A4, A7, A2, B1 (window-token binding), B4 (canvas host policy). Do NOT build any of them in Jenzi. Swap them when 0.7.32 publishes. Also coming: file-diff, PageHeader, generated-app checks (mvmisc/mvleft).
 - OWNER 12-19 ~13:50 (via jini-98): AI tests START as soon as our own swap PRs (#34/#35/#36) merge; open Jini gaps do not block (rerun affected cases when each ships). In parallel: cloud full suite (codex-jobs/full-suite-1219.md) + coverage (coverage-1219.md). One line to jini-98 at each start and finish.
+
+## HANDOFF 12-19 ~14:00 (jenzi-82, before compact)
+- Live cloud jobs: R3 (6b26f429) 0.7.31 bump on PR #32; swap PRs #34 (S1), #35 (S3), #36 (S2), all ready, base jenzi/cloud-jini-bump-0730-1219, CI pending. Logs: scratchpad/cloud/{R3,S1,S2,S3}.log.
+- Watcher: scratchpad/watch/watch.sh (background; exits when any open PR changes state). Re-arm after each wake. The 25-min cron 7f9e8040 is deleted (jini-98: no timer wake-ups).
+- Merge order: review diffs for banned moves, then merge #34/#35/#36 into the bump branch, then #32 into the eval branch. Then send jini-98 "bumped, merged <sha>, CI <...>" and "ready to compact".
+- After the swaps merge, start in parallel: the AI tests, codex-jobs/full-suite-1219.md and coverage-1219.md. Send jini-98 one line at each start and each finish.
+- Jini 0.7.32 (mvjenzi/mvjenzi2) brings C1, A4, A7, A2, B1 and B4. Do not build them in Jenzi; swap them on publish and rerun the affected AI cases.
+- Local eval-branch commits are not pushed yet: TASKS and briefs. Push them when #26's CI isn't running, to avoid cancelling it.
