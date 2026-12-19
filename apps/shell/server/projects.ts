@@ -708,7 +708,7 @@ export function createProjects({ location, summary, root, setPlatform, scaffold:
       sourcePolicy({ relativePath: path, platform: snapshot.platform })
         ? sourceByteLimit(path)
         : undefined, previewRepair),
-    finishTurn, undoTurn, async listTurns(id: string) { await summary(id); return turns.list(id); },
+    finishTurn, undoTurn, deletionFacts: turns.deletionFacts, async listTurns(id: string) { await summary(id); return turns.list(id); },
     rememberPhone: preview.rememberPhone, lastPhone: preview.lastPhone, rememberBuildFailure: preview.rememberBuildFailure,
     lastBuild: preview.lastBuild, async close() {
     lifecycle.abort();

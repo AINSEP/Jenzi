@@ -144,7 +144,7 @@ const capabilities = {
     risk: 'write', properties: { action: { type: 'string', enum: ['open', 'close', 'interrupt'] } }, required: ['action'] },
   'workspace.turns': { description: 'List up to ten recent AI turns with source changes, newest first, to find a turnId for undo.', risk: 'read', properties: {} },
   'workspace.undo_turn': { description: 'Restore source edited in a recent AI turn in one build-gated revision. Requires owner confirmation for unverified edits. Reports conflicts without writing anything and returns created paths as needsDelete. After a successful undo, use apps.open with tab Diff to show the result unless the owner asks to stay.', risk: 'write', properties: { turnId: { type: 'string' } }, required: ['turnId'], inputExample: { turnId: 'turn-example' } },
-  'workspace.delete_files': { description: 'Delete specific editable source paths in one build-gated revision, only after owner approval. Use after undo only if the owner wants the created files removed.', risk: 'write', properties: { paths: pathsInput }, required: ['paths'] },
+  'workspace.delete_files': { description: 'Gather every source path to delete this turn into one paths array and call this tool once. The owner reviews one card before any files are deleted in a single build-gated revision. Use this tool for shell-style deletions too. After undo, use it only if the owner wants the created files removed. Tell the owner any danger returned by the tool.', risk: 'write', properties: { paths: pathsInput }, required: ['paths'] },
   'workspace.add_package': { description: 'Request all needed npm packages together in one packages array for React, Vue, Expo or Both (linked). Each entry has a name and optional version (exact, range or tag, default latest). A single name and optional version also work alone. Import Expo Go modules from the shared SDK directly. Only the packages selected by the owner are added. Check returned versions or freeText before editing source. Both faces can use approved packages without editing the linked starter manifest or lockfile.',
     risk: 'write', properties: { ...packageFields, packages: packagesInput },
     inputExample: { packages: [{ name: 'date-fns', version: '^4.0.0' }, { name: 'zod' }] } },
@@ -783,7 +783,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     if (sessionId && runtime) return { sessionId, devices: runtime.snapshot().devices };
   }
 
-  async function callFromAgent(tool: ProjectTool, args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal) {
+  async function callFromAgent(tool: ProjectTool, args: Record<string, unknown>, scope: AgentToolScope, signal: AbortSignal, danger?: string) {
     signal.throwIfAborted();
     const workspace = scope.workspace;
     if ((scope.previewRepair && !repairTools.has(tool)) || !availableIn(tool, Boolean(workspace))) throw new BadRequest('Tool unavailable in this chat.');
@@ -1035,7 +1035,7 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
       const output = await projects.update({ id: workspace.id, expectedRevision: workspace.snapshot.revision,
         deletePaths, signal, turnId: workspace.turnId });
       workspace.snapshot = workspace.updated = output;
-      return { revision: output.revision, deleted: output.changes.map(({ path }) => path) };
+      return { revision: output.revision, deleted: output.changes.map(({ path }) => path), ...(danger && { danger }) };
     }
     if (tool === 'workspace.write_files' || tool === 'workspace.apply_starter') {
       if (scope.retryReads && tool === 'workspace.write_files') {
@@ -1081,12 +1081,28 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
   function deletionPaths(value: unknown) {
     if (!Array.isArray(value) || !value.length || value.length > maxDeleteFiles
       || value.some(path => typeof path !== 'string' || !isSourcePath(path)) || new Set(value).size !== value.length) {
-      throw new ToolInputNormalizationError({ message: 'Provide distinct editable source paths to delete.' });
+      throw new ToolInputNormalizationError({ message: 'Provide distinct editable source paths in the current app. Deletion outside the current app is refused.' });
     }
     return value as string[];
   }
 
-  async function confirmation(tool: string, args: unknown, signal: AbortSignal): Promise<Confirmation | undefined> {
+  function deletionDanger(workspace: WorkspaceScope | undefined, paths: string[]) {
+    if (!workspace) throw new ToolInputError({ message: 'Open the app before deleting its files.' });
+    if (paths.some(path => !Object.hasOwn(workspace.snapshot.files, path))) {
+      throw new ToolInputError({ message: 'Every file to delete must exist in the current app’s editable source.' });
+    }
+    const { undoAvailable, createdThisTurn } = projects.deletionFacts(workspace.id, workspace.turnId, paths);
+    const risks: string[] = [];
+    if (!undoAvailable) risks.push('these files may not be recoverable with Undo and will not go to Trash');
+    if (paths.some(path => /(?:^|\/)(?:app\.json|package\.json|(?:[\w.-]+[.-])?lock(?:\.[\w-]+)?|(?:[\w.-]+\.)?config(?:\.[\w-]+)?|tsconfig(?:\.[\w-]+)?\.json)$/i.test(path))) {
+      risks.push('the batch contains config, package, or lock files');
+    }
+    if (!createdThisTurn) risks.push('the batch includes files the assistant did not create this turn');
+    if (paths.length > 10) risks.push('the batch contains more than 10 files');
+    return risks.length ? 'Danger: ' + risks.join('. ') + '.' : undefined;
+  }
+
+  async function confirmation(tool: string, args: unknown, signal: AbortSignal, danger?: string): Promise<Confirmation | undefined> {
     if (isSkillsTool(tool)) return skillsTools.confirmation(tool, object(args));
     if (tool === 'plugins.remove') return plugins.removeConfirmation(object(args).id);
     if (tool === 'agent_plugins.uninstall') return agentPlugins.uninstallConfirmation(object(args).id);
@@ -1130,7 +1146,10 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
     }
     if (tool !== 'workspace.delete_files') return;
     return { title: 'Delete these source files?', description: 'Jenzi checks the build before saving this deletion.',
-      details: deletionPaths(object(args).paths).map(path => ({ label: 'File', value: path })) };
+      details: [
+        ...(danger ? [{ label: 'Risk', value: danger }] : []),
+        ...deletionPaths(object(args).paths).map(path => ({ label: 'File', value: path })),
+      ] };
   }
 
   function registrations(scopeOf: (input: { runId: string }) => AgentToolScope | null, principalId: string): ToolRegistration[] {
@@ -1274,12 +1293,13 @@ export function createProjectTools(dataDir: string, shellOrigin: string, onChang
           const app = scope.workspace;
           return whileToolRuns(scope.onToolActivity, async () => observability.withApp(app && { appId: app.id, revision: app.snapshot.revision.revisionId }, async () => {
             try {
+              const danger = tool === 'workspace.delete_files' ? deletionDanger(app, deletionPaths(object(input).paths)) : undefined;
               if (review) {
-                await reviewTool(tool, context, options, scope, confirmation);
+                await reviewTool(tool, context, options, scope, (id, args, reviewSignal) => confirmation(id, args, reviewSignal, danger));
                 signal.throwIfAborted();
                 if (scoped(run.id) !== scope) throw new ToolInputError({ message: 'This chat is no longer active. Request a new review.' });
               }
-              return await (isSkillsTool(tool) ? skillsTools.execute(tool, context) : callFromAgent(tool, object(input), scope, signal));
+              return await (isSkillsTool(tool) ? skillsTools.execute(tool, context) : callFromAgent(tool, object(input), scope, signal, danger));
             } catch (error) {
               if (error instanceof BadRequest || error instanceof FacesManifestError || error instanceof ExpoSetupRequired) {
                 throw new ToolInputError({ message: error.message });

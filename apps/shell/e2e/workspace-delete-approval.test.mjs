@@ -12,7 +12,10 @@ async function deletion(t, count, { createdThisTurn = false } = {}) {
   const { id } = await fx.call('apps.create', { name: 'Reviewed cleanup', platform: 'react' });
   const read = () => fx.call('workspace.read_source', { id });
   const paths = Array.from({ length: count }, (_, i) => 'web/src/designs/old-' + String(i).padStart(2, '0') + '.css');
-  const files = Object.fromEntries(paths.map((path, i) => [path, '.old' + i + ' { color: teal; }']));
+  const includesConfig = count > 10;
+  if (includesConfig) paths[0] = 'web/src/designs/old-00.config.js';
+  const files = Object.fromEntries(paths.map((path, i) =>
+    [path, path.endsWith('.js') ? 'export default {};' : '.old' + i + ' { color: teal; }']));
   await fx.call('workspace.write_files', { id, revision: (await read()).revision, files: {
     'web/src/main.jsx': 'export {};', 'core/hooks.ts': 'export {};', ...(createdThisTurn ? {} : files),
   } });
@@ -43,7 +46,10 @@ async function deletion(t, count, { createdThisTurn = false } = {}) {
     } else {
       assert.equal(await danger.count(), 1);
       assert.match(await danger.innerText(), /did not create this turn/);
-      if (count > 10) assert.match(await danger.innerText(), /more than 10 files/);
+      if (includesConfig) {
+        assert.match(await danger.innerText(), /more than 10 files/);
+        assert.match(await danger.innerText(), /config, package, or lock files/);
+      }
       else assert.doesNotMatch(await danger.innerText(), /more than 10 files/);
       assert.deepEqual(await read(), before, 'The assistant deleted files before approval');
     }
@@ -74,7 +80,10 @@ for (const count of [7, 20]) {
     const approved = toolOutput(await decide('Allow once'), toolId);
     assert.deepEqual([...approved.deleted].sort(), paths);
     assert.match(approved.danger, /^Danger: .*did not create this turn/);
-    if (count > 10) assert.match(approved.danger, /more than 10 files/);
+    if (count > 10) {
+      assert.match(approved.danger, /more than 10 files/);
+      assert.match(approved.danger, /config, package, or lock files/);
+    }
     const after = await read();
     assert.equal(after.revision.generation, before.revision.generation + 1);
     assert.deepEqual(after.files, Object.fromEntries(Object.entries(before.files).filter(([path]) => !paths.includes(path))));
