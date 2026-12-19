@@ -1466,7 +1466,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
   async function evalSessionState() {
     const apps = await projects.dispatch('apps.list', {}, shutdown.signal) as { id: string }[];
     const chats = await history.dispatch('chat.list', {}) as { id: string }[];
-    const trash = await projects.dispatch('trash.list', {}, shutdown.signal) as { items: { id: string }[] };
+    const trash = await projects.dispatch('trash.list', {}, shutdown.signal);
     return { trash: trash.items.map(item => item.id), apps: apps.map(app => app.id), chats: chats.map(chat => chat.id), runs: [...activeRuns.keys()],
       approvals: workspaceApprovals.pendingCount(), previews: memoryPreviews(),
       previewViews: [...previewViews.keys()] };
@@ -1484,7 +1484,7 @@ export async function createApi({ renderBrowserPreview, speechPort: suppliedSpee
       await projects.dispatch('apps.delete', { id }, shutdown.signal);
     }
     for (const id of state.chats) await history.dispatch('chat.delete', { id });
-    const trash = await projects.dispatch('trash.list', {}, shutdown.signal) as { items: { id: string }[] };
+    const trash = await projects.dispatch('trash.list', {}, shutdown.signal);
     if (trash.items.length) {
       await projects.dispatch('trash.purge', { ids: trash.items.map(item => item.id) }, shutdown.signal);
     }
