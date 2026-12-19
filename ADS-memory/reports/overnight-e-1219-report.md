@@ -1,0 +1,70 @@
+# Jenzi overnight E2 — Jini adoption
+
+Base `0b6aeab` from `jenzi/cloud-b-1218`. The E2 brief was absent on that branch and was read from `a78ab62`. I checked the npm registry's latest tags, the published export maps, declarations and implementations, and the installed lockfile versions. The review covers job C and the open rows in the four E2 audits. The job B router and durable chat-run rows are outside E2.
+
+| Row | Result | Published API and Jenzi requirement |
+| --- | --- | --- |
+| Typed error text and IDs | Already applied | `@jini-ai/core` 0.7.28 `errors/reporter` `createErrorReporter(required, options?)` and `formatIncidentCopy({ message, reference })`, plus `errors/error-id` `mintToolErrorId({ randomHex })`, already back shell incidents and App Admin. The renderer's 204 telemetry route gives the renderer no durable ID. |
+| Tool-catalog cache | Still a gap | `@jini-ai/registry/tool-catalog-builder` 0.7.12 `createScopedToolCatalog({ catalog, resolveScope, entityTypesFor }, { cache? })` caches scoped answers when the host supplies storage and a permission version. Jenzi already uses `buildToolCatalogQuery` and the memory store factory. Its live browser catalog also needs asynchronous re-listing on MCP list changes and browser switches, with stale descriptors withdrawn on failure. The scoped cache neither owns that refresh lifecycle nor opens the MCP session. |
+| AI trace parent | Done `2c8ab76` | `@jini-ai/core/contracts/ai-trace` 0.7.28 `createAiTraceRecorder({ sink, runId, agentId }, { parentTrace?: TraceIds })` links the AI run to Jenzi's operation trace and span while Jini assigns the AI run its own ID. The published SQLite plugin writes both parent identifiers. |
+| Browser tracing | Still a gap | `@jini-ai/ui/browser` 0.7.23 `createTracedFetch({ observability, fetch?, createIds? }): typeof fetch` propagates trace context and tracks outbound calls. The shell already delegates renderer faults to `@jini-ai/admin/browser` `createBrowserTelemetry(deps, options?)` and `installBrowserErrorListeners({ target, telemetry })`. Jenzi needs a browser-side trace port and a matching ingress path that accepts and correlates the header. The current relay emits only fixed fault fields and returns 204. |
+| Plugin-skill alwaysLoaded | Already published, no duplicate found | `@jini-ai/agent-plugins/lifecycle` 0.7.24 `createAutomaticAgentPluginUse({ mode, state?, ports })` uses `alwaysLoaded?: readonly string[]` on the preflight input. It has shipped since 0.7.16. Jenzi's skill-file and guide paths have no corresponding one-shot automatic-use gate to replace. |
+| Replayed agent plugins and pin | Not verified as published | Latest `@jini-ai/agent-plugins` is the installed 0.7.24. Its changelog does not identify a replay release that retires the pin. The changelog's software-engineering guide version refers to the guide, and there is no matching replay override in Jenzi's manifests or lockfile. Jini can remove its `ignored-errors.md:40` entry once its release owner identifies the replay fix. |
+| Runtime and model discovery | Already applied in part, still a gap | `@jini-ai/agent-runtime` 0.7.28 `detectAgentsStream({ agentIds? }, options?)` and `runtime.probeAgentModels({ def }, options?)` already supply CLI inventory and model discovery. The native probe also needs a version-optional availability check for executable wrappers and an admission hook before version, auth and model subprocesses. The published `probeAgent` hook replaces the whole probe. BYOK uses the published `listProviderModels` and retains Jenzi's settings and credential handling. |
+| CDP probe | Still a gap | `@jini-ai/platform/net` 0.7.12 `probeLoopbackHttp({ url }, { timeoutMs? }): Promise<boolean>` drops the response body. Jenzi must retry until `/json/list` contains the exact requested Electron target ID. |
+| Local app server request body | Done `4f15a2c` | `@jini-ai/http-kit/node-bridge` 0.7.20 `readBoundedBody({ incoming }, { maxBytes })` replaces the 64 KiB reader. Oversized requests can receive a 413 before the connection closes. |
+| Browser Speech upload body | Done `042513c` | Same Node reader. The route retains its PCM limit, upload draining on overflow and existing response bodies. |
+| Member sign-in body | Done `d230d6e` | Same Node reader with the existing 8 KiB form limit. Added a direct app-backend dependency on the existing 0.7.20 lockfile resolution. |
+| Design binary bodies | Still a gap | `@jini-ai/core/contracts/server` 0.7.28 `readBodyBytes({ request }, { maxBytes? })` cancels overflowing Fetch bodies, which can destroy the Node response socket. `@jini-ai/http-kit/node-bridge` 0.7.20 `readBoundedBody({ incoming: IncomingMessage }, { maxBytes })` needs headers and completeness state. Design needs the same bounded reader for both HTTP uploads and local `Readable.from([bytes])` preview shots, whose current contract accepts `Pick<Readable, 'iterator'>`. |
+| Store-publishing approval | Still a gap | `@jini-ai/core/gated-mutations` 0.7.28 `confirm(required, options?)` starts its own TTL, and `execute(required, options?)` reauthorizes. `redeemToken({ store, token, now })` accepts the exact expiry instant and leaves expired claims unconsumed. Jenzi starts the 90-second deadline when it shows the card and consumes the first claim even on denial, staleness or expiry. |
+| Android command wrappers | Still a gap | `@jini-ai/platform/shell` 0.7.12 `execFileBuffered(command, args, opts?): Promise<BufferedCommandResult>` stringifies and trims stdout. Both Android screenshot paths require raw PNG bytes. |
+| Turn receipts and undo | Still a gap | `@jini-ai/vibecoding/core` 0.7.12 `createTurnChangeReceipt({ turnId, changes })` and `undoTurnChangeReceipt({ receipt, port }, { signal? })` always conflict on unverified entries and send deletions through the same inverse batch. Jenzi allows owner-confirmed unverified entries and returns `needsDelete` for a separately authorized deletion. |
+| Turn and native tool capture | Still a gap | `@jini-ai/vibecoding/node` 0.7.12 offers bounded project-store capture. The core `createTurnChangeReceipt({ turnId, changes })` takes already supplied changes. Jenzi also needs receipt capture from native tool-use events and bounded no-follow reads for individual files. |
+| App registry | Still a gap | `@jini-ai/platform/fs` 0.7.12 `createDirectoryRegistry({ file, canonicalPath }, options?)` expects fixed `DirectoryRecord` entries and canonical paths. Jenzi's existing index maps app IDs to slugs and rehydrates metadata and per-platform faces from disk. It needs support for that persisted format or an explicit migration, plus its starter and admission lifecycle. |
+| App Trash | Still a gap | `@jini-ai/platform/fs` 0.7.12 `moveDirectoryVerified({ from, to, commit })` uses a synchronous commit. `@jini-ai/cms/trash/adapters/directory` 0.7.24 `createDirectoryTrashAdapter({ entityType, locate, forget? }, { rename? })` works with supplied live/parked paths. Jenzi must discover existing colocated `.jenzi-trash.json` markers and keep their actor, timestamp and app/platform identity through its async removal gate and rollback. |
+| Local access | Still a gap | `@jini-ai/http-kit/local-access` 0.7.20 now has a Node-shaped `createLocalAccessMiddleware(options)`. `decideLocalAccess(request, policy)` still refuses `Origin: null` with no exception hook. Jenzi needs a narrowly scoped exception for its opaque-origin plugin asset GETs. |
+| Expo phone subprocess | Still a gap | `@jini-ai/platform/process` 0.7.12 `spawnBackgroundProcess(request): Promise<{ pid }>` detaches and returns only a PID. `spawnLoggedProcess(request): Promise<ChildProcess>` routes output to an optional fd. Jenzi needs piped stdout/stderr from spawn for readiness and logs plus its existing stop coordination. |
+| Preview error redaction | Still a gap | `@jini-ai/diagnostics/redaction/secrets-only` 0.7.20 `redactSecretShapes({ text, policy })` depends on module scope. Jenzi needs self-contained source using the same patterns for injection into the opaque preview page. |
+| Workspace approvals | Still a gap | `@jini-ai/daemon/surface-exchanges` 0.7.28 `createSurfaceExchangeStore(deps)` and `askOnce({ exchange, emission })` handle the exchange lifecycle. Jenzi needs delivery and cleanup scoped across multiple viewer windows for one pending ticket. |
+| Observability log ring and rotation | Not published | `@jini-ai/diagnostics` 0.7.20 exposes the server-log read port and tool registrations, with no `createLogBuffer`, `createRotatingLogFileSink` or `readLogFileTail` export. Jenzi needs redact-on-write buffering, rotating JSONL persistence and bounded tail reads. |
+| Appearance | Still a gap | `@jini-ai/theming` 0.7.12 `checkThemePackage(input, options)` and `@jini-ai/theming/server` `createAppearance(store, options)` cover the common theme contract. Jenzi needs a whole-package font budget, compressed/SFNT and flavor checks, and its current cascade and locally served font rules. The identical `toBase64(bytes: Uint8Array): string` function is internal to Jini's package module and missing from the export map. |
+| Design board commands | Still a gap | `@jini-ai/canvas` 0.7.12 `createDesignCanvas(dependencies, { restoreApprovalMs? })` has the common tool/bindings layer. Jenzi needs its screen and sketch command vocabulary and persisted board revision mutations. The editable Jini board is already mounted in `features/design/src/react/BoardCanvas.tsx`. |
+| Agent-plugins controller | Still a gap | `@jini-ai/admin/agent-plugins` 0.7.28 `createAgentPluginsController({ api, permissions? })` supports listing, inspection and activation. Jenzi's controller also coordinates file/folder install, uninstall, separate provider-linked refusal copy and external refresh. |
+| Plugin ZIP reader | Still a gap | `@jini-ai/agent-plugins/lifecycle/yauzl` 0.7.24 `createYauzlAgentPluginArchiveReader({ yauzl }, { rejectSpecialUnixEntry? })` streams entries but cannot surface original traversal paths as typed entry failures when yauzl rejects them before yielding. The published API also lacks a manifest lookup operation. Jenzi's install contract distinguishes unsafe entry paths from invalid manifests and reads root `plugin.json` before publishing. |
+| Agent sessions | Still a gap | The `@jini-ai/daemon` 0.7.28 session store covers conversation and agent identity. Jenzi needs a session key that also fences model, reasoning effort and tool scope. |
+| Browser worker sandbox | Not published | Jini's sandbox Node worker is Node-only. No matching browser export runs an untrusted Fetch handler in an opaque iframe's Worker with Jenzi's CSP, MessagePort and reply caps. |
+| Credential vault schema | Still a gap | `@jini-ai/db/secrets-vault` 0.7.12 opens the vault but has no public migration to widen the fixed provider check for existing Jenzi profiles. Jenzi needs schema ownership and a compatibility migration in the vault. |
+| Admin surface host seams | Still a gap | `@jini-ai/agent-plugins/admin-surfaces` 0.7.24 `readAdminSurfaceFile({ surface, path, readFile })` is already used. The caller still supplies admission for the enabled plugin and a physical, root-contained file read, including rejection of a replaced package root. |
+| Image dimensions | Not published | `@jini-ai/core/primitives` 0.7.28 `hasPngSignature({ body })` and `hasJpegSignature({ body })` are already used. The package lacks a bounded header decoder for PNG/JPEG dimensions. |
+| Ports, desktop shutdown, path checks and chat-history migration | Already applied | Existing commits `e8045d6`, `c173d9c`, `18361bc` and `d56fabf` use the published Jini picker, shutdown, path and migration APIs. The older audit's optional SQLite connection cleanup is not an open swap row. |
+
+## Verification
+
+The root workspace was installed with the repository-pinned pnpm and lifecycle scripts disabled. No Jini package version changed. Shell `corepack pnpm exec tsrs -p tsconfig.json --noEmit` passed and resolves the changed chat and app-backend source through their workspace exports. Chat has no separate tsconfig. Scoped oxlint passed for both shell readers, the chat recorder and the app-backend member listener. Tests and builds were left to CI.
+
+## Jini gaps for jini-98
+
+- Own live tool-catalog refresh and invalidation for descriptor sources that change during a run.
+- Provide a browser trace binding and matching ingress correlation for the shell renderer relay.
+- Identify the replay release and the exact pin that it retires.
+- Allow selective CLI discovery admission before native probes and executable availability when version reporting fails.
+- Return CDP discovery response bodies for target-aware readiness.
+- Offer one bounded body reader for Node HTTP and local readable bodies.
+- Support first-claim consumption from card display with strict expiry.
+- Preserve binary stdout for bounded subprocess invocation.
+- Support owner-confirmed unverified undo, separate delete authorization and native tool receipt capture.
+- Support Jenzi's existing app index format and colocated Trash markers with async commit.
+- Allow an explicit route-scoped exception for opaque local asset origins.
+- Support early stdout/stderr piping for readiness-aware process launch.
+- Export a page-serializable secret redactor.
+- Provide per-window surface exchange delivery and cleanup.
+- Publish redact-on-write ring and rotating file sinks with bounded tail reads.
+- Export the shared font helpers and support aggregate font limits and stricter WOFF2 validation.
+- Add screen and sketch commands with revision-aware Design mutations.
+- Extend the agent-plugin controller to install and uninstall with linked refusal and refresh hooks.
+- Expose typed unsafe ZIP-entry failures before parser normalization and a bounded manifest lookup.
+- Add model, reasoning and tool-scope fences to the agent session key.
+- Provide an opaque browser Worker sandbox binding.
+- Own the provider check migration in the credential vault.
+- Supply admitted, physically contained admin surface file access.
+- Export bounded PNG and JPEG dimension readers.

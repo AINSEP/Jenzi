@@ -1,21 +1,11 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { readBoundedBody } from '@jini-ai/http-kit/node-bridge';
 import { listenTcp, type PortPlan } from './port-plan.ts';
 
 const maxBody = 64 * 1024;
 const mediaType = (value: unknown) => typeof value === 'string' && value.split(';')[0].trim().toLowerCase() === 'application/json'
   ? 'application/json' : 'text/plain';
-
-async function readBody(request: IncomingMessage) {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of request) {
-    size += chunk.length;
-    if (size > maxBody) return;
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks).toString('utf8');
-}
 
 /** A capability URL at a separate origin. The worker gets neither the URL secret nor
  * raw headers, and cannot set cookies, issue redirects or serve executable content. */
@@ -47,10 +37,13 @@ export async function openLocalListener(portPlan: PortPlan, host: string,
       'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'content-type',
     }).end();
     if (req.method !== 'GET' && req.method !== 'POST') return res.writeHead(405).end();
-    if (Number(req.headers['content-length']) > maxBody) return res.writeHead(413).end();
-    const body = await readBody(req);
-    if (body === undefined) return res.writeHead(413).end();
+    const result = await readBoundedBody({ incoming: req }, { maxBytes: maxBody });
     if (res.destroyed) return;
+    if (!result.ok) {
+      if (result.reason === 'too-large') return res.writeHead(413, { Connection: 'close' }).end();
+      return res.destroy();
+    }
+    const body = Buffer.from(result.bytes).toString('utf8');
     const requestId = randomUUID();
     pending.set(requestId, res);
     const timeout = setTimeout(fail, 8000);

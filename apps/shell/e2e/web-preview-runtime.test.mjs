@@ -110,6 +110,10 @@ test('workspace.web_logs tails redacted output only for this visible app and win
   await sibling.close();
   const other = await fx.call('apps.create', { name: 'Other site', platform: 'react' });
   const foreign = await fx.sibling(tab, '/workspace?app=' + other.id + '&tab=code');
+  // The settings response can arrive before the destination has loaded its
+  // workspace. Wait for the empty Code pane before installing the reply observer.
+  await foreign.getByRole('tabpanel', { name: 'Code', exact: true })
+    .getByText('No files yet', { exact: true }).waitFor();
   assert.deepEqual((await inspect(logs, foreign)).logs, []);
   const hidden = action(tab, 'workspace.preview_shown', input => input.visible === false);
   await tab.getByRole('tab', { name: 'Code', exact: true }).click();
