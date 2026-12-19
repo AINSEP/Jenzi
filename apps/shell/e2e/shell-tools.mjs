@@ -14,32 +14,35 @@ export function shellTools({ url, sessionHeaders }) {
   return { request, call };
 }
 
-export async function observeReply(tab) {
-  // Observe the terminal frame before Jini handles it and cancels the upstream fetch.
-  await tab.evaluate(() => {
+export async function observeReply(tab, target) {
+  const marker = 'jenzi-fixture-reply:' + target + ':';
+  const reply = tab.waitForEvent('console', {
+    predicate: message => message.type() === 'debug' && message.text().startsWith(marker),
+    timeout: 30_000,
+  }).then(message => message.text().slice(marker.length));
+  void reply.catch(() => {});
+  // Deliver the terminal frame to Playwright before the renderer can navigate
+  // or Jini can cancel the upstream fetch after seeing the same frame.
+  await tab.evaluate(marker => {
     const original = window.fetch;
-    window.__fixtureReply = new Promise((resolve, reject) => {
-      window.fetch = async (...args) => {
-        const response = await original(...args);
-        if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')
-            || typeof args[1]?.body !== 'string' || JSON.parse(args[1].body).tool !== 'agent.reply.follow') return response;
-        window.fetch = original;
-        const signal = args[1]?.signal;
-        signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
-        const decoder = new TextDecoder();
-        let text = '';
-        const body = response.body.pipeThrough(new TransformStream({
-          transform(chunk, controller) {
-            text += decoder.decode(chunk, { stream: true });
-            if (/(?:^|\n\n)event: end\n[^\n]*\n\n/.test(text)) resolve(text);
-            controller.enqueue(chunk);
-          },
-          flush() { resolve(text + decoder.decode()); },
-        }));
-        return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
-      };
-    });
-  });
+    window.fetch = async (...args) => {
+      const response = await original(...args);
+      if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')
+          || typeof args[1]?.body !== 'string' || JSON.parse(args[1].body).tool !== 'agent.reply.follow') return response;
+      window.fetch = original;
+      const decoder = new TextDecoder();
+      let text = '';
+      const body = response.body.pipeThrough(new TransformStream({
+        transform(chunk, controller) {
+          text += decoder.decode(chunk, { stream: true });
+          if (/(?:^|\n\n)event: end\n[^\n]*\n\n/.test(text)) console.debug(marker + text);
+          controller.enqueue(chunk);
+        },
+      }));
+      return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+    };
+  }, marker);
+  return { reply };
 }
 
 export function parseEvents(text) {
