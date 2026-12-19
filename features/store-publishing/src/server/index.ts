@@ -68,13 +68,20 @@ export function createStorePublishing({ host, vault, ownerId, resolve }: {
     if (action === 'review') {
       // Do not hold the app/store file lock while waiting for a human. Re-check under it before acting.
       const approval = await state.locked(async (current, save) => prepare(await plan(await refresh(current, save))));
-      const decision = await ask(approval.card);
-      if (decision !== 'confirm') throw new Error('Store action declined.');
-      return state.locked(async (current, save) => {
-        const approved = approval.claim(await plan(await refresh(current, save)), decision);
-        const result = await dispatch(approved, host, broker.open, save);
-        return (await snapshot(result)).view;
-      });
+      try {
+        const decision = await ask(approval.card);
+        return await state.locked(async (current, save) => {
+          if (decision === 'deny') {
+            approval.close();
+            throw new Error('Store action declined.');
+          }
+          const approved = approval.claim(await plan(await refresh(current, save)), decision);
+          const result = await dispatch(approved, host, broker.open, save);
+          return (await snapshot(result)).view;
+        });
+      } finally {
+        approval.close();
+      }
     }
     return state.locked(async (current, save) => {
       let next = await refresh(current, save);

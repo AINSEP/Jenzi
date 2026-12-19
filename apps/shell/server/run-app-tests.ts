@@ -1,9 +1,9 @@
 import { realpath, symlink } from 'node:fs/promises';
-import { delimiter, dirname, join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { redactSecrets } from '@jini-ai/core';
 import { execFileBuffered } from '@jini-ai/platform/shell';
 import type { AppTestOutcome, Files } from '../src/shared/contracts.ts';
-import { sanitizedAppEnv, withAppTaskStage } from './app-task-stage.ts';
+import { appNpmEnv, withAppTaskStage } from './app-task-stage.ts';
 
 type Runner = { script: string };
 
@@ -40,14 +40,13 @@ export async function runAppTests({ files, signal, root }: Input): Promise<AppTe
   return withAppTaskStage<AppTestOutcome>({ files, signal }, async cwd => {
     const deps = await dependencies(root);
     if (deps) await symlink(deps, join(cwd, 'node_modules'), 'dir');
-    // npm and the script's own commands need a PATH; it carries no secrets. Jenzi's Node comes first.
-    const path = [dirname(process.execPath), process.env.PATH ?? ''].filter(Boolean).join(delimiter);
     const result = await execFileBuffered(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['test', '--ignore-scripts', '--no-update-notifier', '--no-fund', '--no-audit'], {
-      cwd, env: { ...sanitizedAppEnv(cwd), PATH: path }, signal, timeout: 300_000, killSignal: 'SIGKILL', maxBuffer: 4 * 1024 * 1024,
+      cwd, env: appNpmEnv(cwd), signal, timeout: 300_000, killSignal: 'SIGKILL', maxBuffer: 4 * 1024 * 1024,
     });
     signal.throwIfAborted();
     if (result.ok) return { status: 'passed', message: 'Tests passed' };
-    const detail = redactSecrets({ input: (result.stderr + '\n' + result.stdout).trim().replaceAll(cwd, '<app>').replaceAll(dirname(root), '<project>') }).slice(-900);
+    const output = (result.stderr + '\n' + result.stdout).trim() || result.error?.message || '';
+    const detail = redactSecrets({ input: output.replaceAll(cwd, '<app>').replaceAll(dirname(root), '<project>') }).slice(-900);
     return { status: 'failed', message: 'Tests failed. ' + (detail || 'The runner stopped or exceeded its time or output limit.') };
   });
 }

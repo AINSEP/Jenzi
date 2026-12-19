@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { createAgentPluginsController as createOperatorAgentPluginsController } from '@jini-ai/admin/agent-plugins';
 import type { AgentPluginRow, AgentPluginsClient } from '../types.ts';
 
 export interface AgentPluginsState { rows: AgentPluginRow[]; loading: boolean; busyId: string | null; error: string }
@@ -7,46 +8,58 @@ const linkedMessage = 'This plugin is also a regular plugin. Switch it on the Pl
 const describe = (error: unknown) => (error as { code?: string })?.code === 'AGENT_PLUGIN_LINKED' ? linkedMessage
   : error instanceof Error ? error.message : 'Agent plugins could not complete that.';
 
-/** The state behind the page, with no React in it: every change reloads from the server, so a refused toggle never sticks. */
-export function createAgentPluginsController(client: AgentPluginsClient) {
-  let state: AgentPluginsState = { rows: [], loading: true, busyId: null, error: '' };
-  const listeners = new Set<() => void>();
-  const set = (patch: Partial<AgentPluginsState>) => { state = { ...state, ...patch }; listeners.forEach(listener => listener()); };
-
-  async function refresh() {
-    try { set({ rows: await client.list(), loading: false }); } catch (error) { set({ loading: false, error: describe(error) }); }
-  }
-  async function act(busyId: string | null, work: () => Promise<void>) {
-    set({ busyId, error: '' });
-    let ok = false;
-    try { await work(); ok = true; } catch (error) { set({ error: describe(error) }); }
-    await refresh();
-    set({ busyId: null });
-    return ok;
-  }
+export function createAgentPluginsController(client: AgentPluginsClient, onRefresh?: (listener: () => void) => () => void) {
+  const controller = createOperatorAgentPluginsController({
+    api: {
+      list: async () => (await client.list()).map(row => ({
+        ...row, skills: row.skills.map(({ name, summary }) => ({ name, summary: summary ?? '' })),
+      })),
+      install: ({ source }) => source.kind === 'local-folder'
+        ? client.installFolder(source.path) : client.installZip(source.name, source.bytes),
+      uninstall: ({ pluginId }) => client.uninstall(pluginId),
+      setEnabled: ({ pluginId, enabled }) => client.setEnabled(pluginId, enabled),
+    },
+    subscribeExternalRefresh: onRefresh,
+  });
   return {
-    getState: () => state,
-    subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    refresh,
-    fileError: (error: string) => set({ error }),
-    setEnabled: (id: string, enabled: boolean) => act(id, () => client.setEnabled(id, enabled)),
-    installFolder: (path: string) => act('install', () => client.installFolder(path)),
-    installZip: (name: string, bytes: Uint8Array) => act('install', () => client.installZip(name, bytes)),
-    uninstall: (id: string) => act(id, () => client.uninstall(id)),
+    ...controller,
+    subscribe: (listener: () => void) => controller.subscribe({ listener }),
+    getState(): AgentPluginsState {
+      const state = controller.getSnapshot();
+      const error = state.actionError ?? state.refreshError;
+      // The controller retains the host rows supplied by list, including the inspector's file paths.
+      return { rows: (state.plugins ?? []) as AgentPluginRow[], loading: state.loading,
+        busyId: state.busy ? 'mutation' : null, error: error == null ? '' : describe(error) };
+    },
+    installFolder: (path: string) => controller.install({ kind: 'local-folder', path }),
+    installZip: (name: string, bytes: Uint8Array) => controller.install({ kind: 'zip-upload', name, bytes }),
   };
 }
 export type AgentPluginsController = ReturnType<typeof createAgentPluginsController>;
 
-export function useAgentPlugins(client: AgentPluginsClient, onRefresh?: (listener: () => void) => () => void) {
-  const controller = useMemo(() => createAgentPluginsController(client), [client]);
-  const state = useSyncExternalStore(controller.subscribe, controller.getState);
-  useEffect(() => {
-    void controller.refresh();
-    return onRefresh?.(() => void controller.refresh());
-  }, [controller, onRefresh]);
-  return { ...state, ...controller };
-}
+const emptyState: AgentPluginsState = { rows: [], loading: true, busyId: null, error: '' };
+const getEmptySnapshot = () => null;
+const emptySubscribe = () => () => {};
 
+export function useAgentPlugins(client: AgentPluginsClient, onRefresh?: (listener: () => void) => () => void) {
+  const [controller, setController] = useState<AgentPluginsController>();
+  const [fileError, setFileError] = useState('');
+  useEffect(() => {
+    const active = createAgentPluginsController(client, onRefresh);
+    setController(active);
+    void active.refresh();
+    return () => active.dispose();
+  }, [client, onRefresh]);
+  useSyncExternalStore(controller?.subscribe ?? emptySubscribe, controller?.getSnapshot ?? getEmptySnapshot);
+  const state = controller?.getState() ?? emptyState;
+  return { ...state, error: fileError || state.error, fileError: setFileError,
+    async installFolder(path: string) { setFileError(''); return controller?.installFolder(path); },
+    async installZip(name: string, bytes: Uint8Array) { setFileError(''); return controller?.installZip(name, bytes); },
+    setEnabled(id: string, enabled: boolean) { setFileError(''); return controller?.setEnabled(id, enabled); },
+    uninstall(id: string) { setFileError(''); return controller?.uninstall(id); },
+    refresh: () => controller?.refresh(),
+  };
+}
 
 export const agentPluginTabs = [
   { id: 'installed', label: 'Installed', icon: 'stack-line' },

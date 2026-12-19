@@ -2,7 +2,7 @@ import { syncProviderFaces, PROVIDER_LINK_ACTOR } from '@jini-ai/agent-plugins/s
 import { AgentPluginError } from './errors.ts';
 import { validateAgentPluginManifest } from './manifest.ts';
 import type { AgentPluginRow, AgentPluginStore, AgentPluginsService, ProviderActivationPort } from './types.ts';
-import { maxZipBytes, readZipText, zipSizeError } from './zip.ts';
+import { withValidatedZip } from './zip.ts';
 
 export { PROVIDER_LINK_ACTOR };
 export const ownerActor = 'owner';
@@ -58,9 +58,10 @@ export function createAgentPluginsService({ store, providers, readFolderManifest
       await service.syncLinked();
     },
     async installZip(bytes) {
-      if (bytes.byteLength > maxZipBytes) throw zipSizeError();
-      assertManifest(await readZipText(bytes, 'plugin.json').catch(() => undefined));
-      await store.installZip(bytes);
+      await withValidatedZip(bytes, async archive => {
+        assertManifest(await archive.readRootManifest());
+        await store.installZip(bytes, archive);
+      });
       await service.syncLinked();
     },
     async setEnabled(pluginId, enabled) {

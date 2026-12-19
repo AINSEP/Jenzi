@@ -10,15 +10,15 @@
   },
   "scripts": { "typecheck": "tsrs --noEmit" },
   "dependencies": {
-    "@jini-ai/admin": "0.7.28",
-    "@jini-ai/agent-plugins": "0.7.24",
-    "@jini-ai/core": "0.7.28",
+    "@jini-ai/admin": "0.7.31",
+    "@jini-ai/agent-plugins": "0.7.31",
+    "@jini-ai/core": "0.7.32",
     "@jini-ai/node-adapters": "0.7.12",
-    "@jini-ai/platform": "0.7.12",
-    "@jini-ai/ui": "0.7.23",
-    "@jini-ai/ui-kit": "0.7.12",
-    "jszip": "3.10.2"
+    "@jini-ai/platform": "0.7.31",
+    "@jini-ai/ui": "0.7.31",
+    "@jini-ai/ui-kit": "0.7.32",
+    "yauzl": "3.4.0"
   },
   "peerDependencies": { "react": "19.3.0", "react-dom": "19.3.0" },
-  "devDependencies": { "@types/node": "22.20.1", "@types/react": "19.2.2", "react": "19.3.0", "typescript": "5.9.3" }
+  "devDependencies": { "jszip": "3.10.2", "@types/yauzl": "3.4.0", "@types/node": "22.20.1", "@types/react": "19.2.2", "react": "19.3.0", "typescript": "5.9.3" }
 }

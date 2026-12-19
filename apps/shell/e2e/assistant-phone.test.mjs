@@ -17,6 +17,20 @@ import { useFixturePorts } from './sandbox-shell.mjs';
 const toolId = 'workspace.phone_qr';
 const step = action => ({ toolId, input: { action } });
 
+test('the assistant gets a next step when a new app cannot share a phone QR', { timeout: 95_000 }, async t => {
+  const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+  const expo = await fx.call('apps.create', { name: 'New phone app', platform: 'expo' });
+  const web = await fx.call('apps.create', { name: 'New web app', platform: 'react' });
+  const phoneTurn = await fx.turn([step('start')], expo.id);
+  const phone = toolOutput(phoneTurn.results[0], toolId);
+  assert.equal(phone.status, 'sdk-required');
+  assert.match(phone.message, /owner.*Phone preview.*approve.*SDK/i);
+  const webTurn = await fx.turn([step('start')], web.id);
+  const result = webTurn.results[0];
+  assert.equal(result.isError, true);
+  assert.match(JSON.stringify(result.content), /Web Preview.*mobile face/i);
+});
+
 // Only the Expo executable is a fixture. Record what the real runner launched and
 // which native bundles it fetched, independently of the assistant's status reply.
 const metro = log => `

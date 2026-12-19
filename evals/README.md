@@ -88,3 +88,29 @@ Add scenarios as JSON with a positive `budget.codex` in seconds per turn, unique
 Only discovery is available for this case. Run `node evals/run.mjs --dry-run --scenario evals/scenarios/ship-web-pages.json` to inspect the release seed and checks. CI verifies discovery and the offline simulator. The live runner refuses this scenario before login or model dispatch until the Jini target verifies project ownership both at creation and at upload.
 
 Once that prerequisite is met, use an isolated owner profile and a disposable Cloudflare project. Save the Cloudflare token in Secrets for the selected app. Request publication in chat and review the exact release card yourself. The harness cannot approve publication. It checks the scoped tool trace and unchanged source, matches the reviewed request to the app journal and production deployment, then uses a fresh unauthenticated browser to verify the compiled proof and add a note. Discovery and a simulated upload cannot establish live production behavior.
+
+## Shared-session suites
+
+A suite contains 15–30 ordered multi-turn cases. It starts one disposable Jenzi
+profile, one shell and one Chromium process. Each case gets an isolated browser
+context in that process. Between cases Jenzi stops outstanding replies, cancels
+approval cards, closes preview leases, deletes chats and empties the disposable profile’s apps and Trash.
+The runner checks the shell for leftover apps, chats, runs, approvals and
+previews before dispatch. A failed reset fails that case, records the leftover
+state and tries the reset again before moving on.
+
+Print the plan without starting Jenzi or Chromium:
+
+```sh
+node evals/run.mjs --suite evals/suites/one-session.json --headless --dry-run
+```
+
+For an authorized live suite, drop `--dry-run`. GitHub Actions runs the
+engine-free selftest. Live suites use the owner’s Codex CLI on macOS and are
+disabled in CI. Each run writes its usual private per-case evidence plus
+`suite-summary.md` with status, time and attempted turns for every case.
+
+Codex Cloud selects Jini's external driver with `JINI_EXTERNAL_DRIVER=1` and
+uses headless Chromium. The pinned Jini package currently lacks the adapter and
+`jini-driver` CLI, so the runner stops before opening the live session. Dry runs
+show the selected runtime and the cases excluded on Linux.

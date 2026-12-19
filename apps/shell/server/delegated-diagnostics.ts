@@ -8,7 +8,10 @@ const reference = { type: 'string', description: 'The complete ERR reference pri
 export const incidentTool = {
   ...logs,
   description: 'Read redacted incidents. Search by contains (text) or a complete reference (also called errorReference). ' +
+    'Set level for minimum severity (debug, info, warn, error), sinceIso for an ISO-8601 date-time, and limit for the newest matching entries. ' +
+    'If capturing is false, an empty result does not establish that there were no incidents. ' +
     'In app chat only the active app is visible. Lobby chat can read the whole installation. Read-only.',
+  inputExample: { level: 'error', limit: 20 },
   inputSchema: { ...logs.inputSchema, properties: { ...logs.inputSchema.properties, reference, errorReference: reference } },
 };
 

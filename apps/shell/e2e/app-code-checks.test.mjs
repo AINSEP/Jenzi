@@ -31,6 +31,24 @@ async function clickTool(page, fx, name, tool) {
   return result;
 }
 
+test('the assistant is told to save source before checking a newly created workspace',
+  { timeout: 95_000 }, async t => {
+    const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
+    for (const platform of ['expo', 'react']) {
+      const { id } = await fx.call('apps.create', { name: 'Empty ' + platform, platform });
+      const read = () => fx.call('workspace.read_source', { id });
+      const source = await read();
+      assert.deepEqual(source.files, {});
+      const { results } = await fx.turn([{ toolId, input: {}, read: true }], id);
+      assert.deepEqual(toolOutput(results[0], toolId), {
+        ok: false,
+        revision: source.revision.revisionId,
+        output: 'Save some source code first.',
+      });
+      assert.deepEqual(await read(), source);
+    }
+  });
+
 test('new app code checks run on the saved revision in the workspace, delegated tool and exported application',
   { timeout: 220_000 }, async t => {
     const fx = await actionFixture(t, { sandbox: true, selectFixtureModel: true });
