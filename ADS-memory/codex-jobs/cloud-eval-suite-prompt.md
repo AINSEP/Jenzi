@@ -13,7 +13,7 @@ Run the Linux headless suite with the external driver enabled:
 
 ```sh
 PLAYWRIGHT_BROWSERS_PATH=/workspace/.jenzi-playwright JINI_EXTERNAL_DRIVER=1 \
-  node evals/run.mjs --suite evals/scenarios/one-session.json --headless
+  node evals/run.mjs --suite evals/suites/one-session.json --headless
 ```
 
 Keep the suite process alive while you use the installed `jini-driver` CLI

@@ -102,7 +102,7 @@ state and tries the reset again before moving on.
 Print the plan without starting Jenzi or Chromium:
 
 ```sh
-node evals/run.mjs --suite evals/scenarios/one-session.json --headless --dry-run
+node evals/run.mjs --suite evals/suites/one-session.json --headless --dry-run
 ```
 
 For an authorized live suite, drop `--dry-run`. GitHub Actions runs the
