@@ -104,7 +104,7 @@ async function journey(t, github) {
     };
     let launches = 0;
     let windowId;
-    async function turn(message, expectedContext, orderedTools, destination, review, pageAfterTurn) {
+    async function turn(message, expectedContext, orderedTools, destination, review) {
       assert.equal(caller.url(), fx.url + expectedContext.route);
       const steps = [context, ...orderedTools];
       const pending = fx.send(caller, steps, message);
@@ -146,9 +146,7 @@ async function journey(t, github) {
       const link = landing && orderedTools.some(step => step.toolId === 'apps.open');
       assert.deepEqual(navigation.map(({ data }) => data), landing && !link ? [{ type: 'navigate', route: landing, actor: 'agent' }] : []);
       if (link) {
-        const original = fx.url + (pageAfterTurn ? pageAfterTurn(results) : expectedContext.route);
-        if (pageAfterTurn) await caller.waitForURL(original, wait);
-        await followAppLink(caller, events, original, landing);
+        await followAppLink(caller, events, fx.url + expectedContext.route, landing);
       } else if (landing) {
         assert.deepEqual(events.at(-2), navigation[0], 'Navigate once, immediately before the terminal event');
         assert.equal(events.at(-1).kind, 'end');
@@ -239,9 +237,6 @@ test('Dashboard → Design → Workspace → Secrets reviews and pushes only the
     assert.deepEqual([landing.appId, landing.boardId, landing.screenId, landing.selection, landing.route],
       [id, board.id, screen.id, { type: 'screen', id: screen.id }, selected]);
     return selected;
-  }, undefined, () => {
-    // The Design page polls for boards and opens its first board independently of the assistant link.
-    return designRoute(id, board.id);
   });
   await selectedDesign(caller, id, board, screen);
   workspace = '/workspace?app=' + id + '&tab=preview';
