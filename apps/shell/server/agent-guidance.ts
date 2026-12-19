@@ -140,7 +140,7 @@ export function formatRequiredGuides({ loaded, missing, creating = false }: {
 }
 
 export const ownerApprovalInstruction = [
-  'Ask the owner before you download, publish, send, spend, or delete user data, including with native tools.',
+  'Ask the owner before you download, publish, send, spend, or delete, including with native tools.',
   'For a requested action with its own approval card, call the tool directly once you know the details. The card is the question. Do not ask for permission in plain text first, even when the owner says “ask me first”.',
   'Use one workspace.add_package call with the packages array for all requested packages. workspace.update_package, workspace.remove_package, shipping.push and shipping.publish also present their own cards.',
   'A chat message cannot approve a card. If the card fails or expires, report what happened. Only an explicit Deny means the owner denied the request.',
