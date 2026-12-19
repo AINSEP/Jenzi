@@ -1,8 +1,12 @@
 import { readdirSync, realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { join, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { opencodeEvalModel } from '../../features/chat/src/contract.ts';
+
+const shellRequire = createRequire(new URL('../../apps/shell/package.json', import.meta.url));
+const { pathContains } = shellRequire('@jini-ai/core/primitives');
 
 const [provider, model] = opencodeEvalModel.split('/');
 
@@ -130,6 +134,17 @@ function finiteEpochMs(value) {
 export function verifyReceiptRows({ rows, nativeSessionId, runInterval, shutdownConfirmed,
   provider: expectedProvider = opencodeSubqIdentity.provider, model: expectedModel = opencodeSubqIdentity.model,
   toleranceMs = 60_000 }) {
+  const interval = receiptInterval({ shutdownConfirmed, nativeSessionId, runInterval, toleranceMs });
+  const { assistants, byId } = receiptSessionRows(rows, nativeSessionId);
+  verifyReceiptParents({ assistants, byId, interval, expectedProvider, expectedModel });
+  const messages = assistants.map(row => receiptMessage(row, byId.get(row.parentId), interval));
+  verifyReceiptStop(messages);
+  return { assistants: assistants.length, linkedUserMessages: assistants.length, userParents: 1,
+    observedOutput: messages.filter(message => message.output > 0).length,
+    provider: expectedProvider, model: expectedModel, pass: true };
+}
+
+function receiptInterval({ shutdownConfirmed, nativeSessionId, runInterval, toleranceMs }) {
   if (!shutdownConfirmed) {
     throw new ReceiptError('unproven_shutdown', 'Native child termination was not confirmed before the receipt read.');
   }
@@ -140,6 +155,10 @@ export function verifyReceiptRows({ rows, nativeSessionId, runInterval, shutdown
   if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) {
     throw new ReceiptError('missing_run_interval', 'The current Jenzi run interval was not captured.');
   }
+  return { lower: start - toleranceMs, upper: end + toleranceMs };
+}
+
+function receiptSessionRows(rows, nativeSessionId) {
   const sessionRows = rows.filter(row => row.sessionId === nativeSessionId);
   const byId = new Map();
   for (const row of sessionRows) {
@@ -153,58 +172,66 @@ export function verifyReceiptRows({ rows, nativeSessionId, runInterval, shutdown
   }
   const assistants = sessionRows.filter(row => row.role === 'assistant');
   if (!assistants.length) throw new ReceiptError('zero_assistant_rows', 'No assistant message rows in the exact native session.');
-  const users = sessionRows.filter(row => row.role === 'user');
+  return { assistants, byId };
+}
+
+function verifyReceiptParents({ assistants, byId, interval, expectedProvider, expectedModel }) {
+  const users = [...byId.values()].filter(row => row.role === 'user');
   const parents = new Set();
-  let linked = 0;
   for (const row of assistants) {
-    const parent = row.parentId && byId.get(row.parentId);
-    if (!parent || parent.role !== 'user' || parent.sessionId !== nativeSessionId) {
+    const parent = byId.get(row.parentId);
+    if (parent?.role !== 'user') {
       throw new ReceiptError('unlinked_parent', 'An assistant row has no user parent in the exact native session.');
     }
     parents.add(parent.id);
-    linked++;
     const at = toEpochMs(parent.createdAt);
-    if (at === undefined || at < start - toleranceMs || at > end + toleranceMs) {
+    if (at === undefined || !inReceiptInterval(at, interval)) {
       throw new ReceiptError('parent_outside_run_interval', 'The user parent is outside the current run interval.');
     }
     if (row.providerId !== expectedProvider || row.modelId !== expectedModel) {
       throw new ReceiptError('model_identity_mismatch', 'The receipt provider or model differs from the reviewed selection.');
     }
   }
-  // One submitted prompt means one user parent. Several parents are ambiguous.
   if (users.length !== 1 || parents.size !== 1) {
     throw new ReceiptError('ambiguous_user_parent', 'Expected one user parent, found ' + parents.size + '.');
   }
-  const messages = [];
-  let observedOutput = 0;
-  for (const row of assistants) {
-    const created = finiteEpochMs(row.createdAt);
-    const parentAt = finiteEpochMs(byId.get(row.parentId).createdAt);
-    if (created === undefined || parentAt === undefined || created < parentAt) {
-      throw new ReceiptError('invalid_message_time', 'An assistant row has an unparseable or reversed creation time.');
-    }
-    if (row.completedAt === null || row.completedAt === undefined) {
-      throw new ReceiptError('incomplete_message', 'An assistant row has no completion timestamp.');
-    }
-    const completed = finiteEpochMs(row.completedAt);
-    if (completed === undefined || completed < created) {
-      throw new ReceiptError('invalid_message_time', 'An assistant row has a malformed or reversed completion timestamp.');
-    }
-    if (created < start - toleranceMs || created > end + toleranceMs
-      || completed < start - toleranceMs || completed > end + toleranceMs) {
-      throw new ReceiptError('message_outside_run_interval', 'An assistant message is outside the current run interval.');
-    }
-    const finish = row.finish === 'stop' || row.finish === 'tool-calls' ? row.finish : undefined;
-    if (finish === undefined) {
-      throw new ReceiptError('incomplete_message', 'An assistant row has no recognized completion state.');
-    }
-    const output = row.outputTokens;
-    if (!Number.isInteger(output) || output < 0) {
-      throw new ReceiptError('invalid_output_tokens', 'An assistant row has malformed output token metadata.');
-    }
-    if (output > 0) observedOutput++;
-    messages.push({ created, completed, finish, output });
+}
+
+function inReceiptInterval(time, interval) {
+  return time >= interval.lower && time <= interval.upper;
+}
+
+function receiptTimes(row, parent, interval) {
+  const created = finiteEpochMs(row.createdAt);
+  const parentAt = finiteEpochMs(parent.createdAt);
+  if (created === undefined || parentAt === undefined || created < parentAt) {
+    throw new ReceiptError('invalid_message_time', 'An assistant row has an unparseable or reversed creation time.');
   }
+  if (row.completedAt === null || row.completedAt === undefined) {
+    throw new ReceiptError('incomplete_message', 'An assistant row has no completion timestamp.');
+  }
+  const completed = finiteEpochMs(row.completedAt);
+  if (completed === undefined || completed < created) {
+    throw new ReceiptError('invalid_message_time', 'An assistant row has a malformed or reversed completion timestamp.');
+  }
+  if (!inReceiptInterval(created, interval) || !inReceiptInterval(completed, interval)) {
+    throw new ReceiptError('message_outside_run_interval', 'An assistant message is outside the current run interval.');
+  }
+  return { created, completed };
+}
+
+function receiptMessage(row, parent, interval) {
+  const times = receiptTimes(row, parent, interval);
+  if (row.finish !== 'stop' && row.finish !== 'tool-calls') {
+    throw new ReceiptError('incomplete_message', 'An assistant row has no recognized completion state.');
+  }
+  if (!Number.isInteger(row.outputTokens) || row.outputTokens < 0) {
+    throw new ReceiptError('invalid_output_tokens', 'An assistant row has malformed output token metadata.');
+  }
+  return { ...times, finish: row.finish, output: row.outputTokens };
+}
+
+function verifyReceiptStop(messages) {
   const stops = messages.filter(message => message.finish === 'stop');
   if (!stops.length) throw new ReceiptError('missing_terminal_stop', 'No completed assistant stop was recorded.');
   if (stops.length > 1) throw new ReceiptError('ambiguous_terminal_stop', 'More than one assistant stop was recorded.');
@@ -219,8 +246,6 @@ export function verifyReceiptRows({ rows, nativeSessionId, runInterval, shutdown
     }
   }
   if (stop.output <= 0) throw new ReceiptError('zero_positive_output', 'No assistant row has positive output tokens.');
-  return { assistants: assistants.length, linkedUserMessages: linked, userParents: parents.size,
-    observedOutput, provider: expectedProvider, model: expectedModel, pass: true };
 }
 
 /**
@@ -234,14 +259,10 @@ export function findReceiptDatabase(dataRoot) {
   catch { throw new ReceiptError('missing_isolated_db', 'The isolated OpenCode data root does not exist.'); }
   const found = new Set();
   for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile() || !/\.(?:db|sqlite|sqlite3)$/i.test(entry.name) || /-(?:wal|shm)$/i.test(entry.name)) continue;
+    if (!isDatabaseEntry(entry)) continue;
     const path = join(entry.parentPath ?? entry.path, entry.name);
-    let resolved;
-    try { resolved = realpathSync(path); }
-    catch { throw new ReceiptError('missing_isolated_db', 'An OpenCode database disappeared during the receipt lookup.'); }
-    if (resolved !== root && !resolved.startsWith(root + sep)) {
-      throw new ReceiptError('db_path_outside_profile', 'An OpenCode database resolves outside the isolated data root.');
-    }
+    const resolved = resolveReceiptPath(path, 'An OpenCode database disappeared during the receipt lookup.');
+    assertReceiptPath(root, resolved);
     found.add(resolved);
   }
   if (!found.size) throw new ReceiptError('missing_isolated_db', 'No OpenCode database exists in the isolated data root.');
@@ -249,17 +270,27 @@ export function findReceiptDatabase(dataRoot) {
   return [...found][0];
 }
 
+function isDatabaseEntry(entry) {
+  return entry.isFile() && /\.(?:db|sqlite|sqlite3)$/i.test(entry.name) && !/-(?:wal|shm)$/i.test(entry.name);
+}
+
+function resolveReceiptPath(path, failure) {
+  try { return realpathSync(path); }
+  catch { throw new ReceiptError('missing_isolated_db', failure); }
+}
+
+function assertReceiptPath(root, target) {
+  if (!pathContains({ root, target }, { separator: sep, caseSensitive: true })) {
+    throw new ReceiptError('db_path_outside_profile', 'An OpenCode database resolves outside the isolated data root.');
+  }
+}
+
 /** Resolve an explicitly named database and require it to stay inside the data root. */
 export function containedReceiptDatabase({ dataRoot, dbPath }) {
-  let root, resolved;
-  try { root = realpathSync(dataRoot); }
-  catch { throw new ReceiptError('missing_isolated_db', 'The isolated OpenCode data root does not exist.'); }
-  try { resolved = realpathSync(dbPath); }
-  catch { throw new ReceiptError('missing_isolated_db', 'The named OpenCode database does not exist.'); }
-  if (resolved !== root && !resolved.startsWith(root + sep)) {
-    throw new ReceiptError('db_path_outside_profile', 'The named OpenCode database resolves outside the isolated data root.');
-  }
-  return resolved;
+  const root = resolveReceiptPath(dataRoot, 'The isolated OpenCode data root does not exist.');
+  const target = resolveReceiptPath(dbPath, 'The named OpenCode database does not exist.');
+  assertReceiptPath(root, target);
+  return target;
 }
 
 /**
@@ -286,14 +317,17 @@ export function readOpenCodeReceipt({ dataRoot, dbPath, nativeSessionId, runInte
  * inferred from a model, run or suffix.
  */
 export function sessionIdFromEvents(events = []) {
-  const found = new Set();
-  for (const event of events) {
-    const data = event?.data ?? event;
-    if (!data || typeof data !== 'object') continue;
-    const id = data.sessionId ?? data.session_id ?? data.sessionID ?? data.sessionRef ?? data.session_ref;
-    if (typeof id === 'string' && nativeSessionPattern.test(id.trim())) found.add(id.trim());
-  }
-  return found.size === 1 ? [...found][0] : undefined;
+  const found = new Set(events.flatMap(eventSessionIds));
+  if (found.size > 1) throw new ReceiptError('conflicting_session_events', 'The receipt events disagree on the native session.');
+  return [...found][0];
+}
+
+function eventSessionIds(event) {
+  const data = event?.data ?? event;
+  if (!data || typeof data !== 'object') return [];
+  return ['sessionId', 'session_id', 'sessionID', 'sessionRef', 'session_ref']
+    .map(key => typeof data[key] === 'string' ? data[key].trim() : '')
+    .filter(id => nativeSessionPattern.test(id));
 }
 
 /**
@@ -302,16 +336,31 @@ export function sessionIdFromEvents(events = []) {
  * ambiguous store returns undefined.
  */
 export async function boundSessionId({ profile, conversationId }) {
-  if (!profile || !conversationId) return undefined;
+  const matches = await readBoundSessionIds({ profile, conversationId });
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+async function readBoundSessionIds({ profile, conversationId }) {
+  if (!profile || !conversationId) return [];
   const raw = await readFile(join(profile, 'agent', 'agent-sessions.json'), 'utf8').catch(error => {
     if (error?.code === 'ENOENT') return undefined;
     throw error;
   });
-  if (!raw) return undefined;
+  if (!raw) return [];
   let rows;
-  try { rows = JSON.parse(raw); } catch { return undefined; }
-  if (!Array.isArray(rows)) return undefined;
-  const matches = rows.filter(row => row?.conversationId === conversationId
-    && typeof row.sessionId === 'string' && nativeSessionPattern.test(row.sessionId));
-  return matches.length === 1 ? matches[0].sessionId : undefined;
+  try { rows = JSON.parse(raw); } catch { return []; }
+  if (!Array.isArray(rows)) return [];
+  return rows.filter(row => row?.conversationId === conversationId
+    && typeof row.sessionId === 'string' && nativeSessionPattern.test(row.sessionId)).map(row => row.sessionId);
+}
+
+export async function resolveReceiptSession({ profile, conversationId, events }) {
+  const event = sessionIdFromEvents(events);
+  const matches = await readBoundSessionIds({ profile, conversationId });
+  if (matches.length > 1) throw new ReceiptError('ambiguous_session_binding', 'The conversation has multiple native session bindings.');
+  const [bound] = matches;
+  if (event && bound && event !== bound) {
+    throw new ReceiptError('session_binding_mismatch', 'The event and stored binding disagree on the native session.');
+  }
+  return event ?? bound;
 }

@@ -4,7 +4,7 @@ import { watchdogDisposition } from '../../features/chat/src/server/native-clean
 import { canonicalLeaseApp, verifyCanonicalLease } from './subq-lock.mjs';
 import { assertOpenCodePlan } from './opencode-plan.js';
 import { planSelections, preferredModels } from './engine-plan.mjs';
-import { boundSessionId, readOpenCodeReceipt, ReceiptError, sessionIdFromEvents } from './opencode-receipt.mjs';
+import { readOpenCodeReceipt, ReceiptError, resolveReceiptSession } from './opencode-receipt.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -67,12 +67,9 @@ export async function exercise(context) {
       const last = turns.at(-1);
       result.evidence.push('Spawn · OpenCode turn settled with its native child joined');
       const conversationId = (last.input?.id ?? 'jenzi') + '/' + last.input?.threadId;
-      const nativeSessionId = sessionIdFromEvents(last.events)
-        ?? await boundSessionId({ profile: context.profile, conversationId });
-      assert.ok(nativeSessionId, 'missing_native_session_id: the run did not expose an exact OpenCode session ID');
-      assert.ok(Number.isFinite(last.startedAt) && Number.isFinite(last.endedAt),
-        'missing_run_interval: the run start and end were not captured');
       try {
+        const nativeSessionId = await resolveReceiptSession({ events: last.events, profile: context.profile, conversationId });
+        if (!nativeSessionId) throw new ReceiptError('missing_native_session_id', 'The run did not expose an exact OpenCode session ID.');
         // sendTurn resolved only after the attempt joined its child, so the DB
         // is read after confirmed native exit.
         const receipt = readOpenCodeReceipt({ dataRoot: join(context.profile, 'opencode-data'),

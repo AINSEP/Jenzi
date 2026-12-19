@@ -1003,3 +1003,20 @@ test('scratch removal waits for confirmed shell drain after a deadline', async t
   assert.match(errors[0], /page failed/);
   assert.match(errors[1], /Shell shutdown exceeded 20s/);
 });
+
+test('receipt evidence resolves a single consistent session', async t => {
+  const receipts = await import('./opencode-receipt.mjs');
+  const { sessionIdFromEvents, resolveReceiptSession } = receipts;
+  const events = (...ids) => ids.map(sessionId => ({ data: { sessionId } }));
+  assert.throws(() => sessionIdFromEvents(events('ses_first', 'ses_second')), /conflicting_session_events/);
+  const profile = await mkdtemp(join(tmpdir(), 'jenzi-receipt-session-'));
+  t.after(() => rm(profile, { recursive: true, force: true }));
+  await mkdir(join(profile, 'agent'));
+  await writeFile(join(profile, 'agent', 'agent-sessions.json'), JSON.stringify([
+    { conversationId: 'fixture/conversation', sessionId: 'ses_bound' },
+  ]));
+  const binding = { profile, conversationId: 'fixture/conversation' };
+  assert.equal(await resolveReceiptSession({ ...binding, events: [] }), 'ses_bound');
+  assert.equal(await resolveReceiptSession({ ...binding, events: events('ses_bound') }), 'ses_bound');
+  await assert.rejects(resolveReceiptSession({ ...binding, events: events('ses_other') }), /session_binding_mismatch/);
+});
