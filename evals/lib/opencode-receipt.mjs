@@ -168,8 +168,7 @@ export function verifyReceiptRows({ rows, nativeSessionId, runInterval, shutdown
       throw new ReceiptError('parent_outside_run_interval', 'The user parent is outside the current run interval.');
     }
     if (row.providerId !== expectedProvider || row.modelId !== expectedModel) {
-      throw new ReceiptError('model_identity_mismatch', 'Observed '
-        + (row.providerId ?? '(none)') + '/' + (row.modelId ?? '(none)') + '.');
+      throw new ReceiptError('model_identity_mismatch', 'The receipt provider or model differs from the reviewed selection.');
     }
   }
   // One submitted prompt means one user parent. Several parents are ambiguous.
@@ -232,21 +231,21 @@ export function findReceiptDatabase(dataRoot) {
   if (!dataRoot) throw new ReceiptError('missing_isolated_db', 'No isolated OpenCode data root was provided.');
   let root;
   try { root = realpathSync(dataRoot); }
-  catch { throw new ReceiptError('missing_isolated_db', 'The isolated OpenCode data root does not exist: ' + dataRoot); }
+  catch { throw new ReceiptError('missing_isolated_db', 'The isolated OpenCode data root does not exist.'); }
   const found = new Set();
   for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile() || !/\.(?:db|sqlite|sqlite3)$/i.test(entry.name) || /-(?:wal|shm)$/i.test(entry.name)) continue;
     const path = join(entry.parentPath ?? entry.path, entry.name);
     let resolved;
     try { resolved = realpathSync(path); }
-    catch { throw new ReceiptError('missing_isolated_db', 'An OpenCode database disappeared while scanning ' + root + '.'); }
+    catch { throw new ReceiptError('missing_isolated_db', 'An OpenCode database disappeared during the receipt lookup.'); }
     if (resolved !== root && !resolved.startsWith(root + sep)) {
       throw new ReceiptError('db_path_outside_profile', 'An OpenCode database resolves outside the isolated data root.');
     }
     found.add(resolved);
   }
-  if (!found.size) throw new ReceiptError('missing_isolated_db', 'No OpenCode database exists under ' + root + '.');
-  if (found.size > 1) throw new ReceiptError('schema_mismatch', 'More than one OpenCode database exists under ' + root + '.');
+  if (!found.size) throw new ReceiptError('missing_isolated_db', 'No OpenCode database exists in the isolated data root.');
+  if (found.size > 1) throw new ReceiptError('schema_mismatch', 'More than one OpenCode database exists in the isolated data root.');
   return [...found][0];
 }
 

@@ -5,7 +5,7 @@ import { addItem, currentWeb, requireHandset, verifyAddedPhone, verifyLanding } 
 import { readFile, readdir } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
-import { assertPlainExpoUrl, assertQrPort, nativeHeaders, openManifest, readQr } from '../../apps/shell/e2e/phone-preview.mjs';
+import { assertPlainExpoUrl, assertQrPort, nativeHeaders, openManifest, readQr, sanitizePhoneDiagnostic } from '../../apps/shell/e2e/phone-preview.mjs';
 import { checkGuidance } from './guidance.mjs';
 import { approvePhoneSdk } from './phone-setup.mjs';
 import { repairAction } from '../../apps/shell/e2e/fixtures/preview-repair.mjs';
@@ -70,18 +70,7 @@ const phonePanel = page => page.getByRole('region', { name: 'Real phone preview'
 // Metro has a 55s startup budget followed by 180s for the two real bundles.
 const phoneTimeoutMs = 55_000 + 180_000 + 5_000;
 
-/**
- * Keep phone failure text short, local and free of QR, URL or credential material.
- * Metro and the panel can echo a dev-server URL or token in their error text.
- */
-export function sanitizePhoneDiagnostic(text, max = 400) {
-  // Bound the input before pattern work: panel text is untrusted and can be long.
-  return String(text ?? '').slice(0, 4000)
-    .replace(/exp:\/\/\S+/gi, 'exp://[redacted]')
-    .replace(/https?:\/\/\S+/gi, '[redacted URL]')
-    .replace(/\b(?:sk|pk|api|key|token)[-_]?[A-Za-z0-9]{8,}\b/gi, '[redacted]')
-    .replace(/\s+/g, ' ').trim().slice(0, max);
-}
+export { sanitizePhoneDiagnostic };
 
 /**
  * Read the visible terminal state the phone panel already renders.
@@ -92,8 +81,8 @@ async function phonePanelState(panel) {
   const alert = await texts(panel.getByRole('alert'));
   return {
     checkedRevision: await panel.getAttribute('data-checked-revision').catch(() => null),
-    alert: alert.join(' '),
-    status: (await texts(panel.getByRole('status'))).join(' '),
+    alert: sanitizePhoneDiagnostic(alert.join(' ')),
+    status: sanitizePhoneDiagnostic((await texts(panel.getByRole('status'))).join(' ')),
     buttons: (await texts(panel.getByRole('button'))).map(text => sanitizePhoneDiagnostic(text, 80)),
     qr: await panel.getByRole('img').count().catch(() => 0),
     sdkApprovalHint: await panel.getByText('Approve the Expo download first.').count().catch(() => 0) > 0,
@@ -106,13 +95,13 @@ async function phonePanelState(panel) {
  * action is reported as pre-existing, never as this action's failure.
  */
 export function phonePanelEvidence({ expected, before, after, label }) {
-  const lines = [`${label}: expected revision ${expected ?? '(none)'}, actual ${after.checkedRevision ?? '(none)'}`];
+  const lines = [`${label}: expected revision ${sanitizePhoneDiagnostic(expected ?? '(none)', 100)}, actual ${sanitizePhoneDiagnostic(after.checkedRevision ?? '(none)', 100)}`];
   if (after.alert && after.alert !== before.alert) lines.push(`alert now: ${after.alert}`);
   else if (after.alert) lines.push(`alert (pre-existing): ${after.alert}`);
   if (after.status) lines.push(`status: ${after.status}`);
   if (after.sdkApprovalHint) lines.push('SDK approval: required (the panel still asks for the Expo download)');
   if (after.qr) lines.push('QR: shown');
-  if (after.buttons.length) lines.push(`buttons: ${after.buttons.join(' | ')}`);
+  if (after.buttons.length) lines.push(`buttons: ${sanitizePhoneDiagnostic(after.buttons.join(' | '))}`);
   return lines.join('; ');
 }
 
@@ -120,7 +109,7 @@ async function withPhoneDiagnostics({ panel, expected, before, label, work }) {
   try { return await work(); }
   catch (error) {
     const after = await phonePanelState(panel).catch(() => ({ alert: '', buttons: [] }));
-    throw new Error(phonePanelEvidence({ expected, before, after, label }) + ' · ' + sanitizePhoneDiagnostic(error.message, 240));
+    throw new Error('PHONE_PANEL_WAIT: ' + phonePanelEvidence({ expected, before, after, label }) + ' · ' + sanitizePhoneDiagnostic(error.message, 240));
   }
 }
 
@@ -158,7 +147,8 @@ export async function checkedPanel(page, revision, { prompted, restart, recovere
     }, { expected: revision, previous: before.alert }, timeout);
   } });
   const after = await phonePanelState(panel);
-  assert.equal(after.checkedRevision, revision, phonePanelEvidence({ expected: revision, before, after, label: 'checked revision wait' }));
+  assert.ok(after.checkedRevision === revision,
+    'PHONE_PANEL_REVISION: ' + phonePanelEvidence({ expected: revision, before, after, label: 'checked revision wait' }));
 }
 
 export async function readyPhone({ page, result, item, url }, source, options) {

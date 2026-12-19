@@ -1,4 +1,17 @@
 import assert from 'node:assert/strict';
+import { redactSecrets } from '@jini-ai/core/redaction';
+
+const phoneAlertPatterns = [
+  { name: 'phone_url', regex: /\b(?:exp|https?):\/\/\S+/gi },
+  { name: 'phone_token', regex: /\b(?:sk|pk|api|key|token)[-_]?[A-Za-z0-9]{8,}\b/gi },
+];
+
+// jini-first: glue — bound the phone panel's diagnostics and mask preview URLs.
+export function sanitizePhoneDiagnostic(text, max = 400) {
+  const input = String(text ?? '').slice(0, 4000);
+  return redactSecrets({ input }, { extraPatterns: phoneAlertPatterns })
+    .replace(/\s+/g, ' ').trim().slice(0, max);
+}
 
 export const nativeHeaders = (platform) => ({
   'expo-platform': platform, 'expo-protocol-version': '0', accept: 'application/expo+json, application/json',
@@ -23,16 +36,16 @@ export async function readQr(page, timeout = 65_000) {
     while (watching) {
       const texts = await failure.allInnerTexts().catch(() => []);
       const appeared = texts.find(text => texts.filter(x => x === text).length > (counts[text] ?? 0));
-      if (appeared) assert.fail(appeared);
+      if (appeared) throw new Error('PHONE_QR_ALERT: ' + sanitizePhoneDiagnostic(appeared));
       await new Promise(resolve => setTimeout(resolve, 100));
     }
   })();
   try {
     await Promise.race([canvas.waitFor({ timeout }), currentFailure]).catch(error => {
-      if (previous.length && /Timeout .* exceeded/.test(error.message)) {
-        error.message += ' · alert (pre-existing): ' + previous.join(' ');
-      }
-      throw error;
+      if (error.message.startsWith('PHONE_QR_ALERT:')) throw error;
+      const retained = sanitizePhoneDiagnostic(previous.join(' '));
+      const detail = retained ? ' · alert (pre-existing): ' + retained : '';
+      throw new Error('PHONE_QR_WAIT: ' + sanitizePhoneDiagnostic(error.message, 240) + detail);
     });
   } finally { watching = false; }
   const { width, height, data } = await canvas.evaluate((node) => ({

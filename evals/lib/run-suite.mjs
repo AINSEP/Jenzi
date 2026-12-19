@@ -4,7 +4,7 @@ import { watchdogDisposition } from '../../features/chat/src/server/native-clean
 import { canonicalLeaseApp, verifyCanonicalLease } from './subq-lock.mjs';
 import { assertOpenCodePlan } from './opencode-plan.js';
 import { planSelections, preferredModels } from './engine-plan.mjs';
-import { boundSessionId, readOpenCodeReceipt, sessionIdFromEvents } from './opencode-receipt.mjs';
+import { boundSessionId, readOpenCodeReceipt, ReceiptError, sessionIdFromEvents } from './opencode-receipt.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -83,8 +83,10 @@ export async function exercise(context) {
           + receipt.provider + '/' + receipt.model);
       } catch (error) {
         // Keep the independent app behavior observable even when the receipt is not.
-        result.receiptError = error.message;
-        result.evidence.push('Model receipt · ' + (error.code ?? 'failed'));
+        const failure = error instanceof ReceiptError ? error
+          : new ReceiptError('receipt_unavailable', 'The OpenCode model receipt could not be read.');
+        result.receiptError = failure.message;
+        result.evidence.push('Model receipt · ' + failure.code);
       }
     }
     if (item.checks.includes('added-phone') && turns.length === 1) before = await captureOriginalWeb(context, turns[0]);

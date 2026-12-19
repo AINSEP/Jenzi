@@ -4,7 +4,7 @@ import { clickRepair } from '../../apps/shell/e2e/fixtures/preview-repair.mjs';
 import { bindShellSession } from '../../apps/shell/server/browser-session.mjs';
 import assert from 'node:assert/strict';
 import { realpathSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -14,7 +14,7 @@ import { useFixturePorts } from '../../apps/shell/e2e/sandbox-shell.mjs';
 import { bounded, pendingPickerRepair, pick, selectionPersisted, sendTurn, startCheck, watchApprovals } from './chat-check.mjs';
 import { exercise } from './run-suite.mjs';
 import { edit } from './guidance.mjs';
-import { failureStatus } from './report.mjs';
+import { failureStatus, report } from './report.mjs';
 import { boundSessionId, containedReceiptDatabase, findReceiptDatabase, projectReceiptRows, readOpenCodeReceipt,
   sessionIdFromEvents, verifyReceiptRows } from './opencode-receipt.mjs';
 import { canonicalLeaseApp, parseLockInfo, verifyCanonicalLease } from './subq-lock.mjs';
@@ -432,7 +432,7 @@ test('a durable picker receipt requires local mode, exact runtime, model and req
   assert.equal(selectionPersisted({ ...saved, localCli: { ...localCli, reasoningByAgentId: {} } }, choice), false);
 });
 
-test('the native OpenCode receipt binds one session, one user parent, interval and exact model', () => {
+test('the native OpenCode receipt binds one session, one user parent, interval and exact model', async t => {
   const interval = { start: 5_000, end: 10_000 };
   const session = 'ses_one';
   const user = { sessionId: session, id: 'u1', role: 'user', parentId: null, providerId: null, modelId: null,
@@ -458,6 +458,27 @@ test('the native OpenCode receipt binds one session, one user parent, interval a
     ...base }), /ambiguous_user_parent/);
   assert.throws(() => verifyReceiptRows({ rows: [user, assistant({ modelId: 'other' })], ...base }),
     /model_identity_mismatch/);
+  await t.test('receipt diagnostics classify unexpected model identity', async t => {
+    const marker = 'fixture-private-model';
+    const dir = await mkdtemp(join(tmpdir(), 'jenzi-receipt-report-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const log = t.mock.method(console, 'log', () => {});
+    const stderr = t.mock.method(console, 'error', () => {});
+    assert.throws(() => verifyReceiptRows({ rows: [user, assistant({ providerId: marker, modelId: marker })], ...base }),
+      error => {
+        assert.equal(error.code, 'model_identity_mismatch');
+        const result = { id: 'fixture', status: 'fail', ms: 0, runs: [], warnings: [], incidents: [],
+          error: error.message, receiptError: error.message, evidence: ['Model receipt · ' + error.code] };
+        report(dir, { scenario: 'fixture', engine: 'opencode', trace: 'fixture', cases: [result] }, result);
+        return true;
+      });
+    const outputs = [await readFile(join(dir, 'result.json'), 'utf8'), await readFile(join(dir, 'report.md'), 'utf8'),
+      ...[log, stderr].map(fn => fn.mock.calls.flatMap(call => call.arguments).join(' '))];
+    for (const output of outputs) {
+      assert.doesNotMatch(output, /fixture-private-model/);
+      assert.match(output, /model_identity_mismatch/);
+    }
+  });
   assert.throws(() => verifyReceiptRows({ rows: [user, assistant({ providerId: null })], ...base }),
     /model_identity_mismatch/);
   assert.throws(() => verifyReceiptRows({ rows: [user, assistant({ outputTokens: 0 })], ...base }), /zero_positive_output/);
@@ -790,7 +811,7 @@ test('phone diagnostics report the checked revision and only a current alert', a
     return true;
   });
   assert.equal(sanitizePhoneDiagnostic('Metro http://192.168.1.5:8081 sk-abcdefgh1234'),
-    'Metro [redacted URL] [redacted]');
+    'Metro [REDACTED:phone_url] [REDACTED:phone_token]');
 });
 
 test('readQr reports a pre-existing alert on timeout but still fails on a new one', async t => {
@@ -798,12 +819,20 @@ test('readQr reports a pre-existing alert on timeout but still fails on a new on
   const check = await startCheck({ headless: true, onWatchdog: () => {} });
   t.after(() => check.close());
   const page = await check.page();
-  await page.setContent('<section aria-label="Real phone preview"><p role="alert">Old failure</p></section>');
-  await assert.rejects(readQr(page, 300), /alert \(pre-existing\): Old failure/);
+  await page.setContent('<section aria-label="Real phone preview"><p role="alert">Old failure https://fixture.invalid sk-abcdefgh1234</p></section>');
+  await assert.rejects(readQr(page, 300), error => {
+    assert.match(error.message, /PHONE_QR_WAIT.*alert \(pre-existing\): Old failure/);
+    assert.doesNotMatch(error.message, /fixture\.invalid|abcdefgh1234/);
+    return true;
+  });
   const pending = readQr(page, 5000);
   await new Promise(resolve => setTimeout(resolve, 150));
-  await page.locator('p').evaluate(node => { node.textContent = 'New failure'; });
-  await assert.rejects(pending, /New failure/);
+  await page.locator('p').evaluate(node => { node.textContent = 'New failure exp://fixture.invalid pk-ijklmnop5678'; });
+  await assert.rejects(pending, error => {
+    assert.match(error.message, /PHONE_QR_ALERT: New failure/);
+    assert.doesNotMatch(error.message, /fixture\.invalid|ijklmnop5678/);
+    return true;
+  });
 });
 
 test('phone creation requires saved screen content in this app, not just metadata or a reply', async () => {
