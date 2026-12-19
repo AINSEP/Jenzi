@@ -736,6 +736,43 @@ test('dispatch requires a current coordinator lease', async t => {
   assert.equal(dispatched, 0);
 });
 
+test('unconfirmed cleanup holds the eval subprocess through completion', async t => {
+  const { spawn } = await import('node:child_process');
+  const { once } = await import('node:events');
+  const lifetimeUrl = new URL('./eval-lifetime.mjs', import.meta.url).href;
+  const cleanupUrl = new URL('../../features/chat/src/server/native-cleanup.ts', import.meta.url).href;
+  for (const detail of ['Shell shutdown exceeded deadline', 'Native child still running']) {
+    await t.test(detail, async () => {
+      const script = `
+        import { createEvalLifetime } from ${JSON.stringify(lifetimeUrl)};
+        import { watchdogDisposition } from ${JSON.stringify(cleanupUrl)};
+        const lifetime = createEvalLifetime();
+        const outcome = watchdogDisposition([${JSON.stringify(detail)}]);
+        if (process.argv[1] === 'watchdog') {
+          const cleanup = Promise.withResolvers();
+          void lifetime.onWatchdog(() => cleanup.promise);
+          const completion = lifetime.complete({ exit: 0 });
+          cleanup.resolve(outcome);
+          await completion;
+        } else await lifetime.complete(outcome);
+        console.log('completion reached');
+      `;
+      const child = spawn(process.execPath, ['--input-type=module', '-e', script,
+        detail.startsWith('Shell') ? 'watchdog' : 'normal'], { stdio: ['ignore', 'pipe', 'pipe'] });
+      const exited = once(child, 'exit');
+      try {
+        const [[stdout], [stderr]] = await bounded(() => Promise.all([
+          once(child.stdout, 'data'), once(child.stderr, 'data'),
+        ]), 5000, 'Subprocess disposition');
+        assert.match(stdout.toString(), /completion reached/);
+        assert.match(stderr.toString(), /EVAL_TERMINATION_UNCONFIRMED/);
+        const state = await Promise.race([exited, new Promise(resolve => setTimeout(() => resolve('held'), 100))]);
+        assert.equal(state, 'held');
+      } finally { child.kill(); await exited; }
+    });
+  }
+});
+
 test('phone diagnostics report the checked revision and only a current alert', async t => {
   const check = await startCheck({ headless: true, onWatchdog: () => {} });
   t.after(() => check.close());

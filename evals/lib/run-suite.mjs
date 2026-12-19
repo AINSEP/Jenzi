@@ -121,7 +121,7 @@ export async function teardownCase({ check, shell, removeScratch }) {
   return errors;
 }
 
-async function runCase(dir, run, item, { headless, seconds, engine, model, admission, engineCredentials, subqKeySet }) {
+async function runCase(dir, run, item, { headless, seconds, engine, model, admission, engineCredentials, subqKeySet, lifetime }) {
   const started = Date.now();
   const scenario = run.scenario + '/' + item.id;
   const trace = openTrace(run.trace, scenario);
@@ -153,7 +153,7 @@ async function runCase(dir, run, item, { headless, seconds, engine, model, admis
     report(dir, run, result);
     trace.close();
   }
-  let check, shell, scratch, failure, teardown;
+  let check, shell, scratch, failure, teardown, shellStarting, watchdogFired, reportFailure;
   // The coordinator's canonical wrapper owns the SubQ lock. This process only
   // verifies that boundary and never releases it, on any exit path.
   const ownedEnv = ['JENZI_EVAL_PROFILE_ROOT', 'JENZI_EVAL_OPENCODE_DATA', 'JENZI_EVAL_OPENCODE_CONFIG'];
@@ -162,15 +162,17 @@ async function runCase(dir, run, item, { headless, seconds, engine, model, admis
   // whether native termination was confirmed for the wrapper.
   async function shutdown({ browser } = {}) {
     if (!teardown) teardown = (async () => {
+      const startupPending = shellStarting;
       const fallback = !check && browser && { close: async () => { await browser.close().catch(() => {}); } };
       const errors = await teardownCase({ check: check ?? fallback, shell, async removeScratch() {
-        if (!scratch) return;
+        if (!scratch || startupPending) return;
         const profile = join(scratch, 'profile');
         const hash = createHash('sha256').update(profile).digest('hex').slice(0, 24);
         await rm(join(homedir(), '.jenzi-agent-' + hash), { recursive: true, force: true });
         await unsealDirs({ root: profileGuidance({ profile }) });
         await rm(scratch, { recursive: true, force: true });
       } });
+      if (startupPending) errors.push('EVAL_TERMINATION_UNCONFIRMED: Shell startup was still pending.');
       // The wrapper reads this before releasing the canonical lock.
       try {
         await writeFile(join(dir, 'termination.json'),
@@ -183,16 +185,15 @@ async function runCase(dir, run, item, { headless, seconds, engine, model, admis
     return teardown;
   }
   try {
-    check = await startCheck({ headless, onWarning(message) {
+    check = await startCheck({ headless, lifetime, onWarning(message) {
       result.warnings.push(message);
       console.warn(item.id, message);
     }, onWatchdog: async ({ browser } = {}) => {
-      failure ??= new Error('Hard watchdog expired');
+      watchdogFired = true;
+      failure ??= new Error('EVAL_WATCHDOG: The eval exceeded its hard deadline.');
       result.cleanupErrors = await shutdown({ browser });
       finish(failure);
-      const disposition = watchdogDisposition(result.cleanupErrors);
-      if (disposition.hold) console.error(disposition.reason);
-      return disposition;
+      return watchdogDisposition(result.cleanupErrors);
     } });
     check.arm(seconds * item.turns.length + 480);
     scratch = await mkdtemp(join(tmpdir(), evalProfilePrefix));
@@ -210,7 +211,11 @@ async function runCase(dir, run, item, { headless, seconds, engine, model, admis
       JENZI_SHELL_DATA_DIR: profile, JENZI_TRACE_SQLITE: run.trace, JENZI_TRACE_SCENARIO: scenario });
     const testApp = run.scenario === 'test-app'
       ? await (await import('./test-app.mjs')).testAppFixture({ profile, scratch, item }) : undefined;
-    shell = await startShell({ engineCredentials, scopedWorkspace: true, ...testApp?.options });
+    if (watchdogFired) throw failure;
+    shellStarting = true;
+    try { shell = await startShell({ engineCredentials, scopedWorkspace: true, ...testApp?.options }); }
+    finally { shellStarting = false; }
+    if (watchdogFired) throw failure;
     const { call, request } = shellTools(shell);
     const agents = await call('agent.inventory', {});
     const page = await check.page();
@@ -231,8 +236,12 @@ async function runCase(dir, run, item, { headless, seconds, engine, model, admis
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
-    finish(failure);
+    try { finish(failure); }
+    catch (error) { reportFailure = error; }
   }
+  const disposition = watchdogDisposition(result.cleanupErrors);
+  if (!('hold' in disposition) && reportFailure) throw reportFailure;
+  return disposition;
 }
 
 export async function run(options) {
@@ -284,7 +293,8 @@ export async function run(options) {
       // The grant can change while this run waits behind another holder.
       admission?.revalidate();
     }
-    await runCase(dir, run, item, { ...options, admission, engineCredentials });
+    const disposition = await runCase(dir, run, item, { ...options, admission, engineCredentials });
+    if ('hold' in disposition) return disposition;
   }
-  return run.cases.some(c => c.status === 'fail') ? 1 : run.cases.some(c => c.status !== 'pass') ? 2 : 0;
+  return { exit: run.cases.some(c => c.status === 'fail') ? 1 : run.cases.some(c => c.status !== 'pass') ? 2 : 0 };
 }

@@ -3,6 +3,7 @@ import { launchBrowserServer } from '../../apps/shell/e2e/browser.mjs';
 import { observeReply, parseEvents } from '../../apps/shell/e2e/shell-tools.mjs';
 import { clickRepair } from '../../apps/shell/e2e/fixtures/preview-repair.mjs';
 import { verifyTrace } from './trace.mjs';
+import { createEvalLifetime } from './eval-lifetime.mjs';
 
 const dock = page => page.getByRole('complementary', { name: 'Assistant' });
 
@@ -15,30 +16,19 @@ export async function bounded(work, ms, label) {
   } finally { clearTimeout(timer); }
 }
 
-export async function startCheck({ headless, onWatchdog, onWarning = console.warn }) {
+export async function startCheck({ headless, onWatchdog, onWarning = console.warn,
+  lifetime = createEvalLifetime() }) {
   let instance, watchdog;
   function arm(seconds) {
     clearTimeout(watchdog);
     watchdog = setTimeout(() => {
-      void (async () => {
-        try {
-          instance?.server.process().kill('SIGKILL');
-          // The case verifies native teardown. Exit only when it is confirmed;
-          // otherwise keep the process alive so the canonical wrapper cannot
-          // release the SubQ lock over a surviving child.
-          const outcome = await onWatchdog?.({ browser: instance?.browser });
-          if (outcome?.hold) {
-            // A natural exit must still look like a block to the wrapper.
-            process.exitCode = 2;
-            console.error(outcome.reason ?? 'Holding the process open: native termination is unconfirmed.');
-            return;
-          }
-          process.exit(2);
-        } catch (error) {
-          process.exitCode = 2;
-          console.error('Watchdog teardown failed; holding the process open', error?.message ?? error);
+      void lifetime.onWatchdog(async () => {
+        instance?.server.process().kill('SIGKILL');
+        if (!instance) {
+          return { hold: true, reason: 'EVAL_TERMINATION_UNCONFIRMED: Browser startup was pending when the watchdog expired.' };
         }
-      })();
+        return onWatchdog?.({ browser: instance.browser });
+      });
     }, seconds * 1000);
   }
   arm(120);

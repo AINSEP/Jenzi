@@ -7,6 +7,9 @@ import { opencodeEvalModel } from '../features/chat/src/contract.ts';
 import { assertPagesPlan, releaseScenario } from './lib/pages-plan.mjs';
 import { loadOpenCodePlan } from './lib/opencode-plan.js';
 import { preferredModels } from './lib/engine-plan.mjs';
+import { createEvalLifetime } from './lib/eval-lifetime.mjs';
+
+const lifetime = createEvalLifetime();
 
 async function main() {
   const { values } = parseArgs({ options: {
@@ -93,7 +96,7 @@ async function main() {
   const subqCredential = engine === 'opencode' ? process.env.SUBQ_API_KEY : undefined;
   scrubCredentials();
   const { run } = await import('./lib/run-suite.mjs');
-  process.exit(await run({ scenario, engine, headless, seconds, budget: plan.budget, cases: plan.cases, model: values.model,
+  await lifetime.complete(await run({ scenario, engine, headless, seconds, budget: plan.budget, cases: plan.cases, model: values.model, lifetime,
     subqCredential, subqKeySet: Boolean(subqCredential) }));
 }
 
