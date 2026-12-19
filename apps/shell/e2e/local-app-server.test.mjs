@@ -172,6 +172,5 @@ test('only a separate LAN request and the owning tab’s approval may expose the
     assert.equal(local.hostname, lan);
     local.hostname = '127.0.0.1';
     assert.equal((await fetch(local, { redirect: 'error' })).status, 200);
-    await run({ action: 'stop', sessionId: approved.sessionId });
-    await closed(local);
+    await closesListener(local, () => run({ action: 'stop', sessionId: approved.sessionId }));
   });
