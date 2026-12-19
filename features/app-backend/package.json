@@ -11,9 +11,9 @@
     "./server/tools": "./src/server/tools.ts"
   },
   "dependencies": {
-    "@jini-ai/admin": "0.7.27",
+    "@jini-ai/admin": "0.7.28",
     "@jini-ai/cms": "0.7.24",
-    "@jini-ai/core": "0.7.27",
+    "@jini-ai/core": "0.7.28",
     "@jini-ai/db": "0.7.12",
     "@jini-ai/ui": "0.7.23",
     "@jini-ai/ui-kit": "0.7.12",
