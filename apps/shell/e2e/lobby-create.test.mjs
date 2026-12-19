@@ -156,6 +156,42 @@ for (const platform of ['expo', 'react']) test('the write catalog advertises bot
     assert.deepEqual(descriptor.inputExample.files.map(file => Object.keys(file).sort()), [['content', 'path']]);
   });
 
+for (const platform of ['expo', 'react']) test('published workspace aliases execute in the creation turn for ' + platform,
+  { timeout: 75_000 }, async t => {
+    const f = await fixture(t);
+    const aliases = [
+      ['workspace.run_tests', 'tool_workspace_run_tests_56fcd887', {}],
+      ['workspace.write_files', 'tool_workspace_write_files_4189b9e7', write(platform).input],
+      ['workspace.read', 'tool_workspace_read_13bc067c', { path: Object.keys(patches[platform])[0] }],
+    ];
+    const { results: [created, ...results], approvals } = await f.turn([
+      create(platform),
+      ...aliases.flatMap(([id, toolId, input]) => [
+        { toolId: 'describe_tool', input: { id }, mcp: true }, { toolId, input, mcp: true },
+      ]),
+    ]);
+    const { id } = toolOutput(created, 'apps.create');
+    const saved = await f.call('workspace.read_source', { id });
+    assert.equal(approvals, 0);
+    for (const [index, [canonical, alias]] of aliases.entries()) {
+      const descriptor = results[index * 2];
+      assert.ok(!descriptor.isError, JSON.stringify(descriptor));
+      const published = descriptor.structuredContent ?? JSON.parse(descriptor.content[0].text);
+      assert.equal(published.callAs, 'direct');
+      assert.ok(JSON.stringify(published.call).includes(alias), JSON.stringify(published.call));
+      const output = toolOutput(results[index * 2 + 1], canonical);
+      if (canonical === 'workspace.run_tests') assert.deepEqual(output, { status: 'empty', message: 'No tests yet' });
+      if (canonical === 'workspace.write_files') {
+        assert.equal(output.revision, saved.revision.revisionId);
+        for (const [path, content] of Object.entries(patches[platform])) assert.equal(saved.files[path], content);
+      }
+      if (canonical === 'workspace.read') {
+        const { path } = aliases[index][2];
+        assert.deepEqual(output, { path, content: patches[platform][path] });
+      }
+    }
+  });
+
 test('project capacity does not set the per-call write, face or delete limits', () => {
   const catalog = new Map(engineToolCatalog(true).map(({ tool, capability }) => [tool, capability.inputSchema.properties]));
   assert.equal(catalog.get('workspace.write_files').files.anyOf[0].maxItems, 25);
