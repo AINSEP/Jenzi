@@ -26,9 +26,9 @@ test('a full Linked board keeps its tasks editable and isolates each app’s boa
   assert.equal(full.tasks[0]?.title, 'Task 100');
   assert.equal(full.revision, 100 - initial.tasks.length);
   assert.throws(() => linked.board(first, { type: 'add', title: 'One too many' }),
-    { name: InvalidBoardCommand.name, message: 'The Board is full.', status: 409 });
+    error => error instanceof InvalidBoardCommand && error.message === 'The Board is full.' && error.status === 409);
   assert.throws(() => linked.board(first, { type: 'toggle', id: 'missing' }),
-    { name: InvalidBoardCommand.name, message: 'Task not found.', status: 400 });
+    error => error instanceof InvalidBoardCommand && error.message === 'Task not found.' && error.status === 400);
   assert.strictEqual(linked.board(first), full);
 
   const task = full.tasks[0]!;

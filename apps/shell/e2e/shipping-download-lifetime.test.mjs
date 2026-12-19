@@ -27,6 +27,6 @@ test('a source ZIP URL works once for the app that issued it', { timeout: 60_000
   assert.equal(response.headers.get('cache-control'), 'no-store');
   const bytes = new Uint8Array(await response.arrayBuffer());
   assert.equal(bytes.byteLength, Number(response.headers.get('content-length')));
-  assert.deepEqual([...bytes.slice(0, 4)], [0x50, 0x4b, 0x03, 0x04]);
+  assert.deepEqual(bytes.slice(0, 4), Uint8Array.of(0x50, 0x4b, 0x03, 0x04));
   assert.equal((await download(offer.url)).status, 404);
 });
