@@ -259,7 +259,7 @@ export function useShellDock(pathname: string, workspaceApp: AppSummary | undefi
     else refresh();
   }, [workspaceId, refresh]);
   const openDesignDraft = useCallback((id: string, text: string) => {
-    openApp(id);
+    navigation.navigate({ base, routePath: workspacePath(id) });
     openChat();
     requestAssistantPrompt({ text });
   }, [openChat]);
