@@ -15,43 +15,50 @@ export function shellTools({ url, sessionHeaders }) {
 }
 
 export async function observeReply(tab, target) {
-  const marker = 'jenzi-fixture-reply:' + target + ':';
-  const reply = tab.waitForEvent('console', {
+  const marker = target ? 'jenzi-fixture-reply:' + target + ':' : null;
+  const reply = marker && tab.waitForEvent('console', {
     predicate: message => message.type() === 'debug' && message.text().startsWith(marker),
     timeout: 30_000,
   }).then(message => message.text().slice(marker.length));
-  void reply.catch(() => {});
+  void reply?.catch(() => {});
   // Deliver the terminal frame to Playwright before the renderer can navigate
   // or Jini can cancel the upstream fetch after seeing the same frame.
   await tab.evaluate(marker => {
     const original = window.fetch;
-    window.fetch = async (...args) => {
-      const response = await original(...args);
-      if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')
-          || typeof args[1]?.body !== 'string' || JSON.parse(args[1].body).tool !== 'agent.reply.follow') return response;
-      window.fetch = original;
-      const decoder = new TextDecoder();
-      let text = '';
-      let delivered = false;
-      const deliver = () => {
-        if (delivered) return;
-        delivered = true;
-        console.debug(marker + text);
+    // The eval harness also reads the reply directly from the page.
+    window.__fixtureReply = new Promise((resolve, reject) => {
+      window.fetch = async (...args) => {
+        const response = await original(...args);
+        if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')
+            || typeof args[1]?.body !== 'string' || JSON.parse(args[1].body).tool !== 'agent.reply.follow') return response;
+        window.fetch = original;
+        const signal = args[1]?.signal;
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+        const decoder = new TextDecoder();
+        let text = '';
+        let delivered = false;
+        const deliver = () => {
+          if (delivered) return;
+          delivered = true;
+          if (marker) console.debug(marker + text);
+          resolve(text);
+        };
+        const body = response.body.pipeThrough(new TransformStream({
+          transform(chunk, controller) {
+            text += decoder.decode(chunk, { stream: true });
+            // The server can put a replay cursor on the line before the event field.
+            if (/(?:^|\n)event: end\n[^\n]*\n\n/.test(text)) deliver();
+            controller.enqueue(chunk);
+          },
+          flush() {
+            text += decoder.decode();
+            deliver();
+          },
+        }));
+        return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
       };
-      const body = response.body.pipeThrough(new TransformStream({
-        transform(chunk, controller) {
-          text += decoder.decode(chunk, { stream: true });
-          // The server can put a replay cursor on the line before the event field.
-          if (/(?:^|\n)event: end\n[^\n]*\n\n/.test(text)) deliver();
-          controller.enqueue(chunk);
-        },
-        flush() {
-          text += decoder.decode();
-          deliver();
-        },
-      }));
-      return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
-    };
+    });
+    void window.__fixtureReply.catch(() => {});
   }, marker);
   return { reply };
 }
