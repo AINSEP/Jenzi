@@ -1,13 +1,32 @@
-import { isIncidentId } from '@jini-ai/core/errors/reporter';
+import { formatIncidentCopy, isIncidentId } from '@jini-ai/core/errors/reporter';
 import { createHttpTransport } from '@jini-ai/admin/core';
 import type { Invoke } from './contracts';
 
 let windowId: string | undefined;
 export const shellWindowId = () => (windowId ??= crypto.randomUUID());
 
+const toolFailureFallback = 'The action failed.';
+
 export class ApiError extends Error {
   readonly status: number;
   constructor(message: string, status: number, readonly code?: string, readonly errorId?: string) { super(message); this.status = status; }
+}
+
+export function toolResponseError(body: unknown, status: number, fallback = toolFailureFallback): ApiError {
+  const failure = body && typeof body === 'object' ? body as Record<string, unknown> : undefined;
+  return new ApiError(typeof failure?.error === 'string' ? failure.error : fallback, status,
+    typeof failure?.code === 'string' ? failure.code : undefined, isIncidentId(failure?.errorId) ? failure.errorId : undefined);
+}
+
+// jini-first: glue — present Jenzi tool failures with the caller's action-specific copy.
+export function toolActionNotice(cause: unknown, fallback: string, fallbackCode: string): string {
+  const failure = cause instanceof ApiError ? cause : undefined;
+  const code = failure?.code || (cause instanceof SyntaxError ? 'INVALID_RESPONSE'
+    : cause instanceof TypeError ? 'NETWORK_ERROR' : fallbackCode);
+  const approvedCopy = failure?.message && failure.message !== toolFailureFallback ? failure.message : fallback;
+  const reference = failure?.errorId;
+  const message = approvedCopy.includes(code) ? approvedCopy : `${approvedCopy} [${code}]`;
+  return formatIncidentCopy({ message, reference: reference && !message.includes(reference) ? reference : undefined });
 }
 
 /** Transport for Jini's owner-only admin clients on the current loopback origin. */
@@ -21,7 +40,6 @@ export const invoke: Invoke = async (tool, input, signal) => {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tool, input }), signal,
   });
   const result = await response.json();
-  if (!response.ok) throw new ApiError(result.error ?? 'The action failed.', response.status, typeof result.code === 'string' ? result.code : undefined,
-    isIncidentId(result.errorId) ? result.errorId : undefined);
+  if (!response.ok) throw toolResponseError(result, response.status);
   return result;
 };

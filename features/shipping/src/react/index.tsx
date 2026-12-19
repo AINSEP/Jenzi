@@ -1,6 +1,6 @@
 import { Button, Notice } from '@jini-ai/ui-kit/react';
 import { CloudflarePages } from './cloudflare';
-import { useSourceDownload, useShippingConnections, githubSlots, type CloudflarePort, type ShippingConnectionsPort } from './hooks';
+import { useSourceDownload, useShippingConnections, githubSlots, type CloudflarePort, type DescribeShippingFailure, type ShippingConnectionsPort } from './hooks';
 import type { CloudflareStatus, SourcePushReceipt } from '../receipt';
 export type { CloudflarePort } from './hooks';
 export type { CloudflareConnection, CloudflarePlan, CloudflareStatus } from '../receipt';
@@ -18,11 +18,11 @@ export function SourceDownload({ download, webOnly }: { download: () => Promise<
   </>;
 }
 
-export function ShippingConnections({ web, port, receipt, cloudflare, pagesReceipt }: {
+export function ShippingConnections({ web, port, receipt, cloudflare, pagesReceipt, describeFailure }: {
   web: boolean; port: ShippingConnectionsPort; cloudflare: CloudflarePort;
-  receipt?: SourcePushReceipt; pagesReceipt?: CloudflareStatus;
+  describeFailure: DescribeShippingFailure; receipt?: SourcePushReceipt; pagesReceipt?: CloudflareStatus;
 }) {
-  const connections = useShippingConnections(port);
+  const connections = useShippingConnections(port, describeFailure);
   return <div className="jini-page jenzi-ship">
     {receipt?.commitUrl.startsWith('https://github.com/') && <div role="status" aria-label="Source push receipt"><Notice tone="success">
       <p>Source pushed to {receipt.repository} · {receipt.branch}.</p>
@@ -58,6 +58,6 @@ export function ShippingConnections({ web, port, receipt, cloudflare, pagesRecei
       </div>;
     })}</div>
   </section>
-    {web && <CloudflarePages port={cloudflare} receipt={pagesReceipt} />}
+    {web && <CloudflarePages port={cloudflare} receipt={pagesReceipt} describeFailure={describeFailure} />}
   </div>;
 }
